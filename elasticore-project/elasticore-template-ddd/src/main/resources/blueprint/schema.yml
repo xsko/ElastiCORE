@@ -133,6 +133,17 @@ entities:
       title: string(100) @Column(name = "title", length = 100)
       status: string(3) @Column(name = "status", length = 3) -- 후보값( OPN=Open, MVD=Moved)
 
+  Loan:
+    meta: entity @java(io.elasticore.sample.ddd.catalog.entity.Loan) -- a book lent
+    table: cat_loan
+    java: io.elasticore.sample.ddd.catalog.entity.Loan
+    fields:
+      loanId: Long @Column(name = "loan_id") @Id @GeneratedValue
+      borrower: string(40) @Column(name = "borrower", length = 40)
+      status: string(3) @Column(name = "status", length = 3) -- 후보값( REQ=Requested, LNT=Lent, RET=Returned, REF=Refused)
+      lentAt: java.time.Instant @Column(name = "lent_at")
+      closedAt: java.time.Instant @Column(name = "closed_at")
+
   Member:
     meta: entity @java(io.elasticore.sample.ddd.forum.domain.model.Member)
     table: frm_member
@@ -414,6 +425,17 @@ enumeration:
       DUE: DUE,Due
       PAID: PAD,Paid
       REFUNDED: REF,Refunded
+
+  LoanStatus:
+    meta: enum -- loan status
+    fields:
+      code: string(3) @Column(name = "code", length = 3)
+      label: string(20) @Column(name = "label", length = 20)
+    enum:
+      REQUESTED: REQ,Requested
+      LENT: LNT,Lent
+      RETURNED: RET,Returned
+      REFUSED: REF,Refused
 
   MemberRole:
     meta: enum

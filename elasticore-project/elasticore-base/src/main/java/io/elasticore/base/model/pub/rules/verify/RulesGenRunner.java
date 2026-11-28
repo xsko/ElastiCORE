@@ -115,6 +115,7 @@ public final class RulesGenRunner {
         SpecFactory.valueListsInDto(false);
         SpecFactory.sortsShownOnly(false);
         SpecFactory.rootsSplitByDefault(false);
+        SpecFactory.lifecyclesInService(false);
         SpecFactory.commandOnlyRoots(false);
         SpecFactory.referenceRequiredByKey(false);
         SpecFactory.compatibleServer(false);
@@ -233,7 +234,10 @@ public final class RulesGenRunner {
                 withAddedRules(named != null ? named : java.util.Collections.singletonList(defaultBundle()));
         String bundle = named == null ? defaultBundle() : namesTwoXBundle(named) ? RulesConfig.DEFAULT_BUNDLE : null;
         boolean access = selectsNamed("ServiceAccessRules", selection);
-        boolean states = selectsNamed("DddStateRules", selection);
+        // A layered bundle writes states: and @stamp in the CoreService (jpa-service-state, issue 320), and
+        // says itself what it leaves out.
+        boolean dddStates = selectsNamed("DddStateRules", selection);
+        boolean serviceStates = selectsNamed("ServiceStateRules", selection);
         boolean derive = selectsNamed("DddDeriveRules", selection);
         boolean commands = selectsNamed("DddCommandRules", selection);
         boolean keeps = selectsNamed("JpaEntityAnnotationRules", selection)
@@ -267,6 +271,9 @@ public final class RulesGenRunner {
                 if (f.hasAnnotation("stamp")) wantsStamp = true;
                 if (f.hasAnnotation(io.elasticore.base.model.pub.rules.base.SoftDelete.DELETED)) wantsKept = true;
             }
+            // The CoreService writes the lifecycle of an entity that is not split for its behaviour (@behavior).
+            boolean states =
+                    dddStates || (serviceStates && !entity.getMetaInfo().hasMetaAnnotation("behavior"));
             String missing = null;
             String ruleSet = null;
             if (wantsAccess && !access) {
@@ -278,7 +285,7 @@ public final class RulesGenRunner {
             } else if (wantsStamp && !states) {
                 missing = "@stamp (ddd-state)";
                 ruleSet = "ddd-state";
-            } else if (entity.getCommands() != null && !entity.getCommands().isEmpty() && !commands) {
+            } else if (!commands && declaresCommands(entity, states)) {
                 // Without the rule set the commands are not served, and nothing said so.
                 missing = "commands: (ddd-command)";
                 ruleSet = "ddd-command";
@@ -303,6 +310,23 @@ public final class RulesGenRunner {
                                 domainModelBundles));
             }
         }
+    }
+
+    /**
+     * Whether the entity declares a command the selection leaves to ddd-command: any, or - where the lifecycle
+     * is written (states) - one that is no move of states:, which the lifecycle's rules write or say.
+     */
+    static boolean declaresCommands(Entity entity, boolean states) {
+        if (entity.getCommands() == null || entity.getCommands().isEmpty()) return false;
+        if (!states) return true;
+        for (String command : entity.getCommands().keySet()) {
+            boolean move = false;
+            for (java.util.Map<String, String> machine : entity.getStates().values()) {
+                if (machine.containsKey(command)) move = true;
+            }
+            if (!move) return true;
+        }
+        return false;
     }
 
     /** Whether a rule list names the 2.x bundle, which the wizard wrote for a layered Java domain before 3.0.261028-rc3. */
@@ -551,6 +575,8 @@ public final class RulesGenRunner {
             SpecFactory.applicationSignIns(-1, null);
             // Nor what it said of the server a client talks to.
             SpecFactory.compatibleServer(false);
+            // Nor where it wrote the lifecycles (issue 320).
+            SpecFactory.lifecyclesInService(false);
         }
     }
 
@@ -1709,8 +1735,12 @@ public final class RulesGenRunner {
             // And a root starts with a class for its behaviour where the
             // rule set that makes one - the one that names entity classes -
             // is selected.
-            SpecFactory.rootsSplitByDefault(shaped
-                    && shapes(io.elasticore.base.model.pub.rules.EntityClassNamer.class));
+            boolean splitByDefault = shaped && shapes(io.elasticore.base.model.pub.rules.EntityClassNamer.class);
+            SpecFactory.rootsSplitByDefault(splitByDefault);
+            // A layered run writes a lifecycle in the CoreService (issue 320); a DDD one in the behaviour class.
+            SpecFactory.lifecyclesInService(shaped
+                    && !splitByDefault
+                    && shapes(io.elasticore.base.model.pub.rules.base.ServiceStateRules.class));
             SpecFactory.commandOnlyRoots(shaped
                     && shapes(io.elasticore.base.model.pub.rules.CommandOnlyRoots.class));
             // A client of a 2.x (compatible) server: its controller drops what

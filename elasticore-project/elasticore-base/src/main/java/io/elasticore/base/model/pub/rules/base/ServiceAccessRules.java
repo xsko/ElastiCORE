@@ -49,10 +49,17 @@ public class ServiceAccessRules implements CodeRules {
 
     /**
      * The template's inline slots around a search's specification and around
-     * what create and update answer (carriedRows), empty by default.
+     * what create and update answer (carriedRows), and after the rows a delete by search found (deleteFound, the
+     * lifecycle's delete guard - ServiceStateRules), empty by default.
      */
     public static final List<String> INLINE = java.util.Collections.unmodifiableList(java.util.Arrays.asList(
-            "accessSpecOpen", "accessSpecClose", "deleteEachOpen", "deleteEachClose", "answerOpen", "answerClose"));
+            "accessSpecOpen",
+            "accessSpecClose",
+            "deleteEachOpen",
+            "deleteEachClose",
+            "answerOpen",
+            "answerClose",
+            "deleteFound"));
 
     private static final String RT = "io.elasticore.springboot3.security.";
     private static final java.util.regex.Pattern ENTRY =

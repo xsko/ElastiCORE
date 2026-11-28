@@ -298,6 +298,44 @@ datasets:
     nonportable_extensions:
       - vendor_name: ELASTICORE
         data: {"entity": "Supplier", "domain": "catalog"}
+  - name: Loan
+    source: cat_loan
+    primary_key: [loan_id]
+    description: "a book lent"
+    fields:
+      - name: loan_id
+        expression:
+          sql: "loan_id"
+        datatype: Integer
+      - name: borrower
+        expression:
+          sql: "borrower"
+        datatype: String
+      - name: status
+        expression:
+          sql: "status"
+        datatype: String
+        ai_context: "Codes: REQ = Requested, LNT = Lent, RET = Returned, REF = Refused"
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"lifecycle": true, "enumeration": "LoanStatus", "codes": {"REQ": "Requested", "LNT": "Lent", "RET": "Returned", "REF": "Refused"}}
+      - name: lent_at
+        expression:
+          sql: "lent_at"
+        datatype: DateTimeTz
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"stamp": "LENT"}
+      - name: closed_at
+        expression:
+          sql: "closed_at"
+        datatype: DateTimeTz
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"stamp": "RETURNED, REFUSED"}
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Loan", "domain": "catalog", "states": {"status": {"initial": "REQUESTED", "lend": "REQUESTED -> LENT", "refuse": "REQUESTED -> REFUSED", "giveBack": "LENT -> RETURNED", "delete": "RETURNED, REFUSED"}}}
   - name: Reading
     source: cat_reading
     primary_key: [reading_id]

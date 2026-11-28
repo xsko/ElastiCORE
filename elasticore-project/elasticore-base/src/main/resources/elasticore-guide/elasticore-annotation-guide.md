@@ -2798,7 +2798,7 @@ and `findById`, `countById`, `findAll` and the search have `AND t.discontinued_a
 | `GET /{id}`, search, count | Do not find it (404, not in the page) |
 | A row that names it (`Item.product`) | Still reads it - the item still shows its product's name. The reference check (`reference.Item.product`) still finds it, so a row that names it can be saved again |
 | A collection of such rows (`Ticket.entries`) | Holds the live ones: an entry taken out of its ticket is kept and does not come back |
-| The delete guard (`states: delete:`), `@PreRemove`, the invariants | Run as before: the delete is still JPA's remove (Hibernate `@SQLDelete`), or the MyBatis adapter's `beforeDelete` |
+| The delete guard (`states: delete:`), `@PreRemove`, the invariants | Run as before: the delete is still JPA's remove (Hibernate `@SQLDelete`), or the MyBatis adapter's `beforeDelete`; in layered (since 3.1) the CoreService's `checkDeletable` runs before the delete |
 | Sign-in (`@login`, `authenticate`) | A deleted row signs in no more |
 | The field | Read-only: a request (`"discontinuedAt": "..."` in a create or update) never writes it, the TypeScript field metadata says `readOnly: true`, the search DTO does not have it |
 

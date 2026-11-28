@@ -213,10 +213,10 @@ public class TypeScriptApiRules implements CodeRules {
         // screen shows. The same test the entity's canShip() makes.
         java.util.Set<String> asked = new java.util.HashSet<String>();
         for (EntitySpec.StateMachine m : e.stateMachines()) {
-            // Only where the server writes the lifecycle: a root with a behaviour class.
-            if (!io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(e)) continue;
+            // Only where the server writes the move: a root with a behaviour class, or a layered CoreService.
             for (EntitySpec.Move move : m.moves()) {
-                if (!e.lifecycleAccepts(move.command()) || !asked.add(move.command())) continue;
+                if (!io.elasticore.base.model.pub.rules.ddd.DddStateRules.writesMove(e, move.command())
+                        || !asked.add(move.command())) continue;
                 // A command that moves several lifecycles needs each of them in a starting state.
                 List<String> tests = new ArrayList<String>();
                 List<String> said = new ArrayList<String>();
@@ -294,6 +294,24 @@ public class TypeScriptApiRules implements CodeRules {
                                 cmd.name(), e.getName()));
             }
         }
+        // A layered server's moves (issue 320): POST /{id}/approve, as its CoreService writes them, no body.
+        List<String> moves = io.elasticore.base.model.pub.rules.base.ServiceStateRules.commands(e);
+        if (!commands) {
+            for (String move : moves) {
+                method(
+                        c,
+                        move,
+                        idParams,
+                        dto,
+                        String.format(
+                                "request<%s>('POST', BASE + %s + '/%s', undefined, init)",
+                                dto, idPath, io.elasticore.base.model.pub.rules.ddd.DddCommandRules.kebab(move)),
+                        String.format(
+                                "The %s command: the server moves the %s if its state allows, and answers with what it"
+                                        + " became.",
+                                move, e.getName()));
+            }
+        }
 
         // Signing in, as the controller serves it where the DSL marks @login and @password.
         if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.signsIn(e)) {
@@ -336,6 +354,7 @@ public class TypeScriptApiRules implements CodeRules {
         // noUnusedLocals (the pet store's) fails on an import nothing reads -
         // the key DTO of an entity that deletes nothing, request of one that
         // only reads. Everything, in the same order, when nothing is left out.
+        boolean layeredMoves = !commands && !moves.isEmpty();
         commands = commands && !e.commands().isEmpty();
         boolean signsIn = io.elasticore.base.model.pub.rules.base.ServiceAccessRules.signsIn(e);
         boolean checks = !asked.isEmpty() || !guards.isEmpty();
@@ -347,6 +366,7 @@ public class TypeScriptApiRules implements CodeRules {
                 || !gone.contains("batchUpdate")
                 || (search && result.equals(dto))
                 || commands
+                || layeredMoves
                 || signsIn
                 || checks;
         uses.keyDto = !gone.contains("deleteBatch");
@@ -359,9 +379,10 @@ public class TypeScriptApiRules implements CodeRules {
                 || !gone.contains("deleteBatch")
                 || !gone.contains("deleteById")
                 || commands
+                || layeredMoves
                 || signsIn;
         uses.requestOrNull = !gone.contains("read");
-        uses.seg = !gone.contains("read") || !gone.contains("deleteById") || commands;
+        uses.seg = !gone.contains("read") || !gone.contains("deleteById") || commands || layeredMoves;
         uses.export = exports;
         if (!uses.request && !uses.requestOrNull && !uses.export) {
             // Nothing to call: @expose(methods) named nothing the controller serves.

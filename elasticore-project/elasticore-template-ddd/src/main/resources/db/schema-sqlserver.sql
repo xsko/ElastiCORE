@@ -80,6 +80,15 @@ CREATE TABLE cat_book (
     PRIMARY KEY (book_id)
 );
 
+CREATE TABLE cat_loan (
+    loan_id BIGINT IDENTITY(1,1) NOT NULL,
+    borrower NVARCHAR(40) NOT NULL,
+    status NVARCHAR(3),
+    lent_at DATETIMEOFFSET(6),
+    closed_at DATETIMEOFFSET(6),
+    PRIMARY KEY (loan_id)
+);
+
 CREATE TABLE cat_reading (
     reading_id BIGINT IDENTITY(1,1) NOT NULL,
     label NVARCHAR(40),

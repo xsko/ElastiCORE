@@ -1320,8 +1320,8 @@ The end of the warning fits where the selection came from (since 3.0.261124):
 | A `publisher.rules` list in env.yml, or `-Delasticore.publisher.rules` | The list replaces the bundle: name the rule set in the list, or leave the list out and add the rule set with `rules = [...]` |
 | A list that names `jpa-springboot` (the wizard wrote it before 3.0.261028-rc3) | Take `jpa-springboot` out of the list, and `output = 'v2'` out of the `elasticore { }` block |
 | The 2.x code (`output = 'v2'`) | `elasticore { output = 'v3' }` (`elasticore-migration-guide.md`) |
-| The layered bundle (`jpa-springboot-v3`) | `Declare architecture = 'ddd' or 'hexagonal', or add the rule set.` Instead, for `states:`: adding `ddd-state` to this bundle sets the initial state only; for `commands:` (since 3.0.261125): the commands are not served, and the TypeScript client offers none |
-| MongoDB, for `states:`, `commands:` and derived values | MongoDB has no domain-model bundle: they are generated for JPA and MyBatis only |
+| The layered bundle (`jpa-springboot-v3`) | `Declare architecture = 'ddd' or 'hexagonal', or add the rule set.` Instead, for `commands:` (since 3.0.261125): the commands are not served, and the TypeScript client offers none. `states:` and `@stamp` are no longer said here since 3.1: the layered bundles write them in the CoreService (`jpa-service-state`, `elasticore-dsl-guide.md` "Lifecycle", 9.), and a move of `states:` is no `commands:` entry this warning counts |
+| MongoDB, for `commands:` and derived values | MongoDB has no domain-model bundle: they are generated for JPA and MyBatis only. A lifecycle (`states:`) is written in the layered CoreService, over MongoDB too, since 3.1 |
 
 It stays a warning: the build goes on. Before 3.0.261124 the warning always ended with the layered advice, and a list given as
 `-Delasticore.publisher.rules` was not checked at all.

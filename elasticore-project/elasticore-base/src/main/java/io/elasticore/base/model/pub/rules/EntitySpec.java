@@ -1605,6 +1605,28 @@ public final class EntitySpec {
         return splitForBehavior.contains(entityName);
     }
 
+    /**
+     * The entities whose lifecycle (states:) the layered CoreService writes (ServiceStateRules, issue 320), each
+     * with its state fields: a DTO's fields are read from the DSL again and do not carry the mark the entity's do.
+     */
+    private final java.util.Map<String, java.util.Set<String>> lifecycleInService =
+            new java.util.HashMap<String, java.util.Set<String>>();
+
+    public EntitySpec entityLifecycleInService(String entityName, java.util.Collection<String> stateFields) {
+        lifecycleInService.put(entityName, new java.util.HashSet<String>(stateFields));
+        return this;
+    }
+
+    public boolean isLifecycleInService(String entityName) {
+        return lifecycleInService.containsKey(entityName);
+    }
+
+    /** The state fields of an entity whose lifecycle the layered CoreService writes; empty for any other. */
+    public java.util.Set<String> lifecycleStateFields(String entityName) {
+        java.util.Set<String> fields = lifecycleInService.get(entityName);
+        return fields == null ? java.util.Collections.<String>emptySet() : fields;
+    }
+
     /** A member's field that holds its root, per member entity. */
     private final java.util.Map<String, String> ownerFields = new java.util.HashMap<String, String>();
 

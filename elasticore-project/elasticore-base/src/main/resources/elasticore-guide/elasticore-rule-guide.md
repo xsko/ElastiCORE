@@ -127,6 +127,7 @@ In that language nullability is part of the signature, so if they do not match i
 | `ddd-state` | O | O | **O** | `states:` -> state transition per command, `canX()`, initial value, `@stamp` times. In TS it is `canShip(dto)` |
 | `ddd-derive` | O | O | - | `@snapshot`, `@compute` -> `derive(lookup)`, which the service calls before saving |
 | `jpa-service-access` | O | O | - | `@access`, `@owner`, `@password`, `@login` -> CoreService checks, hashing, `authenticate`; with `@signin`, `me()`, the controller's signin, signout, me, and the unique login column (all v3 bundles) |
+| `jpa-service-state` | O | O | **O** | `states:` and `@stamp` in a layered CoreService (since 3.1): a command per move (`POST /{id}/ship`, `onShip` hook), the 409 of a move or a delete its state does not allow, the state and the stamps read-only in requests. In TS `canShip(dto)`, `ship(id)`. Writes nothing under the DDD bundles (layered bundles) |
 | `spring-signin-refresh` | O | O | - | `@signin(refresh=request)` and `@signin(refresh=password)` -> `XxxSessionRefresh`, a filter that reads the signed-in row again on each request; with `password` a session opened before a password change ends too (all v3 bundles) |
 | `jpa-html` | O | O | - | `html` fields: the CoreService's `clean<Field>` / `plain<Field>` pair (jsoup safelist, the `@plain` copy; overridable), handed to the entity after a write or a command that changed the field; the 2.x-compatible output stops the build (all bundles) |
 | `jpa-encrypt` | O | O | - | `@encrypt` fields: `@Convert(EncryptConverter)` on the JPA field (MyBatis binds `EncryptTypeHandler`), the column as long as the ciphertext, and the entity's `indexEncrypted()` for the blind index of an `@search(eq)` one, called just before the row is written (JPA: the runtime's `BlindIndexListener`; MyBatis: the root's `Lifecycle`, or the layered service after `beforeSave`); MongoDB and the 2.x-compatible output stop the build (all bundles) |
@@ -437,6 +438,11 @@ When an entity's `states:` declares the state field and the move for each comman
 - A state with no outgoing move is an end state. The Javadoc of `moveXxx` lists the start, move, end and unreachable states.
 - If the same command is in two lifecycles (two enum fields), the command first checks the start state of all lifecycles (`requireXxx`) and then
   moves them together. If any one fails, it is 409 and no field changes. `canX()` is the AND of the conditions.
+- In layered (since 3.1) `jpa-service-state`, a member of every layered bundle, writes the same lifecycle in the **CoreService**:
+  `ship(id)` loads the row, calls `accessWrite(entity, "ship")` where it checks access, checks with `requireStatus(entity, "ship", ...)` (the same 409 and
+  code), moves, stamps, calls the empty `onShip(entity)` your `XxxService` may override, and saves; `checkDeletable(entity)` guards
+  the deletes. The entity stays plain data. A move that `commands:` gives parameters is not written there (a DSL warning). See
+  "Lifecycle", 9. in `elasticore-dsl-guide.md`.
 
 #### Derived values (`ddd-derive`)
 

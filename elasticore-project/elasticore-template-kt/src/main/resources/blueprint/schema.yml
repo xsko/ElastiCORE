@@ -317,6 +317,16 @@ entities:
       unitPrice: BigDecimal @Column(name = "unit_price")
       discount: BigDecimal @Column(name = "discount")
 
+  Permit:
+    meta: entity @java(io.elasticore.blueprint.domain.refdata.entity.Permit) -- a permit, granted and revoked
+    table: ref_permit
+    java: io.elasticore.blueprint.domain.refdata.entity.Permit
+    fields:
+      permitId: Long @Column(name = "permit_id") @Id @GeneratedValue
+      holder: string(40) @Column(name = "holder", length = 40)
+      status: string(3) @Column(name = "status", length = 3) -- 후보값( REQ=Requested, GRT=Granted, RVK=Revoked)
+      grantedAt: java.time.Instant @Column(name = "granted_at")
+
   Person:
     meta: entity @extend(Party) @java(io.elasticore.blueprint.domain.refdata.entity.Person) -- A person a case is about
     table: ref_person
@@ -546,6 +556,16 @@ enumeration:
       BANK_TRANSFER: BT,Bank Transfer
       PAYPAL: PP,PayPal
       CASH: CA,Cash
+
+  PermitStatus:
+    meta: enum -- permit status
+    fields:
+      code: string(3) @Column(name = "code", length = 3)
+      label: string(20) @Column(name = "label", length = 20)
+    enum:
+      REQUESTED: REQ,Requested
+      GRANTED: GRT,Granted
+      REVOKED: RVK,Revoked
 
   ProjectStatus:
     meta: enum

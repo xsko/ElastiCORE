@@ -151,6 +151,40 @@ public final class SpecFactory {
     }
 
     /**
+     * Whether the layered CoreService writes the entity's lifecycle (ServiceStateRules, issue 320): a run that
+     * writes them, states: declared, a service (@expose or @service), one key, and neither @readonly nor a shape
+     * without a table of its own. Asked of an entity that is not split for its behaviour.
+     */
+    private static boolean lifecycleInService(Entity entity) {
+        if (!lifecyclesInService
+                || entity.getStates() == null
+                || entity.getStates().isEmpty()) return false;
+        io.elasticore.base.model.MetaInfo meta = entity.getMetaInfo();
+        if (!meta.hasMetaAnnotation("expose") && !meta.hasMetaAnnotation("service")) return false;
+        if (meta.hasMetaAnnotation("readonly")
+                || meta.hasMetaAnnotation("abstract")
+                || meta.hasMetaAnnotation("embeddable")) return false;
+        io.elasticore.base.model.core.ListMap<String, Field> fields = entity.getAllFieldListMap();
+        if (fields == null) return false;
+        int keys = 0;
+        for (Field f : fields.getList()) {
+            if (f.hasAnnotation("id") || f.hasAnnotation("pk")) keys++;
+        }
+        return keys == 1;
+    }
+
+    /** Whether the run writes a layered entity's lifecycle in its CoreService (jpa-service-state, issue 320). */
+    private static volatile boolean lifecyclesInService;
+
+    public static void lifecyclesInService(boolean on) {
+        lifecyclesInService = on;
+    }
+
+    public static boolean lifecyclesInService() {
+        return lifecyclesInService;
+    }
+
+    /**
      * The query methods the repository DSL declares for this entity.
      *
      * The repository rules have rendered them since the port from 2.x, but
@@ -218,6 +252,8 @@ public final class SpecFactory {
             String owner = ownersOf(model).get(entityName);
             if (owner != null) spec.knownOwnerField(entityName, owner);
             if (splitsForBehavior(entity, model)) spec.entitySplitForBehavior(entityName);
+            else if (lifecycleInService(entity))
+                spec.entityLifecycleInService(entityName, entity.getStates().keySet());
             // An aggregate one of whose entities holds another by id: the
             // root's service reads the saved row back (DddReferenceRules).
             io.elasticore.base.model.core.ListMap<String, Field> byIdFields = entity.getAllFieldListMap();
@@ -378,6 +414,17 @@ public final class SpecFactory {
                     String type = p.getTypeInfo().getCoreItemType();
                     if (p.getTypeInfo().isBaseType() || type == null || spec.typePackageOf(type) != null) continue;
                     if (ofAnotherDomain(type, entity)) spec.typePackage(type, componentPackage(type));
+                }
+            }
+            // A state's enum another domain declares, for the layered CoreService that names it (issue 320).
+            // Read through the field map, not getItems(): that iterator is shared.
+            io.elasticore.base.model.core.ListMap<String, Field> stateFields = entity.getAllFieldListMap();
+            if (lifecycleInService(entity) && stateFields != null) {
+                for (String stateField : entity.getStates().keySet()) {
+                    Field f = stateFields.get(stateField);
+                    String type = f == null ? null : f.getTypeInfo().getCoreItemType();
+                    if (type == null || f.getTypeInfo().isBaseType() || spec.typePackageOf(type) != null) continue;
+                    if (ofAnotherDomain(type, entity)) spec.typePackage(type, enumPackage(type));
                 }
             }
         }
@@ -1087,6 +1134,23 @@ public final class SpecFactory {
         // by the file rules after these.
         if (!searchable && !"false".equals(mode)) {
             spec.dtoImport("com.fasterxml.jackson.annotation.JsonView");
+        }
+    }
+
+    /**
+     * The package an enumeration of another domain is written in: its domain's enumeration namespace, or -
+     * where that domain names none - its entity namespace, as the domain's own code places it.
+     */
+    private static String enumPackage(String typeName) {
+        String declared = componentPackage(typeName);
+        if (declared != null && !declared.isEmpty()) return declared;
+        try {
+            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            io.elasticore.base.model.DataModelComponent c = ctx == null ? null : ctx.findModelComponent(typeName);
+            if (c == null) return null;
+            return ctx.getDomain(c.getIdentity().getDomainId()).getModel().getNamespace("entity");
+        } catch (RuntimeException notInTheModel) {
+            return null;
         }
     }
 

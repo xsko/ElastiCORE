@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules;
 
 import io.elasticore.base.model.pub.rules.base.ControllerBaseRules;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
+import io.elasticore.base.model.pub.rules.base.ServiceStateRules;
 import io.elasticore.base.model.pub.rules.ddd.DddCommandRules;
 import io.elasticore.base.model.pub.rules.ddd.DddStateRules;
 
@@ -23,7 +24,8 @@ import java.util.Set;
  * The generator records only the facts that check is written from, as the run wrote them:
  * <ul>
  *   <li>the operations the controller serves: read (GET /{key}, POST /search or POST /export), create (POST),
- *       update (PUT, PUT /batch), delete (DELETE /{key}, POST /delete), then each command (ddd, hexagonal);</li>
+ *       update (PUT, PUT /batch), delete (DELETE /{key}, POST /delete), then each command (ddd, hexagonal; in
+ *       layered, each move of states:);</li>
  *   <li>whether the service checks anything (ServiceAccessRules) - and, where it does, the arguments of its
  *       AccessPolicy (policyArguments), the @owner identity it compares a row by, and whether create needs a
  *       signed-in caller (an entity keyed by its owner);</li>
@@ -127,6 +129,12 @@ public final class SchemaActions {
                 if (!out.contains(cmd.name())) out.add(cmd.name());
             }
         }
+        // The moves a layered CoreService writes (issue 320).
+        if (control.hasRule(ServiceStateRules.CONTROL_RULE)) {
+            for (String cmd : ServiceStateRules.commands(e)) {
+                if (!out.contains(cmd)) out.add(cmd);
+            }
+        }
         return out;
     }
 
@@ -146,6 +154,11 @@ public final class SchemaActions {
             }
         }
         if (entity.hasRule(DddStateRules.DELETE_RULE) && DddStateRules.guardsDelete(e)) out.add(DELETE);
+        // Where the layered CoreService writes the lifecycle (issue 320): its moves, and its delete guard.
+        if (entity.hasRule(ServiceStateRules.ENTITY_RULE) && ServiceStateRules.writes(e)) {
+            out.addAll(ServiceStateRules.commands(e));
+            if (DddStateRules.guardsDelete(e)) out.add(DELETE);
+        }
         return out;
     }
 

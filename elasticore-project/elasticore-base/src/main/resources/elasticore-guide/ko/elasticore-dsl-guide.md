@@ -380,18 +380,22 @@ SalesOrder:
   layered 도 3.0.261125 부터 그렇습니다(그 전에는 아무 말 없었음): `... declares commands: (ddd-command), which the selected rules do not enforce ...
   The commands are not served, and the TypeScript client offers none.` TypeScript 클라이언트는 서버가 제공하는 곳에서만 명령 함수를
   씁니다(그 전에는 layered 나 `@editable` 루트의 클라이언트가 없는 엔드포인트를 불러 404 였음).
+  3.1 부터 layered 엔티티의 **`states:` 이동**은 그 CoreService 의 명령입니다("생명주기", 9. layered 에서); 이동이 아닌
+  명령이나 `commands:` 가 파라미터를 준 이동은 여전히 경고하고 제공하지 않습니다.
 - **`@editable` 필드가 하나도 없는 루트**는 PUT(`update`, `batchUpdate`)을 만들지 않습니다: API 는
   생성·조회·삭제와 명령입니다.
 
-### 생명주기 (`states:`) - DDD 번들
-> **동작:** ddd, hexagonal · **안 됨:** layered (경고)
+### 생명주기 (`states:`)
+> **동작:** ddd, hexagonal (행위 클래스에서); layered 는 3.1 부터 (CoreService 에서, 이동만 - 9.); JPA, MyBatis,
+> MongoDB (layered); Java, Kotlin · **안 됨:** ddd·hexagonal 의 `@editable` 루트 (경고)
 
 "주문은 접수(PLACED)로 시작해서, 배송하면 SHIPPED, 취소하면 CANCELLED" 처럼 **상태가 어디서 어디로만
 바뀌는 규칙**은 코드 대신 DSL 에 씁니다. 명령 메서드(`ship()`, `cancel()`)의 본문까지 생성되므로
 행위 클래스에 손으로 쓸 것이 없습니다.
 
-layered 에서는 빌드가 `states:` 를 지키지 않는다고 경고합니다(`elasticore-env-guide.md` 7-1). layered 번들에 `ddd-state` 를 더하면
-초기 상태만 정해지고, 행위 클래스가 없는 루트(layered, 또는 `@editable` 루트)의 생명주기는 이렇게 알립니다(3.0.261125 부터):
+layered 에서는(3.1 부터) 같은 `states:` 가 행위 클래스 대신 엔티티의 CoreService 에 쓰입니다: 엔티티는 평범한
+데이터로 남고, 이동마다 자기 훅을 가진 명령이 됩니다 - 9. 을 보세요. ddd·hexagonal 에서 `@editable` 루트(행위 클래스
+없음)의 생명주기는 이렇게 알립니다(3.0.261125 부터):
 `[Product] Device states.status: the commands approve, reject, revoke are written only for a root with a behaviour class (a root that is
 not @editable, with architecture = 'ddd' or 'hexagonal'); Device gets its initial state only.`
 
@@ -607,13 +611,15 @@ HTTP/1.1 409
 - `delete:` 가 없으면 삭제는 생명주기와 무관합니다 (예전과 같음). `delete: []` 는 어떤 상태에서도 지울 수 없음입니다.
   누가 지울 수 있는지는 `@access(delete=admin)` 이 정합니다.
 - `delete` 는 이제 생명주기의 예약어입니다 (예전에 `delete: A -> B` 를 명령으로 쓰던 모델은 이름을 바꾸세요 - 경고가 나옴).
-- 행위 클래스가 있는(나뉜) 루트에만 생성됩니다. `@editable` 루트처럼 나뉘지 않으면 DSL 경고 후 검사 없음.
+- 행위 클래스가 있는(나뉜) 루트에서, 그리고 layered 에서는 CoreService 에서 생성됩니다(9.). ddd·hexagonal 의
+  `@editable` 루트는 나뉘지 않으므로 DSL 경고 후 검사 없음.
 - JPA 콜백이므로 JPQL 일괄 삭제(`DELETE FROM ...`), 네이티브 SQL, DB 의 `ON DELETE CASCADE` 는 거치지 않습니다.
 - 루트에 불변식(`@invariant`, `@min` 등)이 있으면 JPA 가 클래스당 `@PreRemove` 하나만 허용하므로 검사가
   불변식 쪽 `markBeingRemoved()` 안에서 먼저 불립니다. 동작은 같습니다.
 
 #### 7. 상태에 들어간 시각 (`@stamp`)
-> **동작:** ddd, hexagonal · **안 됨:** layered (경고)
+> **동작:** ddd, hexagonal; layered 는 3.1 부터 (CoreService 의 명령이 기록 - 9.) · **안 됨:** ddd·hexagonal 의 `@editable`
+> 루트 (경고)
 
 "언제 발송됐나", "언제 취소됐나" - 시간 필드에 상태 이름을 적으면, 행을 그 상태로 옮기는 명령이
 시각을 기록합니다. Since: 3.0 (3.0.261106-rc11)
@@ -669,9 +675,8 @@ public void cancel() {
 - JPA 와 MyBatis 모두 (`ddd-mybatis-springboot`, `hexagonal-mybatis-springboot`): 엔티티의 명령 안에 있는 줄이고,
   어댑터의 UPDATE 가 저장합니다. Java 와 Kotlin.
 - 행을 만든 시각은 stamp 가 아닙니다: 시작 상태는 어떤 명령으로도 들어가지 않습니다. `createdAt: timestamp @default(now)` 를 쓰세요.
-- 생명주기의 나머지와 같이, 행위 클래스가 있는(나뉜) 루트에만 생성됩니다. `@editable` 루트에서는 경고가 나고
-  필드는 보통의(쓸 수 있는) 필드로 남습니다. layered 번들은 경고 `..., which the selected rules do not enforce`
-  에 `@stamp (ddd-state)` 를 적어 알립니다.
+- 생명주기의 나머지가 생성되는 곳에서 생성됩니다: 행위 클래스가 있는(나뉜) 루트, 그리고 layered 에서는 CoreService 의
+  명령(9.). ddd·hexagonal 의 `@editable` 루트에서는 경고가 나고 필드는 보통의(쓸 수 있는) 필드로 남습니다.
 - **상속 필드**: `@abstract` 부모의 `@stamp` 는 그 부모를 `@extend` 하는 나뉜 루트마다, 그 루트의 생명주기로 기록됩니다.
 - **쓸 수 없는 `@stamp` 는 빌드를 멈춥니다** (나뉜 루트에서, 아래 표). 이유도 함께 나옵니다: 필드가 생명주기의 것이라,
   빼 버리면 아무것도 쓰지 않는 컬럼이 되기 때문입니다.
@@ -697,12 +702,90 @@ public void cancel() {
 | `@stamp names CANCELLED, which status and fee both have` | 두 생명주기에 같은 상태가 있음 | **빌드 실패** - `@stamp(status.CANCELLED)` 로 쓰세요 |
 | `@stamp names READY, which no move of states.status enters` | 시작 상태뿐이거나 어떤 명령도 가지 않는 상태 | **빌드 실패** - 만든 시각은 `@default(now)` |
 | `@stamp is String, not a time` | 필드가 `date`, `datetime`, `timestamp` 가 아님 | **빌드 실패** |
-| `@stamp: written only for a root with a behaviour class` | `@editable` 루트 | 기록 안 함. 필드는 쓸 수 있는 채로 |
+| `@stamp: written only for a root with a behaviour class` | `@editable` 루트 (ddd, hexagonal) | 기록 안 함. 필드는 쓸 수 있는 채로 |
+| `commands: gives it parameters - a command with parameters is written for architecture = 'ddd' or 'hexagonal' only` | layered: `commands:` 가 이동에 파라미터를 줌 | 그 이동은 생성 안 함 (엔드포인트·검사 없음); 나머지는 생성 |
+| `has no service to write them in (@expose or @service)` | layered: 엔티티에 CoreService 가 없음 | 초기 상태만 |
+| `is @readonly, and no command changes it` | layered: `@readonly` 엔티티 | 초기 상태만 |
+| `a command names its row by a single key` | layered: 복합 키 | 초기 상태만 |
+| `has no states:; it is stamped only by an entity that extends` | layered: `states:` 가 없는 엔티티의 `@stamp` | 그것을 `@extend` 하고 그 상태로 옮기는 엔티티만 기록 |
 
 경고는 `elcore3` 출력 끝의 `[elcore3] DSL validation warnings:` 아래에 모여 나옵니다. 빌드는 멈추지 않으므로
 생성 후 이 목록을 꼭 확인하세요. 생명주기가 빠지면 명령이 추상 메서드로 돌아가고, 행위 클래스에는 예외를 던지는
 틀이 다시 들어갑니다(고친 클래스에는 병합): 프로젝트는 빌드되고, 생명주기를 고치거나 규칙을 쓸 때까지 그 명령은 500 입니다.
 병합이 닿지 않는 행위 클래스(`KEPT(yours ...)`, `SKIP(user-owned)`, `merge = false`)는 틀을 받지 않고, 빠진 메서드를 컴파일러가 알려 줍니다.
+
+#### 9. layered 에서: CoreService 의 생명주기
+> **동작:** layered 는 3.1 부터 - JPA, MyBatis, MongoDB; Java, Kotlin · **안 됨:** `commands:` 가 파라미터를 준 이동 (경고)
+
+많은 팀이 일부러 layered 를 씁니다: 컨트롤러, 서비스, 리포지토리, 그리고 평범한 데이터인 엔티티. 같은 `states:` 가
+그런 팀이 규칙을 찾는 곳인 **CoreService** 에 쓰입니다 - 행위 클래스도, 새 DSL 단어도 없습니다. `states:` 를 쓰는 것이
+켜는 방법입니다: `states:` 가 없는 layered 엔티티는 전과 같은 것을 생성합니다.
+
+```yaml
+Device:
+  meta: entity @root @expose(20) @access(read=user, create=user, update=user, approve=admin)
+  fields:
+    deviceId:   long @id @sequence
+    status:     DeviceStatus
+    approvedAt: timestamp @stamp(APPROVED)
+  states:
+    status:
+      initial: REQUESTED
+      approve: REQUESTED -> APPROVED
+      revoke:  REQUESTED, APPROVED -> REVOKED
+      delete:  REVOKED
+```
+
+| 생성되는 것 | 내용 |
+|---|---|
+| `private DeviceStatus status = DeviceStatus.REQUESTED` | 시작 상태, 엔티티에 |
+| `DeviceCoreService.approve(deviceId)` | 읽기 (404) -> `accessWrite(entity, "approve")` -> `requireStatus(...)` (409 `state.Device.status.approve`) -> 이동 -> `@stamp` 시각 -> `onApprove(entity)` -> 저장, 한 트랜잭션 |
+| `protected void onApprove(Device entity)` | 비어 있음. 할 일이 더 있으면 `DeviceService`(개발자 것)에서 재정의: 이동 뒤, 저장 전에 불리고, 여기서 던지면 명령이 거절됩니다 - 아무것도 저장되지 않음 |
+| `POST /api/{domain}/device/{deviceId}/approve` | 컨트롤러 메서드 (새 엔드포인트처럼, 고친 컨트롤러에도 더해짐) |
+| `checkDeletable(entity)` | `delete:` - id 로, 키로(`POST /delete`), 검색으로 지우기 전에 409 `state.Device.status.delete`: 검색이 찾은 행은 하나라도 지우기 전에 모두 검사 |
+| DTO 의 `status`, `approvedAt` | **읽기 전용**: 생성·수정 요청이 보내도 그대로 남습니다 (`@JsonProperty(READ_ONLY)`, 매퍼도 쓰지 않음). 그래서 어떤 수정도 이동을 건너뛰지 못합니다 |
+| TypeScript `canApprove(dto)`, `approve(deviceId)`, `canDelete(dto)` | ddd 와 같음; `DeviceFields` 에서 stamp 와 상태는 `readOnly: true` |
+| `GET /schema/info` (`schemaInfo: model`) | `actions.operations` 에 `approve` 와 `delete` 가 `["state"]` 로, ddd 와 같이 |
+
+생성 결과 (`DeviceCoreService`, JPA Java):
+
+```java
+@Transactional
+public DeviceDTO approve(Long deviceId) {
+    Device entity = helper.getDevice().findById(deviceId)
+            .orElseThrow(() -> new EntityNotFoundException("Device " + deviceId + " not found"));
+    accessWrite(entity, "approve");
+    try {
+        requireStatus(entity, "approve", DeviceStatus.REQUESTED);
+        entity.setStatus(DeviceStatus.APPROVED);
+        entity.setApprovedAt(java.time.Instant.now());
+        onApprove(entity);
+        return PetMapper.toDTO(helper.getDevice().save(entity));
+    } catch (RuntimeException refused) {
+        throw io.elasticore.springboot3.entity.RefusedWrite.discard(helper.getEntityManager(), entity, refused);
+    }
+}
+
+/** Called by approve once the Device has moved, before it is saved. Empty; override it in DeviceService. */
+protected void onApprove(Device entity) {
+}
+```
+
+MyBatis 는 서비스의 `write(entity)` 로 저장하고 행을 다시 읽습니다; MongoDB 는 문서를 씁니다 (트랜잭션 없음: 훅이
+쓰기 전에 불리므로 거절되면 문서는 그대로). Kotlin 은 같은 것을 `open fun approve(deviceId: Long)` 으로 씁니다.
+
+- **누가 할 수 있나**: `@access(approve=admin)`; `@access` 가 적지 않은 작업은 `*`, 없으면 관리자 - ddd 와 같이
+  (`AccessPolicy` 가 모든 작업을 그렇게 읽음). `@access` 가 없으면 검사도 없습니다. 행의 소유자는 수정처럼 비교합니다 (404).
+- **ddd 가 받는 모든 형태**: 시작 상태 여러 개(`REQUESTED, APPROVED -> REVOKED`), 생명주기 두 개를 옮기는 명령 하나(어느 것이
+  옮기기 전에 모두 검사), `@stamp(field.STATE)`, `@stamp(A, B)`, 그리고 상속한 `@stamp` - 부모를 extend 한 엔티티가
+  기록합니다.
+- **이동만**: `commands:` 가 파라미터를 준 이동은 생성하지 않고 빌드가 알립니다; 파라미터를 빼거나 그 명령을
+  `DeviceService` 에 쓰세요. 이동이 아닌 `commands:` 명령은 전처럼 경고합니다("업무 명령").
+- **경고하고 초기 상태만**: 서비스가 없는 엔티티(`@expose` 나 `@service` 없음), `@readonly` 엔티티, 복합 키 (8. 의
+  표).
+- 수정 경로는 상태를 검사하지 않습니다: 상태를 바꿀 수 없기 때문입니다.
+- layered 번들에 `ddd-state` 를 더해도 더 바뀌는 것은 없습니다: 생명주기는 CoreService 에 한 번 쓰입니다.
+- ddd 와 hexagonal 은 바뀌지 않습니다: 루트의 생명주기는 행위 클래스에 남고, `@editable` 루트는 경고를 그대로 받습니다.
 
 ---
 

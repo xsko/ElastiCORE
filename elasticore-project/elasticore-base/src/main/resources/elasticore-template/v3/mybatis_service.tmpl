@@ -70,7 +70,7 @@ public class ${className} {
     @Transactional
     public long delete(${searchDTOClassName} searchDTO) {
         ${accessDeleteBySearch}
-        List<${entityClassName}> found = ${qryRef}.findBySearch(searchDTO, ${ownerArg}, null, null, null);
+        List<${entityClassName}> found = ${qryRef}.findBySearch(searchDTO, ${ownerArg}, null, null, null);${deleteFound}
         for (${entityClassName} each : found) {
             deleteRow(${pkOfEach});
         }

@@ -239,7 +239,7 @@ public class SchemaInfoGenerationTest {
     /**
      * The actions part: what the caller's actions are decided from, as each mode writes it - the service's
      * AccessPolicy arguments, the owner it compares, the operations the controller serves and those the row's
-     * state decides. Commands and a lifecycle are written for a split root (ddd, hexagonal), not in layered.
+     * state decides. A lifecycle is written for a split root (ddd, hexagonal) and in a layered CoreService.
      */
     @Test
     public void theActionsFactsAsEachModeWritesThem() throws Exception {
@@ -269,7 +269,9 @@ public class SchemaInfoGenerationTest {
                 String operations = "split".equals(run[3])
                         // Nothing @editable on a split root: no update; its lifecycle moves cancel and guards delete.
                         ? "\"operations\":{\"read\":[],\"create\":[],\"delete\":[\"state\"],\"cancel\":[\"state\"]}}"
-                        : "\"operations\":{\"read\":[],\"create\":[],\"update\":[],\"delete\":[]}}";
+                        // Layered keeps update; its CoreService moves cancel and guards delete (issue 320).
+                        : "\"operations\":{\"read\":[],\"create\":[],\"update\":[],\"delete\":[\"state\"],"
+                                + "\"cancel\":[\"state\"]}}";
                 assertTrue(json.contains(policy + operations), what + "\n" + json);
                 // No @access, no @owner, no @password: the service checks nothing.
                 assertTrue(

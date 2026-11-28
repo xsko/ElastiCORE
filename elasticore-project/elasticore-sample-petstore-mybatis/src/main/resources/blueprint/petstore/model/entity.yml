@@ -1,9 +1,10 @@
 # The pet store's model (elasticore-sample-petstore), read by the layered
 # bundle over MyBatis. What differs from the hexagonal sample is what the
 # layered bundle does not do for a model: an order holds its customer's id
-# itself (customerId, with the relation joined on it), and pricing and the
-# order's state are the service's (PurchaseOrderService), not @compute or
-# states:.
+# itself (customerId, with the relation joined on it), and pricing is the
+# service's (PurchaseOrderService), not @compute. The order's lifecycle is
+# states:, which the layered bundle writes in PurchaseOrderCoreService
+# (ship, cancel, the delete guard) - the entity stays plain data.
 entity:
 
   # ---- catalog: reference data, edited by the shop ----------------------
@@ -82,14 +83,15 @@ entity:
   # ---- orders -----------------------------------------------------------------
 
   PurchaseOrder:
-    # 주문은 로그인한 고객이 자기 것으로, 조회는 본인, 삭제는 관리자
-    meta: entity @root @expose(20) @owner(customerId) @access(read=owner, create=user) @terms(order, purchase, 구매) -- 주문
+    # 주문은 로그인한 고객이 자기 것으로, 조회·취소는 본인, 발송·삭제는 관리자
+    meta: entity @root @expose(20) @owner(customerId) @access(read=owner, create=user, cancel=owner) @terms(order, purchase, 구매) -- 주문
     fields:
       orderId:         string(36) @id @genid
       customerId:      long @search(eq)                    # 주문한 고객 (owner)
       customer:        Customer @ManyToOne @joinBy(customerId)
       orderDate:       date @search(between)
-      status:          OrderStatus @search(eq)
+      status:          OrderStatus @search(eq)             # states: 가 바꾼다 (요청은 못 씀)
+      shippedAt:       timestamp @stamp(SHIPPED)           # ship 이 기록
       deliveryAddress: Address @Embedded                   # 없으면 고객의 집 주소
       creditCard:      CreditCard! @Embedded
       totalWithoutVat: money(12.2) @default(0)
@@ -100,6 +102,12 @@ entity:
       total:           money(12.2) @default(0) @search(between)
       lines:           List<OrderLine> @OneToMany(mappedBy="order") @dtype(List<OrderLineDTO>) @minsize(1, 'the cart is empty')
       version:         long @jpa:Version
+    states:
+      status:
+        initial: PLACED
+        ship:    PLACED -> SHIPPED       # POST /{orderId}/ship - 관리자 (@access 가 적지 않은 작업)
+        cancel:  PLACED -> CANCELLED     # POST /{orderId}/cancel - 주문한 고객
+        delete:  CANCELLED               # 취소한 주문만 지운다
 
   OrderLine:
     meta: entity -- 주문 줄 (주문과 함께 쓰이고 지워진다)

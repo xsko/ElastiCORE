@@ -248,6 +248,14 @@ public final class RuleCatalog {
                 return new io.elasticore.base.model.pub.rules.base.ServiceAccessRules();
             }
         });
+        // states: in the layered CoreService (issue 320): a command per move, the delete guard, @stamp.
+        // Writes nothing under the DDD bundles, whose roots have a behaviour class for it.
+        c.register("jpa-service-state", new Factory() {
+            @Override
+            public CodeRules create() {
+                return new io.elasticore.base.model.pub.rules.base.ServiceStateRules();
+            }
+        });
         // @signin(refresh=request): a filter that reads the signed-in row again on each request.
         c.register("spring-signin-refresh", new Factory() {
             @Override
@@ -641,6 +649,7 @@ public final class RuleCatalog {
                 "jpa-write-guard",
                 "jpa-value-object-boundary",
                 "jpa-service-access",
+                "jpa-service-state",
                 "spring-signin-refresh",
                 "jpa-on-delete",
                 "jpa-count",
@@ -679,6 +688,7 @@ public final class RuleCatalog {
                 "jpa-write-guard",
                 "jpa-value-object-boundary",
                 "jpa-service-access",
+                "jpa-service-state",
                 "spring-signin-refresh",
                 "jpa-on-delete",
                 "jpa-count",
@@ -719,6 +729,7 @@ public final class RuleCatalog {
                 "jpa-write-guard",
                 "jpa-value-object-boundary",
                 "jpa-service-access",
+                "jpa-service-state",
                 "spring-signin-refresh",
                 "jpa-on-delete",
                 "jpa-count",
@@ -757,6 +768,7 @@ public final class RuleCatalog {
                 "jpa-write-guard",
                 "jpa-value-object-boundary",
                 "jpa-service-access",
+                "jpa-service-state",
                 "spring-signin-refresh",
                 "jpa-on-delete",
                 "jpa-count",
@@ -861,6 +873,7 @@ public final class RuleCatalog {
                 "jpa-write-guard",
                 "jpa-value-object-boundary",
                 "jpa-service-access",
+                "jpa-service-state",
                 "spring-signin-refresh",
                 "jpa-on-delete",
                 "jpa-count",

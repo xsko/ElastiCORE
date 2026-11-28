@@ -86,7 +86,7 @@ public class ${className} {
      */
     public long delete(${searchDTOClassName} searchDTO) {
         ${accessDeleteBySearch}
-        List<${entityClassName}> found = mongo.find(query(searchDTO, ${ownerArg}), ${entityClassName}.class);
+        List<${entityClassName}> found = mongo.find(query(searchDTO, ${ownerArg}), ${entityClassName}.class);${deleteFound}
         for (${entityClassName} each : found) {
             deleteRow(${pkOfEach});
         }

@@ -380,18 +380,22 @@ SalesOrder:
   In layered too, from 3.0.261125 (before, without a word): `... declares commands: (ddd-command), which the selected rules do not enforce ...
   The commands are not served, and the TypeScript client offers none.` The TypeScript client writes a command's function only where the
   server serves it (before, a layered or `@editable` root's client called an endpoint that does not exist: 404).
+  Since 3.1 a layered entity's **moves of `states:`** are commands of its CoreService ("Lifecycle", 9. In layered); a command that
+  is no move, or a move `commands:` gives parameters, is still said and not served.
 - A **root with no `@editable` field at all** does not get PUT (`update`, `batchUpdate`): its API is
   create, read, delete and commands.
 
-### Lifecycle (`states:`) - DDD bundle
-> **Works in:** ddd, hexagonal · **Not in:** layered (warning)
+### Lifecycle (`states:`)
+> **Works in:** ddd, hexagonal (in the behavior class); layered since 3.1 (in the CoreService, the moves only - 9.); JPA, MyBatis,
+> MongoDB (layered); Java, Kotlin · **Not in:** an `@editable` root under ddd or hexagonal (warning)
 
 A **rule that a state changes only from
 here to there** - "an order starts as PLACED, becomes SHIPPED when shipped and CANCELLED when cancelled" - is written in the DSL instead of in code. The bodies of the command methods (`ship()`, `cancel()`) are generated too, so
 there is nothing to write by hand in the behavior class.
 
-In layered the build warns that `states:` is not enforced (`elasticore-env-guide.md` 7-1). Adding `ddd-state` to the layered bundle
-sets the initial state only, and a lifecycle on a root without a behavior class (layered, or an `@editable` root) is said (since 3.0.261125):
+In layered (since 3.1) the same `states:` is written in the entity's CoreService rather than in a behavior class: the entity stays
+plain data, and each move is a command with a hook of its own - see 9. Under ddd or hexagonal, a lifecycle on an `@editable` root
+(no behavior class) is said (since 3.0.261125):
 `[Product] Device states.status: the commands approve, reject, revoke are written only for a root with a behaviour class (a root that is
 not @editable, with architecture = 'ddd' or 'hexagonal'); Device gets its initial state only.`
 
@@ -607,13 +611,15 @@ HTTP/1.1 409
 - Without `delete:`, deletion is unrelated to the lifecycle (as before). `delete: []` means it cannot be deleted in any state.
   Who may delete is decided by `@access(delete=admin)`.
 - `delete` is now a reserved word of the lifecycle (a model that used `delete: A -> B` as a command before must rename it - a warning is shown).
-- It is generated only on a root that has a behavior class (a split root). If it is not split, like an `@editable` root, there is a DSL warning and no check.
+- It is generated on a root that has a behavior class (a split root), and in layered in the CoreService (9.). An `@editable` root
+  under ddd or hexagonal is not split: there is a DSL warning and no check.
 - Because it is a JPA callback, it is not applied to JPQL bulk delete (`DELETE FROM ...`), native SQL or the DB's `ON DELETE CASCADE`.
 - If the root has invariants (`@invariant`, `@min` and so on), JPA allows only one `@PreRemove` per class, so the check is
   called first inside the invariant side's `markBeingRemoved()`. The behavior is the same.
 
 #### 7. When a state was entered (`@stamp`)
-> **Works in:** ddd, hexagonal · **Not in:** layered (warning)
+> **Works in:** ddd, hexagonal; layered since 3.1 (the CoreService's command writes it - 9.) · **Not in:** an `@editable` root
+> under ddd or hexagonal (warning)
 
 "When was it sent?", "when was it cancelled?" - write the state on a time field, and the command that moves the row into that
 state records the time. Since: 3.0 (3.0.261106-rc11)
@@ -669,9 +675,8 @@ public void cancel() {
 - JPA and MyBatis alike (`ddd-mybatis-springboot`, `hexagonal-mybatis-springboot`): the line is in the entity's command, and the
   adapter's UPDATE stores it. Java and Kotlin.
 - The time a row is made is not a stamp: the initial state is entered by no command. Use `createdAt: timestamp @default(now)`.
-- Generated only on a root with a behavior class (a split root), like the rest of the lifecycle. On an `@editable` root there is a
-  warning, and the field stays an ordinary writable one; the layered bundle names `@stamp (ddd-state)` in its warning
-  `..., which the selected rules do not enforce`.
+- Generated where the rest of the lifecycle is: on a root with a behavior class (a split root), and in layered by the CoreService's
+  command (9.). On an `@editable` root under ddd or hexagonal there is a warning, and the field stays an ordinary writable one.
 - **Inherited fields**: a `@stamp` on an `@abstract` parent is stamped by each split root that `@extend`s it, with that root's lifecycle.
 - **A `@stamp` that cannot be written stops the build** on a split root (the table below), with the reason: the field is the
   lifecycle's, so left out it would be a column nothing ever writes.
@@ -697,12 +702,90 @@ public void cancel() {
 | `@stamp names CANCELLED, which status and fee both have` | Two lifecycles have the state | **Build fails** - write `@stamp(status.CANCELLED)` |
 | `@stamp names READY, which no move of states.status enters` | Only the initial state, or a state no command reaches | **Build fails** - for when a row is made, `@default(now)` |
 | `@stamp is String, not a time` | The field is not a `date`, `datetime` or `timestamp` | **Build fails** |
-| `@stamp: written only for a root with a behaviour class` | `@editable` root | Not stamped; the field stays writable |
+| `@stamp: written only for a root with a behaviour class` | `@editable` root (ddd, hexagonal) | Not stamped; the field stays writable |
+| `commands: gives it parameters - a command with parameters is written for architecture = 'ddd' or 'hexagonal' only` | Layered: `commands:` gives a move parameters | That move is not written (no endpoint, no check); the others are |
+| `has no service to write them in (@expose or @service)` | Layered: the entity has no CoreService | Initial state only |
+| `is @readonly, and no command changes it` | Layered: a `@readonly` entity | Initial state only |
+| `a command names its row by a single key` | Layered: a composite key | Initial state only |
+| `has no states:; it is stamped only by an entity that extends` | Layered: a `@stamp` on an entity without `states:` | Stamped only by an entity that `@extend`s it and moves into the state |
 
 Warnings are collected under `[elcore3] DSL validation warnings:` at the end of the `elcore3` output. The build does not stop, so
 be sure to check this list after generation. If a lifecycle is dropped, the command goes back to an abstract method, and the behavior class gets the
 skeleton that throws again (merged into an edited one): the project builds, and the command answers 500 until you fix the lifecycle or write the rule.
 A behavior class the merge does not reach (`KEPT(yours ...)`, `SKIP(user-owned)`, `merge = false`) gets no skeleton, and the compiler names the missing method.
+
+#### 9. In layered: the lifecycle in the CoreService
+> **Works in:** layered since 3.1 - JPA, MyBatis, MongoDB; Java, Kotlin · **Not in:** a move `commands:` gives parameters (warning)
+
+Many teams keep layered on purpose: controller, service, repository, and the entity plain data. The same `states:` is written
+there in the **CoreService**, where such a team looks for the rule - no behavior class, no new DSL word. Declaring `states:`
+is the opt-in: a layered entity without it generates what it did.
+
+```yaml
+Device:
+  meta: entity @root @expose(20) @access(read=user, create=user, update=user, approve=admin)
+  fields:
+    deviceId:   long @id @sequence
+    status:     DeviceStatus
+    approvedAt: timestamp @stamp(APPROVED)
+  states:
+    status:
+      initial: REQUESTED
+      approve: REQUESTED -> APPROVED
+      revoke:  REQUESTED, APPROVED -> REVOKED
+      delete:  REVOKED
+```
+
+| Generated | Content |
+|---|---|
+| `private DeviceStatus status = DeviceStatus.REQUESTED` | The start state, on the entity |
+| `DeviceCoreService.approve(deviceId)` | Load (404) -> `accessWrite(entity, "approve")` -> `requireStatus(...)` (409 `state.Device.status.approve`) -> move -> `@stamp` times -> `onApprove(entity)` -> save, in one transaction |
+| `protected void onApprove(Device entity)` | Empty. Override it in `DeviceService` (yours) for more work: it runs after the move and before the save, and what it throws refuses the command - nothing is saved |
+| `POST /api/{domain}/device/{deviceId}/approve` | The controller method (added to a controller you edited, as any new endpoint is) |
+| `checkDeletable(entity)` | `delete:` - 409 `state.Device.status.delete` before a delete by id, by key (`POST /delete`) and by search: every row a search found is checked before any is deleted |
+| DTO `status`, `approvedAt` | **Read-only**: a create or update that sends them leaves them as they are (`@JsonProperty(READ_ONLY)`, the mapper does not write them), so no update skips a move |
+| TypeScript `canApprove(dto)`, `approve(deviceId)`, `canDelete(dto)` | As for ddd; the stamp and the state are `readOnly: true` in `DeviceFields` |
+| `GET /schema/info` (`schemaInfo: model`) | `actions.operations` lists `approve` and `delete` with `["state"]`, as for ddd |
+
+Generated (`DeviceCoreService`, JPA Java):
+
+```java
+@Transactional
+public DeviceDTO approve(Long deviceId) {
+    Device entity = helper.getDevice().findById(deviceId)
+            .orElseThrow(() -> new EntityNotFoundException("Device " + deviceId + " not found"));
+    accessWrite(entity, "approve");
+    try {
+        requireStatus(entity, "approve", DeviceStatus.REQUESTED);
+        entity.setStatus(DeviceStatus.APPROVED);
+        entity.setApprovedAt(java.time.Instant.now());
+        onApprove(entity);
+        return PetMapper.toDTO(helper.getDevice().save(entity));
+    } catch (RuntimeException refused) {
+        throw io.elasticore.springboot3.entity.RefusedWrite.discard(helper.getEntityManager(), entity, refused);
+    }
+}
+
+/** Called by approve once the Device has moved, before it is saved. Empty; override it in DeviceService. */
+protected void onApprove(Device entity) {
+}
+```
+
+MyBatis saves with the service's `write(entity)` and reads the row back; MongoDB writes the document (no transaction: the hook
+runs before the write, so a refusal leaves the document as it was). Kotlin writes the same as `open fun approve(deviceId: Long)`.
+
+- **Who may give it**: `@access(approve=admin)`; an operation `@access` does not name takes `*`, else the administrator - as in ddd
+  (and as `AccessPolicy` reads every operation). Without `@access` there is no check. The row's owner is compared as for an update (404).
+- **Every form ddd takes**: several start states (`REQUESTED, APPROVED -> REVOKED`), one command of two lifecycles (each is checked
+  before either moves), `@stamp(field.STATE)`, `@stamp(A, B)`, and an inherited `@stamp`, which the entity that extends the parent
+  writes.
+- **Moves only**: a move whose command `commands:` gives parameters is not written - the build says so; drop the parameters, or write
+  the command in `DeviceService`. A command of `commands:` that is no move is said as before ("Business commands").
+- **Said, initial state only**: an entity without a service (`@expose` or `@service`), a `@readonly` one, a composite key (the table
+  in 8.).
+- The update path does not check the state: it cannot change it.
+- Adding `ddd-state` to a layered bundle changes nothing more: the lifecycle is written once, in the CoreService.
+- Under ddd and hexagonal nothing changes: a root's lifecycle stays in its behavior class, and an `@editable` root keeps its warning.
 
 ---
 

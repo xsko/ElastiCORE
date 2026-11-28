@@ -69,7 +69,7 @@ public class ${className} {
     public long delete(${searchDTOClassName} searchDTO) {
         ${accessDeleteBySearch}
         Specification<${entityClassName}> specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose};
-        List<${entityClassName}> found = ${qryRef}.findAll(specification);
+        List<${entityClassName}> found = ${qryRef}.findAll(specification);${deleteFound}
         for (${entityClassName} each : found) {
             ${cmdRef}.delete(${deleteEachOpen}each${deleteEachClose});
         }

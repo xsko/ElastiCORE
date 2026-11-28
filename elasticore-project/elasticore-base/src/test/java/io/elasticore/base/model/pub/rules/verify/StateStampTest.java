@@ -342,27 +342,59 @@ public class StateStampTest {
                 brokenLog);
     }
 
-    /** The layered bundle writes no lifecycle: its warning names the stamp too. */
+    /**
+     * The layered bundle writes the lifecycle in the CoreService (issue 320): the stamps there, an inherited one
+     * by the entity that extends its parent; nothing is said to be unenforced, and a stamp on an entity without
+     * states: is said.
+     */
     @Test
-    public void theLayeredBundleSaysItIsNotEnforced() throws Exception {
+    public void theLayeredBundleStampsInTheCoreService() throws Exception {
+        assertFalse(layeredLog.contains("which the selected rules do not enforce"), layeredLog);
         assertTrue(
-                layeredLog.contains(
-                        "StShipment declares states: and @stamp (ddd-state), which the selected rules do not enforce"),
+                layeredLog.contains("[Stshop] StDoc.postedAt @stamp: StDoc has no states:; it is stamped only by an"
+                        + " entity that extends StDoc, declares states: and moves into the state."),
                 layeredLog);
+        String shipment = squeezedFile(layered, "StShipmentCoreService.java");
         assertTrue(
-                layeredLog.contains("StDoc declares @stamp (ddd-state), which the selected rules do not enforce"),
-                layeredLog);
-        // The value the build script takes - 'ddd', not the enum's DOMAIN_MODEL.
-        assertTrue(layeredLog.contains("with architecture = 'ddd' or 'hexagonal'."), layeredLog);
-        // The bundle is the selection (no list in env.yml): it is named, with the set it lacks - which,
-        // added to it, sets the initial state only (issue 320).
+                shipment.contains("entity.setStatus(StStatus.SENT);\n"
+                        + "entity.setSentAt(java.time.Instant.now());\n"
+                        + "entity.setEndedAt(java.time.Instant.now());\n"
+                        + "entity.setTwiceAt(java.time.Instant.now());\n"
+                        + "onSend(entity);"),
+                shipment);
         assertTrue(
-                layeredLog.contains(
-                        "The jpa-springboot-v3 bundle does not carry ddd-state, and adding it to this bundle"
-                                + " sets the initial state only"),
-                layeredLog);
-        assertFalse(layeredLog.contains("replaces the architecture's bundle"), layeredLog);
-        assertFalse(layeredLog.contains("domain-model"), layeredLog);
+                shipment.contains("entity.setFee(StFee.PAID);\nentity.setPaidOn(java.time.LocalDate.now());"),
+                shipment);
+        // A command of two lifecycles: each checked, then each moved and stamped - a stamp named by its lifecycle.
+        assertTrue(
+                shipment.contains("requireStatus(entity, \"cancel\", StStatus.READY, StStatus.SENT);\n"
+                        + "requireFee(entity, \"cancel\", StFee.PAID);\n"
+                        + "entity.setStatus(StStatus.CANCELLED);\n"
+                        + "entity.setCancelledAt(java.time.LocalDateTime.now());\n"
+                        + "entity.setEndedAt(java.time.Instant.now());\n"
+                        + "entity.setFee(StFee.CANCELLED);\n"
+                        + "entity.setFeeEndedAt(java.time.Instant.now());\n"),
+                shipment);
+        String letter = squeezedFile(layered, "StLetterCoreService.java");
+        assertTrue(letter.contains("entity.setPostedAt(java.time.Instant.now());"), letter);
+        String dto = squeezedFile(layered, "StShipmentDTO.java");
+        assertTrue(
+                dto.matches(
+                        "(?s).*@JsonProperty\\(access=JsonProperty.Access.READ_ONLY\\)\\s+private (java.time.)?Instant sentAt;.*"),
+                dto);
+    }
+
+    /** A generated file of the project, found by its name, its lines without indentation. */
+    private static String squeezedFile(File dir, String name) throws Exception {
+        try (java.util.stream.Stream<Path> walk = Files.walk(dir.toPath())) {
+            Path found = walk.filter(p -> p.getFileName().toString().equals(name))
+                    .findFirst()
+                    .orElse(null);
+            assertTrue(found != null, "not generated: " + name);
+            return new String(Files.readAllBytes(found), StandardCharsets.UTF_8)
+                    .replace("\r", "")
+                    .replaceAll("(?m)^[ \t]+", "");
+        }
     }
 
     @Test

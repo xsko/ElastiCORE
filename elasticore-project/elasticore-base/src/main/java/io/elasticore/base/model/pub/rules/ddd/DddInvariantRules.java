@@ -200,7 +200,8 @@ public class DddInvariantRules implements CodeRules,
              .varLine("fieldList", "@jakarta.persistence.PreRemove")
              .varLine("fieldList", "fun markBeingRemoved() {");
             // The lifecycle's delete check shares the one @PreRemove a class may have.
-            if (DddStateRules.guardsDelete(e) && c.hasRule(DddStateRules.DELETE_RULE)) c.varLine("fieldList", "    checkDeletable()");
+            if (DddStateRules.entityGuardsDelete(e) && c.hasRule(DddStateRules.DELETE_RULE))
+                c.varLine("fieldList", "    checkDeletable()");
             c.varLine("fieldList", "    beingRemoved = true")
              .varLine("fieldList", "}")
              .varLine("fieldList", "")
@@ -223,7 +224,8 @@ public class DddInvariantRules implements CodeRules,
              .varLine("fieldList", "@jakarta.persistence.PreRemove")
              .varLine("fieldList", "void markBeingRemoved() {");
             // The lifecycle's delete check shares the one @PreRemove a class may have.
-            if (DddStateRules.guardsDelete(e) && c.hasRule(DddStateRules.DELETE_RULE)) c.varLine("fieldList", "    checkDeletable();");
+            if (DddStateRules.entityGuardsDelete(e) && c.hasRule(DddStateRules.DELETE_RULE))
+                c.varLine("fieldList", "    checkDeletable();");
             c.varLine("fieldList", "    this.beingRemoved = true;")
              .varLine("fieldList", "}")
              .varLine("fieldList", "")

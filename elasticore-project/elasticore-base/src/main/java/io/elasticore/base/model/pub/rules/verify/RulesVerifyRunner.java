@@ -93,6 +93,7 @@ public final class RulesVerifyRunner {
         SpecFactory.valueListsInDto(false);
         SpecFactory.sortsShownOnly(false);
         SpecFactory.rootsSplitByDefault(false);
+        SpecFactory.lifecyclesInService(false);
         SpecFactory.referenceRequiredByKey(false);
         String basePath = System.getProperty("elasticore.base.path");
         if (basePath == null) basePath = System.getProperty("user.dir");

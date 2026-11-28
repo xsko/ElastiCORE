@@ -2798,7 +2798,7 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 | `GET /{id}`, 검색, 건수 | 찾지 못함 (404, 페이지에 없음) |
 | 그 행을 가리키는 행 (`Item.product`) | 여전히 읽음 - 상품 단위는 상품 이름을 계속 보여 줌. 참조 검사(`reference.Item.product`)도 찾으므로 가리키는 행을 다시 저장할 수 있음 |
 | 그런 행의 컬렉션 (`Ticket.entries`) | 살아 있는 것만: 티켓에서 뺀 항목은 남지만 다시 나타나지 않음 |
-| 삭제 가드 (`states: delete:`), `@PreRemove`, 불변식 | 예전처럼 실행: 삭제는 여전히 JPA 의 remove (Hibernate `@SQLDelete`), 또는 MyBatis 어댑터의 `beforeDelete` |
+| 삭제 가드 (`states: delete:`), `@PreRemove`, 불변식 | 예전처럼 실행: 삭제는 여전히 JPA 의 remove (Hibernate `@SQLDelete`), 또는 MyBatis 어댑터의 `beforeDelete`; layered 에서는(3.1 부터) 삭제 전에 CoreService 의 `checkDeletable` 이 실행 |
 | 로그인 (`@login`, `authenticate`) | 지운 행은 더 이상 로그인하지 못함 |
 | 필드 | 읽기 전용: 요청(생성·수정의 `"discontinuedAt": "..."`)으로 쓸 수 없고, TypeScript 필드 메타데이터는 `readOnly: true`, 검색 DTO 에는 없음 |
 

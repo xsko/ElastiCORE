@@ -65,7 +65,9 @@ public class DddStateRules implements CodeRules {
      * a method that was never written.
      */
     public static boolean writesMove(EntitySpec e, String command) {
-        return DddBehaviorRules.splits(e) && e.lifecycleAccepts(command);
+        // A layered entity's CoreService writes it too (ServiceStateRules, issue 320).
+        return (DddBehaviorRules.splits(e) && e.lifecycleAccepts(command))
+                || io.elasticore.base.model.pub.rules.base.ServiceStateRules.writesMove(e, command);
     }
 
     /**
@@ -96,8 +98,11 @@ public class DddStateRules implements CodeRules {
     @Rule(value = MOVES_RULE, target = "entity", order = 98, phase = Rule.Phase.TAIL)
     void moves(EntitySpec e) {
         if (!DddBehaviorRules.splits(e)) {
-            warnUnmoved(e);
-            warnUnstamped(e);
+            // A layered run writes the lifecycle in the CoreService and says what it does not write itself.
+            if (!io.elasticore.base.model.pub.rules.base.ServiceStateRules.handles(e)) {
+                warnUnmoved(e);
+                warnUnstamped(e);
+            }
             return;
         }
         if (e.stateMachines().isEmpty()) {
@@ -454,8 +459,13 @@ public class DddStateRules implements CodeRules {
      * the state. For the contract tests (testCode: contract); says nothing about a stamp it cannot write.
      */
     public static List<String[]> stampedStates(EntitySpec e) {
+        return stampedStates(e, false);
+    }
+
+    /** The same; with warn set, a stamp that cannot be written fails the model check (the layered CoreService). */
+    public static List<String[]> stampedStates(EntitySpec e, boolean warn) {
         List<String[]> out = new ArrayList<String[]>();
-        for (Stamp s : stamps(e, false)) out.add(new String[] {s.field.name(), s.machine.field(), s.state});
+        for (Stamp s : stamps(e, warn)) out.add(new String[] {s.field.name(), s.machine.field(), s.state});
         return out;
     }
 
@@ -526,7 +536,7 @@ public class DddStateRules implements CodeRules {
     }
 
     /** The time now, in the field's own type; null for a type that is no time a stamp can hold. */
-    static String nowOf(FieldSpec f) {
+    public static String nowOf(FieldSpec f) {
         String base = f.baseTypeName();
         if ("DATE".equals(base)) return "java.time.LocalDate.now()";
         if ("DATETIME".equals(base)) return "java.time.LocalDateTime.now()";
@@ -556,16 +566,23 @@ public class DddStateRules implements CodeRules {
      */
     public static List<EntitySpec.StateMachine> deleteGuards(EntitySpec e) {
         List<EntitySpec.StateMachine> out = new ArrayList<EntitySpec.StateMachine>();
-        if (!DddBehaviorRules.splits(e)) return out;
+        // A split root checks it itself; a layered entity's CoreService checks it (ServiceStateRules).
+        if (!DddBehaviorRules.splits(e) && !io.elasticore.base.model.pub.rules.base.ServiceStateRules.writes(e))
+            return out;
         for (EntitySpec.StateMachine m : e.stateMachines()) {
             if (m.deletable() != null && e.lifecycleProblem(m) == null) out.add(m);
         }
         return out;
     }
 
-    /** Whether the base checks, before a row is deleted, that its lifecycle allows it. */
+    /** Whether the row's lifecycle is checked before it is deleted: by the split root, or a layered CoreService. */
     public static boolean guardsDelete(EntitySpec e) {
         return !deleteGuards(e).isEmpty();
+    }
+
+    /** Whether the entity itself has the check (checkDeletable, @PreRemove): a split root that guards its delete. */
+    public static boolean entityGuardsDelete(EntitySpec e) {
+        return DddBehaviorRules.splits(e) && guardsDelete(e);
     }
 
     /**
@@ -582,11 +599,15 @@ public class DddStateRules implements CodeRules {
 
     @Rule(value = DELETE_RULE, target = "entity", order = 99, phase = Rule.Phase.TAIL)
     void deleteGuard(EntitySpec e) {
-        List<EntitySpec.StateMachine> guards = deleteGuards(e);
+        // The entity's own check is a split root's; a layered CoreService writes its own (ServiceStateRules).
+        List<EntitySpec.StateMachine> guards =
+                entityGuardsDelete(e) ? deleteGuards(e) : new ArrayList<EntitySpec.StateMachine>();
         if (guards.isEmpty()) {
             // Said rather than dropped: the guard lives in the base of a split root.
             for (EntitySpec.StateMachine m : e.stateMachines()) {
-                if (m.deletable() != null && !DddBehaviorRules.splits(e)) {
+                if (m.deletable() != null
+                        && !DddBehaviorRules.splits(e)
+                        && !io.elasticore.base.model.pub.rules.base.ServiceStateRules.handles(e)) {
                     io.elasticore.base.util.ConsoleLog.storeLog(
                             "DSL_WARN",
                             String.format(
@@ -697,7 +718,7 @@ public class DddStateRules implements CodeRules {
     }
 
     /** The message code of a refused lifecycle step: state.<Entity>.<field>.<command>. */
-    static String refusalCode(EntitySpec e, String field, String command) {
+    public static String refusalCode(EntitySpec e, String field, String command) {
         return "state." + e.getName() + "." + field + "." + command;
     }
 
@@ -765,7 +786,7 @@ public class DddStateRules implements CodeRules {
      * row starts, each move, the states no command leaves, and the states no
      * command reaches.
      */
-    static List<String> lifecycle(EntitySpec e, EntitySpec.StateMachine m, String type) {
+    public static List<String> lifecycle(EntitySpec e, EntitySpec.StateMachine m, String type) {
         List<String> out = new ArrayList<String>();
         out.add("");
         out.add("Lifecycle of " + m.field() + " (" + type + "), from the DSL's states:");

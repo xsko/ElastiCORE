@@ -72,7 +72,7 @@ public class DddDeriveRules implements CodeRules {
     }
 
     /** entity.derive(...) as the service writes it. */
-    static String call(SourceCode c) {
+    public static String call(SourceCode c) {
         String em = c.varValue("emRef");
         if (em == null || em.isEmpty()) em = "entityManager";
         return c.syntax() == Syntax.KOTLIN

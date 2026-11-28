@@ -76,7 +76,7 @@ open class ${className}(
      */
     public open fun delete(searchDTO: ${searchDTOClassName}): Long {
         ${accessDeleteBySearch}
-        val found = mongo.find(query(searchDTO, ${ownerArg}), ${entityClassName}::class.java)
+        val found = mongo.find(query(searchDTO, ${ownerArg}), ${entityClassName}::class.java)${deleteFound}
         for (each in found) {
             deleteRow(${pkOfEach})
         }

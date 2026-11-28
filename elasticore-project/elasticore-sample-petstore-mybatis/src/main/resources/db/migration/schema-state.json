@@ -215,6 +215,9 @@
       "length" : 3,
       "ascii" : true
     }, {
+      "name" : "shipped_at",
+      "type" : "TIMESTAMP"
+    }, {
       "name" : "street1",
       "type" : "TEXT",
       "length" : 50

@@ -1320,8 +1320,8 @@ dependencies { elasticore project(':acme-rules') }
 | env.yml 의 `publisher.rules` 목록, 또는 `-Delasticore.publisher.rules` | 목록은 번들을 대신함: 목록에 그 규칙 세트를 적거나, 목록을 빼고 `rules = [...]` 로 규칙 세트를 더함 |
 | `jpa-springboot` 을 적은 목록 (3.0.261028-rc3 전의 마법사가 씀) | 목록에서 `jpa-springboot` 을, `elasticore { }` 블록에서 `output = 'v2'` 를 뺌 |
 | 2.x 코드 (`output = 'v2'`) | `elasticore { output = 'v3' }` (`elasticore-migration-guide.md`) |
-| layered 번들 (`jpa-springboot-v3`) | `Declare architecture = 'ddd' or 'hexagonal', or add the rule set.` 대신 `states:` 에는: 이 번들에 `ddd-state` 를 더하면 초기 상태만 정해짐; `commands:` (3.0.261125 부터)에는: 명령이 제공되지 않고 TypeScript 클라이언트도 내지 않음 |
-| MongoDB 의 `states:`, `commands:` 와 파생 값 | MongoDB 에는 도메인 모델 번들이 없음: JPA 와 MyBatis 에서만 생성됨 |
+| layered 번들 (`jpa-springboot-v3`) | `Declare architecture = 'ddd' or 'hexagonal', or add the rule set.` 대신 `commands:` (3.0.261125 부터)에는: 명령이 제공되지 않고 TypeScript 클라이언트도 내지 않음. `states:` 와 `@stamp` 는 3.1 부터 여기서 말하지 않음: layered 번들이 CoreService 에 쓰고(`jpa-service-state`, `elasticore-dsl-guide.md` "생명주기", 9.), `states:` 의 이동은 이 경고가 세는 `commands:` 항목이 아님 |
+| MongoDB 의 `commands:` 와 파생 값 | MongoDB 에는 도메인 모델 번들이 없음: JPA 와 MyBatis 에서만 생성됨. 생명주기(`states:`)는 3.1 부터 MongoDB 에서도 layered CoreService 에 쓰임 |
 
 경고로 남고 빌드는 계속됩니다. 3.0.261124 전에는 경고가 늘 layered 조언으로 끝났고, `-Delasticore.publisher.rules` 로 준
 목록은 아예 검사하지 않았습니다.

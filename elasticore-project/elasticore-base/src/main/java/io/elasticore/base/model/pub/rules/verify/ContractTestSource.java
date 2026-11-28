@@ -131,7 +131,7 @@ final class ContractTestSource {
         boolean kotlin;
         boolean boot4;
         boolean mongo;
-        /** The lifecycles are written (states: - the domain-model rule sets). */
+        /** The lifecycles are written (states: - the domain-model rule sets, or a layered CoreService). */
         boolean lifecycles;
         /** The root's @invariant is checked (the domain-model rule sets). */
         boolean invariants;
@@ -158,7 +158,9 @@ final class ContractTestSource {
          * sets are named here, not in the runner, which knows none of them.
          */
         void readRuleSets(java.util.function.Predicate<Class<?>> selected) {
-            lifecycles = selected.test(DddStateRules.class);
+            // In layered, the CoreService writes them (issue 320).
+            lifecycles = selected.test(DddStateRules.class)
+                    || selected.test(io.elasticore.base.model.pub.rules.base.ServiceStateRules.class);
             invariants = selected.test(DddInvariantRules.class);
             commands = selected.test(DddCommandRules.class);
         }
@@ -793,7 +795,9 @@ final class ContractTestSource {
         if (f.hasDsl(DddStateRules.STAMP)) return false;
         // The lifecycle's field is set by its moves; a split root takes no state from the request.
         for (EntitySpec.StateMachine m : e.stateMachines()) {
-            if (m.field().equals(f.name()) && DddBehaviorRules.splits(e)) return false;
+            if (m.field().equals(f.name())
+                    && (DddBehaviorRules.splits(e)
+                            || io.elasticore.base.model.pub.rules.base.ServiceStateRules.writes(e))) return false;
         }
         return true;
     }

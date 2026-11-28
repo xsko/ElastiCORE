@@ -285,6 +285,8 @@ abstract class ShopFlow {
         String id = placeOrder(buyer, "[{\"itemId\":6,\"quantity\":1},{\"itemId\":7,\"quantity\":2}]");
         assertThat(linesOf(id)).isEqualTo(2);
         Long customerId = jdbc.queryForObject("SELECT customer_id FROM ps_customer WHERE login = 'deleter'", Long.class);
+        // Only a cancelled order is deleted (states: delete).
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/cancel").session(buyer)).andExpect(status().isOk());
 
         MockHttpSession admin = signIn("admin", "admin");
         mvc.perform(delete("/api/petstore/customer/" + customerId).session(admin))
@@ -295,6 +297,111 @@ abstract class ShopFlow {
         mvc.perform(get("/api/petstore/purchaseOrder/" + id).session(admin)).andExpect(status().isNotFound());
         mvc.perform(delete("/api/petstore/customer/" + customerId).session(admin))
                 .andExpect(status().isOk());
+    }
+
+    String statusOf(String orderId) {
+        return jdbc.queryForObject("SELECT status FROM ps_purchase_order WHERE order_id = ?", String.class, orderId);
+    }
+
+    java.sql.Timestamp shippedAtOf(String orderId) {
+        return jdbc.queryForObject(
+                "SELECT shipped_at FROM ps_purchase_order WHERE order_id = ?", java.sql.Timestamp.class, orderId);
+    }
+
+    /**
+     * The order's lifecycle (states:), written in the layered CoreService (issue 320): ship is the administrator's
+     * (an operation @access does not name), cancel the owner's; a move its state does not allow is 409 by the
+     * lifecycle's code, and the stamp records when the order was shipped.
+     */
+    @Test
+    void anOrderIsShippedOnceAndOnlyByTheShop() throws Exception {
+        MockHttpSession buyer = signUp("shipper");
+        String id = placeOrder(buyer, "[{\"itemId\":8,\"quantity\":1}]");
+        assertThat(statusOf(id)).isEqualTo("PLC");
+        assertThat(shippedAtOf(id)).isNull();
+
+        // A visitor is asked to sign in; the customer may not ship their own order.
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/ship")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/ship").session(buyer)).andExpect(status().isForbidden());
+        assertThat(statusOf(id)).isEqualTo("PLC");
+
+        MockHttpSession admin = signIn("admin", "admin");
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/ship").session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SHP"))
+                .andExpect(jsonPath("$.shippedAt").exists());
+        assertThat(statusOf(id)).isEqualTo("SHP");
+        assertThat(shippedAtOf(id)).isNotNull();
+
+        // Shipped is shipped: neither shipped again nor cancelled - 409, and the row stays.
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/ship").session(admin))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("state.PurchaseOrder.status.ship"));
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/cancel").session(buyer))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("state.PurchaseOrder.status.cancel"));
+        assertThat(statusOf(id)).isEqualTo("SHP");
+        // A shipped order is not deleted either (states: delete: CANCELLED).
+        mvc.perform(delete("/api/petstore/purchaseOrder/" + id).session(admin))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("state.PurchaseOrder.status.delete"));
+        assertThat(linesOf(id)).isEqualTo(1);
+    }
+
+    /** The developer's hook (PurchaseOrderService.onShip) runs with the move: what it refuses is not saved. */
+    @Test
+    void theShopsOwnRuleRefusesAShipmentAndTheOrderStaysPlaced() throws Exception {
+        MockHttpSession buyer = signUp("faraway");
+        MvcResult placed = mvc.perform(json(post("/api/petstore/purchaseOrder"), "{\"lines\":[{\"itemId\":9,\"quantity\":1}],"
+                                + "\"deliveryAddress\":{\"street1\":\"1 Nowhere\",\"city\":\"Atlantis\",\"zipcode\":\"00000\","
+                                + "\"countryCode\":\"ZZ\"}," + CARD + "}")
+                        .session(buyer))
+                .andExpect(status().isOk())
+                .andReturn();
+        String id = com.jayway.jsonpath.JsonPath.read(placed.getResponse().getContentAsString(), "$.orderId");
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/ship").session(signIn("admin", "admin")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("not-shipped"))
+                .andExpect(jsonPath("$.detail").value("The shop does not ship to ZZ"));
+        assertThat(statusOf(id)).isEqualTo("PLC");
+        assertThat(shippedAtOf(id)).isNull();
+    }
+
+    /**
+     * The state and its stamp are the lifecycle's: an update that sends them changes neither, so no update skips a
+     * move. A placed order is not deleted, by id or by key (POST /delete); cancelled by its owner, it is.
+     */
+    @Test
+    void anUpdateDoesNotMoveTheStateAndOnlyACancelledOrderIsDeleted() throws Exception {
+        MockHttpSession buyer = signUp("canceller");
+        String id = placeOrder(buyer, "[{\"itemId\":10,\"quantity\":1}]");
+        MockHttpSession admin = signIn("admin", "admin");
+        Number version = com.jayway.jsonpath.JsonPath.read(mvc.perform(get("/api/petstore/purchaseOrder/" + id).session(admin))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.version");
+        mvc.perform(json(put("/api/petstore/purchaseOrder"), "{\"orderId\":\"" + id + "\",\"version\":" + version
+                                + ",\"status\":\"CAN\",\"shippedAt\":\"2000-01-01T00:00:00Z\"}")
+                        .session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PLC"));
+        assertThat(statusOf(id)).isEqualTo("PLC");
+        assertThat(shippedAtOf(id)).isNull();
+
+        mvc.perform(delete("/api/petstore/purchaseOrder/" + id).session(admin))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("state.PurchaseOrder.status.delete"));
+        mvc.perform(json(post("/api/petstore/purchaseOrder/delete"), "[{\"orderId\":\"" + id + "\"}]").session(admin))
+                .andExpect(status().isConflict());
+        assertThat(linesOf(id)).isEqualTo(1);
+
+        // Another customer's order is not there for them (the owner, as for an update).
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/cancel").session(signUp("stranger")))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/petstore/purchaseOrder/" + id + "/cancel").session(buyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CAN"));
+        mvc.perform(delete("/api/petstore/purchaseOrder/" + id).session(admin)).andExpect(status().isOk());
+        assertThat(linesOf(id)).isZero();
     }
 
     @Test

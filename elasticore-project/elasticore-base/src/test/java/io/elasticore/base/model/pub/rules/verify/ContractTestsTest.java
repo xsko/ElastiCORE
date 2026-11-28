@@ -352,12 +352,13 @@ public class ContractTestsTest {
     }
 
     @Test
-    public void theLayeredCodeGetsTheConstraintsAndNoLifecycle() throws Exception {
+    public void theLayeredCodeGetsTheConstraintsAndItsLifecycle() throws Exception {
         File project = project(MODEL, "contract");
         String log = run(project, "layered", "java");
         String t = read(project, "src/test/java/com/acme/shop/ShipmentContractTest.java");
-        // The layered rule sets write no lifecycle and check no invariant: only what the DTO checks.
-        assertFalse(t.contains("command("), t);
+        // The layered rule sets check no invariant; since issue 320 their CoreService writes the lifecycle,
+        // so its moves are driven as the DDD ones are.
+        assertTrue(t.contains("command("), t);
         assertFalse(t.contains("invariant."), t);
         assertTrue(t.contains("\"weight\", num(\"0\"))), \"weight\", \"Min\");"), t);
         // Without the invariant the price's @min is tested.

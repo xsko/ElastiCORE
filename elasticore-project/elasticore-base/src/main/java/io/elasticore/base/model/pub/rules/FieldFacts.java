@@ -53,6 +53,8 @@ public final class FieldFacts {
         if (f.hasDslAny("readonly", "noinput", "behavior", "statefield", "snapshot", "compute", "formula"))
             return false;
         if (f.dslValue("ref") != null || f.systemManaged()) return false;
+        // The state and a stamp of a lifecycle a layered CoreService writes (issue 320).
+        if (io.elasticore.base.model.pub.rules.base.ServiceStateRules.lifecycleField(f.entity(), f)) return false;
         // A stamp is the lifecycle's to write - where there is one to write it (a split root).
         return !(f.hasDsl(DddStateRules.STAMP) && DddBehaviorRules.splits(f.entity()));
     }
