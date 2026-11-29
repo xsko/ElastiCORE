@@ -237,7 +237,8 @@ public final class RulesGenRunner {
         // A layered bundle writes states: and @stamp in the CoreService (jpa-service-state, issue 320), and
         // says itself what it leaves out.
         boolean dddStates = selectsNamed("DddStateRules", selection);
-        boolean serviceStates = selectsNamed("ServiceStateRules", selection);
+        // Not where a domain-model rule set is added to the bundle: that selection is not a plain layered one.
+        boolean serviceStates = selectsNamed("ServiceStateRules", selection) && !composesDomainModel();
         boolean derive = selectsNamed("DddDeriveRules", selection);
         boolean commands = selectsNamed("DddCommandRules", selection);
         boolean keeps = selectsNamed("JpaEntityAnnotationRules", selection)
@@ -1738,9 +1739,12 @@ public final class RulesGenRunner {
             boolean splitByDefault = shaped && shapes(io.elasticore.base.model.pub.rules.EntityClassNamer.class);
             SpecFactory.rootsSplitByDefault(splitByDefault);
             // A layered run writes a lifecycle in the CoreService (issue 320); a DDD one in the behaviour class.
+            // Only a plain layered bundle: a selection that adds a domain-model rule set (ddd-*, hex-*) to
+            // it generates what it did before (the owner's decision on issue 320).
             SpecFactory.lifecyclesInService(shaped
                     && !splitByDefault
-                    && shapes(io.elasticore.base.model.pub.rules.base.ServiceStateRules.class));
+                    && shapes(io.elasticore.base.model.pub.rules.base.ServiceStateRules.class)
+                    && !composesDomainModel());
             SpecFactory.commandOnlyRoots(shaped
                     && shapes(io.elasticore.base.model.pub.rules.CommandOnlyRoots.class));
             // A client of a 2.x (compatible) server: its controller drops what
@@ -3428,6 +3432,20 @@ public final class RulesGenRunner {
         if ("clean".equals(readText(serverMode(domainRoot != null ? domainRoot : projectRoot)))) return true;
         for (String name : serverRules()) {
             if (needsV3(name) || name.trim().endsWith("-kt")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether the rules that shape the model - the server's, for a client - name a domain-model rule set
+     * (ddd-*, hex-*), by itself or through a bundle: such a selection is not a plain layered one.
+     */
+    boolean composesDomainModel() {
+        RuleCatalog catalog = RuleCatalog.standard();
+        for (String name : typescript ? serverRules() : contributingRules()) {
+            for (String set : catalog.setNamesOf(name.trim())) {
+                if (set.startsWith("ddd-") || set.startsWith("hex-")) return true;
+            }
         }
         return false;
     }

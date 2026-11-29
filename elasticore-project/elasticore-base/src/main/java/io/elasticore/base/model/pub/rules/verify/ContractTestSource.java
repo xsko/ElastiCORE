@@ -160,7 +160,8 @@ final class ContractTestSource {
         void readRuleSets(java.util.function.Predicate<Class<?>> selected) {
             // In layered, the CoreService writes them (issue 320).
             lifecycles = selected.test(DddStateRules.class)
-                    || selected.test(io.elasticore.base.model.pub.rules.base.ServiceStateRules.class);
+                    || (selected.test(io.elasticore.base.model.pub.rules.base.ServiceStateRules.class)
+                            && SpecFactory.lifecyclesInService());
             invariants = selected.test(DddInvariantRules.class);
             commands = selected.test(DddCommandRules.class);
         }

@@ -307,14 +307,6 @@ CREATE TABLE ref_party (
     PRIMARY KEY (party_id)
 );
 
-CREATE TABLE ref_permit (
-    permit_id BIGINT IDENTITY(1,1) NOT NULL,
-    holder NVARCHAR(40) NOT NULL,
-    status NVARCHAR(3),
-    granted_at DATETIMEOFFSET(6),
-    PRIMARY KEY (permit_id)
-);
-
 CREATE TABLE ref_person (
     birth_year INT,
     party_id BIGINT NOT NULL,

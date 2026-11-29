@@ -345,20 +345,17 @@ public class LayeredLifecycleTest {
     }
 
     @Test
-    @DisplayName(
-            "ddd-state added to a layered bundle: the CoreService writes the lifecycle once, nothing is said twice")
-    public void dddStateAddedChangesNothingMore() throws Exception {
+    @DisplayName("ddd-state added to a layered bundle: not a plain layered selection - no command, the old warning")
+    public void dddStateAddedIsNotPlainLayered() throws Exception {
         File project = project("jpa", MODEL);
         String log = generate(project, "java", "elasticore.publisher.rules.add=ddd-state");
-        String service = read(find(project, "DeviceCoreService.java"));
-        assertEquals(service.indexOf("public DeviceDTO approve("), service.lastIndexOf("public DeviceDTO approve("));
-        assertFalse(log.contains("written only for a root with a behaviour class"), log);
-        // The entity has no check of its own: the CoreService's is the one.
-        assertFalse(read(find(project, "Device.java")).contains("PreRemove"));
+        assertFalse(read(find(project, "DeviceCoreService.java")).contains("approve("));
+        assertFalse(read(find(project, "DeviceController.java")).contains("/approve"));
+        assertTrue(log.contains("written only for a root with a behaviour class"), log);
     }
 
     @Test
-    @DisplayName("ddd-state and ddd-invariant added: the entity calls no check of its own, the CoreService has it")
+    @DisplayName("ddd-state and ddd-invariant added: the entity calls no check it does not have")
     public void anInvariantRemovalDoesNotCallACheckTheEntityHasNot() throws Exception {
         File project = project(
                 "jpa",
@@ -368,8 +365,30 @@ public class LayeredLifecycleTest {
         generate(project, "java", "elasticore.publisher.rules.add=ddd-state,ddd-invariant");
         String entity = read(find(project, "Device.java"));
         assertFalse(entity.contains("checkDeletable"), entity);
-        assertTrue(read(find(project, "DeviceCoreService.java"))
-                .contains("protected void checkDeletable(Device entity) {"));
+        // Not a plain layered selection: the CoreService writes no lifecycle either.
+        assertFalse(read(find(project, "DeviceCoreService.java")).contains("checkDeletable"));
+    }
+
+    /** The Kotlin composition the rule guide shows: a layered bundle plus domain-model rule sets. */
+    private static final String KOTLIN_COMPOSED =
+            "    publisher:\n      rules: [jpa-springboot-kt, ddd-aggregate, ddd-reference, ddd-value-object-kt]\n";
+
+    @Test
+    @DisplayName("a layered bundle composed with ddd-* rule sets generates what it did: no command, the old warning")
+    public void aComposedListIsNotPlainLayered() throws Exception {
+        File project = project("jpa", MODEL, KOTLIN_COMPOSED);
+        String log = generate(project, "kotlin");
+        String service = read(find(project, "DeviceCoreService.kt"));
+        assertFalse(service.contains("fun approve("), service);
+        assertFalse(service.contains("checkDeletable"), service);
+        assertFalse(read(find(project, "DeviceController.kt")).contains("/approve"));
+        assertFalse(read(find(project, "DeviceDTO.kt")).contains("READ_ONLY"));
+        assertTrue(
+                log.contains("Device declares states: and @stamp (ddd-state), which the selected rules do not enforce"),
+                log);
+        generate(project, "kotlin", "elasticore.rules.ts=true");
+        String api = read(new File(project, "src/main/ts/DeviceApi.ts"));
+        assertFalse(api.contains("approve("), api);
     }
 
     @Test

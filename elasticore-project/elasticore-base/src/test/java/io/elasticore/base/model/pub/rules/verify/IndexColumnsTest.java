@@ -121,9 +121,9 @@ public class IndexColumnsTest {
         assertFalse(without.contains("@Index("), without);
     }
 
-    /** Issue 320: a layered lifecycle is written in the CoreService, with ddd-state added or not; nothing is said. */
+    /** Issue 320: with ddd-state added, the initial state only, said; the plain layered bundle writes it all. */
     @Test
-    @DisplayName("a layered lifecycle is written in the CoreService, and not said to be left out")
+    @DisplayName("ddd-state added says its commands are not written; the plain layered bundle writes them")
     public void aLifecycleWithoutItsCommandsIsSaid() throws Exception {
         String model = String.join(
                 "\n",
@@ -153,13 +153,24 @@ public class IndexColumnsTest {
                 "        revoke:  APPROVED -> REVOKED",
                 "        delete:  REJECTED, REVOKED",
                 "");
-        // Since issue 320 option 2 the layered CoreService writes the lifecycle - with ddd-state added or not -
-        // so nothing says it is left out.
+        // ddd-state added: not a plain layered selection, so it is as it was - the initial state only, and said.
         File project = project("jpa", model);
         String log = generate(project, null, "elasticore.publisher.rules.add=ddd-state");
-        assertFalse(log.contains("written only for a root with a behaviour class"), log);
-        assertTrue(read(project, "src/main/java/com/acme/product/service/DeviceCoreService.java")
-                .contains("public DeviceDTO approve(Long deviceId) {"));
+        assertTrue(
+                log.contains(
+                        "[Product] Device states.status: the commands approve, reject, revoke are written only for a"
+                                + " root with a behaviour class (a root that is not @editable, with architecture = 'ddd' or"
+                                + " 'hexagonal'); Device gets its initial state only."),
+                log);
+        assertTrue(
+                log.contains("Device.approvedAt @stamp: written only for a root with a behaviour class (a root that is"
+                        + " not @editable, with architecture = 'ddd' or 'hexagonal'); the field is not stamped"),
+                log);
+        assertTrue(
+                log.contains("Device states.status.delete: written only for a root with a behaviour class (a root"
+                        + " that is not @editable"),
+                log);
+        // The plain layered bundle writes the lifecycle in the CoreService (issue 320): nothing says it is left out.
         String plain = generate(project("jpa", model), null);
         assertFalse(plain.contains("does not carry ddd-state"), plain);
         assertFalse(plain.contains("Device declares states:"), plain);

@@ -127,7 +127,7 @@ Kotlin 판은 시그니처의 널 허용까지 서비스와 맞춥니다 (`save(
 | `ddd-state` | O | O | **O** | `states:` -> 명령마다 상태 전이·`canX()`·초기값·`@stamp` 시각. TS 는 `canShip(dto)` |
 | `ddd-derive` | O | O | - | `@snapshot`·`@compute` -> `derive(lookup)`, 서비스가 저장 전에 호출 |
 | `jpa-service-access` | O | O | - | `@access`·`@owner`·`@password`·`@login` -> CoreService 검사·해시·`authenticate`, `@signin` 이면 `me()`·컨트롤러의 signin·signout·me·유일한 로그인 컬럼 (v3 번들 전부) |
-| `jpa-service-state` | O | O | **O** | layered CoreService 의 `states:` 와 `@stamp` (3.1 부터): 이동마다 명령 (`POST /{id}/ship`, 훅 `onShip`), 상태가 허락하지 않는 이동·삭제의 409, 요청에서 읽기 전용인 상태와 stamp. TS 에서는 `canShip(dto)`, `ship(id)`. DDD 번들에서는 아무것도 쓰지 않음 (layered 번들) |
+| `jpa-service-state` | O | O | **O** | layered CoreService 의 `states:` 와 `@stamp` (3.1 부터): 이동마다 명령 (`POST /{id}/ship`, 훅 `onShip`), 상태가 허락하지 않는 이동·삭제의 409, 요청에서 읽기 전용인 상태와 stamp. TS 에서는 `canShip(dto)`, `ship(id)`. DDD 번들에서도, `ddd-*`/`hex-*` 세트를 더한 곳에서도 아무것도 쓰지 않음 (layered 번들) |
 | `spring-signin-refresh` | O | O | - | `@signin(refresh=request)`·`@signin(refresh=password)` -> 로그인한 행을 요청마다 다시 읽는 필터 `XxxSessionRefresh`, `password` 이면 비밀번호가 바뀌기 전에 열린 세션도 끝남 (v3 번들 전부) |
 | `jpa-html` | O | O | - | `html` 필드: CoreService 의 `clean<Field>` / `plain<Field>` 쌍 (jsoup 허용 목록, `@plain` 복사본; 오버라이드 가능) 을 필드를 바꾼 쓰기나 command 뒤에 엔티티에 넘김; 2.x 호환 출력은 빌드 중단 (번들 전부) |
 | `jpa-encrypt` | O | O | - | `@encrypt` 필드: JPA 필드에 `@Convert(EncryptConverter)` (MyBatis 는 `EncryptTypeHandler` 로 바인딩), 암호문만큼 긴 컬럼, `@search(eq)` 필드의 블라인드 인덱스를 쓰는 엔티티의 `indexEncrypted()` 를 행을 쓰기 바로 전에 부름 (JPA: 런타임의 `BlindIndexListener`; MyBatis: 루트의 `Lifecycle`, 또는 layered 서비스가 `beforeSave` 뒤); MongoDB 와 2.x 호환 출력은 빌드 중단 (번들 전부) |
@@ -443,6 +443,8 @@ DSL 문법과 생성물 표는 `elasticore-dsl-guide.md` 의 "업무 명령" 을
   코드), 이동하고, 시각을 기록하고, 개발자의 `XxxService` 가 재정의할 수 있는 빈 `onShip(entity)` 를 부르고, 저장합니다;
   `checkDeletable(entity)` 가 삭제를 막습니다. 엔티티는 평범한 데이터로 남습니다. `commands:` 가 파라미터를 준 이동은 거기 쓰지
   않습니다 (DSL 경고). `elasticore-dsl-guide.md` 의 "생명주기", 9. 을 보세요.
+  순수한 layered 번들에서만 그렇습니다: `ddd-*` 나 `hex-*` 룰 세트를 더한 선택(`rules = ['ddd-state']`, 또는
+  `[jpa-springboot-kt, ddd-aggregate, ...]` 같은 조합)은 경고까지 3.1 전과 같은 것을 생성합니다.
 
 #### 파생 값 (`ddd-derive`)
 

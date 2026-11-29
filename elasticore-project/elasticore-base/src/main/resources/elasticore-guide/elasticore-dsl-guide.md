@@ -784,7 +784,7 @@ runs before the write, so a refusal leaves the document as it was). Kotlin write
 - **Said, initial state only**: an entity without a service (`@expose` or `@service`), a `@readonly` one, a composite key (the table
   in 8.).
 - The update path does not check the state: it cannot change it.
-- Adding `ddd-state` to a layered bundle changes nothing more: the lifecycle is written once, in the CoreService.
+- Only a plain layered bundle: one with a `ddd-*` or `hex-*` rule set added (`rules = ['ddd-state']`, `[jpa-springboot-kt, ddd-aggregate, ...]`) generates what it did before 3.1 - the initial state only (with `ddd-state`), and the warnings.
 - Under ddd and hexagonal nothing changes: a root's lifecycle stays in its behavior class, and an `@editable` root keeps its warning.
 
 ---

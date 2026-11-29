@@ -784,7 +784,7 @@ MyBatis 는 서비스의 `write(entity)` 로 저장하고 행을 다시 읽습�
 - **경고하고 초기 상태만**: 서비스가 없는 엔티티(`@expose` 나 `@service` 없음), `@readonly` 엔티티, 복합 키 (8. 의
   표).
 - 수정 경로는 상태를 검사하지 않습니다: 상태를 바꿀 수 없기 때문입니다.
-- layered 번들에 `ddd-state` 를 더해도 더 바뀌는 것은 없습니다: 생명주기는 CoreService 에 한 번 쓰입니다.
+- 순수한 layered 번들에서만: `ddd-*` 나 `hex-*` 룰 세트를 더한 것(`rules = ['ddd-state']`, `[jpa-springboot-kt, ddd-aggregate, ...]`)은 3.1 전과 같은 것을 생성합니다 - 초기 상태만(`ddd-state` 일 때)과 경고.
 - ddd 와 hexagonal 은 바뀌지 않습니다: 루트의 생명주기는 행위 클래스에 남고, `@editable` 루트는 경고를 그대로 받습니다.
 
 ---

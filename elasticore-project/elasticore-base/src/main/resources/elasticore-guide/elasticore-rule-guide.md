@@ -127,7 +127,7 @@ In that language nullability is part of the signature, so if they do not match i
 | `ddd-state` | O | O | **O** | `states:` -> state transition per command, `canX()`, initial value, `@stamp` times. In TS it is `canShip(dto)` |
 | `ddd-derive` | O | O | - | `@snapshot`, `@compute` -> `derive(lookup)`, which the service calls before saving |
 | `jpa-service-access` | O | O | - | `@access`, `@owner`, `@password`, `@login` -> CoreService checks, hashing, `authenticate`; with `@signin`, `me()`, the controller's signin, signout, me, and the unique login column (all v3 bundles) |
-| `jpa-service-state` | O | O | **O** | `states:` and `@stamp` in a layered CoreService (since 3.1): a command per move (`POST /{id}/ship`, `onShip` hook), the 409 of a move or a delete its state does not allow, the state and the stamps read-only in requests. In TS `canShip(dto)`, `ship(id)`. Writes nothing under the DDD bundles (layered bundles) |
+| `jpa-service-state` | O | O | **O** | `states:` and `@stamp` in a layered CoreService (since 3.1): a command per move (`POST /{id}/ship`, `onShip` hook), the 409 of a move or a delete its state does not allow, the state and the stamps read-only in requests. In TS `canShip(dto)`, `ship(id)`. Writes nothing under the DDD bundles, nor where a `ddd-*`/`hex-*` set is added (layered bundles) |
 | `spring-signin-refresh` | O | O | - | `@signin(refresh=request)` and `@signin(refresh=password)` -> `XxxSessionRefresh`, a filter that reads the signed-in row again on each request; with `password` a session opened before a password change ends too (all v3 bundles) |
 | `jpa-html` | O | O | - | `html` fields: the CoreService's `clean<Field>` / `plain<Field>` pair (jsoup safelist, the `@plain` copy; overridable), handed to the entity after a write or a command that changed the field; the 2.x-compatible output stops the build (all bundles) |
 | `jpa-encrypt` | O | O | - | `@encrypt` fields: `@Convert(EncryptConverter)` on the JPA field (MyBatis binds `EncryptTypeHandler`), the column as long as the ciphertext, and the entity's `indexEncrypted()` for the blind index of an `@search(eq)` one, called just before the row is written (JPA: the runtime's `BlindIndexListener`; MyBatis: the root's `Lifecycle`, or the layered service after `beforeSave`); MongoDB and the 2.x-compatible output stop the build (all bundles) |
@@ -443,6 +443,8 @@ When an entity's `states:` declares the state field and the move for each comman
   code), moves, stamps, calls the empty `onShip(entity)` your `XxxService` may override, and saves; `checkDeletable(entity)` guards
   the deletes. The entity stays plain data. A move that `commands:` gives parameters is not written there (a DSL warning). See
   "Lifecycle", 9. in `elasticore-dsl-guide.md`.
+  Only for a plain layered bundle: a selection that adds a `ddd-*` or `hex-*` rule set to it (`rules = ['ddd-state']`, or a
+  composed list such as `[jpa-springboot-kt, ddd-aggregate, ...]`) generates what it did before 3.1, warnings included.
 
 #### Derived values (`ddd-derive`)
 
