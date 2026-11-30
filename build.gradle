@@ -198,15 +198,18 @@ project(':elasticore-project:elasticore-base').tasks.matching { it.name == 'test
 // they go first. Gradle runs one task of a project at a time: base's Error Prone
 // compile and javadoc held the project while its test classes waited (CI's
 // compileTestJava started at 228 s, its compileJava ended at 50 s). They now
-// wait for base's tests, and no other module's tests take a worker before
-// base's test classes are compiled.
+// wait for base's tests. The other modules' tests wait for every module's
+// compiles: taken in project order, the first samples' tests held the workers
+// while the last samples' compiles waited (template-kt's Kotlin compile started
+// at 390 s, and its tests ended the build at 612 s).
 def baseProject = project(':elasticore-project:elasticore-base')
 baseProject.tasks.matching { it.name in ['errorprone', 'javadoc'] }.configureEach {
     mustRunAfter baseProject.tasks.matching { it.name == 'test' }
 }
+def compileTasks = ['compileJava', 'compileKotlin', 'compileTestJava', 'compileTestKotlin']
 rootProject.subprojects.findAll { it != baseProject }.each { other ->
     other.tasks.withType(Test).configureEach {
-        mustRunAfter baseProject.tasks.matching { it.name == 'compileTestJava' }
+        mustRunAfter rootProject.subprojects.collect { p -> p.tasks.matching { it.name in compileTasks } }
     }
 }
 ['publish', 'publishToMavenLocal'].each { name ->

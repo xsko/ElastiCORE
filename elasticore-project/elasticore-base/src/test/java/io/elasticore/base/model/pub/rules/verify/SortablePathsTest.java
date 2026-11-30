@@ -242,6 +242,9 @@ public class SortablePathsTest {
 
     @BeforeEach
     void quiet() {
+        // A generation run in this JVM sets it from its model and may leave it on (SpecFactory is
+        // process-wide); which class ran before this one depends on the test JVM it was given.
+        SpecFactory.valueObjectsInDto(false);
         SourceCode.resetWarnings();
         ConsoleLog.clearKey("DSL_WARN");
     }
