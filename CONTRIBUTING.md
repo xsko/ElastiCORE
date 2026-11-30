@@ -106,6 +106,14 @@ run's artifacts.
   (`-PmutationsPerLine=0` for all of them); PIT's tests run on four JVMs on CI
   and two on a workstation (`-PmutationThreads=`), at most 8 mutations to a
   JVM's batch (`-PmutationUnitSize=`).
+- **A sample of a large change.** Above 400 changed library lines
+  (`-PmutationLines=`, 0 for no limit) the gate mutates a fixed, evenly spread
+  sample of about 400 of them, the same on every run of the change, and says so
+  (`[diffMutation] sampled N of M changed lines`). The 70% and the timeout rule
+  apply to the sample. Every night CI mutates every line merged to `main` since
+  its last successful nightly run, with every mutation of each; a red nightly
+  run is fixed like a red build. The Actions tab runs it on demand: CI with
+  `full` checked.
 - **Timeouts.** PIT counts a mutation whose tests ran too long (`TIMED_OUT`) as
   detected, and so does the score. A mutant that cannot loop also times out when
   the machine is slow, so the gate shows `KILLED`, `TIMED_OUT`, `SURVIVED` and

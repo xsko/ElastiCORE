@@ -122,7 +122,7 @@ public class ValidateTest {
             // No source on disk yet: the tables are read off what the run would write - laid out and taken away.
             List<String> overlays = overlays();
             assertEquals(0, run(project, true, false, log), log[0]);
-            assertEquals(overlays, overlays(), "the sources laid out for the DDL are gone");
+            assertNoOverlayLeft(overlays);
             assertTrue(report(project).contains("**Passed.**"), report(project));
             assertTrue(find(project, "schema-postgresql.sql") == null, "nothing written");
 
@@ -154,6 +154,22 @@ public class ValidateTest {
         }
         java.util.Collections.sort(out);
         return out;
+    }
+
+    /**
+     * The run took its overlay away: no directory beyond those there before stays. The temporary directory is
+     * shared - on CI another test JVM (maxParallelForks) lays out and takes away overlays of its own meanwhile -
+     * so one that appeared is given a few seconds to go; the run's own, left behind, never goes. Only a directory
+     * seen at every look counts, as the other JVM's may follow one another.
+     */
+    private static void assertNoOverlayLeft(List<String> before) throws InterruptedException {
+        List<String> left = overlays();
+        left.removeAll(before);
+        for (int i = 0; i < 100 && !left.isEmpty(); i++) {
+            Thread.sleep(100);
+            left.retainAll(overlays());
+        }
+        assertEquals(new ArrayList<String>(), left, "the sources laid out for the DDL are gone");
     }
 
     @Test

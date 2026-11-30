@@ -194,6 +194,21 @@ project(':elasticore-project:elasticore-base').tasks.matching { it.name == 'test
     mustRunAfter samples.collect { s -> s.tasks.matching { it.name in generationTasks } }
     mustRunAfter project(':elasticore-project:elasticore-template').tasks.matching { it.name == 'compileJava' }
 }
+// elasticore-base's tests are the longest task of a build, so in a parallel one
+// they go first. Gradle runs one task of a project at a time: base's Error Prone
+// compile and javadoc held the project while its test classes waited (CI's
+// compileTestJava started at 228 s, its compileJava ended at 50 s). They now
+// wait for base's tests, and no other module's tests take a worker before
+// base's test classes are compiled.
+def baseProject = project(':elasticore-project:elasticore-base')
+baseProject.tasks.matching { it.name in ['errorprone', 'javadoc'] }.configureEach {
+    mustRunAfter baseProject.tasks.matching { it.name == 'test' }
+}
+rootProject.subprojects.findAll { it != baseProject }.each { other ->
+    other.tasks.withType(Test).configureEach {
+        mustRunAfter baseProject.tasks.matching { it.name == 'compileTestJava' }
+    }
+}
 ['publish', 'publishToMavenLocal'].each { name ->
     tasks.named(name) {
         dependsOn gradle.includedBuild('elasticore-gradle-plugin').task(':' + name)

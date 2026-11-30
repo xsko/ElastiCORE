@@ -360,24 +360,41 @@ mutatedModules.each { path ->
 }
 
 // The mutated classes and lines are the change's, written before PIT starts.
+// Above mutationLines changed lines (400; 0 = no limit) a sample of them: the
+// lines whose (file:line).hashCode() is 0 mod k, k = ceil(lines / mutationLines).
+// The same lines on every run of the same change, spread over every file - lines
+// next to each other differ by one in their hash, so k apart are taken, never a
+// whole file. CI's nightly run mutates every line merged that day.
 def mutationTargets = { ->
+    def changed = changedLibraryLines(project)
+    int all = changed.sum { it.lines.size() } ?: 0
+    int limit = (gateSetting(project, 'mutationLines') ?: '400') as int
+    int k = limit > 0 && all > limit ? (int) Math.ceil(all / (double) limit) : 1
     def classes = [:].withDefault { [] as Set }
     def keys = [:].withDefault { [] }
-    changedLibraryLines(project).each { c ->
+    changed.each { c ->
+        def kept = c.lines.findAll { Math.floorMod("${c.file}:${it}".toString().hashCode(), k) == 0 }
+        if (!kept) {
+            return
+        }
         // The file's package, not its class: a file may hold more than one
         // top-level class. CHANGEDLINES keeps the mutations of its lines only.
         int slash = c.path.lastIndexOf('/')
         String pkg = slash < 0 ? '' : c.path.substring(0, slash).replace('/', '.')
         classes[c.source.mutatedBy] << (pkg ? pkg + '.*' : '*')
-        c.lines.each { keys[c.source.mutatedBy] << "${c.path}:${it}".toString() }
+        kept.each { keys[c.source.mutatedBy] << "${c.path}:${it}".toString() }
     }
-    [classes: classes, keys: keys]
+    [classes: classes, keys: keys, all: all, limit: limit, sampled: k > 1]
 }
 gradle.taskGraph.whenReady { graph ->
     def pitTasks = graph.allTasks.findAll { it.name == 'pitest' }
     if (pitTasks) {
         def targets = mutationTargets()
         int lines = targets.keys.values().sum { it.size() } ?: 0
+        if (targets.sampled) {
+            logger.lifecycle("[diffMutation] sampled ${lines} of ${targets.all} changed lines (mutationLines=${targets.limit}); " +
+                    'the nightly run mutates all of them')
+        }
         // Every mutation of a change up to 300 lines; one per line above that,
         // so a large change still fits in the job (-PmutationsPerLine=, 0 = all).
         int perLine = (gateSetting(project, 'mutationsPerLine') ?: (lines > 300 ? '1' : '0')) as int
