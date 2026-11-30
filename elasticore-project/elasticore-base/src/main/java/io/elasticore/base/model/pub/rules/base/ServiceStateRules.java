@@ -9,7 +9,6 @@ import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
-import io.elasticore.base.model.pub.rules.ddd.DddDeriveRules;
 import io.elasticore.base.model.pub.rules.ddd.DddStateRules;
 import io.elasticore.base.model.pub.rules.verify.SpecFactory;
 
@@ -327,8 +326,8 @@ public class ServiceStateRules implements CodeRules {
                 if (!stamped.contains(stamp[0])) stamped.add(stamp[0]);
             }
         }
-        // A computed value the move changes is worked out again (ddd-derive added); @count is touched.
-        if (c.hasRule("ddd-derive-service") && DddDeriveRules.derives(e)) body.add(DddDeriveRules.call(c));
+        // @count is touched. (ddd-derive is a domain-model set: with it the bundle is not plain layered, and no
+        // lifecycle is written here.)
         if (c.varValue("countsAfterCommand") != null) body.add(c.varValue("countsAfterCommand"));
         body.add(String.format("on%s(entity)%s", cap(command), end));
 
