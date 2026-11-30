@@ -13,7 +13,7 @@ cd ElastiCORE
 ./gradlew build
 ```
 
-Run the build on a JDK 17 to 22 — the wrapper's Gradle 8.8 does not start on a
+Run the build on a JDK 17 to 24 — the wrapper's Gradle 8.14 does not start on a
 newer one. `elasticore-base` targets Java 8 and is compiled and tested on a
 JDK 8 toolchain, the other modules on 17; Gradle uses the JDKs you have and
 downloads the ones you don't. The Gradle wrapper is included; don't install
