@@ -323,6 +323,11 @@ mutatedModules.each { path ->
         apply plugin: 'info.solidsoft.pitest'
         tasks.named('pitest') {
             usesService(pitestSlot)
+            // One unit per class ran PR 388's 104 ServiceStateRules mutations in one minion, serially.
+            // PIT takes --mutationUnitSize; gradle-pitest-plugin 1.19 has no setting for it, and its
+            // task replaces 'args' when it runs - an argument provider is kept.
+            int mutationUnitSize = (rootProject.findProperty('mutationUnitSize') ?: 8) as int
+            argumentProviders.add({ ["--mutationUnitSize=${mutationUnitSize}".toString()] } as CommandLineArgumentProvider)
         }
         dependencies {
             pitest project(changedLinesPlugin)
@@ -340,6 +345,10 @@ mutatedModules.each { path ->
             // Each thread is a test JVM of its own (-Xmx2g): four on CI's runner,
             // two on a workstation that runs other things (-PmutationThreads=).
             threads = (rootProject.findProperty('mutationThreads') ?: (System.getenv('CI') ? 4 : 2)) as int
+            // PIT's default margin (1.25 x the test time + 4 s) timed out mutants that cannot loop, on a
+            // minion JVM just restarted or a loaded machine; a workstation is slower and noisier than CI.
+            timeoutFactor = new BigDecimal(System.getenv('CI') ? '1.5' : '2.0')
+            timeoutConstInMillis = System.getenv('CI') ? 10000 : 20000
             jvmArgs = ['-Xmx2g']
             outputFormats = ['XML', 'HTML']
             timestampedReports = false
@@ -393,12 +402,17 @@ gradle.taskGraph.whenReady { graph ->
 
 tasks.register('diffMutation') {
     group = 'verification'
-    description = 'Fails when tests detect less than 70% (-PdiffMutationMinimum) of the mutations on changed library lines they run'
+    description = 'Fails when tests detect less than 70% (-PdiffMutationMinimum) of the mutations on changed library lines they run, ' +
+            'or when more than 10% (-PmutationMaxTimeoutShare) of those detected only timed out'
     dependsOn mutatedModules.collect { it + ':pitest' }
     doLast {
         double minimum = (gateSetting(project, 'diffMutationMinimum') ?: '70') as double
+        double maxTimeoutShare = (gateSetting(project, 'mutationMaxTimeoutShare') ?: '10') as double
         // Only the mutations of lines a test runs: a line none runs is the coverage gate's.
+        // PIT counts a timed-out mutation as detected, and so does the score; the counts per
+        // status are shown, and a score carried by timeouts fails (below).
         def detected = 0, survived = []
+        def byStatus = [:].withDefault { 0 }
         mutatedModules.each { path ->
             if (!project(path).tasks.pitest.enabled) {
                 return
@@ -410,6 +424,7 @@ tasks.register('diffMutation') {
             def roots = librarySources.findAll { it.mutatedBy == path }*.root
             readXml(xml).mutation.each { m ->
                 String status = m.@status.toString()
+                byStatus[status]++
                 if (status == 'NO_COVERAGE') {
                     return
                 }
@@ -425,31 +440,50 @@ tasks.register('diffMutation') {
                 }
             }
         }
+        // KILLED, TIMED_OUT, SURVIVED and NO_COVERAGE always; any other status PIT gave, too.
+        def shown = ['KILLED', 'TIMED_OUT', 'SURVIVED', 'NO_COVERAGE']
+        String counts = (shown + (byStatus.keySet() - shown).sort()).collect { "${it} ${byStatus[it]}" }.join(', ')
+        logger.lifecycle("[diffMutation] ${counts}")
         int total = detected + survived.size()
         if (total == 0) {
             logger.lifecycle('[diffMutation] no mutation of a changed library line that a test runs')
             return
         }
         double strength = 100.0 * detected / total
-        boolean passes = strength >= minimum
+        int timedOut = byStatus['TIMED_OUT']
+        double timeoutShare = detected == 0 ? 0 : 100.0 * timedOut / detected
+        boolean strongEnough = strength >= minimum
+        boolean fewTimeouts = timeoutShare <= maxTimeoutShare
+        boolean passes = strongEnough && fewTimeouts
         String verdict = String.format(Locale.ROOT, 'tests detect %.1f%% of the %d mutations of changed library lines (minimum %.0f%%)',
                 strength, total, minimum)
+        String timeoutVerdict = String.format(Locale.ROOT,
+                '%d of the %d detected mutations timed out instead of failing a test: %.1f%% (at most %.0f%%)',
+                timedOut, detected, timeoutShare, maxTimeoutShare)
         logger.lifecycle("[diffMutation] ${verdict}")
+        logger.lifecycle("[diffMutation] ${timeoutVerdict}")
         survived.sort { a, b -> a.file <=> b.file ?: a.line <=> b.line }.each { s ->
             logger.lifecycle("  survived ${s.file}:${s.line} ${s.what}")
             annotation(passes ? 'warning' : 'error', s.file, s.line, s.line, 'A mutation no test detects',
                     "${s.what} (in ${s.method}) - every test that runs this line still passes.")
         }
-        def md = new StringBuilder("### Mutation testing of the change\n\n${passes ? 'Passed' : '**Failed**'}: ${verdict}.\n\n")
+        def md = new StringBuilder("### Mutation testing of the change\n\n${passes ? 'Passed' : '**Failed**'}: ${verdict}; " +
+                "${timeoutVerdict}.\n\n${counts}.\n\n")
         if (survived) {
             md << '| Survived | Mutation |\n|---|---|\n'
             survived.each { s -> md << "| `${s.file}:${s.line}` | ${s.what} |\n" }
             md << '\n'
         }
         summary(md.toString())
-        if (!passes) {
+        if (!strongEnough) {
             throw new GradleException("${verdict}. Each survivor above is a change of the code no test notices - " +
                     'assert what the line does (build/reports/pitest/index.html has the detail).')
+        }
+        if (!fewTimeouts) {
+            throw new GradleException("${timeoutVerdict}. PIT counts a timeout as detected, but a mutant that cannot loop " +
+                    'times out when the machine is slow, not because a test caught it - so the score above rests on timing. ' +
+                    'Rerun the job; if the timeouts stay, look at the TIMED_OUT mutations in build/reports/pitest/index.html: ' +
+                    'a test that ends on a real loop detects it, one that only ran long needs a faster or narrower test.')
         }
     }
 }

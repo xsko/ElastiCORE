@@ -72,7 +72,7 @@ Before you push, every time:
 | `formatCheck` | a changed Java line of the libraries, the plugin or the quality tools is not formatted | `./gradlew formatChanged`, commit. Nothing to decide: the job summary shows the change, and the run's artifact **format-patch** is it (`git apply format.patch`) | Format and static analysis of the change |
 | `diffErrorprone` | [Error Prone](https://errorprone.info/bugpatterns) reports a warning on a changed library line (an ERROR fails `build` anywhere) | fix the line, or suppress the check there with the reason (below) | Format and static analysis of the change |
 | `diffCoverage` | tests run less than 80% of the changed library lines - the samples' tests count for the runtime libraries | a test that runs the lines listed (below) | Build, test and compatibility checks |
-| `diffMutation` | tests detect less than 70% of PIT's mutations of the changed library lines they run | an assertion on what the listed line does (below) | Mutation testing of the change |
+| `diffMutation` | tests detect less than 70% of PIT's mutations of the changed library lines they run, or more than 10% of the detected ones only timed out | an assertion on what the listed line does (below) | Mutation testing of the change |
 
 "The libraries" are `elasticore-base`, `elasticore-springboot3` and
 `elasticore-springboot4`, main sources, the Jackson adapters (`src/jackson2`,
@@ -100,10 +100,23 @@ run's artifacts.
   found fails the gates rather than letting them compare with nothing.
 - Error Prone runs on JDK 21 as a compile of its own (`errorprone`, part of
   `check`, so of `build`); Gradle downloads a JDK 21 where there is none. The
-  published classes are still `compileJava`'s.
+  published classes are still `compileJava`'s. On a pull request CI runs it in
+  the static analysis job only, and builds with `-x errorprone`.
 - A change of more than 300 library lines gets one mutation per changed line
   (`-PmutationsPerLine=0` for all of them); PIT's tests run on four JVMs on CI
-  and two on a workstation (`-PmutationThreads=`).
+  and two on a workstation (`-PmutationThreads=`), at most 8 mutations to a
+  JVM's batch (`-PmutationUnitSize=`).
+- **Timeouts.** PIT counts a mutation whose tests ran too long (`TIMED_OUT`) as
+  detected, and so does the score. A mutant that cannot loop also times out when
+  the machine is slow, so the gate shows `KILLED`, `TIMED_OUT`, `SURVIVED` and
+  `NO_COVERAGE` apart and fails when more than 10% of the detected mutations
+  timed out (`-PmutationMaxTimeoutShare=`). The margin is 1.5 x the test time +
+  10 s on CI, 2 x + 20 s on a workstation.
+- **Mutation testing a large change on a workstation.** For a change of more
+  than about 300 library lines, do not run `diffMutation` locally: a workstation
+  is several times slower than CI's runner and a run takes hours. Push, and let
+  CI's mutation job be the measurement. For a smaller change, run it with
+  `-PmutationThreads=1`.
 - A file moved and edited counts the lines that differ from the old one.
 
 ### `elcoreRulesCheck -Pstrict` — the compatibility gate

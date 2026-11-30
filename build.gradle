@@ -180,6 +180,20 @@ project(':elasticore-project:elasticore-base').tasks.matching { it.name == 'chec
     // always passes through here.
     dependsOn gradle.includedBuild('elasticore-gradle-plugin').task(':check')
 }
+// elasticore-base's tests read files other modules' generation writes: the 2.x
+// reference tree of elasticore-template (written by elcore and by its compile,
+// through the annotation processor) and the blueprints of the samples, where
+// elcore3 writes semantic_model.yml, schema.yml and the guides. Serially the
+// order happened to keep them apart; in a parallel build (CI's --parallel) a
+// test could read a file while it is written. The tests wait for generation,
+// which itself waits only for elasticore-base's classes (elcoreGraphQl, which
+// waits for a sample's compile and writes only its graphql/ resources, is left out).
+def generationTasks = ['elcore', 'elcore3', 'elcore3clean', 'elcore3ts', 'elcoreDdl']
+project(':elasticore-project:elasticore-base').tasks.matching { it.name == 'test' }.configureEach {
+    def samples = rootProject.subprojects.findAll { it.path.startsWith(':elasticore-project:elasticore-template') || it.path.startsWith(':elasticore-project:elasticore-sample-') }
+    mustRunAfter samples.collect { s -> s.tasks.matching { it.name in generationTasks } }
+    mustRunAfter project(':elasticore-project:elasticore-template').tasks.matching { it.name == 'compileJava' }
+}
 ['publish', 'publishToMavenLocal'].each { name ->
     tasks.named(name) {
         dependsOn gradle.includedBuild('elasticore-gradle-plugin').task(':' + name)

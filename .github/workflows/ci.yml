@@ -49,7 +49,8 @@ jobs:
   # The gates that look at the lines a pull request adds or edits
   # (gradle/quality.gradle): formatted as palantir-java-format formats them, and
   # no Error Prone finding on them - the code older than the gates keeps its
-  # format and its warnings. An Error Prone ERROR fails 'build' anywhere.
+  # format and its warnings. An Error Prone ERROR fails the errorprone task
+  # anywhere: in this job on a pull request, in 'build' on a push.
   # Quick, so a contributor hears of these first.
   static:
     name: Format and static analysis of the change
@@ -154,11 +155,18 @@ jobs:
 
       # build = every module's tests (the samples are generated and compiled), the
       # Gradle plugin's tests through elasticore-base:check, and the sources and
-      # javadoc jars a release publishes
+      # javadoc jars a release publishes.
+      # --parallel here only: the runner has four cores and 16 GB, while a
+      # workstation keeps the serial default (no org.gradle.parallel in
+      # gradle.properties). On a pull request Error Prone is left to the static
+      # job, which compiles the same three libraries with it and fails on an
+      # ERROR; a push, which has no static job, keeps it in 'build'.
       - name: Build and test every module
+        env:
+          SKIP_ERRORPRONE: ${{ github.event_name == 'pull_request' && '-x errorprone' || '' }}
         run: |
           set -o pipefail
-          ./gradlew build --continue --console=plain 2>&1 | tee build.log
+          ./gradlew build --parallel $SKIP_ERRORPRONE --continue --console=plain 2>&1 | tee build.log
 
       # The two checks after this one compare the rule engine with the 2.x
       # generator of the same build, so a change that moves both alike - a model
