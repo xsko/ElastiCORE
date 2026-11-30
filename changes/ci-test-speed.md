@@ -22,6 +22,14 @@
     (`mutationMaxTimeoutShare`, a gate setting like the minimum: CI takes only what the workflow sets).
   - CONTRIBUTING.md: the timeout rule, and the local rule: for a change over about 300 library lines, do not run
     `diffMutation` on a workstation; CI's mutation job is the measurement. A local run uses `-PmutationThreads=1`.
-- Checked: `./gradlew help` configures the build with the new settings (gradle-pitest-plugin 1.19.0). Timings were
-  measured on CI with `workflow_dispatch` (main's code, and PR 388's change against its base).
+- Checked on CI with `workflow_dispatch`:
+  - PR 388's change (946 changed library lines) against its base: PIT made 30 units instead of 14, no mutation timed
+    out (8 before), and the mutation step took 23.5 min instead of 29.3. KILLED 120, TIMED_OUT 0, SURVIVED 43,
+    NO_COVERAGE 12: 73.6% of 163, which passes. The same change before: 115 killed and 8 timed out, 75.5%.
+  - The build step took 10.7 and 12.6 min on two runs, against 12.3 and 12.6 before, with the same test counts. A
+    dispatch keeps Error Prone in `build`; a pull request also saves its 35-45 s. In a parallel build
+    `elasticore-base:test` is the critical path: it runs about 8 min next to the samples' tests instead of 2.3 min
+    alone.
+  - A local `build diffMutation --dry-run --parallel` configures the build and orders `elasticore-base:test` after
+    every generation task, with no cycle.
 - Files: `.github/workflows/ci.yml`, `gradle/quality.gradle`, `build.gradle`, `CONTRIBUTING.md`.
