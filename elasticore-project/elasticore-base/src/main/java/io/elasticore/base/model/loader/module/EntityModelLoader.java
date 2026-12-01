@@ -62,6 +62,7 @@ public class EntityModelLoader extends AbstractModelLoader implements ConstantPa
 
     protected Entity loadEntity(ModelLoaderContext ctx, String entityNm, Map<String, Object> entityMap) {
 
+        checkAnnotationWords(entityNm + " meta", entityMap == null ? null : entityMap.get(PROPERTY_META));
         MetaInfo metaInfo = parseMetaInfoObject(entityMap , ConstantParam.KEYNAME_ENTITY, entityNm);
 
         // Inject staticValues block (if present) as a synthetic meta annotation so
@@ -136,7 +137,12 @@ public class EntityModelLoader extends AbstractModelLoader implements ConstantPa
             if (name.isEmpty()) continue;
             Items<Field> params = null;
             if (e.getValue() instanceof Map && !((Map<?, ?>) e.getValue()).isEmpty()) {
-                params = parseField((Map<String, String>) e.getValue(), entityNm, metaInfo);
+                annotationWordsCommand = name;
+                try {
+                    params = parseField((Map<String, String>) e.getValue(), entityNm, metaInfo);
+                } finally {
+                    annotationWordsCommand = null;
+                }
             }
             out.put(name, params == null ? Items.create(Field.class) : params);
         }

@@ -3,6 +3,8 @@
 > **Version notation**: An annotation marked `Since: x.x` is available only from that version on. An annotation without a mark is available from ElastiCORE 1.0.
 A section marked **Works in:** works only there; **Not in:** says what happens elsewhere - the build stops, a warning, or nothing is generated.
 
+A word after `@` on a field or `meta:` line that ElastiCORE does not read is a DSL warning in the 3.0 code (`elcore3`; `elcoreValidate -Pstrict` fails on it) that names the field and the annotation most likely meant (`[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean @required?`) - except a name with `:` or `.` (`@jpa:Version`, `@dto:...Mask(...)`), a name env.yml `annotations:` declares, and every word of a project that adds rule sets of its own (its own markers).
+
 ## 1. Entity Meta Annotations
 
 Annotations used in the entity declaration (`meta:`). They can be combined.

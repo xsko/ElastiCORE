@@ -93,8 +93,14 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
                 Map<String, Object> declared = new LinkedHashMap<String, Object>();
                 declared.put(PROPERTY_META, "dto");
                 declared.put(PROPERTY_FIELDS, new LinkedHashMap<String, Object>((Map<String, Object>) cmd.getValue()));
-                for (DataTransfer dto : loadDataTransfer(ctx, name, declared)) {
-                    if (items.find(dto.getIdentity()) == null) items.addItem(dto);
+                // The parameters were checked as the entity's command; said once, there.
+                annotationWordsChecked = true;
+                try {
+                    for (DataTransfer dto : loadDataTransfer(ctx, name, declared)) {
+                        if (items.find(dto.getIdentity()) == null) items.addItem(dto);
+                    }
+                } finally {
+                    annotationWordsChecked = false;
                 }
             }
         }
@@ -190,6 +196,8 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
 
     protected List<DataTransfer> loadDataTransfer(ModelLoaderContext ctx, String entityNm, Map<String, Object> entityMap) {
 
+        // As written: transfer() below rewrites an entity's @expose into the words it stands for.
+        checkAnnotationWords(entityNm + " meta", entityMap.get(PROPERTY_META));
         transfer(entityMap);
         List<DataTransfer> result = new ArrayList<>();
 

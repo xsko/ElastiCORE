@@ -61,21 +61,58 @@ public class AbstractModelLoader implements ConstantParam {
         Items<Field> items = Items.create(Field.class);
 
         fieldInfo.forEach((fieldNm, fieldPropery) -> {
-            Field f = parseFieldLine(fieldNm, fieldPropery ,metaInfo);
+            Field f = parseFieldLine(fieldNm, fieldPropery, metaInfo);
 
-            if(entityName!= null && !isValidFieldName(f.getName())) {
-                ConsoleLog.storeLog("FIELD_NM_ERR" , entityName+"."+fieldNm);
+            if (entityName != null && !isValidFieldName(f.getName())) {
+                ConsoleLog.storeLog("FIELD_NM_ERR", entityName + "." + fieldNm);
             }
 
             // DSL validation: check for common field definition mistakes
             if (entityName != null && fieldPropery != null) {
                 validateFieldDsl(entityName, fieldNm, fieldPropery, f);
+                checkAnnotationWords(
+                        annotationWordsCommand == null
+                                ? entityName + "." + fieldNm
+                                : entityName + "." + annotationWordsCommand + "(" + fieldNm + ")",
+                        fieldPropery);
             }
 
             items.addItem(f);
         });
 
         return items;
+    }
+
+    /** Set while a load reads lines another load has checked already (a command's parameters as its DTO). */
+    protected boolean annotationWordsChecked;
+
+    /** The command whose parameters are being read, so a warning names it: Order.ship(reason). */
+    protected String annotationWordsCommand;
+
+    /**
+     * A word after '@' on a field or meta: line that ElastiCORE does not read is
+     * said (issue 399): a typo such as @serch(like) was dropped without a word.
+     * Said by the 3.0 rule engine only, as the length warning above: the 2.x
+     * annotation processor and extractor fail the build on any DSL warning, and
+     * this DSL built there. Said once, however many loaders read the line.
+     *
+     * @param where the entity or DTO and the field ("Category.name"), or "Category meta"
+     * @param line  the line as written
+     */
+    protected void checkAnnotationWords(String where, Object line) {
+        if (annotationWordsChecked || where == null || !(line instanceof String)) return;
+        if (!io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) return;
+        Map<String, Object> config = modelLoaderContext == null ? null : modelLoaderContext.getConfigMap();
+        if (AnnotationWords.teamRules(config)) return;
+        String domain = modelLoaderContext == null ? null : modelLoaderContext.getDomainId();
+        List<String> stored = null;
+        for (String warning :
+                AnnotationWords.warnings(domain, where, (String) line, AnnotationWords.declared(config))) {
+            if (stored == null) stored = ConsoleLog.storedLogs("DSL_WARN");
+            if (stored.contains(warning)) continue;
+            ConsoleLog.storeLog("DSL_WARN", warning);
+            stored.add(warning);
+        }
     }
 
     /**
@@ -518,11 +555,7 @@ public class AbstractModelLoader implements ConstantParam {
         // Pattern pattern = Pattern.compile("@([\\w:.]+(?:[:]\\w+)?)(?:\\((([^()]|\"[^\"]*\")*?)\\))?",Pattern.DOTALL);
         // Parentheses inside the value nest two deep: a regular expression's
         // group in a group, '^((a|b)c)$', is part of it (issue 267).
-        Pattern pattern = Pattern.compile(
-                "@([\\w:.]+(?:[:]\\w+)?)(?:\\((([^()]*|\\((?:[^()]|\\([^()]*\\))*\\)|\"[^\"]*\")*?)\\))?",
-                Pattern.DOTALL);
-
-        Matcher matcher = pattern.matcher(fieldLine);
+        Matcher matcher = AnnotationWords.ANNOTATION.matcher(fieldLine);
 
         Map<String, Annotation> annotationMap = Annotation.createAnnotationMap();
         while (matcher.find()) {
