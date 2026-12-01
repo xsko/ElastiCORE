@@ -710,8 +710,8 @@ profile: UserProfile @OneToOne @cascade(ALL)
 # @Embedded
 address: Address @Embedded
 
-# @relation (mappedBy 지정)
-address: Address @relation(mappedBy="market_post_id")
+# mappedBy 는 관계 어노테이션에 직접 씁니다: 위의 @OneToMany(mappedBy="board"). schema.yml 은
+# 이를 @relation(mappedBy="board") 로 보여 주지만, @relation 은 DSL 이 읽는 어노테이션이 아닙니다.
 ```
 cascade 타입: `ALL`, `PERSIST`, `MERGE`, `REMOVE`
 
