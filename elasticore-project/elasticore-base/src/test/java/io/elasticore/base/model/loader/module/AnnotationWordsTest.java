@@ -87,6 +87,34 @@ public class AnnotationWordsTest {
                 AnnotationWords.warnings("d", "A.b", "string @Requird", NONE).get(0));
     }
 
+    /**
+     * The guides showed @relation(mappedBy=...) as a DSL annotation; nothing reads it
+     * (it is how schema.yml describes a relation). A project that copied it is told
+     * what to write instead, not left to believe it set mappedBy.
+     */
+    @Test
+    public void relationCopiedFromTheGuideIsSaidWithWhatToWriteInstead() {
+        assertEquals(
+                Collections.singletonList("[d] Board.posts: @relation is not an annotation ElastiCORE reads"
+                        + " - did you mean @OneToMany(mappedBy=...)?"),
+                AnnotationWords.warnings("d", "Board.posts", "List<Post> @relation(mappedBy=\"board\")", NONE));
+        // The guide's own example was one entity, and schema.yml writes it for the other side of a 1:1.
+        assertEquals(
+                Collections.singletonList("[d] VipProfile.customer: @relation is not an annotation ElastiCORE reads"
+                        + " - did you mean @OneToOne(mappedBy=...)?"),
+                AnnotationWords.warnings(
+                        "d", "VipProfile.customer", "Customer @relation(mappedBy=\"vipProfile\")", NONE));
+    }
+
+    /** RelationType.ONE_TO_ONE was "ontToOne"; with its name fixed nothing reads @ontToOne. */
+    @Test
+    public void theOldMisspellingOfOneToOneIsATypo() {
+        assertEquals(
+                Collections.singletonList("[d] User.profile: @ontToOne is not an annotation ElastiCORE reads"
+                        + " - did you mean @onetoone?"),
+                AnnotationWords.warnings("d", "User.profile", "Profile @ontToOne", NONE));
+    }
+
     @Test
     public void theGuessIsTheOneCloseName() {
         assertEquals("required", AnnotationWords.suggestion("requird"));

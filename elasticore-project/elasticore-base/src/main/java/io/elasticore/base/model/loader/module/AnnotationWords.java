@@ -171,7 +171,6 @@ public final class AnnotationWords {
             "ondelete",
             "onetomany",
             "onetoone",
-            "onttoone",
             "orphanremoval",
             "owner",
             "pageable",
@@ -193,7 +192,6 @@ public final class AnnotationWords {
             "ref",
             "reference",
             "refresh",
-            "relation",
             "repository",
             "required",
             "restexclude",
@@ -239,6 +237,20 @@ public final class AnnotationWords {
             "view",
             "writeonly",
             "writeonlyshadow")));
+
+    /**
+     * What to write instead of @relation(mappedBy=...), named in place of a guess.
+     * It is how schema.yml describes a relation, and the annotation and DSL guides
+     * used to show it as a DSL annotation: a project that copied it believes it set
+     * mappedBy, while the field stayed what it is without it. mappedBy is written on
+     * the relation itself - @OneToMany for a collection, @OneToOne for one entity.
+     */
+    static String relationInstead(String line) {
+        String type = line == null ? "" : line.trim();
+        return type.startsWith("List<") || type.startsWith("Set<")
+                ? "OneToMany(mappedBy=...)"
+                : "OneToOne(mappedBy=...)";
+    }
 
     /** An annotation and its brackets, as the loader reads them (AbstractModelLoader.loadAnnotationMap). */
     static final Pattern ANNOTATION = Pattern.compile(
@@ -317,7 +329,7 @@ public final class AnnotationWords {
         for (String word : written(line)) {
             String key = word.toLowerCase(Locale.ROOT);
             if (KNOWN.contains(key) || (declared != null && declared.contains(key))) continue;
-            String close = suggestion(key);
+            String close = "relation".equals(key) ? relationInstead(line) : suggestion(key);
             out.add(String.format(
                     "[%s] %s: @%s is not an annotation ElastiCORE reads%s",
                     domain, where, word, close == null ? "; it is ignored" : " - did you mean @" + close + "?"));

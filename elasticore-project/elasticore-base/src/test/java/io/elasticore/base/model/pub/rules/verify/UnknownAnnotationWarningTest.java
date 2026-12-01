@@ -121,6 +121,42 @@ public class UnknownAnnotationWarningTest {
         assertFalse(log.contains("CategoryRenameCommand.reason:"), log);
     }
 
+    /**
+     * schema.yml, which a run writes at the blueprint root, holds @relation(mappedBy=...);
+     * it is no domain file, and the next run says nothing about it. The same word copied
+     * into a domain's model is said, with what to write instead.
+     */
+    @Test
+    public void relationIsSaidInTheModelAndNeverInSchemaYml() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Board:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      boardId: long @id @sequence",
+                "      posts: List<Post> @OneToMany(mappedBy=\"board\")",
+                "  Post:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      postId: long @id @sequence",
+                "      board: Board",
+                "");
+        File p = project(model);
+        run(p, 0);
+        String schema = new String(
+                Files.readAllBytes(new File(p, "src/main/resources/blueprint/schema.yml").toPath()),
+                StandardCharsets.UTF_8);
+        assertTrue(schema.contains("@relation(mappedBy=\"board\")"), schema);
+        String log = run(p, 0);
+        assertFalse(log.contains("is not an annotation ElastiCORE reads"), log);
+
+        log = run(project(model.replace("@OneToMany(mappedBy=\"board\")", "@relation(mappedBy=\"board\")")), -1);
+        String said = "[dgshop] Board.posts: @relation is not an annotation ElastiCORE reads"
+                + " - did you mean @OneToMany(mappedBy=...)?";
+        assertTrue(log.contains(said), log);
+    }
+
     // ---- helpers ----------------------------------------------------------------------
 
     private static String model(boolean typo) {
