@@ -155,6 +155,7 @@ public class UnknownAnnotationWarningTest {
         String said = "[dgshop] Board.posts: @relation is not an annotation ElastiCORE reads"
                 + " - did you mean @OneToMany(mappedBy=...)?";
         assertTrue(log.contains(said), log);
+        assertEquals(log.indexOf(said), log.lastIndexOf(said), log);
     }
 
     // ---- helpers ----------------------------------------------------------------------

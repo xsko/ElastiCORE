@@ -246,8 +246,9 @@ public final class AnnotationWords {
      * the relation itself - @OneToMany for a collection, @OneToOne for one entity.
      */
     static String relationInstead(String line) {
-        String type = line == null ? "" : line.trim();
-        return type.startsWith("List<") || type.startsWith("Set<")
+        // As the loader reads a type name: List in any case.
+        String type = line == null ? "" : line.trim().toLowerCase(Locale.ROOT);
+        return type.startsWith("list<") || type.startsWith("set<")
                 ? "OneToMany(mappedBy=...)"
                 : "OneToOne(mappedBy=...)";
     }

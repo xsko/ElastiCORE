@@ -104,6 +104,9 @@ public class AnnotationWordsTest {
                         + " - did you mean @OneToOne(mappedBy=...)?"),
                 AnnotationWords.warnings(
                         "d", "VipProfile.customer", "Customer @relation(mappedBy=\"vipProfile\")", NONE));
+        // List in any case, as the loader reads the type.
+        assertEquals(
+                "OneToMany(mappedBy=...)", AnnotationWords.relationInstead("list<Post> @relation(mappedBy=\"b\")"));
     }
 
     /** RelationType.ONE_TO_ONE was "ontToOne"; with its name fixed nothing reads @ontToOne. */
