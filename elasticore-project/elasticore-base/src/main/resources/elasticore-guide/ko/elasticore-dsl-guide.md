@@ -278,7 +278,7 @@ YAML 이 다르게 읽기 때문입니다. 자세한 이유는 annotation guide 
 | `@ref(path)` | 다른 필드 참조 |
 | `@dtype(type)` | DTO 변환 타입 지정 |
 | `@cascade(ALL\|PERSIST\|MERGE\|REMOVE)` | 연관관계 cascade |
-| `@relation(mappedBy="field")` | 연관관계 매핑 |
+| `@OneToMany(mappedBy="field")` | 키를 가진 상대편 필드. schema.yml 은 이를 `@relation(mappedBy="field")` 로 보여 주지만 DSL 은 읽지 않음 |
 | `@fetchjoin` | JOIN FETCH 자동 적용 (N+1 방지) |
 | `@notaudited` | 감사 제외 |
 | `@Column(name="col", length=n)` | JPA 컬럼 매핑 |

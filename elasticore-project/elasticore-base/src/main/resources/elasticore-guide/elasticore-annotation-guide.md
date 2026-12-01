@@ -712,8 +712,8 @@ profile: UserProfile @OneToOne @cascade(ALL)
 # @Embedded
 address: Address @Embedded
 
-# @relation (set mappedBy)
-address: Address @relation(mappedBy="market_post_id")
+# mappedBy is written on the relation itself: @OneToMany(mappedBy="board") above. schema.yml
+# shows it as @relation(mappedBy="board"), but @relation is not an annotation the DSL reads.
 ```
 cascade types: `ALL`, `PERSIST`, `MERGE`, `REMOVE`
 

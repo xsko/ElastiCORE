@@ -278,7 +278,7 @@ YAML read each of them differently. The annotation guide explains the reasons in
 | `@ref(path)` | Refers to another field |
 | `@dtype(type)` | Sets the DTO conversion type |
 | `@cascade(ALL\|PERSIST\|MERGE\|REMOVE)` | Relation cascade |
-| `@relation(mappedBy="field")` | Relation mapping |
+| `@OneToMany(mappedBy="field")` | The other side's field that holds the key. schema.yml shows it as `@relation(mappedBy="field")`, which the DSL does not read |
 | `@fetchjoin` | Applies JOIN FETCH automatically (prevents N+1) |
 | `@notaudited` | Excluded from auditing |
 | `@Column(name="col", length=n)` | JPA column mapping |
