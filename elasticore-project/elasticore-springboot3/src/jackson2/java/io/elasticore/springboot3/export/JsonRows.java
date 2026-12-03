@@ -86,7 +86,7 @@ final class JsonRows {
         // A row of a list: a field masked only in lists (MaskScope.LIST) is masked here too, though the row is
         // written on its own.
         byte[] json = (view == null ? mapper.writer() : mapper.writerWithView(view))
-                .withAttribute(Masks.LIST, Boolean.TRUE)
+                .withAttribute(Masks.LIST, true)
                 .writeValueAsBytes(row);
         Map<String, Object> found = new LinkedHashMap<String, Object>();
         try (JsonParser parser = mapper.getFactory().createParser(json)) {
