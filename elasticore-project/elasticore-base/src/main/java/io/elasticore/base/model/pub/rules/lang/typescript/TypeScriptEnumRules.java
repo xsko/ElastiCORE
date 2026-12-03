@@ -91,8 +91,7 @@ public class TypeScriptEnumRules implements CodeRules {
         StringList type = StringList.create("; ");
         for (int i = 0; i < columns.size(); i++) {
             FieldSpec f = columns.get(i);
-            type.add(String.format(
-                    "%s: %s%s", f.name(), FieldFacts.enumColumnKind(f), nullable[i] ? " | null" : ""));
+            type.add(String.format("%s: %s%s", f.name(), FieldFacts.enumColumnKind(f), nullable[i] ? " | null" : ""));
         }
         StringBuilder out = new StringBuilder();
         out.append(String.format("%n%n/** The enumeration's other columns, by value. */%n"));
@@ -101,7 +100,8 @@ public class TypeScriptEnumRules implements CodeRules {
         for (int r = 0; r < rows.size(); r++) {
             StringList values = StringList.create(", ");
             for (int i = 0; i < columns.size(); i++) {
-                values.add(String.format("%s: %s", columns.get(i).name(), literal(rows.get(r).get(i))));
+                values.add(String.format(
+                        "%s: %s", columns.get(i).name(), literal(rows.get(r).get(i))));
             }
             out.append(String.format(
                     "    [%s.%s]: { %s },%n", e.getName(), e.constants().get(r).name(), values.toString()));
@@ -124,11 +124,21 @@ public class TypeScriptEnumRules implements CodeRules {
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
             switch (ch) {
-                case '"': out.append("\\\""); break;
-                case '\\': out.append("\\\\"); break;
-                case '\n': out.append("\\n"); break;
-                case '\r': out.append("\\r"); break;
-                case '\t': out.append("\\t"); break;
+                case '"':
+                    out.append("\\\"");
+                    break;
+                case '\\':
+                    out.append("\\\\");
+                    break;
+                case '\n':
+                    out.append("\\n");
+                    break;
+                case '\r':
+                    out.append("\\r");
+                    break;
+                case '\t':
+                    out.append("\\t");
+                    break;
                 default:
                     if (ch < 0x20 || ch == 0x2028 || ch == 0x2029) out.append(String.format("\\u%04x", (int) ch));
                     else out.append(ch);

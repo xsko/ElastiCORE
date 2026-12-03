@@ -231,13 +231,16 @@ public final class FieldFacts {
         FieldSpec wire = e.field(e.jsonFieldName());
         io.elasticore.base.model.entity.Field label =
                 EnumLabelColumns.labelColumn(raw, wire == null ? null : wire.name());
-        java.util.Collection<Integer> translations =
-                EnumLabelColumns.columns(raw, label, e.jsonFieldName(), e.dbFieldName()).values();
+        java.util.Collection<Integer> translations = EnumLabelColumns.columns(
+                        raw, label, e.jsonFieldName(), e.dbFieldName())
+                .values();
+        int wireAt = wire == null ? -1 : e.fields().indexOf(wire);
+        int labelAt = label == null ? -1 : raw.indexOf(label);
         List<FieldSpec> out = new ArrayList<FieldSpec>();
         for (int i = 0; i < e.fields().size(); i++) {
             FieldSpec f = e.fields().get(i);
-            boolean code = f == wire || f.name().equals(e.dbFieldName());
-            if (code || raw.get(i) == label || translations.contains(i)) continue;
+            boolean code = i == wireAt || f.name().equals(e.dbFieldName());
+            if (code || i == labelAt || translations.contains(i)) continue;
             out.add(f);
         }
         return out;
@@ -294,10 +297,12 @@ public final class FieldFacts {
         String s = literal;
         if (s.length() > 1 && s.charAt(0) == '"' && s.charAt(s.length() - 1) == '"') s = s.substring(1, s.length() - 1);
         StringBuilder out = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
+        int i = 0;
+        while (i < s.length()) {
             char ch = s.charAt(i);
             if (ch != '\\' || i + 1 >= s.length()) {
                 out.append(ch);
+                i++;
                 continue;
             }
             char next = s.charAt(i + 1);
@@ -305,7 +310,7 @@ public final class FieldFacts {
             while (u < s.length() && s.charAt(u) == 'u') u++;
             if (u > i + 1 && u + 4 <= s.length() && isHex(s.substring(u, u + 4))) {
                 out.append((char) Integer.parseInt(s.substring(u, u + 4), 16));
-                i = u + 3;
+                i = u + 4;
                 continue;
             }
             int octal = i + 1;
@@ -315,14 +320,14 @@ public final class FieldFacts {
             }
             if (octal > i + 1) {
                 out.append((char) Integer.parseInt(s.substring(i + 1, octal), 8));
-                i = octal - 1;
+                i = octal;
                 continue;
             }
             String escapes = "btnfrs\"'\\";
             String values = "\b\t\n\f\r \"'\\";
             int k = escapes.indexOf(next);
             out.append(k < 0 ? "\\" + next : String.valueOf(values.charAt(k)));
-            i++;
+            i += 2;
         }
         return out.toString();
     }
@@ -343,7 +348,8 @@ public final class FieldFacts {
             s = s.substring(1);
         }
         String lower = s.toLowerCase(Locale.ROOT);
-        if (lower.matches("0x[0-9a-f]+l?")) return whole(sign, lower.substring(2).replace("l", ""), 16);
+        if (lower.matches("0x[0-9a-f]+l?"))
+            return whole(sign, lower.substring(2).replace("l", ""), 16);
         if (lower.matches("0b[01]+l?")) return whole(sign, lower.substring(2).replace("l", ""), 2);
         if (lower.matches("0[0-7]+l?")) return whole(sign, lower.substring(1).replace("l", ""), 8);
         if (lower.matches("[0-9]+l?")) return whole(sign, lower.replace("l", ""), 10);

@@ -57,10 +57,14 @@ public class EnumColumnsTypeScriptTest {
     public void theIssuesExample() {
         EnumSpec e = spec(
                         "NotificationKind",
-                        "code", "string(3) @code",
-                        "label", "string(30)",
-                        "label_en", "string(40)",
-                        "mutable", "boolean")
+                        "code",
+                        "string(3) @code",
+                        "label",
+                        "string(30)",
+                        "label_en",
+                        "string(40)",
+                        "mutable",
+                        "boolean")
                 .constant("COMMENT", cells("CMT", "내 글에 댓글", "Comments on my posts", "true"))
                 .constant("VERIFIED", cells("VOK", "인증 승인", "Verification approved", "false"))
                 .jsonField("code")
@@ -81,28 +85,38 @@ public class EnumColumnsTypeScriptTest {
     public void eachColumnHasTheTypeItsDslTypeGives() {
         EnumSpec e = spec(
                         "Plan",
-                        "code", "string(1) @code",
-                        "name", "string(20)",
-                        "seats", "int",
-                        "quota", "long",
-                        "ratio", "double",
-                        "price", "decimal(10.2)",
-                        "trial", "boolean",
-                        "note", "string(40)",
-                        "since", "date")
+                        "code",
+                        "string(1) @code",
+                        "name",
+                        "string(20)",
+                        "seats",
+                        "int",
+                        "quota",
+                        "long",
+                        "ratio",
+                        "double",
+                        "price",
+                        "decimal(10.2)",
+                        "trial",
+                        "boolean",
+                        "note",
+                        "string(40)",
+                        "since",
+                        "date")
                 .constant("BASIC", cells("B", "Basic", "1", "10L", "0.5", "9.90", "true", "for one", "'2020-01-01'"))
                 .constant("TEAM", cells("T", "Team", "0x10", "1_000", "null", "-1.5e2", "false", "null", "null"))
                 .jsonField("code")
                 .dbField("code");
         String ts = typescript(e);
         assertTrue(
-                ts.contains("export const PlanColumns: Record<Plan, { seats: number; quota: number; ratio: number | null;"
-                        + " price: number; trial: boolean; note: string; since: string | null }> = {\n"
-                        + "    [Plan.BASIC]: { seats: 1, quota: 10, ratio: 0.5, price: 9.90, trial: true,"
-                        + " note: \"for one\", since: \"2020-01-01\" },\n"
-                        + "    [Plan.TEAM]: { seats: 16, quota: 1000, ratio: null, price: -150, trial: false,"
-                        + " note: \"null\", since: null },\n"
-                        + "};"),
+                ts.contains(
+                        "export const PlanColumns: Record<Plan, { seats: number; quota: number; ratio: number | null;"
+                                + " price: number; trial: boolean; note: string; since: string | null }> = {\n"
+                                + "    [Plan.BASIC]: { seats: 1, quota: 10, ratio: 0.5, price: 9.90, trial: true,"
+                                + " note: \"for one\", since: \"2020-01-01\" },\n"
+                                + "    [Plan.TEAM]: { seats: 16, quota: 1000, ratio: null, price: -150, trial: false,"
+                                + " note: \"null\", since: null },\n"
+                                + "};"),
                 "a text column takes null as the Java enum does - as the text \"null\":\n" + ts);
     }
 
@@ -110,10 +124,14 @@ public class EnumColumnsTypeScriptTest {
     public void anEnumerationWithOnlyCodeAndLabelsGetsNothingNew() {
         EnumSpec e = spec(
                         "Status",
-                        "code", "string(1) @code",
-                        "label", "string(20)",
-                        "label_en", "string(20)",
-                        "label_zh_TW", "string(20)")
+                        "code",
+                        "string(1) @code",
+                        "label",
+                        "string(20)",
+                        "label_en",
+                        "string(20)",
+                        "label_zh_TW",
+                        "string(20)")
                 .constant("ACTIVE", cells("A", "사용", "Active", "使用"))
                 .jsonField("code")
                 .dbField("code");
@@ -127,12 +145,18 @@ public class EnumColumnsTypeScriptTest {
     public void theDbCodeAndTheLabelMarkedLabelAreNotColumns() {
         EnumSpec e = spec(
                         "Grade",
-                        "code", "string(1)",
-                        "dbCode", "int",
-                        "title", "string(20) @label",
-                        "title_ja", "string(20)",
-                        "labels", "string(20)",
-                        "of", "int")
+                        "code",
+                        "string(1)",
+                        "dbCode",
+                        "int",
+                        "title",
+                        "string(20) @label",
+                        "title_ja",
+                        "string(20)",
+                        "labels",
+                        "string(20)",
+                        "of",
+                        "int")
                 .constant("GOLD", cells("G", "1", "Gold", "ゴールド", "x", "3"))
                 .jsonField("code")
                 .dbField("dbCode");
@@ -165,11 +189,16 @@ public class EnumColumnsTypeScriptTest {
     public void aValueThatIsNotOfItsTypeIsNullAndSaidOnce() {
         EnumSpec e = spec(
                         "Limit",
-                        "code", "string(1) @code",
-                        "label", "string(20)",
-                        "max", "int",
-                        "on", "boolean",
-                        "since", "date")
+                        "code",
+                        "string(1) @code",
+                        "label",
+                        "string(20)",
+                        "max",
+                        "int",
+                        "on",
+                        "boolean",
+                        "since",
+                        "date")
                 .constant("HIGH", cells("H", "High", "Integer.MAX_VALUE", "TRUE", "LocalDate.MIN"))
                 // A line that leaves the columns out: the loader puts the constant's name there.
                 .constant("LOW", cells("L", "Low", "LOW", "LOW", "LOW"))
@@ -187,10 +216,14 @@ public class EnumColumnsTypeScriptTest {
         String said = "enum Limit: column 'max' of HIGH is MAX_VALUE, which is not a number - a screen reads null"
                 + " (the TypeScript client's LimitColumns)";
         assertEquals(1, java.util.Collections.frequency(warned, said), String.valueOf(warned));
-        assertTrue(warned.contains("enum Limit: column 'since' of HIGH is LocalDate.MIN, which is not a quoted text"
-                + " - a screen reads null (the TypeScript client's LimitColumns)"), String.valueOf(warned));
-        assertTrue(warned.contains("enum Limit: column 'on' of LOW is LOW, which is not a boolean - a screen reads null"
-                + " (the TypeScript client's LimitColumns)"), String.valueOf(warned));
+        assertTrue(
+                warned.contains("enum Limit: column 'since' of HIGH is LocalDate.MIN, which is not a quoted text"
+                        + " - a screen reads null (the TypeScript client's LimitColumns)"),
+                String.valueOf(warned));
+        assertTrue(
+                warned.contains("enum Limit: column 'on' of LOW is LOW, which is not a boolean - a screen reads null"
+                        + " (the TypeScript client's LimitColumns)"),
+                String.valueOf(warned));
     }
 
     @Test
@@ -234,10 +267,10 @@ public class EnumColumnsTypeScriptTest {
 
     @Test
     public void withoutAJsonCodeEveryColumnButTheLabelIsOne() {
-        EnumSpec e = spec("Kind", "code", "string(1)", "label", "string(20)")
-                .constant("A", cells("a", "Ay"));
+        EnumSpec e = spec("Kind", "code", "string(1)", "label", "string(20)").constant("A", cells("a", "Ay"));
         String ts = typescript(e);
-        assertTrue(ts.contains("export const Kind = {\n    A: \"A\"\n} as const;"), "the wire value is the name:\n" + ts);
+        assertTrue(
+                ts.contains("export const Kind = {\n    A: \"A\"\n} as const;"), "the wire value is the name:\n" + ts);
         assertTrue(
                 ts.contains("export const KindColumns: Record<Kind, { code: string }> = {\n"
                         + "    [Kind.A]: { code: \"a\" },\n"
