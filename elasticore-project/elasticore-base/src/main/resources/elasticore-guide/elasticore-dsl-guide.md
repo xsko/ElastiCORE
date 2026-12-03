@@ -1096,6 +1096,43 @@ enumeration:
 > `[shop] enum OrderStatus.CANCELLED: field 'code' value 'CXL' (length 3) exceeds max length 2`; `elcore3` (3.0 code; up to 3.0.261119 only a warning)
 > says the same with `Make field 'code' at least 3 characters long or shorten the value.` after it. A value the line leaves out is filled with the constant's name, and said so: `field 'code' has no value on the line, so the constant's name 'CANCELLED' (length 9) stands in ...`.
 
+### In the TypeScript client
+> **Works in:** TypeScript client (`elcore3ts`) · **Not in:** 2.x generator (no TypeScript client)
+
+`elcore3ts` writes one `.ts` per enumeration: the constants (the `@json` value, else the constant's name), `xxxOf(value)`,
+`XxxLabel` (the label column) and, with `label_<language>` columns, `XxxLabels` (above). Every other column - not the
+`@json` code, not the `@db` code, not the label column or its translations - is in `XxxColumns`, by value:
+
+```yaml
+NotificationKind:
+  meta: enum @db(code) @json(code)
+  fields:
+    code:     string(3) @code
+    label:    string(30)
+    label_en: string(40)
+    mutable:  boolean
+  enum:
+    COMMENT:  CMT, 내 글에 댓글, Comments on my posts, true
+    VERIFIED: VOK, 인증 승인, Verification approved, false
+```
+```ts
+/** The enumeration's other columns, by value. */
+export const NotificationKindColumns: Record<NotificationKind, { mutable: boolean }> = {
+    [NotificationKind.COMMENT]: { mutable: true },
+    [NotificationKind.VERIFIED]: { mutable: false },
+};
+```
+
+- A screen reads `NotificationKindColumns[value].mutable` - the same column the server reads with `getMutable()`.
+- The type follows the column: `boolean`; `number` for `int`, `long`, `double`, `decimal`; `string` for text, dates
+  and every other type. A value is the one the Java enum receives: `10L`, `1_000` and `0x10` are numbers, a text is what
+  its quotes hold (`"say \"hi\""`), and a text column's `null` is the text `"null"`, as in Java.
+- `null`, a value not of the column's type (`TRUE`; a Java constant such as `Integer.MAX_VALUE` or `Boolean.TRUE`; for a date
+  or an enumeration column anything unquoted) and a number or boolean value the line leaves out are `null`, the type takes
+  `| null` (`number | null`), and all but `null` warn (`DSL_WARN`). A text the line leaves out is the constant's name, as in Java.
+- A text with a comma is quoted with no space after the comma before it: `true,'a, b'` - `true, 'a, b'` is two values.
+- An enumeration with no such column gets no `XxxColumns`: its `.ts` is as before.
+
 ---
 
 ## 6. Repository definition

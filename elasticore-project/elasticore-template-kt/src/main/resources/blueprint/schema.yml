@@ -540,6 +540,8 @@ enumeration:
     fields:
       code: string(2) @Column(name = "code", length = 2)
       name: string(30) @Column(name = "name", length = 30)
+      online: Boolean @Column(name = "online")
+      feePercent: Integer @Column(name = "fee_percent")
     enum:
       CREDIT_CARD: CC,Credit Card
       DEBIT_CARD: DC,Debit Card
