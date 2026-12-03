@@ -2,7 +2,7 @@
 
 #### A search condition `@expose` derived, and the mode cannot apply, is left out without a warning
 - Why: `@expose` gives every field without a `@search` a derived condition (text by pattern, dates by range,
-  everything else by equality). Under `mode: mybatis` a `@formula` field then warned `a @formula field is not
+  everything else by equality), as does any search DTO for the fields it inherits from an `@expose` one. Under `mode: mybatis` a `@formula` field then warned `a @formula field is not
   searched`, and a blob warned `is a large value ... searched by text only`. Under `mode: mongo` a `@formula` field
   and a collection of values warned the same way. The developer wrote no search on these fields, so the warning asked
   for nothing they could do, and `elcoreValidate -Pstrict` failed on it (`elasticore-template-mybatis`,

@@ -17,7 +17,9 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * (MapperSpecRules): which fields search, by what, under which property. One
  * line each in the "search" block, as tab-separated words - the operator, the
  * entity path, the search DTO property and the value's type - which
- * MyBatisMapperRules turns into SQL once it knows the entity's columns.
+ * MyBatisMapperRules turns into SQL once it knows the entity's columns. A
+ * condition the search DTO derived (no @search of the field's own) has a
+ * fifth word, "derived" (isDerived); a reader drops it with words().
  *
  * Operators: eq, ne, gt, ge, lt, le; like (contains), ilike (contains,
  * ignoring case), ieq (equal ignoring case); prefix, iprefix, suffix,
