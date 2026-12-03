@@ -1320,6 +1320,100 @@ public class ContractTestsTest {
         assertTrue(method(t, "loseRefusesAVisitor").contains("401, \"not-signed-in\");"), t);
     }
 
+    /** A layered model whose CoreService writes the lifecycle (issue 320): each move a command with @access. */
+    private static final String LAYERED_MOVES = ACCESS.replace(
+                    "entity:\n",
+                    "  DealStatus:\n"
+                            + "    meta: enum @db(code) @json(code)\n"
+                            + "    fields:\n"
+                            + "      code:  string(3) @code\n"
+                            + "      label: string(20)\n"
+                            + "    enum:\n"
+                            + "      OPEN:      OPN, Open\n"
+                            + "      SHIPPED:   SHP, Shipped\n"
+                            + "      CLOSED:    CLS, Closed\n"
+                            + "      CANCELLED: CNC, Cancelled\n"
+                            + "\n"
+                            + "entity:\n")
+            .replace(
+                    "@access(read=owner|MANAGER, create=user, update=REP&owner, delete=MANAGER&owner)",
+                    "@access(read=owner|MANAGER, create=user, update=REP&owner, delete=MANAGER&owner,"
+                            + " ship=MANAGER, close=REP|MANAGER, cancel=owner)")
+            .replace(
+                    "      title:   string(40)!\n",
+                    "      title:   string(40)!\n"
+                            + "      status:  DealStatus\n"
+                            + "    states:\n"
+                            + "      status:\n"
+                            + "        initial: OPEN\n"
+                            + "        ship:    OPEN -> SHIPPED\n"
+                            + "        close:   SHIPPED -> CLOSED\n"
+                            + "        cancel:  OPEN -> CANCELLED\n");
+
+    /**
+     * A layered CoreService's moves are commands the controller serves, checked by accessWrite: each gets the
+     * access cases a DDD command gets - the role let in, another refused (403), a visitor 401, and where owner
+     * is the level the owner let in and another caller refused (404) - on a row in a state the move is given in
+     * (issue 409).
+     */
+    @Test
+    public void aLayeredLifecycleMoveIsTestedForWhoMayCallIt() throws Exception {
+        File project = project(LAYERED_MOVES, "contract");
+        String log = run(project, "layered", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        // ship=MANAGER: from OPEN, where a new row starts - no steps.
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"ship=MANAGER: a MANAGER is let in\")\n"
+                        + "    void shipLetsInAManager() throws Exception {\n"
+                        + "        Object id = createdId(DEAL, newDeal(), \"dealId\");\n"
+                        + "        Caller caller = signIn(\"M\");\n"
+                        + "        assertAllowed(sentBy(caller, commanding(DEAL, id, \"ship\", null)));\n"
+                        + "    }\n",
+                method(t, "shipLetsInAManager"),
+                log);
+        assertTrue(method(t, "shipRefusesAUser").contains("403, \"forbidden\");"), t);
+        assertTrue(method(t, "shipRefusesAVisitor").contains("401, \"not-signed-in\");"), t);
+        // close=REP|MANAGER: from SHIPPED - the row is shipped first, so the case reaches the check, not the 409.
+        assertTrue(
+                method(t, "closeLetsInARep")
+                        .contains("        given(command(DEAL, id, \"ship\", null));\n"
+                                + "        Caller caller = signIn(\"R\");\n"
+                                + "        assertAllowed(sentBy(caller, commanding(DEAL, id, \"close\", null)));\n"),
+                t);
+        assertTrue(method(t, "closeLetsInAManager").contains("assertAllowed("), t);
+        assertTrue(method(t, "closeRefusesAUser").contains("403, \"forbidden\");"), t);
+        // cancel=owner: the owner on their row 2xx, another caller on it 404, a visitor 401.
+        assertTrue(
+                method(t, "cancelLetsInAUserOnTheirRow")
+                        .contains("assertAllowed(sentBy(caller, commanding(DEAL, id, \"cancel\", null)));"),
+                t);
+        assertTrue(method(t, "cancelRefusesAUserOnAnothersRow").contains("404, \"not-found\");"), t);
+        assertTrue(method(t, "cancelRefusesAVisitor").contains("401, \"not-signed-in\");"), t);
+    }
+
+    /** The same cases in Kotlin (issue 409). */
+    @Test
+    public void aLayeredKotlinLifecycleMoveIsTestedForWhoMayCallIt() throws Exception {
+        File project = project(LAYERED_MOVES, "contract");
+        String log = run(project, "layered", "kotlin");
+        String t = read(project, "src/test/kotlin/com/acme/shop/DealContractTest.kt");
+        assertTrue(
+                method(t, "closeLetsInARep")
+                        .contains("        given(command(DEAL, id, \"ship\", null))\n"
+                                + "        val caller = signIn(\"R\")\n"
+                                + "        assertAllowed(sentBy(caller, commanding(DEAL, id, \"close\", null)))\n"),
+                t + log);
+        assertTrue(method(t, "shipRefusesAUser").contains("403, \"forbidden\")"), t);
+        assertTrue(method(t, "cancelRefusesAUserOnAnothersRow").contains("404, \"not-found\")"), t);
+    }
+
+    /** Only the tests change: the generated application of a layered model with moves is what it was (issue 409). */
+    @Test
+    public void aLayeredLifecycleMoveTestChangesNothingElse() throws Exception {
+        onlyTheTestsAreAdded(LAYERED_MOVES, "jpa", "layered", "java", "src/test/java/com/acme/shop/", "java");
+    }
+
     /** What the generator cannot test of @access is counted with why, and the support class says it. */
     @Test
     public void whatIsNotTestedOfAccessIsSaid() throws Exception {

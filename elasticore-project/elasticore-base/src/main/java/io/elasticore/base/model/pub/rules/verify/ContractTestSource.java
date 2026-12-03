@@ -2397,10 +2397,15 @@ final class ContractTestSource {
             accessOf("create");
             if (rows && updates()) accessOf("update");
             if (rows && deletes()) accessOf("delete");
-            if (rows && s.commands && DddBehaviorRules.splits(e)) {
-                // POST /{id}/command: each declared command, and each move of a lifecycle.
+            boolean split = s.commands && DddBehaviorRules.splits(e);
+            // A layered CoreService writes each move as a command too, checked as the DDD ones are (issue 409).
+            boolean layered = s.lifecycles && io.elasticore.base.model.pub.rules.base.ServiceStateRules.writes(e);
+            if (rows && (split || layered)) {
+                // POST /{id}/command: each declared command of a split root, and each move of a lifecycle.
                 Set<String> done = new LinkedHashSet<String>();
-                for (EntitySpec.CommandSpec c : e.commands()) done.add(c.name());
+                if (split) {
+                    for (EntitySpec.CommandSpec c : e.commands()) done.add(c.name());
+                }
                 if (s.lifecycles) {
                     for (EntitySpec.StateMachine m : e.stateMachines()) {
                         for (EntitySpec.Move mv : m.moves()) {
