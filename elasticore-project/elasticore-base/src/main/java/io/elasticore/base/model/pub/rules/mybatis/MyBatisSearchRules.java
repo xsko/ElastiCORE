@@ -53,9 +53,11 @@ public class MyBatisSearchRules implements CodeRules {
         if (f.hasDsl("formula")) {
             if (written) {
                 SourceCode.dslWarnOnce(String.format(
-                        "[%s] %s.%s: a @formula field is not searched under mode: %s"
-                                + " - it is not a %s.",
-                        e.domainClassName(), e.getName(), f.name(), mode(e),
+                        "[%s] %s.%s: a @formula field is not searched under mode: %s" + " - it is not a %s.",
+                        e.domainClassName(),
+                        e.getName(),
+                        f.name(),
+                        mode(e),
                         MONGO.equals(mode(e)) ? "value of the document" : "column of the table"));
             }
             return;
@@ -121,8 +123,7 @@ public class MyBatisSearchRules implements CodeRules {
                     SourceCode.dslWarnOnce(String.format(
                             "[%s] %s.%s: a search on one element of a collection is not"
                                     + " written for %s; the condition is left out.",
-                            e.domainClassName(), e.getName(), f.name(),
-                            MONGO.equals(mode(e)) ? "MongoDB" : "MyBatis"));
+                            e.domainClassName(), e.getName(), f.name(), MONGO.equals(mode(e)) ? "MongoDB" : "MyBatis"));
                 }
                 return;
             }

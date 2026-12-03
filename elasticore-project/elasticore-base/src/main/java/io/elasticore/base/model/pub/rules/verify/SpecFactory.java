@@ -3356,9 +3356,12 @@ public final class SpecFactory {
     }
 
     /** Copies the entity's id onto the DTO as "<relation><Id>", searchable by equality. */
-    private static void flattenIdentity(io.elasticore.base.model.dto.DataTransfer dto,
-                                        Entity entity, String baseFieldNm, ECoreModel model,
-                                        boolean relationSearched) {
+    private static void flattenIdentity(
+            io.elasticore.base.model.dto.DataTransfer dto,
+            Entity entity,
+            String baseFieldNm,
+            ECoreModel model,
+            boolean relationSearched) {
         String parentNm = extendOf(entity);
         if (parentNm != null) {
             Entity parent = model.getEntityModels().findByName(parentNm);

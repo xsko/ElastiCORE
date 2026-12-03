@@ -414,7 +414,8 @@ public class MongoGenerationTest {
                 said.contains("Rack.rating: a @formula field is not searched under mode: mongo"
                         + " - it is not a value of the document."),
                 said);
-        assertTrue(said.contains("Rack.tags: a search on one element of a collection is not written for MongoDB"), said);
+        assertTrue(
+                said.contains("Rack.tags: a search on one element of a collection is not written for MongoDB"), said);
         assertFalse(said.contains("mode: mybatis"), said);
         assertFalse(said.contains("for MyBatis"), said);
     }
@@ -459,8 +460,10 @@ public class MongoGenerationTest {
         System.setProperty("elasticore.language", "kotlin");
         run(kt, 0);
         String ktRepo = readKt(kt, "HolderRepository.kt");
-        assertTrue(ktRepo.contains("if (s.cardCardId != null) throw BadRequestException(\"Holder cannot be searched by"
-                + " cardCardId under MongoDB"), ktRepo);
+        assertTrue(
+                ktRepo.contains("if (s.cardCardId != null) throw BadRequestException(\"Holder cannot be searched by"
+                        + " cardCardId under MongoDB"),
+                ktRepo);
         assertFalse(ktRepo.contains("Criteria.where(\"card"), ktRepo);
     }
 

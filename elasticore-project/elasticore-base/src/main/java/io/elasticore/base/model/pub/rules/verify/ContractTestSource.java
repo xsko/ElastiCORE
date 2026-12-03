@@ -1426,7 +1426,8 @@ final class ContractTestSource {
         private List<Promise> promisesOf(EntitySpec target) {
             List<Promise> out = new ArrayList<Promise>();
             if (!s.invariants || !target.aggregateRoot() || !target.hasMeta("invariant")) return out;
-            for (String[] declared : DddInvariantRules.declaredPromises(target)) out.add(read(declared[0], declared[1]));
+            for (String[] declared : DddInvariantRules.declaredPromises(target))
+                out.add(read(declared[0], declared[1]));
             return out;
         }
 
