@@ -1025,7 +1025,7 @@ public class MyBatisMapperRules implements CodeRules {
      * A words condition with only the fields the XML can look in, or null when it can look in none: the row's
      * own, a joined row's, and a collection's rows' (EXISTS). One further than that is said and left out, as the
      * DSL check leaves out a path that names no text field; with none left the condition would search by nothing
-     * and match every row, so the build stops (null).
+     * and match every row: it is said (a DSL warning) and left out (null).
      */
     // The paths are non-empty and trimmed (SearchDtoBaseRules.wordsOf): split as they are.
     @SuppressWarnings("StringSplitter")
@@ -1042,11 +1042,12 @@ public class MyBatisMapperRules implements CodeRules {
             }
         }
         if (kept.isEmpty()) {
-            // Searching by nothing, the property would match every row - as the DSL check says of a words search
-            // that names no text field (SpecFactory), the build stops.
-            io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
-                    "[elcore3] %s %s.%s @search(words: ...): mode: mybatis reaches none of %s - name a field of the row,"
-                            + " of a row it joins or of its collections' rows",
+            // Said, not stopped (the build never breaks on a model): the condition is left out of the WHERE
+            // clause and of hasCondition, so the search box narrows nothing and an update by it is refused.
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s.%s @search(words: ...): mode: mybatis reaches none of %s, so the search box matches no"
+                            + " condition and narrows nothing - name a field of the row, of a row it joins or of its"
+                            + " collections' rows",
                     e.domainClassName(), e.getName(), cond[2], cond[1]));
             return null;
         }

@@ -1178,7 +1178,7 @@ config:
 - `op` - the DSL's word for what the search applies: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `like` (contains, ignoring
   case; `%__%` says it too), `%_%` (contains), `__=`, `_%`, `__%`, `%_` (a lone `%` too), `%__`, `in`, `between`, `isnull`
   (send `true`/`false`), `auto`, `words`. An unknown condition says `eq`, as applied. `null`: it searches by nothing.
-- Under MyBatis and MongoDB these say `null` (the build says why): one element of a list (`xItem`),
+- Under MyBatis and MongoDB these say `null` (the build says why): `words` reaching none of its fields, one element of a list (`xItem`),
   a `@formula`, and (MyBatis) a large value searched by anything but text. MongoDB compares a number or an enum by `eq`,
   even for a `like`.
 - `actions` - what the caller of this request may do: `read`, `create`, `update`, `delete` and each command (ddd, hexagonal;

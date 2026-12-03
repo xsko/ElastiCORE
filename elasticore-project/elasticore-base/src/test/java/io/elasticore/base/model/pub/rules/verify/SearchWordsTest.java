@@ -210,11 +210,14 @@ public class SearchWordsTest {
         assertFalse(xml.contains("EXISTS"), xml);
     }
 
-    /** No path the mode can reach: the property would match every row, so the build stops, as the JPA check does. */
+    /**
+     * No path the mode can reach: the build goes on (it never breaks on a model) with a DSL warning that names the
+     * field, and the condition is left out - of the query and of hasCondition alike.
+     */
     @Test
-    public void noPathTheModeReachesStopsTheBuild() throws Exception {
+    public void noPathTheModeReachesIsAWarning() throws Exception {
         String[] log = new String[1];
-        run(
+        File project = run(
                 "elcore-words-mybatis-none",
                 "layered",
                 "java",
@@ -223,11 +226,14 @@ public class SearchWordsTest {
                 STORED_MODEL.replace(
                         "words:title, place.city, author.nickname, notes.remark", "words:notes.post.title"),
                 false,
-                1);
+                0);
         assertTrue(
-                log[0].contains("WsPost.keyword @search(words: ...): mode: mybatis reaches none of notes.post.title"),
+                log[0].contains("WsPost.keyword @search(words: ...): mode: mybatis reaches none of notes.post.title,"
+                        + " so the search box matches no condition and narrows nothing"),
                 log[0]);
-        run(
+        assertFalse(found(project, "WsPostRepository.xml").contains("keyword"));
+        assertFalse(found(project, "WsPostRepository.java").contains("getKeyword"));
+        project = run(
                 "elcore-words-mongo-none",
                 "layered",
                 "java",
@@ -235,10 +241,12 @@ public class SearchWordsTest {
                 log,
                 STORED_MODEL.replace("words:title, place.city, author.nickname, notes.remark", "words:author.nickname"),
                 false,
-                1);
+                0);
         assertTrue(
-                log[0].contains("WsPost.keyword @search(words: ...): mode: mongo stores none of author.nickname"),
+                log[0].contains("WsPost.keyword @search(words: ...): mode: mongo stores none of author.nickname in the"
+                        + " WsPost document, so the search box matches no condition and narrows nothing"),
                 log[0]);
+        assertFalse(found(project, "WsPostRepository.java").contains("getKeyword"));
     }
 
     /** MongoDB: an $and of an $or per word over the stored fields; a reference is said and left out. */

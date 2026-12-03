@@ -20,8 +20,8 @@ import java.util.Map;
  * JPA's mapper (toSpec) applies that decision as it is. Under MyBatis and MongoDB the query is written from the
  * conditions MyBatisSearchRules reads off the same search DTO, as the mapper XML and the repository resolve them:
  * a property without such a condition searches by nothing there, and says op null - one element of a list, a large
- * value searched by anything but text (MyBatis), a {@code @formula}. The build says each of those already
- * (DSL_WARN).
+ * value searched by anything but text (MyBatis), a {@code @formula}, a {@code @search(words: ...)} none of whose
+ * fields the query reaches. The build says each of those already (DSL_WARN).
  */
 public final class SchemaSearch {
 
@@ -114,7 +114,7 @@ public final class SchemaSearch {
         String op;
         if (p.kind() == SearchProperty.Kind.WORDS) {
             // The fields each word is looked for in: JPA's mapper (Words) looks in all of them, a MyBatis or
-            // MongoDB query in those it reaches (issue 410).
+            // MongoDB query in those it reaches (issue 410) - none, and the property searches by nothing there.
             String[] cond = applied == null ? null : applied.get(p.name());
             field = cond == null
                     ? new ArrayList<String>(p.words())

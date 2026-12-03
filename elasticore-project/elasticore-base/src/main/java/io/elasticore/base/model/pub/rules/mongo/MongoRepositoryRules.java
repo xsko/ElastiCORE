@@ -466,7 +466,7 @@ public class MongoRepositoryRules implements CodeRules {
     /**
      * {@code @search(words: name, address.city, lines.note)}: the fields stored in the document - its values, its
      * embedded values' and the members it holds - each word is looked for in. A path through a reference is said
-     * and left out: only the other document's id is stored. With none left the build stops (null).
+     * and left out: only the other document's id is stored. With none left it is said and the condition left out (null).
      */
     // The paths are non-empty and trimmed (SearchDtoBaseRules.wordsOf): split as they are.
     @SuppressWarnings("StringSplitter")
@@ -486,11 +486,12 @@ public class MongoRepositoryRules implements CodeRules {
             }
         }
         if (storedPaths.isEmpty()) {
-            // Searching by nothing, the property would match every row - as the DSL check says of a words search
-            // that names no text field (SpecFactory), the build stops.
-            io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
-                    "[elcore3] %s %s.%s @search(words: ...): mode: mongo stores none of %s in the %s document - name a"
-                            + " value of the document, of its embedded values or of the members it holds",
+            // Said, not stopped (the build never breaks on a model): the condition is left out of the Criteria and
+            // of hasCondition, so the search box narrows nothing and an update by it is refused.
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s.%s @search(words: ...): mode: mongo stores none of %s in the %s document, so the search"
+                            + " box matches no condition and narrows nothing - name a value of the document, of its"
+                            + " embedded values or of the members it holds",
                     e.domainClassName(), e.getName(), cond[2], cond[1], e.getName()));
             return null;
         }

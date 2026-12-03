@@ -16,13 +16,13 @@
     join the mapper already has (LEFT), and a collection's rows (`@OneToMany(mappedBy)`) through
     `EXISTS (SELECT 1 FROM <table> wN WHERE wN.<key> = t.<id> AND LOWER(wN.<column>) LIKE #{w} ESCAPE '!')`, live rows
     only where the member is `@deleted`. A path further than that (a relation of a joined row, a relation of a
-    collection's row) is a DSL warning and left out; with none left the build stops, as the DSL check stops it for a
-    words search that names no text field (the property would match every row).
+    collection's row) is a DSL warning and left out; with none left the build goes on with a DSL warning naming the
+    field - the search box matches no condition and narrows nothing - and the condition is left out.
     `hasCondition` (an update or delete by condition) counts it only when the text has a word.
   - MongoDB (Java, Kotlin): the repository's `Criteria` adds per word an `$or` of regexes over the stored paths - values,
     embedded values and members the document holds (`lines.sku`) - all `$and`-ed with the other conditions. A path
     through a reference (`customer.name`) is a DSL warning and left out: the document stores only the other one's id;
-    with none left the build stops. The paths are property paths, as every other condition's: Spring Data maps them.
+    with none left it is a DSL warning, as under MyBatis. The paths are property paths, as every other condition's: Spring Data maps them.
   - `GET /schema/info` (`schemaInfo: model`) says `op: words` and the fields the query looks in, under MyBatis and
     MongoDB as under JPA.
   - The DSL check no longer drops a path through a relation the DTO carries as another type
@@ -30,12 +30,13 @@
     `lines is not a relation` and left the path out, under JPA too.
 - Before and after: a project without `@search(words: ...)` generates the same files. A MyBatis or MongoDB project with
   it gains the condition in its mapper XML or `Criteria`: **a search that returned every row now narrows** to the rows
-  holding every word. A MyBatis or MongoDB project whose words paths the mode reaches none of now stops with the reason.
+  holding every word. A MyBatis or MongoDB project whose words paths the mode reaches none of builds as before, now with a DSL
+  warning that says the search box narrows nothing.
   A JPA project whose words path crosses a relation with `@dtype` now searches it. 2.x output is unchanged.
 - Checked:
   - Generation (`SearchWordsTest`): the mapper XML of layered, ddd and hexagonal MyBatis (own, embedded, joined, EXISTS
     over a `@dtype` collection), a path MyBatis cannot reach, the MongoDB `Criteria` in Java and Kotlin, a reference
-    path, no path reached (both modes stop), the JPA mapper over a `@dtype` collection. `SchemaSearchTest`,
+    path, no path reached (both modes warn and leave it out), the JPA mapper over a `@dtype` collection. `SchemaSearchTest`,
     `SchemaInfoGenerationTest` (`op: words` under MyBatis and MongoDB). Runtime `RowsTest`, `MongoTextTest` on Boot 3 and 4.
   - Over HTTP (MockMvc) on H2: the MyBatis pet store's `ShopFlow.oneSearchBoxFindsEveryWordInAnyField` (joined row,
     case, `%` and `_` as written, the ideographic space, with another condition) and `elasticore-template-ddd-mybatis`'s
