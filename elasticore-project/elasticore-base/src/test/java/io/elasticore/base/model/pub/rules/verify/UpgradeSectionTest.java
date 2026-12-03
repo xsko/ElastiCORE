@@ -105,9 +105,11 @@ public class UpgradeSectionTest {
     @Test
     public void aProjectThreeXGeneratedIsToldWhatThreeOneChanges() throws Exception {
         File p = generated("elcore-upgrade-all", "layered", EVERYTHING);
-        // After the build 3.x wrote: a search condition moved from one field of a @service entity to another (its search DTO gains one property and loses the other),
+        // After the build 3.x wrote: a search condition moved from one field of a @service entity to another (its
+        // search DTO gains one property and loses the other),
         File model = new File(p, "src/main/resources/blueprint/crshop/model/model.yml");
-        String yml = read(model).replace("      price:  int\n", "      price:  int @search(eq)\n")
+        String yml = read(model)
+                .replace("      price:  int\n", "      price:  int @search(eq)\n")
                 .replace("string(30) @search(like)", "string(30)");
         Files.write(model.toPath(), yml.getBytes(StandardCharsets.UTF_8));
         // a method of the owned service named as the CoreService's new pair,
@@ -116,7 +118,8 @@ public class UpgradeSectionTest {
         int end = text.lastIndexOf('}');
         Files.write(
                 service.toPath(),
-                (text.substring(0, end) + "    public String cleanContent(String html) {\n        return html;\n    }\n}\n")
+                (text.substring(0, end)
+                                + "    public String cleanContent(String html) {\n        return html;\n    }\n}\n")
                         .getBytes(StandardCharsets.UTF_8));
         // and a root env.yml.
         File root = new File(p, "src/main/resources/blueprint/env.yml");
@@ -131,30 +134,38 @@ public class UpgradeSectionTest {
         String section = section(report);
         assertTrue(section.contains("elasticore-migration-guide.md, \"3.0 → 3.1\""), section);
         // Nested rows: the coverage and the note read at user/MANAGER now carry the MANAGER product.
-        assertTrue(item(section, UpgradeSection.NESTED).contains("`[Crshop] CrCoverage.product` now carries `CrProductDTO`"),
+        assertTrue(
+                item(section, UpgradeSection.NESTED)
+                        .contains("`[Crshop] CrCoverage.product` now carries `CrProductDTO`"),
                 section);
         // Search DTO: price, which the base did not have, and label, which it had.
-        assertTrue(item(section, UpgradeSection.SEARCH).contains("CrItemSrchDTO.java`: gains `price`; loses `label`"), section);
+        assertTrue(
+                item(section, UpgradeSection.SEARCH).contains("CrItemSrchDTO.java`: gains `price`; loses `label`"),
+                section);
         // The owned service's cleanContent(String).
         assertTrue(
-                item(section, UpgradeSection.HTML).contains("CrPostService.java`: `cleanContent` - the generated one is"
-                        + " `protected String cleanContent(CrPost row, String html)`"),
+                item(section, UpgradeSection.HTML)
+                        .contains("CrPostService.java`: `cleanContent` - the generated one is"
+                                + " `protected String cleanContent(CrPost row, String html)`"),
                 section);
         assertFalse(item(section, UpgradeSection.HTML).contains("plainContent"), "not declared: " + section);
         assertTrue(item(section, UpgradeSection.ROOT_ENV).contains("`src/main/resources/blueprint/env.yml`"), section);
         assertTrue(
-                item(section, UpgradeSection.REMOVED).contains("CrPost @specification(recent) is no longer read since 3.1"),
+                item(section, UpgradeSection.REMOVED)
+                        .contains("CrPost @specification(recent) is no longer read since 3.1"),
                 section);
         assertTrue(
-                item(section, UpgradeSection.ONE_TO_ONE).contains("`[Crshop] CrVipProfile.customer`: no column of its own"
-                        + " in `cr_vip_profile`"),
+                item(section, UpgradeSection.ONE_TO_ONE)
+                        .contains("`[Crshop] CrVipProfile.customer`: no column of its own" + " in `cr_vip_profile`"),
                 section);
         assertTrue(item(section, UpgradeSection.ONE_TO_ONE).contains("key column of `CrCustomer.vipProfile`"), section);
         assertTrue(
-                item(section, UpgradeSection.LIFECYCLE).contains("`[Crshop] CrShipment`: commands `ship`; no longer"
-                        + " written by a request: `status`, `shippedAt`"),
+                item(section, UpgradeSection.LIFECYCLE)
+                        .contains("`[Crshop] CrShipment`: commands `ship`; no longer"
+                                + " written by a request: `status`, `shippedAt`"),
                 section);
-        assertTrue(item(section, UpgradeSection.WARNINGS).contains("@requird is not an annotation ElastiCORE reads"),
+        assertTrue(
+                item(section, UpgradeSection.WARNINGS).contains("@requird is not an annotation ElastiCORE reads"),
                 section);
         assertTrue(item(section, UpgradeSection.FIELD_ERRORS).contains("None found."), section);
         assertTrue(section.contains("### Not computed here"), section);
@@ -178,7 +189,7 @@ public class UpgradeSectionTest {
             CarriedRowTest.blueprint(p, "jpa", CarriedRowTest.MODEL, said);
             CarriedRowTest.generate(p, "layered", "java", () -> RulesGenRunner.run(new String[0]));
             check(p, "layered");
-                        // 3.0 carried only for readers (any case); any other value was public there, and readers is 3.1's default.
+            // 3.0 carried only for readers (any case); any other value was public there, and readers is 3.1's default.
             boolean carriedIn30 = "readers".equalsIgnoreCase(said);
             boolean carriesNow = !"public".equals(said);
             assertEquals(
@@ -246,7 +257,8 @@ public class UpgradeSectionTest {
         assertEquals("None found.", item(section, UpgradeSection.ONE_TO_ONE).trim(), section);
         assertTrue(
                 item(section, UpgradeSection.WORDS)
-                        .contains("the search of `[Crshop] CrCustomer` by `keyword` (mode: mybatis): now looks in `name`"),
+                        .contains(
+                                "the search of `[Crshop] CrCustomer` by `keyword` (mode: mybatis): now looks in `name`"),
                 section);
     }
 
@@ -284,6 +296,7 @@ public class UpgradeSectionTest {
             return new String(out.toByteArray(), StandardCharsets.UTF_8).replace("\r\n", "\n");
         }
     }
+
     @Test
     public void aModelWithNoneOfThemListsNone() throws Exception {
         File p = generated("elcore-upgrade-none", "layered", NOTHING);
@@ -311,7 +324,8 @@ public class UpgradeSectionTest {
     public void aSearchDtoChangeIsWhatItGainsAndLoses() {
         String base = "public class XSrchDTO {\n    private String name;\n    @Schema(description = \"x\")\n"
                 + "    private Integer price;\n    private static final long serialVersionUID = 1L;\n}\n";
-        String now = "public class XSrchDTO {\n    private String name;\n    private java.time.LocalDate createDateFrom;\n}\n";
+        String now =
+                "public class XSrchDTO {\n    private String name;\n    private java.time.LocalDate createDateFrom;\n}\n";
         assertEquals(
                 "gains `createDateFrom`; loses `price` (a request that still sends it is not refused: the property is"
                         + " ignored)",
@@ -320,21 +334,24 @@ public class UpgradeSectionTest {
         assertNull(UpgradeSection.searchDtoChange("src/a/XDTO.java", base, now), "no search DTO");
         assertNull(UpgradeSection.searchDtoChange("src/a/XSrchDTO.java", null, now), "no base");
         String kt = "data class XSrchDTO(\n    var name: String? = null,\n    var `when`: String? = null,\n)\n";
-        assertEquals("gains `when`",
-                UpgradeSection.searchDtoChange("src/a/XSrchDTO.kt", "data class XSrchDTO(\n    var name: String?\n)", kt));
+        assertEquals(
+                "gains `when`",
+                UpgradeSection.searchDtoChange(
+                        "src/a/XSrchDTO.kt", "data class XSrchDTO(\n    var name: String?\n)", kt));
     }
 
     @Test
     public void aDeclarationIsNotACall() {
         assertTrue(UpgradeSection.declares("    public String cleanBody(String h) {", "cleanBody", false));
-        assertTrue(UpgradeSection.declares("  @Override\n  protected String cleanBody(Post p, String h) {", "cleanBody",
-                false));
+        assertTrue(UpgradeSection.declares(
+                "  @Override\n  protected String cleanBody(Post p, String h) {", "cleanBody", false));
         assertTrue(UpgradeSection.declares("    private void cleanBody() {}", "cleanBody", false));
         assertFalse(UpgradeSection.declares("        return cleanBody(x);", "cleanBody", false));
         assertFalse(UpgradeSection.declares("        x = cleanBody(x);", "cleanBody", false));
         assertFalse(UpgradeSection.declares("        cleanBody(x);", "cleanBody", false));
         assertFalse(UpgradeSection.declares("    public String cleanBodyText() {", "cleanBody", false));
-        assertTrue(UpgradeSection.declares("    private String cleanBody(Post row, String html) {", "cleanBody", false));
+        assertTrue(
+                UpgradeSection.declares("    private String cleanBody(Post row, String html) {", "cleanBody", false));
         assertFalse(UpgradeSection.declares("    /*\n     Overrides cleanBody(row, html)\n    */", "cleanBody", false));
         assertFalse(UpgradeSection.declares("    // Calls cleanBody(row, html) first", "cleanBody", false));
         assertTrue(UpgradeSection.declares("    fun cleanBody(h: String) = h", "cleanBody", true));
@@ -347,17 +364,25 @@ public class UpgradeSectionTest {
         pairs.put("Post#cleanBody", "Post");
         pairs.put("Post#plainBody", "Post");
         Map<String, String> sources = new TreeMap<String, String>();
-        sources.put("src/a/PostService.java",
+        sources.put(
+                "src/a/PostService.java",
                 "public class PostService extends PostCoreService {\n    void plainBody() {}\n}\n");
         sources.put("src/a/Other.java", "public class Other {\n    String cleanBody(String h) { return h; }\n}\n");
-        sources.put("src/a/PostService.kt",
+        sources.put(
+                "src/a/PostService.kt",
                 "open class PostService(r: R) : a.b.PostCoreService(r) {\n    fun cleanBody(h: String) = h\n}\n");
         List<String> clashes = UpgradeSection.cleanClashes(pairs, sources);
         assertEquals(2, clashes.size(), clashes.toString());
-        assertTrue(clashes.get(0).startsWith("`src/a/PostService.java`: `plainBody` - the generated one is"
-                + " `protected String plainBody(Post row, String html)`"), clashes.toString());
-        assertTrue(clashes.get(1).startsWith("`src/a/PostService.kt`: `cleanBody` - the generated one is"
-                + " `protected open fun cleanBody(row: Post, html: String?): String?`"), clashes.toString());
+        assertTrue(
+                clashes.get(0)
+                        .startsWith("`src/a/PostService.java`: `plainBody` - the generated one is"
+                                + " `protected String plainBody(Post row, String html)`"),
+                clashes.toString());
+        assertTrue(
+                clashes.get(1)
+                        .startsWith("`src/a/PostService.kt`: `cleanBody` - the generated one is"
+                                + " `protected open fun cleanBody(row: Post, html: String?): String?`"),
+                clashes.toString());
     }
 
     @Test
@@ -409,7 +434,8 @@ public class UpgradeSectionTest {
             System.setProperty("elasticore.architecture", architecture);
             System.setProperty("elasticore.language", "java");
             System.setProperty(RulesGenRunner.PROP_MIGRATION_CHECK, "true");
-            System.setOut(new PrintStream(captured, true, java.nio.charset.Charset.defaultCharset().name()));
+            System.setOut(new PrintStream(
+                    captured, true, java.nio.charset.Charset.defaultCharset().name()));
             status = RulesGenRunner.run(new String[0]);
         } finally {
             System.setOut(out);

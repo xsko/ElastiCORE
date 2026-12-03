@@ -80,12 +80,17 @@ final class UpgradeSection {
         b.append("What 3.1 generates differently from 3.0, found in this project's model and in what this run would\n")
                 .append("write. Each item names the subsection of ")
                 .append(GUIDE)
-                .append(" that says what to do and how to keep the 3.0\nbehaviour where there is a way. The items come from"
-                        + " the model, so a project already built with 3.1 sees them again:\nonce done, they need nothing"
-                        + " more. None of it fails the check.\n");
+                .append(
+                        " that says what to do and how to keep the 3.0\nbehaviour where there is a way. The items come from"
+                                + " the model, so a project already built with 3.1 sees them again:\nonce done, they need nothing"
+                                + " more. None of it fails the check.\n");
 
-        item(b, HTML, "Owned services that declare a method of a name the CoreService now has - make yours the"
-                + " override (same parameters, protected or public; Kotlin: `override`), or rename it:", cleanClashes);
+        item(
+                b,
+                HTML,
+                "Owned services that declare a method of a name the CoreService now has - make yours the"
+                        + " override (same parameters, protected or public; Kotlin: `override`), or rename it:",
+                cleanClashes);
 
         List<String> inverse = new ArrayList<String>();
         for (Map.Entry<String, String> en : inverseOneToOnes.entrySet()) {
@@ -115,11 +120,16 @@ final class UpgradeSection {
             search.add("`" + en.getKey() + "`: " + en.getValue());
         }
         if (searchCompared) {
-            item(b, SEARCH, "Search DTOs whose properties differ from the last build (`.elasticore/generated-base.zip`)"
-                    + " - from 3.1, or from a DSL change since; the TypeScript `XxxSrchDTO.ts` changes the same way:",
+            item(
+                    b,
+                    SEARCH,
+                    "Search DTOs whose properties differ from the last build (`.elasticore/generated-base.zip`)"
+                            + " - from 3.1, or from a DSL change since; the TypeScript `XxxSrchDTO.ts` changes the same way:",
                     search);
         } else {
-            b.append("\n### ").append(SEARCH).append("\n\n")
+            b.append("\n### ")
+                    .append(SEARCH)
+                    .append("\n\n")
                     .append("Not compared: the project has no `.elasticore/generated-base.zip` (merge = false). After"
                             + " the build, read the diff of the `*SrchDTO` files.\n");
         }
@@ -133,28 +143,48 @@ final class UpgradeSection {
             words.add("the search of `" + entity + "` by `" + property + "` (mode: " + v[0] + "): now looks in "
                     + backquoted(v.length > 1 ? v[1] : ""));
         }
-        item(b, WORDS, "A search that sends these now narrows; 3.0 left the condition out and matched every row:",
+        item(
+                b,
+                WORDS,
+                "A search that sends these now narrows; 3.0 left the condition out and matched every row:",
                 words);
 
-        item(b, WARNINGS, "DSL warnings `-Pstrict` now fails on - fix the spelling, or write what `@relation` meant:",
+        item(
+                b,
+                WARNINGS,
+                "DSL warnings `-Pstrict` now fails on - fix the spelling, or write what `@relation` meant:",
                 unknownAnnotations);
 
         item(b, REMOVED, "Notices - the build passes; write the replacement, then delete the declaration:", notices);
 
-        item(b, ROOT_ENV, "Read from 3.1 and inherited by every domain of its folder (the build prints the count) - a"
+        item(
+                b,
+                ROOT_ENV,
+                "Read from 3.1 and inherited by every domain of its folder (the build prints the count) - a"
                         + " `config: nestedRows` written only there was not read by 3.0 either:",
                 rootEnvs);
 
-        item(b, FIELD_ERRORS, "Edited `ApiErrors` files the build leaves as they are - they answer without `values`"
-                + " until you take over the change:", apiErrorsKept);
+        item(
+                b,
+                FIELD_ERRORS,
+                "Edited `ApiErrors` files the build leaves as they are - they answer without `values`"
+                        + " until you take over the change:",
+                apiErrorsKept);
 
         b.append("\n### Not computed here\n\n");
-        b.append("- ").append(FIELD_ERRORS).append(": every `fieldErrors` entry gains `values`, and a message"
-                + " written with `{0}` says the field's label.\n");
-        b.append("- ").append(TYPESCRIPT).append(": the check does not run the TypeScript client (`elcore3ts`); an"
-                + " enumeration with other columns gains `XxxColumns`, and `apiSupport.ts` gains `fieldValues`.\n");
-        b.append("- ").append(SMALLER).append(": contract tests (`testCode: contract`) gain cases; fewer search"
-                + " warnings under MyBatis and MongoDB.\n");
+        b.append("- ")
+                .append(FIELD_ERRORS)
+                .append(": every `fieldErrors` entry gains `values`, and a message"
+                        + " written with `{0}` says the field's label.\n");
+        b.append("- ")
+                .append(TYPESCRIPT)
+                .append(
+                        ": the check does not run the TypeScript client (`elcore3ts`); an"
+                                + " enumeration with other columns gains `XxxColumns`, and `apiSupport.ts` gains `fieldValues`.\n");
+        b.append("- ")
+                .append(SMALLER)
+                .append(": contract tests (`testCode: contract`) gain cases; fewer search"
+                        + " warnings under MyBatis and MongoDB.\n");
         return b.toString();
     }
 
@@ -213,8 +243,9 @@ final class UpgradeSection {
         if (!gained.isEmpty()) b.append("gains ").append(String.join(", ", gained));
         if (!lost.isEmpty()) {
             if (b.length() > 0) b.append("; ");
-            b.append("loses ").append(String.join(", ", lost)).append(" (a request that still sends it is not refused:"
-                    + " the property is ignored)");
+            b.append("loses ")
+                    .append(String.join(", ", lost))
+                    .append(" (a request that still sends it is not refused:" + " the property is ignored)");
         }
         return b.toString();
     }
@@ -242,8 +273,8 @@ final class UpgradeSection {
         List<String> out = new ArrayList<String>();
         for (Map.Entry<String, List<String[]>> en : byEntity.entrySet()) {
             String core = Pattern.quote(en.getKey() + "CoreService");
-            Pattern extendsCore = Pattern.compile("(?:\\bextends\\s+(?:[\\w.]+\\.)?" + core + "\\b)|(?::\\s*(?:[\\w.]+\\.)?"
-                    + core + "\\s*\\()");
+            Pattern extendsCore = Pattern.compile(
+                    "(?:\\bextends\\s+(?:[\\w.]+\\.)?" + core + "\\b)|(?::\\s*(?:[\\w.]+\\.)?" + core + "\\s*\\()");
             for (Map.Entry<String, String> src : new TreeMap<String, String>(sources).entrySet()) {
                 String text = src.getValue();
                 if (text == null || !extendsCore.matcher(text).find()) continue;
@@ -269,7 +300,10 @@ final class UpgradeSection {
         String name = Pattern.quote(method);
         // A comment that names the method is no declaration: block comments and line comments go first.
         String source = text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\n]*", "");
-        if (kotlin) return Pattern.compile("\\bfun\\s+" + name + "\\s*\\(").matcher(source).find();
+        if (kotlin)
+            return Pattern.compile("\\bfun\\s+" + name + "\\s*\\(")
+                    .matcher(source)
+                    .find();
         Matcher m = Pattern.compile("(?m)^\\s*(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|static|final"
                         + "|synchronized|abstract)\\s+)*([A-Za-z_][\\w.<>\\[\\]?, ]*?)\\s+" + name + "\\s*\\(")
                 .matcher(source);

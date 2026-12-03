@@ -664,7 +664,8 @@ public final class RulesGenRunner {
 
         if (checking && (typescript || kotlin)) {
             io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] the migration check reads a Java project - not "
-                    + (kotlin ? "Kotlin: run elcoreValidate, which lists the files the build would change"
+                    + (kotlin
+                            ? "Kotlin: run elcoreValidate, which lists the files the build would change"
                             : "the TypeScript client"));
             return 1;
         }
@@ -6129,8 +6130,8 @@ public final class RulesGenRunner {
             try {
                 preview.upgrade(runner.upgradeSection(basePath, warned, notices).render());
             } catch (RuntimeException | StackOverflowError e) {
-                preview.upgrade("\n## " + UpgradeSection.HEADING + "\n\nCould not be listed (" + e
-                        + "); see " + UpgradeSection.GUIDE + ".\n");
+                preview.upgrade("\n## " + UpgradeSection.HEADING + "\n\nCould not be listed (" + e + "); see "
+                        + UpgradeSection.GUIDE + ".\n");
             }
         }
         System.setOut(shown);
@@ -6161,12 +6162,15 @@ public final class RulesGenRunner {
      */
     private void noteInverseOneToOnes(ECoreModel model, List<EntitySpec> specs) {
         String mode = model.getConfig("mode");
-        if (RulesConfig.mybatis(mode) || RulesConfig.mongo(mode) || contributingRules().contains("jpa-springboot")) {
+        if (RulesConfig.mybatis(mode)
+                || RulesConfig.mongo(mode)
+                || contributingRules().contains("jpa-springboot")) {
             return;
         }
         for (EntitySpec e : specs) {
             for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
-                String mappedBy = io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.inverseOneToOne(e, f);
+                String mappedBy =
+                        io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.inverseOneToOne(e, f);
                 if (mappedBy == null) continue;
                 io.elasticore.base.model.pub.rules.UpgradeNotes.record(
                         io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.INVERSE_ONE_TO_ONE,
@@ -6196,16 +6200,17 @@ public final class RulesGenRunner {
      */
     UpgradeSection upgradeSection(String basePath, List<String> warned, List<String> notices) {
         UpgradeSection s = new UpgradeSection();
-        Map<String, String> carried =
-                io.elasticore.base.model.pub.rules.UpgradeNotes.of(io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CARRIED_ROW);
+        Map<String, String> carried = io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CARRIED_ROW);
         s.carriedRows.putAll(carried);
         s.searchCompared = cache != null && cache.existed();
         s.searchDtos.putAll(searchDtoChanges);
-        Map<String, String> pairs =
-                io.elasticore.base.model.pub.rules.UpgradeNotes.of(io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CLEAN_PAIR);
+        Map<String, String> pairs = io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CLEAN_PAIR);
         if (!pairs.isEmpty()) {
             Map<String, String> sources = new java.util.TreeMap<String, String>();
-            for (Map.Entry<File, String> en : projectSources().entrySet()) sources.put(relative(en.getKey()), en.getValue());
+            for (Map.Entry<File, String> en : projectSources().entrySet())
+                sources.put(relative(en.getKey()), en.getValue());
             s.cleanClashes.addAll(UpgradeSection.cleanClashes(pairs, sources));
         }
         java.util.Set<File> blueprints = new java.util.LinkedHashSet<File>();
