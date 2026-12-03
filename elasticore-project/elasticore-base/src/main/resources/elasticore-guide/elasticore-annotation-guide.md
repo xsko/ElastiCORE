@@ -709,6 +709,9 @@ roles: List<Role> @ManyToMany @cascade(ALL)
 # @OneToOne
 profile: UserProfile @OneToOne @cascade(ALL)
 
+# @OneToOne, the other side (on VipProfile): no column here; Customer.vipProfile holds the key
+customer: Customer @OneToOne(mappedBy="vipProfile")
+
 # @Embedded
 address: Address @Embedded
 
@@ -716,6 +719,22 @@ address: Address @Embedded
 # shows it as @relation(mappedBy="board"), but @relation is not an annotation the DSL reads.
 ```
 cascade types: `ALL`, `PERSIST`, `MERGE`, `REMOVE`
+
+`@OneToOne(mappedBy="...")` marks the side of a one-to-one that does not hold the key. `mappedBy` names the field of the
+other entity that holds it (`vipProfile: VipProfile @OneToOne` on `Customer`), so the pair has one column: `vip_profile_profile_id`.
+> **Works in:** JPA v3 bundles (Java and Kotlin; layered, DDD, hexagonal), MyBatis (mode: mybatis), MongoDB (mode: mongo) · **Not in:** the 2.x-compatible bundle (`jpa-springboot`), which still gives both sides a column
+
+- The v3 JPA code writes that side `@OneToOne(mappedBy = "vipProfile")`, with its `@cascade` and with no `@JoinColumn`.
+  `vipProfile.getCustomer()` is read through `Customer`'s column: save the pair through `Customer.vipProfile`, and a reload finds the customer.
+  A value set only on `VipProfile.customer` is not saved - set the relation on the side that holds the key. The mapper does not write the DTO's key of that side (`customerCustomerId`).
+- MyBatis reads that side by joining the other row on its column, and MongoDB and schema.yml read the line the same
+  way; the DDL has no column on that side.
+- `mappedBy` must name a to-one field of the other entity that points back and holds the key (no `mappedBy` or `@joinBy`
+  of its own). Otherwise the build says a DSL warning,
+  `[Shop] VipProfile.customer: @OneToOne(mappedBy="vipProfil") names no field of Customer; the field keeps a column of its own. ...`,
+  and the field is written as without `mappedBy`. A required (`!`) inverse side is a DSL warning too: it has no column to be `NOT NULL`.
+- Before 3.1 the v3 JPA code gave this side a column of its own (`customer_customer_id`) that nothing filled
+  when the pair was saved through `Customer.vipProfile`. That column is no longer mapped; see the upgrade note in the history.
 
 When a relation with cascade is carried whole in the DTO (`member: QmMember @OneToOne @cascade(merge) @dtype(QmMemberDTO)`, a `List<...> @OneToMany @cascade` of an entity in another
 domain), on update (DTO -> entity) the row the request sent is attached to the relation, and the save writes that row too through the cascade.

@@ -709,6 +709,9 @@ roles: List<Role> @ManyToMany @cascade(ALL)
 # @OneToOne
 profile: UserProfile @OneToOne @cascade(ALL)
 
+# @OneToOne 의 반대쪽(VipProfile 에): 여기엔 컬럼이 없고, 키는 Customer.vipProfile 이 가짐
+customer: Customer @OneToOne(mappedBy="vipProfile")
+
 # @Embedded
 address: Address @Embedded
 
@@ -716,6 +719,22 @@ address: Address @Embedded
 # 이를 @relation(mappedBy="board") 로 보여 주지만, @relation 은 DSL 이 읽는 어노테이션이 아닙니다.
 ```
 cascade 타입: `ALL`, `PERSIST`, `MERGE`, `REMOVE`
+
+`@OneToOne(mappedBy="...")` 는 1:1 관계에서 키를 갖지 않는 쪽을 표시합니다. `mappedBy` 는 키를 가진 상대 엔티티의 필드
+(`Customer` 의 `vipProfile: VipProfile @OneToOne`)를 가리키므로, 두 쪽을 합쳐 컬럼은 하나입니다: `vip_profile_profile_id`.
+> **동작:** JPA v3 번들(Java·Kotlin, layered·DDD·헥사고날), MyBatis (mode: mybatis), MongoDB (mode: mongo) · **안 됨:** 2.x 호환 번들(`jpa-springboot`) - 지금도 양쪽에 컬럼을 만듭니다
+
+- v3 JPA 코드는 이쪽을 `@cascade` 는 그대로 두고 `@JoinColumn` 없이 `@OneToOne(mappedBy = "vipProfile")` 로 씁니다.
+  `vipProfile.getCustomer()` 는 `Customer` 의 컬럼으로 읽힙니다: `Customer.vipProfile` 로 저장하면 다시 읽을 때 customer 가 채워집니다.
+  `VipProfile.customer` 에만 넣은 값은 저장되지 않습니다 - 관계는 키를 가진 쪽에 넣으세요. 매퍼는 이쪽의 DTO 키(`customerCustomerId`)를 쓰지 않습니다.
+- MyBatis 는 상대 행을 그 컬럼으로 조인해 이쪽을 읽고, MongoDB 와 schema.yml 도 이 줄을 같은 뜻으로 읽습니다.
+  DDL 에도 이쪽 컬럼은 없습니다.
+- `mappedBy` 는 상대 엔티티의, 이쪽을 가리키며 키를 가진(자신의 `mappedBy`·`@joinBy` 가 없는) to-one 필드여야 합니다.
+  아니면 빌드가 DSL 경고를 내고
+  `[Shop] VipProfile.customer: @OneToOne(mappedBy="vipProfil") names no field of Customer; the field keeps a column of its own. ...`,
+  필드는 `mappedBy` 가 없는 것처럼 만들어집니다. 필수(`!`)인 반대쪽도 DSL 경고입니다: `NOT NULL` 을 걸 컬럼이 없습니다.
+- 3.1 전의 v3 JPA 코드는 이쪽에도 자기 컬럼(`customer_customer_id`)을 만들었고, `Customer.vipProfile` 로 저장하면 아무도 채우지
+  않았습니다. 그 컬럼은 이제 매핑되지 않습니다. 히스토리의 업그레이드 안내를 보세요.
 
 cascade 가 붙은 관계를 DTO 로 통째로 담으면(`member: QmMember @OneToOne @cascade(merge) @dtype(QmMemberDTO)`, 다른 도메인
 엔티티의 `List<...> @OneToMany @cascade`), 수정(DTO -> 엔티티) 때 요청이 보낸 행이 관계에 붙고 저장이 cascade 로 그 행까지

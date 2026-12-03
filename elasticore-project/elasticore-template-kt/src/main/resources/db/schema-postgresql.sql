@@ -521,7 +521,6 @@ CREATE TABLE shop_vip_profile (
     tier VARCHAR(20),
     discount_rate DOUBLE PRECISION,
     enroll_date DATE,
-    customer_customer_id BIGINT,
     PRIMARY KEY (profile_id)
 );
 
@@ -565,7 +564,6 @@ ALTER TABLE shop_products_aud ADD CONSTRAINT fk_shop_products_aud_rev FOREIGN KE
 ALTER TABLE shop_ticket ADD CONSTRAINT fk_shop_ticket_agent FOREIGN KEY (agent_agent_id) REFERENCES shop_agent (agent_id);
 ALTER TABLE shop_ticket_entry ADD CONSTRAINT fk_shop_ticket_entry_ticket FOREIGN KEY (ticket_ticket_id) REFERENCES shop_ticket (ticket_id);
 ALTER TABLE shop_ticket_entry ADD CONSTRAINT fk_shop_ticket_entry_product FOREIGN KEY (product_product_id) REFERENCES shop_products (product_id);
-ALTER TABLE shop_vip_profile ADD CONSTRAINT fk_shop_vip_profile_customer FOREIGN KEY (customer_customer_id) REFERENCES shop_customer (customer_id);
 
 CREATE UNIQUE INDEX idx_cms_art_slug ON cms_article (slug);
 CREATE INDEX idx_cms_art_pub_date ON cms_article (publish_date);
@@ -580,5 +578,4 @@ CREATE UNIQUE INDEX idx_shop_cust_email ON shop_customer (email);
 CREATE UNIQUE INDEX uk_shop_customer_vip__362bcb6a ON shop_customer (vip_profile_profile_id);
 CREATE INDEX idx_shop_ord_date ON shop_order (order_date);
 CREATE UNIQUE INDEX idx_shop_prod_sku ON shop_products (sku);
-CREATE UNIQUE INDEX uk_shop_vip_profile_cu_78d8533 ON shop_vip_profile (customer_customer_id);
 CREATE INDEX ix_shop_outbox_pending ON shop_outbox (published_at, id);

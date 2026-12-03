@@ -326,7 +326,7 @@
             <basic name="enrollDate">
                 <column name="enroll_date"/>
             </basic>
-            <one-to-one name="customer"/>
+            <one-to-one name="customer" mapped-by="vipProfile"/>
         </attributes>
     </entity>
 

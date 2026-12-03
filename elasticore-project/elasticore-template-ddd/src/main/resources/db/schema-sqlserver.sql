@@ -296,7 +296,6 @@ CREATE TABLE shop_vip_profile (
     tier NVARCHAR(20),
     discount_rate FLOAT(53),
     enroll_date DATE,
-    customer_customer_id BIGINT,
     PRIMARY KEY (profile_id)
 );
 
@@ -405,7 +404,6 @@ ALTER TABLE shop_category ADD CONSTRAINT fk_shop_category_pare_6fb00ae1 FOREIGN 
 ALTER TABLE shop_products ADD CONSTRAINT fk_shop_products_category FOREIGN KEY (category_cat_id) REFERENCES shop_category (cat_id);
 ALTER TABLE shop_products_aud ADD CONSTRAINT fk_shop_products_aud_rev FOREIGN KEY (rev) REFERENCES revinfo (rev);
 ALTER TABLE shop_customer ADD CONSTRAINT fk_shop_customer_vip_profile FOREIGN KEY (vip_profile_profile_id) REFERENCES shop_vip_profile (profile_id);
-ALTER TABLE shop_vip_profile ADD CONSTRAINT fk_shop_vip_profile_customer FOREIGN KEY (customer_customer_id) REFERENCES shop_customer (customer_id);
 ALTER TABLE shop_order ADD CONSTRAINT fk_shop_order_customer FOREIGN KEY (customer_customer_id) REFERENCES shop_customer (customer_id);
 ALTER TABLE shop_order_aud ADD CONSTRAINT fk_shop_order_aud_rev FOREIGN KEY (rev) REFERENCES revinfo (rev);
 ALTER TABLE shop_order_item ADD CONSTRAINT fk_shop_order_item_order FOREIGN KEY (order_order_id) REFERENCES shop_order (order_id);
@@ -417,6 +415,5 @@ CREATE INDEX idx_shop_cat_name ON shop_category (name);
 CREATE UNIQUE INDEX idx_shop_prod_sku ON shop_products (sku);
 CREATE UNIQUE INDEX idx_shop_cust_email ON shop_customer (email);
 CREATE UNIQUE INDEX uk_shop_customer_vip__362bcb6a ON shop_customer (vip_profile_profile_id) WHERE vip_profile_profile_id IS NOT NULL;
-CREATE UNIQUE INDEX uk_shop_vip_profile_cu_78d8533 ON shop_vip_profile (customer_customer_id) WHERE customer_customer_id IS NOT NULL;
 CREATE INDEX idx_shop_ord_date ON shop_order (order_date);
 CREATE INDEX ix_shop_outbox_pending ON shop_outbox (published_at, id);
