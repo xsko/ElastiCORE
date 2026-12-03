@@ -1830,7 +1830,8 @@ public class ContractTestsTest {
         assertTrue(account.contains("        assertMasked(read(CONTACT, id), \"account\", masked);\n"), account);
         assertTrue(
                 method(t, "accountSentBackMaskedKeepsTheStoredValue")
-                        .contains("        assertUpdated(put(CONTACT, obj(\"contactId\", id, \"account\", masked)));\n"),
+                        .contains(
+                                "        assertUpdated(put(CONTACT, obj(\"contactId\", id, \"account\", masked)));\n"),
                 t);
         // PARTS: a value of two parts, so that keep = 1 shows the second masked.
         assertTrue(method(t, "addressIsShownMasked").contains("        String sent = text(6) + \" \" + text(6);\n"), t);
@@ -1865,16 +1866,17 @@ public class ContractTestsTest {
         String k = read(kt, "src/test/kotlin/com/acme/shop/ContactContractTest.kt");
         assertTrue(method(k, "telIsMaskedInListsOnly").contains("ContactDTO::class.java, \"tel\").apply(sent))\n"), k);
         assertTrue(
-                method(k, "telIsExportedMasked").contains("        assertExportedMasked(exportOf(CONTACT, export), id, masked)\n"),
+                method(k, "telIsExportedMasked")
+                        .contains("        assertExportedMasked(exportOf(CONTACT, export), id, masked)\n"),
                 k);
-        assertTrue(
-                read(kt, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt")
-                        .contains("    protected fun assertExportedMasked(result: MvcResult, id: Any?, masked: String) {\n"));
+        assertTrue(read(kt, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt")
+                .contains("    protected fun assertExportedMasked(result: MvcResult, id: Any?, masked: String) {\n"));
 
         // Without a field masked in lists only, the support class has no check of it: what it was.
         File plain = project(PRIVATE, "contract", "jpa", MASKS);
         run(plain, "hexagonal", "java");
-        assertFalse(read(plain, "src/test/java/com/acme/shop/ShopContractSupport.java").contains("assertExportedMasked"));
+        assertFalse(read(plain, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains("assertExportedMasked"));
     }
 
     /** The same tests in Kotlin; over MyBatis nothing is written out first; over MongoDB the document is read. */

@@ -42,7 +42,8 @@ public class MaskRoundTripTest {
                     + " scope = io.elasticore.springboot3.mask.MaskScope.LIST)\"",
             "      maskaddr: \"@dto:" + MASK + "(using = com.acme.mask.AddressMask.class)\"",
             "      maskunread: \"@dto:" + MASK + "(value = io.elasticore.springboot3.mask.MaskType.PHONE, head = 2)\"",
-            "      masknegative: \"@dto:" + MASK + "(value = io.elasticore.springboot3.mask.MaskType.DIGITS, tail = -1)\"",
+            "      masknegative: \"@dto:" + MASK
+                    + "(value = io.elasticore.springboot3.mask.MaskType.DIGITS, tail = -1)\"",
             "      maskusingvalue: \"@dto:" + MASK + "(value = io.elasticore.springboot3.mask.MaskType.NAME,"
                     + " using = com.acme.mask.AddressMask.class)\"");
 
@@ -258,10 +259,14 @@ public class MaskRoundTripTest {
         // Said, not failed: an option the shape does not read, a negative number, a shape a class replaces.
         assertTrue(log[0].contains("MkMember.mobile") && log[0].contains("head changes nothing"), log[0]);
         assertTrue(log[0].contains("MkMember.card") && log[0].contains("tail = -1 is negative"), log[0]);
-        assertTrue(log[0].contains("MkMember.nick") && log[0].contains("value changes nothing: using names a class"),
+        assertTrue(
+                log[0].contains("MkMember.nick") && log[0].contains("value changes nothing: using names a class"),
                 log[0]);
-        assertFalse(log[0].contains("MkMember.account") || log[0].contains("MkMember.tel")
-                || log[0].contains("MkMember.address"), log[0]);
+        assertFalse(
+                log[0].contains("MkMember.account")
+                        || log[0].contains("MkMember.tel")
+                        || log[0].contains("MkMember.address"),
+                log[0]);
         // The DTO carries the annotation as written.
         assertTrue(found(project, "MkMemberDTO.java")
                 .contains("@io.elasticore.springboot3.mask.Mask(using = com.acme.mask.AddressMask.class)"));

@@ -2970,8 +2970,10 @@ final class ContractTestSource {
                 int n = separator.isEmpty() ? -1 : fit(max, min, 12 + separator.length(), 2 + separator.length());
                 if (n >= 0) {
                     int first = (n - separator.length()) / 2;
-                    return new Sample("text(" + first + ") + " + lang.string(separator) + " + text("
-                            + (n - separator.length() - first) + ")", true);
+                    return new Sample(
+                            "text(" + first + ") + " + lang.string(separator) + " + text("
+                                    + (n - separator.length() - first) + ")",
+                            true);
                 }
             }
             if ("DIGITS".equals(type)) {
@@ -3061,13 +3063,14 @@ final class ContractTestSource {
                 Test t = privacyTest(
                         f.name() + "IsMaskedInListsOnly",
                         f.name() + ": masked in lists only (@Mask " + name + ", scope LIST) - the read shows the"
-                                + " value sent" + (narrowed != null ? ", the search what " + name + " makes of it" : ""));
+                                + " value sent"
+                                + (narrowed != null ? ", the search what " + name + " makes of it" : ""));
                 rowWith(t, f, value);
                 t.lines.add(lang.text("masked", "masked(sent, " + maskFunction(maskType) + ".apply(sent))"));
                 t.lines.add(lang.stmt("assertValue(read(" + path + ", id), " + lang.string(json(f)) + ", sent)"));
                 if (narrowed != null) {
-                    t.lines.add(lang.stmt("assertFoundMasked(search(" + path + ", " + narrowed + "), " + key
-                            + ", id, " + lang.string(json(f)) + ", masked)"));
+                    t.lines.add(lang.stmt("assertFoundMasked(search(" + path + ", " + narrowed + "), " + key + ", id, "
+                            + lang.string(json(f)) + ", masked)"));
                 }
                 exportedMasked(f, maskType, value);
                 return;

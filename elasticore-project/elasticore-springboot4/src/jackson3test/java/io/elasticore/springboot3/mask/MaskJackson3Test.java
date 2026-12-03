@@ -130,18 +130,23 @@ class MaskJackson3Test {
             JsonMapper mapper = context.getBean(JsonMapper.class);
             PersonDTO person = new PersonDTO();
             assertPlain(mapper.readTree(mapper.writeValueAsString(person)));
-            assertPlain(mapper.readTree(mapper.writeValueAsString(Map.of("data", person))).get("data"));
-            assertMasked(mapper.readTree(mapper.writeValueAsString(List.of(person))).get(0));
+            assertPlain(mapper.readTree(mapper.writeValueAsString(Map.of("data", person)))
+                    .get("data"));
+            assertMasked(
+                    mapper.readTree(mapper.writeValueAsString(List.of(person))).get(0));
             assertMasked(mapper.readTree(mapper.writeValueAsString(Map.of("data", List.of(person))))
                     .get("data")
                     .get(0));
             // A page: its rows are an array.
             Page<PersonDTO> page = new PageImpl<PersonDTO>(List.of(person), PageRequest.of(0, 20), 1);
-            assertMasked(mapper.readTree(mapper.writeValueAsString(Map.of("data", Map.of("content", page.getContent()))))
-                    .get("data")
+            assertMasked(
+                    mapper.readTree(mapper.writeValueAsString(Map.of("data", Map.of("content", page.getContent()))))
+                            .get("data")
+                            .get("content")
+                            .get(0));
+            assertMasked(mapper.readTree(mapper.writeValueAsString(page))
                     .get("content")
                     .get(0));
-            assertMasked(mapper.readTree(mapper.writeValueAsString(page)).get("content").get(0));
             // Nested: the company's own phone plain, its contacts' masked.
             JsonNode company = mapper.readTree(mapper.writeValueAsString(new CompanyDTO()));
             assertEquals("02-123-4567", company.get("bizTel").asString());
@@ -167,7 +172,9 @@ class MaskJackson3Test {
             assertEquals("010-1234-5678", mapper.convertValue(person, Map.class).get("tel"));
             assertEquals(
                     "010-****-5678",
-                    ((Map<?, ?>) mapper.convertValue(List.of(person), List.class).get(0)).get("tel"));
+                    ((Map<?, ?>) mapper.convertValue(List.of(person), List.class)
+                                    .get(0))
+                            .get("tel"));
             ArrayNode later = mapper.createArrayNode();
             later.add(mapper.<JsonNode>valueToTree(person));
             assertPlain(later.get(0));

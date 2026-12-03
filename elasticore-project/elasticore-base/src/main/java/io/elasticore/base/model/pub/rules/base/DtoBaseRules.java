@@ -51,8 +51,8 @@ public class DtoBaseRules implements CodeRules {
     }
 
     /** A Java class literal followed by a word character or ':' is not one: X.classic, X.class::y. */
-    private static final java.util.regex.Pattern JAVA_CLASS_LITERAL =
-            java.util.regex.Pattern.compile("(?<![A-Za-z0-9_$.])([A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*)"
+    private static final java.util.regex.Pattern JAVA_CLASS_LITERAL = java.util.regex.Pattern.compile(
+            "(?<![A-Za-z0-9_$.])([A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*)"
                     + "\\.class(?![A-Za-z0-9_$:])");
 
     /**

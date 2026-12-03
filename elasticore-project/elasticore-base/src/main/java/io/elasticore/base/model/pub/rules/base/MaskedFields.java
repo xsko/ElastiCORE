@@ -63,8 +63,7 @@ public final class MaskedFields {
             Pattern.compile("^(?:[A-Za-z_$][A-Za-z0-9_$]*\\.)*MaskScope\\.([A-Za-z_$][A-Za-z0-9_$]*)$");
 
     /** {@code a.b.X.class} or {@code a.b.X::class}. */
-    private static final Pattern CLASS_LITERAL =
-            Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$.]*(?:\\.class|::class)$");
+    private static final Pattern CLASS_LITERAL = Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$.]*(?:\\.class|::class)$");
 
     private static final Pattern INTEGER = Pattern.compile("^-?\\s*[0-9]+$");
 
@@ -246,8 +245,8 @@ public final class MaskedFields {
         }
         for (String option : args.keySet()) {
             if (!OPTIONS.contains(option)) {
-                SourceCode.dslWarnOnce(where + " - " + option + " is not an option of @Mask (" + String.join(", ", OPTIONS)
-                        + ")");
+                SourceCode.dslWarnOnce(
+                        where + " - " + option + " is not an option of @Mask (" + String.join(", ", OPTIONS) + ")");
             }
         }
         boolean using = args.containsKey("using");

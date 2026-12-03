@@ -112,13 +112,11 @@ class MaskJacksonTest {
         public List<PersonDTO> chargers = List.of(new PersonDTO());
     }
 
-    private static final String PLAIN =
-            "{\"name\":\"홍길동\",\"tel\":\"010-1234-5678\",\"account\":\"***-***-**6789\","
-                    + "\"address\":\"경기도 성남시 분당구 판교역로 166\"}";
+    private static final String PLAIN = "{\"name\":\"홍길동\",\"tel\":\"010-1234-5678\",\"account\":\"***-***-**6789\","
+            + "\"address\":\"경기도 성남시 분당구 판교역로 166\"}";
 
-    private static final String MASKED =
-            "{\"name\":\"홍길동\",\"tel\":\"010-****-5678\",\"account\":\"***-***-**6789\","
-                    + "\"address\":\"경기도 성남시 분당구 **** ***\"}";
+    private static final String MASKED = "{\"name\":\"홍길동\",\"tel\":\"010-****-5678\",\"account\":\"***-***-**6789\","
+            + "\"address\":\"경기도 성남시 분당구 **** ***\"}";
 
     @Test
     void aListScopedFieldIsMaskedInsideAnArrayAtAnyDepthAndPlainInASingleAnswer() {
@@ -139,7 +137,9 @@ class MaskJacksonTest {
                     "{\"comNm\":\"ACME\",\"bizTel\":\"02-123-4567\",\"chargers\":[" + MASKED + "]}",
                     mapper.writeValueAsString(new CompanyDTO()));
             // The writer that says it writes a list (the export): masked, the row written on its own.
-            assertEquals(MASKED, mapper.writer().withAttribute(Masks.LIST, Boolean.TRUE).writeValueAsString(person));
+            assertEquals(
+                    MASKED,
+                    mapper.writer().withAttribute(Masks.LIST, Boolean.TRUE).writeValueAsString(person));
         });
     }
 
@@ -154,11 +154,15 @@ class MaskJacksonTest {
             ObjectMapper mapper = context.getBean(ObjectMapper.class);
             PersonDTO person = new PersonDTO();
             assertEquals("010-1234-5678", mapper.valueToTree(person).get("tel").asText());
-            assertEquals("010-****-5678", mapper.valueToTree(List.of(person)).get(0).get("tel").asText());
+            assertEquals(
+                    "010-****-5678",
+                    mapper.valueToTree(List.of(person)).get(0).get("tel").asText());
             assertEquals("010-1234-5678", mapper.convertValue(person, Map.class).get("tel"));
             assertEquals(
                     "010-****-5678",
-                    ((Map<?, ?>) mapper.convertValue(List.of(person), List.class).get(0)).get("tel"));
+                    ((Map<?, ?>) mapper.convertValue(List.of(person), List.class)
+                                    .get(0))
+                            .get("tel"));
             ArrayNode later = mapper.createArrayNode();
             later.add(mapper.valueToTree(person));
             assertEquals("010-1234-5678", later.get(0).get("tel").asText());
