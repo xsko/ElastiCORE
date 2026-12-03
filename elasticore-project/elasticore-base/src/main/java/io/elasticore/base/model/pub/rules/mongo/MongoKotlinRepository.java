@@ -92,8 +92,18 @@ final class MongoKotlinRepository {
                 .append("?, owner: Any?): Criteria {\n")
                 .append(i3)
                 .append("val and = ArrayList<Criteria>()\n");
-        if (!conditions.isEmpty()) {
+        List<String[]> unstored = MongoRepositoryRules.unstored(e);
+        if (!conditions.isEmpty() || !unstored.isEmpty()) {
             body.append(i3).append("if (s != null) {\n");
+            for (String[] u : unstored) {
+                body.append(i3)
+                        .append(I)
+                        .append("if (s.")
+                        .append(u[0])
+                        .append(" != null) throw BadRequestException(")
+                        .append(quote(MongoRepositoryRules.unstoredRefusal(e, u)))
+                        .append(")\n");
+            }
             for (MongoRepositoryRules.Condition cond : conditions) write(cond, body, i3 + I);
             body.append(i3).append("}\n");
         }

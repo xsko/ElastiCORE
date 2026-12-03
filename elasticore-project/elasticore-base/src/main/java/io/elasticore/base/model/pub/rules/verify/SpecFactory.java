@@ -844,6 +844,7 @@ public final class SpecFactory {
         // declared field stays in a search DTO even without a condition.
         for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.fields()) {
             fs.declaredInDto(dto.getItems().findByName(fs.name()) != null);
+            fs.flattenedUnsearched(Boolean.FALSE.equals(FLATTENED_IDS.get(fs.raw())));
         }
 
         // A search DTO that is not @expose still searches the fields its entity
@@ -1832,8 +1833,25 @@ public final class SpecFactory {
                         .build());
             }
 
-            flattenIdentity(dto, entity, f.getName(), model);
+            flattenIdentity(dto, entity, f.getName(), model, searchedRelation(f));
         }
+    }
+
+    /**
+     * The ids flattenIdentity added, by the field object, and whether their relation carries a @search of its own.
+     * Kept beside the model rather than in it: the field's annotations are what every rule reading the DTO sees -
+     * the 2.x-compatible output (jpa-springboot) among them - and they stay as they were. Weak, so a model that is
+     * no longer used does not stay.
+     */
+    private static final java.util.Map<Field, Boolean> FLATTENED_IDS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<Field, Boolean>());
+
+    /** Whether a relation carries a search alias of its own: @searchable, @search, @s, @srch, @filter. */
+    private static boolean searchedRelation(Field relation) {
+        for (String alias : new String[] {"searchable", "search", "s", "srch", "filter"}) {
+            if (relation.hasAnnotation(alias)) return true;
+        }
+        return false;
     }
 
     /**
@@ -3339,12 +3357,13 @@ public final class SpecFactory {
 
     /** Copies the entity's id onto the DTO as "<relation><Id>", searchable by equality. */
     private static void flattenIdentity(io.elasticore.base.model.dto.DataTransfer dto,
-                                        Entity entity, String baseFieldNm, ECoreModel model) {
+                                        Entity entity, String baseFieldNm, ECoreModel model,
+                                        boolean relationSearched) {
         String parentNm = extendOf(entity);
         if (parentNm != null) {
             Entity parent = model.getEntityModels().findByName(parentNm);
             if (parent == null) parent = globalEntity(parentNm);
-            if (parent != null) flattenIdentity(dto, parent, baseFieldNm, model);
+            if (parent != null) flattenIdentity(dto, parent, baseFieldNm, model, relationSearched);
         }
 
         ModelComponentItems<Field> fields = entity.getItems();
@@ -3364,12 +3383,14 @@ public final class SpecFactory {
             put(anno, io.elasticore.base.model.core.Annotation.create(
                     io.elasticore.base.model.dto.DataTransferAnnotation.META_SEARCHABLE, "eq"));
 
-            dto.addField(Field.builder()
+            Field flattened = Field.builder()
                     .name(newFieldNm)
                     .parentMetaInfo(dto.getMetaInfo())
                     .type(entityField.getTypeInfo().getDefaultTypeName())
                     .annotationMap(anno)
-                    .build());
+                    .build();
+            FLATTENED_IDS.put(flattened, relationSearched);
+            dto.addField(flattened);
         }
     }
 

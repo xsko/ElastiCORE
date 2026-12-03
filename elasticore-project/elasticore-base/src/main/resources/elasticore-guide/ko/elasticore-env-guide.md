@@ -449,7 +449,9 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 
 검색 조건: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, 텍스트(`like`, 접두, 접미, 대소문자 무시)는 값의
 문자를 이스케이프한 정규식. 검색 경로는 문서의 값, 임베디드 값의 값, 참조의 id(`customer.customerId`)까지이고 그보다
-먼 것(`customer.name`)은 빌드를 멈춥니다.
+먼 것(`customer.name`)은 빌드를 멈춥니다. 문서에 저장하지 않는 관계 - 일대일의 반대쪽(`mappedBy`) - 의 id 는 검색 DTO 가
+여전히 펼치지만(`cardCardId`) 검색에서 빠지고, 그 값을 보낸 요청은 400 으로 거절됩니다. 그 관계에 `@search` 를 직접 쓴
+경우에만 빌드가 경고합니다.
 
 인덱스는 `spring.data.mongodb.auto-index-creation=true` 일 때만 만들어집니다(Spring Data 기본값은 off).
 쓰기는 문서 하나 단위이고 여러 문서를 묶는 트랜잭션은 없습니다(일괄 수정은 문서를 하나씩).

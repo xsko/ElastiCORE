@@ -35,8 +35,11 @@ public class MyBatisSearchRules implements CodeRules {
     void field(EntitySpec e, FieldSpec f) {
         // A condition the search DTO rule derived counts as declared, as in the mapper.
         String derived = f.derivedSearch();
-        boolean written = f.hasDsl("search") || f.hasDslAny("searchable", "s", "srch", "filter");
-        if (!written && derived == null) return;
+        boolean searched = f.hasDsl("search") || f.hasDslAny("searchable", "s", "srch", "filter");
+        if (!searched && derived == null) return;
+        // A relation's id the search DTO flattened carries an @searchable(eq) of the generator's: written only
+        // when the relation carries a @search of its own.
+        boolean written = searched && !f.flattenedUnsearched();
         // As in the mapper: the search DTO dropped it for its flattened id.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;

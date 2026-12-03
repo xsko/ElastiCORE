@@ -449,7 +449,10 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 
 Search conditions: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, text (`like`, prefix, suffix, ignoring case) as
 a regular expression with the value's own characters escaped. A search path is a value of the document, of an embedded
-value, or a reference's id (`customer.customerId`); one further (`customer.name`) stops the build.
+value, or a reference's id (`customer.customerId`); one further (`customer.name`) stops the build. The id of a relation
+the document does not store - the other side of a one-to-one (`mappedBy`), which the search DTO still flattens
+(`cardCardId`) - is left out of the search, and a request that sends it is refused (400); the build warns only when
+you wrote `@search` on that relation.
 
 Indexes are created only with `spring.data.mongodb.auto-index-creation=true` (Spring Data's default is off).
 A write is one document - there is no transaction around several (a batch update is its documents one by one).

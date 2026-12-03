@@ -118,8 +118,19 @@ public class MongoRepositoryRules implements CodeRules {
                 .append(I)
                 .append(I)
                 .append("List<Criteria> and = new ArrayList<>();\n");
-        if (!conditions.isEmpty()) {
+        List<String[]> unstored = unstored(e);
+        if (!conditions.isEmpty() || !unstored.isEmpty()) {
             body.append(I).append(I).append("if (s != null) {\n");
+            for (String[] u : unstored) {
+                body.append(I)
+                        .append(I)
+                        .append(I)
+                        .append("if (s.get")
+                        .append(RuleText.capital(u[0]))
+                        .append("() != null) throw new BadRequestException(")
+                        .append(RuleText.quote(unstoredRefusal(e, u)))
+                        .append(");\n");
+            }
             for (Condition cond : conditions) cond.write(body, I + I + I);
             body.append(I).append(I).append("}\n");
         }
@@ -306,9 +317,9 @@ public class MongoRepositoryRules implements CodeRules {
     }
 
     /**
-     * The search conditions the runner handed over: operator, path, property, type. The "derived" mark of a
-     * condition the search DTO derived (MyBatisSearchRules.isDerived) is dropped: MyBatisSearchRules already left
-     * out, without a word, a derived one MongoDB cannot apply.
+     * The search conditions the runner handed over: operator, path, property, type - and "derived" for one the
+     * search DTO derived (MyBatisSearchRules.isDerived), which resolve leaves out without a word where the document
+     * does not store its path.
      */
     // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
     @SuppressWarnings("StringSplitter")
@@ -318,7 +329,7 @@ public class MongoRepositoryRules implements CodeRules {
         if (text == null || text.isEmpty()) return out;
         for (String line : LINES.split(text)) {
             String[] parts = TABS.split(line);
-            if (parts.length == 4 || parts.length == 5) out.add(MyBatisSearchRules.words(parts));
+            if (parts.length == 4 || parts.length == 5) out.add(parts);
         }
         return out;
     }
@@ -362,6 +373,12 @@ public class MongoRepositoryRules implements CodeRules {
      * Where a condition's path lies in the document, or null - and the build
      * stopped - when it is not stored there: a value of the document or of
      * an embedded value, or a reference's id.
+     *
+     * The id of a relation the document does not store - the inverse side of
+     * a one-to-one, which the other document holds - is left out instead: the
+     * search DTO flattens every relation's id, and the model is valid under
+     * JPA and MyBatis. Said only for a @search the developer wrote on it. A
+     * search that sends it is refused (unstored), not run without it.
      */
     // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
     @SuppressWarnings("StringSplitter")
@@ -385,13 +402,62 @@ public class MongoRepositoryRules implements CodeRules {
                 }
             }
         }
-        if (out == null) {
+        if (out == null && seg.length == 2 && unstoredReference(e, f, seg[1])) {
+            if (!MyBatisSearchRules.isDerived(cond)) {
+                SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s is not stored in the %s document - the other side holds the relation; under"
+                                + " mode: mongo its %s condition is left out, and a search that sends %s is refused (400)",
+                        e.domainClassName(), e.getName(), cond[1], e.getName(), cond[0], cond[2]));
+            }
+        } else if (out == null) {
             io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                     "[elcore3] %s.%s: mode: mongo searches the document, its embedded values and a reference's id;"
                             + " %s is not stored in the %s document - search by a value of %s",
                     e.domainClassName(), e.getName(), cond[1], e.getName(), e.getName()));
         }
         return out;
+    }
+
+    /**
+     * Whether f is the inverse side of a single relation (mappedBy), which the document does not store at all - the
+     * other document holds it - and key its target's id. A relation read through @joinBy is not this: its key is a
+     * value of the document, and a search through the relation still stops the build.
+     */
+    static boolean unstoredReference(EntitySpec e, FieldSpec f, String key) {
+        if (f == null || f.isList() || !f.isEntityRef() || MongoDocs.mappedBy(f) == null) return false;
+        if (!MongoDocs.isTransient(e, f)) return false;
+        EntitySpec t = e.related(f.coreItemType());
+        return t != null && t.pkField() != null && t.pkField().name().equals(key);
+    }
+
+    /**
+     * The search DTO properties of the conditions left out as unstored (unstoredReference), each with its relation:
+     * a search that sends one is refused (400) rather than run without it - left out, it would widen a search, and an
+     * update or a delete by condition, to documents the caller did not name.
+     */
+    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
+    @SuppressWarnings("StringSplitter")
+    static List<String[]> unstored(EntitySpec e) {
+        List<String[]> out = new ArrayList<String[]>();
+        for (String[] cond : conditions(e)) {
+            String[] seg = DOTS.split(cond[1]);
+            if (seg.length != 2 || !unstoredReference(e, field(e, seg[0]), seg[1])) continue;
+            if ("between".equals(cond[0])) {
+                out.add(new String[] {cond[2] + "From", seg[0]});
+                out.add(new String[] {cond[2] + "To", seg[0]});
+            } else if ("isnull".equals(cond[0])) {
+                out.add(new String[] {cond[2] + "Empty", seg[0]});
+            } else {
+                out.add(new String[] {cond[2], seg[0]});
+            }
+        }
+        return out;
+    }
+
+    /** What a refused search by an unstored property says. */
+    static String unstoredRefusal(EntitySpec e, String[] unstored) {
+        return e.getName() + " cannot be searched by " + unstored[0] + " under MongoDB: the " + e.getName()
+                + " document does not store " + unstored[1] + ", the other side holds it";
     }
 
     /** One condition of the search: the operator, the stored path, how the value is written. */
