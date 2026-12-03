@@ -120,8 +120,6 @@ class MasksTest {
         assertEquals("경기도 성남시 분당구 **** ***", address.apply("경기도 성남시 분당구 판교역로 166"));
         assertEquals("경기도 화성시 **** *", address.apply("경기도 화성시 동탄대로 1"));
         assertEquals("세종특별자치시 ***** ****", address.apply("세종특별자치시 한누리대로 2130"));
-        // One instance of the class, one function of the annotation.
-        assertSame(address, Masks.of(on("address")));
     }
 
     @Test

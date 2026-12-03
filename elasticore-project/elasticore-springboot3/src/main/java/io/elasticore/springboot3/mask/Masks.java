@@ -3,10 +3,8 @@ package io.elasticore.springboot3.mask;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
 
@@ -22,10 +20,6 @@ public final class Masks {
      * list. The export sets it, since it writes its rows one at a time.
      */
     public static final String LIST = "io.elasticore.springboot3.mask.list";
-
-    /** The function of each annotation. Weak: an annotation goes with the class of a restarted application. */
-    private static final Map<Mask, UnaryOperator<String>> BY_ANNOTATION =
-            Collections.synchronizedMap(new WeakHashMap<Mask, UnaryOperator<String>>());
 
     /** The one instance of each class {@link Mask#using()} names. */
     private static final ClassValue<UnaryOperator<String>> INSTANCES = new ClassValue<UnaryOperator<String>>() {
@@ -46,14 +40,13 @@ public final class Masks {
 
     private Masks() {}
 
-    /** The function the annotation names; null stays null. */
+    /**
+     * The function the annotation names; null stays null. Its callers keep it - the serializer once per property, the
+     * update through {@link #of(Class, String)} once per class and property - and the class {@link Mask#using()} names
+     * is made once, so no map holds an annotation (and with it a restarted application's classes).
+     */
     public static UnaryOperator<String> of(Mask mask) {
-        UnaryOperator<String> found = BY_ANNOTATION.get(mask);
-        if (found == null) {
-            found = build(mask);
-            BY_ANNOTATION.put(mask, found);
-        }
-        return found;
+        return build(mask);
     }
 
     /**
