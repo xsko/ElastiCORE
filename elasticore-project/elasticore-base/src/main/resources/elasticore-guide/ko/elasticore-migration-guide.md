@@ -183,6 +183,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - 계약 테스트(`testCode: contract`): 레이어드 생명주기 전이에 `@access` 케이스가 생깁니다(#409). 새 행과 함께 보내는 멤버는
   자기가 참조하는 엔티티마다 만든 행을 싣고, 다른 엔티티를 위해 만든 행은 그 엔티티의 `@invariant` 를 통과합니다
   (#422). 그렇게 만든 행을 애플리케이션이 거절하면, 지원 클래스의 `new<Entity>Row()` 가 행을 만드는 법을 정합니다.
+- `@Mask` 옵션(`DIGITS(head, tail)`, `PARTS`, `ALL`, `using`, `scope = MaskScope.LIST`, #355·#392)은 새것이고
+  선택입니다: `@Mask(MaskType.X)` 만 쓰는 프로젝트는 같은 파일을 생성하고 같은 JSON 을 답합니다. 개발자의 것으로 둔
+  계약 테스트 지원 클래스에는 `LIST` 필드용 `assertExportedMasked` 가 없으니 `build/elasticore/contract/` 에서
+  가져와 더합니다. 그 전까지 실행은 그 엔티티의 내보내기 테스트를 빼고 그렇게 알립니다.
 
 ---
 

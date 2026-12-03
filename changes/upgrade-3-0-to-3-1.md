@@ -6,7 +6,7 @@
   `blueprint/env.yml` (#248), commands and read-only fields for a layered `states:` (#320), DSL warnings for misspelled
   annotations and `@relation` (#399, #403), the inverse side of `@OneToOne(mappedBy)` under JPA (#407), the removed
   `domainService:` / `processManager:` / `@specification` (#370), `fieldErrors` values and labels (#398), `XxxColumns` (#397),
-  `@search(words: ...)` under MyBatis and MongoDB (#410).
+  `@search(words: ...)` under MyBatis and MongoDB (#410); the new `@Mask` options (#355, #392) are in "Smaller changes".
   Each was in its history entry; the migration guide covered only 2.x → 3.0, and `elcoreMigrationCheck` spoke only of the
   first 3.0 build of a project 2.x generated.
 - Guide: `elasticore-migration-guide.md` (en, ko) begins with "3.0 → 3.1": a checklist (versions, the check, the build,

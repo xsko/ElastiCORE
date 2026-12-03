@@ -183,6 +183,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - Contract tests (`testCode: contract`): a layered lifecycle move gets `@access` cases (#409); a member sent with a new row
   carries a created row of each entity it refers to, and a row made for another entity passes that entity's `@invariant`s
   (#422). Where your application refuses a row made that way, your support class's `new<Entity>Row()` decides how it is made.
+- `@Mask` options (`DIGITS(head, tail)`, `PARTS`, `ALL`, `using`, `scope = MaskScope.LIST`, #355 and #392) are new and
+  opt-in: a project that writes only `@Mask(MaskType.X)` generates the same files and answers the same JSON. A contract
+  support class you keep as your own lacks `assertExportedMasked` for a `LIST` field until you add it from
+  `build/elasticore/contract/`; until then the run leaves that entity's export tests out and says so.
 
 ---
 
