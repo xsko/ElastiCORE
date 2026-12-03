@@ -1,4 +1,218 @@
+## 3.0.261203
+
+### Deprecations (ddd / hexagonal - `domainService:`, `processManager:`, `@specification`, issue 370)
+
+#### `domainService:`, `processManager:` and `@specification` are deprecated; 3.1 removes them
+- Why: each generates little more than a few lines of plain Spring code - an empty `@Service` over ports injected as fields,
+  a listener with fixed `AFTER_COMMIT` + `REQUIRES_NEW` that calls an abstract `handle`, a one-line `Predicate` - and each
+  costs DSL to learn, guides in two languages, rules and templates for Java, Kotlin and TypeScript. The fixed "after commit,
+  in a new transaction" is also not always what an application needs. This is phase 1 of the issue: 3.0 says so, 3.1
+  stops generating them.
+- Nothing generated changes: a project that uses them generates byte for byte what it did before.
+- After: the server's run (Java or Kotlin, not the TypeScript one) prints one notice per declaration, with the domain and
+  the name, under its own heading after the DSL warnings:
+  `[elcore3] Deprecated DSL - still generated, removed in 3.1 (a notice: -Pstrict does not count it):`
+  - `[shop] domainService Pricing is deprecated and is removed in 3.1 (it is still generated as before): write a @Service
+    class in the domain.service package that takes the repository ports of Order, Product in its constructor.`
+  - `[shop] processManager Loyalty is deprecated ...: write a @Component with a method for each event of 'on' (OrderPlaced)
+    annotated @TransactionalEventListener(phase = AFTER_COMMIT) and @Transactional(propagation = REQUIRES_NEW), or a plain
+    @EventListener when it must run in the caller's transaction.`
+  - `[shop] Order @specification(highValue) is deprecated ...: write a static Predicate<Order> highValue() method of your
+    own, plus the TypeScript function if screens need it.` - one per `@specification`.
+- A notice, not a DSL warning: it is stored under its own key (`DSL_NOTICE`), not `DSL_WARN`, which `elcoreValidate -Pstrict`
+  counts - a project that passes today keeps passing. `elcoreValidate` prints the notices and lists them in
+  `build/elasticore/validate.md` ("Deprecated DSL - still generated, removed in 3.1 (not a failure; -Pstrict does not count
+  it)"). The `@restExclude` deprecation is a `DSL_WARN` and still fails `-Pstrict`;
+  it is left as it is.
+- Guides (English and Korean): the `domainService` and `@specification` sections of the annotation guide, chapter 8 and its
+  process manager section in the DSL guide, "Specification", "Process manager" and "Domain service" in the rule guide say
+  "Deprecated - removed in 3.1", with the hand-written replacement: a `@Service` with the ports in its constructor, a
+  `@Component` listener with the two annotations (or `@EventListener` for the caller's transaction), a static
+  `Predicate<Order>` and its TypeScript function with `Number(...)`. The rule guide's rule tables, the env guide's
+  `namespace.domainService` and the ddd-customize guide's target table mark them too. The existing documentation stays:
+  3.0 projects still use them.
+- Checked: `DeprecatedDslTest` (new) - a hexagonal project with a domain service, a process manager and two
+  `@specification`s prints each notice exactly once, still generates `PricingDomainServiceBase`, `LoyaltyProcessManagerBase`
+  and `OrderSpecifications`, and passes `elcoreValidate -Pstrict` with "DSL warnings: 0" and the notices listed; a project
+  without them prints none. With the notices stored as `DSL_WARN` the strict validation fails ("4 DSL warning(s)
+  (-Pstrict)") - the test fails without the separate key. `elasticore-template-ddd` generated before and after the change:
+  the same 511 files, byte for byte, and the five notices of its shop and billing domains. The replacement classes compile
+  in `elasticore-template-ddd` (`PricingService`, a `@TransactionalEventListener` listener of `OrderPlacedEvent`,
+  `OrderRules`; not committed). `ValidateTest`, `DomainServiceRegenerationTest`, the guide tests (`--tests "*Guide*"`),
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 / 0 / 0.
+- Files: `DeprecatedDsl.java` (new), `RulesGenRunner.java`, `ConsoleLog.java` (`storedLogs`), `DeprecatedDslTest.java`
+  (new), `elasticore-annotation-guide.md`, `elasticore-dsl-guide.md`, `elasticore-rule-guide.md`, `elasticore-env-guide.md`,
+  `elasticore-ddd-customize-guide.md` and their `ko/` copies.
+
+### Documentation (guides - what 3.0.261120 to 3.0.261128 changed)
+
+#### The guides say what the releases from 3.0.261120 to 3.0.261128 changed, and no longer contradict them
+- Why: a review of the guides against the history and the code of 3.0.261120 to 3.0.261128 found statements those
+  releases made wrong and changes no guide named. A reader who learns from the guides alone met warnings, refusals and
+  upgrade steps nothing told them about.
+- Corrected (each checked against the code):
+  - env guide: `@Mask`, `@encrypt` and MongoDB in Kotlin shipped in 3.0.261121, not "3.1"; the architecture test places
+    the first segment of the `persistence` namespace too, and `adapter.out.*` with persistence (`ArchitectureTestSource.segments`);
+    9-2's step for a branch from before the rename names step 1, where the base's side is picked.
+  - rule guide: the Kotlin service leaves out what `@readonly` and `@restExclude` take away, as the Java one does
+    (`MethodSections`, 3.0.261120); the generated `XxxApiErrors` answers a store's refusal by its kind (`unique`, `referenced`,
+    `required`, `check`, `stale`), where the guide said such errors go to the user's handler.
+  - annotation guide: a session without `refresh=request` lasts until it expires, not until the next sign-in; the `@readonly`
+    service is Java and Kotlin (the AI extension service's tools, removed in 3.0, are gone from the sentence); the sort
+    example lists what the pet store's `PurchaseOrderSrchDTO` generates; `methods=""` serves none of the six names.
+  - dev guide: a refused write is undone with its caveats - a JPA row read again drops the transaction's earlier unflushed
+    change to it, a row that cannot be read again may leave the transaction rollback-only, MongoDB needs nothing.
+- Added: the upgrade steps of 3.0.261120 (Kotlin `@readonly`, `XxxApiErrors` over MongoDB), 3.0.261121 (wider
+  architecture tests), 3.0.261126 (another domain's key DTO, the contract support class's cookies) and 3.0.261128
+  (`RefusedWrite` in a `runtimePackages` copy, with `mybatis-spring` for MyBatis; the runtime raised with the plugin); the
+  warnings of `@deleted` without `refresh=request`, layered `referenceColumn`, a `@searchable` DTO of another domain's
+  entity, `@Mask` without a `MaskType`, layered `commands:` and `states:`, html among MongoDB members that hold each other,
+  and the new advice of "the selected rules do not enforce" (env guide 7-1); `AccessPolicy.level` answering `null`; the rule
+  helpers made public in 3.0.261123; `InvariantViolationException` filling `{0}`; `@minsize`/`@maxsize` on a search DTO's
+  list; the Kotlin `@encrypt` refusal for a class and its parent; an index name another table takes; `ossie-export` named
+  only under `ts:`; the CycloneDX SBOM (migration guide).
+- Each warning and message is copied from the code that writes it (`RulesGenRunner`, `ServiceAccessRules`, `DddStateRules`,
+  `HtmlRules`, `EncryptRules`, `MaskedFields`, `SchemaDiff`). Where the history and the code differ, the code was followed:
+  the layered `referenceColumn` warning says "JPA's default join column, the field and the key's column", and the plugin
+  has no `elasticoreVersion` setting (the history's 3.0.261128 entry names one; the plugin's own version decides).
+- Checked: `GuideTranslationTest`, `GuideCoverageTest`, `GuideCoverageKoTest` and the other guide tests
+  (`:elasticore-project:elasticore-base:test --tests "*Guide*"`). No code changed.
+- Files: `elasticore-env-guide.md`, `elasticore-annotation-guide.md`, `elasticore-rule-guide.md`, `elasticore-dev-guide.md`,
+  `elasticore-dsl-guide.md`, `elasticore-migration-guide.md` and their `ko/` copies.
+
+### Documentation (annotation guide - `AccessPolicy` for an operation of no entity, issue 365)
+
+#### The annotation guide shows how a hand-written class guards an operation of no entity with `AccessPolicy`
+- Why: a compare, a report or a calculation belongs to no entity; `domainService:` takes no `@access` (and is not generated
+  in layered). Projects wrote their own role helper, repeating the administrator and the system scope `AccessPolicy` already
+  knows, because the guides named `AccessPolicy` as a runtime class without describing it. This is option 2 of the issue;
+  `@access` on `domainService:` (option 1) is not part of it.
+- Added: annotation guide, at the end of "@access / @owner" (English and Korean), "An operation of no entity - `AccessPolicy`
+  in your own class": a `RateTools` service with `AccessPolicy.parse("RateTools", "compare=RATING_ADMIN,
+  performance=BRANCH_SALES|ACCOUNTING", "ADMIN")` and `ACCESS.require(currentUser, "compare")`, and what was found by reading
+  `AccessPolicy` and running it:
+  - the declaration is an entity's `@access` text: levels, role names (capital first) with `|` and `&`, `*=`; an operation not
+    named is the administrator's; a word that is neither makes `parse` throw `IllegalArgumentException`; the role enum is
+    not checked at run time;
+  - `owner` with no row holds for anyone signed in (`require` takes it as signed in);
+  - `require` throws `NotSignedInException` (`Sign in to compare RateTools`) or `ForbiddenException` (`compare RateTools is
+    for RATING_ADMIN`, `purge RateTools is for the administrator`); the administrator passes all but `none`, `runAsSystem`
+    everything; `isAdmin`, `requireAll`;
+  - the administrator's role is the third argument: `config: adminRole`, `ADMIN` by default, as `ServiceAccessRules` passes
+    it to the generated CoreService;
+  - `CurrentUser` through `ObjectProvider<CurrentUser>` with `SessionCurrentUser` as the fallback, as the generated services
+    take it: the runtime and the generated code declare no `CurrentUser` bean;
+  - the statuses come from the generated `<Domain>ApiErrors` (401, 403), which advises only the controllers in its package
+    and below (`basePackageClasses`).
+- Checked: `AccessPolicyOwnOperationTest` (new, `elasticore-springboot3`; the same sources run in `elasticore-springboot4`)
+  runs the guide's class with no `CurrentUser` bean: a visitor, each role, another role, a plain user, the administrator,
+  `runAsSystem`, another `adminRole`, and `owner` without a row. The statuses were checked over HTTP with a throwaway test in
+  `elasticore-template-mybatis` (not committed): the class's checks in a controller in the package of `ShopApiErrors`
+  answered 401 to a visitor, 403 to `USER`, 200 to `RATING_ADMIN` and `ADMIN`, 200 to `ACCOUNTING` for `performance`; the same
+  checks in a controller outside that package were not answered by it (the exception reached the servlet: a 500).
+- No DSL, code or generated output changed. The guide tests (`--tests "*Guide*"`).
+- Files: `elasticore-annotation-guide.md` and its `ko/` copy, `AccessPolicyOwnOperationTest.java` (new).
+
+### Documentation (guides - methods of your own in the owned `<Entity>Service`, issue 360)
+
+#### The guides say that the owned service is read-only, which code prefix gives which status, and that a test transaction hides it
+- Why: a method added to the owned `<Entity>Service` without `@Transactional` ran in the core service's class-level
+  `readOnly = true` transaction; PostgreSQL refused its insert (SQLSTATE 25006, a 500 to the client). The project's tests
+  passed, in a test transaction that is not read-only. And a refusal coded `rule.` answered 422 where 409 was expected; the
+  mapping was written only in the generated advice's Javadoc.
+- Added: dev guide, after `beforeSave` (English and Korean), "Methods of your own in `*Service`": (1) the class is read-only,
+  a method that writes needs `@Transactional`; (2) the table of `<Domain>ApiErrors`: `state.` 409 "Not allowed in this
+  state", `reference.` 404 "Not found", any other code or none 422 "Refused by the domain", the body's `code` being the code
+  thrown, `ConflictException` for a 409 of your own; (3) a test transaction hides (1): test without one
+  (`@Transactional(propagation = NOT_SUPPORTED)`) or over HTTP, on the database you deploy to. Env guide 6.2 points to it.
+- Where it holds, from the templates and the generated samples: the class-level `@Transactional(readOnly = true)` is in the
+  JPA CoreService (`v3/service.tmpl`, `kt/service.tmpl`), the MyBatis ones (`v3/mybatis_service.tmpl`,
+  `v3/mybatis_port_service.tmpl`; MyBatis code is Java) and the 2.x `service.tmpl`. Generated with `elcore3`: every CoreService
+  of `elasticore-template-mybatis` (layered MyBatis), `elasticore-template-ddd` (layered, ddd and hexagonal JPA),
+  `elasticore-template-ddd-mybatis` (layered, ddd and hexagonal MyBatis) and `elasticore-template-kt` (Kotlin JPA, layered and
+  hexagonal) has it; none of `elasticore-template-mongo` and `elasticore-template-kt-mongo` has (`v3/mongo_service.tmpl`
+  and `kt/mongo_service.tmpl` carry no `@Transactional`, the 2.x `service_mongo.tmpl` one on `findById`, not read-only),
+  so the guide marks MongoDB "not in". The prefix mapping is copied from `v3/apiErrors.tmpl` and
+  `kt/apiErrors.tmpl` (`refused(InvariantViolationException)`).
+- Checked by running, with a throwaway test not committed: an owned-service subclass with a method without `@Transactional`
+  that calls the inherited `save` - in `elasticore-template-mybatis` (MyBatis) and `elasticore-template-ddd` (JPA, catalog), on
+  H2 - runs in an active transaction that `TransactionSynchronizationManager` reports read-only, and H2 writes the row anyway
+  (0 -> 1 rows); with `@Transactional` it is not read-only. That is why the guide says H2 does not show it. The PostgreSQL
+  refusal (25006) is the issue's report; no PostgreSQL was at hand to run it again.
+- Corrected from the issue: its table put `reference.` with 422; the generated advice answers it 404.
+- No code, template or generated header changed (the owned service's header is the owner's decision). The guide tests
+  (`--tests "*Guide*"`).
+- Files: `elasticore-dev-guide.md`, `elasticore-env-guide.md` and their `ko/` copies.
+
+### Documentation (rule guide - `GET /schema/info` and `@access`, issue 373)
+
+#### The rule guide says that `@access` does not apply to `GET /schema/info`, and how to close it
+- Why: the rule guide said that `@access` "reaches every entry point". `GET /schema/info` is answered by the
+  generated controller itself (`DTOUtils.getMetaInfo(XxxDTO.class)` in `v3/control.tmpl` and `kt/control.tmpl`), not
+  by the CoreService, so anyone who reaches the controller gets the field list of an entity with `read=admin`. The
+  owner decided to keep the endpoint's access as it is and to document it (issue 373).
+- Added: rule guide, "Access, owner and password" (English and Korean): the exception, a Spring Security rule
+  (`requestMatchers(HttpMethod.GET, "/api/*/*/schema/info")`; Spring's path patterns refuse `/api/**/schema/info`), or
+  `@expose(..., schema=false)`; `/v3/api-docs` needs the same rule.
+- Checked: the two controller templates on this branch; the path patterns on spring-web 6.2.19 and 7.0.10 (issue 373,
+  step 2). No DSL, code or generated output changed. The guide tests (`--tests "*Guide*"`).
+- Files: `elasticore-rule-guide.md` and its `ko/` copy.
+
+### Bug Fixes (model loading - a `": "` inside a `--` label, issue 345)
+
+#### A model file that does not load because of a `": "` in a `--` label says so
+- Why: `versionNo: int -- version: raised when the same kind is uploaded again` is a YAML mapping inside a value - the
+  file does not load (`LOAD ERROR`, `mapping values are not allowed here ... line N, column M`) and the build stops, which
+  is right. But the column points into the middle of the label, and nothing said the label was the cause.
+- Before: `LOAD ERROR <file> - not read, nothing it declares was generated: mapping values are not allowed here ...`.
+- After: when the parser's error is on a field line with ` -- ` and its column is after the ` -- `, and the label holds a
+  `:`, the error ends with the hint and the console prints it beside `* LOAD ERROR:` -
+  `... - the label of versionNo contains ': ' - quote the whole value or reword it`. Any other load error reads as before,
+  and a model that loads is read exactly as before: only the message of a file that does not load changes.
+- DSL guide ("How the `--` comment parser works", English and Korean): a label cannot hold `": "` (the file does not load)
+  or `" #"` (a YAML comment: the label ends before it, silently) unquoted; quote the whole value, type and marks included
+  (`versionNo: "int -- version: raised ..."`), or in single quotes with an apostrophe written twice.
+- Checked: `LabelYamlHintTest` (new) - the hint for a label with `": "`, Korean included; none for an error before the
+  ` -- `, on a line without a label, or outside a field line; and, loading the field line as the loader does, that
+  `-- price #2 of the list` is the label `price` and that the quoted forms keep the whole label. `LoadErrorFailsTest` checks
+  the hint in a whole `elcore3` run. `LabelYamlHintTest` and the new assertion fail without the change. The guide tests
+  (`--tests "*Guide*"`).
+- Files: `YamlFileMainModelLoader.java`, `LabelYamlHintTest.java` (new), `LoadErrorFailsTest.java`,
+  `elasticore-dsl-guide.md` and its `ko/` copy.
+
+### Bug Fixes (model - the relation of a `@OneToOne` field)
+
+#### `RelationType.ONE_TO_ONE` is named `oneToOne`, so the relation model finds `@OneToOne`
+- Why: `RelationType.ONE_TO_ONE` was named `ontToOne`. `AbstractDataModel.setRelationship` asks a field for the
+  annotation of that name, so it never found `@OneToOne` (the loader stores `onetoone`). The field fell through to the
+  branch for any field of an entity type, which records the same one-to-one edge - so for a valid relation nothing
+  generated was wrong, and nothing generated changes. Only combinations that are no valid relation take another branch
+  now (`X @OneToOne @embedded`, `List<X> @OneToOne`); no blueprint in the repository has one. Every other reader (the 2.x publishers, the rules, Ossie, MyBatis) asks for `onetoone`.
+- Checked: `OneToOneRelationTest` - the name of each relation type is the word the loader stores (fails without the
+  change), and an entity with `@OneToOne` has one `ONE_TO_ONE` edge. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF /
+  2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `RelationType.java`, `OneToOneRelationTest.java` (new).
+
+### Documentation (annotation and DSL guides - `mappedBy`)
+
+#### The guides no longer show `@relation(mappedBy=...)` as a DSL annotation
+- Why: the annotation guide's relation examples ended with `address: Address @relation(mappedBy="market_post_id")`,
+  and the DSL guide's field table listed `@relation(mappedBy="field")`. No code reads `@relation`: it is how
+  `schema.yml` describes the other side of a relation. A project that copied it had the annotation dropped
+  without a word: the field stayed what it is without it (a reference to an entity is a `@ManyToOne` with a join
+  column), not the other side of a relation.
+- Now: the example says `mappedBy` is written on the relation itself - `@OneToMany(mappedBy="board")`, as the example
+  above it shows - and the table lists `@OneToMany(mappedBy="field")`. English and Korean, line for line.
+- Checked: the readers of `mappedBy` in the main sources (`dslProperty("onetomany", "mappedBy")` and the same for
+  `onetoone` and `manytomany` in the 3.0 rules; the 2.x `jpa-springboot` publisher reads a standalone `@mappedBy` or
+  finds the field of the item type that points back, so `@OneToMany(mappedBy="board")` gives the same there when one field points back; no
+  reader of `relation`), `SchemaCodePublisher` writing `@relation(mappedBy=...)` into `schema.yml`. The guide tests (`--tests "*Guide*"`).
+- Files: `elasticore-annotation-guide.md`, `elasticore-dsl-guide.md` and their `ko/` copies.
+
 ## 3.0.261128
+
+Tagged (`v3.0.261128`) but never published on Maven Central: Central validated it and then refused it, the organisation
+having reached its monthly file limit. Its changes first reach Central in 3.0.261203, which includes this section.
 
 ### Bug Fixes (contract tests - `create=none` and rows the project makes, issue 358)
 
