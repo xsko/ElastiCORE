@@ -258,6 +258,12 @@ public class MigrationCheckTest {
     public void theReportNamesTheRepositoryYourCodeStillCallsAndNothingElse() throws Exception {
         String output = check();
         String report = report();
+        // A project 2.x generated: its first 3.0 build, as the report has always said - no list of what 3.1 changes
+        // from 3.0 (issue 406), a pointer to the guide instead.
+        assertTrue(report.startsWith("# ElastiCORE migration check: the first 3.0 build of this project\n"), report);
+        assertTrue(report.contains("## Removed - the 3.0 code does not produce them"), report);
+        assertFalse(report.contains(UpgradeSection.HEADING), report);
+        assertTrue(report.contains("Moving to this version also brings what 3.1 changed from 3.0"), report);
         // The build rewrites the helper without getCode() and no longer writes CodeRepository, which the 2.2
         // stamp keeps on disk; CodeReader, which calls helper.getCode(), would not compile.
         assertTrue(

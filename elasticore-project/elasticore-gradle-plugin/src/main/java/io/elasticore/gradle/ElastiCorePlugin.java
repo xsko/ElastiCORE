@@ -112,8 +112,9 @@ public class ElastiCorePlugin implements Plugin<Project> {
         TaskProvider<JavaExec> elcoreMigrationCheck = project.getTasks()
                 .register("elcoreMigrationCheck", JavaExec.class, task -> {
                     task.setGroup(GROUP);
-                    task.setDescription("Reports what the first 3.0 build of a project 2.x generated would do,"
-                            + " writing nothing (build/elasticore/migration-check.md)");
+                    task.setDescription("Reports what the next build would do - the first 3.0 build of a project"
+                            + " 2.x generated, or what 3.1 changes in a project 3.0 generated - writing nothing"
+                            + " (build/elasticore/migration-check.md)");
                     task.setClasspath(tools);
                     task.getMainClass().set(RULE_ENGINE);
                     task.systemProperty("elasticore.migration.check", "true");
