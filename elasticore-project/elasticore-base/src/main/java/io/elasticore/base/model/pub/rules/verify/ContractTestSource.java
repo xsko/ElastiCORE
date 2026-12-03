@@ -1411,18 +1411,23 @@ final class ContractTestSource {
             }
             visiting.push(target.getName());
             try {
-                b.fields = fields(
-                        target,
-                        targetDto,
-                        target == e ? promises : java.util.Collections.<Promise>emptyList(),
-                        visiting,
-                        b,
-                        null);
+                b.fields = fields(target, targetDto, target == e ? promises : promisesOf(target), visiting, b, null);
             } finally {
                 visiting.pop();
             }
             if (b.problem == null) builders.put(target.getName(), b);
             return b;
+        }
+
+        /**
+         * What another entity's @invariant promises, read as the entity's own are: a row the test makes for a
+         * reference must pass them too - Product @invariant(price > 0) takes no price of 0.
+         */
+        private List<Promise> promisesOf(EntitySpec target) {
+            List<Promise> out = new ArrayList<Promise>();
+            if (!s.invariants || !target.aggregateRoot() || !target.hasMeta("invariant")) return out;
+            for (String[] declared : DddInvariantRules.declaredPromises(target)) out.add(read(declared[0], declared[1]));
+            return out;
         }
 
         /** Whether its controller is written: as this run wrote it for the domain, as the DSL says for another. */
@@ -1456,8 +1461,13 @@ final class ContractTestSource {
                     // A member's reference to its root is the root's to set.
                     if (backTo != null && backTo.equals(simple(relation.typeName()))) continue;
                     boolean needed = relation.required() || f.required() || derivedThrough.contains(relation.name());
-                    if (!needed) continue;
+                    // A member's reference is what the member is about - an order line's item - and the
+                    // service may well read it to make the line, required or not: it is sent with a row
+                    // made for it where one can be. Where none can, the member goes without it, as before.
+                    boolean wanted = !needed && backTo != null;
+                    if (!needed && !wanted) continue;
                     EntitySpec other = entity(simple(relation.typeName()));
+                    if (other == null && wanted) continue;
                     if (other == null) {
                         into.problem = relation.name() + " names " + relation.typeName()
                                 + ", which is not an entity of the run";
@@ -1470,6 +1480,7 @@ final class ContractTestSource {
                     if (other.pkField() == null
                             || !keyName.equals(other.pkField().name())) continue;
                     Builder needs = builder(other, visiting);
+                    if (needs.problem != null && wanted) continue;
                     if (needs.problem != null) {
                         into.problem = relation.name() + ": " + needs.problem;
                         return out;

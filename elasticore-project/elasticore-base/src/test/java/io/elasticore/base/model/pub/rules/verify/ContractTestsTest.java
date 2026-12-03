@@ -3281,6 +3281,96 @@ public class ContractTestsTest {
         assertFalse(ContractTestSource.writesRow(null, "Notice", true));
     }
 
+    // ---- a member's reference: an order line's item (#409) ----------------------------
+
+    /**
+     * A Basket sent with its lines; each line's product is optional in the model, a supplier the API does not
+     * create, and the basket's own coupon is optional.
+     */
+    private static final String MEMBER_REFERENCE = String.join(
+            "\n",
+            "entity:",
+            "  Product:",
+            "    meta: entity @root @editable @expose(20) @invariant(price > 0, 'a product has a price')",
+            "    fields:",
+            "      productId: long @id @sequence",
+            "      name:      string(30)!",
+            "      price:     bigdecimal(10.2)! @min(0)",
+            "",
+            "  Coupon:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      couponId: long @id @sequence",
+            "      code:     string(10)!",
+            "",
+            "  Supplier:",
+            "    meta: entity",
+            "    fields:",
+            "      supplierId: long @id @sequence",
+            "      name:       string(30)!",
+            "",
+            "  Basket:",
+            "    meta: entity @root @expose(20)",
+            "    fields:",
+            "      basketId: long @id @sequence",
+            "      label:    string(20)!",
+            "      coupon:   Coupon @ManyToOne",
+            "      lines:    List<BasketLine> @OneToMany(mappedBy=\"basket\") @dtype(List<BasketLineDTO>) @minsize(1)",
+            "",
+            "  BasketLine:",
+            "    meta: entity",
+            "    fields:",
+            "      lineId:   long @id @sequence",
+            "      basket:   Basket @ManyToOne",
+            "      product:  Product @ManyToOne",
+            "      supplier: Supplier @ManyToOne",
+            "      quantity: int! @min(1)",
+            "",
+            "dto:",
+            "  BasketLineDTO:",
+            "    meta: dto @template(BasketLine)",
+            "    fields:",
+            "      productId:  long @ref(product.productId)",
+            "      supplierId: long @ref(supplier.supplierId)",
+            "");
+
+    /**
+     * A line sent with a new row carries a row made for each reference it has, required or not - the service may
+     * read it to make the line (an order line's unit cost is its item's). A reference to a row the API does not
+     * create is left out, as before; the row's own optional reference too.
+     */
+    @Test
+    public void aMembersReferenceIsSentARowOfTheTests() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            File project = project(MEMBER_REFERENCE, "contract", mode);
+            run(project, "layered", "java");
+            String t = read(project, "src/test/java/com/acme/shop/BasketContractTest.java");
+            int at = t.indexOf("    private Map<String, Object> newBasket() throws Exception {\n");
+            assertTrue(at >= 0, mode + "\n" + t);
+            String builder = t.substring(at, t.indexOf("\n    }\n", at));
+            assertTrue(builder.contains("createdId(PRODUCT, newProduct(), \"productId\")"), mode + "\n" + builder);
+            assertFalse(builder.contains("SUPPLIER"), mode + "\n" + builder);
+            assertFalse(builder.contains("COUPON"), mode + "\n" + builder);
+            assertTrue(t.contains("    private static final String PRODUCT = \"/api/shop/product\";\n"), t);
+        }
+        File kt = project(MEMBER_REFERENCE, "contract");
+        run(kt, "layered", "kotlin");
+        String k = read(kt, "src/test/kotlin/com/acme/shop/BasketContractTest.kt");
+        assertTrue(k.contains("createdId(PRODUCT, newProduct(), \"productId\")"), k);
+
+        // Where the service checks @invariant (DDD, hexagonal), the product made for the line passes the
+        // Product's own: @invariant(price > 0) takes no price of 0, which @min(0) alone would give.
+        File hex = project(MEMBER_REFERENCE, "contract");
+        run(hex, "hexagonal", "java");
+        String h = read(hex, "src/test/java/com/acme/shop/BasketContractTest.java");
+        int at = h.indexOf("    private Map<String, Object> newProduct() throws Exception {\n");
+        assertTrue(at >= 0, h);
+        String product = h.substring(at, h.indexOf("\n    }\n", at));
+        assertTrue(product.contains("\"price\", num(\""), product);
+        assertFalse(product.contains("\"price\", num(\"0\")"), product);
+        assertTrue(h.contains("createdId(PRODUCT, newProduct(), \"productId\")"), h);
+    }
+
     // ---- helpers ----------------------------------------------------------------------
 
     private String run(File project, String architecture, String language) throws Exception {
