@@ -619,6 +619,50 @@ config:
 - Only the response JSON is masked; a request is read as sent. Everyone gets the masked value - the owner and the admin too.
 - A client may send a read DTO back unchanged: the 3.0 code's update (`PUT` and `PUT /batch`; JPA, MyBatis, MongoDB, Java and Kotlin) compares a masked field's text with the stored value masked - with `@encrypt`, the decrypted value - and keeps the stored value when they are the same. Any other text is written, and a create writes what it is sent. The field is found by the class name `io.elasticore.springboot3.mask.Mask` (or the name `runtimePackages` gives it). Not kept: an update by condition (`updateBySpecification`), and code of your own that calls the mapper. A `@Mask` whose argument is not a `MaskType` constant is a DSL warning (`... names no MaskType constant - an update writes the field as sent, masked text included`), and the update writes that field as sent.
 
+**Shapes with options, a class of your own, and lists only** (since 3.1; issues 355 and 392 - runtime options of `@Mask`, no DSL word; JPA, MyBatis, MongoDB; Java and Kotlin; every architecture):
+```yaml
+config:
+  annotations:
+    maskaccount: "@dto:io.elasticore.springboot3.mask.Mask(value = io.elasticore.springboot3.mask.MaskType.DIGITS, tail = 4)"
+    maskdetail:  "@dto:io.elasticore.springboot3.mask.Mask(io.elasticore.springboot3.mask.MaskType.ALL)"
+    maskfamily:  "@dto:io.elasticore.springboot3.mask.Mask(value = io.elasticore.springboot3.mask.MaskType.PARTS, keep = 1)"
+    maskbase:    "@dto:io.elasticore.springboot3.mask.Mask(using = com.acme.mask.BaseAddressMask.class)"
+    masklistphone: "@dto:io.elasticore.springboot3.mask.Mask(value = io.elasticore.springboot3.mask.MaskType.PHONE, scope = io.elasticore.springboot3.mask.MaskScope.LIST)"
+```
+```yaml
+      account:     string(30)  @env:maskaccount    # 110-123-456789 -> ***-***-**6789
+      detail:      string(100) @env:maskdetail     # 101동 202호 -> **** ****
+      fullName:    string(50)  @env:maskfamily     # Kim Minsu -> Kim *****
+      baseAddress: string(200) @env:maskbase       # 경기도 성남시 분당구 판교역로 166 -> 경기도 성남시 분당구 **** ***
+      telNumber:   string(20)  @env:masklistphone  # a list or a page: 010-****-5678; one row's answer: 010-1234-5678
+```
+- `DIGITS` (`head`, `tail`): every digit but the first `head` and the last `tail` masked, the separators kept - the rule `CARD` (4, 4) and `RRN` (7, 0) use. A number with no more digits than `head + tail` is masked whole. `head = 6` makes 900101-1234567 900101-*******.
+- `PARTS` (`separator`, a space unless given; `keep`, 0 unless given): the value split at the separator, the first `keep` parts kept, the characters of the rest masked, the separators kept. `keep = 0` masks every part, as `ALL` does with spaces.
+- `ALL`: every character but white space masked.
+- `using`: a class of your own implementing the JDK's `java.util.function.UnaryOperator<String>` - no ElastiCORE interface - with a constructor without arguments and no state: the runtime makes one and shares it. It replaces `value`. In a Kotlin project a `@dto:` line still writes `X.class`; the generated Kotlin DTO writes it `X::class` (every `@dto:` line's class literal; an array `{A.class, B.class}` is not rewritten). A Korean base (road-name) address kept up to the city, county or district (시·도·군·구 - one, two or three parts, the region decides), the rest masked:
+  ```java
+  public class BaseAddressMask implements java.util.function.UnaryOperator<String> {
+      private static final java.util.regex.Pattern REGION = java.util.regex.Pattern.compile(".+[시도군구]");
+
+      @Override
+      public String apply(String address) {
+          String[] parts = address.split(" ", -1);
+          StringBuilder out = new StringBuilder();
+          boolean region = true;
+          for (int i = 0; i < parts.length; i++) {
+              if (i > 0) out.append(' ');
+              region = region && i < 3 && REGION.matcher(parts[i]).matches();   // up to 시·군·구, three parts at most
+              out.append(region ? parts[i] : "*".repeat(parts[i].codePointCount(0, parts[i].length())));
+          }
+          return out.toString();
+      }
+  }
+  ```
+  서울특별시 강남구 테헤란로 123 -> 서울특별시 강남구 **** ***; 경기도 성남시 분당구 판교역로 166 -> 경기도 성남시 분당구 **** ***; 경기도 화성시 동탄대로 1 -> 경기도 화성시 **** *; 세종특별자치시 한누리대로 2130 -> 세종특별자치시 ***** **** (the runtime's tests check these four).
+- `scope = MaskScope.LIST`: masked where the value is written inside a JSON array at any depth - a list or a page answer, a list held by a single answer (a company's contacts inside the company's answer) - and in the export (`POST .../export`, CSV and .xlsx). One row's answer (`GET .../{id}`, the answer of a create or an update) shows it plain. `ALWAYS` is the default. `LIST` is presentation, not access control: whoever may read one row sees the value plain - use `@access` for who may read. A value your own code turns into a tree first (`valueToTree`, `convertValue` of a single row) is decided then: plain, even if you put the tree into a list later.
+- The round trip: the update compares what is sent back with the stored value masked by the same function the answer used - `Masks.of(dto.getClass(), "field")`, which reads the DTO field's own `@Mask` - whatever the scope, since a row of a list sent back carries masked text. `@Mask(MaskType.X)` alone keeps the generated `MaskType.X.apply(...)`, so a project that uses no option generates what it did. The answer, the export and the update mask with one function, `Masks.of(Mask)`.
+- An option the shape does not read (`head` on `PHONE`, `keep` on `DIGITS`, any shape option beside `using`) or a negative number is a DSL warning naming the field; the build goes on, and the runtime reads a negative number as 0.
+
 **Keeping a column encrypted** (`elasticore-springboot3` / `elasticore-springboot4`, since 3.0.261121): the 3.0 code's `@encrypt` (annotation guide) does it, with the blind index for `@search(eq)`. Without the generator, name the runtime's converter:
 ```yaml
 config:
@@ -885,7 +929,7 @@ unit test; `"true"` keeps its meaning, and a model without `"contract"` generate
 | `@minsize(n)` | n members pass, n - 1 are refused: 400 `Size` |
 | `@invariant` | `price > 0`, `items.size > 0`, `notNull`, `notEmpty`: the boundary passes, one past it is refused: 422 `invariant.<Entity>.<rule>` |
 | `@access` | each operation the API serves - read, search, create, update, delete, each command - at its entry, else `*`, else `admin`: a caller each term lets in passes (2xx; a search finds the row); a visitor is refused 401 `not-signed-in`, a caller of a role no term lets in 403 `forbidden`, and where `owner` is a word a caller on another's row 404 `not-found` (a search does not find it). `REP&owner` refuses another role on a row of theirs and a REP on another's; `owner\|MANAGER` lets in either. A visitor's create of a row keyed by its owner (`@owner` the key the request chooses) is refused 401, as the service does |
-| `@Mask` (an env.yml `@dto:` annotation) | a value of the mask's shape is sent - a phone of three groups, an address, enough digits: the read and the search show what the field's `MaskType` makes of it (its `apply`, as the generated update compares it). The masked text sent back by an update (`PUT`) keeps the stored value, a new value replaces it (issue 270) - read past the application (`JdbcTemplate`, `MongoTemplate`), else found by an `@encrypt @search(eq)` search |
+| `@Mask` (an env.yml `@dto:` annotation) | a value of the mask's shape is sent - a phone of three groups, an address, enough digits: the read and the search show what the field's `MaskType` makes of it (its `apply`, as the generated update compares it). The masked text sent back by an update (`PUT`) keeps the stored value, a new value replaces it (issue 270) - read past the application (`JdbcTemplate`, `MongoTemplate`), else found by an `@encrypt @search(eq)` search. With options or `using`, the expected value is `Masks.of(TheDTO.class, "field").apply(sent)`; with `scope = MaskScope.LIST`, the read shows the value sent, the search and the export (where `@expose(methods)` lists it) show it masked |
 | `@encrypt` | the column holds no plain value and decrypts to the value sent; the API answers the value. With `@search(eq)`: a search by the value finds the row, one by another value does not |
 | `export` in `@expose(methods)` | two rows of the test's own, sharing a text the search finds them by (where it takes none, every row the caller may see): the file of `POST .../export` (CSV) holds the rows the search answers with the same body - as many as it matches, in its order, sorted by the key (`sortCode` `<key>-`), which every response shows. With `elasticore.export.max-rows` at that many rows they are written; at one fewer the export is refused 400 `export.too-many-rows` before anything is written - a problem, no file |
 
