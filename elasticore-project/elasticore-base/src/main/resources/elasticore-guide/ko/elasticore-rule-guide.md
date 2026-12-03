@@ -1184,9 +1184,16 @@ HTTP/1.1 409                       (헤더 없음)
   `coded(problem(..., messages.text(ex.getCode(), ex.getMessage(), ex.getArgs())), ex.getCode())` 로 고치세요.
 
 **400 (필드 검증)** 은 `errors` (`"필드: 메시지"` 목록, 예전과 같음) 에 더해 `fieldErrors` 를 보냅니다:
-`[{ "field": "lines", "code": "Size", "message": "장바구니가 비어 있습니다" }]`. 필드 메시지는 Spring 의
-메시지 코드(`Size.lines`, `NotNull.customerDTO.login`, `NotNull` ...)로 같은 번들에서 찾습니다.
-생성된 TypeScript 클라이언트의 `ApiError` 는 `code` 와 `fieldErrors` (필드 -> 메시지)를 읽습니다.
+`[{ "field": "keyword", "code": "Size", "message": "검색어은(는) 50자까지입니다", "values": { "max": 50 } }]`. 필드 메시지는 Spring 의
+메시지 코드(`Size.keyword`, `NotNull.customerDTO.login`, `NotNull` ...)로 같은 번들에서 찾습니다.
+`values` (3.1 부터) 는 제약이 선언한 값을 속성 이름으로 담습니다 - `validateXxxCodes` 가 부르는 이름: 숫자(`DecimalMin` 의 경계도)와 문자열,
+기본값 그대로인 속성(`Size` 의 `min` 0)과 `inclusive` 는 빼고, 없으면 `{}` (`NotNull`, `typeMismatch`, 직접 만든 제약).
+`{0}` 을 쓰는 메시지(`Size.keyword={0}은(는) {1}자까지입니다`)는 필드를 응답 언어의 라벨로 부릅니다
+(라벨 번들의 `ProductSrchDTO.keyword`: `@label(en=...)`, "--" 문구). 라벨이 없으면 예전처럼 속성 이름입니다.
+중첩 경로(`lines[0].quantity`)는 요소 타입의 라벨(`OrderLineDTO.quantity`)이고, 애플리케이션이 메시지에 필드 이름을 적었다면
+(`keyword=...`, Spring 방식) 그 이름을 둡니다. `field` 와 `detail`/`errors` 의 앞부분은 속성 경로 그대로입니다. 라벨은 필드의
+제약 오류에만 붙습니다: `typeMismatch` 나 `@RequestParam` 은 이름 그대로입니다.
+생성된 TypeScript 클라이언트의 `ApiError` 는 `code`, `fieldErrors` (필드 -> 메시지), `fieldValues` (필드 -> 값)를 읽습니다.
 `validateXxx` (필드 -> 메시지, 그대로) 옆의 `validateXxxCodes(value, partial)` 는 보내기 전에 같은 검사를 하고
 `fieldErrors` 가 부르는 이름으로 답합니다: `[{ field: "name", code: "Size", values: { max: 30 } }]` - `NotNull`, `Size`
 (`min`, `max`), `Min`/`Max` (`value`, 소수형이나 소수 값이면 `DecimalMin`/`DecimalMax`), `Pattern` (`regexp`), `Email`.
@@ -1199,6 +1206,9 @@ HTTP/1.1 409                       (헤더 없음)
   고쳤다면 그대로 둡니다. 새 형식을 쓰려면 파일을 지우고 다시 빌드하세요. 고친 파일도 런타임만 올리면 `@Valid` 의
   기본 메시지는 요청 언어로 나갑니다(`messages.text(f)`). 서비스 측 검증은 `messages.text(code + "." + field, v.getMessage())`
   를 `messages.violation(code + "." + field, v, v.getMessage())` 로 바꿔야 같아집니다.
+- 이미 있는(고친) `XxxApiErrors` 에서 `values` 를 쓰려면 파일의 `fieldError(field, code, message)` 대신 런타임으로 항목을 만드세요 -
+  `invalidBody` 에서 `Map<String, Object> entry = messages.fieldError(f);`, `invalid` 에서 `messages.fieldError(v)` (Kotlin:
+  `ex.bindingResult.fieldErrors.map { messages.fieldError(it) }`, `ex.constraintViolations.map { messages.fieldError(it) }`). `{0}` 의 라벨은 고칠 것이 없습니다.
 - `MessageSource` 빈이 여럿이고 primary 가 없으면 애플리케이션의 것은 쓰지 않습니다 (기동은 됨). classpath 의
   `messages_<언어>.properties` 와 도메인 번들은 그대로 찾습니다.
 - 번역이 있는지는 classpath 의 파일(`messages_<언어>`, 도메인 번들, `ValidationMessages`)로 봅니다. `spring.messages.basename`

@@ -1184,9 +1184,16 @@ HTTP/1.1 409                       (no header)
   `coded(problem(..., messages.text(ex.getCode(), ex.getMessage(), ex.getArgs())), ex.getCode())`.
 
 **400 (field validation)** sends `fieldErrors` in addition to `errors` (a list of `"field: message"`, same as before):
-`[{ "field": "lines", "code": "Size", "message": "장바구니가 비어 있습니다" }]`. The field message is looked up in the same bundle by Spring's
-message codes (`Size.lines`, `NotNull.customerDTO.login`, `NotNull` ...).
-The `ApiError` of the generated TypeScript client reads `code` and `fieldErrors` (field -> message).
+`[{ "field": "keyword", "code": "Size", "message": "Search words: up to 50 characters", "values": { "max": 50 } }]`. The field message is looked up in the same bundle by Spring's
+message codes (`Size.keyword`, `NotNull.customerDTO.login`, `NotNull` ...).
+`values` (from 3.1) holds what the constraint declares, by attribute name, as `validateXxxCodes` names them: numbers (a `DecimalMin` bound too) and texts,
+an attribute left at its default (`Size`'s `min` 0) and `inclusive` left out, `{}` when there is none (`NotNull`, a `typeMismatch`, a constraint of your own).
+A message that says `{0}` (`Size.keyword={0}: up to {1} characters`) names the field by its label in the response language
+(`ProductSrchDTO.keyword` in the label bundle: `@label(en=...)`, the "--" text); without a label, the property name, as before.
+A nested path (`lines[0].quantity`) takes the element type's label (`OrderLineDTO.quantity`); a name the application gave the field
+in its messages (`keyword=...`, Spring's way) is kept. `field` and the `detail`/`errors` prefix stay the property path. Only a constraint's error of a
+field gets the label: a `typeMismatch` or a `@RequestParam` keeps the name.
+The `ApiError` of the generated TypeScript client reads `code`, `fieldErrors` (field -> message) and `fieldValues` (field -> values).
 Beside `validateXxx` (field -> message, unchanged), `validateXxxCodes(value, partial)` makes the same checks before sending
 and answers as `fieldErrors` names them: `[{ field: "name", code: "Size", values: { max: 30 } }]` - `NotNull`, `Size`
 (`min`, `max`), `Min`/`Max` (`value`; `DecimalMin`/`DecimalMax` on a decimal or a fraction), `Pattern` (`regexp`), `Email`.
@@ -1199,6 +1206,9 @@ A 2xx without a body - a 204, or the 200 of `PUT /batch` (`ResponseEntity.ok().b
   and if you edited it, it is left as it is. To use the new format, delete the file and build again. Even an edited file, if you only upgrade the runtime, sends the default message of `@Valid`
   in the request language (`messages.text(f)`). For service-side validation to be the same, change `messages.text(code + "." + field, v.getMessage())`
   to `messages.violation(code + "." + field, v, v.getMessage())`.
+- `values` in an existing (edited) `XxxApiErrors`: build each entry with the runtime instead of the file's own `fieldError(field, code, message)` -
+  `Map<String, Object> entry = messages.fieldError(f);` in `invalidBody`, `messages.fieldError(v)` in `invalid` (Kotlin:
+  `ex.bindingResult.fieldErrors.map { messages.fieldError(it) }`, `ex.constraintViolations.map { messages.fieldError(it) }`). The label in `{0}` needs no change.
 - If there are several `MessageSource` beans and none is primary, the application's is not used (startup still works). The `messages_<language>.properties` on the classpath
   and the domain bundle are still found.
 - Whether a translation exists is judged by the files on the classpath (`messages_<language>`, the domain bundle, `ValidationMessages`). A language that exists only in a bundle changed with `spring.messages.basename`
