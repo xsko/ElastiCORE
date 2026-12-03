@@ -549,7 +549,8 @@ public class MyBatisMapperRules implements CodeRules {
             int b = 0;
             for (String[] cond : conditions) {
                 if (MyBatisSearchRules.WORDS.equals(cond[0])) {
-                    x.append(words(e, joins, cond, "b" + (++b)));
+                    b++;
+                    x.append(words(e, joins, cond, "b" + b));
                     continue;
                 }
                 Path p = resolve(e, joins, cond[1]);
@@ -1023,9 +1024,11 @@ public class MyBatisMapperRules implements CodeRules {
     /**
      * A words condition with only the fields the XML can look in, or null when it can look in none: the row's
      * own, a joined row's, and a collection's rows' (EXISTS). One further than that is said and left out, as the
-     * DSL check leaves out a path that names no text field; with none left the condition searches by nothing, so
-     * it is left out of the WHERE clause and of hasCondition alike.
+     * DSL check leaves out a path that names no text field; with none left the condition would search by nothing
+     * and match every row, so the build stops (null).
      */
+    // The paths are non-empty and trimmed (SearchDtoBaseRules.wordsOf): split as they are.
+    @SuppressWarnings("StringSplitter")
     private static String[] wordsSearched(EntitySpec e, List<Join> joins, String[] cond) {
         List<String> kept = new ArrayList<String>();
         for (String path : COMMA.split(cond[1])) {
@@ -1038,7 +1041,15 @@ public class MyBatisMapperRules implements CodeRules {
                         e.domainClassName(), e.getName(), cond[2], path));
             }
         }
-        if (kept.isEmpty()) return null;
+        if (kept.isEmpty()) {
+            // Searching by nothing, the property would match every row - as the DSL check says of a words search
+            // that names no text field (SpecFactory), the build stops.
+            io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                    "[elcore3] %s %s.%s @search(words: ...): mode: mybatis reaches none of %s - name a field of the row,"
+                            + " of a row it joins or of its collections' rows",
+                    e.domainClassName(), e.getName(), cond[2], cond[1]));
+            return null;
+        }
         return new String[] {cond[0], String.join(",", kept), cond[2], cond[3]};
     }
 
@@ -1049,6 +1060,8 @@ public class MyBatisMapperRules implements CodeRules {
      * still found by its own); a collection's through EXISTS, so each word may be in another member and the row
      * comes once.
      */
+    // The paths are non-empty and trimmed (SearchDtoBaseRules.wordsOf): split as they are.
+    @SuppressWarnings("StringSplitter")
     private static String words(EntitySpec e, List<Join> joins, String[] cond, String bind) {
         String prop = "s." + cond[2];
         String item = bind + "w";

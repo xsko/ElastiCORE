@@ -210,6 +210,37 @@ public class SearchWordsTest {
         assertFalse(xml.contains("EXISTS"), xml);
     }
 
+    /** No path the mode can reach: the property would match every row, so the build stops, as the JPA check does. */
+    @Test
+    public void noPathTheModeReachesStopsTheBuild() throws Exception {
+        String[] log = new String[1];
+        run(
+                "elcore-words-mybatis-none",
+                "layered",
+                "java",
+                "mybatis",
+                log,
+                STORED_MODEL.replace(
+                        "words:title, place.city, author.nickname, notes.remark", "words:notes.post.title"),
+                false,
+                1);
+        assertTrue(
+                log[0].contains("WsPost.keyword @search(words: ...): mode: mybatis reaches none of notes.post.title"),
+                log[0]);
+        run(
+                "elcore-words-mongo-none",
+                "layered",
+                "java",
+                "mongo",
+                log,
+                STORED_MODEL.replace("words:title, place.city, author.nickname, notes.remark", "words:author.nickname"),
+                false,
+                1);
+        assertTrue(
+                log[0].contains("WsPost.keyword @search(words: ...): mode: mongo stores none of author.nickname"),
+                log[0]);
+    }
+
     /** MongoDB: an $and of an $or per word over the stored fields; a reference is said and left out. */
     @Test
     public void mongoLooksForEveryWordInTheStoredFields() throws Exception {

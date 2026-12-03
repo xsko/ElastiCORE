@@ -1388,9 +1388,9 @@ dto:
 `sp = sp.and((r,q,c) -> io.elasticore.springboot3.mapper.Words.match(r, q, c, keyword, "name", "description", "category.name"));`
 - 단어마다 대소문자 무시 포함 검색이고 `%`·`_` 는 문자입니다 (`@search(like)` 와 같음). 앞의 다섯 단어를 찾고, `(50)` 이 글 길이를 막습니다.
 - 관계 경로(`category.name`)는 LEFT JOIN 이라 분류 없는 상품도 이름으로 찾아집니다. 컬렉션을 지나는 경로(`products.name`)는 단어마다 EXISTS 로 묻습니다: 단어가 서로 다른 멤버에 있어도 되고, 행은 한 번씩만 나옵니다.
-- MyBatis(매퍼 XML)와 MongoDB(리포지토리의 `Criteria`)도 같은 규칙으로 글을 나눕니다. MyBatis 는 단어마다 `AND (LOWER(t.name) LIKE #{w} ESCAPE '!' OR ...)` 를 쓰고, 매퍼에 있는 조인을 지나며 컬렉션은 EXISTS 로 묻습니다; 조인한 행보다 먼 경로는 DSL 경고 후 빠집니다. MongoDB 는 저장된 필드, 임베디드 값, 문서가 품은 멤버에 대한 대소문자 무시 정규식의 `$or` 들을 `$and` 로 씁니다; 참조를 지나는 경로(`category.name`)는 DSL 경고 후 빠집니다 - 문서에는 상대의 id 만 저장되기 때문입니다.
+- MyBatis(매퍼 XML)와 MongoDB(리포지토리의 `Criteria`)도 같은 규칙으로 글을 나눕니다. MyBatis 는 단어마다 대략 `AND (LOWER(t.name) LIKE #{w} ESCAPE '!' OR ...)` 를 쓰고, 매퍼에 있는 조인을 지나며 컬렉션은 EXISTS 로 묻습니다; 조인한 행보다 먼 경로는 DSL 경고 후 빠집니다. 남는 경로가 없으면 위와 같이 빌드가 멈춥니다. MongoDB 는 저장된 필드, 임베디드 값, 문서가 품은 멤버에 대한 대소문자 무시 정규식의 `$or` 들을 `$and` 로 씁니다; 참조를 지나는 경로(`category.name`)는 DSL 경고 후 빠집니다 - 문서에는 상대의 id 만 저장되기 때문입니다.
 - 엔티티의 문자 필드가 아닌 경로(`x is not text`, `Product has no field x`)는 DSL 경고 후 빠지고, 남는 경로가 없으면 빌드가 멈춥니다(모든 행에 맞게 되므로).
-- 검색 DTO 를 선언하면 `@expose` 가 만들던 것을 대신합니다: 화면이 보내는 다른 조건도 함께 적으세요. 런타임 클래스는 같은 버전의 `elasticore-springboot3`/`-4` 에 있습니다. Pet Store `WordsSearchCheck`(JPA)와 MyBatis 펫스토어의 `ShopFlow`, H2·PostgreSQL·Oracle·SQL Server 에서.
+- 검색 DTO 를 선언하면 `@expose` 가 만들던 것을 대신합니다: 화면이 보내는 다른 조건도 함께 적으세요. 런타임 클래스는 같은 버전의 `elasticore-springboot3`/`-4` 에 있습니다. Pet Store `WordsSearchCheck`(JPA), H2·PostgreSQL·Oracle·SQL Server 에서; MyBatis 펫스토어의 `ShopFlow` 와 `elasticore-template-ddd-mybatis` `DomainOnDatabase`, H2 와 `dbTest` 에서.
 
 ### 4.3 @searchBypass
 검색 DTO 생성시 해당 필드를 검색 조건에서 제외.

@@ -1178,7 +1178,7 @@ config:
 - `op` - 검색이 실제로 적용하는 것을 DSL 의 말로: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `like`(대소문자 무시
   포함; `%__%` 도 이것), `%_%`(포함), `__=`, `_%`, `__%`, `%_`(`%` 하나도 이것), `%__`, `in`, `between`, `isnull`
   (`true`/`false` 를 보냄), `auto`, `words`. 모르는 조건은 적용하는 대로 `eq`. `null`: 아무것으로도 검색하지 않습니다.
-- MyBatis 와 MongoDB 에서 다음은 `null` 입니다(빌드가 이유를 말합니다): 필드에 하나도 닿지 않는 `words`, 목록의 한 요소(`xItem`),
+- MyBatis 와 MongoDB 에서 다음은 `null` 입니다(빌드가 이유를 말합니다): 목록의 한 요소(`xItem`),
   `@formula`, 그리고 (MyBatis) 텍스트 외의 조건으로 검색하는 큰 값. MongoDB 는 숫자나 enum 을 `like` 라도
   `eq` 로 비교합니다.
 - `actions` - 이 요청을 한 사람이 할 수 있는 일: `read`, `create`, `update`, `delete` 와 각 명령(ddd, hexagonal;

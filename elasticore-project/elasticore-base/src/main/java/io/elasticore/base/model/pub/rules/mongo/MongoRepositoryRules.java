@@ -466,8 +466,10 @@ public class MongoRepositoryRules implements CodeRules {
     /**
      * {@code @search(words: name, address.city, lines.note)}: the fields stored in the document - its values, its
      * embedded values' and the members it holds - each word is looked for in. A path through a reference is said
-     * and left out: only the other document's id is stored. Null, the condition left out, when none is left.
+     * and left out: only the other document's id is stored. With none left the build stops (null).
      */
+    // The paths are non-empty and trimmed (SearchDtoBaseRules.wordsOf): split as they are.
+    @SuppressWarnings("StringSplitter")
     private static Condition words(EntitySpec e, String[] cond) {
         List<String> entityPaths = new ArrayList<String>();
         List<String> storedPaths = new ArrayList<String>();
@@ -483,14 +485,25 @@ public class MongoRepositoryRules implements CodeRules {
                         e.domainClassName(), e.getName(), cond[2], path, why[0]));
             }
         }
-        if (storedPaths.isEmpty()) return null;
+        if (storedPaths.isEmpty()) {
+            // Searching by nothing, the property would match every row - as the DSL check says of a words search
+            // that names no text field (SpecFactory), the build stops.
+            io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                    "[elcore3] %s %s.%s @search(words: ...): mode: mongo stores none of %s in the %s document - name a"
+                            + " value of the document, of its embedded values or of the members it holds",
+                    e.domainClassName(), e.getName(), cond[2], cond[1], e.getName()));
+            return null;
+        }
         Condition out = new Condition(
                 new String[] {cond[0], String.join(",", entityPaths), cond[2], cond[3]}, null, false, null);
         out.words.addAll(storedPaths);
         return out;
     }
 
-    /** Where a text value lies in the document - through embedded values and held members - or null and why. */
+    /**
+     * The property path of a text value stored in the document - through embedded values and held members - or null
+     * and why. A property path, as every other condition names it: Spring Data maps it to the stored names.
+     */
     private static String storedText(EntitySpec e, String[] seg, String[] why) {
         EntitySpec at = e;
         StringBuilder stored = new StringBuilder();
@@ -504,13 +517,13 @@ public class MongoRepositoryRules implements CodeRules {
             boolean last = i == seg.length - 1;
             if ((MyBatisSql.isEmbedded(at, f) || MongoDocs.isEmbeddedMember(at, f)) && !last) {
                 // An embedded value, or a member held in the document: its fields are stored inside it.
-                stored.append(stored(at, f));
+                stored.append(f.name());
                 at = at.related(f.coreItemType());
             } else if (MongoDocs.isReference(at, f)) {
                 why[0] = seg[i] + " is a reference, and mode: mongo stores only its id";
                 return null;
             } else if (last && MyBatisSql.isValue(at, f) && !MongoDocs.converted(at, f)) {
-                stored.append(stored(at, f));
+                stored.append(f.name());
             } else {
                 why[0] = seg[i] + " is not a text value of the document";
                 return null;
@@ -527,7 +540,7 @@ public class MongoRepositoryRules implements CodeRules {
         final String path;
         final boolean converted;
         final EntitySpec ref;
-        /** The entity paths a words condition looks in (the property's applied field) - and below, where each is stored. */
+        /** The entity paths a words condition looks in (the property's applied field); words holds them as a list. */
         final String entityPath;
 
         final List<String> words = new ArrayList<String>();
