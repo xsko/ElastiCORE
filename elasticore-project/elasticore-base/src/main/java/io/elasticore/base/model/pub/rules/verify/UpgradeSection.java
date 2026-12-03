@@ -201,7 +201,9 @@ final class UpgradeSection {
     private static String backquoted(String list) {
         if (list == null || list.trim().isEmpty()) return "(none)";
         List<String> out = new ArrayList<String>();
-        for (String s : list.split(",\\s*")) out.add("`" + s.trim() + "`");
+        for (String s : list.split(",", -1)) {
+            if (!s.trim().isEmpty()) out.add("`" + s.trim() + "`");
+        }
         return String.join(", ", out);
     }
 
