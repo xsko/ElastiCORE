@@ -69,7 +69,7 @@ public class UpgradeSectionTest {
                     "    meta: entity @service",
                     "    fields:",
                     "      itemId: long @id @sequence",
-                    "      label:  string(30)",
+                    "      label:  string(30) @search(like)",
                     "      price:  int",
                     "",
                     "enumeration:",
@@ -105,9 +105,10 @@ public class UpgradeSectionTest {
     @Test
     public void aProjectThreeXGeneratedIsToldWhatThreeOneChanges() throws Exception {
         File p = generated("elcore-upgrade-all", "layered", EVERYTHING);
-        // After the build 3.x wrote: a search condition on a field of a @service entity (the search DTO gains it),
+        // After the build 3.x wrote: a search condition moved from one field of a @service entity to another (its search DTO gains one property and loses the other),
         File model = new File(p, "src/main/resources/blueprint/crshop/model/model.yml");
-        String yml = read(model).replace("      price:  int\n", "      price:  int @search(eq)\n");
+        String yml = read(model).replace("      price:  int\n", "      price:  int @search(eq)\n")
+                .replace("string(30) @search(like)", "string(30)");
         Files.write(model.toPath(), yml.getBytes(StandardCharsets.UTF_8));
         // a method of the owned service named as the CoreService's new pair,
         File service = found(p, "CrPostService.java");
@@ -132,8 +133,8 @@ public class UpgradeSectionTest {
         // Nested rows: the coverage and the note read at user/MANAGER now carry the MANAGER product.
         assertTrue(item(section, UpgradeSection.NESTED).contains("`[Crshop] CrCoverage.product` now carries `CrProductDTO`"),
                 section);
-        // Search DTO: price, which the base did not have.
-        assertTrue(item(section, UpgradeSection.SEARCH).contains("CrItemSrchDTO.java`: gains `price`"), section);
+        // Search DTO: price, which the base did not have, and label, which it had.
+        assertTrue(item(section, UpgradeSection.SEARCH).contains("CrItemSrchDTO.java`: gains `price`; loses `label`"), section);
         // The owned service's cleanContent(String).
         assertTrue(
                 item(section, UpgradeSection.HTML).contains("CrPostService.java`: `cleanContent` - the generated one is"
@@ -170,14 +171,20 @@ public class UpgradeSectionTest {
     }
 
     @Test
-    public void nestedRowsSaidInEnvYmlIsNoChange() throws Exception {
-        for (String said : new String[] {"readers", "public"}) {
+    public void nestedRowsIsAChangeOnlyWhere30LeftTheRowOut() throws Exception {
+        for (String said : new String[] {"readers", "Readers", "public", "yes"}) {
             File p = Files.createTempDirectory("elcore-upgrade-said").toFile();
             projects.add(p);
             CarriedRowTest.blueprint(p, "jpa", CarriedRowTest.MODEL, said);
             CarriedRowTest.generate(p, "layered", "java", () -> RulesGenRunner.run(new String[0]));
             check(p, "layered");
-            assertTrue(item(section(report(p)), UpgradeSection.NESTED).contains("None found."), said);
+                        // 3.0 carried only for readers (any case); any other value was public there, and readers is 3.1's default.
+            boolean carriedIn30 = "readers".equalsIgnoreCase(said);
+            boolean carriesNow = !"public".equals(said);
+            assertEquals(
+                    carriesNow && !carriedIn30,
+                    item(section(report(p)), UpgradeSection.NESTED).contains("now carries `CrProductDTO`"),
+                    said);
         }
     }
 
@@ -205,6 +212,78 @@ public class UpgradeSectionTest {
                 report(p));
     }
 
+    /** MyBatis: an inverse one-to-one was the inverse side in 3.0 already - not listed; a words search now applies. */
+    @Test
+    public void underMyBatisTheInverseSideIsNoChangeAndAWordsSearchIs() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  CrCustomer:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      customerId: long @id @sequence",
+                "      name:       string(50)",
+                "      vipProfile: CrVipProfile @OneToOne",
+                "",
+                "  CrVipProfile:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      profileId: long @id @sequence",
+                "      customer:  CrCustomer @OneToOne(mappedBy=\"vipProfile\")",
+                "",
+                "dto:",
+                "  CrCustomerSrchDTO:",
+                "    meta: dto @searchable(entity=CrCustomer, pageSize=20)",
+                "    fields:",
+                "      keyword: string(50) @search(words:name)",
+                "");
+        File p = Files.createTempDirectory("elcore-upgrade-mybatis").toFile();
+        projects.add(p);
+        CarriedRowTest.blueprint(p, "mybatis", model, null);
+        CarriedRowTest.generate(p, "layered", "java", () -> RulesGenRunner.run(new String[0]));
+        check(p, "layered");
+        String section = section(report(p));
+        assertEquals("None found.", item(section, UpgradeSection.ONE_TO_ONE).trim(), section);
+        assertTrue(
+                item(section, UpgradeSection.WORDS)
+                        .contains("the search of `[Crshop] CrCustomer` by `keyword` (mode: mybatis): now looks in `name`"),
+                section);
+    }
+
+    /** Each item the report names is a subsection of the guide: in English, and in the Korean heading's brackets. */
+    @Test
+    public void everyTitleIsASubsectionOfTheGuide() throws IOException {
+        String en = resource("/elasticore-guide/elasticore-migration-guide.md");
+        String ko = resource("/elasticore-guide/ko/elasticore-migration-guide.md");
+        for (String title : new String[] {
+            UpgradeSection.HTML,
+            UpgradeSection.ONE_TO_ONE,
+            UpgradeSection.LIFECYCLE,
+            UpgradeSection.NESTED,
+            UpgradeSection.SEARCH,
+            UpgradeSection.WORDS,
+            UpgradeSection.WARNINGS,
+            UpgradeSection.REMOVED,
+            UpgradeSection.ROOT_ENV,
+            UpgradeSection.FIELD_ERRORS,
+            UpgradeSection.TYPESCRIPT,
+            UpgradeSection.SMALLER
+        }) {
+            assertTrue(en.contains("\n### " + title + "\n"), title);
+            assertTrue(ko.contains("(" + title + ")\n"), title);
+        }
+        assertTrue(en.contains("\n## 3.0 \u2192 3.1\n"), "the chapter");
+    }
+
+    private static String resource(String name) throws IOException {
+        try (java.io.InputStream in = UpgradeSectionTest.class.getResourceAsStream(name)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+        }
+    }
     @Test
     public void aModelWithNoneOfThemListsNone() throws Exception {
         File p = generated("elcore-upgrade-none", "layered", NOTHING);
@@ -216,6 +295,7 @@ public class UpgradeSectionTest {
             UpgradeSection.LIFECYCLE,
             UpgradeSection.NESTED,
             UpgradeSection.SEARCH,
+            UpgradeSection.WORDS,
             UpgradeSection.WARNINGS,
             UpgradeSection.REMOVED,
             UpgradeSection.ROOT_ENV,
@@ -254,6 +334,9 @@ public class UpgradeSectionTest {
         assertFalse(UpgradeSection.declares("        x = cleanBody(x);", "cleanBody", false));
         assertFalse(UpgradeSection.declares("        cleanBody(x);", "cleanBody", false));
         assertFalse(UpgradeSection.declares("    public String cleanBodyText() {", "cleanBody", false));
+        assertTrue(UpgradeSection.declares("    private String cleanBody(Post row, String html) {", "cleanBody", false));
+        assertFalse(UpgradeSection.declares("    /*\n     Overrides cleanBody(row, html)\n    */", "cleanBody", false));
+        assertFalse(UpgradeSection.declares("    // Calls cleanBody(row, html) first", "cleanBody", false));
         assertTrue(UpgradeSection.declares("    fun cleanBody(h: String) = h", "cleanBody", true));
         assertFalse(UpgradeSection.declares("    val x = cleanBody(h)", "cleanBody", true));
     }

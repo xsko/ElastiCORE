@@ -66,7 +66,14 @@ public class MyBatisSearchRules implements CodeRules {
         // (MyBatisMapperRules) and the MongoDB Criteria (MongoRepositoryRules) resolve each (issue 410).
         java.util.List<String> words = SearchDtoBaseRules.wordsOf(f);
         if (words != null) {
-            if (!words.isEmpty()) c.line(BLOCK, "%s\t%s\t%s\t%s", WORDS, String.join(",", words), f.name(), "String");
+            if (!words.isEmpty()) {
+                c.line(BLOCK, "%s\t%s\t%s\t%s", WORDS, String.join(",", words), f.name(), "String");
+                // 3.0 left it out under MyBatis and MongoDB: elcoreMigrationCheck names it (issue 406).
+                io.elasticore.base.model.pub.rules.UpgradeNotes.record(
+                        io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.WORDS_SEARCH,
+                        "[" + e.domainClassName() + "] " + e.getName() + "." + f.name(),
+                        mode(e) + "\t" + String.join(", ", words));
+            }
             return;
         }
 

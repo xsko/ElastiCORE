@@ -1,9 +1,7 @@
 package io.elasticore.base.model.pub.rules;
 
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -23,7 +21,9 @@ public final class UpgradeNotes {
         /** An @OneToOne(mappedBy) side the v3 JPA code maps without a column (issue 407). */
         INVERSE_ONE_TO_ONE,
         /** A layered entity whose states: are written in its CoreService (issue 320). */
-        LAYERED_LIFECYCLE
+        LAYERED_LIFECYCLE,
+        /** A search DTO field whose @search(words: ...) MyBatis or MongoDB now applies (issue 410): value mode TAB paths. */
+        WORDS_SEARCH
     }
 
     private static final Map<Kind, Map<String, String>> NOTES = new EnumMap<Kind, Map<String, String>>(Kind.class);
@@ -44,11 +44,6 @@ public final class UpgradeNotes {
     public static synchronized Map<String, String> of(Kind kind) {
         Map<String, String> notes = NOTES.get(kind);
         return notes == null ? new LinkedHashMap<String, String>() : new LinkedHashMap<String, String>(notes);
-    }
-
-    /** The keys of a kind, in the order they were recorded. */
-    public static List<String> keys(Kind kind) {
-        return new ArrayList<String>(of(kind).keySet());
     }
 
     /** Forgets every finding: a run starts with none. */

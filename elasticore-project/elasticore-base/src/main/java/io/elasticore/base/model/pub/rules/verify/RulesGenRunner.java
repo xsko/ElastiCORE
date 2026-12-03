@@ -578,6 +578,8 @@ public final class RulesGenRunner {
             SpecFactory.compatibleServer(false);
             // Nor where it wrote the lifecycles (issue 320).
             SpecFactory.lifecyclesInService(false);
+            // Nor what it found 3.1 changes (issue 406).
+            io.elasticore.base.model.pub.rules.UpgradeNotes.reset();
         }
     }
 
@@ -661,8 +663,9 @@ public final class RulesGenRunner {
         String modulePaths = System.getProperty("elasticore.modules");
 
         if (checking && (typescript || kotlin)) {
-            io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] the migration check reads a project 2.x generated,"
-                    + " which is Java - not " + (kotlin ? "Kotlin" : "the TypeScript client"));
+            io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] the migration check reads a Java project - not "
+                    + (kotlin ? "Kotlin: run elcoreValidate, which lists the files the build would change"
+                            : "the TypeScript client"));
             return 1;
         }
         if (typescript || kotlin) {
@@ -1799,7 +1802,13 @@ public final class RulesGenRunner {
             if (!typescript || !Boolean.getBoolean("elasticore.rules.tsWithBuild")) {
                 RemovedDsl.record(RemovedDsl.of(model.getInternalDomainName(), model, specs), deprecationsSaid);
             }
-            if (preview != null && !typescript) noteInverseOneToOnes(model, specs);
+            if (preview != null && !typescript) {
+                try {
+                    noteInverseOneToOnes(model, specs);
+                } catch (RuntimeException | StackOverflowError e) {
+                    // The report is a help: what it cannot say never fails the check (issue 406).
+                }
+            }
             // The rule sets a selection names are the run's own: publisher.rules.ts is the client's.
             if (captured == null) {
                 RemovedDsl.record(
@@ -6119,7 +6128,7 @@ public final class RulesGenRunner {
         } else {
             try {
                 preview.upgrade(runner.upgradeSection(basePath, warned, notices).render());
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | StackOverflowError e) {
                 preview.upgrade("\n## " + UpgradeSection.HEADING + "\n\nCould not be listed (" + e
                         + "); see " + UpgradeSection.GUIDE + ".\n");
             }
@@ -6172,8 +6181,12 @@ public final class RulesGenRunner {
 
     /** A search DTO the migration check would write: what it gains and loses against the base. */
     private void noteSearchDto(String key, String base, String generated) {
-        String change = UpgradeSection.searchDtoChange(key, base, generated);
-        if (change != null) searchDtoChanges.put(key, change);
+        try {
+            String change = UpgradeSection.searchDtoChange(key, base, generated);
+            if (change != null) searchDtoChanges.put(key, change);
+        } catch (RuntimeException | StackOverflowError e) {
+            // The report is a help: what it cannot read never fails the check (issue 406).
+        }
     }
 
     /**
@@ -6207,6 +6220,8 @@ public final class RulesGenRunner {
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.INVERSE_ONE_TO_ONE));
         s.lifecycles.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.LAYERED_LIFECYCLE));
+        s.wordsSearches.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.WORDS_SEARCH));
         for (String w : warned) {
             if (w.contains(UpgradeSection.UNKNOWN_ANNOTATION)) s.unknownAnnotations.add(w.trim());
         }

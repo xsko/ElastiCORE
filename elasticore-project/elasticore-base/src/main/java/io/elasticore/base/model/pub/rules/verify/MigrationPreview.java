@@ -233,6 +233,8 @@ final class MigrationPreview {
     /** The project is 2.x generated: the report speaks of its first 3.0 build, as it always has. */
     void firstThreeZeroBuild() {
         this.firstThreeZeroBuild = true;
+        notes.add("Moving to this version also brings what 3.1 changed from 3.0 in the 3.0 code - nested rows for"
+                + " the holder's readers, commands for a layered states:, and the rest: " + UpgradeSection.GUIDE + ".");
     }
 
     /** The project is 3.x generated: the report speaks of its next build, and holds this section. */
@@ -424,11 +426,6 @@ final class MigrationPreview {
                 says("Removed - the 3.0 code does not produce them", "Removed - this build does not produce them"),
                 "Unedited generated files.",
                 removed);
-        if (firstThreeZeroBuild) {
-            notes.add("Moving to this version also brings what 3.1 changed from 3.0 in the 3.0 code - nested rows for"
-                    + " the holder's readers, commands for a layered states:, and the rest: " + UpgradeSection.GUIDE
-                    + ".");
-        }
         if (!notes.isEmpty()) {
             b.append("\n## Also\n\n");
             for (String n : notes) b.append("- ").append(n).append('\n');

@@ -17,7 +17,8 @@ DSL form does. They are in the order of how likely they break the build or a cli
 2. **Check.** `./gradlew elcoreMigrationCheck` runs the next build with nothing written and writes
    `build/elasticore/migration-check.md`. For a project 3.0 generated, its section "Changes 3.1 makes in this project" lists
    what the subsections below find in your project, each with its subsection's title; the sections after it list conflicts,
-   files kept as yours and files removed, as for 2.x. The check reads a Java project; for a Kotlin project,
+   files kept as yours and files removed, as for 2.x. The items come from the model, so a project already built with 3.1
+   sees them again; once done, they need nothing more. The check reads a Java project; for a Kotlin project,
    `./gradlew elcoreValidate` lists the files the build would change.
 3. **Build.** `./gradlew build`. Fix what does not compile (the first subsection), resolve each `CONFLICT`, and take over what
    a `KEPT` line names. The notices under "DSL no longer read since 3.1" do not fail the build.
@@ -31,12 +32,14 @@ DSL form does. They are in the order of how likely they break the build or a cli
 after the request (or the command) changed the row, and only where the field changed: an unchanged field is no longer
 cleaned again. The entity keeps `cleanHtml()` for code of yours that calls it.
 **What to do:** your `XxxService` (it extends `XxxCoreService`) may already have a method of that name:
-- the same parameters (`Post`, `String`), but another return type or `private`: it does not compile - rename it;
+- the same parameters (`Post`, `String`), but another return type, weaker access (package-private, `private`), `static`
+  or a checked `throws`: it does not compile - rename it (in Kotlin, `html: String` clashes as `String?` does);
 - the same parameters, `protected` or `public`, returning `String`: it becomes the override and now does the cleaning - keep
   it only if that is what it is for; in Kotlin it needs `override`, or it does not compile;
 - other parameters: an overload, which compiles; rename it if it reads like the cleaning.
 A value stored before the field became `html` is not cleaned again until it changes. Override the pair to keep markup your
-way (the annotation guide, "html / @safe / @plain"). **The 3.0 behaviour:** no setting; the pair does what 3.0 did.
+way (the annotation guide, "html / @safe / @plain"). **The 3.0 behaviour:** no setting; the pair does what 3.0 did, and
+that an unchanged field is not cleaned again has no setting either.
 
 ### @OneToOne(mappedBy) under JPA: the inverse column
 
@@ -97,6 +100,17 @@ own. A request that still sends a lost property is not refused: the property is 
 keep a parent's field out, mark it `@searchBypass` on the parent (it then leaves every search DTO of the entities that
 extend that parent, `@expose` ones too). The check lists each search DTO whose properties differ from
 `.elasticore/generated-base.zip`.
+
+### Words search under MyBatis and MongoDB
+
+**Who:** `mode: mybatis` or `mode: mongo` with `@search(words: ...)` on a search DTO field
+(`keyword: string(50) @search(words: name, description, category.name)`) (#410). **What you see:** 3.0 left the condition
+out with a warning, so the search box matched every row; 3.1 searches it as the JPA code does - every word in one of the
+paths, ignoring case (`LIKE` under MyBatis, a regex under MongoDB). A search that sends the property now narrows.
+A path the mode cannot reach (MyBatis: a relation of a joined row or of a collection's row; MongoDB: a path through a
+reference) is a DSL warning and is left out; with none left, a DSL warning says the box narrows nothing. Under JPA, a path
+through a relation carried with `@dtype` is now searched too. **What to do:** check the screens that use the search box.
+**The 3.0 behaviour:** no setting.
 
 ### Misspelled annotations and @relation
 

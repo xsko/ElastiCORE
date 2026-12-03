@@ -30,6 +30,7 @@ final class UpgradeSection {
     static final String LIFECYCLE = "Layered states: commands and read-only fields";
     static final String NESTED = "Nested rows for the holder's readers";
     static final String SEARCH = "Search DTO properties";
+    static final String WORDS = "Words search under MyBatis and MongoDB";
     static final String WARNINGS = "Misspelled annotations and @relation";
     static final String REMOVED = "Removed DSL: domainService, processManager, @specification";
     static final String ROOT_ENV = "The root blueprint/env.yml";
@@ -51,6 +52,7 @@ final class UpgradeSection {
     final List<String> notices = new ArrayList<String>();
     final Map<String, String> inverseOneToOnes = new LinkedHashMap<String, String>();
     final Map<String, String> lifecycles = new LinkedHashMap<String, String>();
+    final Map<String, String> wordsSearches = new LinkedHashMap<String, String>();
     final List<String> unknownAnnotations = new ArrayList<String>();
     final List<String> apiErrorsKept = new ArrayList<String>();
 
@@ -66,6 +68,7 @@ final class UpgradeSection {
                 || !notices.isEmpty()
                 || !inverseOneToOnes.isEmpty()
                 || !lifecycles.isEmpty()
+                || !wordsSearches.isEmpty()
                 || !unknownAnnotations.isEmpty()
                 || !apiErrorsKept.isEmpty();
     }
@@ -74,9 +77,12 @@ final class UpgradeSection {
     String render() {
         StringBuilder b = new StringBuilder();
         b.append("\n## ").append(HEADING).append("\n\n");
-        b.append("What this build writes differently from 3.0, found in this run. Each item names the subsection of\n")
+        b.append("What 3.1 generates differently from 3.0, found in this project's model and in what this run would\n")
+                .append("write. Each item names the subsection of ")
                 .append(GUIDE)
-                .append(" that says what to do and how to keep\nthe 3.0 behaviour where there is a way. None of it fails the check.\n");
+                .append(" that says what to do and how to keep the 3.0\nbehaviour where there is a way. The items come from"
+                        + " the model, so a project already built with 3.1 sees them again:\nonce done, they need nothing"
+                        + " more. None of it fails the check.\n");
 
         item(b, HTML, "Owned services that declare a method of a name the CoreService now has - make yours the"
                 + " override (same parameters, protected or public; Kotlin: `override`), or rename it:", cleanClashes);
@@ -109,23 +115,37 @@ final class UpgradeSection {
             search.add("`" + en.getKey() + "`: " + en.getValue());
         }
         if (searchCompared) {
-            item(b, SEARCH, "Search DTOs whose properties differ from `.elasticore/generated-base.zip` (the"
-                    + " TypeScript `XxxSrchDTO.ts` changes the same way):", search);
+            item(b, SEARCH, "Search DTOs whose properties differ from the last build (`.elasticore/generated-base.zip`)"
+                    + " - from 3.1, or from a DSL change since; the TypeScript `XxxSrchDTO.ts` changes the same way:",
+                    search);
         } else {
             b.append("\n### ").append(SEARCH).append("\n\n")
                     .append("Not compared: the project has no `.elasticore/generated-base.zip` (merge = false). After"
                             + " the build, read the diff of the `*SrchDTO` files.\n");
         }
 
+        List<String> words = new ArrayList<String>();
+        for (Map.Entry<String, String> en : wordsSearches.entrySet()) {
+            String[] v = en.getValue().split("\t", -1);
+            int dot = en.getKey().lastIndexOf('.');
+            String entity = dot > 0 ? en.getKey().substring(0, dot) : en.getKey();
+            String property = dot > 0 ? en.getKey().substring(dot + 1) : "";
+            words.add("the search of `" + entity + "` by `" + property + "` (mode: " + v[0] + "): now looks in "
+                    + backquoted(v.length > 1 ? v[1] : ""));
+        }
+        item(b, WORDS, "A search that sends these now narrows; 3.0 left the condition out and matched every row:",
+                words);
+
         item(b, WARNINGS, "DSL warnings `-Pstrict` now fails on - fix the spelling, or write what `@relation` meant:",
                 unknownAnnotations);
 
         item(b, REMOVED, "Notices - the build passes; write the replacement, then delete the declaration:", notices);
 
-        item(b, ROOT_ENV, "Read from 3.1 and inherited by every domain of its folder (the build prints the count):",
+        item(b, ROOT_ENV, "Read from 3.1 and inherited by every domain of its folder (the build prints the count) - a"
+                        + " `config: nestedRows` written only there was not read by 3.0 either:",
                 rootEnvs);
 
-        item(b, FIELD_ERRORS, "Edited `ApiErrors` files the merge leaves as they are - they answer without `values`"
+        item(b, FIELD_ERRORS, "Edited `ApiErrors` files the build leaves as they are - they answer without `values`"
                 + " until you take over the change:", apiErrorsKept);
 
         b.append("\n### Not computed here\n\n");
@@ -245,8 +265,10 @@ final class UpgradeSection {
             java.util.Arrays.asList("return", "else", "new", "throw", "case", "yield", "await"));
 
     /** Whether the source declares a method of that name - not only calls it. */
-    static boolean declares(String source, String method, boolean kotlin) {
+    static boolean declares(String text, String method, boolean kotlin) {
         String name = Pattern.quote(method);
+        // A comment that names the method is no declaration: block comments and line comments go first.
+        String source = text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\n]*", "");
         if (kotlin) return Pattern.compile("\\bfun\\s+" + name + "\\s*\\(").matcher(source).find();
         Matcher m = Pattern.compile("(?m)^\\s*(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|static|final"
                         + "|synchronized|abstract)\\s+)*([A-Za-z_][\\w.<>\\[\\]?, ]*?)\\s+" + name + "\\s*\\(")

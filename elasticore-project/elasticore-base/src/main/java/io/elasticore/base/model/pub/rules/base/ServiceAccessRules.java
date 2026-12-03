@@ -197,12 +197,15 @@ public class ServiceAccessRules implements CodeRules {
     /**
      * A row this DTO carries because readers is the default from 3.1, and that
      * 3.0's default (public) left out - for elcoreMigrationCheck (issue 406). A
-     * domain that said nestedRows: readers carried it in 3.0 already.
+     * domain that said nestedRows: readers carried it in 3.0 already: 3.0 read
+     * readers, in any case, as the one value that carries; any other value was
+     * public there. (3.0 did not read blueprint/env.yml: a readers said only
+     * there is not told apart - the report's root env.yml item names that file.)
      */
     private static void noteCarriedRow(EntitySpec e, FieldSpec f) {
         String level = nestedReadLevel(e, f);
         if (level == null || !nestedNotWritten(e, f)) return;
-        if (e.config(NESTED_ROWS) != null && !e.config(NESTED_ROWS).trim().isEmpty()) return;
+        if ("readers".equalsIgnoreCase(trim(e.config(NESTED_ROWS)))) return;
         io.elasticore.base.model.pub.rules.UpgradeNotes.record(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CARRIED_ROW,
                 "[" + e.domainClassName() + "] " + e.getName() + "." + f.name(),

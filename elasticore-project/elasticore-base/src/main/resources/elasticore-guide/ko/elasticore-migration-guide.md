@@ -17,7 +17,8 @@
 2. **점검.** `./gradlew elcoreMigrationCheck` 는 다음 빌드를 아무것도 쓰지 않고 돌려
    `build/elasticore/migration-check.md` 를 씁니다. 3.0 이 생성한 프로젝트라면 그 안의 "Changes 3.1 makes in this project"
    절이 아래 항목들이 이 프로젝트에서 찾은 것을 항목 제목(영문)과 함께 나열하고, 그 뒤의 절들은 2.x 때처럼 충돌, 개발자의
-   것으로 남는 파일, 지워지는 파일을 나열합니다. 점검은 Java 프로젝트를 읽습니다. Kotlin 프로젝트는
+   것으로 남는 파일, 지워지는 파일을 나열합니다. 항목은 모델에서 나오므로, 이미 3.1 로 빌드한 프로젝트에도 다시
+   나옵니다. 한 번 처리했으면 더 할 것은 없습니다. 점검은 Java 프로젝트를 읽습니다. Kotlin 프로젝트는
    `./gradlew elcoreValidate` 가 빌드가 바꿀 파일을 나열합니다.
 3. **빌드.** `./gradlew build`. 컴파일되지 않는 것(첫 항목)을 고치고, `CONFLICT` 를 하나씩 풀고, `KEPT` 줄이 가리키는 것을
    손으로 옮깁니다. "DSL no longer read since 3.1" 아래의 알림은 빌드를 실패시키지 않습니다.
@@ -31,12 +32,14 @@
 바꾼 뒤, 그 필드가 바뀐 경우에만 정리합니다: 바뀌지 않은 필드는 다시 정리하지 않습니다.
 엔티티의 `cleanHtml()` 은 그것을 부르는 개발자 코드를 위해 남습니다.
 **할 일:** `XxxService`(`XxxCoreService` 를 상속)에 같은 이름의 메서드가 이미 있을 수 있습니다:
-- 매개변수는 같고(`Post`, `String`) 반환 타입이 다르거나 `private` 이면: 컴파일되지 않습니다 - 이름을 바꾸세요;
+- 매개변수는 같고(`Post`, `String`) 반환 타입이 다르거나, 접근이 더 좁거나(package-private, `private`), `static` 이거나
+  검사 예외를 `throws` 하면: 컴파일되지 않습니다 - 이름을 바꾸세요(Kotlin 에서는 `html: String` 도 `String?` 처럼 부딪힙니다);
 - 매개변수가 같고 `protected` 또는 `public` 이며 `String` 을 반환하면: 오버라이드가 되어 이제 정리를 맡습니다 - 그 용도일
   때만 두세요. Kotlin 에서는 `override` 가 있어야 하고, 없으면 컴파일되지 않습니다;
 - 매개변수가 다르면: 오버로드라 컴파일됩니다. 정리처럼 읽히면 이름을 바꾸세요.
 필드가 `html` 이 되기 전에 저장된 값은 바뀌기 전까지 다시 정리하지 않습니다. 마크업을 원하는 대로 다루려면 이 쌍을
-오버라이드합니다(애너테이션 가이드 "html / @safe / @plain"). **3.0 의 동작:** 설정은 없습니다. 이 쌍이 3.0 이 하던 일을 합니다.
+오버라이드합니다(애너테이션 가이드 "html / @safe / @plain"). **3.0 의 동작:** 설정은 없습니다. 이 쌍이 3.0 이 하던 일을 하고,
+바뀌지 않은 필드를 다시 정리하지 않는 것에도 설정은 없습니다.
 
 ### JPA 의 @OneToOne(mappedBy): 반대편 컬럼 (@OneToOne(mappedBy) under JPA: the inverse column)
 
@@ -97,6 +100,17 @@ TypeScript 타입); DSL 에 적고 X 의 것보다 뒤에 만들어지던 검색
 부모의 필드를 빼려면 부모에서 `@searchBypass` 를 붙입니다(그러면 그 부모를 상속하는 엔티티의 모든 검색 DTO 에서,
 `@expose` 의 것까지 빠집니다). 점검은 속성이 `.elasticore/generated-base.zip` 과 다른
 검색 DTO 를 하나씩 나열합니다.
+
+### MyBatis·MongoDB 의 단어 검색 (Words search under MyBatis and MongoDB)
+
+**누구:** 검색 DTO 필드에 `@search(words: ...)` 가 있는 `mode: mybatis` 또는 `mode: mongo`
+(`keyword: string(50) @search(words: name, description, category.name)`) (#410). **보이는 것:** 3.0 은 경고와 함께 조건을
+빼서 검색창이 모든 행에 맞았습니다. 3.1 은 JPA 코드처럼 검색합니다 - 모든 단어가 경로 중 하나에 있어야 하고,
+대소문자를 무시합니다(MyBatis 는 `LIKE`, MongoDB 는 정규식). 그 속성을 보내는 검색은 이제 좁혀집니다.
+모드가 닿지 못하는 경로(MyBatis: 조인한 행의 관계나 컬렉션 행의 관계, MongoDB: 참조를 거치는 경로)는 DSL 경고이고
+빠집니다. 남는 경로가 없으면 검색창이 아무것도 좁히지 않는다는 DSL 경고가 나옵니다. JPA 에서는 `@dtype` 으로 싣는 관계를
+거치는 경로도 이제 검색합니다. **할 일:** 검색창을 쓰는 화면을 확인합니다.
+**3.0 의 동작:** 설정은 없습니다.
 
 ### 철자가 틀린 애너테이션과 @relation (Misspelled annotations and @relation)
 
