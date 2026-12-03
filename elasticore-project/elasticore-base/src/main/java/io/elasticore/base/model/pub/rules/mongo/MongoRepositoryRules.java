@@ -612,7 +612,11 @@ public class MongoRepositoryRules implements CodeRules {
             StringBuilder sb = new StringBuilder("Criteria().orOperator(");
             for (int i = 0; i < words.size(); i++) {
                 if (i > 0) sb.append(", ");
-                sb.append("Criteria.where(\"").append(words.get(i)).append("\").regex(").append(word).append(')');
+                sb.append("Criteria.where(\"")
+                        .append(words.get(i))
+                        .append("\").regex(")
+                        .append(word)
+                        .append(')');
             }
             return sb.append(')').toString();
         }

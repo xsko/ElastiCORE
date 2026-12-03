@@ -142,22 +142,35 @@ public class SearchWordsTest {
     public void myBatisLooksForEveryWordInTheFields() throws Exception {
         for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
             String[] log = new String[1];
-            File project = run("elcore-words-mybatis-" + architecture, architecture, "java", "mybatis", log,
-                    STORED_MODEL, false, 0);
+            File project = run(
+                    "elcore-words-mybatis-" + architecture,
+                    architecture,
+                    "java",
+                    "mybatis",
+                    log,
+                    STORED_MODEL,
+                    false,
+                    0);
             assertFalse(log[0].contains("is not searched under mode: mybatis"), log[0]);
             String xml = found(project, "WsPostRepository.xml");
             assertTrue(xml.contains("<if test=\"s.keyword != null\"><bind name=\""), architecture + ": " + xml);
-            assertTrue(xml.contains("value=\"@io.elasticore.springboot3.mybatis.Rows@words(s.keyword, _databaseId)\"/>"
-                    + "<foreach collection=\""), architecture + ": " + xml);
+            assertTrue(
+                    xml.contains("value=\"@io.elasticore.springboot3.mybatis.Rows@words(s.keyword, _databaseId)\"/>"
+                            + "<foreach collection=\""),
+                    architecture + ": " + xml);
             String or = xml.substring(xml.indexOf("\">AND (LOWER(t.title) LIKE #{"));
             or = or.substring(0, or.indexOf("</foreach>"));
             assertTrue(or.contains(" OR LOWER(t.city) LIKE #{"), architecture + ": " + or);
-            assertTrue(or.matches("(?s).* OR LOWER\\(j\\d\\.nickname\\) LIKE #\\{b\\d+w} ESCAPE '!' OR EXISTS \\(SELECT 1"
-                    + " FROM ws_note w4 WHERE w4\\.post_post_id = t\\.post_id AND LOWER\\(w4\\.remark\\) LIKE #\\{b\\d+w}"
-                    + " ESCAPE '!'\\)\\)"), architecture + ": " + or);
+            assertTrue(
+                    or.matches("(?s).* OR LOWER\\(j\\d\\.nickname\\) LIKE #\\{b\\d+w} ESCAPE '!' OR EXISTS \\(SELECT 1"
+                            + " FROM ws_note w4 WHERE w4\\.post_post_id = t\\.post_id AND LOWER\\(w4\\.remark\\) LIKE #\\{b\\d+w}"
+                            + " ESCAPE '!'\\)\\)"),
+                    architecture + ": " + or);
             // An update or a delete by the condition needs a word, not white space alone.
             String repository = found(project, "WsPostRepository.java");
-            assertTrue(repository.contains("!io.elasticore.springboot3.mybatis.Rows.words(search.getKeyword(), null).isEmpty()"),
+            assertTrue(
+                    repository.contains(
+                            "!io.elasticore.springboot3.mybatis.Rows.words(search.getKeyword(), null).isEmpty()"),
                     architecture + ": " + repository);
         }
     }
@@ -169,17 +182,28 @@ public class SearchWordsTest {
         File project = run("elcore-words-dtype", "layered", "java", "jpa", log, STORED_MODEL, false, 0);
         assertFalse(log[0].contains("notes is not a relation"), log[0]);
         String mapper = searching(project, ".java");
-        assertTrue(mapper.contains("Words.match(r, q, c, keyword, \"title\", \"place.city\", \"author.nickname\","
-                + " \"notes.remark\")"), mapper);
+        assertTrue(
+                mapper.contains("Words.match(r, q, c, keyword, \"title\", \"place.city\", \"author.nickname\","
+                        + " \"notes.remark\")"),
+                mapper);
     }
 
     /** A path MyBatis cannot reach is said and left out; the rest are searched. */
     @Test
     public void myBatisLeavesOutAPathItCannotReach() throws Exception {
         String[] log = new String[1];
-        File project = run("elcore-words-mybatis-far", "layered", "java", "mybatis", log,
-                STORED_MODEL.replace("notes.remark)", "notes.post.title)"), false, 0);
-        assertTrue(log[0].contains("WsPost.keyword @search(words: ...): notes.post.title - mode: mybatis looks in the row,"),
+        File project = run(
+                "elcore-words-mybatis-far",
+                "layered",
+                "java",
+                "mybatis",
+                log,
+                STORED_MODEL.replace("notes.remark)", "notes.post.title)"),
+                false,
+                0);
+        assertTrue(
+                log[0].contains(
+                        "WsPost.keyword @search(words: ...): notes.post.title - mode: mybatis looks in the row,"),
                 log[0]);
         String xml = found(project, "WsPostRepository.xml");
         assertTrue(xml.contains("LOWER(t.title)"), xml);
@@ -191,25 +215,35 @@ public class SearchWordsTest {
     public void mongoLooksForEveryWordInTheStoredFields() throws Exception {
         String[] log = new String[1];
         File project = run("elcore-words-mongo", "layered", "java", "mongo", log, STORED_MODEL, false, 0);
-        assertTrue(log[0].contains("WsPost.keyword @search(words: ...): author.nickname - author is a reference, and"
-                + " mode: mongo stores only its id"), log[0]);
+        assertTrue(
+                log[0].contains("WsPost.keyword @search(words: ...): author.nickname - author is a reference, and"
+                        + " mode: mongo stores only its id"),
+                log[0]);
         String repository = found(project, "WsPostRepository.java");
-        assertTrue(repository.contains("if (s.getKeyword() != null) for (java.util.regex.Pattern w :"
-                + " io.elasticore.springboot3.mongo.MongoText.words(s.getKeyword())) and.add(new Criteria().orOperator("
-                + "Criteria.where(\"title\").regex(w), Criteria.where(\"place.city\").regex(w),"
-                + " Criteria.where(\"notes.remark\").regex(w)));"), repository);
-        assertTrue(repository.contains("!io.elasticore.springboot3.mongo.MongoText.words(s.getKeyword()).isEmpty()"),
+        assertTrue(
+                repository.contains("if (s.getKeyword() != null) for (java.util.regex.Pattern w :"
+                        + " io.elasticore.springboot3.mongo.MongoText.words(s.getKeyword())) and.add(new Criteria().orOperator("
+                        + "Criteria.where(\"title\").regex(w), Criteria.where(\"place.city\").regex(w),"
+                        + " Criteria.where(\"notes.remark\").regex(w)));"),
+                repository);
+        assertTrue(
+                repository.contains("!io.elasticore.springboot3.mongo.MongoText.words(s.getKeyword()).isEmpty()"),
                 repository);
     }
 
     @Test
     public void mongoKotlinToo() throws Exception {
-        File project = run("elcore-words-mongo-kt", "layered", "kotlin", "mongo", new String[1], STORED_MODEL, false, 0);
+        File project =
+                run("elcore-words-mongo-kt", "layered", "kotlin", "mongo", new String[1], STORED_MODEL, false, 0);
         String repository = found(project, "WsPostRepository.kt");
-        assertTrue(repository.contains("s.keyword?.let { v -> for (w in io.elasticore.springboot3.mongo.MongoText.words(v))"
-                + " and.add(Criteria().orOperator(Criteria.where(\"title\").regex(w), Criteria.where(\"place.city\").regex(w),"
-                + " Criteria.where(\"notes.remark\").regex(w))) }"), repository);
-        assertTrue(repository.contains("io.elasticore.springboot3.mongo.MongoText.words(s.keyword).isNotEmpty()"),
+        assertTrue(
+                repository.contains(
+                        "s.keyword?.let { v -> for (w in io.elasticore.springboot3.mongo.MongoText.words(v))"
+                                + " and.add(Criteria().orOperator(Criteria.where(\"title\").regex(w), Criteria.where(\"place.city\").regex(w),"
+                                + " Criteria.where(\"notes.remark\").regex(w))) }"),
+                repository);
+        assertTrue(
+                repository.contains("io.elasticore.springboot3.mongo.MongoText.words(s.keyword).isNotEmpty()"),
                 repository);
     }
 

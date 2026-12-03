@@ -191,9 +191,10 @@ public class MyBatisMapperRules implements CodeRules {
                 if (test.length() > 0) test.append("\n            || ");
                 String getter = "search.get" + Character.toUpperCase(prop.charAt(0)) + prop.substring(1) + "()";
                 // A words search narrows when the text has a word: one of white space alone has none.
-                test.append(MyBatisSearchRules.WORDS.equals(cond[0])
-                        ? "!io.elasticore.springboot3.mybatis.Rows.words(" + getter + ", null).isEmpty()"
-                        : hasValueJava(cond[3], getter, "in".equals(cond[0])));
+                test.append(
+                        MyBatisSearchRules.WORDS.equals(cond[0])
+                                ? "!io.elasticore.springboot3.mybatis.Rows.words(" + getter + ", null).isEmpty()"
+                                : hasValueJava(cond[3], getter, "in".equals(cond[0])));
             }
         }
         c.var("conditionTest", test.length() == 0 ? "false" : test.toString());

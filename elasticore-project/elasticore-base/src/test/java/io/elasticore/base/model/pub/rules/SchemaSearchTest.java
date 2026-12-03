@@ -200,8 +200,8 @@ public class SchemaSearchTest {
     @Test
     public void aQuerysWordsSayTheFieldsItLooksIn() {
         List<SearchProperty> props = properties("keyword", "string(50) @search(words:name, item.name, owner.name)");
-        List<String[]> conditions = Collections.singletonList(
-                new String[] {"words", "name,item.name", "keyword", "String"});
+        List<String[]> conditions =
+                Collections.singletonList(new String[] {"words", "name,item.name", "keyword", "String"});
         Map<String, Object> f = fields(SchemaSearch.of(
                 new SchemaSearch.Dto(props, 20, null),
                 true,

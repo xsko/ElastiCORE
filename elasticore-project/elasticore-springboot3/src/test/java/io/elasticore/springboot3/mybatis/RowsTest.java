@@ -81,8 +81,7 @@ class RowsTest {
     /** A words search splits the text as the JPA code does (Words.of): each word a contains, lower-cased, escaped. */
     @Test
     void theWordsOfASearchAreTheJpaCodesWords() {
-        assertThat(Rows.words("  Wordy　100%  Wordy a_b!", "h2"))
-                .containsExactly("%wordy%", "%100!%%", "%a!_b!!%");
+        assertThat(Rows.words("  Wordy　100%  Wordy a_b!", "h2")).containsExactly("%wordy%", "%100!%%", "%a!_b!!%");
         // The first five words only, each once.
         assertThat(Rows.words("a b c d e f g", "postgresql")).containsExactly("%a%", "%b%", "%c%", "%d%", "%e%");
         // SQL Server also reads [ as a wildcard.
