@@ -2167,6 +2167,49 @@ when you choose an architecture other than layered.
 > The generated sources of `elasticore-template` are **golden files**. This module has `output = 'v2'`, so
 > `elcore3` also writes in compatibility mode. If you overwrote them with `-Pv3`/`-Pforce`, revert them.
 
+### Save the DSL, see it in the running application (`gradle -t`)
+
+While you develop, a saved DSL file can reach the running application without stopping the JVM: a continuous
+Gradle build regenerates and compiles, and Spring Boot DevTools restarts the application context on the new classes.
+Nothing in the DSL changes; it is two terminals and two settings.
+
+```groovy
+// build.gradle - DevTools is on the classpath of bootRun only, never in the jar
+dependencies {
+    developmentOnly 'org.springframework.boot:spring-boot-devtools'
+}
+```
+
+```yaml
+# application-dev.yml (bootRun with --spring.profiles.active=dev) - restart once the whole build is written
+spring:
+  devtools:
+    restart:
+      additional-paths: build/elasticore/reload
+      trigger-file: .reloadtrigger
+```
+
+```bash
+./gradlew -t classes    # terminal 1: regenerates and compiles on every save of a blueprint file
+./gradlew bootRun --args=--spring.profiles.active=dev   # terminal 2: the application
+```
+
+- The plugin declares the blueprint files as the inputs of `elcore3` (and `elcore`, `elcore3ts`), so a continuous build
+  reacts to a save - also after a save that did not compile. Files generation writes there (`schema.yml`,
+  `semantic_model.yml`, `_resource/`) are not watched. With `generateBeforeCompile = false`, run `-t elcore3 classes`.
+- `classes` is followed by `elcoreReloadTrigger`, which touches `build/elasticore/reload/.reloadtrigger` in every module
+  when the classes or resources of any module changed. Without the trigger file, DevTools restarts while the compiler
+  is still writing and can start on half a build (`required a bean ... that could not be found`). Keep the two settings
+  in a profile you start from Gradle: with them, DevTools restarts only on this file.
+- A mistake in the DSL: the build shows the DSL warning and then fails; the application keeps serving the last good
+  version. The next save that builds restarts it.
+- Hand-written code saved in the IDE is compiled by the same continuous build and restarts the application the same way.
+- A table change follows the application's own schema setting: with `ddl-auto: create-drop` the development database
+  is created again on each restart.
+- Measured on the pet store of this repository (16 entities, about 175 generated files): about 12 seconds from save to
+  the new field served, of which 3 to 4 seconds is the context restart (a cold start took 18 to 23 seconds). A smaller
+  project takes less.
+
 ### Check in CI (`elcoreValidate`)
 
 `./gradlew elcoreValidate` runs the build as configured with **nothing written** but `build/elasticore/validate.md`

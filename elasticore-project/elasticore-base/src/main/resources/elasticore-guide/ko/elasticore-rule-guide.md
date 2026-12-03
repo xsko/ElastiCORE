@@ -2167,6 +2167,49 @@ task elcore3(type: JavaExec) {
 > `elasticore-template`의 생성 소스는 **골든 파일**입니다. 이 모듈은 `output = 'v2'` 라
 > `elcore3` 도 호환 모드로 씁니다. `-Pv3`/`-Pforce`로 덮어썼다면 되돌리세요.
 
+### DSL 저장, 실행 중인 애플리케이션에 반영 (`gradle -t`)
+
+개발 중에는 저장한 DSL 파일이 JVM 을 멈추지 않고 실행 중인 애플리케이션에 반영됩니다. 연속 Gradle 빌드가
+재생성과 컴파일을 하고, Spring Boot DevTools 가 새 클래스로 애플리케이션 컨텍스트를 다시 띄웁니다.
+DSL 은 바뀌지 않습니다. 터미널 두 개와 설정 두 개입니다.
+
+```groovy
+// build.gradle - DevTools 는 bootRun 의 클래스패스에만 있고 jar 에는 들어가지 않습니다
+dependencies {
+    developmentOnly 'org.springframework.boot:spring-boot-devtools'
+}
+```
+
+```yaml
+# application-dev.yml (bootRun 에 --spring.profiles.active=dev) - 빌드가 모두 쓰인 뒤 한 번만 재시작
+spring:
+  devtools:
+    restart:
+      additional-paths: build/elasticore/reload
+      trigger-file: .reloadtrigger
+```
+
+```bash
+./gradlew -t classes    # 터미널 1: blueprint 파일을 저장할 때마다 재생성하고 컴파일
+./gradlew bootRun --args=--spring.profiles.active=dev   # 터미널 2: 애플리케이션
+```
+
+- 플러그인은 blueprint 파일을 `elcore3`(그리고 `elcore`, `elcore3ts`)의 입력으로 선언합니다. 그래서 연속 빌드가
+  저장에 반응하고, 컴파일이 안 된 저장 뒤에도 반응합니다. 생성이 그 안에 쓰는 파일(`schema.yml`,
+  `semantic_model.yml`, `_resource/`)은 감시하지 않습니다. `generateBeforeCompile = false` 면 `-t elcore3 classes`.
+- `classes` 뒤에 `elcoreReloadTrigger` 가 붙습니다. 어느 모듈이든 클래스나 리소스가 바뀌면 모든 모듈의
+  `build/elasticore/reload/.reloadtrigger` 를 갱신합니다. 트리거 파일이 없으면 DevTools 가 컴파일러가 아직 쓰는
+  도중에 재시작해서, 반쯤 된 빌드로 뜰 수 있습니다(`required a bean ... that could not be found`). 두 설정은
+  Gradle 로 띄우는 프로필에만 두세요. 이 설정이 있으면 DevTools 는 이 파일이 바뀔 때만 재시작합니다.
+- DSL 에 실수가 있으면 빌드가 DSL 경고를 보여 주고 실패합니다. 애플리케이션은 마지막으로 성공한 버전을
+  계속 제공하고, 빌드가 되는 다음 저장에서 다시 뜹니다.
+- IDE 에서 저장한 직접 작성 코드도 같은 연속 빌드가 컴파일하고, 같은 방식으로 애플리케이션을 다시 띄웁니다.
+- 테이블 변경은 애플리케이션의 스키마 설정을 따릅니다. `ddl-auto: create-drop` 이면 재시작할 때마다 개발 DB 를
+  다시 만듭니다.
+- 이 저장소의 pet store(엔티티 16개, 생성 파일 약 175개)에서 잰 값: 저장부터 새 필드가 응답에 나오기까지
+  약 12초, 그중 컨텍스트 재시작이 3~4초입니다(처음 기동은 18~23초).
+  작은 프로젝트는 더 짧습니다.
+
 ### CI 에서 점검 (`elcoreValidate`)
 
 `./gradlew elcoreValidate` 는 설정된 빌드를 그대로 돌리되 `build/elasticore/validate.md` 말고는 **아무것도 쓰지 않습니다**
