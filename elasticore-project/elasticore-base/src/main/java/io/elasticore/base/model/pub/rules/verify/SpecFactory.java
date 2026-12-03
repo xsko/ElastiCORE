@@ -3199,7 +3199,8 @@ public final class SpecFactory {
             if (i == parts.length - 1) {
                 return g.getTypeInfo().isStringType() ? null : parts[i] + " is not text";
             }
-            if (!namesAnEntity(g, model)) return parts[i] + " is not a relation";
+            // A relation the DTO carries as another type (@dtype(List<LineDTO>)) is still a relation of the entity.
+            if (g.getTypeInfo().isBaseType()) return parts[i] + " is not a relation";
             String type = g.getTypeInfo().isList()
                     ? g.getTypeInfo().getCoreItemType()
                     : g.getTypeInfo().getDefaultTypeName();

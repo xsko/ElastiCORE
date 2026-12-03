@@ -274,6 +274,9 @@ final class MongoKotlinRepository {
             out.add(read(c, "To") + " != null");
         } else if ("isnull".equals(c.op)) {
             out.add(read(c, "Empty") + " != null");
+        } else if (c.isWords()) {
+            // A text of white space alone has no word: it narrows nothing.
+            out.add(TEXT + ".words(" + read(c, "") + ").isNotEmpty()");
         } else {
             out.add(hasValue(c, read(c, "")));
         }
@@ -281,6 +284,16 @@ final class MongoKotlinRepository {
     }
 
     private static void write(MongoRepositoryRules.Condition c, StringBuilder b, String indent) {
+        if (c.isWords()) {
+            b.append(indent)
+                    .append(read(c, ""))
+                    .append("?.let { v -> for (w in ")
+                    .append(TEXT)
+                    .append(".words(v)) and.add(")
+                    .append(c.wordsCriteria("w").replace("$", "\\$"))
+                    .append(") }\n");
+            return;
+        }
         String where = "Criteria.where(\"" + c.path + "\")";
         if ("between".equals(c.op)) {
             // Read once into a value: Spring Data MongoDB 5 (Boot 4) declares the operand non-null,

@@ -190,7 +190,10 @@ public class MyBatisMapperRules implements CodeRules {
             for (String prop : properties(cond)) {
                 if (test.length() > 0) test.append("\n            || ");
                 String getter = "search.get" + Character.toUpperCase(prop.charAt(0)) + prop.substring(1) + "()";
-                test.append(hasValueJava(cond[3], getter, "in".equals(cond[0])));
+                // A words search narrows when the text has a word: one of white space alone has none.
+                test.append(MyBatisSearchRules.WORDS.equals(cond[0])
+                        ? "!io.elasticore.springboot3.mybatis.Rows.words(" + getter + ", null).isEmpty()"
+                        : hasValueJava(cond[3], getter, "in".equals(cond[0])));
             }
         }
         c.var("conditionTest", test.length() == 0 ? "false" : test.toString());
@@ -544,6 +547,10 @@ public class MyBatisMapperRules implements CodeRules {
             x.append(I).append(I).append(I).append("<if test=\"s != null\">\n");
             int b = 0;
             for (String[] cond : conditions) {
+                if (MyBatisSearchRules.WORDS.equals(cond[0])) {
+                    x.append(words(e, joins, cond, "b" + (++b)));
+                    continue;
+                }
                 Path p = resolve(e, joins, cond[1]);
                 x.append(condition(cond, p, "b" + (++b)));
             }
@@ -660,6 +667,12 @@ public class MyBatisMapperRules implements CodeRules {
     static List<String[]> resolved(EntitySpec e, List<Join> joins) {
         List<String[]> out = new ArrayList<String[]>();
         for (String[] cond : conditions(e)) {
+            if (MyBatisSearchRules.WORDS.equals(cond[0])) {
+                // Only the fields the XML can look in; with none, the condition is left out and does not count.
+                String[] searched = wordsSearched(e, joins, cond);
+                if (searched != null) out.add(searched);
+                continue;
+            }
             Path p = resolve(e, joins, cond[1]);
             if (p != null && lob(p) && !TEXT_MATCHES.contains(cond[0])) {
                 // Oracle compares no CLOB: a search by one would fail on every
@@ -1002,6 +1015,73 @@ public class MyBatisMapperRules implements CodeRules {
 
     /** The escape character of the runtime's Rows.like (Rows.LIKE_ESCAPE). */
     private static final char LIKE_ESCAPE = '!';
+
+    private static final java.util.regex.Pattern COMMA = java.util.regex.Pattern.compile(",");
+    private static final java.util.regex.Pattern DOT = java.util.regex.Pattern.compile("\\.");
+
+    /**
+     * A words condition with only the fields the XML can look in, or null when it can look in none: the row's
+     * own, a joined row's, and a collection's rows' (EXISTS). One further than that is said and left out, as the
+     * DSL check leaves out a path that names no text field; with none left the condition searches by nothing, so
+     * it is left out of the WHERE clause and of hasCondition alike.
+     */
+    private static String[] wordsSearched(EntitySpec e, List<Join> joins, String[] cond) {
+        List<String> kept = new ArrayList<String>();
+        for (String path : COMMA.split(cond[1])) {
+            if (wordsTerm(e, joins, path, "w", 1) != null) {
+                kept.add(path);
+            } else {
+                SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s @search(words: ...): %s - mode: mybatis looks in the row, the rows it joins and"
+                                + " the rows of its collections, so the search does not look there",
+                        e.domainClassName(), e.getName(), cond[2], path));
+            }
+        }
+        if (kept.isEmpty()) return null;
+        return new String[] {cond[0], String.join(",", kept), cond[2], cond[3]};
+    }
+
+    /**
+     * {@code @search(words: name, category.name, lines.note)}: for each word of the text (the runtime's
+     * Rows.words, which splits it as the JPA code's Words does) an AND of an OR over the fields - each a LIKE
+     * ignoring case, the word escaped. A joined row's field is read through its join (LEFT, so a row without it is
+     * still found by its own); a collection's through EXISTS, so each word may be in another member and the row
+     * comes once.
+     */
+    private static String words(EntitySpec e, List<Join> joins, String[] cond, String bind) {
+        String prop = "s." + cond[2];
+        String item = bind + "w";
+        StringBuilder any = new StringBuilder();
+        int n = 0;
+        for (String path : COMMA.split(cond[1])) {
+            String term = wordsTerm(e, joins, path, item, ++n);
+            if (term == null) continue;
+            if (any.length() > 0) any.append(" OR ");
+            any.append(term);
+        }
+        return I + I + I + I + "<if test=\"" + prop + " != null\">"
+                + bindLike(bind, "@io.elasticore.springboot3.mybatis.Rows@words(" + prop + ", _databaseId)")
+                + "<foreach collection=\"" + bind + "\" item=\"" + item + "\">AND (" + any + ")</foreach></if>\n";
+    }
+
+    /** One field of a words search, compared with the word bound as item; null for one the XML cannot reach. */
+    private static String wordsTerm(EntitySpec e, List<Join> joins, String path, String item, int n) {
+        String like = " LIKE #{" + item + "} ESCAPE '" + LIKE_ESCAPE + "'";
+        Path p = resolve(e, joins, path);
+        if (p != null) return "LOWER(" + p.column + ")" + like;
+        String[] seg = DOT.split(path);
+        FieldSpec f = seg.length < 2 ? null : field(e, seg[0]);
+        FieldSpec back = f == null ? null : MyBatisSql.backField(e, f);
+        if (back == null) return null;
+        EntitySpec target = e.related(f.coreItemType());
+        String alias = "w" + n;
+        Path inner = within(target, alias, seg, 1);
+        if (inner == null) return null;
+        String live = SoftDelete.applies(target) ? " AND " + SoftDelete.live(target, alias) : "";
+        return "EXISTS (SELECT 1 FROM " + MyBatisSql.table(target) + " " + alias + " WHERE " + alias + "."
+                + MyBatisSql.keyColumn(target, back, e) + " = " + MyBatisSql.ROOT + "." + MyBatisSql.column(e.pkField())
+                + live + " AND LOWER(" + inner.column + ")" + like + ")";
+    }
 
     private static String bindLike(String name, String expression) {
         return "<bind name=\"" + name + "\" value=\"" + expression + "\"/>";

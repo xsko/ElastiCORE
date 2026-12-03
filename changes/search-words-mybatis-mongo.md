@@ -1,0 +1,38 @@
+### Features (v3 search - `@search(words:...)` under MyBatis and MongoDB)
+
+#### One search box is searched under `mode: mybatis` and `mode: mongo` too, as the JPA code searches it
+- Why (issue 410): `keyword: string(50) @search(words:name, description, category.name)` was applied only by the JPA
+  code (Java, Kotlin). Under MyBatis the build warned `@search(words: ...) is not searched under mode: mybatis` and left
+  the condition out; MongoDB read the same search block and left it out too. The search box matched every row (the
+  MyBatis pet store with a words search DTO turned on returned all 16 products).
+- Now, with no DSL change:
+  - The text is split by the JPA code's rules (`Words.of`: on white space, the ideographic space too, each word once,
+    the first five) in the runtime, shared by elasticore-springboot3 and -springboot4: `Rows.words(text, databaseId)`
+    (MyBatis: each word lower-cased, its `%`, `_` and `!` escaped - and `[` on SQL Server - between two `%`) and
+    `MongoText.words(text)` (MongoDB: each word a case-insensitive regex of the word as written, `MongoText.quote`).
+  - MyBatis (layered, ddd, hexagonal): the mapper XML writes per word an `AND ( ... OR ... )` of
+    `LOWER(column) LIKE #{w} ESCAPE '!'` over the paths - the row's own and embedded columns, a joined row's through the
+    join the mapper already has (LEFT), and a collection's rows (`@OneToMany(mappedBy)`) through
+    `EXISTS (SELECT 1 FROM <table> wN WHERE wN.<key> = t.<id> AND LOWER(wN.<column>) LIKE #{w} ESCAPE '!')`, live rows
+    only where the member is `@deleted`. A path further than that (a relation of a joined row, a relation of a
+    collection's row) is a DSL warning and left out; with none left the condition is left out as before.
+    `hasCondition` (an update or delete by condition) counts it only when the text has a word.
+  - MongoDB (Java, Kotlin): the repository's `Criteria` adds per word an `$or` of regexes over the stored paths - values,
+    embedded values and members the document holds (`lines.sku`) - all `$and`-ed with the other conditions. A path
+    through a reference (`customer.name`) is a DSL warning and left out: the document stores only the other one's id.
+  - `GET /schema/info` (`schemaInfo: model`) says `op: words` and the fields the query looks in, under MyBatis and
+    MongoDB as under JPA.
+  - The DSL check no longer drops a path through a relation the DTO carries as another type
+    (`lines: List<OrderLine> @OneToMany(mappedBy="order") @dtype(List<OrderLineDTO>)`, `lines.sku`): it said
+    `lines is not a relation` and left the path out, under JPA too.
+- Before and after: a project without `@search(words: ...)` generates the same files. A MyBatis or MongoDB project with
+  it gains the condition in its mapper XML or `Criteria`: **a search that returned every row now narrows** to the rows
+  holding every word. A JPA project whose words path crosses a relation with `@dtype` now searches it. 2.x output is
+  unchanged.
+- Checked: see the PR text.
+- Files: `rules/mybatis/MyBatisSearchRules.java` (`WORDS`), `rules/mybatis/MyBatisMapperRules.java`,
+  `rules/mongo/MongoRepositoryRules.java`, `rules/mongo/MongoKotlinRepository.java`, `rules/SchemaSearch.java`,
+  `rules/verify/SpecFactory.java`; elasticore-springboot3 `mybatis/Rows.java`, `mongo/MongoText.java`; guides
+  `elasticore-annotation-guide.md` 4.2.2 and `elasticore-env-guide.md`, en and ko; samples: the MyBatis pet store's
+  `ProductSrchDTO` and `ShopFlow`, `elasticore-template-ddd-mybatis` `CategorySrchDTO` and `DomainOnDatabase`; tests
+  `SearchWordsTest`, `SchemaSearchTest`, `SchemaInfoGenerationTest`, runtime `RowsTest`, `MongoTextTest`.

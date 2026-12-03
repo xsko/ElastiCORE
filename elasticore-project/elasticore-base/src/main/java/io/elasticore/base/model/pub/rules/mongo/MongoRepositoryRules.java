@@ -343,7 +343,7 @@ public class MongoRepositoryRules implements CodeRules {
         List<String[]> out = new ArrayList<String[]>();
         for (String[] cond : conditions(e)) {
             Condition resolved = resolve(e, cond);
-            if (resolved != null) out.add(new String[] {resolved.applied(), cond[1], cond[2], cond[3]});
+            if (resolved != null) out.add(new String[] {resolved.applied(), resolved.entityPath, cond[2], cond[3]});
         }
         return out;
     }
@@ -383,6 +383,7 @@ public class MongoRepositoryRules implements CodeRules {
     // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
     @SuppressWarnings("StringSplitter")
     static Condition resolve(EntitySpec e, String[] cond) {
+        if (MyBatisSearchRules.WORDS.equals(cond[0])) return words(e, cond);
         String[] seg = DOTS.split(cond[1]);
         FieldSpec f = field(e, seg[0]);
         Condition out = null;
@@ -460,6 +461,64 @@ public class MongoRepositoryRules implements CodeRules {
                 + " document does not store " + unstored[1] + ", the other side holds it";
     }
 
+    private static final java.util.regex.Pattern COMMA = java.util.regex.Pattern.compile(",");
+
+    /**
+     * {@code @search(words: name, address.city, lines.note)}: the fields stored in the document - its values, its
+     * embedded values' and the members it holds - each word is looked for in. A path through a reference is said
+     * and left out: only the other document's id is stored. Null, the condition left out, when none is left.
+     */
+    private static Condition words(EntitySpec e, String[] cond) {
+        List<String> entityPaths = new ArrayList<String>();
+        List<String> storedPaths = new ArrayList<String>();
+        for (String path : COMMA.split(cond[1])) {
+            String[] why = new String[1];
+            String stored = storedText(e, DOTS.split(path), why);
+            if (stored != null) {
+                entityPaths.add(path);
+                storedPaths.add(stored);
+            } else {
+                SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s @search(words: ...): %s - %s, so the search does not look there",
+                        e.domainClassName(), e.getName(), cond[2], path, why[0]));
+            }
+        }
+        if (storedPaths.isEmpty()) return null;
+        Condition out = new Condition(
+                new String[] {cond[0], String.join(",", entityPaths), cond[2], cond[3]}, null, false, null);
+        out.words.addAll(storedPaths);
+        return out;
+    }
+
+    /** Where a text value lies in the document - through embedded values and held members - or null and why. */
+    private static String storedText(EntitySpec e, String[] seg, String[] why) {
+        EntitySpec at = e;
+        StringBuilder stored = new StringBuilder();
+        for (int i = 0; i < seg.length; i++) {
+            FieldSpec f = at == null ? null : field(at, seg[i]);
+            if (f == null || MongoDocs.isTransient(at, f)) {
+                why[0] = seg[i] + " is not stored in the document";
+                return null;
+            }
+            if (stored.length() > 0) stored.append('.');
+            boolean last = i == seg.length - 1;
+            if ((MyBatisSql.isEmbedded(at, f) || MongoDocs.isEmbeddedMember(at, f)) && !last) {
+                // An embedded value, or a member held in the document: its fields are stored inside it.
+                stored.append(stored(at, f));
+                at = at.related(f.coreItemType());
+            } else if (MongoDocs.isReference(at, f)) {
+                why[0] = seg[i] + " is a reference, and mode: mongo stores only its id";
+                return null;
+            } else if (last && MyBatisSql.isValue(at, f) && !MongoDocs.converted(at, f)) {
+                stored.append(stored(at, f));
+            } else {
+                why[0] = seg[i] + " is not a text value of the document";
+                return null;
+            }
+        }
+        return stored.toString();
+    }
+
     /** One condition of the search: the operator, the stored path, how the value is written. */
     static final class Condition {
         final String op;
@@ -468,6 +527,10 @@ public class MongoRepositoryRules implements CodeRules {
         final String path;
         final boolean converted;
         final EntitySpec ref;
+        /** The entity paths a words condition looks in (the property's applied field) - and below, where each is stored. */
+        final String entityPath;
+
+        final List<String> words = new ArrayList<String>();
 
         Condition(String[] cond, String path, boolean converted, EntitySpec ref) {
             this.op = cond[0];
@@ -476,6 +539,7 @@ public class MongoRepositoryRules implements CodeRules {
             this.path = path;
             this.converted = converted;
             this.ref = ref;
+            this.entityPath = cond[1];
         }
 
         /**
@@ -527,13 +591,47 @@ public class MongoRepositoryRules implements CodeRules {
                 out.add(getter("To") + " != null");
             } else if ("isnull".equals(op)) {
                 out.add(getter("Empty") + " != null");
+            } else if (isWords()) {
+                // A text of white space alone has no word: it narrows nothing.
+                out.add("!" + TEXT + ".words(" + getter("") + ").isEmpty()");
             } else {
                 out.add(hasValue(getter("")));
             }
             return out;
         }
 
+        boolean isWords() {
+            return MyBatisSearchRules.WORDS.equals(op);
+        }
+
+        /**
+         * A words search: per word an $or of the stored fields, each a case-insensitive regex of the word as written
+         * (MongoText.words) - all of them $and-ed with the rest, as the JPA code's Words.match.
+         */
+        String wordsCriteria(String word) {
+            StringBuilder sb = new StringBuilder("Criteria().orOperator(");
+            for (int i = 0; i < words.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append("Criteria.where(\"").append(words.get(i)).append("\").regex(").append(word).append(')');
+            }
+            return sb.append(')').toString();
+        }
+
         void write(StringBuilder b, String indent) {
+            if (isWords()) {
+                String v = getter("");
+                b.append(indent)
+                        .append("if (")
+                        .append(v)
+                        .append(" != null) for (java.util.regex.Pattern w : ")
+                        .append(TEXT)
+                        .append(".words(")
+                        .append(v)
+                        .append(")) and.add(new ")
+                        .append(wordsCriteria("w"))
+                        .append(");\n");
+                return;
+            }
             String where = "Criteria.where(\"" + path + "\")";
             if ("between".equals(op)) {
                 String from = getter("From"), to = getter("To");

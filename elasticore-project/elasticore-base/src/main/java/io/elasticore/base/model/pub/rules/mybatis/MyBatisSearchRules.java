@@ -24,7 +24,7 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * Operators: eq, ne, gt, ge, lt, le; like (contains), ilike (contains,
  * ignoring case), ieq (equal ignoring case); prefix, iprefix, suffix,
  * isuffix; in; between (a From/To pair); isnull (an xEmpty yes or no); auto
- * (like when the value carries a %, equal otherwise).
+ * (like when the value carries a %, equal otherwise); words (WORDS).
  */
 public class MyBatisSearchRules implements CodeRules {
 
@@ -62,11 +62,11 @@ public class MyBatisSearchRules implements CodeRules {
             }
             return;
         }
-        if (SearchDtoBaseRules.wordsOf(f) != null) {
-            SourceCode.dslWarnOnce(String.format(
-                    "[%s] %s.%s: @search(words: ...) is not searched under mode: %s"
-                            + " - the 3.0 JPA code (Java, Kotlin) searches by it.",
-                    e.domainClassName(), e.getName(), f.name(), mode(e)));
+        // "@search(words: a, b.c)": one line, its paths joined by commas; the mapper XML
+        // (MyBatisMapperRules) and the MongoDB Criteria (MongoRepositoryRules) resolve each (issue 410).
+        java.util.List<String> words = SearchDtoBaseRules.wordsOf(f);
+        if (words != null) {
+            if (!words.isEmpty()) c.line(BLOCK, "%s\t%s\t%s\t%s", WORDS, String.join(",", words), f.name(), "String");
             return;
         }
 
@@ -149,6 +149,12 @@ public class MyBatisSearchRules implements CodeRules {
     static String mode(EntitySpec e) {
         return MONGO.equals(e.config(MODE)) ? MONGO : "mybatis";
     }
+
+    /**
+     * The operator of {@code @search(words: ...)}: its path is the fields, joined by commas, each word of the text
+     * is looked for in - an AND over the words of an OR over the fields, as the JPA code's Words.match.
+     */
+    public static final String WORDS = "words";
 
     /** The fifth word of a condition @expose derived, not the developer's @search (issue 408). */
     public static final String DERIVED = "derived";
