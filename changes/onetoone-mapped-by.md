@@ -37,6 +37,8 @@
   and 2.x), the warnings (a wrong name, a value field, a back field that is itself the inverse side, a required inverse
   side), the 2.x output unchanged, and the Flyway migration from the old model. `elasticore-template-ddd`
   `OneToOneMappedByTest` - a profile saved through its customer knows that customer after a reload; it failed before
-  the change (`expected: 1L but was: null`).
+  the change (`expected: 1L but was: null`). The suites of `elasticore-template-ddd`, `elasticore-template-kt` and
+  `elasticore-template-ddd-mybatis`, the `elasticore-base` suite, `elcoreRulesCheck -Pstrict` (158 MATCH / 0 DIFF /
+  2 ACCEPTED) and `elcoreTreeCheck` (0 differ / 0 missing / 0 extra).
 - Files: `JpaEntityAnnotationRules`, `MapperBaseRules`, `OneToOneMappedByTest` (base, `elasticore-template-ddd`),
   annotation guide (en, ko), the DDL of `elasticore-template-ddd` and `elasticore-template-kt`, the hexagon's `orm.xml`.
