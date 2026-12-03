@@ -665,12 +665,16 @@ public class MyBatisMapperRules implements CodeRules {
                 // Oracle compares no CLOB: a search by one would fail on every
                 // request there. Left out of the WHERE clause and of
                 // hasCondition alike, so it never narrows - nor seems to.
-                SourceCode.dslWarnOnce(String.format(
-                        "[%s] %s.%s is a large value (a LOB on Oracle), searched by text only - @search(like),"
-                                + " a prefix or a suffix; its %s condition is left out under mode: mybatis",
-                        e.domainClassName(), e.getName(), cond[1], cond[0]));
+                // Said only for a @search the developer wrote: a condition
+                // @expose derived asks nothing of them (issue 408).
+                if (!MyBatisSearchRules.isDerived(cond)) {
+                    SourceCode.dslWarnOnce(String.format(
+                            "[%s] %s.%s is a large value (a LOB on Oracle), searched by text only - @search(like),"
+                                    + " a prefix or a suffix; its %s condition is left out under mode: mybatis",
+                            e.domainClassName(), e.getName(), cond[1], cond[0]));
+                }
             } else if (p != null) {
-                out.add(cond);
+                out.add(MyBatisSearchRules.words(cond));
             } else {
                 io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                         "[elcore3] %s.%s: mode: mybatis searches the row and the rows it joins; %s is further"
@@ -875,14 +879,17 @@ public class MyBatisMapperRules implements CodeRules {
         return null;
     }
 
-    /** The search conditions the runner handed over: operator, path, property, type. */
+    /**
+     * The search conditions the runner handed over: operator, path, property, type - and "derived" for one @expose
+     * derived (MyBatisSearchRules.isDerived).
+     */
     static List<String[]> conditions(EntitySpec e) {
         List<String[]> out = new ArrayList<String[]>();
         String text = e.config(SEARCH_CONFIG);
         if (text == null || text.isEmpty()) return out;
         for (String line : text.split("\n")) {
             String[] parts = line.split("\t");
-            if (parts.length == 4) out.add(parts);
+            if (parts.length == 4 || parts.length == 5) out.add(parts);
         }
         return out;
     }

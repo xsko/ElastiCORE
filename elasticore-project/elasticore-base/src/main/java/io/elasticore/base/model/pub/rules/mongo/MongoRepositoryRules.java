@@ -8,6 +8,7 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 import io.elasticore.base.model.pub.rules.base.SoftDelete;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
 
 import java.util.ArrayList;
@@ -304,7 +305,11 @@ public class MongoRepositoryRules implements CodeRules {
         return m;
     }
 
-    /** The search conditions the runner handed over: operator, path, property, type. */
+    /**
+     * The search conditions the runner handed over: operator, path, property, type. The "derived" mark of one
+     * @expose derived (MyBatisSearchRules.isDerived) is dropped: MyBatisSearchRules already left out, without a
+     * word, a derived one MongoDB cannot apply.
+     */
     // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
     @SuppressWarnings("StringSplitter")
     static List<String[]> conditions(EntitySpec e) {
@@ -313,7 +318,7 @@ public class MongoRepositoryRules implements CodeRules {
         if (text == null || text.isEmpty()) return out;
         for (String line : LINES.split(text)) {
             String[] parts = TABS.split(line);
-            if (parts.length == 4) out.add(parts);
+            if (parts.length == 4 || parts.length == 5) out.add(MyBatisSearchRules.words(parts));
         }
         return out;
     }

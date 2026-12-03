@@ -33,7 +33,8 @@ public class MyBatisSearchRules implements CodeRules {
     void field(EntitySpec e, FieldSpec f) {
         // A condition the search DTO rule derived counts as declared, as in the mapper.
         String derived = f.derivedSearch();
-        if (!f.hasDsl("search") && !f.hasDslAny("searchable", "s", "srch", "filter") && derived == null) return;
+        boolean written = f.hasDsl("search") || f.hasDslAny("searchable", "s", "srch", "filter");
+        if (!written && derived == null) return;
         // As in the mapper: the search DTO dropped it for its flattened id.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
@@ -41,10 +42,14 @@ public class MyBatisSearchRules implements CodeRules {
         // A @formula is JPA's SELECT expression, not a column of the table:
         // MyBatis cannot search by it. Left out of the conditions, it also
         // does not count as one, so an update by condition naming only it is
-        // refused rather than run on every row.
+        // refused rather than run on every row. Said only for a @search the
+        // developer wrote: a condition @expose derived asks nothing of them
+        // (issue 408).
         if (f.hasDsl("formula")) {
-            SourceCode.dslWarnOnce(String.format("[%s] %s.%s: a @formula field is not searched under mode: mybatis"
-                    + " - it is not a column of the table.", e.domainClassName(), e.getName(), f.name()));
+            if (written) {
+                SourceCode.dslWarnOnce(String.format("[%s] %s.%s: a @formula field is not searched under mode: mybatis"
+                        + " - it is not a column of the table.", e.domainClassName(), e.getName(), f.name()));
+            }
             return;
         }
         if (SearchDtoBaseRules.wordsOf(f) != null) {
@@ -104,13 +109,37 @@ public class MyBatisSearchRules implements CodeRules {
         if ("in".equals(op) && !f.isList()) op = "eq";
         if (f.isList()) {
             if (!"in".equals(op)) {
-                SourceCode.dslWarnOnce(String.format("[%s] %s.%s: a search on one element of a collection is not"
-                        + " written for MyBatis; the condition is left out.", e.domainClassName(), e.getName(), f.name()));
+                if (written) {
+                    SourceCode.dslWarnOnce(String.format("[%s] %s.%s: a search on one element of a collection is not"
+                            + " written for MyBatis; the condition is left out.", e.domainClassName(), e.getName(),
+                            f.name()));
+                }
                 return;
             }
         }
         String type = f.isList() ? f.coreItemType() : f.typeName();
-        c.line(BLOCK, "%s\t%s\t%s\t%s", op, path, prop, type);
+        if (written) {
+            c.line(BLOCK, "%s\t%s\t%s\t%s", op, path, prop, type);
+        } else {
+            // Marked, so that a mapper which cannot apply it leaves it out without a word (isDerived).
+            c.line(BLOCK, "%s\t%s\t%s\t%s\t%s", op, path, prop, type, DERIVED);
+        }
+    }
+
+    /** The fifth word of a condition @expose derived, not the developer's @search (issue 408). */
+    public static final String DERIVED = "derived";
+
+    /**
+     * Whether a condition of the "search" block was derived (@expose) rather than written: a mapper that cannot apply
+     * a derived one leaves it out without a warning - the developer wrote nothing to change.
+     */
+    public static boolean isDerived(String[] condition) {
+        return condition.length > 4 && DERIVED.equals(condition[4]);
+    }
+
+    /** A condition as its four words - operator, path, property, type - without the derived mark. */
+    public static String[] words(String[] condition) {
+        return condition.length == 4 ? condition : java.util.Arrays.copyOf(condition, 4);
     }
 
     /**

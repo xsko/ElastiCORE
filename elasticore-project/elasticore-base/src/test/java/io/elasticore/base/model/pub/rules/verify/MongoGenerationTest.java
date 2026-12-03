@@ -351,6 +351,49 @@ public class MongoGenerationTest {
         assertTrue(service.contains(".findAllByLogin(email);"), service);
     }
 
+    /**
+     * @expose derives a condition for every field without a @search. One MongoDB cannot apply - on a @formula, on one
+     * element of a collection - is left out without a word; a @search the developer wrote still says why (issue 408).
+     */
+    @Test
+    public void aConditionExposeDerivedThatMongoCannotApplyIsLeftOutSilently() throws Exception {
+        File derived = project(
+                String.join(
+                        "\n",
+                        "entity:",
+                        "  Shelf:",
+                        "    meta: entity @expose(20) @access(*=public)",
+                        "    fields:",
+                        "      shelfId: long @id @sequence",
+                        "      label: string(40)",
+                        "      rating: int @formula(\"(select 5)\")",
+                        "      tags: List<String>",
+                        ""),
+                "mongo");
+        String log = run(derived, 0);
+        assertFalse(log.contains("Shelf.rating"), log);
+        assertFalse(log.contains("Shelf.tags"), log);
+        String repo = read(derived, "ShelfRepository.java");
+        assertTrue(repo.contains("Criteria.where(\"label\")"), repo);
+        assertFalse(repo.contains("Criteria.where(\"rating\")"), repo);
+
+        File written = project(
+                String.join(
+                        "\n",
+                        "entity:",
+                        "  Rack:",
+                        "    meta: entity @expose(20) @access(*=public)",
+                        "    fields:",
+                        "      rackId: long @id @sequence",
+                        "      rating: int @formula(\"(select 5)\") @search(eq)",
+                        "      tags: List<String> @search(eq)",
+                        ""),
+                "mongo");
+        String said = run(written, 0);
+        assertTrue(said.contains("Rack.rating: a @formula field is not searched"), said);
+        assertTrue(said.contains("Rack.tags: a search on one element of a collection is not written"), said);
+    }
+
     @Test
     public void whatMongoDoesNotWriteYetIsRefused() throws Exception {
         File project = project(
