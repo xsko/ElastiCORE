@@ -239,15 +239,23 @@ public class JpaEntityAnnotationRules implements CodeRules {
             return;
         }
         if (f.required() && WARNED_MAPPED_BY.add(e.domainClassName() + "." + e.getName() + "." + f.name() + "!")) {
-            io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
-                    "[%s] %s.%s: a required (!) @OneToOne(mappedBy=\"%s\") is not enforced - this side has no"
-                            + " column, the key is %s.%s's. Drop the !, or make %s.%s required.",
-                    e.domainClassName(), e.getName(), f.name(), written, f.coreItemType(), written,
-                    f.coreItemType(), written));
+            io.elasticore.base.util.ConsoleLog.storeLog(
+                    "DSL_WARN",
+                    String.format(
+                            "[%s] %s.%s: a required (!) @OneToOne(mappedBy=\"%s\") is not enforced - this side has no"
+                                    + " column, the key is %s.%s's. Drop the !, or make %s.%s required.",
+                            e.domainClassName(),
+                            e.getName(),
+                            f.name(),
+                            written,
+                            f.coreItemType(),
+                            written,
+                            f.coreItemType(),
+                            written));
         }
         ctx(e).field(f)
-              .merge(AnnoCode.of("jakarta.persistence.OneToOne").val("mappedBy", written))
-              .removeAnnotation("jakarta.persistence.JoinColumn");
+                .merge(AnnoCode.of("jakarta.persistence.OneToOne").val("mappedBy", written))
+                .removeAnnotation("jakarta.persistence.JoinColumn");
     }
 
     /**
@@ -272,11 +280,19 @@ public class JpaEntityAnnotationRules implements CodeRules {
 
     private static void warnMappedBy(EntitySpec e, FieldSpec f, String mappedBy, String problem) {
         if (WARNED_MAPPED_BY.add(e.domainClassName() + "." + e.getName() + "." + f.name() + "=" + mappedBy)) {
-            io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
-                    "[%s] %s.%s: @OneToOne(mappedBy=\"%s\") %s; the field keeps a column of its own. Name the"
-                            + " %s field that holds the key (%s: %s @OneToOne).",
-                    e.domainClassName(), e.getName(), f.name(), mappedBy, problem, f.coreItemType(),
-                    mappedBy, e.getName()));
+            io.elasticore.base.util.ConsoleLog.storeLog(
+                    "DSL_WARN",
+                    String.format(
+                            "[%s] %s.%s: @OneToOne(mappedBy=\"%s\") %s; the field keeps a column of its own. Name the"
+                                    + " %s field that holds the key (%s: %s @OneToOne).",
+                            e.domainClassName(),
+                            e.getName(),
+                            f.name(),
+                            mappedBy,
+                            problem,
+                            f.coreItemType(),
+                            mappedBy,
+                            e.getName()));
         }
     }
 
@@ -287,9 +303,9 @@ public class JpaEntityAnnotationRules implements CodeRules {
     private static String backReferenceProblem(String entityName, String targetName, String mappedBy) {
         io.elasticore.base.model.entity.Entity target;
         try {
-            io.elasticore.base.ECoreModelContext mc =
-                    io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            target = mc == null || targetName == null ? null
+            io.elasticore.base.ECoreModelContext mc = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            target = mc == null || targetName == null
+                    ? null
                     : mc.findModelComponent(targetName, io.elasticore.base.model.entity.Entity.class);
         } catch (RuntimeException ex) {
             target = null;
@@ -297,15 +313,19 @@ public class JpaEntityAnnotationRules implements CodeRules {
         if (target == null) return "points at " + targetName + ", which is not an entity of the model";
         Object found = target.getAllFieldListMap().get(mappedBy);
         io.elasticore.base.model.entity.Field back = found instanceof io.elasticore.base.model.entity.Field
-                ? (io.elasticore.base.model.entity.Field) found : null;
+                ? (io.elasticore.base.model.entity.Field) found
+                : null;
         if (back == null) return "names no field of " + targetName;
         io.elasticore.base.model.core.Annotation o2o = back.getAnnotation("onetoone");
-        if (back.getTypeInfo() == null || back.getTypeInfo().isList()
+        if (back.getTypeInfo() == null
+                || back.getTypeInfo().isList()
                 || !entityName.equals(back.getTypeInfo().getBaseTypeName())) {
             return "names " + targetName + "." + mappedBy + ", which is no to-one relation to " + entityName;
         }
         if ((o2o != null && o2o.getProperties() != null && o2o.getProperties().getProperty("mappedBy") != null)
-                || back.hasAnnotation("joinby") || back.hasAnnotation("joinfield") || back.hasAnnotation("embedded")) {
+                || back.hasAnnotation("joinby")
+                || back.hasAnnotation("joinfield")
+                || back.hasAnnotation("embedded")) {
             return "names " + targetName + "." + mappedBy + ", which holds no key column either";
         }
         return null;

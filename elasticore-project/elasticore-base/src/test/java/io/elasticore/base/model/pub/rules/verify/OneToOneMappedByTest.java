@@ -61,7 +61,8 @@ public class OneToOneMappedByTest {
     }
 
     private static String model(String mappedBy, String cascade) {
-        return String.join("\n",
+        return String.join(
+                "\n",
                 "entity:",
                 "  Customer:",
                 "    meta: entity @expose(20) @access(*=public)",
@@ -130,8 +131,10 @@ public class OneToOneMappedByTest {
         System.setProperty("elasticore.rules.v3", "true");
         String log = run(project);
 
-        assertTrue(log.contains("VipProfile.customer: @OneToOne(mappedBy=\"vipProfil\") names no field of Customer;"
-                + " the field keeps a column of its own."), log);
+        assertTrue(
+                log.contains("VipProfile.customer: @OneToOne(mappedBy=\"vipProfil\") names no field of Customer;"
+                        + " the field keeps a column of its own."),
+                log);
         String profile = read(project, "VipProfile.java");
         assertFalse(profile.contains("mappedBy"), profile);
         assertTrue(profile.contains("@OneToOne(cascade = CascadeType.PERSIST)"), profile);
@@ -140,10 +143,13 @@ public class OneToOneMappedByTest {
     /** A required inverse side has no column to hold NOT NULL: said, and written without one. */
     @Test
     public void aRequiredInverseSideIsSaid() throws Exception {
-        File project = project(model("vipProfile", "").replace("customer: Customer @OneToOne", "customer: Customer! @OneToOne"));
+        File project = project(
+                model("vipProfile", "").replace("customer: Customer @OneToOne", "customer: Customer! @OneToOne"));
         String log = run(project);
 
-        assertTrue(log.contains("VipProfile.customer: a required (!) @OneToOne(mappedBy=\"vipProfile\") is not enforced"), log);
+        assertTrue(
+                log.contains("VipProfile.customer: a required (!) @OneToOne(mappedBy=\"vipProfile\") is not enforced"),
+                log);
         String profile = read(project, "VipProfile.java");
         assertTrue(profile.contains("@OneToOne(mappedBy = \"vipProfile\")"), profile);
         assertFalse(profile.contains("@JoinColumn"), profile);
@@ -152,8 +158,10 @@ public class OneToOneMappedByTest {
     /** A back field that is itself the inverse side holds no key either. */
     @Test
     public void aMappedByNamingAnotherInverseSideIsSaid() throws Exception {
-        File project = project(model("vipProfile", "").replace(
-                "vipProfile: VipProfile @OneToOne @cascade(ALL)", "vipProfile: VipProfile @OneToOne(mappedBy=\"customer\")"));
+        File project = project(model("vipProfile", "")
+                .replace(
+                        "vipProfile: VipProfile @OneToOne @cascade(ALL)",
+                        "vipProfile: VipProfile @OneToOne(mappedBy=\"customer\")"));
         String log = run(project);
 
         assertTrue(log.contains("names Customer.vipProfile, which holds no key column either"), log);
@@ -217,7 +225,8 @@ public class OneToOneMappedByTest {
         System.setProperty("elasticore.ddl.now", "20260101000000");
         run(project);
 
-        Files.write(new File(project, "src/main/resources/blueprint/dgshop/model/model.yml").toPath(),
+        Files.write(
+                new File(project, "src/main/resources/blueprint/dgshop/model/model.yml").toPath(),
                 model("vipProfile").getBytes(StandardCharsets.UTF_8));
         System.setProperty("elasticore.ddl.now", "20260102000000");
         run(project);
@@ -294,7 +303,9 @@ public class OneToOneMappedByTest {
     private static Path findUnder(File root, String name) throws IOException {
         if (!root.isDirectory()) return null;
         try (Stream<Path> all = Files.walk(root.toPath())) {
-            return all.filter(p -> p.getFileName().toString().equals(name)).findFirst().orElse(null);
+            return all.filter(p -> p.getFileName().toString().equals(name))
+                    .findFirst()
+                    .orElse(null);
         }
     }
 

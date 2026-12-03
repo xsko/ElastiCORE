@@ -252,7 +252,8 @@ public class MapperBaseRules implements CodeRules {
             // The side of a one-to-one the other row holds the key of (@OneToOne(mappedBy=...)): JPA
             // does not write it, so a key sent for it would be dropped on save. Not written in v3; the
             // 2.x output, which gives that side a column, still writes it.
-            boolean inverseKey = !code.compatible() && relation != null
+            boolean inverseKey = !code.compatible()
+                    && relation != null
                     && JpaEntityAnnotationRules.inverseOneToOne(e, relation) != null;
             if (relType == null) relType = e.typeOfField(relField);
             String pk = relType == null ? null : e.pkFieldOf(relType);
