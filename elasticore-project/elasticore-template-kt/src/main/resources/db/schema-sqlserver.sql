@@ -333,6 +333,7 @@ CREATE TABLE shop_agent (
     secret NVARCHAR(255) NOT NULL,
     grade NVARCHAR(10),
     phone NVARCHAR(147),
+    address NVARCHAR(200),
     phone_bidx NVARCHAR(22),
     PRIMARY KEY (agent_id)
 );
@@ -496,6 +497,7 @@ CREATE TABLE shop_ticket (
     ticket_id NVARCHAR(36) NOT NULL,
     agent_agent_id BIGINT,
     subject NVARCHAR(100) NOT NULL,
+    contact_tel NVARCHAR(20),
     status NVARCHAR(3),
     billing NVARCHAR(3),
     closed_at DATETIMEOFFSET(6),
