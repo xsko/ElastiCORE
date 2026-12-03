@@ -394,6 +394,31 @@ public class MongoGenerationTest {
         assertTrue(said.contains("Rack.tags: a search on one element of a collection is not written"), said);
     }
 
+    /** MongoDB reads its search conditions as MyBatis does; what it says of them names mode: mongo. */
+    @Test
+    public void whatTheSearchSaysUnderMongoNamesMongo() throws Exception {
+        File written = project(
+                String.join(
+                        "\n",
+                        "entity:",
+                        "  Rack:",
+                        "    meta: entity @expose(20) @access(*=public)",
+                        "    fields:",
+                        "      rackId: long @id @sequence",
+                        "      rating: int @formula(\"(select 5)\") @search(eq)",
+                        "      tags: List<String> @search(eq)",
+                        ""),
+                "mongo");
+        String said = run(written, 0);
+        assertTrue(
+                said.contains("Rack.rating: a @formula field is not searched under mode: mongo"
+                        + " - it is not a value of the document."),
+                said);
+        assertTrue(said.contains("Rack.tags: a search on one element of a collection is not written for MongoDB"), said);
+        assertFalse(said.contains("mode: mybatis"), said);
+        assertFalse(said.contains("for MyBatis"), said);
+    }
+
     /**
      * The search DTO flattens every relation's id onto itself, searchable by equality. The inverse side of a
      * one-to-one stores nothing in its document, so MongoDB cannot apply that condition: it is left out without a

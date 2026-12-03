@@ -134,7 +134,8 @@ public class SchemaInfoGenerationTest {
                 // Sorted by what the response shows - and, under MyBatis and MongoDB, what the query has.
                 assertTrue(item.contains("          \"name\",\n"), what + "\n" + item);
                 if (!run[0].equals("jpa")) {
-                    assertTrue(log.contains("@search(words: ...) is not searched under mode: mybatis"), what);
+                    // Named for the mode it is said under.
+                    assertTrue(log.contains("@search(words: ...) is not searched under mode: " + run[0]), what);
                 }
             } finally {
                 delete(project);

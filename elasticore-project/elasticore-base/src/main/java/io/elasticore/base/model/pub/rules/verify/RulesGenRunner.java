@@ -2106,6 +2106,8 @@ public final class RulesGenRunner {
                 // Over MongoDB a search is the repository's Criteria, read off
                 // the same conditions MyBatis reads; the mapper gets no toSpec.
                 if (!searchDtoWritten) return;
+                // Read as MyBatis reads them; what the rules say names this mode.
+                spec.config(io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules.MODE, "mongo");
                 SourceCode conditions = sectionEngine("mybatis-search")
                         .run(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules.TARGET);
                 mongoSearch.put(

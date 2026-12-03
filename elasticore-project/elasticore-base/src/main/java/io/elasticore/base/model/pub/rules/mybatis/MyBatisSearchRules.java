@@ -53,17 +53,18 @@ public class MyBatisSearchRules implements CodeRules {
         if (f.hasDsl("formula")) {
             if (written) {
                 SourceCode.dslWarnOnce(String.format(
-                        "[%s] %s.%s: a @formula field is not searched under mode: mybatis"
-                                + " - it is not a column of the table.",
-                        e.domainClassName(), e.getName(), f.name()));
+                        "[%s] %s.%s: a @formula field is not searched under mode: %s"
+                                + " - it is not a %s.",
+                        e.domainClassName(), e.getName(), f.name(), mode(e),
+                        MONGO.equals(mode(e)) ? "value of the document" : "column of the table"));
             }
             return;
         }
         if (SearchDtoBaseRules.wordsOf(f) != null) {
             SourceCode.dslWarnOnce(String.format(
-                    "[%s] %s.%s: @search(words: ...) is not searched under mode: mybatis"
+                    "[%s] %s.%s: @search(words: ...) is not searched under mode: %s"
                             + " - the 3.0 JPA code (Java, Kotlin) searches by it.",
-                    e.domainClassName(), e.getName(), f.name()));
+                    e.domainClassName(), e.getName(), f.name(), mode(e)));
             return;
         }
 
@@ -119,8 +120,9 @@ public class MyBatisSearchRules implements CodeRules {
                 if (written) {
                     SourceCode.dslWarnOnce(String.format(
                             "[%s] %s.%s: a search on one element of a collection is not"
-                                    + " written for MyBatis; the condition is left out.",
-                            e.domainClassName(), e.getName(), f.name()));
+                                    + " written for %s; the condition is left out.",
+                            e.domainClassName(), e.getName(), f.name(),
+                            MONGO.equals(mode(e)) ? "MongoDB" : "MyBatis"));
                 }
                 return;
             }
@@ -132,6 +134,19 @@ public class MyBatisSearchRules implements CodeRules {
             // Marked, so that a mapper which cannot apply it leaves it out without a word (isDerived).
             c.line(BLOCK, "%s\t%s\t%s\t%s\t%s", op, path, prop, type, DERIVED);
         }
+    }
+
+    /**
+     * The setting of a search DTO's spec that names the mode its conditions are read for - "mybatis" or "mongo" -
+     * which the warnings name. Set by the generator; MyBatis when it is not set.
+     */
+    public static final String MODE = "elasticore.searchMode";
+
+    static final String MONGO = "mongo";
+
+    /** The mode the conditions are read for: "mongo", or "mybatis". */
+    static String mode(EntitySpec e) {
+        return MONGO.equals(e.config(MODE)) ? MONGO : "mybatis";
     }
 
     /** The fifth word of a condition @expose derived, not the developer's @search (issue 408). */
