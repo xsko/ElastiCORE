@@ -306,9 +306,9 @@ public class MongoRepositoryRules implements CodeRules {
     }
 
     /**
-     * The search conditions the runner handed over: operator, path, property, type. The "derived" mark of one
-     * @expose derived (MyBatisSearchRules.isDerived) is dropped: MyBatisSearchRules already left out, without a
-     * word, a derived one MongoDB cannot apply.
+     * The search conditions the runner handed over: operator, path, property, type. The "derived" mark of a
+     * condition the search DTO derived (MyBatisSearchRules.isDerived) is dropped: MyBatisSearchRules already left
+     * out, without a word, a derived one MongoDB cannot apply.
      */
     // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
     @SuppressWarnings("StringSplitter")
