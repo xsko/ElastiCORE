@@ -1787,6 +1787,96 @@ public class ContractTestsTest {
                 log);
     }
 
+    /** The mask's options (issue 355) and scope = LIST (issue 392). */
+    private static final String[] MASK_OPTIONS = {
+        "annotations:",
+        "  maskacct: \"@dto:io.elasticore.springboot3.mask.Mask(value = io.elasticore.springboot3.mask.MaskType.DIGITS,"
+                + " tail = 4)\"",
+        "  masklist: \"@dto:io.elasticore.springboot3.mask.Mask(value = io.elasticore.springboot3.mask.MaskType.PHONE,"
+                + " scope = io.elasticore.springboot3.mask.MaskScope.LIST)\"",
+        "  maskparts: \"@dto:io.elasticore.springboot3.mask.Mask(value = io.elasticore.springboot3.mask.MaskType.PARTS,"
+                + " keep = 1)\""
+    };
+
+    private static final String MASKED_OPTIONS = String.join(
+            "\n",
+            "entity:",
+            "  Contact:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      contactId: long @id @sequence",
+            "      name:      string(30)!",
+            "      account:   string(20) @env:maskacct",
+            "      tel:       string(20) @env:masklist",
+            "      address:   string(40) @env:maskparts",
+            "");
+
+    /**
+     * An annotation with options is tested with the runtime's function of the DTO field's own annotation, as the
+     * generated update compares with it. A field masked in lists only: the read shows the value sent, the search and
+     * the export what the mask makes of it.
+     */
+    @Test
+    public void maskOptionsAndAListScopeAreTestedOverTheApi() throws Exception {
+        File project = project(MASKED_OPTIONS, "contract", "jpa", MASK_OPTIONS);
+        String log = run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/ContactContractTest.java");
+        String account = method(t, "accountIsShownMasked");
+        assertTrue(account.contains("        String sent = digits(12);\n"), account);
+        assertTrue(
+                account.contains("        String masked = masked(sent, io.elasticore.springboot3.mask.Masks.of(")
+                        && account.contains("ContactDTO.class, \"account\").apply(sent));\n"),
+                account);
+        assertTrue(account.contains("        assertMasked(read(CONTACT, id), \"account\", masked);\n"), account);
+        assertTrue(
+                method(t, "accountSentBackMaskedKeepsTheStoredValue")
+                        .contains("        assertUpdated(put(CONTACT, obj(\"contactId\", id, \"account\", masked)));\n"),
+                t);
+        // PARTS: a value of two parts, so that keep = 1 shows the second masked.
+        assertTrue(method(t, "addressIsShownMasked").contains("        String sent = text(6) + \" \" + text(6);\n"), t);
+
+        String tel = method(t, "telIsMaskedInListsOnly");
+        assertTrue(
+                tel.contains("ContactDTO.class, \"tel\").apply(sent));\n"
+                        + "        assertValue(read(CONTACT, id), \"tel\", sent);\n"
+                        + "        assertFoundMasked(search(CONTACT, obj(\"contactId\", id)), \"contactId\", id, \"tel\","
+                        + " masked);\n"),
+                tel);
+        assertFalse(t.contains("telIsShownMasked"), t);
+        // A row of a list sent back carries masked text: the round trip is tested whatever the scope.
+        assertTrue(t.contains("void telSentBackMaskedKeepsTheStoredValue()"), t);
+        String exported = method(t, "telIsExportedMasked");
+        assertTrue(
+                exported.contains("ContactDTO.class, \"tel\").apply(sent);\n"
+                        + "        Map<String, Object> export = obj(\"search\", obj(\"contactId\", id), \"columns\","
+                        + " list(\"contactId\", \"tel\"), \"headers\", list(\"contactId\", \"tel\"));\n"
+                        + "        assertExportedMasked(exportOf(CONTACT, export), id, masked);\n"),
+                exported);
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                s.contains("    protected void assertExportedMasked(MvcResult result, Object id, String masked)"
+                        + " throws Exception {\n"),
+                s);
+        assertFalse(log.contains("names no MaskType constant"), log);
+
+        // Kotlin: the class literal of Kotlin, the same checks.
+        File kt = project(MASKED_OPTIONS, "contract", "jpa", MASK_OPTIONS);
+        run(kt, "layered", "kotlin");
+        String k = read(kt, "src/test/kotlin/com/acme/shop/ContactContractTest.kt");
+        assertTrue(method(k, "telIsMaskedInListsOnly").contains("ContactDTO::class.java, \"tel\").apply(sent))\n"), k);
+        assertTrue(
+                method(k, "telIsExportedMasked").contains("        assertExportedMasked(exportOf(CONTACT, export), id, masked)\n"),
+                k);
+        assertTrue(
+                read(kt, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt")
+                        .contains("    protected fun assertExportedMasked(result: MvcResult, id: Any?, masked: String) {\n"));
+
+        // Without a field masked in lists only, the support class has no check of it: what it was.
+        File plain = project(PRIVATE, "contract", "jpa", MASKS);
+        run(plain, "hexagonal", "java");
+        assertFalse(read(plain, "src/test/java/com/acme/shop/ShopContractSupport.java").contains("assertExportedMasked"));
+    }
+
     /** The same tests in Kotlin; over MyBatis nothing is written out first; over MongoDB the document is read. */
     @Test
     public void maskAndEncryptInKotlinOverMyBatisAndOverMongoDb() throws Exception {
