@@ -287,7 +287,11 @@ public final class ErrorMessages {
      */
     public Map<String, Object> fieldError(jakarta.validation.ConstraintViolation<?> violation) {
         String field = String.valueOf(violation.getPropertyPath());
-        String code = violation.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName();
+        String code = violation
+                .getConstraintDescriptor()
+                .getAnnotation()
+                .annotationType()
+                .getSimpleName();
         return fieldError(field, code, violation(code + "." + field, violation, violation.getMessage()), violation);
     }
 

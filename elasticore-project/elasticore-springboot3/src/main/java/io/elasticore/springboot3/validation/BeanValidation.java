@@ -289,7 +289,9 @@ public final class BeanValidation {
             jakarta.validation.ConstraintViolation<?> v = violationOf(error);
             if (v == null) return values;
             jakarta.validation.metadata.ConstraintDescriptor<?> descriptor = v.getConstraintDescriptor();
-            Class<?> type = descriptor.getAnnotation() == null ? null : descriptor.getAnnotation().annotationType();
+            Class<?> type = descriptor.getAnnotation() == null
+                    ? null
+                    : descriptor.getAnnotation().annotationType();
             if (type == null || !isBuiltIn(type)) return values;
             boolean decimal = "DecimalMin".equals(type.getSimpleName()) || "DecimalMax".equals(type.getSimpleName());
             for (Map.Entry<String, Object> a : new TreeMap<String, Object>(descriptor.getAttributes()).entrySet()) {
@@ -341,7 +343,8 @@ public final class BeanValidation {
             }
             Class<?> type = ClassUtils.getUserClass(v.getLeafBean().getClass());
             // An entity behind a Hibernate proxy (Item$HibernateProxy$...): the entity's own class.
-            while (type.getName().contains("$HibernateProxy$") && type.getSuperclass() != null) type = type.getSuperclass();
+            while (type.getName().contains("$HibernateProxy$") && type.getSuperclass() != null)
+                type = type.getSuperclass();
             return type.getSimpleName() + "." + last.getName();
         }
 

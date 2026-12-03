@@ -237,7 +237,10 @@ public class RequestShapeErrorsTest {
                 .andExpect(jsonPath("$.fieldErrors[0].values.min").doesNotExist());
         // The parameter's violation is reached (Spring hands it out only by its own type): its
         // built-in message is said again in the request's language.
-        mvc.perform(get("/sized").param("number", "0").accept(MediaType.APPLICATION_JSON).header("Accept-Language", "ko"))
+        mvc.perform(get("/sized")
+                        .param("number", "0")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .header("Accept-Language", "ko"))
                 .andExpect(jsonPath("$.fieldErrors[0].message").value("1 이상이어야 합니다"));
         // A value its type refused has no constraint behind it: no values.
         mvc.perform(json("{\"count\":\"abc\"}"))

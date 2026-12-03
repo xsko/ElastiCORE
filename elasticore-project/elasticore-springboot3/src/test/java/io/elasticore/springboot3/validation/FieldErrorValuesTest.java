@@ -47,15 +47,26 @@ public class FieldErrorValuesTest {
 
     /** Named as the crm model's type, so its labels are found: Account.annualRevenue. */
     public static class Account {
-        @Max(100) public Long annualRevenue;
-        @Size(max = 5) public String name;
-        @Size(min = 2, max = 4) public String code;
-        @NotNull public String owner = "x";
-        @Pattern(regexp = "[a-z]+") public String slug;
+        @Max(100)
+        public Long annualRevenue;
+
+        @Size(max = 5)
+        public String name;
+
+        @Size(min = 2, max = 4)
+        public String code;
+
+        @NotNull
+        public String owner = "x";
+
+        @Pattern(regexp = "[a-z]+")
+        public String slug;
     }
 
     public static class Opportunity {
-        @Valid public List<Account> accounts = new ArrayList<Account>();
+        @Valid
+        public List<Account> accounts = new ArrayList<Account>();
+
         public List<@Size(max = 2) String> tags = new ArrayList<String>();
     }
 
@@ -81,8 +92,11 @@ public class FieldErrorValuesTest {
     }
 
     public static class Priced {
-        @DecimalMin("0.01") public BigDecimal price;
-        @Code(table = "t_internal_codes") public String code;
+        @DecimalMin("0.01")
+        public BigDecimal price;
+
+        @Code(table = "t_internal_codes")
+        public String code;
     }
 
     private static LocalValidatorFactoryBean validator;
@@ -138,32 +152,47 @@ public class FieldErrorValuesTest {
         Account named = new Account();
         named.name = "too long";
         // Size's min left at its default (0) is not a value the constraint declares.
-        assertEquals(values("max", 5), messages.fieldError(fieldError(named, "account", "name")).get("values"));
+        assertEquals(
+                values("max", 5),
+                messages.fieldError(fieldError(named, "account", "name")).get("values"));
 
         Account coded = new Account();
         coded.code = "x";
-        assertEquals(values("max", 4, "min", 2), messages.fieldError(fieldError(coded, "account", "code")).get("values"));
+        assertEquals(
+                values("max", 4, "min", 2),
+                messages.fieldError(fieldError(coded, "account", "code")).get("values"));
 
         Account slugged = new Account();
         slugged.slug = "NO";
         // A text value is a value too; flags (an array) and Bean Validation's own attributes are not.
-        assertEquals(values("regexp", "[a-z]+"), messages.fieldError(fieldError(slugged, "account", "slug")).get("values"));
+        assertEquals(
+                values("regexp", "[a-z]+"),
+                messages.fieldError(fieldError(slugged, "account", "slug")).get("values"));
 
         Account unowned = new Account();
         unowned.owner = null;
-        assertEquals(values(), messages.fieldError(fieldError(unowned, "account", "owner")).get("values"));
+        assertEquals(
+                values(),
+                messages.fieldError(fieldError(unowned, "account", "owner")).get("values"));
     }
 
     @Test
     public void zeroSaysTheFieldByItsLabelInTheResponsesLanguage() {
         LocaleContextHolder.setLocale(Locale.ENGLISH);
-        assertEquals("Annual revenue can be at most 100",
-                messages.fieldError(fieldError(revenue(101), "account", "annualRevenue")).get("message"));
+        assertEquals(
+                "Annual revenue can be at most 100",
+                messages.fieldError(fieldError(revenue(101), "account", "annualRevenue"))
+                        .get("message"));
         LocaleContextHolder.setLocale(Locale.KOREAN);
-        assertEquals("연 매출은(는) 100 이하여야 합니다",
-                messages.fieldError(fieldError(revenue(101), "account", "annualRevenue")).get("message"));
+        assertEquals(
+                "연 매출은(는) 100 이하여야 합니다",
+                messages.fieldError(fieldError(revenue(101), "account", "annualRevenue"))
+                        .get("message"));
         // The detail's prefix, "annualRevenue: ...", is the owned ApiErrors' and stays the path.
-        assertEquals("annualRevenue", messages.fieldError(fieldError(revenue(101), "account", "annualRevenue")).get("field"));
+        assertEquals(
+                "annualRevenue",
+                messages.fieldError(fieldError(revenue(101), "account", "annualRevenue"))
+                        .get("field"));
     }
 
     @Test
@@ -176,7 +205,9 @@ public class FieldErrorValuesTest {
         assertEquals("name은(는) 5자까지", messages.text(fieldError(named, "account", "name")));
         // Japanese is translated (crm-messages_ja) but has no label file: the name.
         LocaleContextHolder.setLocale(Locale.JAPANESE);
-        assertEquals("annualRevenue can be at most 100", messages.text(fieldError(revenue(101), "account", "annualRevenue")));
+        assertEquals(
+                "annualRevenue can be at most 100",
+                messages.text(fieldError(revenue(101), "account", "annualRevenue")));
     }
 
     @Test
@@ -200,12 +231,14 @@ public class FieldErrorValuesTest {
         assertEquals("Max", entry.get("code"));
         assertEquals("연 매출은(는) 100 이하여야 합니다", entry.get("message"));
         assertEquals(values("value", 100L), entry.get("values"));
-        assertEquals(new ArrayList<String>(List.of("field", "code", "message", "values")),
+        assertEquals(
+                new ArrayList<String>(List.of("field", "code", "message", "values")),
                 new ArrayList<String>(entry.keySet()));
 
         LocaleContextHolder.setLocale(Locale.ENGLISH);
-        assertEquals("Annual revenue can be at most 100", messages.violation("Max.annualRevenue",
-                violation(revenue(101)), "must be less than or equal to 100"));
+        assertEquals(
+                "Annual revenue can be at most 100",
+                messages.violation("Max.annualRevenue", violation(revenue(101)), "must be less than or equal to 100"));
     }
 
     /** The application named the field in its own messages, Spring's way (annualRevenue=...): its name is kept. */
@@ -233,11 +266,14 @@ public class FieldErrorValuesTest {
     public void aDecimalBoundIsANumberAndAnOwnConstraintCarriesNoValues() {
         Priced cheap = new Priced();
         cheap.price = new BigDecimal("0.001");
-        assertEquals(values("value", new BigDecimal("0.01")),
+        assertEquals(
+                values("value", new BigDecimal("0.01")),
                 messages.fieldError(fieldError(cheap, "priced", "price")).get("values"));
         Priced coded = new Priced();
         coded.code = "X1";
-        assertEquals(values(), messages.fieldError(fieldError(coded, "priced", "code")).get("values"));
+        assertEquals(
+                values(),
+                messages.fieldError(fieldError(coded, "priced", "code")).get("values"));
     }
 
     /** A list's element (tags[0]) is not a field of a type: no label key, its name stays. */
@@ -264,8 +300,8 @@ public class FieldErrorValuesTest {
         assertTrue(BeanValidation.valuesOf("not a violation").isEmpty());
         assertTrue(BeanValidation.valuesOf(null).isEmpty());
         assertNull(BeanValidation.labelKeyOf(null));
-        FieldError bound = new FieldError("account", "annualRevenue", "x", true,
-                new String[] {"typeMismatch"}, null, "must be a number");
+        FieldError bound = new FieldError(
+                "account", "annualRevenue", "x", true, new String[] {"typeMismatch"}, null, "must be a number");
         assertTrue(messages.fieldError(bound).get("values") instanceof Map<?, ?> m && m.isEmpty());
         assertNull(BeanValidation.labelKeyOf(bound));
     }

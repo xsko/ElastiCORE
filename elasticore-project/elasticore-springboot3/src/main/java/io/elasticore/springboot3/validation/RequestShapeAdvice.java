@@ -275,7 +275,8 @@ public class RequestShapeAdvice {
 
     private static Class<?> violationType() {
         try {
-            return Class.forName("jakarta.validation.ConstraintViolation", false, RequestShapeAdvice.class.getClassLoader());
+            return Class.forName(
+                    "jakarta.validation.ConstraintViolation", false, RequestShapeAdvice.class.getClassLoader());
         } catch (ClassNotFoundException | LinkageError none) {
             return null;
         }
