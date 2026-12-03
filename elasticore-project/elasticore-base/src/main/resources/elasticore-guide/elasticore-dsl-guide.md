@@ -920,7 +920,8 @@ Ossie has only 10 DataTypes: `String`, `Integer`, `Decimal`, `Float`, `Boolean`,
 - **Do not use types that are not in the table.** A type in the table already says the same thing: `short` and `byte` are `int`, `char` is `string(1)`,
   `OffsetDateTime` and `ZonedDateTime` are `timestamp`, and a UUID key is `string @id @genid` (without a length it is `UUID.randomUUID()`).
 - Every type in the table above is verified by generation, storage and an HTTP round trip in `catalog/model/reading.yml` of `elasticore-template-ddd`
-  (`TypeRoundTripTest`; `html`, which a write cleans, by `board`'s `BoardHtmlTest`). In earlier versions, `timestamp`, `clob`, `json`, `blob` and `decimal` (without a size) were
+  (`TypeRoundTripTest`; `html`, which a write cleans, and `text` - its `contentText` - by `board`'s `BoardHtmlTest`:
+  the module lists Oracle, which has no TEXT, so `reading.yml` holds no `text` field). In earlier versions, `timestamp`, `clob`, `json`, `blob` and `decimal` (without a size) were
   written into the entity as the DSL word itself (`private timestamp at;`) and did not compile - fixed in 3.0.260925.
 - The table is based on the 3.0 rule engine (`elcore3`). The output of the 2.x generator (`elcore`) has not changed
   (`timestamp` is `Instant` in 2.x too). `clob` / `blob` are text / bytea on PostgreSQL, clob / blob on Oracle - in the row, not a `@Lob` (before 3.0.261116-rc16; PostgreSQL kept only its number).
