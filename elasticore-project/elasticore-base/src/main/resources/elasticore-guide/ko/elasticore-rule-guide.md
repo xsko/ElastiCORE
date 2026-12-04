@@ -2036,7 +2036,7 @@ relationships:
 | `@id` 필드 (복합 키 포함) | `primary_key` | |
 | `@unique`, `@Index(unique="true")` | `unique_keys` | 데이터셋 필드의 컬럼 이름으로 - `columnList` 의 속성 이름(`seatNo`)은 그 필드의 컬럼(`seat_no`, `@column` 이면 그 이름), 컬럼 이름은 대소문자와 상관없이 그 필드의 것(`@column(HALL_ID)` 이면 `HALL_ID`), 그 밖의 이름은 Hibernate 처럼(`seqCd` → `seq_cd`). 같은 키는 한 번. 내보내기에서 빠지는 컬럼(`@password`, `@writeonly`, `@sensitive`)이 든 키는 통째로 쓰지 않고 `[ossie]` 경고를 냅니다 - 나머지 컬럼만으로는 다른 키이고, 유일하지 않습니다 |
 | 값 필드 | `fields[]` + `expression.sql`(컬럼) + `datatype` | 타입 대응은 DSL 가이드 "값 타입 한눈에" 표 |
-| `@formula(sql)` | `expression` = 그 SQL | 계산 컬럼. 식이면 `expression.sql`, 서브쿼리(SELECT)가 들어 있으면 `dialects` 의 `ANSI_SQL` 항목 하나 - 아래 "식의 형태" |
+| `@formula(sql)` | `expression` = 그 SQL | 계산 컬럼. 식이면 `expression.sql`, 서브쿼리(SELECT)가 들어 있으면 `nonportable_dialects` 의 `ANSI_SQL` 항목 하나 - 아래 "식의 형태" |
 | `@extend(Parent)` 의 필드 | 자식 dataset 의 `fields` | 상속된 컬럼도 그 테이블에 있으므로 |
 | `@Embedded` 값 객체 | 그 컬럼들 (`deliveryAddress.city`) | `@embedded(prefix)` 면 `prefix_city` |
 | enum 필드 | `datatype: String` + `ai_context: "Codes: PLC = Placed, ..."`, 그리고 확장에 데이터로: `{"enumeration": "OrderStatus", "codes": {"PLC": "Placed", ...}}`. 언어별 라벨 컬럼(`label_en`, DSL 가이드 "enumeration 의 다른 언어 라벨")이 있으면 `ai_context` 에 `PLC = Placed (ja: 注文済み, ko: 주문됨)`, `codes` 옆에 `"code_labels": {"PLC": {"ja": "注文済み", "ko": "주문됨"}, ...}` | 테이블에는 코드만 있으므로 뜻을 함께 - 사람에게는 문장, 프로그램에게는 객체 |
@@ -2049,10 +2049,10 @@ relationships:
 | `metrics:` 의 지표 | 엔티티 하나: 그 dataset 의 `metrics[]`. 두 엔티티 이상의 지표를 계산: 모델의 `metrics[]` (`expression.sql`, `datatype`, `description`) | 선언한 것만. 문법은 DSL 가이드 "업무 지표". 아래 "지표가 들어가는 곳" |
 | `@terms(…)` (엔티티·필드·지표) | `ai_context.synonyms` | 업무 용어 |
 
-**식의 형태**: Ossie 의 `expression` 은 최상위 `sql` 과 `dialects` 목록 중 하나 이상을 가집니다. 최상위 `sql` 은
+**식의 형태**: Ossie 의 `expression` 은 최상위 `sql` 과 `nonportable_dialects` 목록 중 하나 이상을 가집니다. 최상위 `sql` 은
 이식 가능한 형태로, 스펙이 의미를 정의한 유일한 dialect 인 `OSSIE_SQL_2026` 으로 씁니다
 (`core-spec/expression_language.md` - 컬럼 참조, 산술·비교·논리 연산, `CASE WHEN`, 집계, `COALESCE`·`NULLIF`·`CAST`
-같은 함수). 둘 다 있으면 `sql` 이 우선합니다. `dialects` 의 dialect 이름은 자유 문자열이라 `ANSI_SQL` 같은 항목은 소비자가
+같은 함수). 둘 다 있으면 `sql` 이 우선합니다. `nonportable_dialects` 의 dialect 이름은 자유 문자열이라 `ANSI_SQL` 같은 항목은 소비자가
 **무시해도 됩니다**. 그래서 컬럼 이름인 필드 식과 `metrics:` 에서 만든 지표 식은 모두 최상위 `sql` 로 내보냅니다.
 `@formula` 는 식에 따라 갈립니다:
 
@@ -2063,7 +2063,7 @@ expression:
 
 # @formula("(select count(*) from ...)") - 서브쿼리
 expression:
-  dialects:
+  nonportable_dialects:
     - dialect: ANSI_SQL
       expression: "(select count(*) from ...)"
 ```
@@ -2072,7 +2072,7 @@ expression:
 없이 `ANSI_SQL` 항목 하나만 내보냅니다 - 읽는 쪽이 그 SQL 을 이해하면 쓰고, 아니면 건너뜁니다. `@formula` 필드는
 `nonportable_extensions` 에 `"formula": "database"` 가 붙어 데이터베이스가 계산하는 컬럼임을 알립니다.
 3.0.261027-rc2 까지는 모든 식을 `dialects` 목록으로 내보냈습니다(이식 가능한 식은 `dialect: OSSIE_SQL_2026`). Ossie 가 최상위
-`sql` 을 이식 가능한 형태로 정한 뒤(apache/ossie #617) 지금 형태로 바뀌었습니다 - 식의 내용은 같습니다.
+`sql` 을 이식 가능한 형태로 정한 뒤(apache/ossie #617) 지금 형태로 바뀌었습니다 - 식의 내용은 같습니다. 3.0.261203 까지 목록 이름은 `dialects` 였고, Ossie 가 `nonportable_dialects` 로 바꿨습니다(apache/ossie #817).
 
 **지표가 들어가는 곳**: Ossie 는 지표에 범위를 둡니다(스펙 "Metric Scoping"). 집계가 모두 엔티티 하나를 읽는 지표는 - 그 엔티티의
 지표끼리 계산한 `averageOrder: revenue / orderCount` 도 - 그 엔티티의 dataset 에 속합니다. dataset 의 `metrics` 에 쓰이고,

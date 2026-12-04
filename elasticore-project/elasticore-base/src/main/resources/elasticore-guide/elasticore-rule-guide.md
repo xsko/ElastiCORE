@@ -2036,7 +2036,7 @@ relationships:
 | `@id` field (including a composite key) | `primary_key` | |
 | `@unique`, `@Index(unique="true")` | `unique_keys` | By the column name of the dataset field - an attribute name in `columnList` (`seatNo`) becomes the column of that field (`seat_no`, or the `@column` name if there is one), a column name belongs to that field regardless of case (`HALL_ID` if `@column(HALL_ID)`), and any other name follows Hibernate (`seqCd` -> `seq_cd`). The same key appears once. A key that holds a column the export leaves out (`@password`, `@writeonly`, `@sensitive`) is not written at all, with a `[ossie]` warning - its other columns alone are another key, which is not unique |
 | Value field | `fields[]` + `expression.sql` (column) + `datatype` | The type mapping is the "Value types at a glance" table in the DSL guide |
-| `@formula(sql)` | `expression` = that SQL | A computed column. An expression goes in `expression.sql`; if it contains a subquery (SELECT), one `ANSI_SQL` entry in `dialects` - see "Form of the expression" below |
+| `@formula(sql)` | `expression` = that SQL | A computed column. An expression goes in `expression.sql`; if it contains a subquery (SELECT), one `ANSI_SQL` entry in `nonportable_dialects` - see "Form of the expression" below |
 | Fields of `@extend(Parent)` | `fields` of the child dataset | Because the inherited columns are also in that table |
 | `@Embedded` value object | Its columns (`deliveryAddress.city`) | `prefix_city` if `@embedded(prefix)` |
 | enum field | `datatype: String` + `ai_context: "Codes: PLC = Placed, ..."`, and as data in the extension: `{"enumeration": "OrderStatus", "codes": {"PLC": "Placed", ...}}`. With label columns per language (`label_en`, DSL guide "An enumeration's labels in other languages"): `PLC = Placed (ja: 注文済み, ko: 주문됨)` in `ai_context`, and `"code_labels": {"PLC": {"ja": "注文済み", "ko": "주문됨"}, ...}` beside `codes` | The table holds only codes, so the meaning goes with them - a sentence for a reader, an object for a program |
@@ -2049,10 +2049,10 @@ relationships:
 | A metric in `metrics:` | Over one entity: that dataset's `metrics[]`. Over the metrics of two or more entities: the model's `metrics[]` (`expression.sql`, `datatype`, `description`) | Only what you declare. The syntax is "Business metrics" in the DSL guide. See "Where a metric goes" below |
 | `@terms(…)` (entity, field, metric) | `ai_context.synonyms` | Business terms |
 
-**Form of the expression**: The Ossie `expression` has a top-level `sql` and/or a `dialects` list, at least one of them. The top-level `sql` is
+**Form of the expression**: The Ossie `expression` has a top-level `sql` and/or a `nonportable_dialects` list, at least one of them. The top-level `sql` is
 the portable form, written in `OSSIE_SQL_2026`, the only dialect whose meaning the spec defines
 (`core-spec/expression_language.md` - column references, arithmetic, comparison and logical operators, `CASE WHEN`, aggregates, functions such as `COALESCE`, `NULLIF` and `CAST`).
-If both are present, `sql` wins. The dialect name in `dialects` is a free string, so a consumer **may ignore** an entry such as `ANSI_SQL`.
+If both are present, `sql` wins. The dialect name in `nonportable_dialects` is a free string, so a consumer **may ignore** an entry such as `ANSI_SQL`.
 That is why field expressions that are column names and metric expressions built from `metrics:` are all exported as the top-level `sql`.
 `@formula` splits by expression:
 
@@ -2063,7 +2063,7 @@ expression:
 
 # @formula("(select count(*) from ...)") - a subquery
 expression:
-  dialects:
+  nonportable_dialects:
     - dialect: ANSI_SQL
       expression: "(select count(*) from ...)"
 ```
@@ -2072,7 +2072,7 @@ A subquery cannot be written in that language (spec "Not Supported in Expression
 without a top-level `sql` - the reader uses that SQL if it understands it, and skips it if not. A `@formula` field
 carries `"formula": "database"` in `nonportable_extensions` to say that the database computes the column.
 Up to 3.0.261027-rc2, every expression was exported as a `dialects` list (a portable expression was `dialect: OSSIE_SQL_2026`). After Ossie fixed the top-level
-`sql` as the portable form (apache/ossie #617), it changed to the current form - the content of the expression is the same.
+`sql` as the portable form (apache/ossie #617), it changed to the current form - the content of the expression is the same. Up to 3.0.261203 the list was named `dialects`; Ossie renamed it `nonportable_dialects` (apache/ossie #817).
 
 **Where a metric goes**: Ossie gives a metric a scope (spec "Metric Scoping"). A metric whose aggregates all read one entity - also arithmetic over
 that entity's metrics, such as `averageOrder: revenue / orderCount` - belongs to that entity's dataset. It is written in the dataset's `metrics`,
