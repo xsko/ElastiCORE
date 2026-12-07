@@ -188,6 +188,28 @@ public class PageSizeBoundTest {
         assertTrue(ktController.contains("searchDTO.pageSize = minOf(size, 100)"), ktController);
     }
 
+    /**
+     * On the runtime library's PageableObject (the init wizard's env.yml), which has no bound of its own so that
+     * 2.x search DTOs page on it as before, every 3.0 search DTO says its maximum - 1000 too.
+     */
+    @Test
+    public void onTheRuntimesInterfaceEverySearchSaysItsMaximum() throws Exception {
+        File project = project("jpa");
+        File env = new File(project, "src/main/resources/blueprint/pbdesk/env.yml");
+        String text = new String(Files.readAllBytes(env.toPath()), StandardCharsets.UTF_8);
+        text = text.replace(
+                "    j2ee: jakarta\n",
+                "    j2ee: jakarta\n    interface:\n      pageable: " + EntitySpec.RUNTIME_PAGEABLE_INTERFACE + "\n");
+        Files.write(env.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        assertEquals(0, run(project, "java", "layered", "elasticore.rules.v3", new ByteArrayOutputStream()));
+
+        String plain = found(project, "PbPlainSrchDTO.java");
+        assertTrue(plain.contains("import " + EntitySpec.RUNTIME_PAGEABLE_INTERFACE + ";"), plain);
+        assertTrue(plain.matches("(?s).*public int maxPageSize\\(\\) \\{\\s+return 1000;.*"), plain);
+        assertTrue(found(project, "PbSmallSrchDTO.java")
+                .matches("(?s).*public int maxPageSize\\(\\) \\{\\s+return 50;.*"));
+    }
+
     @Test
     public void theTwoXOutputIsAsItWas() throws Exception {
         File project = project("jpa");
@@ -226,6 +248,12 @@ public class PageSizeBoundTest {
                 .declaredMaxPageSize(50)
                 .pageableInterface(EntitySpec.RUNTIME_PAGEABLE_INTERFACE)
                 .overridesMaxPageSize());
+        // The runtime's has no bound of its own (2.x search DTOs page on it as before): a 3.0 one says even 1000.
+        EntitySpec runtime = new EntitySpec("Runtime1000")
+                .searchPageSize(20)
+                .pageableInterface(EntitySpec.RUNTIME_PAGEABLE_INTERFACE);
+        assertEquals(Integer.valueOf(1000), runtime.maxPageSize());
+        assertTrue(runtime.overridesMaxPageSize());
         assertFalse(new EntitySpec("Own")
                 .searchPageSize(20)
                 .declaredMaxPageSize(50)
