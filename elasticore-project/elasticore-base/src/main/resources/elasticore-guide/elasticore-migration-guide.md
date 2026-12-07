@@ -17,7 +17,9 @@ DSL form does. They are in the order of how likely they break the build or a cli
 2. **Check.** `./gradlew elcoreMigrationCheck` runs the next build with nothing written and writes
    `build/elasticore/migration-check.md`. For a project 3.0 generated, its section "Changes 3.1 makes in this project" lists
    what the subsections below find in your project, each with its subsection's title; the sections after it list conflicts,
-   files kept as yours and files removed, as for 2.x. The items come from the model, so a project already built with 3.1
+   files kept as yours and files removed, as for 2.x. The check does not run the DDL step or write `orm.xml`
+   (`mapping: xml`): the files they write (`db/schema-<db>.sql`, `META-INF/orm.xml`) are listed under "Not checked", not
+   as removed. The items come from the model, so a project already built with 3.1
    sees them again; once done, they need nothing more. The check reads a Java project; for a Kotlin project,
    `./gradlew elcoreValidate` lists the files the build would change.
 3. **Build.** `./gradlew build`. Fix what does not compile (the first subsection), resolve each `CONFLICT`, and take over what

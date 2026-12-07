@@ -17,7 +17,9 @@
 2. **점검.** `./gradlew elcoreMigrationCheck` 는 다음 빌드를 아무것도 쓰지 않고 돌려
    `build/elasticore/migration-check.md` 를 씁니다. 3.0 이 생성한 프로젝트라면 그 안의 "Changes 3.1 makes in this project"
    절이 아래 항목들이 이 프로젝트에서 찾은 것을 항목 제목(영문)과 함께 나열하고, 그 뒤의 절들은 2.x 때처럼 충돌, 개발자의
-   것으로 남는 파일, 지워지는 파일을 나열합니다. 항목은 모델에서 나오므로, 이미 3.1 로 빌드한 프로젝트에도 다시
+   것으로 남는 파일, 지워지는 파일을 나열합니다. 점검은 DDL 단계를 돌리지 않고 `orm.xml`(`mapping: xml`)도 쓰지
+   않습니다. 그 단계가 쓰는 파일(`db/schema-<db>.sql`, `META-INF/orm.xml`)은 지워지는 파일이 아니라 "Not checked"
+   절에 나옵니다. 항목은 모델에서 나오므로, 이미 3.1 로 빌드한 프로젝트에도 다시
    나옵니다. 한 번 처리했으면 더 할 것은 없습니다. 점검은 Java 프로젝트를 읽습니다. Kotlin 프로젝트는
    `./gradlew elcoreValidate` 가 빌드가 바꿀 파일을 나열합니다.
 3. **빌드.** `./gradlew build`. 컴파일되지 않는 것(첫 항목)을 고치고, `CONFLICT` 를 하나씩 풀고, `KEPT` 줄이 가리키는 것을

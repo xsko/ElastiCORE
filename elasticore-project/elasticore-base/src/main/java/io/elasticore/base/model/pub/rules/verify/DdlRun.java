@@ -117,43 +117,7 @@ final class DdlRun {
     }
 
     void run(DdlConfig project) throws IOException {
-        Map<String, Group> groups = new LinkedHashMap<String, Group>();
-        for (Part p : parts) {
-            if (!p.config.enabled()) continue;
-            Group g;
-            if (p.config.separate) {
-                // A domain of several models: one history for all of them.
-                g = groups.get("separate:" + p.domain);
-                if (g == null) groups.put("separate:" + p.domain, g = new Group(p.domain, p.root, "db/" + p.domain));
-                g.databases.addAll(p.config.databases);
-                g.migration |= p.config.migration;
-            } else {
-                g = groups.get("");
-                if (g == null) {
-                    groups.put("", g = new Group("the project", projectRoot, "db"));
-                    if (project.enabled()) {
-                        g.databases.addAll(project.databases);
-                        g.migration = project.migration;
-                    }
-                }
-                if (!project.enabled()) {
-                    g.databases.addAll(p.config.databases);
-                    g.migration |= p.config.migration;
-                } else {
-                    if (!new LinkedHashSet<Database>(p.config.databases).equals(g.databases)) {
-                        messages.add(String.format("[elcore3] ddl: domain %s names other databases than the project's, in the"
-                                + " project's schema - its tables are written for %s (ddl.separate: true for a database of its own)",
-                                p.domain, ids(g.databases)));
-                    }
-                    if (p.config.migration != g.migration) {
-                        messages.add(String.format("[elcore3] ddl: domain %s's ddl.migration is not the project's, whose history"
-                                + " it is in - the project's (%s) holds; ddl.separate: true for a history of its own",
-                                p.domain, g.migration ? "flyway" : "none"));
-                    }
-                }
-            }
-            g.parts.add(p);
-        }
+        Map<String, Group> groups = groups(project);
         if (groups.isEmpty()) return;
 
         JpaSchemaReader reader = null;
@@ -205,6 +169,70 @@ final class DdlRun {
         if (reader != null) {
             for (String w : reader.warnings()) messages.add("[elcore3] ddl: " + w);
         }
+    }
+
+    /**
+     * The full schemas a run would write, one per database of each group, handed to the writer with no text:
+     * where they go, known without reading a table. elcoreMigrationCheck, which does not run the DDL, passes
+     * these over (issue 448).
+     */
+    void schemaFiles(DdlConfig project) {
+        for (Group g : groups(project).values()) {
+            for (Database db : g.databases) writer.write(g.root, g.dir, schemaName(db), "sql", null);
+        }
+    }
+
+    /** The full schema's file name for a database, without its extension. */
+    private static String schemaName(Database db) {
+        return "schema-" + db.id;
+    }
+
+    /** The domains the DDL is written for, by the database they go to: the project's ("") or a separate one's. */
+    private Map<String, Group> groups(DdlConfig project) {
+        Map<String, Group> groups = new LinkedHashMap<String, Group>();
+        for (Part p : parts) {
+            if (!p.config.enabled()) continue;
+            Group g;
+            if (p.config.separate) {
+                // A domain of several models: one history for all of them.
+                g = groups.get("separate:" + p.domain);
+                if (g == null) {
+                    g = new Group(p.domain, p.root, "db/" + p.domain);
+                    groups.put("separate:" + p.domain, g);
+                }
+                g.databases.addAll(p.config.databases);
+                g.migration |= p.config.migration;
+            } else {
+                g = groups.get("");
+                if (g == null) {
+                    g = new Group("the project", projectRoot, "db");
+                    groups.put("", g);
+                    if (project.enabled()) {
+                        g.databases.addAll(project.databases);
+                        g.migration = project.migration;
+                    }
+                }
+                if (!project.enabled()) {
+                    g.databases.addAll(p.config.databases);
+                    g.migration |= p.config.migration;
+                } else {
+                    if (!new LinkedHashSet<Database>(p.config.databases).equals(g.databases)) {
+                        messages.add(String.format(
+                                "[elcore3] ddl: domain %s names other databases than the project's, in the"
+                                        + " project's schema - its tables are written for %s (ddl.separate: true for a database of its own)",
+                                p.domain, ids(g.databases)));
+                    }
+                    if (p.config.migration != g.migration) {
+                        messages.add(String.format(
+                                "[elcore3] ddl: domain %s's ddl.migration is not the project's, whose history"
+                                        + " it is in - the project's (%s) holds; ddl.separate: true for a history of its own",
+                                p.domain, g.migration ? "flyway" : "none"));
+                    }
+                }
+            }
+            g.parts.add(p);
+        }
+        return groups;
     }
 
     /** The JPA domains' entity sources, read once - for the DDL and for the index check. */
@@ -410,7 +438,7 @@ final class DdlRun {
                     + "-- choose. Run it with spring.sql.init.schema-locations on an empty database"
                     + (g.migration ? "; the migrations in migration/ build the same, step by step." : ".") + "\n\n"
                     + SchemaWriter.body(schema, db) + "\n";
-            writer.write(g.root, g.dir, "schema-" + db.id, "sql", body);
+            writer.write(g.root, g.dir, schemaName(db), "sql", body);
         }
         if (!g.migration) return;
 
