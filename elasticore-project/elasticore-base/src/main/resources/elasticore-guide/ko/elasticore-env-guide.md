@@ -466,12 +466,16 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
   insert·update 전 불변식, 삭제 가드, 루트와 새 멤버의 키(`@sequence`, `@genid`), 생성·수정 시각, 버전 비교(409),
   문서를 쓴 뒤 도메인 이벤트 발행.
 - id 로 가리키는 다른 애그리거트(`customerId`)는 id 만 저장하고, 객체(`order.customer`)는 그 id 로 문서와 함께 읽습니다
-  (`@DocumentReference(lookup = ...)`, Java 는 지연 로딩). 쓰지는 않으며, DTO 의 `@ref(customer.firstName)` 도 채워집니다.
+  (`@DocumentReference(lookup = ...)`, Java 는 지연 로딩, Kotlin 은 바로 - 문서마다 읽기 한 번 더). 쓰지는 않으며,
+  DTO 의 `@ref(customer.firstName)` 도 채워집니다.
 - 조회 포트는 MyBatis 처럼 검색 DTO 를 받습니다. 저장소 DSL 의 쿼리(`repository.yml`)는 쓰지 않습니다 (경고).
-- `outbox: true`: 서비스의 쓰기와 커맨드가 MongoDB 트랜잭션(`MongoTransactionManager`, 애플리케이션이 트랜잭션 매니저를
-  직접 선언하지 않으면 생성된 `<Domain>OutboxTransactions` 가 선언)에서 돌아, 이벤트는 변경과 함께 기록되거나 아예 안 됩니다.
-  **MongoDB 트랜잭션은 레플리카 셋이 필요합니다** - `--replSet` 으로 띄운 노드 하나면 충분하고, 단독 서버에서는 쓰기가
-  실패하며 애플리케이션이 시작할 때 경고합니다. 릴레이는 인스턴스 하나에서 돌리세요: MongoDB 에는 건너뛸 행 잠금이 없습니다.
+- `outbox: true`: 서비스의 쓰기와 커맨드가 도메인 자신의 매니저(`<domain>MongoTransactionManager`, 생성된
+  `<Domain>OutboxTransactions` 가 선언)로 MongoDB 트랜잭션에서 돌아, 이벤트는 변경과 함께 기록되거나 아예 안 됩니다.
+  **MongoDB 트랜잭션은 레플리카 셋이 필요합니다** (MongoDB 4.4 이상) - `--replSet` 으로 띄운 노드 하나면 충분하고, 단독
+  서버에서는 쓰기가 실패하며 애플리케이션이 시작할 때 경고합니다. 릴레이는 인스턴스 하나에서 돌리세요: MongoDB 에는
+  건너뛸 행 잠금이 없습니다. JPA·MyBatis 도메인이 함께 있으면 그 저장소의 트랜잭션 매니저를 직접 선언하세요(`@Primary`):
+  이 매니저가 있으면 Spring Boot 가 그것을 만들지 않습니다 (시작할 때 경고).
+- outbox 가 없으면 트랜잭션도 없습니다: `@TransactionalEventListener` 는 `fallbackExecution = true` 일 때만 이벤트를 듣습니다.
 `elasticore-template-ddd-mongo`(Java)와 `elasticore-template-kt-ddd-mongo`(Kotlin)가 이렇게 상점과 청구 도메인을 생성하고
 레플리카 셋(Testcontainers)에서 API 를 돌립니다.
 

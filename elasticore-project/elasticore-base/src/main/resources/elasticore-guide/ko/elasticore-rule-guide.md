@@ -513,7 +513,7 @@ elasticore:
 | `<Domain>OutboxRepository` | 미발행 100건을 순서대로 잠가서 읽는 조회 |
 | `<Domain>OutboxRecorder` | 모든 이벤트를 `BEFORE_COMMIT` 에 JSON 으로 기록 — 변경이 커밋되면 메시지도 있고, 롤백되면 없다 |
 | `<Domain>OutboxRelay` | `relay()`: 미발행 메시지를 `OutboxPublisher` 로 보내고 성공 시 발행 처리. 실패하면 그 애그리거트의 뒤 메시지는 멈추고(순서 보장) 다음 번에 재시도. `elasticore.outbox.max-attempts`(기본 10)번 실패한 메시지는 따로 빼 두어 뒤를 막지 않는다. `@Scheduled(fixedDelayString = "${elasticore.outbox.relay-delay-ms:5000}")` — 앱이 `@EnableScheduling` 하면 주기 실행 |
-| `<Domain>OutboxTransactions` | MongoDB 만 (`mode: mongo`, 3.1 부터): 서비스의 쓰기가 도는 `MongoTransactionManager` (애플리케이션이 트랜잭션 매니저를 선언하지 않았을 때), 그리고 서버가 레플리카 셋이 아니면 시작할 때 경고 - MongoDB 트랜잭션에는 레플리카 셋이 필요 (`--replSet` 노드 하나면 충분). 메시지는 시퀀스로 번호를 받는 문서이고, 릴레이는 바꾼 메시지를 하나씩 씀; 인스턴스 하나에서 돌릴 것 |
+| `<Domain>OutboxTransactions` | MongoDB 만 (`mode: mongo`, 3.1 부터): 도메인의 `MongoTransactionManager` (`<domain>MongoTransactionManager`, 도메인 코드의 모든 트랜잭션이 이름으로 지정), 그리고 서버가 레플리카 셋이 아니거나 - MongoDB 트랜잭션에는 레플리카 셋, MongoDB 4.4 이상이 필요 (`--replSet` 노드 하나면 충분) - 다른 저장소의 매니저가 빠지면 시작할 때 경고. 메시지는 시퀀스로 번호를 받는 문서이고, 릴레이는 바꾼 메시지를 하나씩 씀 (한 트랜잭션이 아님); 인스턴스 하나에서 돌릴 것 |
 
 애플리케이션이 쓰는 것은 전송 하나입니다:
 

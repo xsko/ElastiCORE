@@ -982,7 +982,9 @@ public class MongoGenerationTest {
         System.setProperty("elasticore.architecture", "hexagonal");
         run(project, 0);
         String transactions = read(project, "DgshopOutboxTransactions.java");
-        assertTrue(transactions.contains("@ConditionalOnMissingBean(TransactionManager.class)"), transactions);
+        assertTrue(transactions.contains("@Bean(name = \"dgshopMongoTransactionManager\")"), transactions);
+        assertFalse(transactions.contains("ConditionalOnMissingBean"), transactions);
+        assertTrue(transactions.contains("Spring Boot\""), transactions);
         assertTrue(transactions.contains("return new MongoTransactionManager(factory);"), transactions);
         assertTrue(
                 transactions.contains("public ApplicationListener<ApplicationReadyEvent> dgshopOutboxReplicaSetCheck("),
@@ -992,15 +994,34 @@ public class MongoGenerationTest {
                         || transactions.contains("neither a replica\""),
                 transactions);
         String service = read(project, "BasketCoreService.java");
-        assertTrue(service.contains("@Transactional\n    public BasketDTO save(BasketDTO dto) {"), service);
-        assertTrue(service.contains("@Transactional\n    public BasketDTO close("), service);
+        assertTrue(
+                service.contains(
+                        "@Transactional(\"dgshopMongoTransactionManager\")\n    public BasketDTO save(BasketDTO dto) {"),
+                service);
+        assertTrue(
+                service.contains("@Transactional(\"dgshopMongoTransactionManager\")\n    public BasketDTO close("),
+                service);
         String adapter = read(project, "BasketRepositoryAdapter.java");
         assertTrue(adapter.contains("outside.execute(status -> MongoSequences.next(mongo, sequence))"), adapter);
         assertTrue(read(project, "DgshopOutboxMessage.java").contains("@Document(collection = \"dgshop_outbox\")"));
         String repository = read(project, "DgshopOutboxRepository.java");
         assertTrue(repository.contains("public class DgshopOutboxRepository {"), repository);
         assertTrue(repository.contains("MongoSequences.next(mongo, COLLECTION)"), repository);
-        assertTrue(read(project, "DgshopOutboxRelay.java").contains("outbox.update(m);"));
+        String relay = read(project, "DgshopOutboxRelay.java");
+        assertTrue(relay.contains("outbox.update(m);"), relay);
+        // A batch is not one transaction: MongoDB would abort it after its time limit, its messages sent.
+        assertFalse(relay.contains("@Transactional"), relay);
+        assertTrue(
+                relay.contains("@Qualifier(\"dgshopMongoTransactionManager\") PlatformTransactionManager transactions"),
+                relay);
+        assertTrue(
+                repository.contains(
+                        "@Qualifier(\"dgshopMongoTransactionManager\") PlatformTransactionManager transactions"),
+                repository);
+        assertTrue(
+                adapter.contains(
+                        "@Qualifier(\"dgshopMongoTransactionManager\") PlatformTransactionManager transactions"),
+                adapter);
         assertNotNull(find(project, "BasketUseCase.java"));
     }
 
@@ -1022,7 +1043,13 @@ public class MongoGenerationTest {
             String adapter = readKt(project, "BasketRepositoryAdapter.kt");
             assertTrue(adapter.contains("override fun save(basket: Basket): Basket {"), adapter);
             assertTrue(adapter.contains("outside.execute { MongoSequences.next(mongo, sequence) }!!"), adapter);
-            assertTrue(readKt(project, "BasketCoreService.kt").contains("@Transactional\n    public open fun save("));
+            assertTrue(readKt(project, "BasketCoreService.kt")
+                    .contains("@Transactional(\"dgshopMongoTransactionManager\")\n    public open fun save("));
+            assertTrue(
+                    adapter.contains(
+                            "@Qualifier(\"dgshopMongoTransactionManager\") transactions: PlatformTransactionManager"),
+                    adapter);
+            assertFalse(readKt(project, "DgshopOutboxRelay.kt").contains("@Transactional"));
             assertNotNull(findKt(project, "DgshopOutboxTransactions.kt"), log);
             assertNotNull(findKt(project, "DgshopOutboxRepository.kt"), log);
             assertEquals("hexagonal".equals(architecture), findKt(project, "BasketUseCase.kt") != null, architecture);
@@ -1141,6 +1168,12 @@ public class MongoGenerationTest {
         File withIt = aggregate(false);
         named(withIt, "mongo-springboot, ddd-invariant, mongo-ddd");
         run(withIt, 0);
+        // outbox: true without ddd-outbox: the writes are transactional, so their manager is written all the same.
+        File noOutboxSet = aggregate(true);
+        named(noOutboxSet, "mongo-springboot, ddd-aggregate, ddd-repository-port, mongo-ddd");
+        run(noOutboxSet, 0);
+        assertTrue(read(noOutboxSet, "DgshopOutboxTransactions.java").contains("dgshopMongoTransactionManager"));
+        assertNull(find(noOutboxSet, "DgshopOutboxRelay.java"));
     }
 
     @Test

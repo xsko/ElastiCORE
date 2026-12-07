@@ -3,6 +3,7 @@ package ${packageName}
 ${messageImport}
 import io.elasticore.springboot3.mongo.MongoSequences
 import java.time.Instant
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.data.domain.Sort
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.core.query.Criteria
@@ -22,7 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate
 // Open: @Repository gets an exception-translation proxy, made by subclassing.
 open class ${className}(
     private val mongo: MongoTemplate,
-    transactions: PlatformTransactionManager
+    @Qualifier("${transactionManagerName}") transactions: PlatformTransactionManager
 ) {
 
     companion object {

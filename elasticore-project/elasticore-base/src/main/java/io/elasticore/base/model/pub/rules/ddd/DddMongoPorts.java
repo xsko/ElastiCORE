@@ -241,6 +241,7 @@ final class DddMongoPorts {
                 .add("private final ApplicationEventPublisher events;");
         if (transactional) {
             c.addImport("org.springframework.transaction.PlatformTransactionManager");
+            c.addImport("org.springframework.beans.factory.annotation.Qualifier");
             c.addImport("org.springframework.transaction.TransactionDefinition");
             c.addImport("org.springframework.transaction.support.TransactionTemplate");
             b.add("/** Draws a sequence's next number outside the outbox's transaction (next). */")
@@ -256,7 +257,10 @@ final class DddMongoPorts {
                         "public %s(%s repository, MongoTemplate mongo, ApplicationEventPublisher events%s%s) {",
                         DddRepositoryPortRules.adapterName(e),
                         repositoryClass,
-                        transactional ? ", PlatformTransactionManager transactions" : "",
+                        transactional
+                                ? ", @Qualifier(\"" + MongoDddRules.transactionManagerName(e)
+                                        + "\") PlatformTransactionManager transactions"
+                                : "",
                         auditor ? ", ObjectProvider<AuditorAware<?>> auditorAware" : "")
                 .add("    this.repository = repository;")
                 .add("    this.mongo = mongo;")

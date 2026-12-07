@@ -74,9 +74,14 @@ final class DddMongoPortsKt {
                         transactional || auditor ? "," : "");
         if (transactional) {
             c.addImport("org.springframework.transaction.PlatformTransactionManager");
+            c.addImport("org.springframework.beans.factory.annotation.Qualifier");
             c.addImport("org.springframework.transaction.TransactionDefinition");
             c.addImport("org.springframework.transaction.support.TransactionTemplate");
-            c.varLine("ctorList", "transactions: PlatformTransactionManager%s", auditor ? "," : "");
+            c.varLine(
+                    "ctorList",
+                    "@Qualifier(\"%s\") transactions: PlatformTransactionManager%s",
+                    MongoDddRules.transactionManagerName(e),
+                    auditor ? "," : "");
         }
         if (auditor) {
             c.addImport("org.springframework.beans.factory.ObjectProvider");

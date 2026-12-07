@@ -37,7 +37,7 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * needs a replica set; elsewhere nothing is transactional, as in the layered
  * MongoDB code.
  */
-public class MongoDddRules implements CodeRules {
+public class MongoDddRules implements CodeRules, io.elasticore.base.model.pub.rules.DomainArtifactContributor {
 
     /** Where the runner keeps an entity's listeners between the entity rules. */
     private static final String LISTENERS = "mongo.listeners";
@@ -67,6 +67,49 @@ public class MongoDddRules implements CodeRules {
 
     private static boolean on(String value) {
         return value != null && "true".equalsIgnoreCase(value.trim());
+    }
+
+    /**
+     * The bean name of the transaction manager a MongoDB domain's writes run in: named for the domain, and
+     * named by every transaction of its generated code, so another store's manager is never taken for it.
+     */
+    public static String transactionManagerName(EntitySpec e) {
+        return io.elasticore.base.model.pub.rules.base.RuleText.uncapital(e.domainClassName())
+                + "MongoTransactionManager";
+    }
+
+    /** As above, for a domain-level artifact. */
+    public static String transactionManagerName(DomainSpec d) {
+        return io.elasticore.base.model.pub.rules.base.RuleText.uncapital(d.className()) + "MongoTransactionManager";
+    }
+
+    /**
+     * The transaction manager of a domain whose writes are transactional, written with the rule set that
+     * makes them so - whatever else the selection names - and a word at startup when the server cannot run a
+     * transaction or another store's manager is left out.
+     */
+    @Override
+    public java.util.List<io.elasticore.base.model.pub.rules.ContributedArtifact> artifactsFor(DomainSpec d) {
+        if (!transactional(d)) return java.util.Collections.emptyList();
+        String ns = io.elasticore.base.model.pub.rules.ddd.DddOutboxRules.placement(d);
+        return java.util.Collections.singletonList(io.elasticore.base.model.pub.rules.ContributedArtifact.of(
+                        "outboxTransactions", ns, d.className() + "OutboxTransactions")
+                .orNamespace("entity"));
+    }
+
+    @Rule(value = "mongo-ddd-transactions", target = "outboxTransactions", order = 10)
+    void transactions(DomainSpec d) {
+        SourceCode c = ctx(d);
+        c.requireSyntaxAnyOf("mongo-ddd", Syntax.JAVA, Syntax.KOTLIN);
+        c.template("mongo_outboxTransactions");
+        c.var("packageName", io.elasticore.base.model.pub.rules.ddd.DddOutboxRules.outboxPackage(d))
+                .var("className", d.className() + "OutboxTransactions")
+                .var("domainName", d.className())
+                .var("transactionManagerName", transactionManagerName(d))
+                .var(
+                        "checkName",
+                        io.elasticore.base.model.pub.rules.base.RuleText.uncapital(d.className())
+                                + "OutboxReplicaSetCheck");
     }
 
     /** Before the MongoDB entity rules take JPA's annotations off (80): the listeners named so far. */
@@ -154,8 +197,9 @@ public class MongoDddRules implements CodeRules {
         c.template("mongo_port_service");
         boolean tx = transactional(e);
         // Written before each write method's head, at its indentation.
-        c.var("transactional", tx ? "@Transactional\n    " : "");
-        c.var(DddCommandRules.TRANSACTIONAL, tx ? "@Transactional" : "");
+        String annotation = "@Transactional(\"" + transactionManagerName(e) + "\")";
+        c.var("transactional", tx ? annotation + "\n    " : "");
+        c.var(DddCommandRules.TRANSACTIONAL, tx ? annotation : "");
         String root = e.getName();
         c.var("readBackOpen", "readBack(").var("readBackClose", ")");
         String id = c.syntax().getter("saved", e.pkField().name());

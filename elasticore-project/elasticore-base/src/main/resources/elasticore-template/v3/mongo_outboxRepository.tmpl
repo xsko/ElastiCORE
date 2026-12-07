@@ -4,6 +4,7 @@ ${messageImport}
 import io.elasticore.springboot3.mongo.MongoSequences;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -30,7 +31,8 @@ public class ${className} {
     /** Draws a message's number outside the transaction that records it (save). */
     private final TransactionTemplate outside;
 
-    public ${className}(MongoTemplate mongo, PlatformTransactionManager transactions) {
+    public ${className}(MongoTemplate mongo,
+            @Qualifier("${transactionManagerName}") PlatformTransactionManager transactions) {
         this.mongo = mongo;
         this.outside = new TransactionTemplate(transactions);
         this.outside.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);

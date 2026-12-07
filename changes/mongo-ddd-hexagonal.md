@@ -24,12 +24,17 @@
   - Commands load through the domain port and refuse a missing row with `NotFoundException`; nothing is discarded on a
     refusal (MongoDB reads a new object each time).
   - The outbox, on the owner's decision for this issue: with `outbox: true` the services' writes and the commands run in
-    a MongoDB transaction (`MongoTransactionManager`, declared by the generated `<Domain>OutboxTransactions` unless the
-    application declares a transaction manager), so the event is recorded with the change or not at all. This needs a
-    replica set (one node with `--replSet` is enough); it is generated, not refused, and the generated configuration
-    warns at startup when the server is neither a replica set nor a sharded cluster. The message is a document numbered
+    a MongoDB transaction on the domain's own manager (`<domain>MongoTransactionManager`, declared by the generated
+    `<Domain>OutboxTransactions` and named by every `@Transactional` and adapter of the domain, so another store's
+    manager is never taken for it), so the event is recorded with the change or not at all. This needs a replica set,
+    MongoDB 4.4 or later (one node with `--replSet` is enough); it is generated, not refused, and the generated
+    configuration warns at startup when the server is neither a replica set nor a sharded cluster, and when the
+    application has a database whose transaction manager Spring Boot now leaves out. The message is a document numbered
     from a sequence drawn outside the transaction (two writes at once do not conflict on its counter), and the relay
-    writes each message it changes. Without the outbox nothing is transactional, as in the layered MongoDB code.
+    writes each message it changes, not one transaction per batch (MongoDB aborts a transaction after 60 s by default,
+    which would resend a slow batch forever). The manager is written with `mongo-ddd` whenever `outbox: true`, whatever
+    else a custom selection names. Without the outbox nothing is transactional, as in the layered MongoDB code (an
+    `@TransactionalEventListener` then needs `fallbackExecution = true`).
   - Said, not stopped: the repository DSL's queries (`repository.yml`) are not written under MongoDB ddd/hexagonal
     (`[<D>] repository <E>: under mode: mongo the repository DSL's queries are not written, and the ports leave them out
     ...`).

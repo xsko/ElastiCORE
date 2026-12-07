@@ -36,20 +36,14 @@ public class DddOutboxRules implements CodeRules, DomainArtifactContributor {
 
     @Override
     public List<ContributedArtifact> artifactsFor(DomainSpec d) {
-        if (!d.isOn("outbox")) return Collections.emptyList();
+        if (!d.isOn("outbox") || events(d).isEmpty()) return Collections.emptyList();
         List<ContributedArtifact> out = new ArrayList<ContributedArtifact>();
-        String ns = placement(d);
-        // Over MongoDB the domain's writes are transactional wherever the outbox is on
-        // (MongoDddRules.transactional): the transaction manager comes with it, events or not.
-        if (io.elasticore.base.model.pub.rules.mongo.MongoDddRules.transactional(d)) {
-            out.add(ContributedArtifact.of("outboxTransactions", ns, transactionsName(d))
-                    .orNamespace("entity"));
-        }
-        if (events(d).isEmpty()) return out;
         // All four are infrastructure: the outbox is how events leave the
         // service, an adapter concern. Placed with the persistence adapters,
         // they depend inward (on the events) and nothing inside depends on
         // them - the application and the domain never name the outbox.
+        // Over MongoDB the transaction manager they write in is mongo-ddd's (MongoDddRules).
+        String ns = placement(d);
         out.add(ContributedArtifact.of("outboxMessage", ns, messageName(d)).orNamespace("entity"));
         out.add(ContributedArtifact.of("outboxRepository", ns, repositoryName(d)).orNamespace("entity"));
         out.add(ContributedArtifact.of("outboxRecorder", ns, recorderName(d)).orNamespace("entity"));
@@ -121,7 +115,12 @@ public class DddOutboxRules implements CodeRules, DomainArtifactContributor {
         // Over MyBatis a mapper with the same method names, its SQL locking per database.
         if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(d)) c.template("mybatis_outboxRepository");
         // Over MongoDB a class over MongoTemplate with the same method names.
-        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(d)) c.template("mongo_outboxRepository");
+        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(d)) {
+            c.template("mongo_outboxRepository");
+            c.var(
+                    "transactionManagerName",
+                    io.elasticore.base.model.pub.rules.mongo.MongoDddRules.transactionManagerName(d));
+        }
         c.var("packageName", pkgOr(d, "repository"))
          .var("className", repositoryName(d))
          .var("messageName", messageName(d))
@@ -169,7 +168,12 @@ public class DddOutboxRules implements CodeRules, DomainArtifactContributor {
         // Over MyBatis the relay writes each message it changed; nothing tracks it.
         if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(d)) c.template("mybatis_outboxRelay");
         // Over MongoDB the same: each message written as it changes.
-        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(d)) c.template("mongo_outboxRelay");
+        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(d)) {
+            c.template("mongo_outboxRelay");
+            c.var(
+                    "transactionManagerName",
+                    io.elasticore.base.model.pub.rules.mongo.MongoDddRules.transactionManagerName(d));
+        }
         String pkg = pkgOr(d, "service");
         List<String> imports = new ArrayList<String>();
         c.var("packageName", pkg)
@@ -183,24 +187,6 @@ public class DddOutboxRules implements CodeRules, DomainArtifactContributor {
          .var("maxAttemptsProperty", placeholder(c, "elasticore.outbox.max-attempts:10"))
          .var("retentionProperty", placeholder(c, "elasticore.outbox.retention-days:7"))
          .varLines("importList", imports);
-    }
-
-    /**
-     * The transaction manager a MongoDB domain's outbox writes in, and a word at startup when the server
-     * cannot run a transaction (not a replica set): issue 412.
-     */
-    @Rule(value = "ddd-outbox-transactions", target = "outboxTransactions", order = 10)
-    void transactions(DomainSpec d) {
-        SourceCode c = ctx(d);
-        c.requireSyntaxAnyOf("ddd-outbox", Syntax.JAVA, Syntax.KOTLIN);
-        c.template("mongo_outboxTransactions");
-        c.var("packageName", pkgOr(d, "persistence"))
-                .var("className", transactionsName(d))
-                .var("domainName", d.className())
-                .var(
-                        "checkName",
-                        io.elasticore.base.model.pub.rules.base.RuleText.uncapital(d.className())
-                                + "OutboxReplicaSetCheck");
     }
 
     /**
@@ -226,7 +212,7 @@ public class DddOutboxRules implements CodeRules, DomainArtifactContributor {
     }
 
     /** The namespace key the outbox goes to: the persistence adapters', else the repositories'. */
-    static String placement(DomainSpec d) {
+    public static String placement(DomainSpec d) {
         String persistence = d.pkg("persistence");
         return persistence != null && !persistence.isEmpty() ? "persistence" : "repository";
     }
@@ -255,7 +241,8 @@ public class DddOutboxRules implements CodeRules, DomainArtifactContributor {
 
     static String relayName(DomainSpec d) { return d.className() + "OutboxRelay"; }
 
-    static String transactionsName(DomainSpec d) {
-        return d.className() + "OutboxTransactions";
+    /** The package the outbox's files are written to: with the persistence adapters. */
+    public static String outboxPackage(DomainSpec d) {
+        return pkgOr(d, "persistence");
     }
 }

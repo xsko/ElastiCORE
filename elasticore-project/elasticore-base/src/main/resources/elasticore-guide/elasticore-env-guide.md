@@ -466,12 +466,16 @@ behaviour classes, the repository and query ports, `@invariant`, `@event`, `@fac
   the invariants before an insert and an update, the delete guard, the keys (`@sequence`, `@genid`) of the root and of new members,
   the creation and modification times, the version compared (409), the events published once the document is written.
 - Another aggregate named by its id (`customerId`) stores the id; the object (`order.customer`) is read with the document by that
-  id (`@DocumentReference(lookup = ...)`, lazily in Java) and never written - a DTO's `@ref(customer.firstName)` is filled.
+  id (`@DocumentReference(lookup = ...)`, lazily in Java, at once in Kotlin - a read more per document) and never written - a
+  DTO's `@ref(customer.firstName)` is filled.
 - The query port takes the search DTO, as over MyBatis. The repository DSL's queries (`repository.yml`) are not written (warning).
-- `outbox: true`: the services' writes and the commands run in a MongoDB transaction (`MongoTransactionManager`, declared in the
-  generated `<Domain>OutboxTransactions` unless the application declares a transaction manager), so the event is recorded with the
-  change or not at all. **A MongoDB transaction needs a replica set** - one node started with `--replSet` is enough; on a standalone
-  server the writes fail, and the application warns at startup. Run the relay in one instance: MongoDB has no row lock to skip.
+- `outbox: true`: the services' writes and the commands run in a MongoDB transaction on the domain's own manager
+  (`<domain>MongoTransactionManager`, declared in the generated `<Domain>OutboxTransactions`), so the event is recorded with the
+  change or not at all. **A MongoDB transaction needs a replica set** (MongoDB 4.4 or later) - one node started with `--replSet` is
+  enough; on a standalone server the writes fail, and the application warns at startup. Run the relay in one instance: MongoDB has
+  no row lock to skip. Beside a JPA or MyBatis domain, declare that store's transaction manager yourself (`@Primary`): Spring Boot
+  leaves it out once this one exists (a warning at startup says so).
+- Without the outbox nothing is transactional: a `@TransactionalEventListener` hears an event only with `fallbackExecution = true`.
 `elasticore-template-ddd-mongo` (Java) and `elasticore-template-kt-ddd-mongo` (Kotlin) generate a shop and a billing domain this
 way and run their API on a replica set (Testcontainers).
 
