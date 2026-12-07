@@ -62,6 +62,7 @@ public class EntityModelLoader extends AbstractModelLoader implements ConstantPa
 
     protected Entity loadEntity(ModelLoaderContext ctx, String entityNm, Map<String, Object> entityMap) {
 
+        checkUnclosedMeta(entityNm, entityMap == null ? null : entityMap.get(PROPERTY_META));
         MetaInfo metaInfo = parseMetaInfoObject(entityMap , ConstantParam.KEYNAME_ENTITY, entityNm);
 
         // Inject staticValues block (if present) as a synthetic meta annotation so

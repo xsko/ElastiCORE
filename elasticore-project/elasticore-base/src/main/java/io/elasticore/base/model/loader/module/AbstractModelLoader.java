@@ -61,10 +61,12 @@ public class AbstractModelLoader implements ConstantParam {
         Items<Field> items = Items.create(Field.class);
 
         fieldInfo.forEach((fieldNm, fieldPropery) -> {
-            Field f = parseFieldLine(fieldNm, fieldPropery ,metaInfo);
+            unclosed.clear();
+            Field f = parseFieldLine(fieldNm, fieldPropery, metaInfo);
+            if (entityName != null) sayUnclosed(entityName + "." + fieldNm);
 
-            if(entityName!= null && !isValidFieldName(f.getName())) {
-                ConsoleLog.storeLog("FIELD_NM_ERR" , entityName+"."+fieldNm);
+            if (entityName != null && !isValidFieldName(f.getName())) {
+                ConsoleLog.storeLog("FIELD_NM_ERR", entityName + "." + fieldNm);
             }
 
             // DSL validation: check for common field definition mistakes
@@ -76,6 +78,65 @@ public class AbstractModelLoader implements ConstantParam {
         });
 
         return items;
+    }
+
+    /** The annotations of the line loadAnnotationMap read last whose '(' is not closed (issue 449). */
+    private final List<String> unclosed = new ArrayList<String>();
+
+    /**
+     * An annotation whose '(' is not closed - "@length(min=2 -- name" - is read
+     * without its arguments (issue 449): the minimum was lost without a word.
+     * Said by the 3.0 rule engine only, as the length warning below: the 2.x
+     * annotation processor and extractor fail the build on any DSL warning, and
+     * this DSL built there. Said once, however many loaders read the line.
+     *
+     * @param where the entity or DTO and the field ("Product.name"), or "Product meta"
+     */
+    protected void sayUnclosed(String where) {
+        if (unclosed.isEmpty() || !io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) return;
+        String domain = modelLoaderContext == null ? null : modelLoaderContext.getDomainId();
+        List<String> stored = ConsoleLog.storedLogs("DSL_WARN");
+        for (String name : unclosed) {
+            String warning = String.format(
+                    "%s%s: @%s( is not closed - its arguments are not read",
+                    domain == null ? "" : "[" + domain + "] ", where, name);
+            if (stored.contains(warning)) continue;
+            ConsoleLog.storeLog("DSL_WARN", warning);
+            stored.add(warning);
+        }
+        unclosed.clear();
+    }
+
+    /**
+     * A meta: line as written - before the DTO loader rewrites an entity's @expose into the words it
+     * stands for - with an annotation whose '(' is not closed (issue 449).
+     *
+     * @param name the entity or DTO
+     * @param meta the meta: line
+     */
+    protected void checkUnclosedMeta(String name, Object meta) {
+        if (name == null || !(meta instanceof String)) return;
+        String line = (String) meta;
+        int comment = line.indexOf(" --");
+        if (comment >= 0) line = line.substring(0, comment);
+        unclosed.clear();
+        Matcher m = ANNOTATION.matcher(line);
+        while (m.find()) {
+            if (opens(m, line)) unclosed.add(m.group(1));
+        }
+        sayUnclosed(name + " meta");
+    }
+
+    /** An annotation and its brackets, as loadAnnotationMap reads them. */
+    private static final Pattern ANNOTATION = Pattern.compile(
+            "@([\\w:.]+(?:[:]\\w+)?)(?:\\((([^()]*|\\((?:[^()]|\\([^()]*\\))*\\)|\"[^\"]*\")*?)\\))?", Pattern.DOTALL);
+
+    /**
+     * Whether the annotation matched opens a bracket it does not close: the brackets are optional, so
+     * with no ')' that closes them the bare name matches and the arguments after its '(' are not read.
+     */
+    private static boolean opens(Matcher m, String line) {
+        return m.end() == m.end(1) && m.end() < line.length() && line.charAt(m.end()) == '(';
     }
 
     /**
@@ -518,15 +579,13 @@ public class AbstractModelLoader implements ConstantParam {
         // Pattern pattern = Pattern.compile("@([\\w:.]+(?:[:]\\w+)?)(?:\\((([^()]|\"[^\"]*\")*?)\\))?",Pattern.DOTALL);
         // Parentheses inside the value nest two deep: a regular expression's
         // group in a group, '^((a|b)c)$', is part of it (issue 267).
-        Pattern pattern = Pattern.compile(
-                "@([\\w:.]+(?:[:]\\w+)?)(?:\\((([^()]*|\\((?:[^()]|\\([^()]*\\))*\\)|\"[^\"]*\")*?)\\))?",
-                Pattern.DOTALL);
-
-        Matcher matcher = pattern.matcher(fieldLine);
+        Matcher matcher = ANNOTATION.matcher(fieldLine);
 
         Map<String, Annotation> annotationMap = Annotation.createAnnotationMap();
+        unclosed.clear();
         while (matcher.find()) {
             String annotationName = matcher.group(1);
+            if (opens(matcher, fieldLine)) unclosed.add(annotationName);
             String attributeParameters = matcher.group(2);
             int p = annotationName.indexOf(":");
             if(p<0) {

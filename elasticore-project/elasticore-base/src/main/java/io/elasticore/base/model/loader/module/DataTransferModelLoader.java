@@ -190,6 +190,8 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
 
     protected List<DataTransfer> loadDataTransfer(ModelLoaderContext ctx, String entityNm, Map<String, Object> entityMap) {
 
+        // As written: transfer() below rewrites an entity's @expose into the words it stands for.
+        checkUnclosedMeta(entityNm, entityMap.get(PROPERTY_META));
         transfer(entityMap);
         List<DataTransfer> result = new ArrayList<>();
 
