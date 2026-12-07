@@ -1,3 +1,1439 @@
+## 3.1.0-rc1
+
+### Changes (contributing - CI time and the mutation gate)
+
+#### elasticore-base's tests start first on two JVMs, a large change's mutation is a sample, and a nightly run mutates it all
+- Why: in the parallel build `elasticore-base:test` is the critical path, and it started late: Gradle runs one task of
+  a project at a time, and base's Error Prone compile and javadoc held the project while its test classes waited
+  (compileTestJava started at 228 s, compileJava ended at 50 s). Then it ran about 8 min next to the samples' tests in
+  one JVM. The mutation job still took 23.5 min for PR 388's 946 changed library lines.
+- What (`build.gradle`, `elasticore-project/elasticore-base/build.gradle`, `gradle/quality.gradle`,
+  `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `ValidateTest`, `SortablePathsTest`):
+  - elasticore-base's `errorprone` and `javadoc` run after its `test`. Every other module's tests run after every
+    module's compiles (`compileJava`, `compileKotlin`, `compileTestJava`, `compileTestKotlin`): taken in project
+    order, the first samples' tests held the workers while the last samples' compiles waited. The ordering of step
+    1 (base's tests after the samples' generation) stays.
+  - elasticore-base's tests run on two JVMs on CI (`maxParallelForks = CI ? 2 : 1`); a workstation keeps one.
+    Each JVM takes whole classes, so a class meets other classes before it than in one JVM. Two tests depended on
+    that:
+    - `SortablePathsTest` read `SpecFactory.valueObjectsInDto`, process-wide, which a generation run in an earlier
+      class left on; it reset the switch after each test, not before. It now sets it before each test.
+    - `ValidateTest` checked that a validation leaves no overlay directory behind by comparing the whole temporary
+      directory before and after, which another test JVM changes meanwhile; it now waits a few seconds for a new
+      directory to go and fails only on one that stays.
+  - `diffMutation`: above 400 changed library lines (`mutationLines`, a gate setting; 0 = no limit) it mutates the
+    lines whose `(file:line).hashCode()` is 0 mod k, k = ceil(lines / 400): the same lines on every run, every k-th
+    line of every file. It logs `sampled N of M changed lines`. The 70% and the 10% timeout rule are unchanged.
+  - A nightly run (`schedule`, on main; or a dispatch with `full`) runs only the mutation job, with
+    `mutationLines=0` and `mutationsPerLine=0`, against the commit of the last successful nightly run (else the last
+    commit older than a day, else `HEAD~20`). Its report is the `mutation-report` artifact; a failure turns the
+    run red.
+- Checked on CI with `workflow_dispatch`:
+  - The build: elasticore-base's tests now run from about 120 s to 330 s (before: 166-537 s and 227-654 s in
+    two runs of main started at the same time). The build step took 8.6, 9.2, 9.5, 9.9, 12.8, 12.9 and 13.4 min
+    (median 9.9) against 8.9 and 11.1 for main next to it and 10.7 and 12.6 in step 1 (median 10.9). Runners come
+    fast (about 9 min) and slow (about 13 min, every task 1.5x longer), so the saving is about a minute, within
+    that spread; the samples' Spring Boot tests are now the end of the build. 4556 tests in each run.
+    `--max-workers=6` did not help (13.4 and 10.4 min against 9.9 and 12.8 min next to it).
+  - Coverage with two test JVMs equals one: PR 388's change gives 98.8% of 492 changed library lines with the
+    same 50 lines annotated either way.
+  - PR 388's change (944 changed library lines): `sampled 319 of 944 changed lines`, 53 mutations, KILLED 50,
+    SURVIVED 3, NO_COVERAGE 2, 94.3%. The mutation step took 14.9 and 13.6 min, against 23.5 for all 944 lines in
+    step 1. One PIT unit of RulesGenRunner's 7 mutations ran 733 tests, most of the analysis; one mutation to a
+    unit took 29.0 min (a minion JVM per unit costs more than the split saves), four to a unit 13.2.
+  - The nightly mode (a dispatch with `full` on a branch with PR 388): no scheduled run yet, so the base was the
+    last commit older than a day, `0e8df4fd`. 944 lines, every mutation of each: 263 mutations, KILLED 240,
+    SURVIVED 15, NO_COVERAGE 8, 94.1%, passed in 47.2 min; the other jobs were skipped.
+- Files: `build.gradle`, `elasticore-project/elasticore-base/build.gradle`, `gradle/quality.gradle`,
+  `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `ValidateTest.java`, `SortablePathsTest.java`.
+
+### Changes (contributing - CI time and the mutation gate)
+
+#### CI builds in parallel, PIT spreads a large class over its threads, and the mutation gate shows its timeouts
+- Why: a pull request waited 12-15 minutes for the build job and up to 28.7 minutes for the mutation job (PR 388).
+  The build ran one task at a time on a four-core runner. PIT put all mutations of a class in one unit, so the 104
+  mutations of one large new class ran in one JVM while three threads idled. PIT's default timeout margin
+  (1.25 x the test time + 4 s) timed out mutants that cannot loop, restarting a JVM each time, and the gate counted
+  those timeouts as detected without saying so: PR 388 passed at 75.8%, 69.4% without its 10 timeouts.
+- What (`.github/workflows/ci.yml`, `gradle/quality.gradle`, `build.gradle`, `CONTRIBUTING.md`):
+  - The build job runs `./gradlew build --parallel`. On a pull request it adds `-x errorprone`: the static analysis
+    job compiles the same three libraries with Error Prone and fails on an ERROR. A push keeps Error Prone in `build`.
+    A workstation keeps the serial default; `gradle.properties` has no `org.gradle.parallel`.
+  - `elasticore-base:test` runs after the samples' generation tasks (`elcore`, `elcore3`, `elcore3clean`, `elcore3ts`,
+    `elcoreDdl`) and elasticore-template's `compileJava`. Its tests read files these tasks write: the
+    2.x reference tree and the samples' blueprints. A serial build kept them apart by chance; `mustRunAfter` keeps
+    them apart in a parallel one.
+  - PIT: at most 8 mutations to a unit (`--mutationUnitSize`, `-PmutationUnitSize=`; passed as an argument
+    provider, since gradle-pitest-plugin 1.19 has no setting for it). The timeout margin is 1.5 x + 10 s on CI and 2 x + 20 s on a
+    workstation.
+  - `diffMutation` prints KILLED, TIMED_OUT, SURVIVED and NO_COVERAGE apart, in the log and in the job summary. It
+    still counts a timeout as detected, and now also fails when more than 10% of the detected mutations timed out
+    (`mutationMaxTimeoutShare`, a gate setting like the minimum: CI takes only what the workflow sets).
+  - CONTRIBUTING.md: the timeout rule, and the local rule: for a change over about 300 library lines, do not run
+    `diffMutation` on a workstation; CI's mutation job is the measurement. A local run uses `-PmutationThreads=1`.
+- Checked on CI with `workflow_dispatch`:
+  - PR 388's change (946 changed library lines) against its base: PIT made 30 units instead of 14, no mutation timed
+    out (8 before), and the mutation step took 23.5 min instead of 29.3. KILLED 120, TIMED_OUT 0, SURVIVED 43,
+    NO_COVERAGE 12: 73.6% of 163, which passes. The same change before: 115 killed and 8 timed out, 75.5%.
+  - The build step took 10.7 and 12.6 min on two runs, against 12.3 and 12.6 before, with the same test counts. A
+    dispatch keeps Error Prone in `build`; a pull request also saves its 35-45 s. In a parallel build
+    `elasticore-base:test` is the critical path: it runs about 8 min next to the samples' tests instead of 2.3 min
+    alone.
+  - A local `build diffMutation --dry-run --parallel` configures the build and orders `elasticore-base:test` after
+    every generation task, with no cycle.
+- Files: `.github/workflows/ci.yml`, `gradle/quality.gradle`, `build.gradle`, `CONTRIBUTING.md`.
+
+### Bug Fixes (v3 contract tests - found during #409)
+
+#### A member sent with a new row carries a row of each entity it refers to, required or not
+- Why: a contract test builds a valid row from what its DTO requires; a reference is filled with a row the test
+  creates (`createdId(ITEM, newItem(), "itemId")`) only when it is required. An order line's item is optional in the
+  model (`item: Item @ManyToOne`), so the pet store's generated order was sent with `lines: [{quantity: 1}]`, and its
+  service - which copies the line's unit cost from the item - refused it: `Item null does not exist`. Every PurchaseOrder
+  case that needs a stored order was skipped (`elasticore-sample-petstore-mybatis` with `testCode: contract`).
+- After: the lines of a collection sent with a new row (the members) carry a created row for each reference they have,
+  required or not, where the API creates that entity. A reference to an entity the API does not create, or one whose
+  row cannot be built, is left out as before - it never makes the row unbuildable. The row's own optional references
+  are unchanged: only a member's reference is what the member is about.
+- And: a row the test makes for another entity now passes that entity's own `@invariant` promises, as the tested
+  entity's row already did (DDD and hexagonal, where the service checks them). The template-ddd order lines now carry
+  a product, and `Product @invariant(price > 0)` refused the `price: 0` its `@min(0)` alone gave (422
+  `invariant.Product.price-gt-0`).
+- Compatibility: generated contract tests only (`testCode: contract`). No application code changes. A project's
+  contract tests now create a row for a member's optional reference; where the application refuses a row made that
+  way, the project's `new<Entity>Row()` in its support class decides how the row is made (issue 358). The samples'
+  generated `OrderContractTest` (`elasticore-template-ddd`, `elasticore-template-ddd-mybatis`; build outputs, not in
+  the repository) change: their order lines carry a created product.
+- Checked: `ContractTestsTest.aMembersReferenceIsSentARowOfTheTests` failed before the fix (`lines`, `list(obj("quantity",
+  num("1")))`) and passes after, under JPA and MyBatis, Java and Kotlin; a reference to an entity without an API and
+  the row's own optional reference stay out; under hexagonal the product made for the line has a price above 0. The
+  full `ContractTestsTest` passes (82). `elcore3` on eight sample modules before and after: only the generated
+  `PurchaseOrderContractTest` (pet store MyBatis, `testCode: contract` turned on for the run) and the two `shop`
+  `OrderContractTest` differ, each by the created row and its builder. Over HTTP, the pet store MyBatis
+  `PurchaseOrderContractTest` went from 2 passed / 27 skipped to 25 passed / 4 skipped (the four left are the `ship`
+  cases the sample's own rule refuses: no delivery country); template-ddd `OrderContractTest` 8/8 and
+  template-ddd-mybatis 6/6 pass (before the `@invariant` part, 4 and 3 of them failed on the product's price).
+- Files: `ContractTestSource.java`, `ContractTestsTest.java`
+
+### Changes (build - dependency security updates)
+
+#### The runtime libraries, the base library and the build take the patch releases that fix the open Dependabot alerts
+- Why: 28 Dependabot alerts were open against the dependency graph that `.github/workflows/dependency-graph.yml`
+  submits (the runtime classpaths of `elasticore-base`, `elasticore-springboot3`, `elasticore-springboot4` and
+  the Gradle plugin build): Netty 4.1.135, Jackson 3.1.5, Guava 32.1.2, Gradle 8.8, commons-lang3 3.17.0,
+  Log4j API 2.24.3 and Spring Framework 6.2.19.
+- What:
+  - `elasticore-springboot4`: Spring Boot BOM 4.0.8 -> 4.0.10 (Jackson 3.1.5 -> 3.1.8, Netty 4.2.17 -> 4.2.20,
+    Spring Framework 7.0.9 -> 7.0.11).
+  - `elasticore-springboot3`: stays on the Spring Boot 3.5.16 BOM, the last 3.x on Maven Central, whose managed
+    versions predate the fixes. Netty is raised with `netty-bom` 4.1.141.Final, Log4j with `log4j-bom` 2.25.5, and
+    commons-lang3 with a constraint to 3.19.0 (the version Boot 4.0 manages). An application's own Spring Boot BOM
+    still decides at run time.
+  - `elasticore-base`: Guava 32.1.2-jre -> 33.7.2-jre (`gradle/libs.versions.toml`); still Java 8 bytecode.
+  - Gradle wrapper 8.8 -> 8.14.8, which the plugin build shares; CONTRIBUTING.md now says JDK 17 to 24.
+  - Not changed: Spring Framework 6.2.19 in `elasticore-springboot3`. No open-source 6.2 release after it exists, and
+    Boot 3.5.16 is the last Boot 3; the two spring-webflux alerts stay open. Generated projects and the samples keep
+    their versions: no template writes a dependency version, and nothing ElastiCORE generates changes.
+- Checked: `dependencies --configuration runtimeClasspath` on the four graph projects shows Netty 4.1.141 (springboot3),
+  4.2.20 (springboot4), Jackson 3.1.8, Guava 33.7.2, Log4j API 2.25.5, commons-lang3 3.19.0 and Gradle 8.14.8;
+  Guava 33.7.2-jre classes are Java 8 bytecode (major 52). On Gradle 8.14.8: the plugin tests (35, 0 failed),
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra,
+  and a root `test` run of every module (base 2156, springboot3 479, springboot4 480, samples and templates; 0 failed).
+- Files: `gradle/wrapper/gradle-wrapper.properties`, `gradle/libs.versions.toml`,
+  `elasticore-project/elasticore-springboot3/build.gradle`, `elasticore-project/elasticore-springboot4/build.gradle`,
+  `elasticore-project/elasticore-gradle-plugin/build.gradle` (comment), `CONTRIBUTING.md`.
+
+### Bug Fixes (v3 MyBatis and MongoDB search - issue 408)
+
+#### A search condition `@expose` derived, and the mode cannot apply, is left out without a warning
+- Why: `@expose` gives every field without a `@search` a derived condition (text by pattern, dates by range,
+  everything else by equality), as does any search DTO for the fields it inherits from an `@expose` one. Under `mode: mybatis` a `@formula` field then warned `a @formula field is not
+  searched`, and a blob warned `is a large value ... searched by text only`. Under `mode: mongo` a `@formula` field
+  and a collection of values warned the same way. The developer wrote no search on these fields, so the warning asked
+  for nothing they could do, and `elcoreValidate -Pstrict` failed on it (`elasticore-template-mybatis`,
+  `elasticore-template-ddd-mybatis`).
+- After: a derived condition the mode cannot apply is left out silently. A `@search` the developer wrote on such a
+  field keeps its warning. The search lines `MyBatisSearchRules` hands to the mapper rules mark a derived condition
+  with a fifth word, `derived`; `MyBatisMapperRules` reads it for the large-value warning, and both mapper rules drop
+  it before they write anything.
+- Compatibility: no generated file changes - these conditions were already left out of the mapper XML and the
+  MongoDB Criteria. There are only fewer warnings.
+- Checked: `MyBatisGenerationTest.aConditionExposeDerivedThatMyBatisCannotApplyIsLeftOutSilently` and
+  `MongoGenerationTest.aConditionExposeDerivedThatMongoCannotApplyIsLeftOutSilently` failed before the fix and pass
+  after; `MyBatisGenerationTest.aWrittenSearchMyBatisCannotApplyStillWarns` and the written half of the MongoDB test
+  keep the warnings. The generated files of `elasticore-template-mybatis` (69), `elasticore-template-ddd-mybatis`
+  (203) and `elasticore-sample-petstore-mybatis` (103) are byte-identical before and after.
+- Files: `MyBatisSearchRules.java`, `MyBatisMapperRules.java`, `MongoRepositoryRules.java`,
+  `MyBatisGenerationTest.java`, `MongoGenerationTest.java`
+
+### New Features (Gradle plugin - a saved DSL reaches the running application, issue 327)
+
+#### `./gradlew -t classes` regenerates on every save of a blueprint file, and DevTools restarts once the build is written
+- Why: the edit, `elcore3`, build, restart loop was the slowest part of working on a model. A continuous Gradle build
+  already compiled a saved Java file, but `elcore3` declared no inputs: a saved DSL file was noticed only because the
+  blueprint sits under the resources `processResources` copies. After a save that did not compile, `processResources`
+  never ran, nothing watched the blueprint any more, and the fix of the mistake was never built - the application kept
+  the broken state until the build was started again. And Spring Boot DevTools restarted while the compiler was still
+  writing classes, so a larger change first started the application on half a build
+  (`required a bean of type '...RepositoryPort' that could not be found`), then again.
+- After:
+  - `elcore3`, `elcore` and `elcore3ts` declare the DSL files of each blueprint (`*.yml`, `*.yaml`) as their inputs.
+    The files generation writes into the blueprint (`schema.yml`, `semantic_model.yml`, a remote diagram's
+    `_resource/` copy) are left out, so a run does not set off the next. The tasks still declare no outputs, so they
+    run on every build as before.
+  - `classes` is followed by `elcoreReloadTrigger`, one task in the project that runs generation. It writes
+    `build/elasticore/reload/.reloadtrigger` in every module when the classes or resources of any module changed, and
+    is up to date otherwise, so an application module restarts on a change generation made in another module. It is
+    ordered after the modules' compilation and does not depend on it: building one module's classes compiles no other
+    module. A module that applies the plugin itself keeps its own task, and a module on the generator's classpath is
+    not followed by it. An application with `spring.devtools.restart.additional-paths: build/elasticore/reload` and
+    `spring.devtools.restart.trigger-file: .reloadtrigger` restarts once, on the whole build.
+  - The rule guide (en, ko) has "Save the DSL, see it in the running application (`gradle -t`)": the settings (in a dev
+    profile started from Gradle), the two terminals, what a DSL mistake does, and the measured times.
+- Compatibility: no generated file changes. A build runs one more task, `elcoreReloadTrigger`, which writes only under
+  `build/elasticore/reload` and is read by nothing unless the application names it. Nothing is written to the
+  application's sources or its jar.
+- Checked: on the pet store (Boot 4, hexagonal, 16 entities), with `./gradlew -t classes` and the application running
+  with DevTools in a second Gradle run:
+  - a DTO field added in the DSL was served about 11.5 s after the save, an entity column 12.1 s after, in the same
+    JVM (same PID); the context restart took 3 to 4 s against an 18 to 23 s cold start;
+  - with the trigger file, the entity change restarted once and cleanly; without it, the first restart failed on half
+    a build;
+  - a DSL mistake printed the DSL warning, failed the compile and left the application serving the last good version;
+    the fix was served 7.9 s after its save (before this change it was never picked up).
+  - `ElastiCorePluginTest`: `theBlueprintIsWatched`, `theReloadTriggerFollowsTheBuild`,
+    `theReloadTriggerFollowsEveryModule` (a change in one module touches the application module's trigger; a module
+    applying the plugin too is not refused).
+- Files: `ElastiCorePlugin.java`, `ElastiCorePluginTest.java`, `elasticore-rule-guide.md` (en, ko)
+
+### New Features (runtime - `fieldErrors`)
+
+#### A `fieldErrors` entry carries the constraint's values, and a message's `{0}` names the field by its label (issue 398)
+- Why: a screen that says a 400 in its own words read the limit out of the sentence, or out of a generated TypeScript
+  field table that only some DTOs have. And a message written with `{0}` (`Size.keyword={0}: up to {1} characters`)
+  said the property name (`keyword`), although the label bundles hold the field's label in every language. The
+  owner approved the design in issue 398, including the default-on runtime changes listed below.
+- What:
+  - The runtime builds the entry: `ErrorMessages.fieldError(FieldError)`, `fieldError(ConstraintViolation)` and
+    `fieldError(field, code, message, violation)`. The entry is `field`, `code`, `message` as before, and `values`:
+    what the constraint declares, by attribute name (`BeanValidation.valuesOf`), with the names the TypeScript
+    `validateXxxCodes` values use. Numbers and texts only - a `DecimalMin`/`DecimalMax` bound as a number, as the
+    TypeScript checks give it; a boolean (`inclusive`) is not carried. Bean Validation's own attributes (`message`,
+    `groups`, `payload`) and an attribute left at its default (`Size`'s `min` 0) are left out. Only the constraints of
+    Bean Validation and Hibernate Validator carry values: one of the application's own may hold names (a table) a
+    client should not read. `{}` when there is none.
+  - The generated `<Domain>ApiErrors` (Java and Kotlin templates) calls it for `@Valid` errors and for service-side
+    violations; its own `fieldError(field, code, message)` is gone. The file is generate-once: a new project, or a
+    project whose file was never edited (the merge rewrites it), gets the change. An edited file keeps answering
+    without `values`; the rule guide shows the one-line change per handler. The runtime's `RequestShapeAdvice`
+    (hand-written controllers, parameters) adds `values` too.
+  - `{0}` of a field's message - by Spring's codes (`ErrorMessages.text(FieldError)`, `textOf`) and by
+    `<Constraint>.<field>` for a service-side violation (`violation`) - is the field's label in the response's
+    language: `Label` key `<Type>.<field>`, the simple name of the type that declares the field
+    (`BeanValidation.labelKeyOf`; a Hibernate proxy is its entity), read from that language's own label file (`_en`
+    for English), as refusals read labels. Without one, the property name, as before. Only an error a constraint
+    raised on a field of an object gets the label: a `typeMismatch` binding error, a `@RequestParam` and a list's
+    element (`tags[0]`) keep the name.
+  - A nested path (`lines[0].quantity`) takes the element type's label (`OrderLineDTO.quantity`): the label bundle
+    keys a field by the type that declares it, and a path has no key of its own. `field` keeps the whole path, so a
+    screen still finds the input.
+  - A name the application gave the field in its messages, Spring's way (`keyword=...`, `productSrchDTO.keyword=...`),
+    is kept: the label replaces only Spring's default, the property name. An application with
+    `spring.messages.use-code-as-default-message=true` therefore keeps the names.
+  - The `detail`/`errors` prefix (`keyword: ...`) is the owned `ApiErrors`' and stays the property path.
+  - `RequestShapeAdvice` asked Spring for a parameter's violation as `Object`, which Spring refuses ("Unexpected
+    source type"); it asks for `ConstraintViolation` now. A parameter constraint's built-in message is said again in
+    the request's language (`1 이상이어야 합니다` for `Accept-Language: ko`, before: the English default), and its
+    values are found.
+  - TypeScript `ApiError` (`apiSupport.ts`, regenerated with the model): the `fieldErrors` type has `values?`, and
+    `fieldValues` (field -> values) stands beside `fieldErrors` (field -> message). Additive.
+- Changed behaviour of existing projects (the owner's approval of issue 398 is the reason):
+  - A project whose own bundle says `{0}` in a field's message, and whose label bundle has that field's label in the
+    response's language, now gets the label there instead of the property name. The generated bundles have no such
+    message, so a project that did not write one sees no change.
+  - Every `fieldErrors` entry the runtime builds gains `values` (`RequestShapeAdvice`, and the regenerated
+    `ApiErrors`). A client reading `field`, `code` and `message` is unaffected.
+  - A parameter constraint's built-in message is said in the request's language (above).
+  - The regenerated `apiSupport.ts` has `fieldValues` and the wider `fieldErrors` type.
+- Checked:
+  - Runtime, on both stacks (`elasticore-springboot3` Boot 3 / Spring 6.2, `elasticore-springboot4` Boot 4 /
+    Spring 7), the `validation` package: `FieldErrorValuesTest` (values per constraint, label in English and Korean,
+    the name without a label or label file, a nested path, a list element, a service-side violation, the
+    application's own name for the field, a domain without labels), `RequestShapeErrorsTest` (a parameter's and a
+    body's values, the parameter's Korean message).
+  - Over HTTP, the pet store with a label on `ProductSrchDTO.keyword` (`@label(en=Search words) -- 검색어`) and
+    `Size.keyword` written with `{0}` in `messages.properties` / `petstore-messages_ko.properties`: a search with a
+    51-character keyword answered, before, `"message":"keyword: up to 50 characters"` and
+    `"keyword은(는) 50자까지입니다"` without `values`; now `"message":"Search words: up to 50 characters",
+    "values":{"max":50}` (no header and `en`) and `"검색어은(는) 50자까지입니다", "values":{"max":50}` (`ko`).
+  - The samples' generated files, before and after, byte for byte (8 v3 samples): only the `ApiErrors` files (exactly
+    the template change) and the build-copied guides differ, and `apiSupport.ts` in
+    elasticore-template-kt.
+  - `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra:
+    2.x has no `ApiErrors`. elasticore-base's template tests; elasticore-template-kt `compileKotlin` and
+    `elcore3tsVerify`; elasticore-template-ddd `compileJava`; the pet store's `ShopFlowTest`.
+- Files: `ErrorMessages.java`, `BeanValidation.java`, `RequestShapeAdvice.java`, `v3/apiErrors.tmpl`,
+  `kt/apiErrors.tmpl`, `ts/apiSupport.tmpl`, `FieldErrorValuesTest.java`, `RequestShapeErrorsTest.java`,
+  `crm-messages.properties`, `crm-messages_ko.properties` (test), `ProjectRuleSetSupportTest.java`,
+  `ShopModelTest.java`, `SignInAndReferencesTest.java`, the rule guide (en, ko).
+
+### Internal (rule engine - one source for what a screen is told about a field)
+
+#### The TypeScript client's field facts, the search DTO's properties and the access policy's arguments each come from one place
+- Why (issue 373, first step): a later answer of `/schema/info` built from the model has to say exactly what the
+  TypeScript client says - required, lengths, bounds, read-only, labels, the entity label, the enum values and
+  labels - and describe the search DTO and the access policy the service enforces. Those facts were computed in
+  private helpers of the TypeScript rules (`TypeScriptDtoFileRules`, `TypeScriptEnumRules`), the search DTO's
+  property names were decided inside the rule that renders them, and the arguments of
+  `ACCESS = AccessPolicy.parse(...)` were assembled twice in `ServiceAccessRules` (Java, Kotlin). A second writer
+  copying them would drift.
+- Now: `FieldFacts` (`io.elasticore.base.model.pub.rules`) has one function per fact - `label`, `labels`, `html`,
+  `writable`, `readOnly`, `required`, `maxLength`, `minLength`, `min`, `max`, `bound`, `entityLabel` (the label
+  and its translations), `enumWireValue`, `enumLabel`, `enumLabels` - stated as the TypeScript client states them
+  (a field no request writes is read-only and asked for nothing else); the TypeScript rules call it and their
+  private copies are gone. `FieldFacts.kind` (not used yet) names a field's kind in the Ossie export's words
+  (`String`, `Integer`, `Decimal`, `Float`, `Boolean`, `Date`, `Time`, `DateTime`, `DateTimeTz`, `Opaque`) or,
+  where the model knows more, `List`, `Ref`, `Enum`, `Object`, `Money`, `Html`. `SearchDtoBaseRules` decides each
+  field's `SearchProperty` list (name, field, op, kind, range end, alias, words) and renders the search DTO from
+  it; `SearchDtoBaseRules.properties(spec)` returns the same list and writes nothing. The decision is issue 376's:
+  a derived condition is never written into the field, the rule hands it on through `FieldSpec.derivedSearch`,
+  and a search DTO that is not @expose derives one only for the inherited fields marked `searchedAsInherited`.
+  `ServiceAccessRules.policyArguments(entity)` is what both the Java and the Kotlin service pass to
+  `AccessPolicy.parse`.
+- Before and after: the generated output is the same, byte for byte. Nothing in the DSL or the settings changes.
+- Checked: every sample regenerated before and after the change (`elasticore-template-ddd`,
+  `elasticore-template-kt` with `elcore3ts`, `elasticore-sample-petstore` with `elcore3ts`,
+  `elasticore-template-mybatis`, `-mongo`, `-ddd-mybatis`, `-kt-mongo`, `elasticore-sample-petstore-mybatis`)
+  from main (after issue 376) and from this change, and compared byte for byte: 1999 files, 0 differ, 0 missing,
+  0 extra; `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED; `elcoreTreeCheck` 0 differ / 0 missing /
+  0 extra; `elasticore-base` tests pass (2058, 3 skipped). New in-process tests: `FieldFactsTest` (every fact),
+  `SearchPropertyTest` (values, ranges, aliases, list items, emptiness checks, words, derived conditions handed on
+  through the spec, the inherited fields of a @service search DTO, what is no property, in the clean and the
+  2.x-compatible output), `ServiceAccessRulesTest` (the policy arguments and their source text).
+- Files: `rules/FieldFacts.java` (new), `rules/lang/typescript/TypeScriptDtoFileRules.java`,
+  `rules/lang/typescript/TypeScriptEnumRules.java`, `rules/base/SearchDtoBaseRules.java`,
+  `rules/base/ServiceAccessRules.java`, `ossie/OssieSemanticModelExporter.java` (`ossieType` public); tests
+  `FieldFactsTest`, `SearchPropertyTest`, `ServiceAccessRulesTest`.
+
+### Features (v3 - `html`: the cleaning is the application's to override)
+
+#### An `html` field is cleaned by a pair of CoreService methods the developer's service overrides, and only where it changed (issue 217)
+- Why: the generated `cleanHtml()` on the entity ran the safelist `@safe` names before `beforeSave`. A site whose editor
+  embeds its own uploads (`<img src="/api/files/3">`) and must refuse another host's image, or refuse an empty body with a
+  code of its own, could not use `html`: the generated cleaning removed or kept the images before its code saw them, and
+  editing `cleanHtml()` in a generated entity is a merge conflict at the next `@safe` change. Under layered there was no
+  class of the developer's to override it in. The plain copy (`@plain`) joined the paragraphs into one line. And the
+  cleaning ran on every write, also after a command that did not touch the field - for a cleaner that looks up each
+  embedded file, wasted queries. The DSL stays as it is: no new word or option (the model is read without the JVM too;
+  a Java class or a jsoup type means nothing there).
+- Now: the CoreService has a pair per html field, which does what `@safe` and `@plain` say and what `cleanHtml()` did:
+
+  ```java
+  protected String cleanContent(Post row, String html) { return Html.clean(html, Safelist.basic()); } // @safe
+  protected String plainContent(Post row, String html) { return Html.plain(html); }                  // @plain(contentText)
+  ```
+  ```kotlin
+  protected open fun cleanContent(row: Post, html: String?): String? = Html.clean(html, Safelist.basic())
+  ```
+  The developer's `PostService extends PostCoreService` overrides them - plain methods, nothing to implement. The row is
+  the one being written, with the request's values on it (on a create, a key the database draws may not be there yet);
+  `plainContent` gets what `cleanContent` returned. The entity still sets the field and its copy - under ddd and
+  hexagonal the copy's setter is its own - from what the service hands it: `entity.cleanContent(html ->
+  cleanContent(entity, html), html -> plainContent(entity, html))` (Kotlin `entity.cleanContent({ cleanContent(entity,
+  it) }, { plainContent(entity, it) })`), one method per html field, written in the class that declares the field (an
+  `@abstract` parent's field in the parent, which its `@extend` children inherit). Neither function is called with null,
+  and a field set to null leaves its copy null.
+- `cleanHtml()` stays on the entity, public as before, for the developer's own code that calls it: it applies the
+  generated defaults (the `@safe` safelist, the `@plain` copy) to each html field through those methods; a child's calls
+  its parent's first (Kotlin: the parent's is `open`, the child's `override`). The generated service no longer calls it;
+  the CoreService pair, which the developer's service may override, takes over.
+- When: after the request (or the command) changed the row - right after the mapping or the command, before the values
+  the model derives and before `beforeSave` - and only where the field changed - the service keeps the value it read: on
+  a create unless the field is null; on an update, a batch update (through update) and an update by condition where the
+  request changed it; after a lifecycle or business command where the command changed it - and also, where `@plain`
+  names a field, when that copy is null while the html field has a value, so a row saved before `@plain` was declared
+  gets its copy on its next write. An empty copy is a result (a body of images only) and is left alone; Oracle stores an
+  empty text as NULL, so there such a row is cleaned again on its next write. A value stored before the field became
+  html, or under a looser rule, is not cleaned again until it changes: run the pair, or `cleanHtml()`, once over such
+  rows. A refusal thrown from the pair is answered by the generated error handler as one from `beforeSave` (400 with its
+  code) and the row is not written; under MongoDB a batch update and an update by condition write document by
+  document without a transaction, so the documents before the refused one stay written. Under MongoDB the holder's
+  service also has the pair of each member it embeds (`cleanNote(OrderLine row, String html)`) and cleans the members on
+  every write of the holder, as before - a member has no stored value of its own to compare with.
+- New runtime method `Html.plainLines(html)`: a line ends after `p`, `h1`-`h6`, `li`, `blockquote`, `pre`, `div`, `tr`,
+  `br`, `hr`; no list marker; spaces before a line's end dropped, at most one blank line, both ends stripped; blocks
+  inside each other end one line (`<blockquote><p>a</p></blockquote><ul><li><p>b</p></li></ul>` is `a\nb`); a `pre`'s
+  text is kept as written (its blank lines, spaces and indentation).
+- Who is affected: a project with an html field regenerates its CoreService (the pair, and the lines that call it) and
+  its entity (`cleanContent(...)` beside `cleanHtml()`). It behaves as before, except that an unchanged field is no
+  longer cleaned again; code of the developer's that calls `entity.cleanHtml()` still compiles and gets the defaults.
+  Upgrade note: a project whose own service already has a method named `cleanX` or `plainX` (X the html field) with
+  another signature or visibility stops compiling where it clashes with the generated pair - rename it, or make it the
+  override. A project without an html field generates the same files: the three new skeleton slots are empty there and
+  leave no line.
+- Checked: `HtmlFieldTest` (rewritten for the pair: the service's lines on save, update, update by condition and the
+  command, the value read before the mapper and before the command, the missing-copy condition, the pair with the
+  safelist `@safe` names, the entity's methods and the kept `cleanHtml()`, an `@abstract` parent's field written once
+  in the parent with the child's `cleanHtml()` calling it; Java and Kotlin; JPA, MyBatis layered and hexagonal, MongoDB
+  with members; a model without html, Java and Kotlin) and `HtmlTest` (+8, `plainLines`, a `pre` as written) pass. Over
+  HTTP: `elasticore-template-ddd` `BoardHtmlTest` 8/8 - the board's `PostService` overrides the pair (basic with images,
+  only `/api/files/...` kept, an empty body refused with `post.content.required`, `plainLines`), and `Post.content` is
+  now `@editable`: the refusal answers 400 with its code on a create, on an update (PUT; the post keeps its content,
+  text and version) and on the `publish` command, and writes nothing; an update is cleaned like a create; a `publish`
+  that hands the post the content it holds leaves a stored value the cleaning would have changed; a row whose
+  `content_text` is NULL gets it on a `publish` of the same content. Kotlin: `elasticore-template-kt` `CommentHtmlTest`
+  3/3. Java: `elasticore-template-mybatis` `HandWrittenCleanHtmlTest` and `MyBatisApiTest` 17/17.
+  `elasticore-template-mongo` 15/15 on MongoDB 7.0.14 (`ELASTICORE_IT_MONGODB_URI`), with a batch update refused on its
+  second document keeping the first written; `elasticore-template-kt-mongo` 11/11. Generated and compiled with an html
+  field and a command in every other combination (JPA Java layered and ddd, MyBatis Java hexagonal and ddd, JPA Kotlin
+  hexagonal and ddd) and with an html field on an `@abstract` parent (JPA Java and Kotlin) - temporary domains, not
+  committed. For the 2.x baseline: `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED (as before),
+  `elcoreTreeCheck` 0 differ / 0 missing / 0 extra. `formatCheck` and `diffErrorprone` pass; `diffMutation` (before
+  the review's fixes) kills 34 of 38 mutations in `elasticore-base` and 27 of 29 in the runtime.
+- Guides: annotation guide (en, ko), html section - the pair, when it runs, overriding with the image check and a
+  refusal, `plainLines`; rule guide (en, ko), the `jpa-html` row.
+- Files: `base/HtmlRules.java` (the pair, the calls, the entity's methods, the slots), `ddd/DddCommandRules.java` (the
+  value read before a command), the four service file rules (`JpaServiceFileRules`, `MyBatisServiceFileRules`,
+  `MyBatisDddRules`, `MongoServiceFileRules`: the slots), the six service skeletons (`v3/service`, `v3/mybatis_service`,
+  `v3/mybatis_port_service`, `v3/mongo_service`, `kt/service`, `kt/mongo_service`), runtime `Html.java`
+  (`plainLines`), `HtmlFieldTest`, `HtmlTest`, the guides, `elasticore-template-ddd` (`PostService.java` kept out of the
+  clean, `BoardHtmlTest`), `elasticore-template-kt` (`CommentService.kt` kept out of the clean, `CommentHtmlTest`),
+  `elasticore-template-mybatis` (`HandWrittenCleanHtmlTest`), `elasticore-template-ddd` board `entity.yml` (`content` @editable),
+  `elasticore-template-mongo` `ShopApi.java`, `changes/mongo-embedded-html.md` (a note that this supersedes its lines).
+
+### Bug Fixes (`testCode: contract` - who may call a layered lifecycle command)
+
+#### A layered entity's lifecycle moves get `@access` contract tests, as the DDD commands do (#409)
+- Why: since #320 a layered entity with `states:` gets a command per move (`POST /{id}/ship`), which the CoreService
+  checks with `accessWrite(entity, "ship")`. The contract tests drove each move through its states (2xx, 409) but
+  wrote no access case for it: `ContractTestSource` added commands to the `@access` cases only for a root split by the
+  domain-model rule sets (`ddd-command`), so a change that dropped the check passed the tests.
+- Now: where the layered CoreService writes the lifecycle (`ServiceStateRules`), each move the controller serves is
+  an operation of the `@access` cases, through the same path as a DDD command - the caller each term lets in (2xx), a
+  role no term lets in (403), a visitor (401), and where `owner` is the level the owner on their row (2xx) and
+  another caller on it (404). A move given from a state a new row is not in is reached first by the moves that lead
+  there, as the administrator, so the case reaches the access check and not the 409.
+- Unchanged: generated application code; the contract tests of a project without a layered lifecycle or without
+  `@access`; the DDD and hexagonal cases.
+- Checked: `ContractTestsTest.aLayeredLifecycleMoveIsTestedForWhoMayCallIt` (layered Java: `ship=MANAGER`,
+  `close=REP|MANAGER` from a shipped row, `cancel=owner`) failed before the fix (no case written) and passes after;
+  `aLayeredKotlinLifecycleMoveIsTestedForWhoMayCallIt` the same in Kotlin; `aLayeredLifecycleMoveTestChangesNothingElse`
+  (only the tests are added). The samples' generated contract tests before and after - the pet stores (JPA, MyBatis
+  with `testCode: contract`), `elasticore-template-ddd`, `-ddd-mybatis`, `-kt`, `-kt-mongo`, `-mongo` - are
+  byte-identical but for the MyBatis pet store's `PurchaseOrderContractTest`, which gains six cases (ship: the
+  administrator, a USER 403, a visitor 401; cancel: the owner, another USER 404, a visitor 401). Run over HTTP there
+  (with an order line's item made required for the run, so a generated order can be saved): five pass; the
+  administrator's ship passes the access check and is refused by the sample's own ship rule (409 `not-shipped`, no
+  delivery country), so it is skipped, as the existing ship move tests are. `elasticore-template-ddd` catalog
+  (`LoanContractTest`, layered, no `@access`) passes unchanged. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF /
+  2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `ContractTestSource`, `ContractTestsTest`.
+
+### New Features (layered - `states:` in the CoreService, issue 320)
+
+#### A layered entity's `states:` and `@stamp` are written in its CoreService: a command per move, the 409, the delete guard
+- Why: many teams keep layered on purpose - controller, service, repository, the entity plain data. A layered project that
+  declared `states:` got the initial state only and a warning (3.0.261125 made the warning say so); each lifecycle was then a
+  hand-written transition table, a command endpoint, the stamps and their tests - the code the DSL already describes.
+- Before: layered with `states:` - no command endpoint, no check of the state, no `@stamp`, no delete guard; the state and the
+  stamp fields writable by any update.
+- After: the layered bundles (`jpa-springboot-v3`, `jpa-springboot-kt`, `mybatis-springboot`, `mongo-springboot`,
+  `mongo-springboot-kt`) carry a new rule set, `jpa-service-state`. For each move of `states:` the CoreService gets
+  `approve(id)` - the row loaded (404), `accessWrite(entity, "approve")` where the entity says who may write it, the state checked
+  by `requireStatus(entity, "approve", ...)` (409 `state.Device.status.approve`, the code and message of the DDD rule sets), the
+  move, the `@stamp` times, an empty `protected void onApprove(Device entity)` the developer's `DeviceService` may override, and
+  the save (JPA `save`, MyBatis `write` and read back, MongoDB `write`) - and `POST /{id}/approve` in the controller, a GraphQL
+  mutation where GraphQL is on, and `canApprove(dto)` / `approve(id)` in the TypeScript client. `delete:` is checked by the
+  CoreService's `checkDeletable(entity)` before a delete by id or key and before a delete by search removes any row (409
+  `state.Device.status.delete`). The state field and the stamps are read-only in requests (`@JsonProperty(READ_ONLY)`, not
+  written by the mapper, `readOnly: true` in the client's field metadata) and a new row starts in the initial state.
+  `GET /schema/info` with `schemaInfo: model` lists the moves and `delete` with `["state"]`. Several start states, one command of
+  two lifecycles (each checked before either moves), `@stamp(field.STATE)`, `@stamp(A, B)` and an inherited `@stamp` are written
+  as in ddd. No DSL word, annotation or setting is added: declaring `states:` is the opt-in.
+- Said, not written: a move whose command `commands:` gives parameters (those stay ddd/hexagonal), an entity without a service,
+  a `@readonly` one, a composite key, and a `@stamp` on an entity without `states:`. The unenforced-rule warning no longer names
+  `states:` or `@stamp` for a plain layered bundle, and counts only the commands that are no move.
+- Unchanged: a layered entity without `states:`, every ddd and hexagonal project (an `@editable` root keeps its warning), the
+  2.x-compatible output, and a selection that adds a `ddd-*` or `hex-*` rule set to a layered bundle (`rules = ['ddd-state']`,
+  or a composed list such as the Kotlin `[jpa-springboot-kt, ddd-aggregate, ...]` the rule guide shows): only a plain layered
+  bundle gets `jpa-service-state`'s output. The templates' delete by search takes one inline slot, `deleteFound`, empty unless a
+  delete guard is written.
+- Checked: `LayeredLifecycleTest` generates each layered mode (JPA, MyBatis, MongoDB; Java and Kotlin) and checks the
+  command, the check, the stamps, the hook, the save, the endpoint, the GraphQL mutation, the read-only fields, the delete
+  guard, the TypeScript client, the warnings, another domain's state enum, and what stays as it was - a hexagonal root,
+  `ddd-state` (and `ddd-invariant`) added, the composed Kotlin list; `StateStampTest`, `SchemaInfoGenerationTest` and `ContractTestsTest` cover layered too. The pet store
+  over MyBatis over HTTP (`ShopFlow`, H2): ship 200 with the state and the stamp, 409 from the wrong state, 403 for a customer
+  and 401 for a visitor, the `onShip` hook refusing with nothing saved, a guarded delete 409 (by id and `POST /delete`), an
+  update that sends the state changing nothing. `elasticore-template-ddd` (Java, contract tests of the `Loan` moves) runs
+  green; the two MongoDB samples compiled with a lifecycle entity added for the check. All nine samples generate byte for byte what they did, but for the guides and the
+  2.x stamp time; `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing /
+  0 extra; `diffCoverage` 94.0%.
+- Files: `ServiceStateRules` (new), `RuleCatalog`, `SpecFactory`, `EntitySpec`, `DddStateRules`, `DddDeriveRules`,
+  `ServiceAccessRules`, `FieldFacts`, `SchemaActions`, `TypeScriptApiRules`, `ContractTestSource`, `RulesGenRunner`,
+  `RulesVerifyRunner`, the v3, Kotlin, MyBatis and MongoDB service templates; `LayeredLifecycleTest` (new), `StateStampTest`,
+  `IndexColumnsTest`, `SchemaInfoGenerationTest`; the pet store over MyBatis (`PurchaseOrder` ship / cancel, `ShopFlow`); the DSL,
+  rule, env and annotation guides (en, ko).
+
+### New Features (runtime `@Mask` - shapes with options, a class of the project's own, lists only)
+
+#### `@Mask` takes options: `DIGITS(head, tail)`, `PARTS(separator, keep)`, `ALL`, `using` and `scope = MaskScope.LIST` (#355, #392)
+- Why: the six shapes (`PHONE`, `EMAIL`, `NAME`, `PLATE`, `CARD`, `RRN`) did not cover an account number by its last
+  four digits, a resident number split another way, a detail address masked whole, or a Korean base address kept up
+  to the city or district (#355). And `@Mask` masked a field in every answer, so a project that masks personal data
+  in lists only - the common Korean practice - declared the field again in each list DTO (#392).
+- Now: options on the runtime's Java annotation, written in env.yml as today; no DSL word.
+  - `MaskType.DIGITS` with `head` and `tail` (the rule `CARD` and `RRN` use), `MaskType.PARTS` with `separator`
+    (a space) and `keep` (0 masks every part), `MaskType.ALL` (every character but white space).
+  - `using = X.class`: a class implementing the JDK's `UnaryOperator<String>` (no ElastiCORE interface), with a
+    constructor without arguments; the runtime makes one and shares it. A Kotlin DTO writes the class literals of every
+    `@dto:` line as `X::class` (`DtoBaseRules`; before, `X.class` did not compile there).
+  - `scope = MaskScope.LIST`: masked where the value is written inside a JSON array at any depth (Jackson 2
+    `getOutputContext()`, Jackson 3 `streamWriteContext()`, parents included), and in the export, which writes its
+    rows one at a time and sets the writer attribute `Masks.LIST`. One row's answer shows it plain. It is
+    presentation, not access control.
+  - One function per annotation, `Masks.of(Mask)`, used by the serializer (Jackson 2 and 3), the export and the
+    generated update. The update of an annotation with more than a constant compares with
+    `Masks.of(dto.getClass(), "field")` (Kotlin `dto.javaClass`), which reads the DTO field's own `@Mask`, whatever the
+    scope - a list's row sent back carries masked text. `@Mask(MaskType.X)` keeps `MaskType.X.apply(...)`.
+  - `MaskedFields` no longer refuses an annotation line with options; an option the shape does not read (`head` on
+    `PHONE`, a shape option beside `using`) or a negative number is a DSL warning, never a failure. `keepWhile`
+    (#355) is not built; the guide shows the Korean base address as a `using` class.
+  - Contract tests (`testCode: contract`): the expected value of an annotation with options is
+    `Masks.of(TheDTO.class, "field").apply(sent)`; a `LIST` field's read shows the value, its search and export show it
+    masked (`assertExportedMasked`, added to the support class only where such a test is written).
+- Unchanged: a project that writes only `@Mask(MaskType.X)` generates the same files and answers the same JSON; the
+  2.x output.
+- Checked:
+  - Runtime, Jackson 2 (`elasticore-springboot3`) and Jackson 3 (`elasticore-springboot4`): `MasksTest` (each shape,
+    `using` with the issue's four Korean addresses, the property lookup), `MaskJacksonTest` / `MaskJackson3Test`
+    (`scope = LIST` in a single, list, page and nested answer, the `Masks.LIST` writer attribute, `valueToTree` and
+    `convertValue`), `SearchExportTest.aFieldMaskedInListsOnlyIsMaskedInTheExport` (CSV and .xlsx).
+  - Generator: `MaskRoundTripTest.anAnnotationWithOptionsIsComparedThroughTheRuntimesFunction` (JPA, MyBatis, MongoDB;
+    Java and Kotlin; layered and hexagonal) and `ContractTestsTest.maskOptionsAndAListScopeAreTestedOverTheApi` fail on
+    `origin/main` (the field is dropped with "names no MaskType constant") and pass here; `MaskArgumentsTest`.
+  - Every v3 sample (`elasticore-template-ddd`, `-ddd-mybatis`, `-kt`, `-kt-mongo`, `-mongo`, `-mybatis`, both pet
+    stores) generated with `elcore3` on `origin/main` and on this branch, blueprints unchanged: 1,828 files
+    byte-identical, the guide index aside.
+  - Over HTTP, `elasticore-template-mybatis` `Contact` (H2): the read shows `tel` plain and `account` as
+    `***-***-**6789`, the search and the CSV export show `010-****-5678`; the read row and the search row sent back
+    keep the stored values, new values replace them. `elasticore-template-kt` (Kotlin, JPA, hexagonal, contract
+    tests): `Agent.address` with `using`, `Ticket.contactTel` with `scope = LIST` - the generated contract tests
+    (read plain, search masked, export masked) pass. `elasticore-template-mongo` `Customer.phone` (`LIST`): the
+    generated Java contract tests compile (they run on the CI's MongoDB).
+  - `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: runtime `Mask`, `MaskType`, `MaskScope` (new), `Masks` (new), `MaskJackson` (Jackson 2 and 3), `JsonRows`
+  (Jackson 2 and 3); generator `MaskedFields`, `DtoBaseRules`, `ContractTestSource`; tests `MasksTest`,
+  `MaskJacksonTest`, `MaskJackson3Test`, `SearchExportTest`, `MaskRoundTripTest`, `MaskArgumentsTest`,
+  `ContractTestsTest`; samples `elasticore-template-mybatis` (`Contact`, over HTTP), `elasticore-template-kt`
+  (`Agent.address` with `using`, `Ticket.contactTel` with `LIST`, `BaseAddressMask.kt`, its contract support's
+  `assertExportedMasked`) and `elasticore-template-mongo` (`Customer.phone`); guide `elasticore-env-guide.md` (en, ko).
+- Note: a contract support class the project keeps as its own lacks `assertExportedMasked` until the member is added
+  from `build/elasticore/contract/`; the run says so and leaves that entity's export tests out, as for any new member.
+
+### Bug Fixes (v3 MongoDB search - found during #408)
+
+#### The id of an inverse one-to-one no longer stops a MongoDB build
+- Why: the search DTO flattens every relation's id onto itself - `card: Card @OneToOne(mappedBy="holder")` gives
+  `HolderSrchDTO.cardCardId`, searched by equality (`SpecFactory.flattenIdentity`). The Holder document does not store
+  the inverse side of a one-to-one, so `mode: mongo` stopped the build: `card.cardId is not stored in the Holder
+  document`. The model is valid under JPA and MyBatis, and the developer wrote no search on it. Because
+  `flattenIdentity` gives the flattened id an `@searchable(eq)`, the condition looked written, and #408's rule for
+  derived conditions did not reach it.
+- After: the id of the inverse side of a one-to-one (`mappedBy`), which the document does not store, is left out of
+  the MongoDB Criteria, and the build goes on. A search that sends it anyway is refused with 400 (`Holder cannot be
+  searched by cardCardId under MongoDB: the Holder document does not store card, the other side holds it`), in Java
+  and Kotlin: run without it, a search - and an update or a delete by condition - would reach documents the caller
+  did not name. The build says so (`Holder.card.cardId is not stored in the Holder document - the other side holds
+  the relation; ...`) only when the relation carries a `@search` of its own. A flattened id whose relation has no
+  `@search` is now marked as a derived condition in the search lines (`MyBatisSearchRules`), from a mark `SpecFactory`
+  keeps beside the model (`FieldSpec.flattenedUnsearched`), not in the field's annotations - so every rule that reads
+  the DTO, the 2.x-compatible output among them, sees exactly what it saw before. Any other path the document does
+  not store - a relation read through `@joinBy` included - still stops the build.
+- Compatibility: the models this changes stopped the build before. No generated file changes otherwise.
+- Checked: `MongoGenerationTest.anInverseOneToOnesFlattenedIdIsLeftOutOfTheSearch` failed before the fix (exit 1,
+  `card.cardId is not stored in the Holder document`) and passes after: the same model builds under MyBatis, builds
+  under MongoDB with no condition on `cardCardId` and no warning, a search sending `cardCardId` is refused in the Java
+  and the Kotlin repository, the owning side (`Card`) still searches by `holderHolderId`, and with `@search` on
+  `Holder.card` the warning is said and the build still passes. `aJoinByRelationsFlattenedIdStillStopsTheBuild` keeps
+  the `@joinBy` case as it was.
+  `elcore3` on eight sample modules (pet store JPA and MyBatis, template-ddd, -ddd-mybatis, -kt, -kt-mongo, -mongo,
+  -mybatis) is byte-identical before and after but for the contract tests of the third change in this batch;
+  `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` are unchanged.
+- Guides: `elasticore-env-guide.md` (en, ko), MongoDB search paths.
+- Files: `SpecFactory.java`, `FieldSpec.java`, `MyBatisSearchRules.java`, `MongoRepositoryRules.java`,
+  `MongoKotlinRepository.java`, `MongoDocs.java`, `MongoGenerationTest.java`, `elasticore-env-guide.md` (en, ko)
+
+### Bug Fixes (v3 MongoDB search warnings)
+
+#### The search warnings under MongoDB name mode: mongo
+- Why: MongoDB reads its search conditions through the same rules as MyBatis (`MyBatisSearchRules`), so a `@search`
+  on a `@formula` field said `a @formula field is not searched under mode: mybatis - it is not a column of the table`
+  under `mode: mongo`. `@search(words: ...)` said `under mode: mybatis` too, and a search on one element of a
+  collection said `not written for MyBatis`.
+- After: the generator tells the rules which mode they read for (`MyBatisSearchRules.MODE`, set for the MongoDB run),
+  and the three warnings name it: `under mode: mongo - it is not a value of the document`, `under mode: mongo`,
+  `not written for MongoDB`. Under MyBatis they read as before.
+- Compatibility: warning text only. No generated file changes.
+- Checked: `MongoGenerationTest.whatTheSearchSaysUnderMongoNamesMongo` failed before the fix (`under mode: mybatis`)
+  and passes after; `SchemaInfoGenerationTest.theSearchAsEachModeAppliesIt` now expects the mode it runs under.
+- Files: `MyBatisSearchRules.java`, `RulesGenRunner.java`, `MongoGenerationTest.java`, `SchemaInfoGenerationTest.java`
+
+### Changes (v3 service - `@access`: a nested DTO is carried for the holder's readers by default)
+
+#### A DTO carries the whole row of a referenced entity for whoever may read the holder (#321) - responses gain the field
+- Why: a nested DTO was dropped whenever the referenced entity was not public - also where it was safe, a `Coverage`
+  and its `Product` both read at `read=user` or `read=MANAGER`. 3.0 has it as an opt-in (`config: nestedRows: readers`);
+  3.1 turns it on by default, as agreed on #321.
+- Before and after: the row is carried when the holder's read level implies the referenced one (`AccessExpression.implies`,
+  the runtime `AccessPolicy` reading: a signed-in word implies `user`, anything implies `public`, nothing implies `owner`).
+  **Responses change**: such a DTO, its TypeScript type and the sortable paths gain the field, and the mapper fills it -
+  in what a read answers (read one, search, export). Create, update, a command, `me()` and sign-in check other levels and
+  answer it as `null` (a generated `withoutCarriedRows` of the CoreService), so with `Coverage @access(read=MANAGER,
+  create=user)` and `Product @access(read=MANAGER)` a plain user who creates a coverage gets no product back. The
+  identifier stays. A nested DTO sent in a create or update never writes the referenced row, cascade included.
+  `config: nestedRows: public` (env.yml, domain-wide) keeps 3.0's default; a 3.0 project that said `nestedRows: readers`
+  keeps working and may drop the line.
+- Checked: `NestedRowsOffTest` (unset and `readers` write the same bytes in ten readings; `public` writes, with a
+  baseline jar of main before the change, the bytes main wrote), `AccessExpressionTest`, `ServiceAccessRulesTest` (the
+  level table, the default and `public`), `NestedGuardedRowTest`, `CarriedRowTest` (JPA, MyBatis and MongoDB; Java and
+  Kotlin; layered, ddd and hexagonal; the TypeScript type), template-ddd `AwardCarriedRowTest` over HTTP,
+  `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `AccessExpression.java`, `ServiceAccessRules.java`, `MapperBaseRules.java`, `DddCommandRules.java`,
+  `SortablePaths.java`, `v3/service.tmpl`, `v3/mybatis_service.tmpl`, `v3/mybatis_port_service.tmpl`,
+  `v3/mongo_service.tmpl`, `kt/service.tmpl`, `kt/mongo_service.tmpl`, `elasticore-annotation-guide.md` and
+  `elasticore-env-guide.md` (en, ko), template-ddd forum model.
+
+### Bug Fixes (v3 JPA - the inverse side of a one-to-one)
+
+#### `@OneToOne(mappedBy="...")` is the inverse side in the v3 JPA code: no column of its own
+- Why (issue 407): `customer: Customer @OneToOne(mappedBy="vipProfile")` was written `@OneToOne private Customer customer;`
+  with a column of its own. The DDL had `shop_vip_profile.customer_customer_id` beside
+  `shop_customer.vip_profile_profile_id`, so JPA mapped two separate relations: a profile saved through
+  `Customer.vipProfile` read back with `getCustomer() == null`. MyBatis, MongoDB and `schema.yml` already read the line as
+  the inverse side, so the modes disagreed.
+- Now, in the v3 JPA bundles (Java and Kotlin; layered, DDD and hexagonal): that side is written
+  `@OneToOne(mappedBy = "vipProfile")`, with its `@cascade` kept and no `@JoinColumn` (the hexagon's `orm.xml`:
+  `<one-to-one name="customer" mapped-by="vipProfile"/>`). `vipProfile.getCustomer()` is read through
+  `shop_customer.vip_profile_profile_id`. The project DDL (`db/schema-*.sql`) no longer has the inverse table's column,
+  its foreign key or its unique index.
+- The mapper no longer writes the DTO's key of that side (`VipProfileDTO.customerCustomerId`, DTO -> entity) in any v3
+  bundle - JPA would drop it on save, MyBatis only reads that side through a join and MongoDB does not store it. The
+  DTO still carries the key for reading.
+- Said as a DSL warning, with the output left as it was: a `mappedBy` that names no to-one field of the other entity
+  pointing back here and holding the key (no `mappedBy` or `@joinBy` of its own),
+  `[Shop] VipProfile.customer: @OneToOne(mappedBy="vipProfil") names no field of Customer; the field keeps a column of its own. ...`.
+  Said too, with the field still written as the inverse side: a required (`!`) inverse side, which has no column to be
+  `NOT NULL`.
+- Unchanged: the 2.x-compatible output (`jpa-springboot`, `output = 'v2'`), which still gives both sides a column;
+  MyBatis and MongoDB entities, `schema.yml`, Ossie and the id references, which already treated the line as the
+  inverse side.
+- **Upgrade note.** In a v3 JPA project with a `@OneToOne(mappedBy=...)`, the inverse table's `<field>_<key>` column
+  (`shop_vip_profile.customer_customer_id`) is no longer mapped. A generated Flyway migration does not drop it by itself:
+  it lists `-- ALTER TABLE shop_vip_profile DROP COLUMN customer_customer_id;` among the commented changes to review.
+  Before you drop it:
+  - the owning side's column is the relation now. Where only the inverse column was filled (a pair linked through
+    `VipProfile.customer` or its DTO key), copy it over first. H2, PostgreSQL, Oracle:
+    `UPDATE shop_customer c SET vip_profile_profile_id = (SELECT v.profile_id FROM shop_vip_profile v WHERE v.customer_customer_id = c.customer_id) WHERE c.vip_profile_profile_id IS NULL AND EXISTS (SELECT 1 FROM shop_vip_profile v WHERE v.customer_customer_id = c.customer_id);`
+    SQL Server:
+    `UPDATE c SET vip_profile_profile_id = v.profile_id FROM shop_customer c JOIN shop_vip_profile v ON v.customer_customer_id = c.customer_id WHERE c.vip_profile_profile_id IS NULL;`
+  - then drop the column's foreign key and unique index, and the column;
+  - a column made `NOT NULL` (the field was required, `!`) refuses every new row until it is dropped or made nullable.
+- Checked: `OneToOneMappedByTest` (base) - Java layered, Kotlin and hexagonal entities, the H2 DDL, the mapper (v3
+  and 2.x), the warnings (a wrong name, a value field, a back field that is itself the inverse side, a required inverse
+  side), the 2.x output unchanged, and the Flyway migration from the old model. `elasticore-template-ddd`
+  `OneToOneMappedByTest` - a profile saved through its customer knows that customer after a reload; it failed before
+  the change (`expected: 1L but was: null`). The suites of `elasticore-template-ddd`, `elasticore-template-kt` and
+  `elasticore-template-ddd-mybatis`, the `elasticore-base` suite, `elcoreRulesCheck -Pstrict` (158 MATCH / 0 DIFF /
+  2 ACCEPTED) and `elcoreTreeCheck` (0 differ / 0 missing / 0 extra).
+- Files: `JpaEntityAnnotationRules`, `MapperBaseRules`, `OneToOneMappedByTest` (base, `elasticore-template-ddd`),
+  annotation guide (en, ko), the DDL of `elasticore-template-ddd` and `elasticore-template-kt`, the hexagon's `orm.xml`.
+
+### Fixes (Apache Ossie export)
+
+#### A subquery `@formula` is exported under `nonportable_dialects`, the key Ossie renamed `dialects` to
+- Why: apache/ossie #817 (merged 2026-12-01) renamed an expression's `dialects` list to `nonportable_dialects`, with no
+  alias. The validator on Ossie's main now refuses the old key ("Additional properties are not allowed ('dialects' was
+  unexpected)"), so the export of a model with a subquery `@formula` failed validation. Other expressions (the
+  top-level `sql`) were not affected, and neither were the committed sample exports, which have no subquery formula.
+- After: the one `ANSI_SQL` entry of a subquery `@formula` is written as
+  `expression: {nonportable_dialects: [{dialect: ANSI_SQL, expression: "..."}]}`. The entry itself is unchanged.
+  The rule guide (en, ko) shows the new key and says when it changed.
+- Compatibility: the Ossie export of a model with a subquery `@formula` changes one key. No generated code changes.
+- Checked:
+  - `OssieFormulaDialectTest` asserts the new key and that the old one is gone; `OssieExportTest`, the guide tests and
+    the pet store `MetricsTest` pass.
+  - Against Apache Ossie main (f426089, 2026-12-03): the pet store export with a subquery `@formula` field in the
+    exporter's form passes `validate.py`; the same field under `dialects` fails with the error above.
+- Files: `OssieSemanticModelExporter.java`, `OssieFormulaDialectTest.java`, `MetricsTest.java`,
+  `elasticore-rule-guide.md` (en, ko)
+
+### Improvements (DSL warnings - `@relation`, issue 399 follow-up)
+
+#### `@relation(mappedBy=...)` copied from the old guides is a DSL warning that says what to write
+- Why: the annotation and DSL guides showed `@relation(mappedBy=...)` as a DSL annotation. Nothing reads it: it is how
+  `schema.yml` describes a relation. The guides are fixed (`onetoone-relation-name.md`), but a project that copied the
+  example still believes it set `mappedBy`, and issue 399 kept `relation` among the known words so that it was not
+  warned about.
+- Now: in the 3.0 rule engine, `posts: List<Post> @relation(mappedBy="board")` warns
+  `[d] Board.posts: @relation is not an annotation ElastiCORE reads - did you mean @OneToMany(mappedBy=...)?`, and a
+  field of one entity (`customer: Customer @relation(mappedBy="vipProfile")`, the form of the old guide example) is
+  pointed to `@OneToOne(mappedBy=...)`. Nothing generated changes, and the build goes on - except under
+  `validate -Pstrict`, which fails on any DSL warning, this one too. `schema.yml`, which holds `@relation`, is not a
+  domain file and is not loaded. `onttoone` is no longer a known word either: it was there because of the misspelled
+  `RelationType.ONE_TO_ONE` name, which nothing reads now, and `@ontToOne` gets `did you mean @onetoone?`.
+- Checked: `AnnotationWordsTest` - the `@relation` warning for a collection and for one entity, and the `@ontToOne`
+  one (fail without the change), the readers in the main sources all known. `UnknownAnnotationWarningTest` - a
+  second run over a project whose first run wrote `@relation(mappedBy="board")` into `schema.yml` says no warning,
+  and `@relation` in the model is said once. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED,
+  `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `AnnotationWords.java`, `AnnotationWordsTest.java`, `UnknownAnnotationWarningTest.java`.
+
+### Build and release (3.1 version numbers)
+
+#### 3.1 is numbered `3.1.0`, `3.1.1`, ...; the Release workflow takes it, and main's history holds the 3.0 releases (issue 405)
+- Why: the Release workflow accepted only `{major}.{minor}.{YYMMDD}`, so `v3.1.0` was refused. Main's history stopped at
+  3.0.261119 while `release/3.0` went on to 3.0.261128, and main's `changes/` still held the fragments of the changes
+  made on both lines, which those 3.0 releases had already moved into their sections: `assembleHistory` would have
+  listed all of them again under `## 3.1.0`.
+- Now: 3.0 keeps `3.0.YYMMDD`; 3.1 follows semantic versioning from `3.1.0` (`3.1.1`, `3.1.2`, ...), either with an
+  optional `-alpha{n}`, `-beta{n}` or `-rc{n}`. `release.yml` accepts both forms - a `v3.0.` tag the date, any other
+  tag the patch number, so `v3.0.1` and `v3.1.261203` are refused; every other check of the step is as it was - and `RELEASING.md` and `BRANCHING.md` say how each line is numbered. Maven (`ComparableVersion`) and Gradle
+  (`DefaultVersionComparator`) both order `3.0.261127` < `3.0.261203` < `3.1.0-alpha1` < `3.1.0-rc1` <
+  `3.1.0-SNAPSHOT` < `3.1.0` < `3.1.1`. Main's history has `release/3.0`'s sections 3.0.261120 to 3.0.261128 as they
+  are there, `docs/releases/` their English notes, and the 74 fragments those sections already hold are gone from
+  `changes/`. `elasticoreVersion` is `3.1.0-SNAPSHOT` (`Version.MAJOR` stays `3.1`, so the `_V3.1` stamp and what
+  `elcoreTreeCheck` recognizes do not change); `elasticoreReleasedVersion` and the install snippets of the READMEs
+  and the guides name 3.0.261127, the latest 3.0 on Maven Central.
+- Checked: the step of `release.yml`, run locally with Git Bash on `v3.1.0` and on a copy of the tree as the release
+  commit will have it (accepted), on the tree as it is (refused: `elasticoreVersion` is a `-SNAPSHOT`), and on a list
+  of tags (`v3.1.0`, `v3.1.1`, `v3.1.0-rc1`, `v3.2.0`, `v3.0.261127`, `v3.0.261015-alpha1` accepted; `v3.1`,
+  `v3.1.01`, `v3.1.0-SNAPSHOT`, `v3.1.0-RC1`, `v3.0.2611`, `v3.0.1`, `v3.1.261203` refused). `ReadmeTest`, the guide tests, `VersionTest`,
+  `TreeCheckRunnerTest`, `elcoreRulesCheck -Pstrict` (158 MATCH / 0 DIFF / 2 ACCEPTED), `elcoreTreeCheck` (0 differ).
+- Files: `.github/workflows/release.yml`, `RELEASING.md`, `BRANCHING.md`, `gradle.properties`, `README.md`,
+  `README.ko.md`, the install snippets of the ddd-customize, migration, rule-dev and rule guides (en, ko),
+  `elasticore-history.md`, `docs/releases/3.0.261120.md` to `3.0.261128.md`, `changes/` (74 fragments removed).
+
+### Removals (ddd / hexagonal - `domainService:`, `processManager:`, `@specification`, issue 370)
+
+#### `domainService:`, `processManager:` and `@specification` are no longer generated; a project that still has them builds
+- Why: phase 2 of issue 370 (3.0 deprecated them). Each generated little more than a few lines of plain Spring code - an
+  empty `@Service` over ports injected as fields, a listener with a fixed `AFTER_COMMIT` + `REQUIRES_NEW` calling an abstract
+  `handle`, a one-line `Predicate` - and each cost DSL to learn, guides in two languages, and rules and templates for Java,
+  Kotlin and TypeScript.
+- Before: `domainService:` generated `XxxDomainServiceBase` + `XxxDomainService`, `processManager:` generated
+  `XxxProcessManagerBase` + `XxxProcessManager` (and checked an event of another context, `on: [shop:OrderPlaced]`, against
+  `config.context`), `@specification` generated `<Entity>Specifications` (Java, Kotlin) and `<Entity>Specifications.ts`.
+- After: none of them is generated, in Java, Kotlin (JPA and MyBatis, ddd and hexagonal) or TypeScript. An existing project:
+  - The load does not fail and the build does not break on a leftover section or annotation. The server's run prints one
+    notice per declaration under `[elcore3] DSL no longer read since 3.1 - remove it (a notice: -Pstrict does not count it):`,
+    for example `[shop] domainService Pricing is no longer read since 3.1 - remove it; write a @Service class in the
+    domain.service package that takes the repository ports of Order, Product in its constructor.`, `[shop] processManager
+    Loyalty is no longer read since 3.1 - remove it; write a @Component with a method for each event of 'on' (OrderPlaced)
+    annotated @TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true) and @Transactional(propagation =
+    REQUIRES_NEW), or a plain @EventListener when it must run in the caller's transaction.` and `[shop] Order
+    @specification(highValue) is no longer read since 3.1 - remove it; write a static Predicate<Order> highValue() method in
+    a class of your own, plus the TypeScript function if screens need it.` The notices are stored as `DSL_NOTICE`, not
+    `DSL_WARN`, so `elcoreValidate -Pstrict` does not fail on them; `validate.md` lists them under "DSL no longer read since
+    3.1". The old checks of the sections (an empty `uses`, an event nobody declares) are gone with them - one message only.
+    A section of any other shape (a list, a scalar, an empty map) is one notice for the section; the load never fails on it.
+    A client-only run (`elcore3ts` alone) says them too; with `typescriptClient = true` the plugin tells the client's run
+    that the server's run before it has said them (`elasticore.rules.tsWithBuild`), so they are said once.
+  - A selection that still names the rule sets `ddd-specification` or `ddd-domain-service` (`publisher.rules`) runs without
+    them, with a notice, instead of stopping on "Unknown rule set".
+  - What 3.0 generated for them is handled by the stale-file cleanup as before: a class the project's code still uses or
+    extends stays ("... is no longer generated, but X still uses it - kept"), an edited one is the project's, an unused,
+    unedited one is removed. So `PricingDomainService extends PricingDomainServiceBase` keeps compiling, and an edited
+    process manager keeps its base and its listener. A project that turned the merge off (`merge = false`) now asks the same
+    question for a stale `<Entity>Specifications.java` / `.kt` that 3.0's `@specification` wrote (before, a stamped stale
+    file was removed even when used); the other stale files going in the same run are no users of it, and a class of another
+    kind with such a name (an entity `ProductSpecifications`) goes with its files as before.
+  - `<Entity>Specifications.ts` is handed over to the project instead of removed - the cleanup reads only Java and Kotlin
+    for users, and screens import it: `[elcore3] src/main/ts/OrderSpecifications.ts is no longer generated (@specification
+    was removed in 3.1) - it is yours now: kept as it is, and ElastiCORE no longer updates or removes it.` It leaves the
+    merge cache (a stamped copy gets the "no longer managed" line), edited or not. Only a file of that name with the header
+    3.0 wrote is handed over, whatever JVM class shares its name; every other stale file goes as before.
+  - The warning a developer's `@behavior` class gets when it does not extend its regenerated `XxxBase` no longer speaks of
+    `on`, `uses` and `handle` (the process manager's words): `... does not extend XxxBase, which is regenerated from the
+    DSL - so a change to the DSL does not reach it. Make it extend XxxBase (Kotlin: ': XxxBase()'), or delete the file to have
+    it generated anew.`
+  - `namespace.domainService` stays: the architecture test reads it as a domain-layer package, so a hand-written class in
+    `domain.service` is checked as domain code. `namespace.processManager` is read by nothing now and gets a notice
+    (the entry on `namespace.processManager` below).
+  - The context map no longer draws or checks an event crossing (it came only from `processManager:`); a context may still
+    publish its events.
+- The samples use plain Spring code: `elasticore-template-ddd` and `elasticore-template-ddd-mybatis` have `PricingService`
+  (`shop.domain.service`), `LoyaltyListener` (`shop.application`), billing's `ReceiptingListener` and `OrderRules`
+  (`highValue()`, `hasLines()`); `elasticore-template-kt` has `PricingService`, `LoyaltyListener`, `OrderRules` and the
+  TypeScript `check/orderRules.ts`.
+- Guides (English and Korean): the annotation guide's `domainService` and `@specification` sections, the DSL guide's chapter
+  8, and the rule guide's "Specification", "Process manager" and "Domain service" are each a short "Removed in 3.1" note
+  with the hand-written replacement; the rule tables, the env guide, the port and migration guides, the ddd-customize
+  target table and `docs/tour` no longer describe them.
+- Removed: `DddDomainServiceRules`, `DddSpecificationRules`, the `domainservice` model (`DomainService`,
+  `DomainServiceModels`), `DomainSpec.DomainServiceSpec` and the foreign-event lookup, the eleven templates
+  (`v3/`, `kt/`: `domainService`, `domainServiceBase`, `processManager`, `processManagerBase`, `specifications`;
+  `ts/specifications`), the context map's event references, and `ProcessManagerRulesTest`,
+  `CrossContextGenerationTest`, `DomainServiceRegenerationTest`.
+- Checked: `RemovedDslTest` (replaces `DeprecatedDslTest`) - a hexagonal project that still declares a domain service, two
+  process managers (one naming an event of a context that does not exist) and two `@specification`s builds, prints each
+  notice once and no DSL warning, generates none of the removed files, and passes `elcoreValidate -Pstrict`; a selection
+  naming `ddd-specification` / `ddd-domain-service` runs with a notice; the files 3.0 wrote (in the merge cache, and
+  stamped with `merge = false`) stay while used or extended, an edited one stays as the developer's with its base, the
+  unused ones go, and go later once nothing uses them; `OrderSpecifications.ts` is handed over in both modes while another
+  stale `.ts` file is removed, and an edited copy is handed over too; an entity named `ProductSpecifications` removed from a
+  stamped layered project goes in one run with its repository, service and enum (with the stamped question asked of every
+  `*Specifications` class and the going files counted as users, it was kept - checked by running the test against that
+  code); a Kotlin, a MyBatis and a client-only run still declaring them are told; a list, a scalar, a null, an empty map and
+  a scalar entry as the section load. `ContextMapTest` (a leftover `processManager:` crosses nothing), `ConditionComparisonTest`
+  and `TypeScriptModelTest` (the condition grammar through `@invariant` only), the guide tests. Upgrades run for real:
+  `elasticore-template-ddd` and `elasticore-template-kt` generated by 3.0 (`72454094`), then by this code without the
+  sample's clean step - the unused classes were removed, an edited `LoyaltyProcessManager` / Kotlin `PricingDomainService`
+  kept itself and its base, `OrderSpecifications.java` stayed while a class of the project used it and went on the next
+  run after that class was deleted, `OrderSpecifications.ts` was handed over, and the samples compiled (`tsc` included)
+  and their tests passed in that state; with the sections put back, the ddd sample printed the five notices.
+  `elasticore-base` tests: 1983, 0 failed. `elasticore-template-ddd` 332 tests, `elasticore-template-ddd-mybatis` 161,
+  `elasticore-template-kt` 240 and its TypeScript tests (15) - all passed. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF /
+  2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `RemovedDsl.java` (was `DeprecatedDsl.java`), `RemovedDeclaration.java` (new), `DomainLevelModelLoader.java` (was
+  `DomainServiceModelLoader.java`), `ECoreModel.java`, `ModelLoaderContext.java`, the three model loaders, `RuleCatalog.java`,
+  `DomainSpec.java`, `SpecFactory.java`, `ContextMap.java`, `RulesGenRunner.java`; the removed rules, model, templates and
+  tests above; `RemovedDslTest.java`, `ContextMapTest.java`, `ConditionComparisonTest.java`, `TypeScriptModelTest.java`,
+  `ExtensionPointTest.java`, `GuideCoverageTest.java`, `DddCondition.java` (Javadoc), `ElastiCorePlugin.java` and
+  `ElastiCorePluginTest.java` (`tsWithBuild` on the client's run); the three samples; the annotation, DSL, rule, env, port,
+  migration and ddd-customize guides with their `ko/` copies; `docs/tour.md`, `docs/tour.ko.md`.
+
+### Removals (ddd / hexagonal - `namespace.processManager`, issue 370)
+
+#### A leftover `namespace.processManager` gets a notice; `namespace.domainService` stays and is proven to be checked
+- Why: completes the removal of `domainService:`, `processManager:` and `@specification` (the entry above).
+  3.0 placed the process managers by `namespace.processManager`; nothing reads it in 3.1, and it was ignored without a
+  word. `namespace.domainService` is different: the generated architecture test reads it as a domain package (with
+  `entity`, `enumeration`, `event` and `domainRepository`), so it stays and is read without a notice.
+- Before: in 3.0, `namespace.processManager: com.acme.shop.application.process` placed the generated process
+  managers; with the sections removed it would have been read by nothing, without a word.
+- After: the server's run says it once, under the same heading as the other removed DSL, as a notice (`DSL_NOTICE`, not
+  `DSL_WARN`, so `elcoreValidate -Pstrict` and every `-Pstrict` build pass; `validate.md` lists it):
+  `[shop] namespace.processManager (com.acme.shop.application.process) is no longer read since 3.1 - remove it; nothing
+  is generated into it since processManager: was removed; put the listeners you write in the package of your choice.`
+  Generated code does not change.
+- What a project that upgrades from 3.0 sees and does:
+  - The build passes. It prints, after the DSL warnings, `[elcore3] DSL no longer read since 3.1 - remove it (a notice:
+    -Pstrict does not count it):` and one line per leftover `domainService:` / `processManager:` entry, `@specification`
+    and `namespace.processManager`, each naming the code to write instead.
+  - A class 3.0 generated for them that its code still uses or extends stays (`... is no longer generated, but X still
+    uses it - kept; it goes on a later run once nothing uses it.`): `PricingDomainServiceBase` under an edited
+    `PricingDomainService`, `LoyaltyProcessManagerBase` under an edited `LoyaltyProcessManager` (its listener still runs:
+    a placed order still reaches `handle`), `OrderSpecifications.java` while a class calls it.
+  - `src/main/ts/OrderSpecifications.ts` becomes the project's: kept as it is, no longer updated or removed
+    (`[elcore3] src/main/ts/OrderSpecifications.ts is no longer generated (@specification was removed in 3.1) - it is
+    yours now: ...`). No other TypeScript file stops being generated between 3.0 and 3.1.
+  - To finish: write the replacements (the DSL guide's chapter 8 and the annotation guide's `@specification` section),
+    move the code off the kept classes, delete the leftover sections, annotations and `namespace.processManager`; the
+    kept classes go on the next run once nothing uses them. Keep `namespace.domainService`.
+- Checked: `RemovedDslTest.namespaceProcessManagerIsSaidAndNamespaceDomainServiceIsNot` (the notice once, no word on
+  `namespace.domainService`, `elcoreValidate -Pstrict` passes with the notice in the report);
+  `GuideCoverageTest` / `GuideCoverageKoTest` (the env guide names `namespace.processManager`); in
+  `elasticore-template-ddd`, `DomainServiceArchitectureTest`: the generated `ShopArchitectureTest`'s own rules fail a
+  hand-written class in `shop.domain.service` that names `OrderController`, and pass the hand-written `PricingService`.
+  An upgrade run: a copy of `elasticore-template-ddd` with a `domainService:`, a `processManager:`, an
+  `@specification`, `namespace.processManager`, owned code using each and a screen importing `OrderSpecifications.ts`,
+  generated by 3.0.261127 and then by this code - the notices printed, the three classes kept, the `.ts` handed over,
+  the same 135 TypeScript files, `tsc` clean, 336 tests passed (a placed order reached the kept process manager's
+  `handle`, a rolled-back one did not), and `elcoreValidate -Pstrict` counted no DSL warning for the leftovers.
+- Files: `RemovedDsl.java`, `RemovedDslTest.java`, `GuideCoverageTest.java`, `elasticore-env-guide.md` and
+  `ko/elasticore-env-guide.md`; `elasticore-template-ddd`: `DomainServiceArchitectureTest.java`, `WebAwarePricing.java`
+  (test code), `build.gradle` and `.gitignore` (keep that class); `remove-ddd-dsl-370.md` (the line on
+  `namespace.processManager`).
+
+### Bug Fixes (v3 generated-file cleanup - TypeScript)
+
+#### A stale TypeScript file that starts with an empty line no longer stops the run
+- Why: found while checking that no TypeScript file is lost when it stops being generated (issue 370). A generated
+  DTO with nothing to import (`XxxKeyDTO.ts`, `XxxSrchDTO.ts`, a DTO of plain fields) starts with an empty line. When
+  one stops being generated - its entity or its domain removed - the stale-file pass read the empty line as a stamp and
+  `elcore3ts` stopped with `java.lang.StringIndexOutOfBoundsException: begin 1, end 0, length 0` (`HashUtils.getVersion`):
+  nothing after it ran, so the client was not updated and an `OrderSpecifications.ts` due to be handed over was not.
+- Before: the run failed; the stale file stayed.
+- After: a first line that is no stamp is read as no stamp; the stale file goes as any unedited one does
+  (`REMOVED(the DSL no longer produces it)`) and the run goes on. `HashUtils` is unchanged (2.x reads it).
+- Checked: `RemovedDslTest.aStaleTypeScriptFileThatStartsWithAnEmptyLineDoesNotStopTheRun` - failed with the exception
+  above before the fix, passes after it; found by disabling a domain in the upgrade copy above.
+- Files: `RulesGenRunner.java` (`readStatus`), `RemovedDslTest.java`.
+
+### New Features (`blueprint/env.yml` - settings every domain shares)
+
+#### An `env.yml` directly in `blueprint/` is inherited by every domain's `env.yml` (issue 248)
+- Why: every domain folder has its own `env.yml`, and what all of them share - `mode`, `framework`, `j2ee`, `apiPath`,
+  `annotations`, `interface`, the package pattern - was copied into each one. A project with nine domains kept nine
+  copies in step by hand, and one that drifted (another `mode`, an annotation missing, `enumeration` where the others
+  write `enums`) was found late. `blueprint/env.yml` was not read at all.
+- Now: only a project that has `blueprint/env.yml` is affected; without it every domain is read as before. The file
+  takes the keys a domain's `env.yml` takes; `domainName` and `enable` (one per domain) get a warning there and are
+  ignored, and the build goes on. Order: the domain's `env.yml` > `blueprint/env.yml` > the build (`elasticore { }`,
+  `-Delasticore.*`) > the defaults; a key whose build setting wins over a domain's file (`springBoot`) wins over the
+  root file too. No new key and no DSL word.
+  - Namespaces: the root holds patterns with `{base}` (the root's `namespace.base`) and `{domain}` (the domain's
+    `domainName`, its folder name when it has none), and a pattern alone switches nothing on. A key the domain writes
+    with no value (`port:`) is generated in the root's pattern; a key with a value keeps it; a key with no value and no
+    pattern is a warning and is not generated, as before; a domain without `namespace:` generates nothing. The one-line
+    `namespace: base: ...` of a domain keeps its meaning (`base:` with no value takes the root's base).
+  - Every other key: maps (`config:`, `annotations:`, `interface:`, ...) merge key by key and the domain wins; a list
+    (`publisher.rules`, `publisher.suppress`, ...) is replaced as a whole; a key written with no value takes the
+    root's. There is no removal syntax.
+  - Every reader takes it the same way, through `FileBasedModelLoader` (new `RootEnv`): the rule engine
+    (`BlueprintLoader`, `elcore3`, `elcoreValidate`, `-PlistRules`), the 2.x generator (`ModelExtractor.extract`,
+    `output = 'v2'`), the `@ElastiCore` annotation processor, and multi-module builds (`BlueprintLoader.loadModules`,
+    `ModelExtractor.extractMultiModule`) - one root file per module's `blueprint/`. `RulesGenRunner.modelDigest` hashes
+    the root `env.yml` (only that file of the blueprint root), so a changed `apiPath` there marks a TypeScript client
+    as made from an older model. The plugin's `ElastiCorePlugin.usesGraphQl` reads `graphql:` in the root file too.
+  - Seeing it: the build prints one line when it reads the file
+    (`[ElastiCORE] blueprint/env.yml: 17 settings inherited by 5 domains`), and `-PlistRules` prints each domain's
+    settings as read, `*` marking those from the root file. Without the file neither appears.
+  - Compatibility: a project with a stray `blueprint/env.yml`, ignored until now, sees it applied from 3.1 - the line
+    above shows it on the first build. No sample or template has one.
+- Checked: `RootEnvTest` (21 cases: the namespace table row by row, `base:`, `{base}` without a root base, a
+  `module://` pattern, map merge and the domain winning, list replace, a key with no value, the warnings for
+  `enable` / `domainName` and for a key without a pattern, the line and its count, a root that is no YAML, the
+  `-PlistRules` listing, and the loader giving a thin domain plus the root the context of the same domain with
+  everything written in it); `RootEnvReadersTest` (9 cases, every one failing on `main` before the change): the same
+  model generated with the shared settings in each domain and with them in the root file gives byte-equal trees through
+  `elcore3`, the 2.x generator, the annotation processor and the 2.x multi-module build; `BlueprintLoader.load` and
+  `loadModules` (two modules, each with its own root file) give the same settings; `-PlistRules` marks the inherited
+  ones and says nothing without the file; the env guide's example prints the line and the listing the guide shows; the
+  client digest changes with the root file and not with `schema.yml`.
+  `ElastiCorePluginTest.theRootEnvTurnsTheGraphQlWriterOn` (fails before the change). A real run:
+  `elasticore-template-ddd` (five domains) changed temporarily - the shared `framework`, `mode`, `j2ee`, `apiPath`,
+  `testCode` and four `annotations` moved to a root file, `catalog`'s six namespace keys written with no value against
+  `{base}.{domain}.*` patterns - then `elcore3`, `compileJava` (rerun) and `processResources` (with `elcoreGraphQl`):
+  all 485 files under `src/` (generated and hand-written, `env.yml` and the copied guides aside) equal those of the
+  run with the per-domain files; reverted after. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED,
+  `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `RootEnv.java` (new), `FileBasedModelLoader.java`, `BlueprintLoader.java`, `ModelExtractor.java`,
+  `RulesGenRunner.java`, `ElastiCorePlugin.java`, `RootEnvTest.java`, `RootEnvReadersTest.java`,
+  `ElastiCorePluginTest.java`, env guide (en, ko) section 1-1, 7-1 and 8.0.
+
+### Samples (`elcoreValidate -Pstrict`)
+
+#### Sample DSL that warned for a reason of its own is corrected
+- Why: 5 of the 9 sample modules failed `elcoreValidate -Pstrict` on warnings main already had. They are what the
+  agent kit and new users copy.
+- `text` fields in the samples whose DDL lists Oracle - all but the `html` / `@plain` pair below - no longer write
+  `columnDefinition = "TEXT"`, which Oracle does not have (`ddl-auto=validate` refuses the CLOB its schema makes):
+  - `elasticore-template-kt` (layered): article bodies, API logs, the blog post's content, a product's description,
+    metadata and manual, and an order's notes are `clob`; a category's and a department's description are
+    `string(1000)`. A `clob` is `VARCHAR(MAX)` on SQL Server, where the `text` was `NVARCHAR(MAX)`: it keeps
+    non-ASCII text only under a UTF-8 collation (SQL Server 2019+), as every `clob` the generator writes.
+  - `elasticore-template-ddd` (hexagonal): `string(n)` - `string(1000)` for a category's description, `string(2000)`
+    for an order's notes and the type showcase's note, `string(4000)` for a product's description, metadata and
+    manual. A `clob` there puts `@JdbcTypeCode` on the domain class, which `ShopArchitectureTest` refuses. On Oracle
+    with `MAX_STRING_SIZE=STANDARD`, `VARCHAR2(4000 CHAR)` still holds 4000 bytes at most.
+- The role `USER` of `MemberRole` (`elasticore-template-ddd` forum) and of `UserRole`
+  (`elasticore-sample-petstore-mybatis`) is now `MEMBER`: `user` is a level of `@access`, so a role of that name
+  cannot be named there. Its stored code stays `U`, so stored rows and the JSON answers are unchanged.
+- Kept as they are, with their warnings:
+  - the pet store's `UserRole.USER`, a deliberate demo (`enum.yml`);
+  - the `html` field and its `@plain` text field in `board` and `content`: `@plain` takes only `text` or `clob`, and
+    a case-insensitive search of a `clob` fails (`lower()` on a LONG32VARCHAR), so no portable type is left;
+  - a row of a `read=owner` entity left out of another entity's DTO (`Ticket.agent`, `Topic.member`,
+    `Verification.member`, `Discussion.member`) - the protection the annotation guide describes.
+- Result of `elcoreValidate -Pstrict`: passes in `elasticore-template`, `elasticore-template-mybatis`,
+  `elasticore-template-ddd-mybatis` (both through issue 408), `elasticore-template-mongo`,
+  `elasticore-template-kt-mongo` and `elasticore-sample-petstore-mybatis`. It still fails, on the warnings kept
+  above only, in `elasticore-sample-petstore` (1), `elasticore-template-kt` (3) and `elasticore-template-ddd` (5).
+- The DSL guide (en, ko) no longer says `reading.yml` round-trips every type: `text` is `board`'s `contentText`.
+- Checked: the test suites of `elasticore-template-ddd` (354), `elasticore-template-kt` (241) and
+  `elasticore-sample-petstore-mybatis` (18); `elcoreValidate -Pstrict` on all 9 samples.
+- Files: the sample DSL above, `DemoAccounts.java` (pet store MyBatis), `TypeRoundTripTest.java`, the DSL guide (en,
+  ko), and what the generator writes from the DSL (`schema.yml`, `semantic_model.yml`, `orm.xml`, `db/schema-*.sql`).
+
+### Features (v3 controller - `GET /schema/info` from the model)
+
+#### `config: schemaInfo: model` - `/schema/info` says what the caller may do (`actions`)
+- Why (issue 373, fourth and last step): a screen that cannot import the TypeScript client decided which buttons to show
+  with a hand-written role table that mirrored `@access`; the answer from the model said nothing about the caller.
+- Now, under the same setting (no new one), each entity's answer ends with `actions`: `read`, `create`, `update`,
+  `delete` and each command (ddd, hexagonal), those the controller serves, for the signed-in user of the request.
+  - A value is `true`, `false`, or the conditions a row must meet: `["owner"]` (a row of the caller's own, `@owner`),
+    `["state"]` (a state the lifecycle allows: a command `states:` moves, a `states: delete:`), or `["owner", "state"]`.
+  - It is decided per request by the check the service applies: `AccessPolicy.parse` of the service's own arguments
+    (`ServiceAccessRules.policyArguments`: the declaration and `adminRole`), `require`, then `owns` on a row that is not
+    the caller's and on one that is, for the `CurrentUser` the service takes - the application's bean where it has one,
+    else `SessionCurrentUser` (the only one, the primary one, or among several the one named `currentUser`, as the
+    service's `@Autowired` setter picks it). `create` is never narrowed to the owner, as the service does not; an entity
+    keyed by its owner (`@owner` on a key the request gives) refuses a visitor's `create`, as the service does. Where the
+    controller deletes only by `DELETE /{key}`, which reads the row first, `delete` is both checks, `read` and `delete`.
+  - The generator records only the facts (`SchemaActions`, written into `<domain>-schema.json` as `actions`): the
+    operations the controller serves (`read`: GET /{key}, POST /search or /export; `create`; `update`; `delete`; the
+    commands where `ddd-command-control` wrote them), whether the service checks anything (`service-access` ran and the
+    entity is guarded - otherwise `policy: null` and everything is `true`), the `@owner` identity the service compares
+    (none: owner-level operations are the administrator's), `createNeedsSignIn`, `deleteReadsFirst` (`DELETE /{key}`
+    without `POST /delete`), and the operations a row's state decides
+    (`ddd-state-moves`, `ddd-state-delete` as they ran on the entity). An entity without `@access` but with `@owner` or a
+    `@password` has the service's policy without a declaration: everything public, as `AccessPolicy` reads it.
+  - Every mode checks the same way: JPA, MyBatis and MongoDB, Java and Kotlin, layered, ddd and hexagonal services all
+    call the one `ServiceAccessRules` check, and the commands' `accessWrite`. Layered has no commands and no lifecycle
+    moves, so it says neither.
+  - The answer stays `Cache-Control: private` and has no access gate of its own (the owner's decision); a visitor is told
+    `false`, not refused.
+- Before and after: without the setting nothing changes; with it, the schema file gains `actions` and the answer
+  `actions`. The controller's line is the same as in step 2. Every sample generates the same files as before except the
+  pet store's `petstore-schema.json`.
+- Checked: the pet store's `SchemaInfoTest` over HTTP (Boot 4). A visitor, a plain customer, a MANAGER and the
+  administrator get different `actions` for PurchaseOrder (`read=owner|MANAGER, create=user, cancel=owner,
+  delete=MANAGER&owner`, a lifecycle) and Customer, and the service agrees with each:
+  - a visitor's `create` of an order is 401, and a sign-up (`create: true`) is 200;
+  - the customer's `ship` is 403, and `cancel` (`["owner", "state"]`) is 200 while PLACED and 409 after;
+  - the MANAGER reads the customer's order (`read: true`), and `ship` is 403;
+  - the administrator's `ship` (`["state"]`) is 409 on a cancelled order and 200 on a placed one.
+  Generated and compiled with the setting, temporarily: `-ddd` (hexagonal JPA), `-kt` (Kotlin hexagonal), `-mongo`,
+  `-ddd-mybatis`, `-kt-mongo`, the MyBatis pet store (layered). Kotlin's `Ticket` file matches its generated controller,
+  base and service. In-process tests:
+  - `SchemaActionsTest`: what is served, the batches, export, commands, the state, the service's facts, the owner, a
+    create keyed by its owner, a delete that reads first;
+  - `SchemaInfoGenerationTest`: JPA, MyBatis and MongoDB; Java and Kotlin; layered, ddd and hexagonal; `adminRole`;
+  - runtime `SchemaInfoTest`: every caller, `none`, roles, `adminRole`, the system, no policy, no owner, a null id, the
+    session's and the application's `CurrentUser`.
+  Without the setting every sample generates the same files as before. Suite results: `elasticore-base` 2103 tests
+  (3 skipped), `-springboot3` 479 (10 skipped), `-springboot4` 480 (10 skipped), the pet store 206. Other gates:
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED; `elcoreTreeCheck` 0 differ / 0 missing / 0 extra;
+  `diffCoverage` 98.9% of 274 changed lines; `diffMutation` 97.6% of 125 mutations.
+- Files: `rules/SchemaActions.java` (new), `rules/SchemaCatalog.java`, `rules/verify/RulesGenRunner.java`,
+  `rules/base/ServiceAccessRules.java` (`comparedOwner`, `createNeedsSignIn`, `SERVICE_RULE`),
+  `rules/ddd/DddCommandRules.java` (`serves`, `CONTROL_RULE`), `rules/ddd/DddStateRules.java` (`MOVES_RULE`);
+  elasticore-springboot3 `schema/SchemaInfo.java`; guide `elasticore-env-guide.md` 6-6, en and ko; tests
+  `SchemaActionsTest` (new), `SchemaInfoGenerationTest`, runtime `SchemaInfoTest` and its `desk-schema.json`, the pet
+  store's `SchemaInfoTest`.
+
+### Features (v3 controller - `GET /schema/info` from the model)
+
+#### `config: schemaInfo: model` - `/schema/info` answers what a screen needs, generated from the model
+- Why (issue 373, second step): screens that cannot import the TypeScript client - a commercial UI platform, the screens a
+  modernisation keeps - read their field definitions over HTTP, and `GET /api/<domain>/<entity>/schema/info` told them only
+  each field's Java class name, `@Schema` description, `@Size(max)` and an enum's raw columns. The TypeScript client of
+  the same model says much more (`XxxFields`, `XxxMeta`, `XxxLabels`).
+- Now, with the domain-wide env.yml setting `config: schemaInfo: model` (3.0 code: JPA, MyBatis, MongoDB; Java, Kotlin;
+  layered, ddd, hexagonal):
+  - The generator writes `src/main/resources/elasticore/<domain>-schema.json` beside the controllers (through the resource
+    writer, merged against the cache like every v3 output; ASCII, every other character a JSON escape). It holds, for each
+    entity whose controller serves the endpoint, the entity and each field of the DTO the endpoint describes, stated by
+    `FieldFacts` - the same facts the TypeScript client is written from.
+  - The controller's one line becomes `return io.elasticore.springboot3.schema.SchemaInfo.answer("<domain>", "<Entity>")`
+    (the new `${schemaInfoAnswer}` slot of `v3/control.tmpl` and `kt/control.tmpl`; the unused `DTOUtils` import goes).
+  - `SchemaInfo` (elasticore-springboot3, shared by elasticore-springboot4) reads the file once per domain (Jackson 2) and
+    answers `metaVersion: 1` with `language`, `entity` (`name`, `domain`, `label`, `labels`, `path`, `key`, `dto`,
+    `searchDto`) and `fields`: each with the keys it always had (`type`, `description`, `maxSize`, `enums` - read by
+    `DTOUtils.getMetaInfo` as before) and `kind`, `label`, `labels`, `required`, `maxLength`, `minLength`, `min`, `max`,
+    `readOnly`, `html`, an enum's `options` (`value`, `name`, `label`, `labels`) and a reference's `ref` (`entity`,
+    `domain`, `key`, `search`, and `display` only where the DTO has an `@ref` field showing that row). A label is said in the
+    request's language (`ErrorMessages.labelOrDefault`: the label bundle's file of that language, its default file, then
+    the DSL's `--` text); an enumeration's values by the label bundle of the domain that declares it. `Cache-Control: private`.
+  - The file is removed when the setting is taken out, as every generated file the DSL no longer produces; a failure
+    writing it is counted as a failed artifact.
+  - Access is not changed: `/schema/info` keeps the access it has (the guides say how to close it).
+  - Warnings (`DSL_WARN`): the setting in a domain of the 2.x code (output v2; nothing is written); a value other than
+    `model`; a project's `control.tmpl` without the slot; a controller the developer keeps whose `/schema/info` does not
+    call `SchemaInfo.answer` (the file and the line to write are named).
+  - `FieldFacts.kind` says `Object` for a value object (`@embeddable`), which it said was a `Ref`; nothing read it before.
+    `FieldFacts.reference` (the relation a DTO field reads, `@ref` or `@idof`) is the contract tests' former private helper.
+- Before and after: without the setting every sample generates the same files, byte for byte. With it, the controller's
+  `getMetaInfo()` line and its imports change, and the schema file is added. The pet store turns it on.
+- Checked: every sample regenerated without the setting (`elasticore-template-ddd`, `-kt` with `elcore3ts`,
+  `-mybatis`, `-mongo`, `-ddd-mybatis`, `-kt-mongo`, `elasticore-sample-petstore-mybatis`) is byte for byte what main
+  generates, apart from the guides copied into their blueprint folders; the pet store differs only in its six controllers'
+  `getMetaInfo()` line and imports and the added schema file. Generated and compiled with the setting, temporarily: Kotlin
+  JPA (`-kt`), Java MongoDB layered (`-mongo`), Kotlin MongoDB (`-kt-mongo`), hexagonal MyBatis (`-ddd-mybatis`), layered
+  MyBatis on Spring Boot 4 (`elasticore-sample-petstore-mybatis`), hexagonal JPA (`-ddd`); taking the setting out again
+  removed each file. The pet store's `SchemaInfoTest` asks over HTTP (Boot 4, Jackson 3): a label in English, Japanese
+  and Korean, an enum's options and their labels, a reference with its search and display, a value object, a read-only
+  field, required and lengths, `Cache-Control: private`; the pet store's tests pass (203). `elasticore-base` tests pass
+  (2084, 3 skipped), `elasticore-springboot3` (471, 10 skipped) and `-springboot4` (472, 10 skipped);
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED; `elcoreTreeCheck` 0 differ / 0 missing / 0 extra;
+  `diffCoverage` 95.5% of 403 changed lines; `diffMutation` 89.2% of 157 mutations. New in-process tests:
+  `SchemaCatalogTest` (the line, the warnings, the file, references and displays, composite keys, numbers, ASCII),
+  `SchemaInfoGenerationTest` (JPA, MyBatis, MongoDB; Java, Kotlin; layered, ddd, hexagonal; unset, 2.x code, an unknown
+  value, a kept controller, the setting taken out, an enumeration of another domain), `FieldFactsTest` (`reference`, a
+  value object's kind); runtime `SchemaInfoTest` (languages, the old keys, another domain's enumeration, read-only cache,
+  a missing file or entity).
+- Files: `rules/SchemaCatalog.java` (new), `rules/FieldFacts.java`, `rules/SourceCode.java`,
+  `rules/base/ControllerBaseRules.java`, `rules/verify/RulesGenRunner.java`, `rules/verify/ContractTestSource.java`,
+  `elasticore-template/v3/control.tmpl`, `elasticore-template/kt/control.tmpl`, elasticore-springboot3
+  `schema/SchemaInfo.java` (new); guides `elasticore-env-guide.md` (6-6) and `elasticore-annotation-guide.md`, en and ko;
+  the pet store's `env.yml` and `SchemaInfoTest`; tests `SchemaCatalogTest`, `SchemaInfoGenerationTest`, `FieldFactsTest`,
+  `SchemaInfoTest` (runtime).
+
+### Features (v3 controller - `GET /schema/info` from the model)
+
+#### `config: schemaInfo: model` - `/schema/info` says what the entity's `POST .../search` takes
+- Why (issue 373, third step): a screen that builds its condition bar from `/schema/info` had to restate each search
+  property, its operator and the page and sort the search accepts; the answer from the model listed only the DTO's fields.
+- Now, under the same setting (no new one), each entity whose controller serves `POST /search` also has `search` in its
+  answer, after `fields`: `{pageSize, sortable, fields: {<property>: {field, op, end?, in?}}}`. Without a search, no `search`.
+  - The properties are exactly the search DTO's, as the search DTO names them (`xFrom`/`xTo`, an alias, `xEmpty`, `xItem`,
+    `words`): `SearchDtoBaseRules.properties` recorded when the search DTO is written, those still declared. `field` is the
+    entity field the search compares (the `@ref` path, the alias, else the field; the list of fields for `words`), `end`
+    is `from`/`to` of a range, `in: true` marks a list of values.
+  - `op` is the DSL's word for what the generated search applies: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `like` (contains
+    ignoring case, the 3.0 `like` on text), `%_%`, `__=`, `_%`, `__%`, `%_`, `%__`, `in` (a list only; one value is `eq`),
+    `between`, `isnull`, `auto`, `words`; an unknown condition `eq` and a lone `%` `%_`, as JPA's mapper writes them;
+    `null` for a property that searches by nothing.
+  - MyBatis and MongoDB are read from what their query applies (`MyBatisMapperRules.searched`,
+    `MongoRepositoryRules.searched`, recorded when the mapper or repository is written): `@search(words: ...)`, one element
+    of a list, a `@formula` and (MyBatis) a large value searched by anything but text have no condition there, so `op` is
+    `null` (the build says so already); MongoDB's text match on a number, an enum or a converted value is `eq`; the field
+    is the entity path of the query's condition (a blind index: the field it indexes). The schema file is now written
+    after the domain's mappers and repositories.
+  - `pageSize` is the search DTO's page size where the controller answers a page; `sortable` is what the search DTO's sort
+    may name (`SearchSortList.listed`), under MyBatis and MongoDB only what the query also has a column for; `null` under
+    JPA where nothing checks the sort (a project's own `interface.sortable`, a search without a response DTO).
+  - The runtime `SchemaInfo` passes the file's `search` through (elasticore-springboot3, shared by -springboot4).
+- Before and after: without the setting nothing changes; with it, the schema file gains `search`. Every sample generates
+  the same files as before except the pet store's `petstore-schema.json`.
+- Checked: the pet store's `SchemaInfoTest` over HTTP (Boot 4): Item's `search` (page size 50, the sortable list, every
+  property and its operator), then `POST /api/petstore/item/search {"name":"PUPPY"}` with the property it names finds only
+  the six items whose name holds "puppy" (of 32), sorted by `sortCode` `name+`; Product's `keyword` says `words` over
+  `name`, `description`, `category.name`, and `"fish japan"` finds only Koi. On the MyBatis pet store (the setting and a
+  words search DTO turned on temporarily) the answer says `op: null` for `keyword`, and a search by it found all 16
+  products, while `unitCostFrom: 100` found only items of 100 or more. Generated and compiled with the setting,
+  temporarily: `-ddd` (hexagonal JPA), `-kt` (Kotlin JPA), `-mongo`, `-ddd-mybatis`, `-kt-mongo`. In-process tests:
+  `SchemaSearchTest` (every operator, every property kind, a query's conditions, a blind index, page and sort),
+  `SchemaCatalogTest`, `SchemaInfoGenerationTest` (JPA, MyBatis, MongoDB; Java, Kotlin; layered, ddd, hexagonal; MongoDB's
+  text match; a controller without search); runtime `SchemaInfoTest`. Without the setting every sample generates the
+  same files as before. `elasticore-base` tests pass (2093, 3 skipped), `-springboot3` (472, 10 skipped), `-springboot4`
+  (473, 10 skipped), the pet store's (205); `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED; `elcoreTreeCheck`
+  0 differ / 0 missing / 0 extra; `diffCoverage` 98.5% of 132 changed lines; `diffMutation` 100% of 62 mutations.
+- Files: `rules/SchemaSearch.java` (new), `rules/SchemaCatalog.java`, `rules/verify/RulesGenRunner.java`,
+  `rules/mybatis/MyBatisMapperRules.java`, `rules/mybatis/MyBatisSearchRules.java` (`operator` public),
+  `rules/mongo/MongoRepositoryRules.java`; elasticore-springboot3 `schema/SchemaInfo.java`; guide `elasticore-env-guide.md`
+  6-6, en and ko; tests `SchemaSearchTest` (new), `SchemaCatalogTest`, `SchemaInfoGenerationTest`, runtime `SchemaInfoTest`
+  and its `desk-schema.json`, the pet store's `SchemaInfoTest`.
+
+### Bug Fixes (search DTO - its fields no longer depend on the order of the entities and files, issue 376)
+
+#### Which fields a search DTO searches no longer depends on where its entity or its `dto:` section is written
+- Why: an `@expose` search DTO gives every field without a `@search` of its own a condition (`auto` for text,
+  `between` for dates, `eq` otherwise), and it wrote that condition into the field's annotation map. The search DTOs
+  built after it then saw those fields as declared `@search` fields:
+  - The fields of an `@extend` parent are one object for every entity that extends it. A `@service` entity written
+    below an `@expose` sibling got `createdBy`, `createDateFrom`/`To` and the other parent fields in its search DTO,
+    its mapper's `toSpec` and its `<Entity>SrchDTO.ts`; written above, it did not.
+  - A `@searchable(entity=X)` DTO written in the DSL got every own field of an `@expose` X when it was built after
+    X's search DTO. Model files are read by name, and a file's `dto:` section before its `entity:` one, so a `dto:`
+    section in `search.yml` (after `entity.yml`), or in a domain loaded later, came after X's search DTO; one in
+    `dto.yml` (before `entity.yml`) did not.
+  - Generating one domain (`-Pdomain`) or all of them could differ the same way.
+  - Both the 2.x generator (`SearchDtoSrcFilePublisher`) and the rule engine (`SearchDtoBaseRules`, which copied
+    the write to stay equal to 2.x) did this. 2.2.261026 fixed it on the 2.x line; this is the same fix on 3.x.
+- Now: the condition is decided, never written into the field. `AutoSearch` decides which fields are searched without
+  a `@search` of their own, for the 2.x generator (`SrcFilePublisher.getAutoSearchCondition`, used by the search DTO
+  and the mapper) and the rule engine (`SpecFactory` marks the fields, `SearchDtoBaseRules` derives the condition and
+  hands it to the mapper's `toSpec` and to the MyBatis / MongoDB search through `FieldSpec.derivedSearch`, not
+  through the shared field). As in 2.2.261026:
+  - an `@expose` entity's search DTO searches every field, as before;
+  - any other search DTO - of a `@service` entity, or a `@searchable` DTO written in the DSL - searches the fields it
+    declares, the fields its entity inherits through `@extend` when the search DTO of some `@expose` entity has the same
+    field, and the entity's own fields only when they have a `@search` of their own.
+- Still not local to the search DTO: whether it gets a parent's fields depends on whether any `@expose` entity, in any
+  domain, extends the same parent. Adding `@expose` to an unrelated entity on that parent adds the parent's fields to
+  every `@service` or declared search DTO of the parent's other entities - 2.2.261026 decided to include them, so
+  the result no longer changes with the order.
+- Generated code changes, in both directions:
+  - **Added:** a search DTO that came before its `@expose` sibling now gets the inherited fields, its mapper's
+    `toSpec` the conditions, its TypeScript type the optional properties. In this repository: `elasticore-template`
+    (the committed 2.x baseline, regenerated) `ArticleSrchDTO`, `EmployeeSrchDTO`, `ContentMapper`, `HrMapper`;
+    `elasticore-template-kt` the same four in Kotlin and `ArticleSrchDTO.ts`, `EmployeeSrchDTO.ts`;
+    `elasticore-template-ddd` `OrderSrchDTO`, `ProductSrchDTO` (both written in `dto.yml`), `ShopMapper` and the
+    committed `graphql/shop.graphqls` (`OrderSrchInput`, `ProductSrchInput`). The pet store generates the same files
+    as before.
+  - **Removed:** a search DTO written in the DSL whose `dto:` section came after the `@expose` entity's search DTO
+    (a later file, a later domain) loses the entity's own fields it had no `@search` for - e.g. `ProductNameSrchDTO`
+    in `search.yml` with `keyword: string @search(like) @ref(name)` had `name` and `price` too, and now has `keyword`
+    (plus any inherited fields) only. A client that still sends such a property gets no error: it is ignored. None of
+    the samples here is written that way.
+- Upgrading:
+  - To keep an own field in such a search DTO, give the entity's field a `@search` of its own (`price: int
+    @search(eq)`); the `@expose` search DTO then searches it by that condition too.
+  - To keep a parent's field out, mark it `@searchBypass` on the parent: it then leaves every search DTO of every entity
+    that extends that parent, `@expose` ones included.
+- Also from 2.2.261026, in the 2.x generator: a search name used by two fields (`@s(like$keyword)` on both) ended the
+  field loop instead of skipping the repeat, and `SearchDtoSrcFilePublisher.publish` then failed with a
+  `NullPointerException` - the domain's search DTOs, repositories, mappers, services and controllers were not
+  written. Only the repeated field is skipped now.
+- Also from 2.2.261026: the check whether an existing generated file must be rewritten (`isSemanticallyIdentical`)
+  compared its lines as a set, so a file whose new lines repeat lines another method already has (the audit fields'
+  `toSpec` lines are the same for every entity) was taken for unchanged and never rewritten. Lines are counted now;
+  whitespace, line order, braces and an `import` written twice are still no change. `-Pmode=valid` shows a line whose
+  count alone differs with its counts, e.g. `(2 vs 1)`.
+- The contract tests, which read how a field is searched from the field's own `@search` (where the condition used to
+  be written), are generated as before: the fields they ask about are text, whose derived condition `auto` they take
+  as an equality, the same as no condition; an encrypted field they search by has a `@search` of its own. The rule
+  engine collects the `@expose` search DTOs' fields once per generation run, not once per search DTO spec (a contract
+  test builds one per field).
+- The annotation guide (`@searchable`, English and Korean) says which fields such a search DTO searches and that
+  `@searchBypass` keeps a parent's field out.
+- Checked: `SearchDtoFieldOrderTest` (new, 16 tests):
+  - the 2.x generator: a `@service` search DTO and its `toSpec` are the same in both orders and carry the parent's
+    fields; a `dto.yml` search DTO gets the inherited fields and not the entity's own; the fields after a repeated
+    search name are kept; a mapper whose new `toSpec` line repeats another method's is rewritten; a repeated `import`
+    is no change and a repeated statement is one;
+  - the 2.x-compatible rule engine gives the 2.x generator's search DTO and `toSpec`;
+  - a declared `ProductNameSrchDTO` in `a-search.yml` and in `search.yml` is the same, `keyword` without `name` and
+    `price`, through the 2.x generator, the 2.x-compatible rule engine and the 3.0 code (one test each), while
+    `ProductSrchDTO` keeps them; `price: int @search(eq)` brings `price` back to it (2.x generator and 3.0 code);
+  - the issue's model (`Notice` `@service`, `Post` `@expose`, both `@extend(AuditEntity)`) in both orders gives the
+    same `NoticeSrchDTO` (`title`, `createdBy`, `createDateFrom`, `createDateTo`), `toSpec` and `NoticeSrchDTO.ts` in
+    the 3.0 code, the 2.x code and the TypeScript client, and the same MyBatis XML;
+  - `@searchBypass` on a parent field keeps it out of the `@service` and the `@expose` search DTO and their `toSpec`
+    (2.x generator and 3.0 code).
+  - All 16 fail without the change, each on the order or file it depends on (or the crash, the missed rewrite).
+  - In the test JVM, on a model loaded there (`SearchDtoFieldOrderTest` runs each generator in a JVM of its own):
+    `AutoSearchTest` (the condition of each type kind - `time` by equality, as 2.x does - inherited fields, the
+    searched entity, which DTOs' fields count as an `@expose` search DTO's, the 2.x publisher's condition per search
+    DTO kind), `SemanticLineCountTest` (counts differing by one and by more, equal counts, the `(3 vs 1)` of the
+    diff), `SearchDtoOrderInProcessTest` (the 2.x generator in both orders) and `SearchedAsInheritedTest` (the
+    marks `SpecFactory` sets, the collection made once per run and per context and kept by nothing after the run).
+    `diffMutation`: 96.6% of the 59 mutations of the changed lines detected.
+  - The samples generated before and after the change differ only in the files listed above, by added lines;
+    `elasticore-template-ddd` (332 tests) and `elasticore-template-kt` (240 tests) pass on the new output, and the
+    contract tests they generate are unchanged. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED,
+    `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `AutoSearch.java` (new), `SrcFilePublisher.java`, `SearchDtoSrcFilePublisher.java`, `MapperSrcPublisher.java`,
+  `FieldSpec.java`, `SearchDtoBaseRules.java`, `MapperSpecRules.java`, `MyBatisSearchRules.java`, `SpecFactory.java`,
+  `RulesGenRunner.java`, `SearchDtoFieldOrderTest.java`, `AutoSearchTest.java`, `SemanticLineCountTest.java`,
+  `SearchDtoOrderInProcessTest.java`, `SearchedAsInheritedTest.java` (all new),
+  `elasticore-annotation-guide.md` and its `ko/` copy; `elasticore-template` `ArticleSrchDTO.java`,
+  `EmployeeSrchDTO.java`, `ContentMapper.java`, `HrMapper.java`; `elasticore-template-ddd` `graphql/shop.graphqls`.
+
+### Features (v3 search - `@search(words:...)` under MyBatis and MongoDB)
+
+#### One search box is searched under `mode: mybatis` and `mode: mongo` too, as the JPA code searches it
+- Why (issue 410): `keyword: string(50) @search(words:name, description, category.name)` was applied only by the JPA
+  code (Java, Kotlin). Under MyBatis the build warned `@search(words: ...) is not searched under mode: mybatis` and left
+  the condition out; MongoDB read the same search block and left it out too, with the same warning. The search box
+  matched every row (changes/schema-info-search.md: the MyBatis pet store with a words search DTO turned on returned all
+  16 products).
+- Now, with no DSL change:
+  - The text is split by the JPA code's rules (`Words.of`: on white space, the ideographic space too, each word once,
+    the first five) in the runtime, shared by elasticore-springboot3 and -springboot4: `Rows.words(text, databaseId)`
+    (MyBatis: each word lower-cased, its `%`, `_` and `!` escaped - and `[` on SQL Server - between two `%`) and
+    `MongoText.words(text)` (MongoDB: each word a case-insensitive regex of the word as written, `MongoText.quote`).
+  - MyBatis (layered, ddd, hexagonal): the mapper XML writes per word an `AND ( ... OR ... )` of
+    `LOWER(column) LIKE #{w} ESCAPE '!'` over the paths - the row's own and embedded columns, a joined row's through the
+    join the mapper already has (LEFT), and a collection's rows (`@OneToMany(mappedBy)`) through
+    `EXISTS (SELECT 1 FROM <table> wN WHERE wN.<key> = t.<id> AND LOWER(wN.<column>) LIKE #{w} ESCAPE '!')`, live rows
+    only where the member is `@deleted`. A path further than that (a relation of a joined row, a relation of a
+    collection's row) is a DSL warning and left out; with none left the build goes on with a DSL warning naming the
+    field - the search box matches no condition and narrows nothing - and the condition is left out.
+    `hasCondition` (an update or delete by condition) counts it only when the text has a word.
+  - MongoDB (Java, Kotlin): the repository's `Criteria` adds per word an `$or` of regexes over the stored paths - values,
+    embedded values and members the document holds (`lines.sku`) - all `$and`-ed with the other conditions. A path
+    through a reference (`customer.name`) is a DSL warning and left out: the document stores only the other one's id;
+    with none left it is a DSL warning, as under MyBatis. The paths are property paths, as every other condition's: Spring Data maps them.
+  - `GET /schema/info` (`schemaInfo: model`) says `op: words` and the fields the query looks in, under MyBatis and
+    MongoDB as under JPA.
+  - The DSL check no longer drops a path through a relation the DTO carries as another type
+    (`lines: List<OrderLine> @OneToMany(mappedBy="order") @dtype(List<OrderLineDTO>)`, `lines.sku`): it said
+    `lines is not a relation` and left the path out, under JPA too.
+- Before and after: a project without `@search(words: ...)` generates the same files. A MyBatis or MongoDB project with
+  it gains the condition in its mapper XML or `Criteria`: **a search that returned every row now narrows** to the rows
+  holding every word. A MyBatis or MongoDB project whose words paths the mode reaches none of builds as before, now with a DSL
+  warning that says the search box narrows nothing.
+  A JPA project whose words path crosses a relation with `@dtype` now searches it. 2.x output is unchanged.
+- Checked:
+  - Generation (`SearchWordsTest`): the mapper XML of layered, ddd and hexagonal MyBatis (own, embedded, joined, EXISTS
+    over a `@dtype` collection), a path MyBatis cannot reach, the MongoDB `Criteria` in Java and Kotlin, a reference
+    path, no path reached (both modes warn and leave it out), the JPA mapper over a `@dtype` collection. `SchemaSearchTest`,
+    `SchemaInfoGenerationTest` (`op: words` under MyBatis and MongoDB). Runtime `RowsTest`, `MongoTextTest` on Boot 3 and 4.
+  - Over HTTP (MockMvc) on H2: the MyBatis pet store's `ShopFlow.oneSearchBoxFindsEveryWordInAnyField` (joined row,
+    case, `%` and `_` as written, the ideographic space, with another condition) and `elasticore-template-ddd-mybatis`'s
+    `DomainOnDatabase` "one search box ..." (EXISTS over the sub-categories, a `text` description); both run in `dbTest`
+    on PostgreSQL, Oracle and SQL Server, which were not available locally.
+  - MongoDB: the templates generated and compiled (Java and Kotlin) with a words search DTO, temporarily; their tests
+    need Docker, which was not available locally.
+  - Without `words` the five MyBatis and MongoDB samples generate byte-identical files; `elcoreRulesCheck -Pstrict`
+    158 MATCH / 0 DIFF / 2 ACCEPTED; `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `rules/mybatis/MyBatisSearchRules.java` (`WORDS`), `rules/mybatis/MyBatisMapperRules.java`,
+  `rules/mongo/MongoRepositoryRules.java`, `rules/mongo/MongoKotlinRepository.java`, `rules/SchemaSearch.java`,
+  `rules/verify/SpecFactory.java`; elasticore-springboot3 `mybatis/Rows.java`, `mongo/MongoText.java`; guides
+  `elasticore-annotation-guide.md` 4.2.2 and `elasticore-env-guide.md`, en and ko; samples: the MyBatis pet store's
+  `ProductSrchDTO` and `ShopFlow`, `elasticore-template-ddd-mybatis` `CategorySrchDTO` and `DomainOnDatabase`; tests
+  `SearchWordsTest`, `SchemaSearchTest`, `SchemaInfoGenerationTest`, runtime `RowsTest`, `MongoTextTest`.
+
+### Bug Fixes (elcoreTreeCheck - the generator's version)
+
+#### elcoreTreeCheck finds the files the rule engine writes more than 2.x with any 3.x version
+- Why: a generated file's hash line ends in the generator's major.minor (`//ecd:..._V3.1` from 3.1 on).
+  `TreeCheckRunner` looked for `_V3.0` to tell the files this run wrote, so from 3.1 an extra file would
+  have gone uncounted.
+- Now: it looks for `_V` and the running generator's major.minor (`Version.MAJOR`). The tests that turn
+  a run's stamps into 2.2's (`GeneratedMergeTest`, `MigrationCheckTest`) read the same.
+- Checked: `GeneratedMergeTest`, `MigrationCheckTest` with `elasticoreVersion=3.1.261120-SNAPSHOT`
+  (they failed before: the stamps stayed `_V3.1`, so the project did not read as one 2.x generated);
+  `elcoreTreeCheck` 0 differ / 0 missing / 0 extra in CI.
+- Files: `verify/TreeCheckRunner.java`, `GeneratedMergeTest.java`, `MigrationCheckTest.java`.
+
+### Bug Fixes (TypeScript client - a bound written without a number)
+
+#### `@min(,)` no longer stops the TypeScript generation
+- Why: the TypeScript client reads a bound as the text before the first comma - `@min(0.01, 'too cheap')` is
+  0.01. It took that text with `split(",")[0]`, and for a value of only commas (`@min(,)`, `@max(,,)`) that split has
+  no first element: `elcore3ts` stopped with an `ArrayIndexOutOfBoundsException` (seen on c3442c05 through the
+  TypeScript rules, `BoundWithoutANumberTypeScriptTest.aBoundOfOnlyACommaIsNoBound`).
+- Now: such a bound is no bound in the TypeScript client - no `min`/`max` in `XxxFields`, no check in `validateXxx`
+  or `validateXxxCodes` - as a bound that is not a number (`@min(ten)`) already was. The DSL has no warning for a
+  bound that is not a number, so none is added. A model with a number in its bound generates what it did.
+- Checked: `BoundWithoutANumberTypeScriptTest` (only commas, not a number, a number with a message) fails on
+  c3442c05 and passes now; `FieldFactsTest.aBoundIsANumberOrNothing`; the samples regenerate byte for byte as
+  before.
+- Files: `elasticore-base` `rules/FieldFacts.java` (`bound`); tests `BoundWithoutANumberTypeScriptTest`,
+  `FieldFactsTest`.
+
+### New Features (TypeScript client - an enumeration's other columns)
+
+#### `XxxColumns`: the columns of an enumeration besides its code and labels, by value (issue 397)
+- Why: the TypeScript client of an enumeration held its constants (the `@json` value), `xxxOf`, `XxxLabel` and, with
+  `label_<language>` columns, `XxxLabels` - not its other columns. A `mutable: boolean` column the server reads with
+  `getMutable()` had to be repeated by hand on the screen, and did not follow a model change.
+- Now: every column that is not the `@json` code, the `@db` code, the label column (`@label`, else `label`, `name`,
+  `desc`, `description`, `title`) or one of its `label_<language>` translations is in one record, keyed as `XxxLabel` is:
+  ```ts
+  /** The enumeration's other columns, by value. */
+  export const NotificationKindColumns: Record<NotificationKind, { mutable: boolean }> = {
+      [NotificationKind.COMMENT]: { mutable: true },
+      [NotificationKind.VERIFIED]: { mutable: false },
+  };
+  ```
+  The type follows the column (`boolean`; `number` for the number types and `decimal`; `string` for text, dates and the
+  rest). The values are the ones the Java enum's constructor receives: `10L`, `1_000`, `0x10` are numbers, a text is
+  what its quotes hold, a text the line leaves out is the constant's name and a text column's `null` the text `"null"`.
+  `null`, a value not of the column's type (`TRUE`, a Java constant such as `Integer.MAX_VALUE`, an unquoted date or
+  enumeration value) and a number or boolean the line leaves out are `null` and add `| null` to the column's type; all
+  but `null` warn once (`DSL_WARN`).
+- The `@db` code is left out where it differs from `@json`: it is how the database stores the value, which the browser
+  never sends or receives; a screen that shows it would tie itself to the storage encoding.
+- One record rather than one per column: a column called `labels` or `of` is a key of it, not a name beside
+  `XxxLabels` or `xxxOf`.
+- On by default, without a switch (the owner's decision on the issue): an enumeration that has such a column gains the
+  export in its `.ts` - nothing already there changes - and may now print a `DSL_WARN` for a value not of its column's
+  type. An enumeration with no such column is byte for byte as before: the clients of every sample were generated before
+  and after and compared (613 identical; only the sample changed below differs). Java, Kotlin and the 2.x output are not
+  touched.
+- Note: a column that only looks like a translation (`label_long`, `name_kor`, `name_no: int`) is an ordinary column, so it
+  is in `XxxColumns`. A quoted text with a comma needs the quote right after the comma (`true,'a, b'`), as the loader has
+  always read it.
+- Sample: `elasticore-template-kt`'s `PaymentMethod` has `online` and `feePercent`, type-checked by `elcore3tsVerify` and
+  run by `check/enumColumns.test.ts` (`elcore3tsTest`).
+- Checked: `EnumColumnsTypeScriptTest` (the issue's example, every column type, an enumeration with code and labels only,
+  the `@db` code and a `@label` column left out, quoting and escaping, Java text and number literals, values not of their
+  type and the warning), `ScreenLabelsGenerationTest` (from the YAML through the loader, against the Java enum);
+  `elcore3tsVerify -Pstrict`, `elcore3tsTest`; `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED,
+  `elcoreTreeCheck` 0 differ.
+- Files: `FieldFacts` (`enumColumns`, `enumColumnKind`, `enumColumnValue`), `TypeScriptEnumRules`,
+  `EnumColumnsTypeScriptTest`, `ScreenLabelsGenerationTest`, the DSL guide (en, ko, "5. Enumeration definition"),
+  `elasticore-template-kt` (`shop/model/enum.yml`, `blueprint/schema.yml`, `check/enumColumns.test.ts`).
+
+### Bug Fixes (DSL warnings - a misspelled annotation)
+
+#### A word after `@` that ElastiCORE does not read is a DSL warning, with the annotation most likely meant
+- Why (issue 399): `name: string(30)! @serch(like)` and `description: string(3000) @requird` were dropped without a
+  word, and `elcoreValidate` passed: `name` was no longer a search condition, `description` no longer required (no
+  `NOT NULL`, no `@NotNull`), and nothing said so - to a developer or to an agent that takes a passing validation as
+  "done".
+- Now: while the 3.0 rule engine loads the model (`elcore3`, `elcoreValidate`, `elcoreRulesCheck`), a word after `@` on
+  an entity or DTO field line, a command parameter (named `Order.ship(reason)`) or an entity or DTO `meta:` line that no loader, 2.x publisher or
+  rule reads is a DSL warning, said once:
+  `[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean @required?`. The
+  guess is the one known name within one edit (two for a word of five letters or more, never an abbreviation such as
+  `srch` for a longer word); with none, or two equally close, the warning ends `; it is ignored`. Being a DSL warning,
+  `elcoreValidate -Pstrict` fails on it.
+- Never said: every name and alias ElastiCORE reads, for the 3.0 code and the 2.x generator (`AnnotationWords.KNOWN`,
+  201 names); a name with `:` or `.` - written through to the code or read as a property (`@jpa:Version`,
+  `@dto:...Mask(...)`, `@entity:Convert`, `@env:maskphone`, `@rollup.target`); the names a domain's env.yml
+  `annotations:` declares; a word in the `--` text; an `@` inside a word (an e-mail address); and every word of a
+  project that adds rule sets of its own (a class name in `publisher.rules` or the build's `rules = [...]`), whose rules
+  may read a marker of their own (`@secret`, `@ui`, as the rule-dev guide shows).
+- Unchanged: generated output - the check only stores a warning. The 2.x generator (annotation processor, `elcore`,
+  `elcoreValidate` of an `output = 'v2'` build) does not say it: it fails the build on any DSL warning, and a project
+  that built there yesterday must build today. `elcoreDdl` and `elcoreMigrationCheck` run the rule engine, so they say
+  it in such a build too. Enumeration, repository and port lines are not checked.
+- Checked: `AnnotationWordsTest` - the warning and its guess for a field and a `meta:` line, no warning for the names
+  and aliases of `EntityAnnotation` and `DataTransferAnnotation`, for every literal name a reader in the main sources
+  asks for, for a list of the forms a project writes (aliases, Java-style names, prefixed and dotted names, comments,
+  e-mail addresses), for env.yml-declared names and in a project with its own rule set; the loader says it under the
+  rule engine only, once. `UnknownAnnotationWarningTest` - `elcore3` says each typo once (field, `meta:`, DTO field),
+  `elcoreValidate -Pstrict` fails on it and passes without it, a project's own marker read by its own rule set is not
+  said; a command parameter is said once, named with its command. The loader and end-to-end tests failed before the change. `elcoreValidate -Pstrict` on every sample module and `elasticore-template` gains
+  no warning; `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `AnnotationWords` (new), `AbstractModelLoader`, `EntityModelLoader`, `DataTransferModelLoader`,
+  `AnnotationWordsTest`, `UnknownAnnotationWarningTest`, annotation guide (en, ko).
+
+### Documentation and tools (upgrading a 3.0 project to 3.1 - issue 406)
+
+#### The migration guide has "3.0 → 3.1", and `elcoreMigrationCheck` lists what 3.1 changes in a project 3.0 generated
+- Why: 3.1 changes the generated output of an existing 3.0 project in several places - nested rows carried for the
+  holder's readers (#321), search DTOs that depended on the order (#376), the html `clean`/`plain` pair (#217), the root
+  `blueprint/env.yml` (#248), commands and read-only fields for a layered `states:` (#320), DSL warnings for misspelled
+  annotations and `@relation` (#399, #403), the inverse side of `@OneToOne(mappedBy)` under JPA (#407), the removed
+  `domainService:` / `processManager:` / `@specification` (#370), `fieldErrors` values and labels (#398), `XxxColumns` (#397),
+  `@search(words: ...)` under MyBatis and MongoDB (#410); the new `@Mask` options (#355, #392) are in "Smaller changes".
+  Each was in its history entry; the migration guide covered only 2.x → 3.0, and `elcoreMigrationCheck` spoke only of the
+  first 3.0 build of a project 2.x generated.
+- Guide: `elasticore-migration-guide.md` (en, ko) begins with "3.0 → 3.1": a checklist (versions, the check, the build,
+  the tests), then one subsection per change, in the order of how likely it breaks a build or a client - who it affects,
+  what they see, what to do, and how to keep the 3.0 behaviour where a setting or a DSL form does (`config: nestedRows:
+  public`, `@search` on the entity field, `@searchBypass`, `annotations:` in env.yml), and where none exists (the html pair,
+  `@OneToOne(mappedBy)`, a layered `states:`). The `@OneToOne(mappedBy)` subsection has the SQL that copies the inverse
+  column to the owning side; the removed-DSL one the listener a process manager becomes (`fallbackExecution = true`,
+  `REQUIRES_NEW` where it writes - from the upgrade of a real project, reported in issue 406). The Korean subsection
+  headings carry the English title the report names.
+- `elcoreMigrationCheck`: on a project 3.x generated (no 2.x code to upgrade) the report's title is "the next build of
+  this project with <version>", the section titles say "this build" instead of "the 3.0 build", and a new section
+  "Changes 3.1 makes in this project" follows the summary. Each item names its subsection of the guide:
+  - DTO fields that now carry a row for the holder's readers - not in a domain that says `config: nestedRows: readers`
+    (any case), the one value 3.0 carried for (`ServiceAccessRules`, `access-dto-nested`);
+  - search DTOs whose properties (fields) differ from what `.elasticore/generated-base.zip` holds - gained and lost
+    (`writeMergedSource`), said to come from 3.1 or a DSL change since the last build; without a merge base it says it
+    could not compare;
+  - search DTO properties whose `@search(words: ...)` MyBatis or MongoDB now applies (`MyBatisSearchRules`);
+  - owned services (`extends XxxCoreService`, Kotlin `: XxxCoreService(`) that declare a method named as a new
+    `cleanX`/`plainX` (`HtmlRules`), with the generated signature;
+  - a root `blueprint/env.yml` (and one per module);
+  - the removed-DSL notices;
+  - `@OneToOne(mappedBy)` sides under JPA (not MyBatis or MongoDB, not the 2.x-compatible output) with their table and
+    the owning side;
+  - layered entities whose `states:` the CoreService now writes, with their commands and the fields requests no longer
+    write (`ServiceStateRules`);
+  - DSL warnings for a word after `@` that nothing reads, `@relation` included;
+  - edited `ApiErrors` files the merge keeps (`KEPT`, `SKIP`, `CONFLICT`), which answer without `values`;
+  - and, as reminders not computed: `fieldErrors` values and labels, the TypeScript client (not run by the check), the
+    contract tests and the fewer search warnings.
+  The rules record these facts in `UpgradeNotes` (new, cleared at the start of each run); recording changes nothing
+  generated. The section is built in `UpgradeSection` (new); an exception or a stack overflow there is said in the
+  section, never fails the check. The section's introduction and the guide say that the items come from the model, so a
+  project already built with 3.1 sees them again. A project 2.x generated gets the report as before - its first 3.0 build, the same words - and one line under
+  "Also" pointing at "3.0 → 3.1". The check still refuses Kotlin and TypeScript runs, as before; its message for Kotlin,
+  and the guide, now say to use `elcoreValidate` there.
+- Compatibility: no generated file changes; only the report of `elcoreMigrationCheck` and the plugin task's description.
+- Checked: `UpgradeSectionTest` (new) - a layered JPA project generated by this code with its merge base, then a search
+  condition moved from one field to another, a `cleanContent(String)` written into the owned `CrPostService` and a root `env.yml` added: the check
+  lists each item (a carried `CrProductDTO`, `CrItemSrchDTO` gaining `price` and losing `label`, the clashing method, the root file, the
+  `@specification` notice, `CrVipProfile.customer` in `cr_vip_profile`, `CrShipment`'s `ship` with `status` and
+  `shippedAt`, `@requird`) and writes nothing but its report; `nestedRows: readers`, `Readers` or `public` said in env.yml
+  lists no carried row, `yes` (public in 3.0) does; a hexagonal member's inverse one-to-one is listed; under MyBatis an
+  inverse one-to-one is not (it was the inverse side in 3.0) and a `@search(words: name)` is; a model with none of them
+  says "None found." for each; every title the report names is a subsection of the guide (en, and the Korean heading's
+  brackets); the property extraction (Java, Kotlin), the declaration-not-call reading (comments, `private`), the
+  owned-service match and the empty section. `MigrationCheckTest` also pins the 2.x report's section titles.
+  `MigrationCheckTest` - the 2.x report keeps its first-3.0-build title and sections and has no 3.1 section.
+  A real run: `elasticore-template-ddd` at `v3.0.261203` (`git archive`) generated by 3.0.261203 from Maven Central
+  (`elcore3`, which wrote `.elasticore/generated-base.zip`), then `elcoreMigrationCheck` of this branch through a
+  temporary include in `settings.gradle`, reverted: the section listed `VipProfile.customer` (`shop_vip_profile`),
+  `OrderSrchDTO` and `ProductSrchDTO` gaining the six audit fields of their parent (the files #376's entry names), and the
+  five removed-DSL notices; nothing else. `GuideTranslationTest` and the guide tests; `elcoreRulesCheck -Pstrict` 158 MATCH
+  / 0 DIFF / 2 ACCEPTED; `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `UpgradeNotes.java`, `UpgradeSection.java` (new), `RulesGenRunner.java`, `MigrationPreview.java`,
+  `ServiceAccessRules.java`, `HtmlRules.java`, `ServiceStateRules.java`, `MyBatisSearchRules.java`, `ElastiCorePlugin.java` (task description);
+  `UpgradeSectionTest.java` (new), `MigrationCheckTest.java`; `elasticore-migration-guide.md` (en, ko).
+
 ## 3.0.261203
 
 ### Deprecations (ddd / hexagonal - `domainService:`, `processManager:`, `@specification`, issue 370)
