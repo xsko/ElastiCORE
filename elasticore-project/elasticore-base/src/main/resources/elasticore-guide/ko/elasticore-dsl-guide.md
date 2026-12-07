@@ -491,7 +491,7 @@ entity:
 
 #### 4. 이동에 일을 더 하고 싶을 때
 
-이동 자체는 생성 코드가 하고, 더 할 일(배송 번호 기록 등)은 행위 클래스에서 override 합니다. 엔티티의 필드와 같은 이름·같은 타입의 명령 파라미터(필드 `rejectReason` 옆의 `reject: rejectReason: string(500)!`)는 3.0.261117-rc17 부터 이동이 직접 저장하고, 그 밖의 파라미터는 이동이 저장하지 않는다고 빌드가 경고합니다:
+이동 자체는 생성 코드가 하고, 더 할 일(배송 번호 기록 등)은 행위 클래스에서 override 합니다. 엔티티의 필드와 같은 이름·같은 타입의 명령 파라미터(필드 `rejectReason` 옆의 `reject: rejectReason: string(500)!`)는 3.0.261117-rc17 부터 이동이 직접 저장합니다. 단 `@password`·`@writeonly`·`@nooutput` 필드는 예외입니다: 그 이름의 파라미터(탈퇴할 때 확인용으로 받는 `password` 등)는 이동이 저장하지 않으므로, 비밀번호가 해시 없이 받은 그대로 저장되지 않습니다. 새 비밀번호를 정하는 명령은 직접 작성한 코드에서 `PasswordHasher` 로 해시해 저장합니다. 그 밖의 파라미터와 이 파라미터는 이동이 저장하지 않는다고 빌드가 경고합니다:
 
 ```java
 public class PurchaseOrder extends PurchaseOrderBase {
