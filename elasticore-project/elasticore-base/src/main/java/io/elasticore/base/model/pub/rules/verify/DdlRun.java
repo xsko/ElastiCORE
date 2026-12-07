@@ -339,6 +339,33 @@ final class DdlRun {
         return false;
     }
 
+    /**
+     * A column the reader left out - its type has no column type, a type that did not resolve most
+     * often - while the migration history holds it (issue 447). The migration would drop it, the state
+     * forget it, and the run after the type is fixed add it again, which a database that has it refuses.
+     * No migration is written for the group and the state stays as it is, said as a warning: the build
+     * of the code fails on the type anyway, and a column never in the history is not held back.
+     */
+    private boolean columnsRead(Schema schema, Schema state, File stateFile, Group g) {
+        if (reader == null || reader.leftOutColumns().isEmpty()) return true;
+        List<String> held = new ArrayList<String>();
+        for (Map.Entry<String, String> left : reader.leftOutColumns().entrySet()) {
+            for (Table t : schema.tables()) {
+                Table was = state.table(t.name);
+                if (was == null || was.column(left.getValue()) == null || t.column(left.getValue()) != null) continue;
+                held.add(left.getKey() + " (" + t.name + "." + left.getValue() + ")");
+                break;
+            }
+        }
+        if (held.isEmpty()) return true;
+        messages.add(String.format(
+                "[elcore3] ddl: %s has no column type, so its column was not read, and %s holds it - a migration now"
+                        + " would drop it; no migration was written for %s and the state is as it was. Fix the type"
+                        + " and build again",
+                String.join(", ", held), relative(stateFile), g.name));
+        return false;
+    }
+
     /** Whether a class has a Java or Kotlin source under a source root of the run. */
     private boolean hasSource(String path) {
         for (File root : roots()) {
@@ -427,6 +454,7 @@ final class DdlRun {
                         relative(stateFile), e.getMessage()));
                 return;
             }
+            if (!columnsRead(schema, state, stateFile, g)) return;
         }
         boolean baseline = System.getProperty(BASELINE) != null && !"false".equals(System.getProperty(BASELINE));
         // A history of the project's own straight in migration/ - Spring Boot's default location,
