@@ -607,7 +607,10 @@ public final class RulesGenRunner {
             return 1;
         }
         // A report of an earlier validation must not stand for a run that stops before it writes its own.
-        if (validating) new File(basePath, "build/elasticore/validate.md").delete();
+        if (validating) {
+            new File(basePath, "build/elasticore/validate.md").delete();
+            new File(basePath, "build/elasticore/validate.json").delete();
+        }
         boolean v3Asked = checking || Boolean.getBoolean("elasticore.rules.v3");
         boolean v2Asked = !checking && Boolean.getBoolean("elasticore.rules.v2");
         if (v3Asked && v2Asked) {
@@ -6306,6 +6309,8 @@ public final class RulesGenRunner {
         generated = runner.succeeded();
         runner.printSummary();
         int warnings = io.elasticore.base.util.ConsoleLog.countStoredLogkey("DSL_WARN");
+        // The warnings printed next, for validate.json (printing them clears them).
+        List<String> warned = io.elasticore.base.util.ConsoleLog.storedLogs("DSL_WARN");
         io.elasticore.base.util.ConsoleLog.printRemainingAsOrphans(
                 "DSL_WARN", "[elcore3] DSL validation warnings:", "  ", true);
         // Listed in the report, and never a reason to fail: -Pstrict counts the warnings above only.
@@ -6427,6 +6432,22 @@ public final class RulesGenRunner {
         } else {
             System.out.println(text);
         }
+        // The same findings for a tool, from the same lists.
+        String json = new ValidateJson()
+                .messages("modelCheckFailure", "modelCheckFailures", failures, true, true)
+                .files("stale", "stale", changed, true)
+                .files("noLongerProduced", "noLongerProduced", removed, true)
+                .files("migration", "migrations", runner.wouldMigrate, true)
+                .files("conflict", "conflicts", conflicts, true)
+                .messages("dslWarning", "dslWarnings", warned, strict, true)
+                .files("edited", "edited", edited, false)
+                .files("notChecked", "notChecked", unchecked, false)
+                .messages("removedDsl", "removedDsl", deprecated, false, false)
+                .messages("note", "notes", runner.notes, false, false)
+                .count("upToDate", Math.max(upToDate, 0))
+                .count("notCounted", inTree ? 0 : missing.size())
+                .text(strict, generated, reasons);
+        MigrationPreview.write(new File(basePath, "build/elasticore/validate.json"), json);
         return reasons.isEmpty() ? 0 : 1;
     }
 

@@ -126,7 +126,8 @@ public class ElastiCorePlugin implements Plugin<Project> {
         TaskProvider<JavaExec> elcoreValidate = project.getTasks().register("elcoreValidate", JavaExec.class, task -> {
             task.setGroup(GROUP);
             task.setDescription("Checks the DSL and that the generated files are up to date, writing nothing"
-                    + " (build/elasticore/validate.md); -Pstrict fails on a DSL warning too");
+                    + " (build/elasticore/validate.md, and validate.json for tools); -Pstrict fails on a DSL"
+                    + " warning too");
             task.setClasspath(tools);
             task.getMainClass().set(RULE_ENGINE);
             task.systemProperty("elasticore.validate", "true");

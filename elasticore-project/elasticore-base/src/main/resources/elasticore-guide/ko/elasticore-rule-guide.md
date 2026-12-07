@@ -2213,7 +2213,8 @@ spring:
 
 ### CI 에서 점검 (`elcoreValidate`)
 
-`./gradlew elcoreValidate` 는 설정된 빌드를 그대로 돌리되 `build/elasticore/validate.md` 말고는 **아무것도 쓰지 않습니다**
+`./gradlew elcoreValidate` 는 설정된 빌드를 그대로 돌리되 보고서 - 사람이 읽는 `build/elasticore/validate.md` 와
+도구가 읽는 `build/elasticore/validate.json`(아래) - 말고는 **아무것도 쓰지 않습니다**
 (2.x 의 `elcore -Pmode=valid` 에 해당하는 3.0 규칙 엔진의 점검). CI 에서 `build` 앞에 둡니다:
 
 ```bash
@@ -2237,6 +2238,50 @@ spring:
 - `.elasticore/generated-base.zip` 는 생성 파일과 함께 커밋합니다: 없으면 빌드가 그 파일들을 사용자 것으로 보고, 이 점검도 그렇습니다.
 - TypeScript 클라이언트는 `-Pts` 로 점검합니다. `-Pdomain` 은 거절합니다: 프로젝트 전체를 읽습니다. 빌드가 쓸 마이그레이션(`ddl.migration`)이 있으면 실패하고, 쓰지는 않습니다.
 - 점검하지 않는 것: `schema.yml`, 컨텍스트 맵, Ossie 모델. `output = 'v2'` 면 2.x 자체 점검(`elcore -Pmode=valid`)을 돌립니다.
+
+#### 도구용 보고서: `validate.json` (3.1)
+
+`validate.md` 와 같은 발견 사항을 하나씩 객체로 씁니다. CI 주석, IDE, 에이전트가 문장을 해석하지 않고 읽습니다.
+보고 전에 멈춘 실행(`-Pv2` 와 `-Pv3` 를 함께 준 경우 등)은 두 파일 모두 남기지 않으며, 이전 보고서도 남기지 않습니다.
+
+```json
+{
+  "version" : 1,
+  "result" : "FAILED",
+  "strict" : true,
+  "generationFailed" : false,
+  "reasons" : [ "1 DSL warning(s) (-Pstrict)" ],
+  "counts" : { "modelCheckFailures" : 0, "stale" : 0, "noLongerProduced" : 0, "migrations" : 0, "conflicts" : 0,
+               "dslWarnings" : 1, "edited" : 0, "notChecked" : 0, "removedDsl" : 0, "notes" : 0,
+               "upToDate" : 175, "notCounted" : 0 },
+  "findings" : [
+    { "kind" : "dslWarning", "message" : "[Petstore] UserRole.USER cannot be named in @access: ...",
+      "fails" : true, "strictFails" : true }
+  ]
+}
+```
+
+- `result` 는 `PASSED` 또는 `FAILED` 로 태스크의 종료 코드와 같고, `reasons` 는 `validate.md` 가 드는 실패 이유입니다.
+- 발견 사항에는 `kind`, 그다음 `file`(프로젝트 기준 상대 경로) 또는 `message`(빌드가 출력하는 문장), 그리고
+  `fails`(이번 실행을 실패시킴)와 `strictFails`(`-Pstrict` 실행을 실패시킴)가 있습니다.
+
+| `kind` | 내용 | 실패 |
+|---|---|---|
+| `modelCheckFailure` | `message` | 항상 |
+| `stale` - DSL 이 내용을 바꿀 생성 파일, 또는 없는 파일 | `file` | 항상 |
+| `noLongerProduced` | `file` | 항상 |
+| `migration` - 아직 쓰지 않은 Flyway 마이그레이션 | `file` | 항상 |
+| `conflict` - 충돌 또는 오류 | `file` | 항상 |
+| `dslWarning` | `message` | `-Pstrict` 일 때 |
+| `edited` - 직접 고쳤고 그대로 두는 파일 | `file` | 실패 아님 |
+| `notChecked` - 헤더도 기준도 없는 파일 | `file` | 실패 아님 |
+| `removedDsl` - 3.1 부터 읽지 않는 DSL | `message` | 실패 아님 |
+| `note` - 실행 메모 | `message` | 실패 아님 |
+
+- `counts` 에는 예시의 이름으로 종류마다 개수가 있고, 이어서 `upToDate` 와 `notCounted`(생성 소스를 트리에 두지 않는
+  프로젝트가 빌드에서 받는 파일 - 없는 파일로 세지 않음)가 있습니다.
+- **형식에는 버전이 있습니다.** `version` 1 안에서는 필드나 `kind` 가 늘어날 수 있습니다 - 아는 것만 읽고 나머지는
+  건너뜁니다. 필드 이름을 바꾸거나 없애거나 뜻을 바꾸면 버전이 올라갑니다.
 
 ---
 

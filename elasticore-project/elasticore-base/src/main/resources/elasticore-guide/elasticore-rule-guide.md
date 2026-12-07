@@ -2213,7 +2213,8 @@ spring:
 
 ### Check in CI (`elcoreValidate`)
 
-`./gradlew elcoreValidate` runs the build as configured with **nothing written** but `build/elasticore/validate.md`
+`./gradlew elcoreValidate` runs the build as configured with **nothing written** but its report,
+`build/elasticore/validate.md` for a person and `build/elasticore/validate.json` for a tool (see below)
 (the 3.0 rule engine's counterpart of 2.x's `elcore -Pmode=valid`). Put it in CI before `build`:
 
 ```bash
@@ -2237,6 +2238,50 @@ spring:
 - Commit `.elasticore/generated-base.zip` with the generated files: without it the build takes them for yours, and so does this check.
 - The TypeScript client is checked with `-Pts`. `-Pdomain` is refused: the check reads the whole project. A migration the build would write (`ddl.migration`) fails it, and none is written.
 - Not checked: `schema.yml`, the context map, the Ossie model. With `output = 'v2'` the task runs 2.x's own check (`elcore -Pmode=valid`).
+
+#### The report for tools: `validate.json` (3.1)
+
+The same findings as `validate.md`, one object each, for CI annotations, an IDE or an agent - nothing to parse out of
+prose. A run that stops before it reports (both `-Pv2` and `-Pv3`, say) leaves neither file, never an earlier one.
+
+```json
+{
+  "version" : 1,
+  "result" : "FAILED",
+  "strict" : true,
+  "generationFailed" : false,
+  "reasons" : [ "1 DSL warning(s) (-Pstrict)" ],
+  "counts" : { "modelCheckFailures" : 0, "stale" : 0, "noLongerProduced" : 0, "migrations" : 0, "conflicts" : 0,
+               "dslWarnings" : 1, "edited" : 0, "notChecked" : 0, "removedDsl" : 0, "notes" : 0,
+               "upToDate" : 175, "notCounted" : 0 },
+  "findings" : [
+    { "kind" : "dslWarning", "message" : "[Petstore] UserRole.USER cannot be named in @access: ...",
+      "fails" : true, "strictFails" : true }
+  ]
+}
+```
+
+- `result` is `PASSED` or `FAILED`, as the task's exit code; `reasons` are the reasons `validate.md` gives.
+- A finding has `kind`, then `file` (a path relative to the project) or `message` (the text the build prints), then
+  `fails` - it fails this run - and `strictFails` - it fails a run with `-Pstrict`.
+
+| `kind` | Has | Fails |
+|---|---|---|
+| `modelCheckFailure` | `message` | Always |
+| `stale` - a generated file the DSL would change, or one not there | `file` | Always |
+| `noLongerProduced` | `file` | Always |
+| `migration` - a Flyway migration not written yet | `file` | Always |
+| `conflict` - a conflict or an error | `file` | Always |
+| `dslWarning` | `message` | With `-Pstrict` |
+| `edited` - yours, left as it is | `file` | Never |
+| `notChecked` - no header and no base | `file` | Never |
+| `removedDsl` - DSL no longer read since 3.1 | `message` | Never |
+| `note` - a note of the run | `message` | Never |
+
+- `counts` has one count per kind, named as in the example, then `upToDate` and `notCounted`: the files a project
+  that keeps no generated source in its tree gets from its build, not counted as missing.
+- **The format is versioned.** Within `version` 1 a field or a `kind` may be added - read the ones you know and skip
+  the rest. A field renamed, removed or given another meaning raises the version.
 
 ---
 
