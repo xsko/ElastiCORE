@@ -2741,6 +2741,31 @@ public final class RulesGenRunner {
     private final List<String> wouldMigrate = new ArrayList<String>();
 
     /**
+     * The files the DDL step and orm.xml write, by canonical file: the full schema of each database, each
+     * module's orm.xml (or elasticore-orm.xml beside one of the developer's). elcoreMigrationCheck runs neither
+     * step, so these are not among the files it produced - and not stale for that (issue 448).
+     */
+    private java.util.Set<File> ddlAndOrmFiles() {
+        final java.util.Set<File> out = new java.util.HashSet<File>();
+        new DdlRun(
+                        ddlParts,
+                        projectRoot,
+                        java.util.Collections.<String>emptyList(),
+                        (root, dir, name, ext, content) -> {
+                            ArtifactTarget at =
+                                    ArtifactTarget.resource("src/main/resources", ext, dir.replace('/', '.'), name);
+                            out.add(canonical(new File(root + "/" + at.relativePath())));
+                        })
+                .schemaFiles(projectDdl());
+        for (Map.Entry<String, OrmMapping> en : ormByRoot.entrySet()) {
+            if (en.getValue().isEmpty()) continue;
+            out.add(canonical(new File(en.getKey() + "/src/main/resources/META-INF/orm.xml")));
+            out.add(canonical(new File(en.getKey() + "/src/main/resources/META-INF/elasticore-orm.xml")));
+        }
+        return out;
+    }
+
+    /**
      * Each source root's src/main as the run would leave it, under a directory
      * of its own in {@code into}: the files on disk, with what the run would
      * write in place and what it would remove taken out. The roots returned
@@ -5584,6 +5609,9 @@ public final class RulesGenRunner {
         for (Map.Entry<File, String> en : unedited.entrySet()) staleStamped.put(canonical(en.getKey()), en.getValue());
     }
 
+    /** Set by elcoreMigrationCheck, which runs neither the DDL step nor orm.xml (issue 448). */
+    private boolean ddlNotRun;
+
     /** Unedited stale files, by canonical file: stamped ones (removeStale) with their path, merged ones with their cache key. */
     private final Map<File, String> staleStamped = new java.util.LinkedHashMap<File, String>();
     private final Map<File, String> staleMerged = new java.util.LinkedHashMap<File, String>();
@@ -5603,9 +5631,18 @@ public final class RulesGenRunner {
         for (Map.Entry<File, File> en : used.entrySet()) keptNames.put(baseName(en.getKey()), en.getValue());
         int removed = 0;
         int removedMerged = 0;
+        // elcoreMigrationCheck runs neither the DDL step nor orm.xml: what they write is not stale for that.
+        java.util.Set<File> notRun =
+                preview != null && ddlNotRun ? ddlAndOrmFiles() : java.util.Collections.<File>emptySet();
         for (File f : all) {
             boolean merged = staleMerged.containsKey(f);
             String label = merged ? staleMerged.get(f) : staleStamped.get(f);
+            if (notRun.contains(f)) {
+                preview.notChecked(label);
+                System.out.println("  " + label + "  not checked (the DDL step or orm.xml writes it; the check runs"
+                        + " neither)");
+                continue;
+            }
             File user = used.get(f);
             String n = f.getName();
             if (user == null && !n.endsWith(".java") && !n.endsWith(".kt")) user = keptNames.get(baseName(f));
@@ -5746,12 +5783,14 @@ public final class RulesGenRunner {
         String databases = System.getProperty("elasticore.ddl.databases");
         if ((databases != null && !databases.trim().isEmpty()) || runner.xmlMapping()) {
             // The build writes these before it removes what is stale, and a failure there keeps the files.
-            preview.note("The check does not write the DDL or orm.xml. Should the build's DDL step fail its model"
+            preview.note("The check does not write the DDL or orm.xml; what they write is listed as not checked."
+                    + " Should the build's DDL step fail its model"
                     + " check, the build keeps the files listed as removed until that is fixed.");
         }
         if (runner.succeeded() && modelChecked) {
             runner.removeStale();
             runner.removeStaleMerged();
+            runner.ddlNotRun = true;
             runner.removeUnused();
             runner.findLeftBehind();
             runner.checkAdviceOrder();

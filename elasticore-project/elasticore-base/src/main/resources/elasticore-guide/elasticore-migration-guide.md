@@ -179,6 +179,8 @@ The v3 service up to 3.0.261028-rc3 did not fetch them, so it read the associati
      `helper.getXxx()` included - give those entities `@repository` (or `@service` / `@expose`) first;
    - files you edited that would conflict, be kept as yours, or stay the 2.x code (base not confirmed);
    - imports a merge would take out of a file you wrote more into.
+   The check does not run the DDL step or write `orm.xml` (`mapping: xml`): the files they write (`db/schema-<db>.sql`,
+   `META-INF/orm.xml`) are listed under "Not checked", not as removed.
    Change the DSL and run the check again until nothing in its first section is left.
 3. **Move.** `elasticore { output = 'v3' }` and `./gradlew compileJava`. The statuses it prints are the ones the check
    printed. Resolve each `CONFLICT`, take over what a `KEPT` line names, then fix what the table below says.

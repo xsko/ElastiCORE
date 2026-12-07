@@ -201,6 +201,18 @@ final class MigrationPreview {
         return removedFiles;
     }
 
+    /** Generated files the DDL step or orm.xml writes, which the check does not run (issue 448). */
+    private final List<String> notChecked = new ArrayList<String>();
+
+    /** A file the DDL step or orm.xml writes: the check runs neither, so it is not removed for that. */
+    void notChecked(String label) {
+        notChecked.add(label);
+    }
+
+    List<String> notChecked() {
+        return notChecked;
+    }
+
     /** The developer's sources that use a file the run would delete. */
     void removedUsers(String label, List<String> users) {
         if (!users.isEmpty()) removedUsers.put(label, users);
@@ -367,6 +379,13 @@ final class MigrationPreview {
         }
 
         section(b, "Removed - the 3.0 code does not produce them", "Unedited generated files.", removed);
+        if (!notChecked.isEmpty()) {
+            section(
+                    b,
+                    "Not checked - written by the DDL step or as orm.xml",
+                    "The check runs neither step; the build writes these before it removes what is stale.",
+                    notChecked);
+        }
         if (!notes.isEmpty()) {
             b.append("\n## Also\n\n");
             for (String n : notes) b.append("- ").append(n).append('\n');

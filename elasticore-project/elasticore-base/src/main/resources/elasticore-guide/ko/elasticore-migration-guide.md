@@ -179,6 +179,8 @@ elasticore:
      포함) - 그 엔티티에 먼저 `@repository`(또는 `@service`·`@expose`)를 적습니다;
    - 고친 파일 중 충돌할 것, 그대로 둘 것, 2.x 코드로 남을 것(base 확인 안 됨);
    - 더 써 넣은 파일에서 병합이 빼 버릴 import.
+   점검은 DDL 단계를 돌리지 않고 `orm.xml`(`mapping: xml`)도 쓰지 않습니다. 그 단계가 쓰는 파일(`db/schema-<db>.sql`,
+   `META-INF/orm.xml`)은 지워지는 파일이 아니라 "Not checked" 절에 나옵니다.
    DSL 을 고치고, 첫 절에 남는 것이 없을 때까지 점검을 다시 돌립니다.
 3. **옮기기.** `elasticore { output = 'v3' }` 와 `./gradlew compileJava`. 출력되는 상태는 점검이 출력한 것과
    같습니다. `CONFLICT` 를 하나씩 풀고, `KEPT` 줄이 말하는 것을 옮긴 뒤, 아래 표대로 고칩니다.
