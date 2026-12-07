@@ -17,6 +17,26 @@ Product:
 ```
 `@expose(30)` (2.x) is the same page size. With other values, name each: `@expose(pageSize=30, methods="...")`.
 
+#### @expose(maxPageSize=N) - the largest page a search answers
+> **Since: 3.0** (the 3.0 release after 3.0.261203. 3.0 rule engine and the runtime library's `PageableObject`)
+> **Works in:** v3 (JPA, MyBatis, MongoDB), Kotlin, layered/ddd/hexagonal · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator (no upper bound)
+
+A search answers a `pageSize` of at most **1000**; a larger one is a 400 with `pageSize must be at most 1000, not 5000`,
+as a `pageSize` below 1 is. Without it, `POST /search {"pageSize":100000000}` read the whole table in one request - and a
+public search needs no account. `maxPageSize` sets another maximum for one entity:
+```yaml
+AuditLog:
+  meta: entity @expose(pageSize=50, maxPageSize=200)   # pages of 50 by default, 200 at most
+```
+- The maximum is never below the search's own default page size: `@expose(2000)` answers up to 2000, so a search that
+  names no `pageSize` still answers.
+- The search DTO says it in `maxPageSize()` (an override of `PageableObject`'s, written only when it is not 1000);
+  `getPageable()` checks it, so every search - JPA, MyBatis, MongoDB, the ports that page with a search DTO - is bounded.
+- `POST /export` (`methods="...,export"`) reads the rows in pages no larger than `maxPageSize`; its own row limit is unchanged.
+- A value that is not a whole number 1 or more is a DSL warning, and the search keeps 1000.
+- A project that names its own pageable interface in env.yml (`interface.pageable`, not the runtime library's
+  `io.elasticore.springboot3.dto.PageableObject`) bounds its pages in that interface; `maxPageSize` is not written there.
+
 #### @expose(methods="...") - the endpoints the Controller serves
 > **Since: 3.0** (3.0.261105-rc10. 3.0 rule engine. The 2.x generator does not read it)
 > **Works in:** v3, Kotlin, TypeScript client · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator (not generated)
@@ -1295,6 +1315,7 @@ dto:
     meta: dto @searchable(entity=User, pageSize=25)
 ```
 With pageSize set, it implements the `PageableObject` interface. Generated fields: `pageNumber` (default 0), `pageSize` (the set value), `sortCode`.
+A request's `pageSize` is at most the entity's `@expose(maxPageSize=N)`, 1000 without it (3.0 code; see [@expose(maxPageSize=N)](#exposemaxpagesizen---the-largest-page-a-search-answers)).
 Declare it in the domain of its entity: a search DTO is searched only there. One whose `entity` is in another domain gets no `toSpec`, and
 the build says so (v3): `[search] OrderSearchDTO @searchable(entity=PurchaseOrder): PurchaseOrder is declared in domain 'shop', ... Declare OrderSearchDTO in domain 'shop'.`
 Which fields it searches (as the search DTO of a `@service` entity does): the fields it declares, its entity's own fields only when they have a `@search` of their own, and the fields the entity inherits through `@extend` when the search DTO of some `@expose` entity, in any domain, has the same field - so `@expose` on another entity with the same parent adds them; the search DTO of an `@expose` entity searches every field. To keep a parent's field out, mark it `@searchBypass` on the parent: it then leaves every search DTO, the `@expose` one's too.
@@ -1638,7 +1659,7 @@ port:
 - `@fetchjoin`: Use it on related entities that you always load together. It is excluded from count queries automatically.
 - `table.autoJoin=true` (env.yml): Applies fetchjoin to every entity reference field automatically. No per-field setting is needed.
 - `@cascade(ALL)`: Use it only for entities with the same lifecycle. For large collections, consider the performance impact.
-- `@pageable` / `@expose` pageSize: An excessive value increases memory use.
+- `@pageable` / `@expose` pageSize: An excessive value increases memory use. A request asks for at most 1000 rows a page, or `@expose(maxPageSize=N)` (3.0 code).
 
 ### Choosing a search condition
 - **Exact code/ID search**: `eq` or `=` (default)
