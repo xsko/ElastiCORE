@@ -2198,7 +2198,8 @@ spring:
   reacts to a save - also after a save that did not compile. Files generation writes there (`schema.yml`,
   `semantic_model.yml`, `_resource/`) are not watched. With `generateBeforeCompile = false`, run `-t elcore3 classes`.
 - `classes` is followed by `elcoreReloadTrigger`, which touches `build/elasticore/reload/.reloadtrigger` in every module
-  when the classes or resources of any module changed. Without the trigger file, DevTools restarts while the compiler
+  when the classes or resources of any module changed - the guides copied into the blueprint (`blueprint/*.md`) aside,
+  which the application does not read. Without the trigger file, DevTools restarts while the compiler
   is still writing and can start on half a build (`required a bean ... that could not be found`). Keep the two settings
   in a profile you start from Gradle: with them, DevTools restarts only on this file.
 - A mistake in the DSL: the build shows the DSL warning and then fails; the application keeps serving the last good

@@ -759,6 +759,34 @@ public class ElastiCorePluginTest {
     }
 
     @Test
+    @DisplayName("a guide copied into the blueprint does not touch the reload trigger; a class still does")
+    public void theReloadTriggerLeavesTheCopiedGuidesOut() throws IOException {
+        writeSettings("single");
+        writeBuild("plugins { id 'io.elasticore'; id 'java' }", "elasticore { generateBeforeCompile = false }");
+        write("src/main/java/demo/A.java", "package demo; public class A {}\n");
+        write("src/main/resources/blueprint/elasticore-rule-guide.md", "# copied by generation\n");
+        write("src/main/resources/blueprint/elasticore-guide-index.md", "# index\n");
+        write("src/main/resources/blueprint/shop/model/entity.yml", "entity: {}\n");
+        assertEquals(
+                TaskOutcome.SUCCESS, run("classes").task(":elcoreReloadTrigger").getOutcome());
+
+        // The guides written again, as generation and processResources do on every build.
+        write("src/main/resources/blueprint/elasticore-rule-guide.md", "# copied by generation, again\n");
+        write("src/main/resources/blueprint/elasticore-guide-index.md", "# index, again\n");
+        BuildResult guides = run("classes");
+        assertEquals(TaskOutcome.SUCCESS, guides.task(":processResources").getOutcome());
+        assertEquals(TaskOutcome.UP_TO_DATE, guides.task(":elcoreReloadTrigger").getOutcome());
+
+        // Everything else still counts: a class, a blueprint model file.
+        write("src/main/java/demo/A.java", "package demo; public class A { int x; }\n");
+        assertEquals(
+                TaskOutcome.SUCCESS, run("classes").task(":elcoreReloadTrigger").getOutcome());
+        write("src/main/resources/blueprint/shop/model/entity.yml", "entity: { }\n");
+        assertEquals(
+                TaskOutcome.SUCCESS, run("classes").task(":elcoreReloadTrigger").getOutcome());
+    }
+
+    @Test
     @DisplayName("in a multi-module build every module's trigger follows every module's classes")
     public void theReloadTriggerFollowsEveryModule() throws IOException {
         writeSettings("multi", "core", "app");

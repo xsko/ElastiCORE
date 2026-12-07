@@ -2197,7 +2197,8 @@ spring:
 - 플러그인은 blueprint 파일을 `elcore3`(그리고 `elcore`, `elcore3ts`)의 입력으로 선언합니다. 그래서 연속 빌드가
   저장에 반응하고, 컴파일이 안 된 저장 뒤에도 반응합니다. 생성이 그 안에 쓰는 파일(`schema.yml`,
   `semantic_model.yml`, `_resource/`)은 감시하지 않습니다. `generateBeforeCompile = false` 면 `-t elcore3 classes`.
-- `classes` 뒤에 `elcoreReloadTrigger` 가 붙습니다. 어느 모듈이든 클래스나 리소스가 바뀌면 모든 모듈의
+- `classes` 뒤에 `elcoreReloadTrigger` 가 붙습니다. 어느 모듈이든 클래스나 리소스가 바뀌면(blueprint 에 복사된
+  가이드 `blueprint/*.md` 는 빼고 - 애플리케이션이 읽지 않습니다) 모든 모듈의
   `build/elasticore/reload/.reloadtrigger` 를 갱신합니다. 트리거 파일이 없으면 DevTools 가 컴파일러가 아직 쓰는
   도중에 재시작해서, 반쯤 된 빌드로 뜰 수 있습니다(`required a bean ... that could not be found`). 두 설정은
   Gradle 로 띄우는 프로필에만 두세요. 이 설정이 있으면 DevTools 는 이 파일이 바뀔 때만 재시작합니다.

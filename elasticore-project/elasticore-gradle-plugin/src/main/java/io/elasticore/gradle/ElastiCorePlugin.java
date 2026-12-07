@@ -599,6 +599,17 @@ public class ElastiCorePlugin implements Plugin<Project> {
         }
     }
 
+    /**
+     * A module's resources output without the guides generation copies into
+     * the blueprint root (blueprint/*.md, the guide index too): the running
+     * application does not read them, and processResources writes them again
+     * on every build - a continuous build that watched them ran a second build
+     * after a save (issue 450).
+     */
+    private static org.gradle.api.file.FileTree withoutGuides(Project project, File resources) {
+        return project.fileTree(resources, tree -> tree.exclude("blueprint/*.md"));
+    }
+
     /** The file the build touches once the classes and resources of every module are written. */
     static final String RELOAD_TRIGGER = ".reloadtrigger";
 
@@ -621,10 +632,16 @@ public class ElastiCorePlugin implements Plugin<Project> {
         targets.add(project);
         // The directories as files, not as the tasks' outputs: depending on them would compile
         // every module whenever one module's classes are built. Ordered after them instead.
-        java.util.concurrent.Callable<List<File>> outputs = () -> {
-            List<File> out = new ArrayList<File>();
-            for (Project target : reloadTargets(project, targets))
-                out.addAll(mainOf(target).getOutput().getFiles());
+        java.util.concurrent.Callable<List<Object>> outputs = () -> {
+            List<Object> out = new ArrayList<Object>();
+            for (Project target : reloadTargets(project, targets)) {
+                org.gradle.api.tasks.SourceSetOutput output = mainOf(target).getOutput();
+                File resources = output.getResourcesDir();
+                for (File f : output.getFiles()) {
+                    if (f.equals(resources)) out.add(withoutGuides(project, f));
+                    else out.add(f);
+                }
+            }
             return out;
         };
         java.util.concurrent.Callable<List<Object>> classesTasks = () -> {
