@@ -16,7 +16,7 @@ Product:
 `@expose(30)`(2.x)도 같은 페이지 크기입니다. 다른 값과 함께 쓸 때는 이름을 붙여 씁니다: `@expose(pageSize=30, methods="...")`.
 
 #### @expose(maxPageSize=N) - 검색이 답하는 가장 큰 페이지
-> **Since: 3.0** (3.0.261203 다음 3.0 릴리스. 3.0 규칙엔진과 런타임 라이브러리의 `PageableObject`)
+> **Since: 3.0.261207** (3.0 규칙엔진과 런타임 라이브러리의 `PageableObject`)
 > **동작:** v3 (JPA, MyBatis, MongoDB), Kotlin, layered/ddd/hexagonal · **안 됨:** 2.x-compatible output (output = 'v2'), 2.x generator (상한 없음)
 
 검색은 `pageSize` 를 **1000** 까지 받습니다. 그보다 크면 `pageSize` 가 1 보다 작을 때처럼 400 이고, 메시지는

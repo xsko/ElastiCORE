@@ -16,7 +16,7 @@ Product:
 `@expose(30)` (2.x) is the same page size. With other values, name each: `@expose(pageSize=30, methods="...")`.
 
 #### @expose(maxPageSize=N) - the largest page a search answers
-> **Since: 3.0** (the 3.0 release after 3.0.261203. 3.0 rule engine and the runtime library's `PageableObject`)
+> **Since: 3.0.261207** (3.0 rule engine and the runtime library's `PageableObject`)
 > **Works in:** v3 (JPA, MyBatis, MongoDB), Kotlin, layered/ddd/hexagonal · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator (no upper bound)
 
 A search answers a `pageSize` of at most **1000**; a larger one is a 400 with `pageSize must be at most 1000, not 5000`,
