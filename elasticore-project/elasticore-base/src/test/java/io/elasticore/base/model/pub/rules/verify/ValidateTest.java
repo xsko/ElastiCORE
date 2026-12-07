@@ -112,6 +112,13 @@ public class ValidateTest {
                         "      name: string(40) @search(like)\n      note: string(80)"));
         assertEquals(0, run(project, true, false, log), log[0]);
         assertTrue(report(project).contains("## Not checked - no ElastiCORE header"), report(project));
+        JsonNode json = json(project);
+        List<JsonNode> unchecked = findings(json, "notChecked");
+        assertTrue(!unchecked.isEmpty(), json.toString());
+        assertEquals(json.get("counts").get("notChecked").asInt(), unchecked.size(), json.toString());
+        for (JsonNode f : unchecked) {
+            assertFalse(f.get("fails").asBoolean() || f.get("strictFails").asBoolean(), json.toString());
+        }
         assertTrue(report(project).contains("VdItem.java"), report(project));
     }
 
@@ -188,6 +195,13 @@ public class ValidateTest {
                         .getBytes(StandardCharsets.UTF_8));
         assertEquals(0, run(project, true, false, log), log[0]);
         assertTrue(report(project).contains("Edited by you"), report(project));
+        JsonNode json = json(project);
+        assertEquals("PASSED", json.get("result").asText(), json.toString());
+        List<JsonNode> edited = findings(json, "edited");
+        assertEquals(1, edited.size(), json.toString());
+        assertTrue(edited.get(0).get("file").asText().endsWith("VdItemService.java"), json.toString());
+        assertFalse(edited.get(0).get("fails").asBoolean(), json.toString());
+        assertEquals(1, json.get("counts").get("edited").asInt(), json.toString());
         assertTrue(report(project).contains("VdItemService.java"), report(project));
     }
 
@@ -197,6 +211,15 @@ public class ValidateTest {
         String[] log = new String[1];
         assertEquals(1, run(project, true, false, log), log[0]);
         assertTrue(report(project).contains("## Model check failures"), report(project));
+        JsonNode json = json(project);
+        assertEquals("FAILED", json.get("result").asText(), json.toString());
+        List<JsonNode> failures = findings(json, "modelCheckFailure");
+        assertTrue(!failures.isEmpty(), json.toString());
+        assertEquals(json.get("counts").get("modelCheckFailures").asInt(), failures.size(), json.toString());
+        for (JsonNode f : failures) {
+            assertTrue(f.get("fails").asBoolean() && f.get("strictFails").asBoolean(), json.toString());
+            assertFalse(f.get("message").asText().contains("\n"), json.toString());
+        }
         assertFalse(find(project, "VdItem.java") != null, "nothing generated");
     }
 
@@ -219,6 +242,9 @@ public class ValidateTest {
         assertEquals(0, run(project, true, false, log), log[0]);
         assertTrue(report(project).contains("keeps no generated source in its tree"), report(project));
         assertTrue(find(project, "VdItem.java") == null, "nothing written");
+        JsonNode json = json(project);
+        assertTrue(json.get("counts").get("notCounted").asInt() > 0, json.toString());
+        assertEquals(0, json.get("counts").get("stale").asInt(), json.toString());
     }
 
     @Test
@@ -404,6 +430,16 @@ public class ValidateTest {
             assertTrue(report.contains("1 migration(s) not written yet"), report);
             assertTrue(report.contains("## Migrations the build would write"), report);
             assertTrue(report.contains("schema-state.json"), report);
+            JsonNode json = json(project);
+            List<JsonNode> migrations = findings(json, "migration");
+            assertEquals(json.get("counts").get("migrations").asInt(), migrations.size(), json.toString());
+            boolean state = false;
+            for (JsonNode m : migrations) {
+                assertTrue(m.get("fails").asBoolean(), json.toString());
+                String file = m.get("file").asText();
+                state |= file.startsWith("src/main/resources/db/migration/postgresql/V") && file.endsWith(".sql");
+            }
+            assertTrue(state, json.toString());
             assertTrue(
                     log[0].contains("    migration    src/main/resources/db/migration/schema-state.json  WROTE"),
                     log[0]);
