@@ -827,6 +827,7 @@ public final class SpecFactory {
             spec.dtoClassName(declaredName);
         }
         spec.searchPageSize(searchPageSizeOf(dto));
+        if (searchable && entity != null) spec.declaredMaxPageSize(maxPageSizeOf(entity));
         if (searchable) {
             spec.defaultSort(defaultSortOf(dto, entity));
             if (sortsShownOnly && entity != null) {
@@ -1541,6 +1542,18 @@ public final class SpecFactory {
         }
         String pageable = dto.getMetaInfo().getMetaAnnotationValue("searchable.pageable");
         return "true".equals(pageable) ? Integer.valueOf(100) : null;
+    }
+
+    /** The entity's @expose(maxPageSize=N), or null when it says none (or none that is a whole number 1 or more). */
+    private static Integer maxPageSizeOf(Entity entity) {
+        io.elasticore.base.model.core.Annotation expose =
+                entity.getMetaInfo().getMetaAnnotation(EntityAnnotation.META_EXPOSE);
+        if (expose == null || expose.getProperties() == null) return null;
+        java.util.Map<String, String> props = new java.util.LinkedHashMap<String, String>();
+        for (String key : expose.getProperties().stringPropertyNames()) {
+            props.put(key, expose.getProperties().getProperty(key));
+        }
+        return EntitySpec.maxPageSizeOf(props);
     }
 
     /** Registers the DTOs of a domain, so a field's type can be recognised as one. */
