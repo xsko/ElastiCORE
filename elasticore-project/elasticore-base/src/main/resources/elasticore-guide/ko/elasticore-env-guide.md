@@ -1721,6 +1721,7 @@ config:
 `audit_table_suffix` 같은 설정을 읽습니다. 2.x 코드를 지키는 프로젝트(`output = 'v2'`)는 `elcoreDdl` 작업이 `elcore` 뒤에 쓰고, 빌드가 컴파일 전에 생성할 때(`generateBeforeCompile`, 기본 켬)만 `processResources` 전에도 씁니다.
 테이블을 생성된 소스에서 읽으므로, 코드를 생성하기 전에 `elcoreDdl` 을 돌리면(생성 소스를 git 에서 빼 둔 새 체크아웃) 빌드가
 멈추고 소스가 없거나 컬럼을 읽지 못한 엔티티를 알려 줍니다 - `elcore3`(또는 `elcore`)을 먼저 돌리십시오.
+타입이 풀리지 않는 필드(`pinnedMemo: PinnedKind` 같은 오타)는 컬럼이 없습니다. 마이그레이션 이력(`schema-state.json`)에 그 컬럼이 있으면 마이그레이션을 쓰지 않고 상태도 그대로 둡니다 - 경고가 필드를 짚어 줍니다. 그래서 지금 컬럼을 지웠다가 타입을 고친 뒤 다시 추가하는 일이 없습니다. `schema-{db}.sql` 은 읽은 모델대로 씁니다.
 
 확인: ElastiCORE 의 JPA 샘플 넷(2.x·헥사고날·Kotlin·펫스토어)이 이 DDL 로 만든 테이블에서 Hibernate
 `ddl-auto=validate` 로 기동하는지(H2, 펫스토어는 PostgreSQL·`oracleVersion = 23` 의 Oracle 23·SQL Server 에서도), MyBatis 펫스토어가 Flyway 로
