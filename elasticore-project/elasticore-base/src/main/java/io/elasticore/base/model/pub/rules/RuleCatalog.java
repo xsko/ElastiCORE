@@ -570,6 +570,14 @@ public final class RuleCatalog {
                 return new io.elasticore.base.model.pub.rules.mongo.MongoServiceFileRules();
             }
         });
+        // The domain rules over MongoDB (issue 412): what JPA did for an aggregate by itself - the
+        // callbacks, the events - said in the code, as mybatis-ddd does over MyBatis.
+        c.register("mongo-ddd", new Factory() {
+            @Override
+            public CodeRules create() {
+                return new io.elasticore.base.model.pub.rules.mongo.MongoDddRules();
+            }
+        });
 
         // Everything a JPA Spring Boot project got from the 2.x pipeline.
         // Not a generator: the set is the opt-in for the Apache Ossie
@@ -836,6 +844,48 @@ public final class RuleCatalog {
                 "mybatis-ddd");
         c.bundle("hexagonal-mybatis-springboot",
                 "ddd-mybatis-springboot", "hex-usecase");
+        // The same two over MongoDB (issue 412): the MongoDB layered bundle with
+        // the domain rules on top, and mongo-ddd for what JPA did by itself. A
+        // member of an aggregate is a nested document of its root, so the root
+        // is one document and its save is atomic by itself.
+        c.bundle(
+                "ddd-mongo-springboot",
+                "mongo-springboot",
+                "ddd-aggregate",
+                "ddd-reference",
+                "ddd-mapper-ref",
+                "ddd-collection",
+                "ddd-value-object",
+                "ddd-event",
+                "ddd-invariant",
+                "ddd-factory",
+                "ddd-repository-port",
+                "ddd-behavior",
+                "ddd-command",
+                "ddd-outbox",
+                "ddd-state",
+                "ddd-derive",
+                "mongo-ddd");
+        c.bundle("hexagonal-mongo-springboot", "ddd-mongo-springboot", "hex-usecase");
+        c.bundle(
+                "ddd-mongo-springboot-kt",
+                "mongo-springboot-kt",
+                "ddd-aggregate",
+                "ddd-reference",
+                "ddd-mapper-ref",
+                "ddd-collection",
+                "ddd-value-object-kt",
+                "ddd-invariant",
+                "ddd-factory",
+                "ddd-event",
+                "ddd-repository-port",
+                "ddd-behavior",
+                "ddd-command",
+                "ddd-outbox",
+                "ddd-state",
+                "ddd-derive",
+                "mongo-ddd");
+        c.bundle("hexagonal-mongo-springboot-kt", "ddd-mongo-springboot-kt", "hex-usecase");
 
         // Kotlin. The field rules are the Java ones - an annotation reads the
         // same in both - and only the file shell is written per language.

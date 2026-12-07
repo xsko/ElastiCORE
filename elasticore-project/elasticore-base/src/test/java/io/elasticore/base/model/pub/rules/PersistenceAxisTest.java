@@ -47,7 +47,7 @@ public class PersistenceAxisTest {
     }
 
     @Test
-    public void mongoIsLayeredJavaOrKotlin() {
+    public void mongoIsEveryArchitectureInJavaOrKotlin() {
         assertEquals(
                 RulesConfig.MONGO_BUNDLE,
                 RulesConfig.bundleFor(
@@ -68,14 +68,19 @@ public class PersistenceAxisTest {
                 RulesConfig.bundleFor(
                         RulesConfig.Architecture.LAYERED, RulesConfig.Language.KOTLIN, RulesConfig.Persistence.MONGO));
         assertNull(RulesConfig.mongoRefusal(RulesConfig.Architecture.LAYERED, RulesConfig.Language.KOTLIN));
-        for (RulesConfig.Architecture a : new RulesConfig.Architecture[] {
-            RulesConfig.Architecture.DOMAIN_MODEL, RulesConfig.Architecture.HEXAGONAL
-        }) {
-            IllegalArgumentException kt = assertThrows(
-                    IllegalArgumentException.class,
-                    () -> RulesConfig.bundleFor(a, RulesConfig.Language.KOTLIN, RulesConfig.Persistence.MONGO));
-            assertTrue(kt.getMessage().contains("MongoDB code is written layered"), kt.getMessage());
-        }
+        // ddd and hexagonal since issue 412, in both languages.
+        assertEquals(
+                RulesConfig.MONGO_DDD_BUNDLE_KT,
+                RulesConfig.bundleFor(
+                        RulesConfig.Architecture.DOMAIN_MODEL,
+                        RulesConfig.Language.KOTLIN,
+                        RulesConfig.Persistence.MONGO));
+        assertEquals(
+                RulesConfig.MONGO_HEXAGONAL_BUNDLE_KT,
+                RulesConfig.bundleFor(
+                        RulesConfig.Architecture.HEXAGONAL,
+                        RulesConfig.Language.KOTLIN,
+                        RulesConfig.Persistence.MONGO));
         assertEquals(
                 RulesConfig.MONGO_BUNDLE_KT,
                 RulesConfig.mongoBundleOf("jpa-springboot-kt", RulesConfig.Language.KOTLIN));
@@ -87,25 +92,50 @@ public class PersistenceAxisTest {
         assertNull(RulesConfig.mongoBundleOf("mongo-springboot-kt", RulesConfig.Language.JAVA));
         assertEquals(
                 RulesConfig.MONGO_BUNDLE, RulesConfig.mongoBundleOf("mongo-springboot", RulesConfig.Language.JAVA));
-        IllegalArgumentException ddd = assertThrows(
-                IllegalArgumentException.class,
-                () -> RulesConfig.bundleFor(
+        assertEquals(
+                RulesConfig.MONGO_DDD_BUNDLE,
+                RulesConfig.bundleFor(
                         RulesConfig.Architecture.DOMAIN_MODEL,
                         RulesConfig.Language.JAVA,
                         RulesConfig.Persistence.MONGO));
-        assertTrue(ddd.getMessage().contains("architecture = 'ddd'"), ddd.getMessage());
-        IllegalArgumentException hex = assertThrows(
-                IllegalArgumentException.class,
-                () -> RulesConfig.bundleFor(
+        assertEquals(
+                RulesConfig.MONGO_HEXAGONAL_BUNDLE,
+                RulesConfig.bundleFor(
                         RulesConfig.Architecture.HEXAGONAL, RulesConfig.Language.JAVA, RulesConfig.Persistence.MONGO));
-        assertTrue(hex.getMessage().contains("architecture = 'hexagonal'"), hex.getMessage());
-        assertNull(RulesConfig.mongoRefusal(RulesConfig.Architecture.LAYERED, RulesConfig.Language.JAVA));
-        assertNull(RulesConfig.mongoRefusal(RulesConfig.Architecture.DOMAIN_MODEL, RulesConfig.Language.TYPESCRIPT));
-        // A domain naming the layered bundle gets the MongoDB one; nothing else has one.
+        for (RulesConfig.Architecture a : RulesConfig.Architecture.values()) {
+            for (RulesConfig.Language l : RulesConfig.Language.values()) {
+                assertNull(RulesConfig.mongoRefusal(a, l), a + " " + l);
+            }
+        }
+        // A domain naming its architecture's bundle gets the MongoDB one of it; nothing else has one.
         assertEquals(RulesConfig.MONGO_BUNDLE, RulesConfig.mongoBundleOf("jpa-springboot-v3"));
         assertEquals(RulesConfig.MONGO_BUNDLE, RulesConfig.mongoBundleOf(" mongo-springboot "));
-        assertNull(RulesConfig.mongoBundleOf("ddd-springboot"));
+        assertEquals(RulesConfig.MONGO_DDD_BUNDLE, RulesConfig.mongoBundleOf("ddd-springboot"));
+        assertEquals(RulesConfig.MONGO_DDD_BUNDLE, RulesConfig.mongoBundleOf("ddd-mongo-springboot"));
+        assertEquals(RulesConfig.MONGO_HEXAGONAL_BUNDLE, RulesConfig.mongoBundleOf(" hexagonal-springboot "));
+        assertEquals(RulesConfig.MONGO_HEXAGONAL_BUNDLE, RulesConfig.mongoBundleOf("hexagonal-mongo-springboot"));
+        assertNull(RulesConfig.mongoBundleOf("ddd-springboot-kt"));
+        assertNull(RulesConfig.mongoBundleOf("jpa-springboot"));
         assertNull(RulesConfig.mongoBundleOf(null));
+        assertEquals(
+                RulesConfig.MONGO_DDD_BUNDLE_KT,
+                RulesConfig.mongoBundleOf("ddd-springboot-kt", RulesConfig.Language.KOTLIN));
+        assertEquals(
+                RulesConfig.MONGO_DDD_BUNDLE_KT,
+                RulesConfig.mongoBundleOf("ddd-mongo-springboot-kt", RulesConfig.Language.KOTLIN));
+        assertEquals(
+                RulesConfig.MONGO_HEXAGONAL_BUNDLE_KT,
+                RulesConfig.mongoBundleOf("hexagonal-springboot-kt", RulesConfig.Language.KOTLIN));
+        assertEquals(
+                RulesConfig.MONGO_HEXAGONAL_BUNDLE_KT,
+                RulesConfig.mongoBundleOf("hexagonal-mongo-springboot-kt", RulesConfig.Language.KOTLIN));
+        assertNull(RulesConfig.mongoBundleOf("ddd-springboot", RulesConfig.Language.KOTLIN));
+        // The Kotlin name of each MongoDB bundle, for the refusal of a Java one in a Kotlin build.
+        assertEquals(RulesConfig.MONGO_BUNDLE_KT, RulesConfig.kotlinCounterpartOf(RulesConfig.MONGO_BUNDLE));
+        assertEquals(RulesConfig.MONGO_DDD_BUNDLE_KT, RulesConfig.kotlinCounterpartOf(RulesConfig.MONGO_DDD_BUNDLE));
+        assertEquals(
+                RulesConfig.MONGO_HEXAGONAL_BUNDLE_KT,
+                RulesConfig.kotlinCounterpartOf(RulesConfig.MONGO_HEXAGONAL_BUNDLE));
     }
 
     @Test

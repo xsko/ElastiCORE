@@ -1,0 +1,101 @@
+// The domain model and the hexagon over MongoDB in Kotlin (issue 412), kept
+// where they can be compiled and run.
+//
+// elasticore-template-ddd-mongo's shop and billing, generated with
+// language = 'kotlin': behaviour classes, repository ports and their adapters,
+// invariants, domain events, the transactional outbox, commands and
+// lifecycles - all Kotlin. The tests are elasticore-template-ddd-mongo's, in
+// Java, run against the Kotlin application: the same requests, the same
+// answers. They run against a real MongoDB replica set, which Testcontainers
+// starts - skipped where Docker is not running (CI fails instead,
+// DockerOnCiTest), or run against the replica set ELASTICORE_IT_MONGODB_URI
+// names.
+//
+//   ./gradlew :elasticore-project:elasticore-template-kt-ddd-mongo:test
+
+plugins {
+	id 'org.jetbrains.kotlin.jvm'
+	// Spring proxies the services and adapters by subclassing; Kotlin makes
+	// classes final unless all-open opens them, as a Kotlin MongoDB project does.
+	id 'org.jetbrains.kotlin.plugin.allopen'
+	id 'io.spring.dependency-management' version '1.1.6'
+	id 'io.elasticore'
+}
+
+elasticore {
+	// shop is the hexagon; billing names the domain-model reading (ddd) in its env.yml.
+	architecture = 'hexagonal'
+	language = 'kotlin'
+}
+
+dependencies {
+	elasticore project(':elasticore-project:elasticore-base')
+}
+
+group = 'elasticore-template-kt-ddd-mongo'
+version = '1.0.0-SNAPSHOT'
+
+kotlin {
+	jvmToolchain(17)
+}
+
+allOpen {
+	annotation 'org.springframework.data.mongodb.core.mapping.Document'
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencyManagement {
+	imports {
+		mavenBom 'org.springframework.boot:spring-boot-dependencies:3.5.16'
+	}
+}
+
+dependencies {
+	implementation 'org.jetbrains.kotlin:kotlin-stdlib'
+	// Spring reads Kotlin classes through kotlin-reflect - Spring Data the
+	// documents' constructors among them.
+	implementation 'org.jetbrains.kotlin:kotlin-reflect'
+
+	// What a MongoDB project declares: Spring Data MongoDB, and no JPA.
+	implementation 'org.springframework.boot:spring-boot-starter-data-mongodb'
+	implementation 'org.springframework.boot:spring-boot-starter-web'
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'
+
+	implementation project(':elasticore-project:elasticore-base')
+	implementation project(':elasticore-project:elasticore-springboot3')
+
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testImplementation 'org.testcontainers:junit-jupiter'
+	testImplementation 'org.testcontainers:mongodb'
+	// shop: archTest - the generated ShopArchitectureTest
+	testImplementation 'com.tngtech.archunit:archunit-junit5:1.3.0'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+	useJUnitPlatform()
+	testLogging { events 'passed', 'skipped', 'failed' }
+	jvmArgs '-Duser.language=ko', '-Duser.country=KR'
+}
+
+// A run that reads a stale file checks nothing: the generated tree is
+// cleared first, files rather than directories (a handle on Windows).
+task elcore3clean(type: Delete) {
+	group = 'elasticore'
+	description = 'Removes previously generated sources'
+	// The hand-written listener and the order's behaviour class stay.
+	delete fileTree('src/main/kotlin') {
+		exclude '**/billing/application/ReceiptingListener.kt', '**/shop/domain/model/Order.kt'
+	}, fileTree('src/test/kotlin/io')
+}
+
+tasks.named('elcore3') {
+	systemProperty 'elasticore.rules.force', 'true'
+	dependsOn elcore3clean
+}
+
+compileKotlin.mustRunAfter 'elcore3'

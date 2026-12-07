@@ -456,7 +456,7 @@ final class DddMyBatisPorts {
          .var("importList", RuleText.stripTrailing(c.renderImports()));
     }
 
-    private static String isNewSays(EntitySpec e, FieldSpec version) {
+    static String isNewSays(EntitySpec e, FieldSpec version) {
         FieldSpec pk = e.pkField();
         if (version != null && !version.hasDslAny("primitive", "prim")) return "no version yet";
         if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) return "no key yet";
@@ -513,7 +513,7 @@ final class DddMyBatisPorts {
      * rules make most setters the aggregate's own (protected), and a stamp is
      * the store's to write, not a change the aggregate makes.
      */
-    private static String setterToRows(String statement, String var) {
+    static String setterToRows(String statement, String var) {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile(
                 "^(.*?)" + java.util.regex.Pattern.quote(var) + "\\.set(\\w)(\\w*)\\((.*)\\);$").matcher(statement);
         if (!m.matches()) return statement;

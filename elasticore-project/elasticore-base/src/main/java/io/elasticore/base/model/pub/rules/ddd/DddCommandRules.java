@@ -180,23 +180,34 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         // A rule that refuses after the aggregate changed leaves no trace in what the transaction reads.
         String rethrow = io.elasticore.base.model.pub.rules.base.RefusedWrites.rethrow(c, e, "entity");
         String in = rethrow == null ? "        " : "            ";
+        // The store's own refusal of a missing row and its own transaction: a MongoDB service is
+        // transactional only where its domain writes an outbox (MongoDddRules), and says so here.
+        String notFound = orDefault(c.varValue("notFoundException"), "EntityNotFoundException");
+        String said = c.varValue(TRANSACTIONAL);
+        String transactional = said == null ? "@Transactional" : said.trim();
 
         for (CommandSpec cmd : e.commands()) {
             StringBuilder m = new StringBuilder();
             m.append("    /**\n")
-             .append(String.format("     * The %s command: loads the %s, asks it to %s, saves it.%n", cmd.name(), e.getName(), cmd.name()))
-             .append("     *\n")
-             .append(String.format("     * The rule is %s.%s; this is the transaction around it. Override it in%n", e.getName(), cmd.name()))
-             .append(String.format("     * %sService when the command needs more than the aggregate.%n", e.getName()))
-             .append("     */\n")
-             .append("    @Transactional\n");
+                    .append(String.format(
+                            "     * The %s command: loads the %s, asks it to %s, saves it.%n",
+                            cmd.name(), e.getName(), cmd.name()))
+                    .append("     *\n")
+                    .append(String.format(
+                            "     * The rule is %s.%s; this is the transaction around it. Override it in%n",
+                            e.getName(), cmd.name()))
+                    .append(String.format(
+                            "     * %sService when the command needs more than the aggregate.%n", e.getName()))
+                    .append("     */\n");
+            if (!transactional.isEmpty()) m.append("    ").append(transactional).append('\n');
             String call = String.format("entity.%s(%s)", cmd.name(), arguments(cmd, kotlin));
             if (kotlin) {
                 m.append(String.format("    open fun %s(%s): %s? {%n", cmd.name(), serviceParams(e, cmd, c.syntax()), dto));
                 if (cmd.dtoName() != null) m.append("        BeanValidation.validate(command)\n");
                 m.append(String.format("        val entity = %s.findById(%s)%n", repo, pk.name()))
-                 .append(String.format("                .orElseThrow { EntityNotFoundException(\"%s \" + %s + \" not found\") }%n",
-                         e.getName(), pk.name()));
+                        .append(String.format(
+                                "                .orElseThrow { %s(\"%s \" + %s + \" not found\") }%n",
+                                notFound, e.getName(), pk.name()));
                 // Who may give the command: @access(ship=admin), against the row's owner.
                 if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.guarded(e)) {
                     m.append(String.format("        accessWrite(entity, \"%s\")%n", cmd.name()));
@@ -226,8 +237,9 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
                 m.append(String.format("    public %s %s(%s) {%n", dto, cmd.name(), serviceParams(e, cmd, c.syntax())));
                 if (cmd.dtoName() != null) m.append("        BeanValidation.validate(command);\n");
                 m.append(String.format("        %s entity = %s.findById(%s)%n", e.getName(), repo, pk.name()))
-                 .append(String.format("                .orElseThrow(() -> new EntityNotFoundException(\"%s \" + %s + \" not found\"));%n",
-                         e.getName(), pk.name()));
+                        .append(String.format(
+                                "                .orElseThrow(() -> new %s(\"%s \" + %s + \" not found\"));%n",
+                                notFound, e.getName(), pk.name()));
                 if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.guarded(e)) {
                     m.append(String.format("        accessWrite(entity, \"%s\");%n", cmd.name()));
                 }
@@ -256,6 +268,12 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
             c.addMethod(m.toString().replace("\r\n", "\n"));
         }
     }
+
+    /**
+     * The service variable that holds the annotation a command's transaction is written with: absent
+     * for JPA and MyBatis (@Transactional), empty where the store's service has no transaction.
+     */
+    public static final String TRANSACTIONAL = "transactionalAnnotation";
 
     /** A statement of several lines (joined at the method's indentation), each line at {@code in}. */
     private static String indented(String lines, String in) {

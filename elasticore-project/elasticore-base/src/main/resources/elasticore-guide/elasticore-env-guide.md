@@ -409,7 +409,7 @@ Oracle, PostgreSQL and SQL Server).
 A `@formula` field stays in the entity, but MyBatis does not read it, so its value is null, and it is left out of the search conditions (warning).
 
 ### 2.4 MongoDB mode
-> **Works in:** v3 layered Java and Kotlin (run on Spring Boot 3), 2.x generator · **Not in:** ddd, hexagonal (stops the build)
+> **Works in:** v3 layered, ddd and hexagonal - Java and Kotlin (run on Spring Boot 3); 2.x generator (layered) · **Not in:** `outbox: true` on a standalone server (a MongoDB transaction needs a replica set - the writes fail)
 
 A domain kept in MongoDB. **The model (DSL) stays the same; you change only the one word `mode`.** Since: 3.0.261119
 
@@ -455,9 +455,27 @@ the document does not store - the other side of a one-to-one (`mappedBy`), which
 you wrote `@search` on that relation.
 
 Indexes are created only with `spring.data.mongodb.auto-index-creation=true` (Spring Data's default is off).
-A write is one document - there is no transaction around several (a batch update is its documents one by one).
+A write is one document - there is no transaction around several (a batch update is its documents one by one), except below.
 
-**Not yet** (stops the build, or as said): ddd and hexagonal; a composite key; an `@abstract(entity)` hierarchy;
+**ddd and hexagonal** (since 3.1): `architecture = 'ddd'` or `'hexagonal'` with `mode: mongo` writes the domain model over Spring
+Data MongoDB (bundles `ddd-mongo-springboot`, `hexagonal-mongo-springboot`, `-kt` in Kotlin), from the same DSL as for JPA:
+behaviour classes, the repository and query ports, `@invariant`, `@event`, `@factory`, `commands:`, `states:`, `@snapshot`.
+- A member of an aggregate (`@aggregate(Order)`, a root's `@OneToMany`, a cascaded `@OneToOne`) is a nested document of its
+  root, `@service` or not: no collection, repository or API of its own. The root is one document, so its save is atomic.
+- The repository adapter (`<Root>RepositoryAdapter`, over the `MongoRepository` and `MongoTemplate`) does what JPA did by itself:
+  the invariants before an insert and an update, the delete guard, the keys (`@sequence`, `@genid`) of the root and of new members,
+  the creation and modification times, the version compared (409), the events published once the document is written.
+- Another aggregate named by its id (`customerId`) stores the id; the object (`order.customer`) is read with the document by that
+  id (`@DocumentReference(lookup = ...)`, lazily in Java) and never written - a DTO's `@ref(customer.firstName)` is filled.
+- The query port takes the search DTO, as over MyBatis. The repository DSL's queries (`repository.yml`) are not written (warning).
+- `outbox: true`: the services' writes and the commands run in a MongoDB transaction (`MongoTransactionManager`, declared in the
+  generated `<Domain>OutboxTransactions` unless the application declares a transaction manager), so the event is recorded with the
+  change or not at all. **A MongoDB transaction needs a replica set** - one node started with `--replSet` is enough; on a standalone
+  server the writes fail, and the application warns at startup. Run the relay in one instance: MongoDB has no row lock to skip.
+`elasticore-template-ddd-mongo` (Java) and `elasticore-template-kt-ddd-mongo` (Kotlin) generate a shop and a billing domain this
+way and run their API on a replica set (Testcontainers).
+
+**Not yet** (stops the build, or as said): a composite key; an `@abstract(entity)` hierarchy;
 `@ManyToMany`; a collection of another collection's documents without `mappedBy`; `@count`, `@onDelete`; DDL (none is
 written). `elasticore-template-mongo` generates a shop, compiles it and runs its API on a real MongoDB (Testcontainers);
 `elasticore-template-kt-mongo` does the same in Kotlin, with the same tests.
@@ -734,7 +752,7 @@ config:
 You can set the path of a custom `.tmpl` file for each generation target. If you do not set it, the built-in template is used.
 
 ### 6.1.1 Transactional outbox
-> **Works in:** ddd, hexagonal · **Not in:** layered (not generated)
+> **Works in:** ddd, hexagonal - JPA, MyBatis, MongoDB (a replica set; since 3.1) · **Not in:** layered (not generated); MongoDB on a standalone server (the writes fail; the application warns at startup)
 
 ```yaml
 config:
@@ -746,6 +764,8 @@ config:
 - The event is recorded in the **same transaction** as the change, and after the commit it is sent through the application's `OutboxPublisher` bean
 - Send interval: `elasticore.outbox.relay-delay-ms` (default 5000; the app needs `@EnableScheduling`)
 - Use cases: event integration between microservices (Kafka/RabbitMQ), webhooks to external systems, collecting audit logs
+- MongoDB (`mode: mongo`): the transaction is a MongoDB transaction, so **the server must be a replica set** (one node started with
+  `--replSet` is enough); the domain also gets `<Domain>OutboxTransactions` - section 2.4
 
 ### 6.1.2 Removing JPA from the domain (`mapping: xml`)
 > **Works in:** v3, Kotlin, JPA · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator - the classes keep their annotations and no orm.xml is written (not generated)
@@ -1067,7 +1087,7 @@ config:
   is an enum or string with `@access(admin)`.
 
 ## 6-3. The language of the `--` labels (`labelLanguage`, 3.0)
-> **Works in:** the label file - the v3 bundles of a domain with an API (`@expose`), JPA, MyBatis, MongoDB, Java, Kotlin, every architecture; the refusals that read it - the invariant and lifecycle refusals, which the ddd and hexagonal bundles write (JPA, MyBatis; Java, Kotlin) · **Not in:** layered and MongoDB (no such refusal), 2.x-compatible output (output = 'v2'), 2.x generator
+> **Works in:** the label file - the v3 bundles of a domain with an API (`@expose`), JPA, MyBatis, MongoDB, Java, Kotlin, every architecture; the refusals that read it - the invariant and lifecycle refusals, which the ddd and hexagonal bundles write (JPA, MyBatis, MongoDB since 3.1; Java, Kotlin) · **Not in:** layered (no such refusal), 2.x-compatible output (output = 'v2'), 2.x generator
 
 ```yaml
 config:
@@ -1315,6 +1335,7 @@ elasticore:
 | `ddd-mybatis-springboot` / `hexagonal-mybatis-springboot` | The domain model / hexagonal on MyBatis (a domain whose `architecture` is ddd or hexagonal and which has `mode: mybatis` gets it automatically - section 2.3) |
 | `mongo-springboot` | Layered Java on Spring Data MongoDB (a domain with `mode: mongo` gets it automatically - section 2.4) |
 | `mongo-springboot-kt` | The Kotlin version of `mongo-springboot` (a Kotlin domain with `mode: mongo` gets it automatically - section 2.4) |
+| `ddd-mongo-springboot` / `hexagonal-mongo-springboot` (`-kt`) | The domain model / hexagonal on MongoDB, in Java (Kotlin) (a domain whose `architecture` is ddd or hexagonal and which has `mode: mongo` gets it automatically - section 2.4; since 3.1) |
 
 A bundle is a list of names of individual rule sets, so you can also combine them yourself:
 
@@ -1368,7 +1389,7 @@ The end of the warning fits where the selection came from (since 3.0.261124):
 | A list that names `jpa-springboot` (the wizard wrote it before 3.0.261028-rc3) | Take `jpa-springboot` out of the list, and `output = 'v2'` out of the `elasticore { }` block |
 | The 2.x code (`output = 'v2'`) | `elasticore { output = 'v3' }` (`elasticore-migration-guide.md`) |
 | The layered bundle (`jpa-springboot-v3`) | `Declare architecture = 'ddd' or 'hexagonal', or add the rule set.` Instead, for `commands:` (since 3.0.261125): the commands are not served, and the TypeScript client offers none. `states:` and `@stamp` are no longer said here since 3.1 for a plain layered bundle (no `ddd-*`/`hex-*` set added): it writes them in the CoreService (`jpa-service-state`, `elasticore-dsl-guide.md` "Lifecycle", 9.), and a move of `states:` is no `commands:` entry this warning counts |
-| MongoDB, for `commands:` and derived values | MongoDB has no domain-model bundle: they are generated for JPA and MyBatis only. A lifecycle (`states:`) is written in the layered CoreService, over MongoDB too, since 3.1 |
+| MongoDB, for `commands:` and derived values | As for JPA and MyBatis since 3.1: declare `architecture = 'ddd'` or `'hexagonal'` (`ddd-mongo-springboot`, `hexagonal-mongo-springboot`). A lifecycle (`states:`) is written in the layered CoreService, over MongoDB too, since 3.1 |
 
 It stays a warning: the build goes on. Before 3.0.261124 the warning always ended with the layered advice, and a list given as
 `-Delasticore.publisher.rules` was not checked at all.

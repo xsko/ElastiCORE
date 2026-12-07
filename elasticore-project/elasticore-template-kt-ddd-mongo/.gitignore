@@ -1,0 +1,15 @@
+# Generated on every build; the module exists to compile and run what the
+# domain rules write over MongoDB in Kotlin, not to keep it. What is committed
+# is the blueprint, the hand-written listener and behaviour class, and the tests.
+src/main/kotlin/**
+!src/main/kotlin/**/
+!src/main/kotlin/io/elasticore/sample/ktdddmongo/billing/application/ReceiptingListener.kt
+# ... and the order's behaviour class, whose commands' rules are the sample's own.
+!src/main/kotlin/io/elasticore/sample/ktdddmongo/shop/domain/model/Order.kt
+src/test/kotlin/io/
+
+# The message bundle the generator writes beside the error handler.
+/src/main/resources/i18n/*-messages.properties
+
+# What the generator last wrote, merged against (elasticore-env-guide.md 9-2).
+/.elasticore/

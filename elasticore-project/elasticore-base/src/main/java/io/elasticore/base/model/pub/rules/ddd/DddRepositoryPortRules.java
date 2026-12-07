@@ -120,6 +120,10 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
             DddMyBatisPorts.queryPort(c, e);
             return;
         }
+        if (DddMongoPorts.applies(e, c)) {
+            DddMongoPorts.queryPort(c, e);
+            return;
+        }
 
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         String root = e.getName();
@@ -180,6 +184,10 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         SourceCode c = ctx(e);
         if (DddMyBatisPorts.applies(e, c)) {
             DddMyBatisPorts.serviceTakesPorts(c, e);
+            return;
+        }
+        if (DddMongoPorts.applies(e, c)) {
+            DddMongoPorts.serviceTakesPorts(c, e);
             return;
         }
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
@@ -268,6 +276,10 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
             DddMyBatisPorts.extensionHandsPortsOn(c, e);
             return;
         }
+        if (DddMongoPorts.applies(e, c)) {
+            DddMongoPorts.extensionHandsPortsOn(c, e);
+            return;
+        }
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         String port = portName(e);
         String query = queryPortPackage(e) + "." + queryPortName(e);
@@ -339,6 +351,10 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         c.requireSyntaxAnyOf("ddd-repository-adapter", Syntax.JAVA, Syntax.KOTLIN);
         if (DddMyBatisPorts.applies(e, c)) {
             DddMyBatisPorts.adapter(c, e);
+            return;
+        }
+        if (DddMongoPorts.applies(e, c)) {
+            DddMongoPorts.adapter(c, e);
             return;
         }
 
@@ -525,6 +541,19 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
     static java.util.List<Declared> declared(EntitySpec e, Syntax syntax) {
         java.util.List<Declared> out = new java.util.ArrayList<Declared>();
         String root = e.getName();
+        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) {
+            // The MongoDB repository writes no declared query (MongoRepositoryRules): said, and left off the ports.
+            if (!e.queryMethods().isEmpty() && WARNED.add(e.getName() + ".mongo")) {
+                io.elasticore.base.util.ConsoleLog.storeLog(
+                        "DSL_WARN",
+                        String.format(
+                                "[%s] repository %s: under mode: mongo the repository DSL's queries are not written, and the"
+                                        + " ports leave them out - search with a search DTO (the query port), or write the"
+                                        + " query in a Spring Data repository of your own",
+                                e.domainClassName(), e.getName()));
+            }
+            return out;
+        }
         for (io.elasticore.base.model.repo.Method m : e.queryMethods()) {
             if (!m.isEnable()) continue;
             // A conditional query is assembled at runtime, not declared; the

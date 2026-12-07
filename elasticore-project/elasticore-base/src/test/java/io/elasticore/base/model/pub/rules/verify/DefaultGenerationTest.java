@@ -274,18 +274,14 @@ public class DefaultGenerationTest {
     }
 
     @Test
-    public void aMongoDomainInDddIsRefused() throws Exception {
-        // MongoDB code is layered (Java or Kotlin since 3.1): another architecture
-        // is refused with what is supported, not written as JPA.
-        String[][] asks = {
-            {"elasticore.architecture", "ddd", "architecture = 'ddd'"},
-            {"elasticore.architecture", "hexagonal", "architecture = 'hexagonal'"}
-        };
-        for (String[] ask : asks) {
+    public void aMongoDomainInDddOrHexagonalIsWrittenAsMongoDbCode() throws Exception {
+        // Refused before issue 412; since, the domain model and the hexagon over Spring Data MongoDB -
+        // a document, and the ports - never JPA.
+        for (String architecture : new String[] {"ddd", "hexagonal"}) {
             File project = project(null, "mongo");
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.rules.force", "true");
-            System.setProperty(ask[0], ask[1]);
+            System.setProperty("elasticore.architecture", architecture);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             PrintStream out = System.out;
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
@@ -294,13 +290,17 @@ public class DefaultGenerationTest {
                 code = RulesGenRunner.run(new String[0]);
             } finally {
                 System.setOut(out);
-                System.clearProperty(ask[0]);
+                System.clearProperty("elasticore.architecture");
             }
             String log = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-            assertEquals(1, code, log);
-            assertTrue(log.contains("is mode: mongo, but") && log.contains(ask[2]), log);
-            assertNull(find(project, "Note.java"), "code was written for a refused domain: " + log);
-            assertNull(find(project, "Note.kt"), "code was written for a refused domain: " + log);
+            assertEquals(0, code, log);
+            assertFalse(log.contains("is mode: mongo, but"), log);
+            java.nio.file.Path base = find(project, "NoteBase.java");
+            String note = new String(
+                    Files.readAllBytes(base != null ? base : find(project, "Note.java")), StandardCharsets.UTF_8);
+            assertTrue(note.contains("@Document(collection = \"note\")"), note);
+            assertFalse(note.contains("jakarta.persistence"), note);
+            assertNotNull(find(project, "NoteRepositoryAdapter.java"), log);
         }
     }
 

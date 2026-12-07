@@ -1,0 +1,113 @@
+// The domain model and the hexagon over MongoDB, kept where they can be
+// compiled and run (issue 412).
+//
+// A shop of aggregates with mode: mongo: behaviour classes, repository ports
+// and their adapters, invariants, domain events, a transactional outbox,
+// commands and lifecycles, written over Spring Data MongoDB. A member of an
+// aggregate is a nested document of its root, so a root is one document. shop
+// is the hexagon, billing the domain model (ddd). The tests drive the API and
+// the ports against a real MongoDB replica set - Testcontainers starts one
+// where Docker runs (CI does); ELASTICORE_IT_MONGODB_URI names a server of a
+// machine without Docker, which must be a replica set too (the outbox writes
+// in a MongoDB transaction).
+//
+//   ./gradlew :elasticore-project:elasticore-template-ddd-mongo:test
+
+plugins {
+	id 'java'
+	id 'io.spring.dependency-management' version '1.1.6'
+	id 'io.elasticore'
+}
+
+elasticore {
+	// shop is the hexagon; billing names the domain-model reading (ddd) in its env.yml.
+	architecture = 'hexagonal'
+	language = 'java'
+}
+
+dependencies {
+	elasticore project(':elasticore-project:elasticore-base')
+}
+
+group = 'elasticore-template-ddd-mongo'
+version = '1.0.0-SNAPSHOT'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(17)
+	}
+}
+
+configurations {
+	compileOnly {
+		extendsFrom annotationProcessor
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencyManagement {
+	imports {
+		mavenBom 'org.springframework.boot:spring-boot-dependencies:3.5.16'
+	}
+}
+
+dependencies {
+	// What a MongoDB project declares: Spring Data MongoDB, and no JPA.
+	implementation 'org.springframework.boot:spring-boot-starter-data-mongodb'
+	implementation 'org.springframework.boot:spring-boot-starter-web'
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'
+
+	implementation 'org.projectlombok:lombok:1.18.36'
+	annotationProcessor 'org.projectlombok:lombok:1.18.36'
+
+	implementation project(':elasticore-project:elasticore-base')
+	implementation project(':elasticore-project:elasticore-springboot3')
+
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testImplementation 'org.testcontainers:junit-jupiter'
+	testImplementation 'org.testcontainers:mongodb'
+	// shop: archTest - the generated ShopArchitectureTest
+	testImplementation 'com.tngtech.archunit:archunit-junit5:1.3.0'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+def generated = 'src/main/java'
+
+sourceSets {
+	main.java.srcDirs += [generated]
+
+	// The gRPC stubs name classes protoc generates from the .proto, and this
+	// module runs no protoc.
+	main {
+		java {
+			exclude '**/proto/**'
+			exclude '**/grpc/**'
+		}
+	}
+}
+
+test {
+	useJUnitPlatform()
+	testLogging { events 'passed', 'skipped', 'failed' }
+	jvmArgs '-Duser.language=ko', '-Duser.country=KR'
+}
+
+// A run that reads a stale file checks nothing: the generated tree is
+// cleared first, files rather than directories (a handle on Windows).
+task elcore3clean(type: Delete) {
+	group = 'elasticore'
+	description = 'Removes previously generated sources'
+	// The hand-written listener and the order's behaviour class stay.
+	delete fileTree(generated) {
+		exclude '**/billing/application/ReceiptingListener.java', '**/shop/domain/model/Order.java'
+	}, fileTree('src/test/java/io')
+}
+
+tasks.named('elcore3') {
+	systemProperty 'elasticore.rules.force', 'true'
+	dependsOn elcore3clean
+}

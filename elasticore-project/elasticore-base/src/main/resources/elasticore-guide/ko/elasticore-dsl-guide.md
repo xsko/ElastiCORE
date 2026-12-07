@@ -387,7 +387,7 @@ SalesOrder:
 
 ### 생명주기 (`states:`)
 > **동작:** ddd, hexagonal (행위 클래스에서); layered 는 3.1 부터 (CoreService 에서, 이동만 - 9.); JPA, MyBatis,
-> MongoDB (layered); Java, Kotlin · **안 됨:** ddd·hexagonal 의 `@editable` 루트 (경고)
+> MongoDB (layered; 3.1 부터 ddd, hexagonal); Java, Kotlin · **안 됨:** ddd·hexagonal 의 `@editable` 루트 (경고)
 
 "주문은 접수(PLACED)로 시작해서, 배송하면 SHIPPED, 취소하면 CANCELLED" 처럼 **상태가 어디서 어디로만
 바뀌는 규칙**은 코드 대신 DSL 에 씁니다. 명령 메서드(`ship()`, `cancel()`)의 본문까지 생성되므로

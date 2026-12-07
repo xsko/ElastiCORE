@@ -129,20 +129,23 @@ public class RefusedWriteGenerationTest {
     }
 
     /**
-     * MongoDB reads a new object each time, so nothing is discarded: no entity manager, no session cache. On 3.1
-     * MongoDB is layered (Java, Kotlin); ddd and hexagonal are refused (RulesConfig.mongoRefusal), and
-     * RefusedWrites asks the model (MongoDocs), so a command service over MongoDB would get none either.
+     * MongoDB reads a new object each time, so nothing is discarded: no entity manager, no session cache - in
+     * every architecture, Java and Kotlin (ddd and hexagonal since issue 412): RefusedWrites asks the model
+     * (MongoDocs), so a command over MongoDB gets none either.
      */
     @Test
     public void mongoDiscardsNothing() throws Exception {
-        for (String language : new String[] {"java", "kotlin"}) {
-            File project = project("elcore-refused-mongo-" + language, "mongo");
-            mongo.add(project);
-            run(project, language, "layered");
-            String core = found(project, "java".equals(language) ? "RwOrderCoreService.java" : "RwOrderCoreService.kt");
-            assertFalse(core.contains("RefusedWrite"), core);
-            assertFalse(core.contains("entityManager"), core);
-            assertFalse(core.contains("catch (refused"), core);
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                File project = project("elcore-refused-mongo-" + language, "mongo");
+                mongo.add(project);
+                run(project, language, architecture);
+                String core =
+                        found(project, "java".equals(language) ? "RwOrderCoreService.java" : "RwOrderCoreService.kt");
+                assertFalse(core.contains("RefusedWrite"), architecture + " " + language + "\n" + core);
+                assertFalse(core.contains("entityManager"), architecture + " " + language + "\n" + core);
+                assertFalse(core.contains("catch (refused"), architecture + " " + language + "\n" + core);
+            }
         }
     }
 

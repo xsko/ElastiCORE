@@ -79,8 +79,12 @@ Each name in `rules` resolves to one of three things.
 | `mybatis-springboot` | Layered Java on MyBatis - taken by domains with `mode: mybatis` (mapper interfaces, XML and schema instead of the JPA entity shell, Repository and Specification; env guide 2.3) |
 | `ddd-mybatis-springboot` | `ddd-springboot` on MyBatis - taken by domains with `architecture = 'ddd'` + `mode: mybatis`. What JPA did by itself (member cascade, orphan removal, version, callbacks, publishing domain events) is done by the generated repository adapter (env guide 2.3) |
 | `hexagonal-mybatis-springboot` | `ddd-mybatis-springboot` + an inbound port - `architecture = 'hexagonal'` + `mode: mybatis` |
-| `mongo-springboot` | Layered Java on MongoDB - taken by domains with `mode: mongo` (Spring Data documents, a `MongoRepository` and a `Criteria` search instead of the JPA entity shell, Repository and Specification; env guide 2.4). ddd and hexagonal over MongoDB are refused for now |
+| `mongo-springboot` | Layered Java on MongoDB - taken by domains with `mode: mongo` (Spring Data documents, a `MongoRepository` and a `Criteria` search instead of the JPA entity shell, Repository and Specification; env guide 2.4) |
 | `mongo-springboot-kt` | The same in Kotlin - taken by Kotlin domains with `mode: mongo` (the repository's search is its companion object; env guide 2.4) |
+| `ddd-mongo-springboot` | `ddd-springboot` on MongoDB - taken by domains with `architecture = 'ddd'` + `mode: mongo` (since 3.1). A member is a nested document of its root; the callbacks and the domain events are the generated repository adapter's (`mongo-ddd`); with `outbox: true` the writes are a MongoDB transaction, which needs a replica set (env guide 2.4) |
+| `hexagonal-mongo-springboot` | `ddd-mongo-springboot` + an inbound port - `architecture = 'hexagonal'` + `mode: mongo` |
+| `ddd-mongo-springboot-kt` | `ddd-mongo-springboot` in Kotlin - Kotlin domains with `architecture = 'ddd'` + `mode: mongo` |
+| `hexagonal-mongo-springboot-kt` | `hexagonal-mongo-springboot` in Kotlin - Kotlin domains with `architecture = 'hexagonal'` + `mode: mongo` |
 
 If a domain with `mode: mybatis` writes `ddd-springboot`, `hexagonal-springboot` or `jpa-springboot-v3` in the `publisher.rules` of env.yml,
 each is read as its MyBatis bundle - mode says how data is stored, the bundle says the architecture.
@@ -509,6 +513,7 @@ the domain and application do not know about it (all are regenerated, managed fi
 | `<Domain>OutboxRepository` | Query that locks and reads 100 unpublished messages in order |
 | `<Domain>OutboxRecorder` | Records every event as JSON at `BEFORE_COMMIT` - if the change commits, the message exists; if it rolls back, it does not |
 | `<Domain>OutboxRelay` | `relay()`: sends unpublished messages with `OutboxPublisher` and marks them published on success. On failure, the later messages of that aggregate stop (order is kept) and are retried next time. A message that fails `elasticore.outbox.max-attempts` (default 10) times is set aside so it does not block the ones behind it. `@Scheduled(fixedDelayString = "${elasticore.outbox.relay-delay-ms:5000}")` - runs periodically if the app has `@EnableScheduling` |
+| `<Domain>OutboxTransactions` | MongoDB only (`mode: mongo`, since 3.1): the `MongoTransactionManager` the services' writes run in, unless the application declares a transaction manager, and a warning at startup when the server is not a replica set - a MongoDB transaction needs one (one node with `--replSet` is enough). The message is a document numbered from a sequence, and the relay writes each one it changes; run it in one instance |
 
 What the application writes is the transport, one bean:
 

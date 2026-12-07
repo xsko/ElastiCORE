@@ -401,6 +401,12 @@ public class MongoRepositoryRules implements CodeRules {
                 if (t != null && t.pkField() != null && t.pkField().name().equals(seg[1])) {
                     out = new Condition(cond, f.name(), false, t);
                 }
+            } else if (seg.length == 2 && !f.isList() && MongoDocs.isEmbeddedMember(e, f)) {
+                // One member the document holds (an aggregate's VIP profile): its key is stored inside it.
+                EntitySpec t = e.related(f.coreItemType());
+                if (t != null && t.pkField() != null && t.pkField().name().equals(seg[1])) {
+                    out = new Condition(cond, f.name() + "." + seg[1], false, null);
+                }
             }
         }
         if (out == null && seg.length == 2 && unstoredReference(e, f, seg[1])) {

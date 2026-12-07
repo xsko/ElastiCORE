@@ -201,6 +201,9 @@ public final class SoftDelete {
             if (!f.isEntityRef()) continue;
             String target = f.coreItemType();
             if (target == null || target.equals(e.getName()) || e.isEmbeddableType(target)) continue;
+            // Under MongoDB a member is kept inside its root's document, which the delete keeps.
+            if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)
+                    && io.elasticore.base.model.pub.rules.mongo.MongoDocs.isEmbeddedMember(e, f)) continue;
             // A member of the same aggregate goes with its root - a collection or a
             // to-one member alike; so does what the relation cascades a delete to.
             boolean member = e.knowsAggregateOf(target) && e.sameAggregate(target);

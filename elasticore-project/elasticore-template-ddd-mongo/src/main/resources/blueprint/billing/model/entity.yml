@@ -1,0 +1,11 @@
+entity:
+  # Billing keeps its own record of an order: the id and the amount, copied
+  # from the event - never a relation to shop's Order, which is shop's model.
+  # Written by a listener of shop's OrderPlaced (ReceiptingListener, written by
+  # hand); the API only reads it.
+  Receipt:
+    meta: entity @root @expose(pageSize=20, methods="read,search")
+    fields:
+      receiptId: long @id @sequence
+      orderId: string(36)! @search(eq)
+      amount: bigdecimal(14.2)!

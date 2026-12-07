@@ -1,0 +1,624 @@
+package io.elasticore.base.model.pub.rules.ddd;
+
+import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
+import io.elasticore.base.model.pub.rules.base.SoftDelete;
+import io.elasticore.base.model.pub.rules.mongo.MongoDddRules;
+import io.elasticore.base.model.pub.rules.mongo.MongoDocs;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisServiceFileRules;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The repository ports of a MongoDB domain (ddd-mongo-springboot,
+ * hexagonal-mongo-springboot and their Kotlin twins, issue 412), and the
+ * adapter behind them.
+ *
+ * The domain port is the JPA one, word for word. The query port takes the
+ * search DTO, as the MyBatis one does: a MongoDB search is the Criteria the
+ * repository builds from it (MongoRepositoryRules).
+ *
+ * The aggregate is one document - its members are nested in it (MongoDocs) -
+ * so Spring Data's save writes it whole, with its version compared; what JPA
+ * did besides, the adapter does: the root's Lifecycle before and after, the
+ * keys of the root and of new members (@sequence, @genid), the creation and
+ * modification stamps, the events the root raised published once it is
+ * written. It is also the Lookup.Source of its root.
+ */
+final class DddMongoPorts {
+
+    /** The line breaks a block of generated statements is split at. */
+    static final java.util.regex.Pattern NEWLINE = java.util.regex.Pattern.compile("\n");
+
+    private DddMongoPorts() {}
+
+    static boolean applies(EntitySpec e, SourceCode c) {
+        return MongoDocs.applies(e) && (c.syntax() == Syntax.JAVA || c.syntax() == Syntax.KOTLIN);
+    }
+
+    // ---- the application's searches -----------------------------------------------
+
+    static void queryPort(SourceCode c, EntitySpec e) {
+        boolean kt = c.syntax() == Syntax.KOTLIN;
+        String root = e.getName();
+        String srch = e.searchDtoClassName();
+        c.addImport("%s.%s", e.pkg("entity"), root);
+        c.addImport("%s.%s", e.pkg("dto"), srch);
+        c.addImport("org.springframework.data.domain.Page");
+        c.addImport("org.springframework.data.domain.Pageable");
+        c.addImport("org.springframework.data.domain.Sort");
+        if (!kt) c.addImport("java.util.List");
+        String[][] methods = kt
+                ? new String[][] {
+                    {"Every %1$s.", "fun findAll(): List<%1$s>"},
+                    {"Every %1$s, sorted.", "fun findAll(sort: Sort?): List<%1$s>"},
+                    {
+                        "Those the search matches - the owner's only when owner is given - sorted.",
+                        "fun findAll(search: %2$s?, owner: Any?, sort: Sort?): List<%1$s>"
+                    },
+                    {
+                        "One page of those the search matches - the owner's only when owner is given.",
+                        "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?): Page<%1$s>"
+                    },
+                    {
+                        "How many the search matches - the owner's only when owner is given.",
+                        "fun count(search: %2$s?, owner: Any?): Long"
+                    },
+                    {
+                        "Whether the search names a condition at all: an update by condition needs one.",
+                        "fun narrows(search: %2$s?): Boolean"
+                    },
+                }
+                : new String[][] {
+                    {"Every %1$s.", "List<%1$s> findAll();"},
+                    {"Every %1$s, sorted.", "List<%1$s> findAll(Sort sort);"},
+                    {
+                        "Those the search matches - the owner's only when owner is given - sorted.",
+                        "List<%1$s> findAll(%2$s search, Object owner, Sort sort);"
+                    },
+                    {
+                        "One page of those the search matches - the owner's only when owner is given.",
+                        "Page<%1$s> findAll(%2$s search, Object owner, Pageable pageable);"
+                    },
+                    {
+                        "How many the search matches - the owner's only when owner is given.",
+                        "long count(%2$s search, Object owner);"
+                    },
+                    {
+                        "Whether the search names a condition at all: an update by condition needs one.",
+                        "boolean narrows(%2$s search);"
+                    },
+                };
+        for (int i = 0; i < methods.length; i++) {
+            if (i > 0) c.varLine("bodyList", "");
+            c.varLine("bodyList", "/** %s */", String.format(methods[i][0], root, srch))
+                    .varLine("bodyList", methods[i][1], root, srch);
+        }
+        String login = ServiceAccessRules.loginField(e);
+        if (login != null) {
+            c.varLine("bodyList", "")
+                    .varLine("bodyList", "/** Those whose %s is the one given: signing in reads it. */", login)
+                    .varLine(
+                            "bodyList",
+                            kt
+                                    ? "fun findAllByLogin(%2$s: String): List<%1$s>"
+                                    : "List<%1$s> findAllByLogin(String %2$s);",
+                            root,
+                            login);
+        }
+        c.var("packageName", DddRepositoryPortRules.queryPortPackage(e))
+                .var("className", DddRepositoryPortRules.queryPortName(e))
+                .var("classAnnotationList", c.renderClassAnnotations())
+                .var("importList", RuleText.stripTrailing(c.renderImports()));
+    }
+
+    // ---- what the application service is handed -------------------------------------
+
+    static void serviceTakesPorts(SourceCode c, EntitySpec e) {
+        boolean kt = c.syntax() == Syntax.KOTLIN;
+        String port = DddRepositoryPortRules.portName(e);
+        String query = DddRepositoryPortRules.queryPortName(e);
+        List<String> imports = new ArrayList<String>();
+        imports.add(String.format(kt ? "import %s.%s" : "import %s.%s;", DddRepositoryPortRules.portPackage(e), port));
+        imports.add(String.format(
+                kt ? "import %s.%s" : "import %s.%s;", DddRepositoryPortRules.queryPortPackage(e), query));
+        c.varLines("dependencyImportList", imports);
+
+        if (kt) {
+            c.var(
+                    "ctorParams",
+                    "protected val repository: %s,\n"
+                            + "    protected val query: %s,\n"
+                            + "    protected val lookup: io.elasticore.springboot3.domain.Lookup",
+                    port,
+                    query);
+        } else {
+            List<String> lines = new ArrayList<String>();
+            lines.add("/** The aggregate's own life - find one, save it, remove it - as the domain owns it. */");
+            lines.add(String.format("protected final %s repository;", port));
+            lines.add("");
+            lines.add("/** Searching and paging: the application's business, through its own port. */");
+            lines.add(String.format("protected final %s query;", query));
+            lines.add("");
+            lines.add("/** Finds what an aggregate refers to by identity, for its checks and snapshots. */");
+            lines.add("protected final io.elasticore.springboot3.domain.Lookup lookup;");
+            lines.add("");
+            lines.add(String.format(
+                    "public %sCoreService(%s repository, %s query, io.elasticore.springboot3.domain.Lookup lookup) {",
+                    e.getName(), port, query));
+            lines.add("    this.repository = repository;");
+            lines.add("    this.query = query;");
+            lines.add("    this.lookup = lookup;");
+            lines.add("}");
+            c.varLines("dependencyList", lines);
+        }
+        c.var("cmdRef", "repository").var("qryRef", "query").var("emRef", "lookup");
+    }
+
+    static void extensionHandsPortsOn(SourceCode c, EntitySpec e) {
+        boolean kt = c.syntax() == Syntax.KOTLIN;
+        String port = DddRepositoryPortRules.portName(e);
+        String query = DddRepositoryPortRules.queryPortPackage(e) + "." + DddRepositoryPortRules.queryPortName(e);
+        c.var("extendImport", "%s.%s", DddRepositoryPortRules.portPackage(e), port)
+                .var(
+                        "extendCtorParams",
+                        kt
+                                ? String.format(
+                                        "repository: %s, query: %s, lookup: io.elasticore.springboot3.domain.Lookup",
+                                        port, query)
+                                : String.format(
+                                        "%s repository, %s query, io.elasticore.springboot3.domain.Lookup lookup",
+                                        port, query))
+                .var("extendSuperArgs", "repository, query, lookup");
+    }
+
+    // ---- the adapter ----------------------------------------------------------------
+
+    static void adapter(SourceCode c, EntitySpec e) {
+        if (c.syntax() == Syntax.KOTLIN) {
+            DddMongoPortsKt.adapter(c, e);
+            return;
+        }
+        c.template("mongo_repositoryAdapter");
+        Syntax syntax = c.syntax();
+        String root = e.getName();
+        String var = e.varName();
+        FieldSpec pk = e.pkField();
+        String key = syntax.nullableType(pk.typeName());
+        String repositoryClass = root + "Repository";
+        String srch = e.searchDtoClassName();
+        boolean auditor = MyBatisSql.recordsAuditor(e) || membersRecordAuditor(e);
+        boolean transactional = MongoDddRules.transactional(e);
+        FieldSpec deleted = SoftDelete.applies(e) ? SoftDelete.field(e) : null;
+        String live = deleted == null
+                ? ""
+                : String.format(".filter(row -> %s == null)", syntax.getter("row", deleted.name()));
+
+        c.addImport("java.util.Optional");
+        c.addImport("java.util.List");
+        c.addImport("java.util.ArrayList");
+        c.addImport("java.util.Collections");
+        c.addImport("org.springframework.stereotype.Repository");
+        c.addImport("org.springframework.context.ApplicationEventPublisher");
+        c.addImport("org.springframework.data.domain.Page");
+        c.addImport("org.springframework.data.domain.PageImpl");
+        c.addImport("org.springframework.data.domain.Pageable");
+        c.addImport("org.springframework.data.domain.Sort");
+        c.addImport("org.springframework.data.mongodb.core.MongoTemplate");
+        c.addImport("org.springframework.data.mongodb.core.query.Query");
+        c.addImport("io.elasticore.springboot3.domain.Lifecycle");
+        c.addImport("io.elasticore.springboot3.domain.Lookup");
+        c.addImport("io.elasticore.springboot3.mybatis.Rows");
+        c.addImport("%s.%s", e.pkg("entity"), root);
+        c.addImport("%s.%s", e.pkg("dto"), srch);
+        for (FieldSpec f : members(e)) {
+            EntitySpec target = e.related(f.coreItemType());
+            if (target != null && target.pkg("entity") != null)
+                c.addImport("%s.%s", target.pkg("entity"), target.getName());
+        }
+        String repositoryPkg = e.pkg("repository");
+        String adapterPkg = DddRepositoryPortRules.adapterPackage(e);
+        if (repositoryPkg != null && !repositoryPkg.equals(adapterPkg))
+            c.addImport("%s.%s", repositoryPkg, repositoryClass);
+        String portPkg = DddRepositoryPortRules.portPackage(e);
+        if (portPkg != null && !portPkg.equals(adapterPkg))
+            c.addImport("%s.%s", portPkg, DddRepositoryPortRules.portName(e));
+        String queryPkg = DddRepositoryPortRules.queryPortPackage(e);
+        if (queryPkg != null && !queryPkg.equals(adapterPkg)) {
+            c.addImport("%s.%s", queryPkg, DddRepositoryPortRules.queryPortName(e));
+        }
+
+        Lines b = new Lines();
+        b.add("private final %s repository;", repositoryClass)
+                .add("private final MongoTemplate mongo;")
+                .add("private final ApplicationEventPublisher events;");
+        if (transactional) {
+            c.addImport("org.springframework.transaction.PlatformTransactionManager");
+            c.addImport("org.springframework.transaction.TransactionDefinition");
+            c.addImport("org.springframework.transaction.support.TransactionTemplate");
+            b.add("/** Draws a sequence's next number outside the outbox's transaction (next). */")
+                    .add("private final TransactionTemplate outside;");
+        }
+        if (auditor) {
+            c.addImport("org.springframework.beans.factory.ObjectProvider");
+            c.addImport("org.springframework.data.domain.AuditorAware");
+            b.add("private final ObjectProvider<AuditorAware<?>> auditorAware;");
+        }
+        b.add("")
+                .add(
+                        "public %s(%s repository, MongoTemplate mongo, ApplicationEventPublisher events%s%s) {",
+                        DddRepositoryPortRules.adapterName(e),
+                        repositoryClass,
+                        transactional ? ", PlatformTransactionManager transactions" : "",
+                        auditor ? ", ObjectProvider<AuditorAware<?>> auditorAware" : "")
+                .add("    this.repository = repository;")
+                .add("    this.mongo = mongo;")
+                .add("    this.events = events;");
+        if (transactional) {
+            b.add("    this.outside = new TransactionTemplate(transactions);")
+                    .add("    this.outside.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);");
+        }
+        if (auditor) b.add("    this.auditorAware = auditorAware;");
+        b.add("}");
+
+        // ---- the domain's port
+        FieldSpec version = MyBatisSql.version(e);
+        boolean objectVersion = version != null && !version.hasDslAny("primitive", "prim");
+        b.add("")
+                .add("@Override")
+                .add("public Optional<%s> findById(%s %s) {", root, pk.typeName(), pk.name())
+                .add("    return repository.findById(%s)%s.map(this::loaded);", pk.name(), live)
+                .add("}")
+                .add("")
+                .add("/**")
+                .add(" * Writes the aggregate - one document, its members inside it: an insert when")
+                .add(" * it is new, otherwise a save that compares the version; then publishes what it")
+                .add(" * raised.")
+                .add(" */")
+                .add("@Override")
+                .add("public %s save(%s %s) {", root, root, var)
+                .add("    Lifecycle life = Lifecycle.of(%s);", var)
+                .add("    boolean created = isNew(%s);", var)
+                .add("    if (created) {");
+        String nextKey = keyExpression(pk, MongoDocs.collection(e));
+        if (nextKey != null) {
+            b.add(
+                    "        if (%s == null) Rows.set(%s, \"%s\", %s);",
+                    syntax.getter(var, pk.name()), var, pk.name(), nextKey);
+        }
+        b.add("        life.beforeInsert();");
+        stamps(b, syntax, e, var, true, "        ");
+        b.add("    } else {").add("        life.beforeUpdate();");
+        stamps(b, syntax, e, var, false, "        ");
+        b.add("    }")
+                .add("    prepareMembers(%s);", var)
+                .add("    %s saved = created ? repository.insert(%s) : repository.save(%s);", root, var, var)
+                .add("    if (created) Lifecycle.of(saved).afterInsert();")
+                .add("    publish(life);")
+                .add("    return saved;")
+                .add("}")
+                .add("")
+                .add(
+                        "/** Removes it - its delete guard first - %s; then publishes what it raised. */",
+                        deleted == null ? "with its members, which are inside it" : "by writing when (@deleted)")
+                .add("@Override")
+                .add("public void delete(%s %s) {", root, var)
+                .add("    Lifecycle life = Lifecycle.of(%s);", var)
+                .add("    life.beforeDelete();");
+        if (deleted != null) {
+            b.add("    Rows.set(%s, \"%s\", %s);", var, deleted.name(), MyBatisSql.nowType(deleted))
+                    .add("    repository.save(%s);", var);
+        } else {
+            b.add("    repository.delete(%s);", var);
+        }
+        b.add("    publish(life);")
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public boolean existsById(%s %s) {", pk.typeName(), pk.name());
+        if (deleted != null) {
+            b.add("    return repository.findById(%s)%s.isPresent();", pk.name(), live);
+        } else {
+            b.add("    return repository.existsById(%s);", pk.name());
+        }
+        b.add("}");
+
+        // ---- the application's searches
+        b.add("")
+                .add("@Override")
+                .add("public List<%s> findAll() {", root)
+                .add(
+                        "    return loaded(mongo.find(Query.query(%s.criteria(null, null)), %s.class));",
+                        repositoryClass, root)
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public List<%s> findAll(Sort sort) {", root)
+                .add("    return findAll(null, null, sort);")
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public List<%s> findAll(%s search, Object owner, Sort sort) {", root, srch)
+                .add("    Query query = Query.query(%s.criteria(search, owner));", repositoryClass)
+                .add("    Sort order = %s.sort(sort);", repositoryClass)
+                .add("    if (order != null) query.with(order);")
+                .add("    return loaded(mongo.find(query, %s.class));", root)
+                .add("}")
+                .add("")
+                .add("/** A count and a page of documents: two queries, and none for a page past the last. */")
+                .add("@Override")
+                .add("public Page<%s> findAll(%s search, Object owner, Pageable pageable) {", root, srch)
+                .add("    if (pageable == null || pageable.isUnpaged()) {")
+                .add(
+                        "        List<%s> all = findAll(search, owner, pageable == null ? Sort.unsorted() : pageable.getSort());",
+                        root)
+                .add(
+                        "        return new PageImpl<>(all, pageable == null ? Pageable.unpaged() : pageable, all.size());")
+                .add("    }")
+                .add("    long total = count(search, owner);")
+                .add("    List<%s> rows = Collections.emptyList();", root)
+                .add("    if (total > pageable.getOffset()) {")
+                .add("        Query query = Query.query(%s.criteria(search, owner));", repositoryClass)
+                .add("        Sort order = %s.sort(pageable.getSort());", repositoryClass)
+                .add("        query.with(order != null ? order : Sort.by(\"%s\"));", pk.name())
+                .add("        query.skip(pageable.getOffset()).limit(pageable.getPageSize());")
+                .add("        rows = loaded(mongo.find(query, %s.class));", root)
+                .add("    }")
+                .add("    return new PageImpl<>(rows, pageable, total);")
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public long count(%s search, Object owner) {", srch)
+                .add(
+                        "    return mongo.count(Query.query(%s.criteria(search, owner)), %s.class);",
+                        repositoryClass, root)
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public boolean narrows(%s search) {", srch)
+                .add("    return %s.hasCondition(search);", repositoryClass)
+                .add("}");
+        String login = ServiceAccessRules.loginField(e);
+        if (login != null) {
+            b.add("")
+                    .add("@Override")
+                    .add("public List<%s> findAllByLogin(String %s) {", root, login)
+                    .add("    return loaded(repository.findAllByLogin(%s));", login)
+                    .add("}");
+        }
+
+        // ---- Lookup.Source
+        b.add("")
+                .add("/** Whose documents this finds, for the application's Lookup. */")
+                .add("@Override")
+                .add("public Class<?> type() {")
+                .add("    return %s.class;", root)
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public Object find(Object id) {")
+                // A deleted document (@deleted) still exists for the documents that name it.
+                .add("    return id == null ? null : repository.findById((%s) id).map(this::loaded).orElse(null);", key)
+                .add("}");
+
+        // ---- what save and read do underneath
+        b.add("")
+                .add("/** New: never written - %s. */", DddMyBatisPorts.isNewSays(e, version))
+                .add("private boolean isNew(%s %s) {", root, var);
+        if (objectVersion) {
+            b.add("    return %s == null;", syntax.getter(var, version.name()));
+        } else if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) {
+            b.add("    return %s == null;", syntax.getter(var, pk.name()));
+        } else {
+            b.add("    %s key = %s;", key, syntax.getter(var, pk.name()))
+                    .add("    return key == null || !repository.existsById(key);");
+        }
+        b.add("}");
+
+        prepareMembers(b, syntax, e, var);
+        loaded(b, syntax, e);
+
+        boolean sequenced = (nextKey != null && MongoDocs.sequenced(pk)) || membersSequenced(e);
+        if (sequenced) {
+            c.addImport("io.elasticore.springboot3.mongo.MongoSequences");
+            b.add("")
+                    .add("/**")
+                    .add(
+                            " * The next number of a sequence (MongoSequences)%s.",
+                            transactional ? ", drawn outside the outbox's transaction: two writes at once" : "")
+                    .add(
+                            transactional
+                                    ? " * do not conflict on its counter, and one rolled back leaves a gap, as a database sequence does."
+                                    : " * The counter is a document of its own, raised by one atomically.")
+                    .add(" */")
+                    .add("private long next(String sequence) {");
+            if (transactional) {
+                b.add("    Long next = outside.execute(status -> MongoSequences.next(mongo, sequence));")
+                        .add("    return next;");
+            } else {
+                b.add("    return MongoSequences.next(mongo, sequence);");
+            }
+            b.add("}");
+        }
+
+        b.add("")
+                .add("/** Publishes what the aggregate raised, once it is written, as Spring Data does on save. */")
+                .add("private void publish(Lifecycle life) {")
+                .add("    java.util.Collection<Object> raised = life.pendingEvents();")
+                .add("    if (raised == null || raised.isEmpty()) return;")
+                .add("    for (Object event : new ArrayList<>(raised)) events.publishEvent(event);")
+                .add("    life.eventsPublished();")
+                .add("}");
+        if (auditor) {
+            b.add("")
+                    .add("/** Who is writing: the application's AuditorAware, when it has one. */")
+                    .add("private Object currentAuditor() {")
+                    .add("    AuditorAware<?> aware = auditorAware.getIfAvailable();")
+                    .add("    return aware == null ? null : aware.getCurrentAuditor().orElse(null);")
+                    .add("}");
+        }
+
+        for (String line : b.lines) c.varLine("bodyList", "%s", line);
+        c.var("packageName", adapterPkg)
+                .var("className", DddRepositoryPortRules.adapterName(e))
+                .var(
+                        "portName",
+                        DddRepositoryPortRules.portName(e) + ", " + DddRepositoryPortRules.queryPortName(e)
+                                + ", Lookup.Source")
+                .var("classAnnotationList", c.renderClassAnnotations())
+                .var("importList", RuleText.stripTrailing(c.renderImports()));
+    }
+
+    /** The expression a new key is drawn with - a @sequence number or a @genid - or null when the key is given. */
+    static String keyExpression(FieldSpec pk, String sequence) {
+        if (pk == null) return null;
+        if (MongoDocs.sequenced(pk)) {
+            String call = String.format("next(%s)", RuleText.quote(sequence));
+            String t = RuleText.simpleName(pk.typeName()).toLowerCase(Locale.ROOT);
+            return t.equals("int") || t.equals("integer") ? "Math.toIntExact(" + call + ")" : call;
+        }
+        return MyBatisSql.genIdExpression(pk);
+    }
+
+    /** The members the document holds: a collection of them, or one. */
+    static List<FieldSpec> members(EntitySpec e) {
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        for (FieldSpec f : MyBatisSql.fields(e)) {
+            if (MongoDocs.isEmbeddedMember(e, f) && e.related(f.coreItemType()) != null) out.add(f);
+        }
+        return out;
+    }
+
+    /** The field of a member that points back at the document holding it, or null. */
+    static FieldSpec backOf(EntitySpec e, EntitySpec member) {
+        for (FieldSpec f : MyBatisSql.fields(member)) {
+            if (f.isEntityRef()
+                    && !f.isList()
+                    && e.getName().equals(f.coreItemType())
+                    && MongoDocs.isBackReference(member, f)) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    private static boolean membersSequenced(EntitySpec e) {
+        for (FieldSpec f : members(e)) {
+            EntitySpec target = e.related(f.coreItemType());
+            if (target.pkField() != null && MongoDocs.sequenced(target.pkField())) return true;
+        }
+        return false;
+    }
+
+    private static boolean membersRecordAuditor(EntitySpec e) {
+        for (FieldSpec f : members(e)) {
+            EntitySpec target = e.related(f.coreItemType());
+            for (FieldSpec mf : MyBatisSql.fields(target)) {
+                if (MyBatisSql.isValue(target, mf) && (MyBatisSql.createdBy(mf) || MyBatisSql.lastModifiedBy(mf)))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /** The creation or modification stamps of a document, set through its fields (the setters may be the aggregate's). */
+    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
+    @SuppressWarnings("StringSplitter")
+    private static void stamps(Lines b, Syntax syntax, EntitySpec e, String var, boolean create, String indent) {
+        StringBuilder created = new StringBuilder();
+        StringBuilder updated = new StringBuilder();
+        MyBatisServiceFileRules.stamps(syntax, e, var, "\n", created, updated);
+        for (String line : NEWLINE.split((create ? created : updated).toString())) {
+            if (!line.trim().isEmpty()) b.add("%s%s", indent, DddMyBatisPorts.setterToRows(line.trim(), var));
+        }
+    }
+
+    /** The members the document holds: a key for a new one, its creation stamps then, its modification stamps always. */
+    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
+    @SuppressWarnings("StringSplitter")
+    private static void prepareMembers(Lines b, Syntax syntax, EntitySpec e, String var) {
+        b.add("")
+                .add(
+                        "/** The members the document holds: a key and the creation stamps for a new one, the modification stamps for each. */")
+                .add("private void prepareMembers(%s %s) {", e.getName(), var);
+        for (FieldSpec f : members(e)) {
+            EntitySpec target = e.related(f.coreItemType());
+            FieldSpec mpk = target.pkField();
+            String item = target.getName();
+            String held = syntax.getter(var, f.name());
+            if (f.isList()) {
+                b.add("    if (%s != null) for (%s m : %s) {", held, item, held);
+            } else {
+                b.add("    {").add("        %s m = %s;", item, held).add("        if (m != null) {");
+            }
+            String in = f.isList() ? "        " : "            ";
+            String nextKey = keyExpression(mpk, MongoDocs.collection(target));
+            if (mpk != null) {
+                b.add("%sboolean added = %s == null;", in, syntax.getter("m", mpk.name()));
+                if (nextKey != null) b.add("%sif (added) Rows.set(m, \"%s\", %s);", in, mpk.name(), nextKey);
+            }
+            StringBuilder created = new StringBuilder();
+            StringBuilder updated = new StringBuilder();
+            MyBatisServiceFileRules.stamps(syntax, target, "m", "\n", created, updated);
+            for (String line : NEWLINE.split(created.toString())) {
+                if (line.trim().isEmpty()) continue;
+                String set = DddMyBatisPorts.setterToRows(line.trim(), "m");
+                b.add("%s%s%s", in, mpk != null && !updated.toString().contains(line.trim()) ? "if (added) " : "", set);
+            }
+            if (f.isList()) {
+                b.add("    }");
+            } else {
+                b.add("        }").add("    }");
+            }
+        }
+        b.add("}");
+    }
+
+    /** The documents read, each told it was loaded, its members handed the way back to it. */
+    private static void loaded(Lines b, Syntax syntax, EntitySpec e) {
+        String root = e.getName();
+        b.add("")
+                .add(
+                        "/** Tells each document it was loaded, and hands its members the way back to it, which is not stored. */")
+                .add("private List<%s> loaded(List<%s> read) {", root, root)
+                .add("    for (%s row : read) loaded(row);", root)
+                .add("    return read;")
+                .add("}")
+                .add("")
+                .add("private %s loaded(%s row) {", root, root);
+        for (FieldSpec f : members(e)) {
+            EntitySpec target = e.related(f.coreItemType());
+            FieldSpec back = backOf(e, target);
+            if (back == null) continue;
+            String held = syntax.getter("row", f.name());
+            if (f.isList()) {
+                b.add(
+                        "    if (%s != null) for (%s m : %s) Rows.set(m, \"%s\", row);",
+                        held, target.getName(), held, back.name());
+            } else {
+                b.add("    if (%s != null) Rows.set(%s, \"%s\", row);", held, held, back.name());
+            }
+        }
+        b.add("    Lifecycle.of(row).afterLoad();").add("    return row;").add("}");
+    }
+
+    /** Lines of a class body, written with format arguments. */
+    static final class Lines {
+        final List<String> lines = new ArrayList<String>();
+
+        // A line of generated code, written as String.format writes it; the Java 8 build has no FormatMethod on its
+        // classpath.
+        @SuppressWarnings("AnnotateFormatMethod")
+        Lines add(String format, Object... args) {
+            lines.add(args.length == 0 ? format : String.format(format, args));
+            return this;
+        }
+    }
+}

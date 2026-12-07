@@ -79,8 +79,12 @@ env.yml publisher.rules  >  시스템 속성 elasticore.publisher.rules  >  기�
 | `mybatis-springboot` | 레이어드 Java 를 MyBatis 로 — `mode: mybatis` 인 도메인이 받음 (JPA 엔티티 껍데기·Repository·Specification 대신 매퍼 인터페이스·XML·스키마; env 가이드 2.3) |
 | `ddd-mybatis-springboot` | `ddd-springboot` 를 MyBatis 로 — `architecture = 'ddd'` + `mode: mybatis` 인 도메인이 받음. JPA 가 스스로 하던 일(멤버 cascade·고아 삭제·버전·콜백·도메인 이벤트 발행)은 생성된 저장소 어댑터가 함 (env 가이드 2.3) |
 | `hexagonal-mybatis-springboot` | `ddd-mybatis-springboot` + 인바운드 포트 — `architecture = 'hexagonal'` + `mode: mybatis` |
-| `mongo-springboot` | 레이어드 Java 를 MongoDB 로 — `mode: mongo` 인 도메인이 받음 (JPA 엔티티 껍데기·Repository·Specification 대신 Spring Data 문서·`MongoRepository`·`Criteria` 검색; env 가이드 2.4). MongoDB 위의 ddd·hexagonal 은 아직 거부 |
+| `mongo-springboot` | 레이어드 Java 를 MongoDB 로 — `mode: mongo` 인 도메인이 받음 (JPA 엔티티 껍데기·Repository·Specification 대신 Spring Data 문서·`MongoRepository`·`Criteria` 검색; env 가이드 2.4) |
 | `mongo-springboot-kt` | 같은 것을 Kotlin 으로 — `mode: mongo` 인 Kotlin 도메인이 받음 (저장소의 검색은 companion object; env 가이드 2.4) |
+| `ddd-mongo-springboot` | `ddd-springboot` 를 MongoDB 로 — `architecture = 'ddd'` + `mode: mongo` 인 도메인이 받음 (3.1 부터). 멤버는 루트 문서 안의 중첩 문서; 콜백과 도메인 이벤트 발행은 생성된 저장소 어댑터가 함 (`mongo-ddd`); `outbox: true` 면 쓰기가 MongoDB 트랜잭션이라 레플리카 셋이 필요 (env 가이드 2.4) |
+| `hexagonal-mongo-springboot` | `ddd-mongo-springboot` + 인바운드 포트 — `architecture = 'hexagonal'` + `mode: mongo` |
+| `ddd-mongo-springboot-kt` | `ddd-mongo-springboot` 의 Kotlin 판 — `architecture = 'ddd'` + `mode: mongo` 인 Kotlin 도메인 |
+| `hexagonal-mongo-springboot-kt` | `hexagonal-mongo-springboot` 의 Kotlin 판 — `architecture = 'hexagonal'` + `mode: mongo` 인 Kotlin 도메인 |
 
 `mode: mybatis` 인 도메인이 env.yml 의 `publisher.rules` 에 `ddd-springboot`·`hexagonal-springboot`·`jpa-springboot-v3` 를
 적으면 각각의 MyBatis 번들로 읽습니다 — mode 는 저장 방식을, 번들은 아키텍처를 말합니다.
@@ -509,6 +513,7 @@ elasticore:
 | `<Domain>OutboxRepository` | 미발행 100건을 순서대로 잠가서 읽는 조회 |
 | `<Domain>OutboxRecorder` | 모든 이벤트를 `BEFORE_COMMIT` 에 JSON 으로 기록 — 변경이 커밋되면 메시지도 있고, 롤백되면 없다 |
 | `<Domain>OutboxRelay` | `relay()`: 미발행 메시지를 `OutboxPublisher` 로 보내고 성공 시 발행 처리. 실패하면 그 애그리거트의 뒤 메시지는 멈추고(순서 보장) 다음 번에 재시도. `elasticore.outbox.max-attempts`(기본 10)번 실패한 메시지는 따로 빼 두어 뒤를 막지 않는다. `@Scheduled(fixedDelayString = "${elasticore.outbox.relay-delay-ms:5000}")` — 앱이 `@EnableScheduling` 하면 주기 실행 |
+| `<Domain>OutboxTransactions` | MongoDB 만 (`mode: mongo`, 3.1 부터): 서비스의 쓰기가 도는 `MongoTransactionManager` (애플리케이션이 트랜잭션 매니저를 선언하지 않았을 때), 그리고 서버가 레플리카 셋이 아니면 시작할 때 경고 - MongoDB 트랜잭션에는 레플리카 셋이 필요 (`--replSet` 노드 하나면 충분). 메시지는 시퀀스로 번호를 받는 문서이고, 릴레이는 바꾼 메시지를 하나씩 씀; 인스턴스 하나에서 돌릴 것 |
 
 애플리케이션이 쓰는 것은 전송 하나입니다:
 

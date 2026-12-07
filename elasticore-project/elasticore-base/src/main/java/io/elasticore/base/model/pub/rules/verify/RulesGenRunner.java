@@ -772,8 +772,27 @@ public final class RulesGenRunner {
                         java.util.List<String> kt = RulesConfig.domainList(model, "publisher.rules.kt");
                         if (kt != null) named = kt;
                     }
+                    // The sets the names stand for, a MongoDB bundle's included: the domain rules
+                    // over MongoDB need what stands in for JPA's callbacks (mongo-ddd).
+                    java.util.Set<String> sets = new java.util.HashSet<String>();
+                    RuleCatalog catalog = RuleCatalog.standard();
+                    for (String rule : named == null ? java.util.Collections.<String>emptyList() : named) {
+                        String mongo = RulesConfig.mongoBundleOf(rule, language);
+                        sets.addAll(catalog.setNamesOf(mongo != null ? mongo : rule.trim()));
+                    }
                     for (String rule : named == null ? java.util.Collections.<String>emptyList() : named) {
                         if (RulesConfig.mongoBundleOf(rule, language) != null) continue;
+                        if ((rule.startsWith("ddd-") || rule.startsWith("hex-"))
+                                && !rule.contains("springboot")
+                                && sets.contains("mongo-ddd")) {
+                            continue;
+                        }
+                        if ((rule.startsWith("ddd-") || rule.startsWith("hex-")) && !rule.contains("springboot")) {
+                            refusal = "its publisher.rules names " + rule + " without mongo-ddd, which turns the"
+                                    + " JPA callbacks into the Lifecycle the MongoDB adapter calls"
+                                    + " - add mongo-ddd, or name the architecture's bundle";
+                            break;
+                        }
                         if (rule.endsWith("-kt")
                                 || rule.startsWith("jpa-springboot")
                                 || rule.startsWith("mongo-springboot")
@@ -1766,8 +1785,12 @@ public final class RulesGenRunner {
             // give it no service, so nothing else would write it.
             // A member is what the model makes one: @aggregate(X), a cascade
             // or a root's @OneToMany - as the domain rules read it.
+            // Over MongoDB the same member is a nested document of its root (issue 412): no
+            // collection of its own (MongoDocs.ownCollection), whatever @service it declares.
             java.util.Set<String> boundMembers = null;
-            if (v3 && !kotlin && !typescript && persistence() == RulesConfig.Persistence.MYBATIS
+            if (((v3 && !kotlin && persistence() == RulesConfig.Persistence.MYBATIS)
+                            || ((v3 || kotlin) && persistence() == RulesConfig.Persistence.MONGO))
+                    && !typescript
                     && selectsNamed("DddAggregateRules")) {
                 boundMembers = new java.util.HashSet<String>();
                 ModelComponentItems<Entity> all = model.getEntityModels().getItems();
@@ -3755,6 +3778,13 @@ public final class RulesGenRunner {
                             + " or keep this domain on JPA",
                     spec.domainClassName(), name, String.join("; ", unsupported)));
             return;
+        }
+        // A member of an aggregate the domain rules bound is its root's to write, inside the
+        // root's document (MyBatisSql.hasOwnService): no repository, service or API of its own.
+        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.aggregatesBound()
+                && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.hasOwnService(name)) {
+            serviced = false;
+            exposed = false;
         }
         if (kotlin) {
             emit(

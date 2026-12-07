@@ -140,7 +140,7 @@ public class MongoGenerationTest {
         assertTrue(order.contains("@Version\n\tprivate Long version;"), order);
 
         String line = read(project, "OrderLine.java");
-        assertFalse(line.contains("@Document"), line);
+        assertFalse(line.contains("@Document("), line);
         assertTrue(line.contains("@Transient\n\tprivate PurchaseOrder order;"), line);
 
         String customer = read(project, "Customer.java");
@@ -858,17 +858,289 @@ public class MongoGenerationTest {
         }
     }
 
+    // ---- ddd and hexagonal (issue 412) -----------------------------------------------------
+
+    /** An aggregate: a root with a member, an event, an invariant, a command, and another root it names by id. */
+    static final String AGGREGATE = String.join(
+            "\n",
+            "entity:",
+            "  Item:",
+            "    meta: entity @root @editable @expose(20) -- another aggregate, named by its id",
+            "    fields:",
+            "      itemId: long @id @sequence",
+            "      name: string(50)! @search(like)",
+            "",
+            "  Basket:",
+            "    meta: entity @root @expose(20) @event(Closed) @invariant(lines.size > 0, 'a basket has a line')",
+            "    fields:",
+            "      basketId: string(36) @id @genid",
+            "      owner: string(30)! @search(eq)",
+            "      lines: List<BasketLine> @OneToMany(mappedBy=\"basket\") @dtype(List<BasketLineDTO>) @editable",
+            "      deletedAt: datetime @deleted",
+            "      version: long @jpa:Version",
+            "    commands:",
+            "      close:",
+            "",
+            "  BasketLine:",
+            "    meta: entity @aggregate(Basket) @service -- a member kept inside its basket",
+            "    fields:",
+            "      lineId: long @id @sequence",
+            "      basket: Basket @ManyToOne",
+            "      item: Item @ManyToOne",
+            "      qty: int",
+            "",
+            "dto:",
+            "  BasketLineDTO:",
+            "    meta: dto @template(BasketLine)",
+            "");
+
+    private File aggregate(boolean outbox) throws IOException {
+        File project = project(AGGREGATE, "mongo");
+        if (outbox) {
+            File env = new File(project, "src/main/resources/blueprint/dgshop/env.yml");
+            String text = new String(Files.readAllBytes(env.toPath()), StandardCharsets.UTF_8)
+                    .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    outbox: true\n");
+            Files.write(env.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        }
+        return project;
+    }
+
     @Test
-    public void inKotlinDddAndHexagonalAreStillRefused() throws Exception {
+    public void dddIsWrittenOverMongoWithTheLifecycleTheAdapterCalls() throws Exception {
+        File project = aggregate(false);
+        System.setProperty("elasticore.architecture", "ddd");
+        String log = run(project, 0);
+        assertFalse(log.contains("MongoDB code is written layered"), log);
+
+        // The root: Spring Data's mapping, no JPA, and the moments JPA marked as the Lifecycle's.
+        String base = read(project, "BasketBase.java");
+        assertTrue(base.contains("@Document(collection = \"basket\")"), base);
+        assertTrue(base.contains("implements io.elasticore.springboot3.domain.Lifecycle, java.io.Serializable"), base);
+        assertFalse(base.contains("jakarta.persistence"), base);
+        assertFalse(base.contains("@DomainEvents"), base);
+        assertFalse(base.contains("import org.springframework.data.domain.DomainEvents"), base);
+        assertTrue(
+                base.contains("public void beforeInsert() {\n\t    new BasketInvariants().check((Basket) this);"),
+                base);
+        assertTrue(
+                base.contains("public java.util.Collection<Object> pendingEvents() {\n\t    return domainEvents();"),
+                base);
+        assertTrue(base.contains("@org.springframework.data.annotation.Transient"), base);
+        // The behaviour class names no table: its document is the base's.
+        String behavior = read(project, "Basket.java");
+        assertFalse(behavior.contains("@Entity"), behavior);
+        assertFalse(behavior.contains("@Table"), behavior);
+        // The invariants are checked by the root itself, not by JPA.
+        String invariants = read(project, "BasketInvariants.java");
+        assertFalse(invariants.contains("PrePersist"), invariants);
+
+        // A member is a nested document of its root: no repository, service or API of its own.
+        String line = read(project, "BasketLine.java");
+        assertFalse(line.contains("@Document("), line);
+        assertNull(find(project, "BasketLineRepository.java"), log);
+        assertNull(find(project, "BasketLineCoreService.java"), log);
+        assertNull(find(project, "BasketLineController.java"), log);
+        // Another aggregate by its id: the id stored, the object read by it, never written.
+        assertTrue(
+                line.contains(
+                        "@ReadOnlyProperty\n\t@DocumentReference(lazy = true, lookup = \"{ '_id' : ?#{#self.itemId} }\")"
+                                + "\n\tprivate Item item;"),
+                line);
+
+        // The ports, and the adapter that keeps the aggregate's moments.
+        String adapter = read(project, "BasketRepositoryAdapter.java");
+        assertTrue(adapter.contains("implements BasketRepositoryPort, BasketQueryPort, Lookup.Source"), adapter);
+        assertTrue(adapter.contains("life.beforeInsert();"), adapter);
+        assertTrue(
+                adapter.contains("Basket saved = created ? repository.insert(basket) : repository.save(basket);"),
+                adapter);
+        assertTrue(adapter.contains("publish(life);"), adapter);
+        assertTrue(adapter.contains("if (added) Rows.set(m, \"lineId\", next(\"basket_line\"));"), adapter);
+        assertTrue(adapter.contains("for (BasketLine m : row.getLines()) Rows.set(m, \"basket\", row);"), adapter);
+        // @deleted: the delete writes when, and a read leaves it out.
+        assertTrue(adapter.contains("Rows.set(basket, \"deletedAt\", java.time.LocalDateTime.now());"), adapter);
+        assertTrue(adapter.contains(".filter(row -> row.getDeletedAt() == null)"), adapter);
+        // Without the outbox nothing is transactional: one document is atomic by itself.
+        assertFalse(adapter.contains("TransactionTemplate"), adapter);
+        String service = read(project, "BasketCoreService.java");
+        assertTrue(service.contains("protected final BasketRepositoryPort repository;"), service);
+        assertTrue(service.contains("entity.requireReferences(lookup::find);"), service);
+        assertFalse(service.contains("@Transactional\n"), service);
+        assertTrue(
+                service.contains("throw new NotFoundException(\"Basket \" + basketId + \" not found\")")
+                        || service.contains(".orElseThrow(() -> new NotFoundException(\"Basket \""),
+                service);
+        String query = read(project, "BasketQueryPort.java");
+        assertTrue(
+                query.contains("Page<Basket> findAll(BasketSrchDTO search, Object owner, Pageable pageable);"), query);
+        assertNull(find(project, "DgshopOutboxTransactions.java"), log);
+    }
+
+    @Test
+    public void theOutboxWritesInAMongoTransaction() throws Exception {
+        File project = aggregate(true);
+        System.setProperty("elasticore.architecture", "hexagonal");
+        run(project, 0);
+        String transactions = read(project, "DgshopOutboxTransactions.java");
+        assertTrue(transactions.contains("@ConditionalOnMissingBean(TransactionManager.class)"), transactions);
+        assertTrue(transactions.contains("return new MongoTransactionManager(factory);"), transactions);
+        assertTrue(
+                transactions.contains("public ApplicationListener<ApplicationReadyEvent> dgshopOutboxReplicaSetCheck("),
+                transactions);
+        assertTrue(
+                transactions.contains("neither a replica set nor a sharded cluster")
+                        || transactions.contains("neither a replica\""),
+                transactions);
+        String service = read(project, "BasketCoreService.java");
+        assertTrue(service.contains("@Transactional\n    public BasketDTO save(BasketDTO dto) {"), service);
+        assertTrue(service.contains("@Transactional\n    public BasketDTO close("), service);
+        String adapter = read(project, "BasketRepositoryAdapter.java");
+        assertTrue(adapter.contains("outside.execute(status -> MongoSequences.next(mongo, sequence))"), adapter);
+        assertTrue(read(project, "DgshopOutboxMessage.java").contains("@Document(collection = \"dgshop_outbox\")"));
+        String repository = read(project, "DgshopOutboxRepository.java");
+        assertTrue(repository.contains("public class DgshopOutboxRepository {"), repository);
+        assertTrue(repository.contains("MongoSequences.next(mongo, COLLECTION)"), repository);
+        assertTrue(read(project, "DgshopOutboxRelay.java").contains("outbox.update(m);"));
+        assertNotNull(find(project, "BasketUseCase.java"));
+    }
+
+    @Test
+    public void inKotlinDddAndHexagonalAreWrittenToo() throws Exception {
         for (String architecture : new String[] {"ddd", "hexagonal"}) {
-            File project = project(MODEL, "mongo");
+            File project = aggregate(true);
             System.setProperty("elasticore.language", "kotlin");
             System.setProperty("elasticore.architecture", architecture);
-            String log = run(project, 1);
-            assertTrue(log.contains("is mode: mongo, but MongoDB code is written layered"), log);
-            assertTrue(log.contains("architecture = '" + architecture + "' is generated for JPA and MyBatis"), log);
-            assertNull(findKt(project, "PurchaseOrder.kt"), log);
+            String log = run(project, 0);
+            String base = readKt(project, "BasketBase.kt");
+            assertTrue(base.contains(", io.elasticore.springboot3.domain.Lifecycle {"), base);
+            assertTrue(base.contains("override fun pendingEvents(): MutableCollection<Any> {"), base);
+            assertTrue(base.contains("    BasketInvariants().check(this as Basket)"), base);
+            assertFalse(base.contains("jakarta.persistence"), base);
+            String line = readKt(project, "BasketLine.kt");
+            // A Kotlin class is final: the other aggregate is read at once, not through a proxy.
+            assertTrue(line.contains("@DocumentReference(lookup = \"{ '_id' : ?#{#self.itemId} }\")"), line);
+            String adapter = readKt(project, "BasketRepositoryAdapter.kt");
+            assertTrue(adapter.contains("override fun save(basket: Basket): Basket {"), adapter);
+            assertTrue(adapter.contains("outside.execute { MongoSequences.next(mongo, sequence) }!!"), adapter);
+            assertTrue(readKt(project, "BasketCoreService.kt").contains("@Transactional\n    public open fun save("));
+            assertNotNull(findKt(project, "DgshopOutboxTransactions.kt"), log);
+            assertNotNull(findKt(project, "DgshopOutboxRepository.kt"), log);
+            assertEquals("hexagonal".equals(architecture), findKt(project, "BasketUseCase.kt") != null, architecture);
         }
+    }
+
+    /** A signed-in root with an int key and who wrote it, and a member keyed by a sequence: the adapter's other paths. */
+    static final String MEMBERS = String.join(
+            "\n",
+            "entity:",
+            "  Member:",
+            "    meta: entity @root @editable @expose(20) @signin @owner(memberId) @access(create=public, *=owner)",
+            "    fields:",
+            "      memberId: int @id @sequence",
+            "      email: string(100)! @login @unique",
+            "      secret: string(255)! @password",
+            "      createdBy: string(50) @jpa:CreatedBy",
+            "      modifiedAt: datetime @jpa:LastModifiedDate",
+            "      badge: Badge @OneToOne @cascade(ALL)",
+            "",
+            "  Badge:",
+            "    meta: entity @aggregate(Member)",
+            "    fields:",
+            "      badgeId: int @id @sequence",
+            "      title: string(30)",
+            "      grantedAt: datetime @jpa:CreatedDate",
+            "      member: Member @OneToOne(mappedBy=\"badge\")",
+            "");
+
+    @Test
+    public void theAdapterSignsInStampsAndKeysInEitherLanguage() throws Exception {
+        File java = project(MEMBERS, "mongo");
+        System.setProperty("elasticore.architecture", "ddd");
+        run(java, 0);
+        String adapter = read(java, "MemberRepositoryAdapter.java");
+        assertTrue(
+                adapter.contains(
+                        "if (member.getMemberId() == null) Rows.set(member, \"memberId\", Math.toIntExact(next(\"member\")));"),
+                adapter);
+        assertTrue(adapter.contains("return MongoSequences.next(mongo, sequence);"), adapter);
+        assertTrue(adapter.contains("public List<Member> findAllByLogin(String email) {"), adapter);
+        assertTrue(adapter.contains("Rows.set(member, \"createdBy\", (String) currentAuditor());"), adapter);
+        assertTrue(adapter.contains("private final ObjectProvider<AuditorAware<?>> auditorAware;"), adapter);
+        assertTrue(adapter.contains("Badge m = member.getBadge();"), adapter);
+        assertTrue(adapter.contains("if (added) Rows.set(m, \"badgeId\", Math.toIntExact(next(\"badge\")));"), adapter);
+        assertTrue(
+                adapter.contains(
+                        "if (added) if (m.getGrantedAt() == null) Rows.set(m, \"grantedAt\", java.time.LocalDateTime.now());"),
+                adapter);
+        assertTrue(adapter.contains("if (row.getBadge() != null) Rows.set(row.getBadge(), \"member\", row);"), adapter);
+        assertTrue(adapter.contains("return repository.existsById(memberId);"), adapter);
+        assertTrue(adapter.contains("repository.delete(member);"), adapter);
+        String query = read(java, "MemberQueryPort.java");
+        assertTrue(query.contains("List<Member> findAllByLogin(String email);"), query);
+
+        File kt = project(MEMBERS, "mongo");
+        System.setProperty("elasticore.language", "kotlin");
+        run(kt, 0);
+        String ktAdapter = readKt(kt, "MemberRepositoryAdapter.kt");
+        assertTrue(ktAdapter.contains("Rows.set(member, \"memberId\", next(\"member\").toInt())"), ktAdapter);
+        assertTrue(
+                ktAdapter.contains("private fun next(sequence: String): Long = MongoSequences.next(mongo, sequence)"),
+                ktAdapter);
+        assertTrue(
+                ktAdapter.contains(
+                        "override fun findAllByLogin(email: String): List<Member> = loaded(repository.findAllByLogin(email))"),
+                ktAdapter);
+        assertTrue(ktAdapter.contains("private val auditorAware: ObjectProvider<AuditorAware<*>>"), ktAdapter);
+        assertTrue(
+                ktAdapter.contains(
+                        "private fun currentAuditor(): Any? = auditorAware.ifAvailable?.currentAuditor?.orElse(null)"),
+                ktAdapter);
+        assertTrue(ktAdapter.contains("member.badge?.let { m ->"), ktAdapter);
+        assertTrue(ktAdapter.contains("row.badge?.let { Rows.set(it, \"member\", row) }"), ktAdapter);
+        assertTrue(
+                ktAdapter.contains(
+                                "override fun existsById(memberId: Int): Boolean =\n        repository.existsById(memberId)")
+                        || ktAdapter.contains("repository.existsById(memberId)"),
+                ktAdapter);
+        assertFalse(ktAdapter.contains("TransactionTemplate"), ktAdapter);
+        assertTrue(readKt(kt, "MemberQueryPort.kt").contains("fun findAllByLogin(email: String): List<Member>"));
+        String service = readKt(kt, "MemberCoreService.kt");
+        assertTrue(service.contains("protected val lookup: io.elasticore.springboot3.domain.Lookup"), service);
+        assertFalse(service.contains("@Transactional\n"), service);
+    }
+
+    @Test
+    public void repositoryQueriesAreSaidNotToBeWrittenUnderDdd() throws Exception {
+        File project = aggregate(false);
+        Files.write(
+                new File(project, "src/main/resources/blueprint/dgshop/model/repository.yml").toPath(),
+                String.join(
+                                "\n",
+                                "repository:",
+                                "  Basket:",
+                                "    methods:",
+                                "      - id: findByOwner",
+                                "        params:",
+                                "          owner: string",
+                                "        return: List<Basket>",
+                                "")
+                        .getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.architecture", "ddd");
+        String log = run(project, 0);
+        assertTrue(
+                log.contains("repository Basket: under mode: mongo the repository DSL's queries are not written"), log);
+        assertFalse(read(project, "BasketRepositoryPort.java").contains("findByOwner"));
+    }
+
+    @Test
+    public void aDomainRuleSetWithoutMongoDddIsRefused() throws Exception {
+        File project = aggregate(false);
+        named(project, "mongo-springboot, ddd-invariant");
+        String log = run(project, 1);
+        assertTrue(log.contains("its publisher.rules names ddd-invariant without mongo-ddd"), log);
+        File withIt = aggregate(false);
+        named(withIt, "mongo-springboot, ddd-invariant, mongo-ddd");
+        run(withIt, 0);
     }
 
     @Test
@@ -980,14 +1252,21 @@ public class MongoGenerationTest {
     }
 
     @Test
-    public void aDomainNamingAnotherArchitecturesRulesIsRefused() throws Exception {
+    public void aDomainNamingAnotherStoresRulesIsRefused() throws Exception {
         File project = project(MODEL, "mongo");
-        File env = new File(project, "src/main/resources/blueprint/dgshop/env.yml");
-        String text = new String(Files.readAllBytes(env.toPath()), StandardCharsets.UTF_8)
-                .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    publisher:\n      rules: [ddd-springboot]\n");
-        Files.write(env.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        named(project, "mybatis-springboot");
         String log = run(project, 1);
-        assertTrue(log.contains("is mode: mongo, but its publisher.rules names ddd-springboot"), log);
+        assertTrue(log.contains("is mode: mongo, but its publisher.rules names mybatis-springboot"), log);
+    }
+
+    @Test
+    public void aDomainNamingItsArchitecturesBundleGetsTheMongoOne() throws Exception {
+        // ddd-springboot is read as ddd-mongo-springboot (issue 412): mode says the store, the bundle the architecture.
+        File project = aggregate(false);
+        named(project, "ddd-springboot");
+        run(project, 0);
+        assertNotNull(find(project, "BasketRepositoryAdapter.java"));
+        assertTrue(read(project, "BasketBase.java").contains("io.elasticore.springboot3.domain.Lifecycle"));
     }
 
     @Test

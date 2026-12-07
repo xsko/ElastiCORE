@@ -74,8 +74,8 @@ public final class RulesConfig {
      * (config.mode, "jpa" when unsaid) - the key 2.x already reads for jpa and
      * mongo - so that one word, not two, names it.
      *
-     * The rule engine writes JPA, MyBatis and MongoDB code - MongoDB as layered
-     * Java or Kotlin only (mongoRefusal says what else is asked of it).
+     * The rule engine writes JPA, MyBatis and MongoDB code (mybatisRefusal and
+     * mongoRefusal say what a store is not written in).
      */
     public enum Persistence {
         JPA, MYBATIS, MONGO;
@@ -97,18 +97,25 @@ public final class RulesConfig {
     /** The MongoDB bundle in Kotlin: the same layered code, written in Kotlin. */
     public static final String MONGO_BUNDLE_KT = "mongo-springboot-kt";
 
+    /** The domain model over MongoDB: the MongoDB bundle with the DDD rules, and what JPA did by itself said out loud. */
+    public static final String MONGO_DDD_BUNDLE = "ddd-mongo-springboot";
+
+    /** The hexagon over MongoDB: the domain model over MongoDB plus the inbound port. */
+    public static final String MONGO_HEXAGONAL_BUNDLE = "hexagonal-mongo-springboot";
+
+    /** The domain model over MongoDB in Kotlin. */
+    public static final String MONGO_DDD_BUNDLE_KT = "ddd-mongo-springboot-kt";
+
+    /** The hexagon over MongoDB in Kotlin. */
+    public static final String MONGO_HEXAGONAL_BUNDLE_KT = "hexagonal-mongo-springboot-kt";
+
     /**
      * Why an architecture and language cannot be generated as MongoDB code, or
-     * null when they can. MongoDB code is layered, in Java or Kotlin, so far;
-     * the client (TypeScript) is shaped as for any server.
+     * null when they can. Every architecture is written for MongoDB, in Java
+     * and Kotlin (issue 412); the client (TypeScript) is shaped as for any
+     * server. Kept as the one place a combination would be refused.
      */
     public static String mongoRefusal(Architecture architecture, Language language) {
-        if (language == Language.TYPESCRIPT) return null;
-        if (architecture == Architecture.DOMAIN_MODEL || architecture == Architecture.HEXAGONAL) {
-            return "MongoDB code is written layered (architecture = 'layered'); architecture = '"
-                    + (architecture == Architecture.HEXAGONAL ? "hexagonal" : "ddd")
-                    + "' is generated for JPA and MyBatis";
-        }
         return null;
     }
 
@@ -156,24 +163,48 @@ public final class RulesConfig {
 
     /**
      * The MongoDB bundle of a JPA one a domain names (publisher.rules), as
-     * mybatisBundleOf: only the layered one has one. Null for any other name.
+     * mybatisBundleOf: mode says the persistence and the bundle the
+     * architecture. Null for any other name.
      */
     public static String mongoBundleOf(String bundle) {
         if (bundle == null) return null;
-        String name = bundle.trim();
-        return DEFAULT_BUNDLE_V3.equals(name) || MONGO_BUNDLE.equals(name) ? MONGO_BUNDLE : null;
+        switch (bundle.trim()) {
+            case DEFAULT_BUNDLE_V3:
+            case MONGO_BUNDLE:
+                return MONGO_BUNDLE;
+            case "ddd-springboot":
+            case MONGO_DDD_BUNDLE:
+                return MONGO_DDD_BUNDLE;
+            case "hexagonal-springboot":
+            case MONGO_HEXAGONAL_BUNDLE:
+                return MONGO_HEXAGONAL_BUNDLE;
+            default:
+                return null;
+        }
     }
 
     /**
      * As mongoBundleOf, for the language being written: a Kotlin run reads
-     * the Kotlin layered bundles (jpa-springboot-kt, mongo-springboot-kt) as
-     * the Kotlin MongoDB one. Null for any other name.
+     * the Kotlin bundles (jpa-springboot-kt, ddd-springboot-kt,
+     * hexagonal-springboot-kt and their MongoDB names) as the Kotlin MongoDB
+     * ones. Null for any other name.
      */
     public static String mongoBundleOf(String bundle, Language language) {
         if (language != Language.KOTLIN) return mongoBundleOf(bundle);
         if (bundle == null) return null;
-        String name = bundle.trim();
-        return DEFAULT_BUNDLE_KT.equals(name) || MONGO_BUNDLE_KT.equals(name) ? MONGO_BUNDLE_KT : null;
+        switch (bundle.trim()) {
+            case DEFAULT_BUNDLE_KT:
+            case MONGO_BUNDLE_KT:
+                return MONGO_BUNDLE_KT;
+            case "ddd-springboot-kt":
+            case MONGO_DDD_BUNDLE_KT:
+                return MONGO_DDD_BUNDLE_KT;
+            case "hexagonal-springboot-kt":
+            case MONGO_HEXAGONAL_BUNDLE_KT:
+                return MONGO_HEXAGONAL_BUNDLE_KT;
+            default:
+                return null;
+        }
     }
 
     /**
@@ -226,7 +257,10 @@ public final class RulesConfig {
         }
         String refusal = mongoRefusal(architecture, language);
         if (refusal != null) throw new IllegalArgumentException(refusal + ".");
-        return language == Language.KOTLIN ? MONGO_BUNDLE_KT : MONGO_BUNDLE;
+        boolean kotlin = language == Language.KOTLIN;
+        if (architecture == Architecture.DOMAIN_MODEL) return kotlin ? MONGO_DDD_BUNDLE_KT : MONGO_DDD_BUNDLE;
+        if (architecture == Architecture.HEXAGONAL) return kotlin ? MONGO_HEXAGONAL_BUNDLE_KT : MONGO_HEXAGONAL_BUNDLE;
+        return kotlin ? MONGO_BUNDLE_KT : MONGO_BUNDLE;
     }
 
     /**
@@ -305,6 +339,12 @@ public final class RulesConfig {
                 return "ddd-springboot-kt";
             case "hexagonal-springboot":
                 return "hexagonal-springboot-kt";
+            case MONGO_BUNDLE:
+                return MONGO_BUNDLE_KT;
+            case MONGO_DDD_BUNDLE:
+                return MONGO_DDD_BUNDLE_KT;
+            case MONGO_HEXAGONAL_BUNDLE:
+                return MONGO_HEXAGONAL_BUNDLE_KT;
             case "ddd-value-object":
                 return "ddd-value-object-kt";
             case "jpa-identity":

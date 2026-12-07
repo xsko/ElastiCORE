@@ -387,7 +387,7 @@ SalesOrder:
 
 ### Lifecycle (`states:`)
 > **Works in:** ddd, hexagonal (in the behavior class); layered since 3.1 (in the CoreService, the moves only - 9.); JPA, MyBatis,
-> MongoDB (layered); Java, Kotlin · **Not in:** an `@editable` root under ddd or hexagonal (warning)
+> MongoDB (layered; ddd, hexagonal since 3.1); Java, Kotlin · **Not in:** an `@editable` root under ddd or hexagonal (warning)
 
 A **rule that a state changes only from
 here to there** - "an order starts as PLACED, becomes SHIPPED when shipped and CANCELLED when cancelled" - is written in the DSL instead of in code. The bodies of the command methods (`ship()`, `cancel()`) are generated too, so

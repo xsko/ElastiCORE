@@ -409,7 +409,7 @@ Oracle·PostgreSQL·SQL Server).
 `@formula` 필드는 엔티티에 남지만 MyBatis 가 읽지 않아 값이 null 이고, 검색 조건에서도 빠집니다(경고).
 
 ### 2.4 MongoDB 모드
-> **동작:** v3 레이어드 Java·Kotlin (Spring Boot 3 에서 실행 확인), 2.x generator · **안 됨:** ddd, hexagonal (빌드 중단)
+> **동작:** v3 레이어드·ddd·hexagonal - Java·Kotlin (Spring Boot 3 에서 실행 확인); 2.x generator (레이어드) · **안 됨:** 단독(standalone) 서버에서 `outbox: true` (MongoDB 트랜잭션은 레플리카 셋이 필요 - 쓰기가 실패)
 
 MongoDB 에 저장하는 도메인. **모델(DSL)은 그대로이고 `mode` 한 단어만 바꿉니다.** Since: 3.0.261119
 
@@ -455,9 +455,27 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 그 관계에 `@search` 를 직접 쓴 경우에만 빌드가 경고합니다.
 
 인덱스는 `spring.data.mongodb.auto-index-creation=true` 일 때만 만들어집니다(Spring Data 기본값은 off).
-쓰기는 문서 하나 단위이고 여러 문서를 묶는 트랜잭션은 없습니다(일괄 수정은 문서를 하나씩).
+쓰기는 문서 하나 단위이고 여러 문서를 묶는 트랜잭션은 없습니다(일괄 수정은 문서를 하나씩). 아래의 경우만 예외입니다.
 
-**아직 안 됨** (빌드 중단, 또는 적은 대로): ddd, hexagonal; 복합 키; `@abstract(entity)` 계층;
+**ddd 와 hexagonal** (3.1 부터): `mode: mongo` 에 `architecture = 'ddd'` 또는 `'hexagonal'` 이면 Spring Data MongoDB 위에
+도메인 모델을 씁니다 (번들 `ddd-mongo-springboot`, `hexagonal-mongo-springboot`, Kotlin 은 `-kt`). DSL 은 JPA 와 같습니다:
+행위 클래스, 저장소 포트와 조회 포트, `@invariant`, `@event`, `@factory`, `commands:`, `states:`, `@snapshot`.
+- 애그리거트의 멤버(`@aggregate(Order)`, 루트의 `@OneToMany`, cascade 된 `@OneToOne`)는 `@service` 가 있어도 루트 문서 안의
+  중첩 문서입니다: 자기 컬렉션·저장소·API 가 없습니다. 루트가 문서 하나이므로 그 저장은 그 자체로 원자적입니다.
+- 저장소 어댑터(`<Root>RepositoryAdapter`, `MongoRepository` 와 `MongoTemplate` 위)가 JPA 가 스스로 하던 일을 합니다:
+  insert·update 전 불변식, 삭제 가드, 루트와 새 멤버의 키(`@sequence`, `@genid`), 생성·수정 시각, 버전 비교(409),
+  문서를 쓴 뒤 도메인 이벤트 발행.
+- id 로 가리키는 다른 애그리거트(`customerId`)는 id 만 저장하고, 객체(`order.customer`)는 그 id 로 문서와 함께 읽습니다
+  (`@DocumentReference(lookup = ...)`, Java 는 지연 로딩). 쓰지는 않으며, DTO 의 `@ref(customer.firstName)` 도 채워집니다.
+- 조회 포트는 MyBatis 처럼 검색 DTO 를 받습니다. 저장소 DSL 의 쿼리(`repository.yml`)는 쓰지 않습니다 (경고).
+- `outbox: true`: 서비스의 쓰기와 커맨드가 MongoDB 트랜잭션(`MongoTransactionManager`, 애플리케이션이 트랜잭션 매니저를
+  직접 선언하지 않으면 생성된 `<Domain>OutboxTransactions` 가 선언)에서 돌아, 이벤트는 변경과 함께 기록되거나 아예 안 됩니다.
+  **MongoDB 트랜잭션은 레플리카 셋이 필요합니다** - `--replSet` 으로 띄운 노드 하나면 충분하고, 단독 서버에서는 쓰기가
+  실패하며 애플리케이션이 시작할 때 경고합니다. 릴레이는 인스턴스 하나에서 돌리세요: MongoDB 에는 건너뛸 행 잠금이 없습니다.
+`elasticore-template-ddd-mongo`(Java)와 `elasticore-template-kt-ddd-mongo`(Kotlin)가 이렇게 상점과 청구 도메인을 생성하고
+레플리카 셋(Testcontainers)에서 API 를 돌립니다.
+
+**아직 안 됨** (빌드 중단, 또는 적은 대로): 복합 키; `@abstract(entity)` 계층;
 `@ManyToMany`; `mappedBy` 없는 다른 컬렉션 문서의 컬렉션; `@count`, `@onDelete`; DDL (쓰지 않음).
 `elasticore-template-mongo` 가 상점을 생성·컴파일하고 실제 MongoDB(Testcontainers)에서 API 를 돌립니다.
 `elasticore-template-kt-mongo` 는 같은 일을 Kotlin 으로, 같은 테스트로 합니다.
@@ -734,7 +752,7 @@ config:
 각 생성 대상별로 커스텀 `.tmpl` 파일 경로를 지정할 수 있다. 미지정 시 기본 내장 템플릿을 사용한다.
 
 ### 6.1.1 트랜잭션 Outbox
-> **동작:** ddd, hexagonal · **안 됨:** layered (생성 안 됨)
+> **동작:** ddd, hexagonal - JPA, MyBatis, MongoDB (레플리카 셋; 3.1 부터) · **안 됨:** layered (생성 안 됨); 단독 서버의 MongoDB (쓰기가 실패; 애플리케이션이 시작할 때 경고)
 
 ```yaml
 config:
@@ -746,6 +764,8 @@ config:
 - 이벤트가 변경과 **같은 트랜잭션**에 기록되고, 커밋 후 애플리케이션의 `OutboxPublisher` 빈으로 전송
 - 전송 주기: `elasticore.outbox.relay-delay-ms` (기본 5000, 앱에서 `@EnableScheduling` 필요)
 - 사용 사례: 마이크로서비스 간 이벤트 연동(Kafka/RabbitMQ), 외부 시스템 웹훅, 감사 로그 적재
+- MongoDB (`mode: mongo`): 트랜잭션이 MongoDB 트랜잭션이므로 **서버는 레플리카 셋이어야 합니다** (`--replSet` 으로 띄운
+  노드 하나면 충분); 도메인은 `<Domain>OutboxTransactions` 도 받습니다 - 2.4 절
 
 ### 6.1.2 도메인에서 JPA 걷어내기 (`mapping: xml`)
 > **동작:** v3, Kotlin, JPA · **안 됨:** 2.x-compatible output (output = 'v2'), 2.x generator - 클래스에 어노테이션이 남고 orm.xml 은 쓰지 않음 (생성 안 됨)
@@ -1067,7 +1087,7 @@ config:
   `@access(admin)` 인 enum·문자열일 때 그 값을 넣습니다.
 
 ## 6-3. `--` 라벨의 언어 (`labelLanguage`, 3.0)
-> **동작:** 라벨 파일 - API 가 있는 도메인(`@expose`)의 v3 번들, JPA, MyBatis, MongoDB, Java, Kotlin, 모든 아키텍처; 그것을 읽는 거절 - ddd·hexagonal 번들이 쓰는 불변식·생명주기 거절 (JPA, MyBatis; Java, Kotlin) · **안 됨:** layered 와 MongoDB (그런 거절이 없음), 2.x-compatible output (output = 'v2'), 2.x generator
+> **동작:** 라벨 파일 - API 가 있는 도메인(`@expose`)의 v3 번들, JPA, MyBatis, MongoDB, Java, Kotlin, 모든 아키텍처; 그것을 읽는 거절 - ddd·hexagonal 번들이 쓰는 불변식·생명주기 거절 (JPA, MyBatis, 3.1 부터 MongoDB; Java, Kotlin) · **안 됨:** layered (그런 거절이 없음), 2.x-compatible output (output = 'v2'), 2.x generator
 
 ```yaml
 config:
@@ -1315,6 +1335,7 @@ elasticore:
 | `ddd-mybatis-springboot` / `hexagonal-mybatis-springboot` | 도메인 모델·헥사고날을 MyBatis 로 (`architecture` 가 ddd·hexagonal 이고 `mode: mybatis` 인 도메인이 저절로 받음 - 2.3 절) |
 | `mongo-springboot` | 레이어드 Java 를 Spring Data MongoDB 로 (`mode: mongo` 인 도메인이 저절로 받음 - 2.4 절) |
 | `mongo-springboot-kt` | `mongo-springboot` 의 Kotlin 판 (`mode: mongo` 인 Kotlin 도메인이 저절로 받음 - 2.4 절) |
+| `ddd-mongo-springboot` / `hexagonal-mongo-springboot` (`-kt`) | 도메인 모델·헥사고날을 MongoDB 로, Java (Kotlin) (`architecture` 가 ddd·hexagonal 이고 `mode: mongo` 인 도메인이 저절로 받음 - 2.4 절; 3.1 부터) |
 
 번들은 개별 룰셋의 이름 목록이므로 직접 조합해도 됩니다:
 
@@ -1368,7 +1389,7 @@ dependencies { elasticore project(':acme-rules') }
 | `jpa-springboot` 을 적은 목록 (3.0.261028-rc3 전의 마법사가 씀) | 목록에서 `jpa-springboot` 을, `elasticore { }` 블록에서 `output = 'v2'` 를 뺌 |
 | 2.x 코드 (`output = 'v2'`) | `elasticore { output = 'v3' }` (`elasticore-migration-guide.md`) |
 | layered 번들 (`jpa-springboot-v3`) | `Declare architecture = 'ddd' or 'hexagonal', or add the rule set.` 대신 `commands:` (3.0.261125 부터)에는: 명령이 제공되지 않고 TypeScript 클라이언트도 내지 않음. `states:` 와 `@stamp` 는 3.1 부터 순수한 layered 번들(`ddd-*`/`hex-*` 세트를 더하지 않음)에서는 여기서 말하지 않음: 그 번들이 CoreService 에 쓰고(`jpa-service-state`, `elasticore-dsl-guide.md` "생명주기", 9.), `states:` 의 이동은 이 경고가 세는 `commands:` 항목이 아님 |
-| MongoDB 의 `commands:` 와 파생 값 | MongoDB 에는 도메인 모델 번들이 없음: JPA 와 MyBatis 에서만 생성됨. 생명주기(`states:`)는 3.1 부터 MongoDB 에서도 layered CoreService 에 쓰임 |
+| MongoDB 의 `commands:` 와 파생 값 | 3.1 부터 JPA·MyBatis 와 같음: `architecture = 'ddd'` 또는 `'hexagonal'` 을 선언 (`ddd-mongo-springboot`, `hexagonal-mongo-springboot`). 생명주기(`states:`)는 3.1 부터 MongoDB 에서도 layered CoreService 에 쓰임 |
 
 경고로 남고 빌드는 계속됩니다. 3.0.261124 전에는 경고가 늘 layered 조언으로 끝났고, `-Delasticore.publisher.rules` 로 준
 목록은 아예 검사하지 않았습니다.
