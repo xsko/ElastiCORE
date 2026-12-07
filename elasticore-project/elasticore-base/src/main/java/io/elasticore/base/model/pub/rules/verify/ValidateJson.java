@@ -34,8 +34,7 @@ final class ValidateJson {
     }
 
     /** Messages of one kind, each a finding. strictFails: -Pstrict fails on it. */
-    ValidateJson messages(
-            String kind, String countKey, List<String> messages, boolean fails, boolean strictFails) {
+    ValidateJson messages(String kind, String countKey, List<String> messages, boolean fails, boolean strictFails) {
         counts.put(countKey, messages.size());
         for (String m : messages) findings.add(finding(kind, "message", m.replace("\n", " "), fails, strictFails));
         return this;

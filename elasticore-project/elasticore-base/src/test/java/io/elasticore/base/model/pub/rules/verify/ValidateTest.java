@@ -240,8 +240,17 @@ public class ValidateTest {
         JsonNode counts = json.get("counts");
         assertTrue(counts.get("upToDate").asInt() > 0, json.toString());
         for (String k : new String[] {
-            "modelCheckFailures", "stale", "noLongerProduced", "migrations", "conflicts", "dslWarnings", "edited",
-            "notChecked", "removedDsl", "notes", "notCounted"
+            "modelCheckFailures",
+            "stale",
+            "noLongerProduced",
+            "migrations",
+            "conflicts",
+            "dslWarnings",
+            "edited",
+            "notChecked",
+            "removedDsl",
+            "notes",
+            "notCounted"
         }) {
             assertEquals(0, counts.get(k).asInt(), k + " in " + json);
         }
@@ -258,7 +267,9 @@ public class ValidateTest {
         File project = project(
                 "elcore-validate-json-warn",
                 MODEL.replace("@search(like)", "@search(ilike)")
-                        .replace("      name: string(40)", "      code: string(10) @length(min=2\n      name: string(40)"));
+                        .replace(
+                                "      name: string(40)",
+                                "      code: string(10) @length(min=2\n      name: string(40)"));
         String[] log = new String[1];
         assertEquals(0, run(project, false, false, log), log[0]);
         assertEquals(0, run(project, true, false, log), log[0]);
@@ -284,7 +295,8 @@ public class ValidateTest {
         assertEquals("FAILED", json.get("result").asText(), json.toString());
         assertTrue(json.get("strict").asBoolean(), json.toString());
         assertEquals("2 DSL warning(s) (-Pstrict)", json.get("reasons").get(0).asText(), json.toString());
-        for (JsonNode w : findings(json, "dslWarning")) assertTrue(w.get("fails").asBoolean(), json.toString());
+        for (JsonNode w : findings(json, "dslWarning"))
+            assertTrue(w.get("fails").asBoolean(), json.toString());
         assertEquals(
                 md.replace("**Passed.**", "**Failed:** 2 DSL warning(s) (-Pstrict).")
                         .replace("(they fail only with -Pstrict)", "(fail with -Pstrict)"),
@@ -316,8 +328,7 @@ public class ValidateTest {
             assertTrue(report(project).contains("- `" + s.get("file").asText() + "`\n"), s.toString());
         }
         assertTrue(files.contains("src/main/java/io/acme/shop/entity/VdItem.java"), files.toString());
-        assertTrue(
-                json.get("reasons").get(0).asText().endsWith("generated file(s) not up to date"), json.toString());
+        assertTrue(json.get("reasons").get(0).asText().endsWith("generated file(s) not up to date"), json.toString());
 
         // Taken out of the DSL: the files no longer produced, each a finding too.
         assertEquals(0, run(project, false, false, log), log[0]);
