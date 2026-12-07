@@ -50,6 +50,18 @@ class PageableObjectTest {
         }
     }
 
+    /** A 3.0 search DTO on this interface, which says the maximum of 1000. */
+    private static final class BoundedSearch extends Search {
+        BoundedSearch(int pageSize) {
+            super(0, pageSize);
+        }
+
+        @Override
+        public int maxPageSize() {
+            return 1000;
+        }
+    }
+
     /** One whose search says its own maximum, as @expose(maxPageSize=50) writes it. */
     private static final class SmallSearch extends Search {
         SmallSearch(int pageSize) {
@@ -65,23 +77,65 @@ class PageableObjectTest {
     @Test
     @DisplayName("a page up to the maximum is the page asked for")
     void aPageUpToTheMaximum() {
-        Pageable page = new Search(2, 1000).getPageable();
-        assertThat(page.getPageNumber()).isEqualTo(2);
+        Pageable page = new BoundedSearch(1000).getPageable();
+        assertThat(page.getPageNumber()).isZero();
         assertThat(page.getPageSize()).isEqualTo(1000);
         assertThat(page.getSort().toString()).isEqualTo("name: ASC");
-        assertThat(new Search(0, 1).getPageable().getPageSize()).isEqualTo(1);
-        assertThat(new Search(0, 20).maxPageSize()).isEqualTo(1000);
+        Pageable second = new Search(2, 1).getPageable();
+        assertThat(second.getPageNumber()).isEqualTo(2);
+        assertThat(second.getPageSize()).isEqualTo(1);
     }
 
     @Test
     @DisplayName("a page larger than the maximum is a 400 that names both numbers")
     void aLargerPageIsRefused() {
-        assertThatThrownBy(() -> new Search(0, 1001).getPageable())
+        assertThatThrownBy(() -> new BoundedSearch(1001).getPageable())
                 .isInstanceOf(BadRequestException.class)
                 .hasMessage("pageSize must be at most 1000, not 1001");
-        assertThatThrownBy(() -> new Search(0, 100000000).getPageable())
+        assertThatThrownBy(() -> new BoundedSearch(100000000).getPageable())
                 .isInstanceOf(BadRequestException.class)
                 .hasMessage("pageSize must be at most 1000, not 100000000");
+    }
+
+    @Test
+    @DisplayName("a 2.x search DTO says no maximum and pages as it did")
+    void aTwoXDtoPagesAsBefore() {
+        assertThat(new Search(0, 20).maxPageSize()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(new Search(0, 2000).getPageable().getPageSize()).isEqualTo(2000);
+    }
+
+    @Test
+    @DisplayName("a port asking with a search DTO gets the same 400, not the default page")
+    void aPortGetsTheSame400() {
+        assertThatThrownBy(() -> io.elasticore.springboot3.bean.PortRows.pageable(new BoundedSearch(5000)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("pageSize must be at most 1000, not 5000");
+        assertThat(io.elasticore.springboot3.bean.PortRows.pageable(new BoundedSearch(30))
+                        .getPageSize())
+                .isEqualTo(30);
+    }
+
+    /** One whose getPageable() fails otherwise: the port reads the fields instead, as it did. */
+    private static final class Broken extends Search {
+        Broken() {
+            super(3, 7);
+        }
+
+        @Override
+        public String getSortCode() {
+            throw new IllegalStateException("not this way");
+        }
+    }
+
+    @Test
+    @DisplayName("another failure of getPageable() leaves the port to read the fields")
+    void anotherFailureReadsTheFields() throws Exception {
+        java.lang.reflect.Method m = PageableObject.class.getMethod("getPageable");
+        assertThat(io.elasticore.springboot3.bean.PortRows.askedPage(m, new Broken()))
+                .isNull();
+        assertThat(io.elasticore.springboot3.bean.PortRows.askedPage(m, new BoundedSearch(9))
+                        .getPageSize())
+                .isEqualTo(9);
     }
 
     @Test

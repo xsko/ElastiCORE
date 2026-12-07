@@ -34,8 +34,10 @@ AuditLog:
   `getPageable()` 이 검사하므로, JPA·MyBatis·MongoDB 와 검색 DTO 로 페이지를 넘기는 포트까지 모든 검색에 상한이 걸립니다.
 - `POST /export`(`methods="...,export"`)는 `maxPageSize` 보다 크지 않은 페이지로 행을 읽습니다. 내보내기 행 수 한도는 그대로입니다.
 - 1 이상의 정수가 아닌 값은 DSL 경고이고, 검색은 1000 을 유지합니다.
-- env.yml 에 자기 pageable 인터페이스를 지정한 프로젝트(`interface.pageable`, 런타임 라이브러리의
-  `io.elasticore.springboot3.dto.PageableObject` 가 아닌 것)는 그 인터페이스에서 상한을 정합니다. `maxPageSize` 는 생성되지 않습니다.
+- 런타임 라이브러리의 `io.elasticore.springboot3.dto.PageableObject`(env.yml 의 `interface.pageable`)를 쓰면 3.0 검색
+  DTO 는 모두 `maxPageSize()` 를 씁니다(1000 이어도). 인터페이스 자체에는 상한이 없어서, 그 위의 2.x 코드는 전처럼 페이지를 넘깁니다.
+- env.yml 에 자기 pageable 인터페이스를 지정한 프로젝트(`interface.pageable`, 런타임 라이브러리의 것이 아닌 것)는
+  그 인터페이스에서 상한을 정합니다. `maxPageSize` 는 생성되지 않습니다.
 
 #### @expose(methods="...") - Controller 가 제공할 엔드포인트
 > **Since: 3.0** (3.0.261105-rc10. 3.0 규칙엔진. 2.x 생성기는 읽지 않음)

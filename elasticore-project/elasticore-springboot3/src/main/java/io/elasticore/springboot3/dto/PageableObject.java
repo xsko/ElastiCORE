@@ -32,13 +32,13 @@ public interface PageableObject extends SortableObject {
     }
 
     /**
-     * The largest page a search answers: 1000, unless the search DTO says otherwise
-     * (@expose(maxPageSize=N) in the DSL, never less than its own default page size).
+     * The largest page a search answers. A 3.0 search DTO says it - 1000, or {@code @expose(maxPageSize=N)} in
+     * the DSL, never less than its own default page size; a 2.x one says nothing and pages as it did.
      *
      * @return the largest page size {@link #getPageable()} accepts
      */
     default int maxPageSize() {
-        return 1000;
+        return Integer.MAX_VALUE;
     }
 
     /**

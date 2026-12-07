@@ -1153,11 +1153,13 @@ public final class EntitySpec {
 
     /**
      * Whether the search DTO overrides maxPageSize(): it pages, its interface has the method, and its maximum is
-     * not the interface's own 1000.
+     * not the interface's own - 1000 for the generated PageableObject. The runtime library's has no bound of its
+     * own, so the 2.x-compatible search DTOs on it page as before, and every 3.0 one on it says its maximum.
      */
     public boolean overridesMaxPageSize() {
         Integer max = maxPageSize();
-        return max != null && max.intValue() != DEFAULT_MAX_PAGE_SIZE && pageableHasMaxPageSize();
+        if (max == null || !pageableHasMaxPageSize()) return false;
+        return max.intValue() != DEFAULT_MAX_PAGE_SIZE || RUNTIME_PAGEABLE_INTERFACE.equals(pageableInterface);
     }
 
     private String defaultSort;
