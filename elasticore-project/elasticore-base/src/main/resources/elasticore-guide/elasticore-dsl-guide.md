@@ -491,7 +491,7 @@ entity:
 
 #### 4. When the move needs more work
 
-The generated code does the move itself; you override extra work (such as recording a shipping number) in the behavior class. A command parameter named as a field of the entity, of the same type (`reject: rejectReason: string(500)!` beside the field `rejectReason`), is stored by the move itself, from 3.0.261117-rc17; for any other parameter the build warns that the move does not keep it:
+The generated code does the move itself; you override extra work (such as recording a shipping number) in the behavior class. A command parameter named as a field of the entity, of the same type (`reject: rejectReason: string(500)!` beside the field `rejectReason`), is stored by the move itself, from 3.0.261117-rc17 - except a `@password`, `@writeonly` or `@nooutput` field: a parameter named as one (the `password` a withdrawal asks for to confirm) is never stored by the move, so a password is not saved as it came, unhashed; a command that sets a new password hashes it through `PasswordHasher` and stores it in your own code. For any other parameter, and for these, the build warns that the move does not keep it:
 
 ```java
 public class PurchaseOrder extends PurchaseOrderBase {
