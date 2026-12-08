@@ -387,6 +387,8 @@ final class DddMyBatisPortsKt {
     }
 
     /** The members of the aggregate against the rows stored: gone ones deleted, kept ones updated, new ones inserted. */
+    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
+    @SuppressWarnings("StringSplitter")
     private static void writeMembers(DddMongoPorts.Lines b, Syntax syntax, EntitySpec e, String var) {
         FieldSpec pk = e.pkField();
         b.add("")
@@ -484,6 +486,8 @@ final class DddMyBatisPortsKt {
      * which then holds its key - inserted when it is new, updated in place
      * otherwise - and deleted once the root lets it go.
      */
+    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
+    @SuppressWarnings("StringSplitter")
     private static void memberReferences(
             DddMongoPorts.Lines b, Syntax syntax, EntitySpec e, String var, List<FieldSpec> singles) {
         String root = e.getName();
