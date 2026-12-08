@@ -569,6 +569,10 @@ libraryModules.each { path ->
         }
         dependencies {
             errorprone 'com.google.errorprone:error_prone_core:2.50.0'
+            // Error Prone 2.50.0 brings Guava 33.5.0; 33.7.2 fixes GHSA-xxph-c9ww-hj94.
+            constraints {
+                errorprone 'com.google.guava:guava:33.7.2-jre'
+            }
         }
         def main = sourceSets.main
         def release = path.endsWith('elasticore-base') ? 8 : 17

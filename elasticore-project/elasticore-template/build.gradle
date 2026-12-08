@@ -1,6 +1,16 @@
 import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.compile.JavaCompile
 
+buildscript {
+	// The Spring Boot 3.3.2 Gradle plugin brings commons-compress 1.25.0; 1.26.0 fixes
+	// CVE-2024-25710 and CVE-2024-26308.
+	dependencies {
+		constraints {
+			classpath 'org.apache.commons:commons-compress:1.26.0'
+		}
+	}
+}
+
 plugins {
 	id 'java'
 	id 'org.springframework.boot' version '3.3.2'
@@ -70,17 +80,19 @@ dependencies {
 	implementation 'org.reflections:reflections:0.10.2'
 	
 	// gRPC dependencies
-	implementation 'io.grpc:grpc-netty-shaded:1.60.0'
-	implementation 'io.grpc:grpc-protobuf:1.60.0'
-	implementation 'io.grpc:grpc-stub:1.60.0'
-	implementation 'com.google.protobuf:protobuf-java:3.25.1'
+	implementation 'io.grpc:grpc-netty-shaded:1.75.0'
+	implementation 'io.grpc:grpc-protobuf:1.75.0'
+	implementation 'io.grpc:grpc-stub:1.75.0'
+	implementation 'com.google.protobuf:protobuf-java:3.25.5'
 
 
 
 	implementation 'org.projectlombok:lombok:1.18.26'
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'org.postgresql:postgresql'
-	runtimeOnly 'mysql:mysql-connector-java:8.0.23'
+	// mysql:mysql-connector-java has no release with the fix for GHSA-m6vm-37g8-gqvh; the
+	// driver moved to com.mysql:mysql-connector-j, fixed from 8.2.0.
+	runtimeOnly 'com.mysql:mysql-connector-j:8.2.0'
 
 
 	implementation project(':elasticore-project:elasticore-base')
