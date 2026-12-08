@@ -32,7 +32,7 @@ Checked with 3.5.16. In the README's `build.gradle`:
 
 | Spring Boot 4 | Spring Boot 3 |
 |---|---|
-| Boot plugin `4.0.8` | `3.5.16` |
+| Boot plugin `4.0.10` | `3.5.16` |
 | `io.elasticore.springboot4:elasticore-springboot4` | `io.elasticore.springboot3:elasticore-springboot3` |
 | `spring-boot-starter-webmvc` | `spring-boot-starter-web` |
 | springdoc `3.0.3` | `2.8.17` |

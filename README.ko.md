@@ -49,7 +49,7 @@ git clone https://github.com/xsko/ElastiCORE.git && cd ElastiCORE
 ```gradle
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.0.8'      // 3.x 도 됩니다 - 버전을 읽어 맞춰 생성
+    id 'org.springframework.boot' version '4.0.10'     // 3.x 도 됩니다 - 버전을 읽어 맞춰 생성
     id 'io.spring.dependency-management' version '1.1.7'
     id 'io.elasticore' version '3.0.261207'
 }

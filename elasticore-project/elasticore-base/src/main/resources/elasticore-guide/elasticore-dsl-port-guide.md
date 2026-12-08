@@ -973,7 +973,7 @@ plugins {
 }
 
 protobuf {
-    protoc { artifact = 'com.google.protobuf:protoc:3.25.1' }
+    protoc { artifact = 'com.google.protobuf:protoc:3.25.5' }
     plugins { grpc { artifact = 'io.grpc:protoc-gen-grpc-java:1.60.0' } }
     generateProtoTasks { all()*.plugins { grpc {} } }
 }
@@ -983,7 +983,7 @@ tasks.matching { it.name == 'generateProto' }.configureEach { dependsOn 'elcore3
 dependencies {
     implementation 'io.grpc:grpc-protobuf:1.60.0'
     implementation 'io.grpc:grpc-stub:1.60.0'
-    implementation 'com.google.protobuf:protobuf-java:3.25.1'
+    implementation 'com.google.protobuf:protobuf-java:3.25.5'
     compileOnly 'org.apache.tomcat:annotations-api:6.0.53'   // javax.annotation.Generated in the generated stubs
 }
 ```

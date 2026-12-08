@@ -1090,7 +1090,7 @@ generate-once 라 응답 형식은 개발자 것입니다. 생성자에서 Sprin
   ```
   Kotlin 은 `@org.springframework.context.annotation.Import(io.elasticore.springboot3.validation.RequestShapeErrors::class)`.
 - Spring Framework 6.1 (Spring Boot 3.2) 이상이 필요합니다 (`NoResourceFoundException`, `HandlerMethodValidationException`).
-  샘플은 Spring Boot 3.3.2 와 4.0.8 에서 확인합니다.
+  샘플은 Spring Boot 3.3.2 와 4.0.10 에서 확인합니다.
 - **다른 시스템 호출 실패 (502)**: 포트를 부른 코드가 실패라고 판단하면 `io.elasticore.springboot3.http.PortCallException` 을
   던집니다. `ShopApiErrors` 가 502, `"code": "upstream"` 으로 답합니다. 언제 무엇을 실패로 볼지는
   `elasticore-dsl-port-guide.md` 2.8 에 있습니다.

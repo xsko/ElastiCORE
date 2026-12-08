@@ -385,13 +385,13 @@ config:
 ## 3-1. Spring Boot 4 (ElastiCORE 3.0)
 
 ElastiCORE **3.0** supports both Spring Boot 3 and 4. 2.2 supports only Spring Boot 3.
-Verified versions: Spring Boot 4.0.8, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
+Verified versions: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
 
 ### What to change in the project
 
 ```gradle
 plugins {
-    id 'org.springframework.boot' version '4.0.8'          // 4.x
+    id 'org.springframework.boot' version '4.0.10'         // 4.x
     id 'io.spring.dependency-management' version '1.1.7'
     id 'io.elasticore' version '3.0.x'
 }
@@ -429,7 +429,7 @@ The plugin reads the version of the Spring Boot Gradle plugin applied to the bui
 The log prints the decided version at the top when you generate. **If it is a Boot 4 project and you see `Spring Boot: 3`**, enums go out as names, so set it by hand in one of the ways below:
 
 ```
-[ElastiCORE] Spring Boot: 4.0.8 (build) - enums and the outbox are written for Jackson 3
+[ElastiCORE] Spring Boot: 4.0.10 (build) - enums and the outbox are written for Jackson 3
 ```
 
 | Where | How to write it | When |

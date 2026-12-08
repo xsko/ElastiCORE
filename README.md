@@ -54,7 +54,7 @@ their comments.
 ```gradle
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.0.8'      // 3.x works too - the version is read and followed
+    id 'org.springframework.boot' version '4.0.10'     // 3.x works too - the version is read and followed
     id 'io.spring.dependency-management' version '1.1.7'
     id 'io.elasticore' version '3.0.261207'
 }

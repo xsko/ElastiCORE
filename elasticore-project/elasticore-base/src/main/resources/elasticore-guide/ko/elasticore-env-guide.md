@@ -385,13 +385,13 @@ config:
 ## 3-1. Spring Boot 4 (ElastiCORE 3.0)
 
 ElastiCORE **3.0**은 Spring Boot 3과 4 둘 다 지원합니다. 2.2는 Spring Boot 3만 지원합니다.
-확인한 버전: Spring Boot 4.0.8, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
+확인한 버전: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
 
 ### 프로젝트에서 바꿀 것
 
 ```gradle
 plugins {
-    id 'org.springframework.boot' version '4.0.8'          // 4.x
+    id 'org.springframework.boot' version '4.0.10'         // 4.x
     id 'io.spring.dependency-management' version '1.1.7'
     id 'io.elasticore' version '3.0.x'
 }
@@ -429,7 +429,7 @@ dependencies {
 생성할 때 로그 첫머리에 결정된 버전이 나옵니다. **Boot 4 프로젝트인데 `Spring Boot: 3`이 보이면** enum이 이름으로 나가게 되니, 아래 중 하나로 직접 적습니다:
 
 ```
-[ElastiCORE] Spring Boot: 4.0.8 (build) - enums and the outbox are written for Jackson 3
+[ElastiCORE] Spring Boot: 4.0.10 (build) - enums and the outbox are written for Jackson 3
 ```
 
 | 어디에 | 쓰는 법 | 언제 |

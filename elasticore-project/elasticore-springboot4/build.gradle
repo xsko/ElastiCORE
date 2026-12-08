@@ -47,8 +47,8 @@ repositories {
 }
 
 dependencies {
-    implementation platform('org.springframework.boot:spring-boot-dependencies:4.0.8')
-    testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.0.8')
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.0.10')
+    testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.0.10')
 
     implementation project(':elasticore-project:elasticore-base')
 
