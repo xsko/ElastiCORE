@@ -123,8 +123,14 @@ final class DddMyBatisPorts {
                 "One page of those the search matches - the owner's only when owner is given.",
                 "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?): Page<%1$s>"
             },
-            {"How many the search matches - the owner's only when owner is given.", "fun count(search: %2$s?, owner: Any?): Long"},
-            {"Whether the search names a condition at all: an update by condition needs one.", "fun narrows(search: %2$s?): Boolean"},
+            {
+                "How many the search matches - the owner's only when owner is given.",
+                "fun count(search: %2$s?, owner: Any?): Long"
+            },
+            {
+                "Whether the search names a condition at all: an update by condition needs one.",
+                "fun narrows(search: %2$s?): Boolean"
+            },
         };
         for (int i = 0; i < methods.length; i++) {
             if (i > 0) c.varLine("bodyList", "");
@@ -135,7 +141,10 @@ final class DddMyBatisPorts {
         if (login != null) {
             c.varLine("bodyList", "")
                     .varLine("bodyList", "/** Those whose %s is the one given: signing in reads it. */", login)
-                    .varLine("bodyList", "fun findAllByLogin(%2$s: String): List<%1$s>", root,
+                    .varLine(
+                            "bodyList",
+                            "fun findAllByLogin(%2$s: String): List<%1$s>",
+                            root,
                             c.syntax().escapeName(login));
         }
         for (DddRepositoryPortRules.Declared q : DddRepositoryPortRules.declared(e, c.syntax())) {
@@ -162,9 +171,13 @@ final class DddMyBatisPorts {
             imports.add(String.format("import %s.%s", DddRepositoryPortRules.portPackage(e), port));
             imports.add(String.format("import %s.%s", DddRepositoryPortRules.queryPortPackage(e), query));
             c.varLines("dependencyImportList", imports);
-            c.var("ctorParams", "protected val repository: %s,\n"
-                            + "    protected val query: %s,\n"
-                            + "    protected val lookup: io.elasticore.springboot3.domain.Lookup", port, query)
+            c.var(
+                            "ctorParams",
+                            "protected val repository: %s,\n"
+                                    + "    protected val query: %s,\n"
+                                    + "    protected val lookup: io.elasticore.springboot3.domain.Lookup",
+                            port,
+                            query)
                     .var("cmdRef", "repository")
                     .var("qryRef", "query")
                     .var("emRef", "lookup");
@@ -202,12 +215,16 @@ final class DddMyBatisPorts {
     static void extensionHandsPortsOn(SourceCode c, EntitySpec e) {
         String query = DddRepositoryPortRules.queryPortPackage(e) + "." + DddRepositoryPortRules.queryPortName(e);
         c.var("extendImport", "%s.%s", DddRepositoryPortRules.portPackage(e), DddRepositoryPortRules.portName(e))
-         .var("extendCtorParams", c.syntax() == Syntax.KOTLIN
-                 ? String.format("repository: %s, query: %s, lookup: io.elasticore.springboot3.domain.Lookup",
-                         DddRepositoryPortRules.portName(e), query)
-                 : String.format("%s repository, %s query, io.elasticore.springboot3.domain.Lookup lookup",
-                         DddRepositoryPortRules.portName(e), query))
-         .var("extendSuperArgs", "repository, query, lookup");
+                .var(
+                        "extendCtorParams",
+                        c.syntax() == Syntax.KOTLIN
+                                ? String.format(
+                                        "repository: %s, query: %s, lookup: io.elasticore.springboot3.domain.Lookup",
+                                        DddRepositoryPortRules.portName(e), query)
+                                : String.format(
+                                        "%s repository, %s query, io.elasticore.springboot3.domain.Lookup lookup",
+                                        DddRepositoryPortRules.portName(e), query))
+                .var("extendSuperArgs", "repository, query, lookup");
     }
 
     // ---- the adapter ----------------------------------------------------------------

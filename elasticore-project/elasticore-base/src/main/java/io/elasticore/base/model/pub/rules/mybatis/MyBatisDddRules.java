@@ -115,10 +115,11 @@ public class MyBatisDddRules implements CodeRules {
         c.var("readBackOpen", "readBack(").var("readBackClose", ")");
         if (c.syntax() == Syntax.KOTLIN) {
             c.addMethod(String.format(
-                    "    /** The aggregate as stored, read again after a save: with what the database filled in and the rows it points at. */%n"
-                            + "    private fun readBack(saved: %1$s): %1$s =%n"
-                            + "        repository.findById(%2$s!!).orElse(saved)",
-                    root, c.syntax().getter("saved", e.pkField().name())).replace("\r\n", "\n"));
+                            "    /** The aggregate as stored, read again after a save: with what the database filled in and the rows it points at. */%n"
+                                    + "    private fun readBack(saved: %1$s): %1$s =%n"
+                                    + "        repository.findById(%2$s!!).orElse(saved)",
+                            root, c.syntax().getter("saved", e.pkField().name()))
+                    .replace("\r\n", "\n"));
             return;
         }
         c.addMethod(String.format(

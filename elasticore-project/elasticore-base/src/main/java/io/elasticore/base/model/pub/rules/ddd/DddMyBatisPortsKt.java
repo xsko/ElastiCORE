@@ -112,8 +112,9 @@ final class DddMyBatisPortsKt {
         stamps(b, syntax, e, var, true, "        ");
         b.add("        %s.insert(%s)", mapper, var);
         if (objectVersion) {
-            b.add("        if (%s == null) Rows.set(%s, \"%s\", %s)", syntax.getter(var, version.name()), var,
-                    version.name(), zero(version));
+            b.add(
+                    "        if (%s == null) Rows.set(%s, \"%s\", %s)",
+                    syntax.getter(var, version.name()), var, version.name(), zero(version));
         }
         b.add("        writeMembers(%s, true)", var)
                 .add("        life.afterInsert()")
@@ -123,12 +124,15 @@ final class DddMyBatisPortsKt {
         stamps(b, syntax, e, var, false, "        ");
         if (MyBatisSql.hasColumnsToUpdate(e)) {
             b.add("        if (%s.update(%s) == 0)", mapper, var)
-                    .add("            throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by someone else;"
-                            + " read it again\")", root, id);
+                    .add(
+                            "            throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by someone else;"
+                                    + " read it again\")",
+                            root, id);
             bumpVersion(b, syntax, var, version, "        ");
         } else {
             b.add("        if (!%s.existsById(%s!!))", mapper, id)
-                    .add("            throw jakarta.persistence.EntityNotFoundException(\"%s \" + %s + \" is not there\")",
+                    .add(
+                            "            throw jakarta.persistence.EntityNotFoundException(\"%s \" + %s + \" is not there\")",
                             root, id);
         }
         b.add("        writeMembers(%s, false)", var);
@@ -138,7 +142,8 @@ final class DddMyBatisPortsKt {
                 .add("    return %s", var)
                 .add("}")
                 .add("")
-                .add("/** Removes it - its delete guard first, then its members, then its row; then publishes what it raised. */")
+                .add(
+                        "/** Removes it - its delete guard first, then its members, then its row; then publishes what it raised. */")
                 .add("override fun delete(%s: %s) {", var, root)
                 .add("    val life = Lifecycle.of(%s)", var)
                 .add("    life.beforeDelete()");
@@ -146,18 +151,22 @@ final class DddMyBatisPortsKt {
             // A stale copy is refused before anything is deleted, as JPA's remove
             // of one is; a row already gone is not. The row stays locked till the end.
             String ver = syntax.getter(var, version.name());
-            b.add("    if (%s != null && %s.lockVersion(%s!!, %s) == null && %s.existsById(%s!!))",
+            b.add(
+                            "    if (%s != null && %s.lockVersion(%s!!, %s) == null && %s.existsById(%s!!))",
                             ver, mapper, id, ver, mapper, id)
-                    .add("        throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by someone else;"
-                            + " read it again\")", root, id);
+                    .add(
+                            "        throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by someone else;"
+                                    + " read it again\")",
+                            root, id);
         }
         // The members the stored row holds, which may not be the ones held in memory.
         if (!singles.isEmpty()) b.add("    val membersBefore = storedMembers(%s)", var);
         for (FieldSpec f : MyBatisSql.collections(e)) {
             if (!MyBatisSql.isMemberCollection(e, f)) continue;
             FieldSpec back = MyBatisSql.backField(e, f);
-            b.add("    %s.deleteAllBy%s(%s)", mapperOf(syntax, e.related(f.coreItemType()).getName()),
-                    RuleText.capital(back.name()), id);
+            b.add(
+                    "    %s.deleteAllBy%s(%s)",
+                    mapperOf(syntax, e.related(f.coreItemType()).getName()), RuleText.capital(back.name()), id);
         }
         b.add("    %s.deleteById(%s!!)", mapper, id);
         // A member held by a to-one relation goes after the row that holds its key:
@@ -166,7 +175,8 @@ final class DddMyBatisPortsKt {
             FieldSpec f = singles.get(i);
             EntitySpec target = e.related(f.coreItemType());
             String memberKey = syntax.typeName(target.pkField().typeName());
-            String held = syntax.getter(syntax.getter(var, f.name()), target.pkField().name());
+            String held =
+                    syntax.getter(syntax.getter(var, f.name()), target.pkField().name());
             String mm = mapperOf(syntax, target.getName());
             b.add("    val before%d = membersBefore[%d]", i, i)
                     .add("    if (before%d != null) %s.deleteById(before%d as %s)", i, mm, i, memberKey)
@@ -176,15 +186,17 @@ final class DddMyBatisPortsKt {
         b.add("    publish(life)")
                 .add("}")
                 .add("")
-                .add("override fun existsById(%s: %s): Boolean = %s.existsById(%s)", pk.name(), pk.typeName(), mapper,
-                        pk.name());
+                .add(
+                        "override fun existsById(%s: %s): Boolean = %s.existsById(%s)",
+                        pk.name(), pk.typeName(), mapper, pk.name());
 
         // ---- the application's searches
         b.add("")
                 .add("override fun findAll(): List<%s> = loaded(%s.findAll(null))", root, mapper)
                 .add("")
-                .add("override fun findAll(sort: Sort?): List<%s> = loaded(%s.findAll(%s.orderBy(sort)))", root, mapper,
-                        mapperClass)
+                .add(
+                        "override fun findAll(sort: Sort?): List<%s> = loaded(%s.findAll(%s.orderBy(sort)))",
+                        root, mapper, mapperClass)
                 .add("")
                 .add("override fun findAll(search: %s?, owner: Any?, sort: Sort?): List<%s> =", srch, root)
                 .add("    loaded(%s.findBySearch(search, owner, %s.orderBy(sort), null, null))", mapper, mapperClass)
@@ -197,18 +209,23 @@ final class DddMyBatisPortsKt {
                 .add("    }")
                 .add("    val total = %s.countBySearch(search, owner)", mapper)
                 .add("    val rows: List<%s> = if (total <= pageable.offset) emptyList()", root)
-                .add("            else loaded(%s.findBySearch(search, owner, %s.orderBy(pageable.sort),", mapper, mapperClass)
+                .add(
+                        "            else loaded(%s.findBySearch(search, owner, %s.orderBy(pageable.sort),",
+                        mapper, mapperClass)
                 .add("                    pageable.offset, pageable.pageSize))")
                 .add("    return PageImpl(rows, pageable, total)")
                 .add("}")
                 .add("")
-                .add("override fun count(search: %s?, owner: Any?): Long = %s.countBySearch(search, owner)", srch, mapper)
+                .add(
+                        "override fun count(search: %s?, owner: Any?): Long = %s.countBySearch(search, owner)",
+                        srch, mapper)
                 .add("")
                 .add("override fun narrows(search: %s?): Boolean = %s.hasCondition(search)", srch, mapperClass);
         String login = ServiceAccessRules.loginField(e);
         if (login != null) {
             b.add("")
-                    .add("override fun findAllByLogin(%1$s: String): List<%2$s> = loaded(%3$s.findAllByLogin(%1$s))",
+                    .add(
+                            "override fun findAllByLogin(%1$s: String): List<%2$s> = loaded(%3$s.findAllByLogin(%1$s))",
                             syntax.escapeName(login), root, mapper);
         }
         declared(b, c, e, syntax, mapper);
@@ -220,7 +237,9 @@ final class DddMyBatisPortsKt {
                 .add("")
                 .add("override fun find(id: Any?): Any? =")
                 // A deleted row (@deleted) still exists for the rows that name it.
-                .add("    if (id == null) null else %s.%s(id as %s).map { loaded(it) }.orElse(null)", mapper,
+                .add(
+                        "    if (id == null) null else %s.%s(id as %s).map { loaded(it) }.orElse(null)",
+                        mapper,
                         io.elasticore.base.model.pub.rules.base.SoftDelete.applies(e) ? "findAnyById" : "findById",
                         keyType);
 
@@ -258,8 +277,10 @@ final class DddMyBatisPortsKt {
         for (String line : b.lines) c.varLine("bodyList", "%s", line);
         c.var("packageName", adapterPkg)
                 .var("className", DddRepositoryPortRules.adapterName(e))
-                .var("portName", DddRepositoryPortRules.portName(e) + ", " + DddRepositoryPortRules.queryPortName(e)
-                        + ", Lookup.Source")
+                .var(
+                        "portName",
+                        DddRepositoryPortRules.portName(e) + ", " + DddRepositoryPortRules.queryPortName(e)
+                                + ", Lookup.Source")
                 .var("classAnnotationList", c.renderClassAnnotations())
                 .var("importList", RuleText.stripTrailing(c.renderImports()));
     }
@@ -293,8 +314,10 @@ final class DddMyBatisPortsKt {
                 body.add(call);
             } else if (!rows) {
                 head = " =";
-                body.add(MyBatisQueries.kotlinNullable(r) ? call + " ?: throw org.springframework.dao"
-                        + ".EmptyResultDataAccessException(1)" : call);
+                body.add(
+                        MyBatisQueries.kotlinNullable(r)
+                                ? call + " ?: throw org.springframework.dao" + ".EmptyResultDataAccessException(1)"
+                                : call);
             } else if (r.startsWith("Optional<")) {
                 head = " =";
                 body.add(call + ".map { loaded(it) }");
@@ -324,11 +347,14 @@ final class DddMyBatisPortsKt {
 
     private static String zero(FieldSpec version) {
         String t = RuleText.simpleName(version.typeName());
-        return "Long".equals(t) || "long".equals(t) ? "0L" : "Short".equals(t) || "short".equals(t) ? "0.toShort()" : "0";
+        return "Long".equals(t) || "long".equals(t)
+                ? "0L"
+                : "Short".equals(t) || "short".equals(t) ? "0.toShort()" : "0";
     }
 
     /** The version an UPDATE counted up, counted up in memory too, as JPA's merge hands it back. */
-    private static void bumpVersion(DddMongoPorts.Lines b, Syntax syntax, String var, FieldSpec version, String indent) {
+    private static void bumpVersion(
+            DddMongoPorts.Lines b, Syntax syntax, String var, FieldSpec version, String indent) {
         if (version == null) return;
         String get = syntax.getter(var, version.name());
         String t = RuleText.simpleName(version.typeName());
@@ -339,17 +365,19 @@ final class DddMyBatisPortsKt {
     }
 
     /** A member just inserted holds the version the row was given (COALESCE(version, 0)). */
-    private static void insertedVersion(DddMongoPorts.Lines b, Syntax syntax, String var, FieldSpec version, String indent) {
+    private static void insertedVersion(
+            DddMongoPorts.Lines b, Syntax syntax, String var, FieldSpec version, String indent) {
         if (version == null || version.hasDslAny("primitive", "prim")) return;
-        b.add("%sif (%s == null) Rows.set(%s, \"%s\", %s)", indent, syntax.getter(var, version.name()), var,
-                version.name(), zero(version));
+        b.add(
+                "%sif (%s == null) Rows.set(%s, \"%s\", %s)",
+                indent, syntax.getter(var, version.name()), var, version.name(), zero(version));
     }
 
     /** The creation or modification stamps, set through the fields (the setters may be the aggregate's). */
     // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
     @SuppressWarnings("StringSplitter")
-    private static void stamps(DddMongoPorts.Lines b, Syntax syntax, EntitySpec e, String var, boolean create,
-                               String indent) {
+    private static void stamps(
+            DddMongoPorts.Lines b, Syntax syntax, EntitySpec e, String var, boolean create, String indent) {
         StringBuilder created = new StringBuilder();
         StringBuilder updated = new StringBuilder();
         MyBatisServiceFileRules.stamps(syntax, e, var, "\n", created, updated);
@@ -386,8 +414,12 @@ final class DddMyBatisPortsKt {
                     .add("        val members: List<%s> = %s ?: emptyList()", item, syntax.getter(var, f.name()))
                     .add("        val stored = HashSet<%s>()", mkey)
                     .add("        if (!created) {")
-                    .add("            for (row in %s.findAllBy%sIn(listOf(%s!!))) %s?.let { stored.add(it) }", mm,
-                            RuleText.capital(back.name()), syntax.getter(var, pk.name()), syntax.getter("row", mpk.name()))
+                    .add(
+                            "            for (row in %s.findAllBy%sIn(listOf(%s!!))) %s?.let { stored.add(it) }",
+                            mm,
+                            RuleText.capital(back.name()),
+                            syntax.getter(var, pk.name()),
+                            syntax.getter("row", mpk.name()))
                     .add("        }")
                     .add("        val kept = HashSet<%s>()", mkey)
                     .add("        for (m in members) {")
@@ -405,13 +437,16 @@ final class DddMyBatisPortsKt {
             StringBuilder updated = new StringBuilder();
             MyBatisServiceFileRules.stamps(syntax, target, "m", "\n", created, updated);
             for (String line : DddMongoPorts.NEWLINE.split(updated.toString())) {
-                if (!line.trim().isEmpty()) b.add("                %s", DddMongoPortsKt.assignmentToRows(line.trim(), "m"));
+                if (!line.trim().isEmpty())
+                    b.add("                %s", DddMongoPortsKt.assignmentToRows(line.trim(), "m"));
             }
             FieldSpec mVersion = MyBatisSql.version(target);
             if (MyBatisSql.hasColumnsToUpdate(target)) {
                 b.add("                if (%s.update(m) == 0)", mm)
-                        .add("                    throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by"
-                                + " someone else; read it again\")", item, mid);
+                        .add(
+                                "                    throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by"
+                                        + " someone else; read it again\")",
+                                item, mid);
                 bumpVersion(b, syntax, "m", mVersion, "                ");
             }
             b.add("            } else {");
@@ -424,7 +459,8 @@ final class DddMyBatisPortsKt {
                 b.add("                Rows.set(m, \"%s\", null)", mVersion.name());
             }
             for (String line : DddMongoPorts.NEWLINE.split(created.toString())) {
-                if (!line.trim().isEmpty()) b.add("                %s", DddMongoPortsKt.assignmentToRows(line.trim(), "m"));
+                if (!line.trim().isEmpty())
+                    b.add("                %s", DddMongoPortsKt.assignmentToRows(line.trim(), "m"));
             }
             b.add("                %s.insert(m)", mm);
             insertedVersion(b, syntax, "m", mVersion, "                ");
@@ -448,11 +484,12 @@ final class DddMyBatisPortsKt {
      * which then holds its key - inserted when it is new, updated in place
      * otherwise - and deleted once the root lets it go.
      */
-    private static void memberReferences(DddMongoPorts.Lines b, Syntax syntax, EntitySpec e, String var,
-                                         List<FieldSpec> singles) {
+    private static void memberReferences(
+            DddMongoPorts.Lines b, Syntax syntax, EntitySpec e, String var, List<FieldSpec> singles) {
         String root = e.getName();
         b.add("")
-                .add("/** The members the root holds by a to-one relation, before the root is written: it holds their keys. */")
+                .add(
+                        "/** The members the root holds by a to-one relation, before the root is written: it holds their keys. */")
                 .add("private fun writeMemberReferences(%s: %s) {", var, root);
         for (FieldSpec f : singles) {
             EntitySpec target = e.related(f.coreItemType());
@@ -473,8 +510,10 @@ final class DddMyBatisPortsKt {
             FieldSpec mVersion = MyBatisSql.version(target);
             if (MyBatisSql.hasColumnsToUpdate(target)) {
                 b.add("            if (%s.update(m) == 0)", mm)
-                        .add("                throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by"
-                                + " someone else; read it again\")", item, getKey);
+                        .add(
+                                "                throw OptimisticLockingFailureException(\"%s \" + %s + \" was changed by"
+                                        + " someone else; read it again\")",
+                                item, getKey);
                 bumpVersion(b, syntax, "m", mVersion, "            ");
             }
             b.add("        } else {");
@@ -497,28 +536,35 @@ final class DddMyBatisPortsKt {
                 .add("")
                 .add("/** The keys of the members the stored row holds, before this save changes them. */")
                 .add("private fun storedMembers(%s: %s): Array<Any?> {", var, root)
-                .add("    val stored = %s.findStoredById(%s!!).orElse(null) ?: return arrayOfNulls(%d)",
+                .add(
+                        "    val stored = %s.findStoredById(%s!!).orElse(null) ?: return arrayOfNulls(%d)",
                         mapperOf(syntax, root), syntax.getter(var, e.pkField().name()), singles.size())
                 .add("    return arrayOf(");
         for (int i = 0; i < singles.size(); i++) {
             FieldSpec f = singles.get(i);
             EntitySpec target = e.related(f.coreItemType());
-            b.add("        %s%s", syntax.getter(syntax.getter("stored", f.name()), target.pkField().name()),
+            b.add(
+                    "        %s%s",
+                    syntax.getter(
+                            syntax.getter("stored", f.name()), target.pkField().name()),
                     i < singles.size() - 1 ? "," : "");
         }
         b.add("    )")
                 .add("}")
                 .add("")
-                .add("/** A member the root held before and holds no longer: deleted, as JPA's orphan removal deletes it. */")
+                .add(
+                        "/** A member the root held before and holds no longer: deleted, as JPA's orphan removal deletes it. */")
                 .add("private fun dropReplacedMembers(%s: %s, before: Array<Any?>) {", var, root);
         for (int i = 0; i < singles.size(); i++) {
             FieldSpec f = singles.get(i);
             EntitySpec target = e.related(f.coreItemType());
-            String held = syntax.getter(syntax.getter(var, f.name()), target.pkField().name());
+            String held =
+                    syntax.getter(syntax.getter(var, f.name()), target.pkField().name());
             String key = syntax.typeName(target.pkField().typeName());
             b.add("    val before%d = before[%d]", i, i)
-                    .add("    if (before%d != null && before%d != %s) %s.deleteById(before%d as %s)", i, i, held,
-                            mapperOf(syntax, target.getName()), i, key);
+                    .add(
+                            "    if (before%d != null && before%d != %s) %s.deleteById(before%d as %s)",
+                            i, i, held, mapperOf(syntax, target.getName()), i, key);
         }
         b.add("}");
     }
@@ -556,8 +602,9 @@ final class DddMyBatisPortsKt {
                         .add("        val found = HashMap<%s, MutableList<%s>>()", key, item)
                         .add("        for (k in keys) found[k] = ArrayList()")
                         .add("        for (part in keys.chunked(500)) {")
-                        .add("            for (m in %s.findAllBy%sIn(part)) {", mapperOf(syntax, item),
-                                RuleText.capital(back.name()))
+                        .add(
+                                "            for (m in %s.findAllBy%sIn(part)) {",
+                                mapperOf(syntax, item), RuleText.capital(back.name()))
                         .add("                val k = %s ?: continue", backKey)
                         .add("                val row = byKey[k] ?: continue");
                 if (backId == null) b.add("                Rows.set(m, \"%s\", row)", back.name());

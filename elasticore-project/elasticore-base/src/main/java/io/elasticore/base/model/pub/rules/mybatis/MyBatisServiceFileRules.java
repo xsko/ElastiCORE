@@ -78,17 +78,18 @@ public class MyBatisServiceFileRules implements CodeRules {
         // Kotlin: the key a caller hands in may be absent, which its type says;
         // the mapper takes a value, so that is where it is asserted.
         c.var("pkDtoDefine", syntax.parameter(type, pk.name()))
-         .var("pkDtoParamInfo", syntax.getter("dto", pk.name()))
-         .var("pkDtoInfo", kotlin ? syntax.notNull(syntax.getter("dto", pk.name())) : syntax.getter("dto", pk.name()))
-         .var("pkDtoInfo2", kotlin ? syntax.notNull(pk.name()) : pk.name())
-         .var("pkOfEach", syntax.getter("each", pk.name()))
-         .var("pkOfEntity", syntax.getter("entity", pk.name()));
+                .var("pkDtoParamInfo", syntax.getter("dto", pk.name()))
+                .var(
+                        "pkDtoInfo",
+                        kotlin ? syntax.notNull(syntax.getter("dto", pk.name())) : syntax.getter("dto", pk.name()))
+                .var("pkDtoInfo2", kotlin ? syntax.notNull(pk.name()) : pk.name())
+                .var("pkOfEach", syntax.getter("each", pk.name()))
+                .var("pkOfEntity", syntax.getter("entity", pk.name()));
         boolean primitive = pk.hasDslAny("primitive", "prim");
         String read = syntax.getter("dto", pk.name());
         if (primitive && kotlin) {
             // No primitive declaration to lean on: a Long, an Int or a Short, compared as a Long.
-            c.var("pkPresent", read + " != null")
-                    .var("pkPresentAny", "((" + read + "?.toLong() ?: 0L) != 0L)");
+            c.var("pkPresent", read + " != null").var("pkPresentAny", "((" + read + "?.toLong() ?: 0L) != 0L)");
         } else {
             c.var("pkPresent", primitive ? "true" : read + " != null")
                     .var("pkPresentAny", primitive ? "(" + read + " != 0)" : read + " != null");
@@ -118,10 +119,15 @@ public class MyBatisServiceFileRules implements CodeRules {
         if (version == null) {
             c.var("versionCheck", "").var("createVersionReset", "");
         } else {
-            c.var("versionCheck", nl + syntax.statement(String.format(
-                    "io.elasticore.springboot3.validation.VersionCheck.check(dto, %s, %s, %s, %s)",
-                    RuleText.quote(version.name()), syntax.getter("entity", version.name()),
-                    syntax.javaClassLiteral(e.getName()), syntax.getter("dto", pk.name()))));
+            c.var(
+                    "versionCheck",
+                    nl
+                            + syntax.statement(String.format(
+                                    "io.elasticore.springboot3.validation.VersionCheck.check(dto, %s, %s, %s, %s)",
+                                    RuleText.quote(version.name()),
+                                    syntax.getter("entity", version.name()),
+                                    syntax.javaClassLiteral(e.getName()),
+                                    syntax.getter("dto", pk.name()))));
             c.var("createVersionReset", version.hasDslAny("primitive", "prim") ? ""
                     : nl + syntax.statement(syntax.setter("entity", version.name(), "null")));
         }
@@ -130,17 +136,24 @@ public class MyBatisServiceFileRules implements CodeRules {
         StringBuilder update = new StringBuilder();
         stamps(syntax, e, "entity", nl, create, update);
         c.var("stampCreate", create.toString()).var("stampUpdate", update.toString());
-        c.var("auditorMembers", !MyBatisSql.recordsAuditor(e) ? ""
-                : syntax == Syntax.KOTLIN ? AUDITOR_MEMBERS_KT : AUDITOR_MEMBERS);
+        c.var(
+                "auditorMembers",
+                !MyBatisSql.recordsAuditor(e) ? "" : syntax == Syntax.KOTLIN ? AUDITOR_MEMBERS_KT : AUDITOR_MEMBERS);
 
         String repository = syntax.getter("helper", RuleText.uncapital(e.getName()));
         String key = syntax.getter("entity", pk.name());
         if (syntax == Syntax.KOTLIN) {
-            c.var("writeRow", MyBatisSql.hasColumnsToUpdate(e)
-                    ? String.format("if (%s.update(entity) == 0)\n            throw OptimisticLockingFailureException(\"%s \" + %s"
-                            + " + \" was changed by someone else; read it again\")", repository, e.getName(), key)
-                    : String.format("if (!%s.existsById(%s))\n            throw EntityNotFoundException(\"%s \" + %s"
-                            + " + \" is not there\")", repository, syntax.notNull(key), e.getName(), key));
+            c.var(
+                    "writeRow",
+                    MyBatisSql.hasColumnsToUpdate(e)
+                            ? String.format(
+                                    "if (%s.update(entity) == 0)\n            throw OptimisticLockingFailureException(\"%s \" + %s"
+                                            + " + \" was changed by someone else; read it again\")",
+                                    repository, e.getName(), key)
+                            : String.format(
+                                    "if (!%s.existsById(%s))\n            throw EntityNotFoundException(\"%s \" + %s"
+                                            + " + \" is not there\")",
+                                    repository, syntax.notNull(key), e.getName(), key));
             kotlinCollectionVars(c, e, pk);
             return;
         }
@@ -317,11 +330,15 @@ public class MyBatisServiceFileRules implements CodeRules {
 
         StringBuilder load = new StringBuilder();
         if (!collections.isEmpty()) {
-            load.append(nl).append("if (rows.isEmpty()) return rows")
-                .append(nl).append(String.format("val byKey = LinkedHashMap<%s, %s>()", keyType, entity))
-                .append(nl).append(String.format("for (row in rows) %s?.let { byKey[it] = row }",
-                        syntax.getter("row", pk.name())))
-                .append(nl).append("val keys = ArrayList(byKey.keys)");
+            load.append(nl)
+                    .append("if (rows.isEmpty()) return rows")
+                    .append(nl)
+                    .append(String.format("val byKey = LinkedHashMap<%s, %s>()", keyType, entity))
+                    .append(nl)
+                    .append(String.format(
+                            "for (row in rows) %s?.let { byKey[it] = row }", syntax.getter("row", pk.name())))
+                    .append(nl)
+                    .append("val keys = ArrayList(byKey.keys)");
             for (FieldSpec f : collections) {
                 FieldSpec back = MyBatisSql.backField(e, f);
                 EntitySpec target = e.related(f.coreItemType());
@@ -332,17 +349,24 @@ public class MyBatisServiceFileRules implements CodeRules {
                 String rootKey = backId != null
                         ? syntax.getter("m", backId.name())
                         : syntax.getter(syntax.getter("m", back.name()), pk.name());
-                load.append(nl).append(String.format("for (row in rows) %s", syntax.setter("row", f.name(), "ArrayList()")))
-                    .append(nl).append(String.format("for (part in keys.chunked(%d)) {", KEYS_PER_READ))
-                    .append(nl).append(String.format("    for (m in %s.findAllBy%sIn(part)) {",
-                            mapper, RuleText.capital(back.name())))
-                    .append(nl).append(String.format("        val row = %s?.let { byKey[it] } ?: continue", rootKey));
+                load.append(nl)
+                        .append(String.format("for (row in rows) %s", syntax.setter("row", f.name(), "ArrayList()")))
+                        .append(nl)
+                        .append(String.format("for (part in keys.chunked(%d)) {", KEYS_PER_READ))
+                        .append(nl)
+                        .append(String.format(
+                                "    for (m in %s.findAllBy%sIn(part)) {", mapper, RuleText.capital(back.name())))
+                        .append(nl)
+                        .append(String.format("        val row = %s?.let { byKey[it] } ?: continue", rootKey));
                 if (backId == null) {
                     load.append(nl).append(String.format("        %s", syntax.setter("m", back.name(), "row")));
                 }
-                load.append(nl).append(String.format("        row.%s?.add(m)", f.name()))
-                    .append(nl).append("    }")
-                    .append(nl).append("}");
+                load.append(nl)
+                        .append(String.format("        row.%s?.add(m)", f.name()))
+                        .append(nl)
+                        .append("    }")
+                        .append(nl)
+                        .append("}");
             }
         }
         c.var("loadBody", load.toString());
@@ -358,21 +382,23 @@ public class MyBatisServiceFileRules implements CodeRules {
             String n2 = "\n            ";
             String n3 = "\n                ";
             methods.append("\n\n    /**")
-                   .append("\n     * The entity's own collections as a request found them, so writeMembers can")
-                   .append("\n     * tell which of them the request replaced.")
-                   .append("\n     */")
-                   .append(String.format("\n    protected open fun members(entity: %s): Array<Any?> {", entity))
-                   .append("\n        return arrayOf(");
+                    .append("\n     * The entity's own collections as a request found them, so writeMembers can")
+                    .append("\n     * tell which of them the request replaced.")
+                    .append("\n     */")
+                    .append(String.format("\n    protected open fun members(entity: %s): Array<Any?> {", entity))
+                    .append("\n        return arrayOf(");
             for (int i = 0; i < members.size(); i++) {
-                methods.append(i > 0 ? ", " : "").append(syntax.getter("entity", members.get(i).name()));
+                methods.append(i > 0 ? ", " : "")
+                        .append(syntax.getter("entity", members.get(i).name()));
             }
             methods.append(")\n    }")
-                   .append("\n\n    /**")
-                   .append("\n     * Writes the members of the entity's aggregate, which have no service of")
-                   .append("\n     * their own: every one when the entity is new (before is null), and a")
-                   .append("\n     * collection the request replaced in place of the rows it had.")
-                   .append("\n     */")
-                   .append(String.format("\n    protected open fun writeMembers(entity: %s, before: Array<Any?>?) {", entity));
+                    .append("\n\n    /**")
+                    .append("\n     * Writes the members of the entity's aggregate, which have no service of")
+                    .append("\n     * their own: every one when the entity is new (before is null), and a")
+                    .append("\n     * collection the request replaced in place of the rows it had.")
+                    .append("\n     */")
+                    .append(String.format(
+                            "\n    protected open fun writeMembers(entity: %s, before: Array<Any?>?) {", entity));
             for (int i = 0; i < members.size(); i++) {
                 FieldSpec f = members.get(i);
                 FieldSpec back = MyBatisSql.backField(e, f);
@@ -393,17 +419,20 @@ public class MyBatisServiceFileRules implements CodeRules {
                         .append(n2)
                         .append(String.format("for (m in %s ?: emptyList()) {", list))
                         .append(n3)
-                        .append(backId != null
-                                ? syntax.setter("m", backId.name(), syntax.getter("entity", pk.name()))
-                                : syntax.setter("m", back.name(), "entity"));
+                        .append(
+                                backId != null
+                                        ? syntax.setter("m", backId.name(), syntax.getter("entity", pk.name()))
+                                        : syntax.setter("m", back.name(), "entity"));
                 FieldSpec mpk = target.pkField();
                 if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
                     methods.append(n3).append(syntax.setter("m", mpk.name(), "null"));
                 }
                 String genId = MyBatisSql.genIdExpression(mpk);
                 if (genId != null) {
-                    methods.append(n3).append(String.format("if (%s == null) %s", syntax.getter("m", mpk.name()),
-                            syntax.setter("m", mpk.name(), genId)));
+                    methods.append(n3)
+                            .append(String.format(
+                                    "if (%s == null) %s",
+                                    syntax.getter("m", mpk.name()), syntax.setter("m", mpk.name(), genId)));
                 }
                 FieldSpec mVersion = MyBatisSql.version(target);
                 if (mVersion != null && !mVersion.hasDslAny("primitive", "prim")) {
@@ -413,16 +442,21 @@ public class MyBatisServiceFileRules implements CodeRules {
                 StringBuilder memberStamps = new StringBuilder();
                 stamps(syntax, target, "m", n3, memberStamps, new StringBuilder());
                 methods.append(memberStamps);
-                methods.append(n3).append(String.format("%s.insert(m)", mapper))
-                       .append(n2).append("}")
-                       .append(nl).append("}");
+                methods.append(n3)
+                        .append(String.format("%s.insert(m)", mapper))
+                        .append(n2)
+                        .append("}")
+                        .append(nl)
+                        .append("}");
             }
             methods.append("\n    }");
             for (FieldSpec f : members) {
                 FieldSpec back = MyBatisSql.backField(e, f);
-                String mapper = syntax.getter("helper", RuleText.uncapital(e.related(f.coreItemType()).getName()));
-                delete.append(nl).append(String.format("%s.deleteAllBy%s(%s)", mapper, RuleText.capital(back.name()),
-                        pk.name()));
+                String mapper = syntax.getter(
+                        "helper", RuleText.uncapital(e.related(f.coreItemType()).getName()));
+                delete.append(nl)
+                        .append(String.format(
+                                "%s.deleteAllBy%s(%s)", mapper, RuleText.capital(back.name()), pk.name()));
             }
         }
         String before = members.isEmpty() ? "" : nl + "val membersBefore = members(entity)";

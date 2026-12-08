@@ -841,9 +841,10 @@ public final class RulesGenRunner {
                             // (RulesConfig.mybatisBundleOf); the rest are JPA's own.
                             if (RulesConfig.mybatisBundleOf(rule, language) != null) continue;
                             if (rule.contains("mybatis") && rule.trim().endsWith("-kt")) {
-                                String java = rule.trim().substring(0, rule.trim().length() - "-kt".length());
-                                refusal = "its publisher.rules names " + rule + ", which is Kotlin code - name "
-                                        + java + ", or leave publisher.rules out";
+                                String java =
+                                        rule.trim().substring(0, rule.trim().length() - "-kt".length());
+                                refusal = "its publisher.rules names " + rule + ", which is Kotlin code - name " + java
+                                        + ", or leave publisher.rules out";
                                 break;
                             }
                             // A Kotlin build naming a Java architecture bundle: its Kotlin name is the one read.
@@ -2271,7 +2272,8 @@ public final class RulesGenRunner {
             emitPort(spec, target(model.getNamespace("port"), name));
             if (spec.springHttp() && !spec.operations().isEmpty() && !typescript) springPorts.add(spec);
             // A database port of a MyBatis domain runs on MyBatis: a mapper, its XML and the adapter.
-            if ((v3 || kotlin) && !typescript
+            if ((v3 || kotlin)
+                    && !typescript
                     && io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.applies(spec)) {
                 emitMyBatisPort(spec);
             }
@@ -2336,11 +2338,13 @@ public final class RulesGenRunner {
     private void emitMyBatisPort(io.elasticore.base.model.pub.rules.PortSpec spec) {
         String pkg = io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.packageOf(spec);
         String name = spec.getName();
-        emitPortArtifact(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.MAPPER,
-                target(pkg, name + "Mapper"));
+        emitPortArtifact(
+                spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.MAPPER, target(pkg, name + "Mapper"));
         emitPortArtifact(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.XML,
                 ArtifactTarget.resource("src/main/resources", "xml", pkg, name + "Mapper"));
-        emitPortArtifact(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.ADAPTER,
+        emitPortArtifact(
+                spec,
+                io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.ADAPTER,
                 target(pkg, name + "Adapter"));
     }
 
@@ -2583,8 +2587,11 @@ public final class RulesGenRunner {
             spec.config(io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.SEARCH_CONFIG,
                     mybatisSearch.get(spec.searchDtoClassName()));
             String name = spec.getName() + "Repository";
-            emit(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.REPOSITORY,
-                    target(model.getNamespace("repository"), name), "mybatis-mapper");
+            emit(
+                    spec,
+                    io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.REPOSITORY,
+                    target(model.getNamespace("repository"), name),
+                    "mybatis-mapper");
             emit(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.XML,
                     ArtifactTarget.resource("src/main/resources", "xml",
                             model.getNamespace("repository"), name), "mybatis-mapper");
@@ -4037,9 +4044,12 @@ public final class RulesGenRunner {
         }
 
         if (v3) {
-            emit(spec, "entity",
+            emit(
+                    spec,
+                    "entity",
                     ArtifactTarget.java(model.getNamespace("entity"), entityClassName(spec)),
-                    "jpa-entity", "jpa-entity-file");
+                    "jpa-entity",
+                    "jpa-entity-file");
             emitIdentity(spec, model);
 
             if (repositoryOnly && hasPk) {
@@ -4051,23 +4061,29 @@ public final class RulesGenRunner {
                         "jpa-repository-file-v3");
             }
             if (serviced && hasPk) {
-                coreOk = emitSucceeded(spec, "service",
-                        ArtifactTarget.java(model.getNamespace("service"),
-                                String.format("%sCoreService", name)),
+                coreOk = emitSucceeded(
+                        spec,
+                        "service",
+                        ArtifactTarget.java(model.getNamespace("service"), String.format("%sCoreService", name)),
                         "jpa-service-file");
-                emit(spec, "repository",
-                        ArtifactTarget.java(model.getNamespace("repository"),
-                                String.format("%sRepository", name)),
-                        "jpa-repository", "jpa-repository-file-v3");
-                if (coreOk) emit(spec, "service_extend",
-                        ArtifactTarget.java(model.getNamespace("service"),
-                                String.format("%sService", name)),
-                        "spring-service-extend");
+                emit(
+                        spec,
+                        "repository",
+                        ArtifactTarget.java(model.getNamespace("repository"), String.format("%sRepository", name)),
+                        "jpa-repository",
+                        "jpa-repository-file-v3");
+                if (coreOk)
+                    emit(
+                            spec,
+                            "service_extend",
+                            ArtifactTarget.java(model.getNamespace("service"), String.format("%sService", name)),
+                            "spring-service-extend");
             }
             if (exposed && hasPk && coreOk) {
-                emit(spec, "control",
-                        ArtifactTarget.java(model.getNamespace("control"),
-                                String.format("%sController", name)),
+                emit(
+                        spec,
+                        "control",
+                        ArtifactTarget.java(model.getNamespace("control"), String.format("%sController", name)),
                         "spring-controller");
                 contractServed.add(ContractTestSource.key(model, name));
             }
@@ -4102,23 +4118,30 @@ public final class RulesGenRunner {
                         String.join("; ", unsupported)));
                 return;
             }
-            // A root the domain rules split (OrderBase + Order) is written as its base.
-            if (kotlin) {
-                emit(spec, "entity",
-                        target(model.getNamespace("entity"), entityClassName(spec)),
-                        "jpa-entity", "mybatis-entity-file", "jpa-entity-file-kt");
-            } else {
-                emit(spec, "entity",
-                        ArtifactTarget.java(model.getNamespace("entity"), entityClassName(spec)),
-                        "jpa-entity", "mybatis-entity-file");
-            }
-            if (kotlin && serviced && hasPk && spec.testCode()) {
-                // Said, not skipped quietly: Kotlin writes the test for JPA, whose skeleton it is.
-                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
-                        "[%s] testCode is not written for mode: mybatis - no service test is generated for its"
-                                + " entities; test the MyBatis service against a database instead.",
-                        model.getInternalDomainName()));
-            }
+        // A root the domain rules split (OrderBase + Order) is written as its base.
+        if (kotlin) {
+            emit(
+                    spec,
+                    "entity",
+                    target(model.getNamespace("entity"), entityClassName(spec)),
+                    "jpa-entity",
+                    "mybatis-entity-file",
+                    "jpa-entity-file-kt");
+        } else {
+            emit(
+                    spec,
+                    "entity",
+                    ArtifactTarget.java(model.getNamespace("entity"), entityClassName(spec)),
+                    "jpa-entity",
+                    "mybatis-entity-file");
+        }
+        if (kotlin && serviced && hasPk && spec.testCode()) {
+            // Said, not skipped quietly: Kotlin writes the test for JPA, whose skeleton it is.
+            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                    "[%s] testCode is not written for mode: mybatis - no service test is generated for its"
+                            + " entities; test the MyBatis service against a database instead.",
+                    model.getInternalDomainName()));
+        }
             if (repositoryOnly) {
                 io.elasticore.base.util.ConsoleLog.storeLog(
                         "DSL_WARN",
@@ -4131,29 +4154,34 @@ public final class RulesGenRunner {
             serviced = serviced && io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.hasOwnService(name);
             exposed = exposed && serviced;
             if (serviced && hasPk) {
-                coreOk = emitSucceeded(spec, "service",
-                        target(model.getNamespace("service"),
-                                String.format("%sCoreService", name)),
-                        "mybatis-service-file");
+            coreOk = emitSucceeded(
+                    spec,
+                    "service",
+                    target(model.getNamespace("service"), String.format("%sCoreService", name)),
+                    "mybatis-service-file");
                 // The mapper and its XML wait for the search DTO's conditions,
                 // which the DTO pass reads: they are written with the domain.
                 mybatisMapped.add(spec);
-                if (coreOk) emit(spec, "service_extend",
-                        target(model.getNamespace("service"),
-                                String.format("%sService", name)),
+            if (coreOk)
+                emit(
+                        spec,
+                        "service_extend",
+                        target(model.getNamespace("service"), String.format("%sService", name)),
                         "spring-service-extend");
             }
             if (exposed && hasPk && coreOk) {
-                emit(spec, "control",
-                        target(model.getNamespace("control"),
-                                String.format("%sController", name)),
-                        "spring-controller");
+            emit(
+                    spec,
+                    "control",
+                    target(model.getNamespace("control"), String.format("%sController", name)),
+                    "spring-controller");
                 contractServed.add(ContractTestSource.key(model, name));
             }
     }
 
     /** The code 2.x generates for an entity: the compatibility mode's artifacts. */
-    private void generateCompatibleArtifacts(EntitySpec spec, Entity entity, ECoreModel model, String name, boolean hasPk) {
+    private void generateCompatibleArtifacts(
+            EntitySpec spec, Entity entity, ECoreModel model, String name, boolean hasPk) {
         // Compatibility mode: the artifacts whose whole file the rules render.
         // The entity renders through the compat file rules of the configured
         // selection (jpa-entity / jpa-entity-class / jpa-entity-file-compat).

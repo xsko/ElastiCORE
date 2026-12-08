@@ -219,8 +219,14 @@ public class MyBatisMapperRules implements CodeRules {
         String entity = e.getName();
         c.slot("extensions");
         c.varLine("extensions", "")
-                .varLine("extensions", "/** Whether a row has the key: countById, as Spring Data's existsById answers it. */")
-                .varLine("extensions", "fun %sRepository.existsById(id: %s): Boolean = countById(id) > 0", entity, keyType);
+                .varLine(
+                        "extensions",
+                        "/** Whether a row has the key: countById, as Spring Data's existsById answers it. */")
+                .varLine(
+                        "extensions",
+                        "fun %sRepository.existsById(id: %s): Boolean = countById(id) > 0",
+                        entity,
+                        keyType);
         for (FieldSpec back : inbound(e)) {
             EntitySpec root = e.related(back.coreItemType());
             String rootKey = c.syntax().typeName(root.pkField().typeName());
@@ -280,8 +286,7 @@ public class MyBatisMapperRules implements CodeRules {
                     .varLine(
                             "inboundFinders",
                             "/** The row deleted or not (@deleted): what a row that names it checks it by - it still exists. */")
-                    .varLine(
-                            "inboundFinders", "fun findAnyById(@Param(\"id\") id: %s): Optional<%s>", keyType, entity);
+                    .varLine("inboundFinders", "fun findAnyById(@Param(\"id\") id: %s): Optional<%s>", keyType, entity);
         }
 
         MyBatisQueries.interfaceLines(c, e, MyBatisQueries.of(e));

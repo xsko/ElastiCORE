@@ -681,7 +681,10 @@ public final class MyBatisQueries {
                                 .varLine("extensions", "    return PageImpl(rows, pageable, total)")
                                 .varLine("extensions", "}");
                         line(c, "declaredQueries", "")
-                                .varLine("declaredQueries", "/** The rows of %s, a page of them where limit is given. */", q.name)
+                                .varLine(
+                                        "declaredQueries",
+                                        "/** The rows of %s, a page of them where limit is given. */",
+                                        q.name)
                                 .varLine(
                                         "declaredQueries",
                                         "fun %sRows(%s): MutableList<%s>",
@@ -714,7 +717,10 @@ public final class MyBatisQueries {
                                         q.name,
                                         join(args, sort + ", pageable.offset, pageable.pageSize"));
                         line(c, "declaredQueries", "")
-                                .varLine("declaredQueries", "/** The rows of %s, a page of them where limit is given. */", q.name)
+                                .varLine(
+                                        "declaredQueries",
+                                        "/** The rows of %s, a page of them where limit is given. */",
+                                        q.name)
                                 .varLine(
                                         "declaredQueries",
                                         "fun %sRows(%s): MutableList<%s>",
@@ -774,7 +780,10 @@ public final class MyBatisQueries {
                                 .varLine("extensions", "}");
                     }
                     line(c, "declaredQueries", "")
-                            .varLine("declaredQueries", "/** The rows %s reads, each read whole again by its key. */", q.name)
+                            .varLine(
+                                    "declaredQueries",
+                                    "/** The rows %s reads, each read whole again by its key. */",
+                                    q.name)
                             .varLine("declaredQueries", "fun %sRows(%s): MutableList<%s?>", q.name, params, entity);
                     break;
                 }
@@ -786,7 +795,8 @@ public final class MyBatisQueries {
         }
         if (readsWhole(queries)) {
             line(c, "declaredQueries", "")
-                    .varLine("declaredQueries", "/** The rows of these keys, each read whole with the rows it joins. */")
+                    .varLine(
+                            "declaredQueries", "/** The rows of these keys, each read whole with the rows it joins. */")
                     .varLine(
                             "declaredQueries",
                             "fun findAllByIdIn(@Param(\"keys\") keys: Collection<%s>): MutableList<%s>",
@@ -848,7 +858,8 @@ public final class MyBatisQueries {
 
     /** Whether the Kotlin mapper answers this type as nullable: anything but a holder or a primitive. */
     public static boolean kotlinNullable(String type) {
-        return kotlinReturn(io.elasticore.base.model.pub.rules.Syntax.KOTLIN, type).endsWith("?");
+        return kotlinReturn(io.elasticore.base.model.pub.rules.Syntax.KOTLIN, type)
+                .endsWith("?");
     }
 
     /** A slot line, so the calls after it chain on the SourceCode. */
@@ -867,7 +878,8 @@ public final class MyBatisQueries {
         return ": " + (holder ? kt.typeName(t) : kt.nullableType(t));
     }
 
-    private static String kotlinParams(io.elasticore.base.model.pub.rules.Syntax kt, List<Param> params, boolean annotated) {
+    private static String kotlinParams(
+            io.elasticore.base.model.pub.rules.Syntax kt, List<Param> params, boolean annotated) {
         StringBuilder sb = new StringBuilder();
         for (Param p : params) {
             if (sb.length() > 0) sb.append(", ");

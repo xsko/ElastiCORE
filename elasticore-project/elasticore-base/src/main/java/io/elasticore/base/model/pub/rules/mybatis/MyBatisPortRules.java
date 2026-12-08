@@ -694,23 +694,51 @@ public class MyBatisPortRules implements CodeRules {
             body.append(I).append("/** ").append(op.description()).append(" */\n");
             switch (o.kind) {
                 case WRITE:
-                    body.append(I).append("fun ").append(op.name()).append('(').append(params).append("): Int\n\n");
+                    body.append(I)
+                            .append("fun ")
+                            .append(op.name())
+                            .append('(')
+                            .append(params)
+                            .append("): Int\n\n");
                     break;
                 case VALUE:
-                    body.append(I).append("fun ").append(op.name()).append('(').append(params)
-                            .append("): MutableList<").append(kt.typeName(o.returnType)).append(">\n\n");
+                    body.append(I)
+                            .append("fun ")
+                            .append(op.name())
+                            .append('(')
+                            .append(params)
+                            .append("): MutableList<")
+                            .append(kt.typeName(o.returnType))
+                            .append(">\n\n");
                     break;
                 case PAGE:
-                    body.append(I).append("fun ").append(op.name()).append("Rows(")
-                            .append(join(params, "@Param(\"orderBy\") orderBy: String?, @Param(\"offset\") offset: Long,"
-                                    + " @Param(\"limit\") limit: Int"))
-                            .append("): MutableList<").append(kotlinRowType(kt, o)).append(">\n\n");
-                    body.append(I).append("fun ").append(op.name()).append("Count(").append(params).append("): Long\n\n");
+                    body.append(I)
+                            .append("fun ")
+                            .append(op.name())
+                            .append("Rows(")
+                            .append(join(
+                                    params,
+                                    "@Param(\"orderBy\") orderBy: String?, @Param(\"offset\") offset: Long,"
+                                            + " @Param(\"limit\") limit: Int"))
+                            .append("): MutableList<")
+                            .append(kotlinRowType(kt, o))
+                            .append(">\n\n");
+                    body.append(I)
+                            .append("fun ")
+                            .append(op.name())
+                            .append("Count(")
+                            .append(params)
+                            .append("): Long\n\n");
                     break;
                 default:
-                    body.append(I).append("fun ").append(op.name()).append('(')
+                    body.append(I)
+                            .append("fun ")
+                            .append(op.name())
+                            .append('(')
                             .append(o.sorts ? join(params, "@Param(\"orderBy\") orderBy: String?") : params)
-                            .append("): MutableList<").append(kotlinRowType(kt, o)).append(">\n\n");
+                            .append("): MutableList<")
+                            .append(kotlinRowType(kt, o))
+                            .append(">\n\n");
             }
         }
         c.var("packageName", packageOf(p))
@@ -740,7 +768,9 @@ public class MyBatisPortRules implements CodeRules {
             boolean answers = !"void".equals(op.returnType().trim());
             // As the port declares it (PortBaseRules): what it answers may be absent.
             String returns = answers ? kt.nullableType(op.returnType()) : "void";
-            body.append('\n').append(I).append(kt.methodSignature("override", returns, op.name(), sig.toString()))
+            body.append('\n')
+                    .append(I)
+                    .append(kt.methodSignature("override", returns, op.name(), sig.toString()))
                     .append(" {\n");
             String call = args.toString();
             String input = input(o);
@@ -748,46 +778,90 @@ public class MyBatisPortRules implements CodeRules {
             switch (o.kind) {
                 case WRITE: {
                     if (o.batch) {
-                        body.append(i2).append("var portTotal = 0\n")
-                                .append(i2).append("for (portRow in ").append(kt.escapeName(o.op.params().get(0)[1]))
-                                .append(") portTotal += mapper.").append(op.name()).append("(portRow)\n");
+                        body.append(i2)
+                                .append("var portTotal = 0\n")
+                                .append(i2)
+                                .append("for (portRow in ")
+                                .append(kt.escapeName(o.op.params().get(0)[1]))
+                                .append(") portTotal += mapper.")
+                                .append(op.name())
+                                .append("(portRow)\n");
                         if (answers) body.append(i2).append("return portTotal\n");
                     } else {
-                        body.append(i2).append(answers ? "return " : "").append("mapper.").append(op.name()).append('(')
-                                .append(call).append(")\n");
+                        body.append(i2)
+                                .append(answers ? "return " : "")
+                                .append("mapper.")
+                                .append(op.name())
+                                .append('(')
+                                .append(call)
+                                .append(")\n");
                     }
                     break;
                 }
                 case VALUE:
-                    body.append(i2).append("val portRows = mapper.").append(op.name()).append('(').append(call).append(")\n")
-                            .append(i2).append("return if (portRows.isEmpty()) null else portRows[0]\n");
+                    body.append(i2)
+                            .append("val portRows = mapper.")
+                            .append(op.name())
+                            .append('(')
+                            .append(call)
+                            .append(")\n")
+                            .append(i2)
+                            .append("return if (portRows.isEmpty()) null else portRows[0]\n");
                     break;
                 case PAGE:
-                    body.append(i2).append("val portInput: Any? = ").append(input).append('\n')
-                            .append(i2).append("val portPage = PortRows.pageable(").append(pageableOf(o)).append(")\n")
-                            .append(i2).append("val portTotal = mapper.").append(op.name()).append("Count(").append(call)
+                    body.append(i2)
+                            .append("val portInput: Any? = ")
+                            .append(input)
+                            .append('\n')
+                            .append(i2)
+                            .append("val portPage = PortRows.pageable(")
+                            .append(pageableOf(o))
                             .append(")\n")
-                            .append(i2).append("val portRows = mapper.").append(op.name()).append("Rows(")
+                            .append(i2)
+                            .append("val portTotal = mapper.")
+                            .append(op.name())
+                            .append("Count(")
+                            .append(call)
+                            .append(")\n")
+                            .append(i2)
+                            .append("val portRows = mapper.")
+                            .append(op.name())
+                            .append("Rows(")
                             .append(join(call, orderBy(o, "portInput") + ", portPage.offset, portPage.pageSize"))
                             .append(")\n")
-                            .append(i2).append("return PageImpl(")
-                            .append(o.values ? "portRows" : "PortRows." + (o.item.indexOf('<') >= 0 ? "listOf" : "list")
-                                    + "(portRows, " + kt.javaClassLiteral(kt.typeName(erasure(o.item))) + ")")
+                            .append(i2)
+                            .append("return PageImpl(")
+                            .append(
+                                    o.values
+                                            ? "portRows"
+                                            : "PortRows." + (o.item.indexOf('<') >= 0 ? "listOf" : "list")
+                                                    + "(portRows, " + kt.javaClassLiteral(kt.typeName(erasure(o.item)))
+                                                    + ")")
                             .append(", portPage, portTotal)\n");
                     break;
                 case LIST: {
                     String rows = "mapper." + op.name() + "(" + (o.sorts ? join(call, orderBy(o, input)) : call) + ")";
-                    body.append(i2).append("return ")
-                            .append(o.values ? rows : "PortRows." + (o.item.indexOf('<') >= 0 ? "listOf" : "list") + "("
-                                    + rows + ", " + kt.javaClassLiteral(kt.typeName(erasure(o.item))) + ")")
+                    body.append(i2)
+                            .append("return ")
+                            .append(
+                                    o.values
+                                            ? rows
+                                            : "PortRows." + (o.item.indexOf('<') >= 0 ? "listOf" : "list") + "(" + rows
+                                                    + ", " + kt.javaClassLiteral(kt.typeName(erasure(o.item))) + ")")
                             .append('\n');
                     break;
                 }
                 default:
-                    body.append(i2).append("return PortRows.").append(o.returnType.indexOf('<') >= 0 ? "firstOf" : "first")
-                            .append("(mapper.").append(op.name()).append('(')
-                            .append(o.sorts ? join(call, orderBy(o, input)) : call).append("), ")
-                            .append(kt.javaClassLiteral(kt.typeName(erasure(o.returnType)))).append(")\n");
+                    body.append(i2)
+                            .append("return PortRows.")
+                            .append(o.returnType.indexOf('<') >= 0 ? "firstOf" : "first")
+                            .append("(mapper.")
+                            .append(op.name())
+                            .append('(')
+                            .append(o.sorts ? join(call, orderBy(o, input)) : call)
+                            .append("), ")
+                            .append(kt.javaClassLiteral(kt.typeName(erasure(o.returnType))))
+                            .append(")\n");
             }
             body.append(I).append("}\n");
         }
@@ -811,7 +885,11 @@ public class MyBatisPortRules implements CodeRules {
         for (String[] param : o.op.params()) {
             if (paging(param)) continue;
             if (sb.length() > 0) sb.append(", ");
-            sb.append("@Param(\"").append(param[1]).append("\") ").append(kt.escapeName(param[1])).append(": ")
+            sb.append("@Param(\"")
+                    .append(param[1])
+                    .append("\") ")
+                    .append(kt.escapeName(param[1]))
+                    .append(": ")
                     .append(kt.nullableType(param[0]));
         }
         return sb.toString();

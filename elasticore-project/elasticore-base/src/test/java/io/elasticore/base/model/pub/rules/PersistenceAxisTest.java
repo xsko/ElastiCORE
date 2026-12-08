@@ -161,28 +161,43 @@ public class PersistenceAxisTest {
         assertEquals("ddd-mybatis-springboot", RulesConfig.mybatisBundleOf("ddd-springboot"));
         assertEquals(RulesConfig.MYBATIS_BUNDLE, RulesConfig.mybatisBundleOf("jpa-springboot-v3"));
         // And in Kotlin (issue 411).
-        assertEquals(RulesConfig.MYBATIS_BUNDLE_KT, RulesConfig.bundleFor(
-                RulesConfig.Architecture.LAYERED, RulesConfig.Language.KOTLIN, RulesConfig.Persistence.MYBATIS));
-        assertEquals("ddd-mybatis-springboot-kt", RulesConfig.bundleFor(
-                RulesConfig.Architecture.DOMAIN_MODEL, RulesConfig.Language.KOTLIN, RulesConfig.Persistence.MYBATIS));
-        assertEquals("hexagonal-mybatis-springboot-kt", RulesConfig.bundleFor(
-                RulesConfig.Architecture.HEXAGONAL, RulesConfig.Language.KOTLIN, RulesConfig.Persistence.MYBATIS));
+        assertEquals(
+                RulesConfig.MYBATIS_BUNDLE_KT,
+                RulesConfig.bundleFor(
+                        RulesConfig.Architecture.LAYERED,
+                        RulesConfig.Language.KOTLIN,
+                        RulesConfig.Persistence.MYBATIS));
+        assertEquals(
+                "ddd-mybatis-springboot-kt",
+                RulesConfig.bundleFor(
+                        RulesConfig.Architecture.DOMAIN_MODEL,
+                        RulesConfig.Language.KOTLIN,
+                        RulesConfig.Persistence.MYBATIS));
+        assertEquals(
+                "hexagonal-mybatis-springboot-kt",
+                RulesConfig.bundleFor(
+                        RulesConfig.Architecture.HEXAGONAL,
+                        RulesConfig.Language.KOTLIN,
+                        RulesConfig.Persistence.MYBATIS));
         assertNull(RulesConfig.mybatisRefusal(RulesConfig.Architecture.HEXAGONAL, RulesConfig.Language.KOTLIN));
         // A Kotlin run reads the Kotlin bundles as the Kotlin MyBatis ones, and the Java ones as before.
         for (String kt : new String[] {"jpa-springboot-kt", RulesConfig.MYBATIS_BUNDLE_KT}) {
             assertEquals(RulesConfig.MYBATIS_BUNDLE_KT, RulesConfig.mybatisBundleOf(kt, RulesConfig.Language.KOTLIN));
         }
-        assertEquals("ddd-mybatis-springboot-kt",
+        assertEquals(
+                "ddd-mybatis-springboot-kt",
                 RulesConfig.mybatisBundleOf("ddd-springboot-kt", RulesConfig.Language.KOTLIN));
-        assertEquals("hexagonal-mybatis-springboot-kt",
+        assertEquals(
+                "hexagonal-mybatis-springboot-kt",
                 RulesConfig.mybatisBundleOf("hexagonal-mybatis-springboot-kt", RulesConfig.Language.KOTLIN));
         assertNull(RulesConfig.mybatisBundleOf("hexagonal-springboot", RulesConfig.Language.KOTLIN));
         assertNull(RulesConfig.mybatisBundleOf(null, RulesConfig.Language.KOTLIN));
-        assertEquals("ddd-mybatis-springboot",
-                RulesConfig.mybatisBundleOf("ddd-springboot", RulesConfig.Language.JAVA));
+        assertEquals(
+                "ddd-mybatis-springboot", RulesConfig.mybatisBundleOf("ddd-springboot", RulesConfig.Language.JAVA));
         assertEquals(RulesConfig.MYBATIS_BUNDLE_KT, RulesConfig.kotlinCounterpartOf(RulesConfig.MYBATIS_BUNDLE));
         assertEquals("ddd-mybatis-springboot-kt", RulesConfig.kotlinCounterpartOf("ddd-mybatis-springboot"));
-        assertEquals("hexagonal-mybatis-springboot-kt", RulesConfig.kotlinCounterpartOf("hexagonal-mybatis-springboot"));
+        assertEquals(
+                "hexagonal-mybatis-springboot-kt", RulesConfig.kotlinCounterpartOf("hexagonal-mybatis-springboot"));
         // The browser's model is the same whatever the server stores it in.
         assertEquals("ts-model", RulesConfig.bundleFor(
                 RulesConfig.Architecture.LAYERED, RulesConfig.Language.TYPESCRIPT, RulesConfig.Persistence.MYBATIS));
