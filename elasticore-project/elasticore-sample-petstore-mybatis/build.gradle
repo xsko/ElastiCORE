@@ -56,9 +56,9 @@ repositories {
 }
 
 dependencies {
-	implementation platform('org.springframework.boot:spring-boot-dependencies:4.0.8')
-	annotationProcessor platform('org.springframework.boot:spring-boot-dependencies:4.0.8')
-	testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.0.8')
+	implementation platform('org.springframework.boot:spring-boot-dependencies:4.0.10')
+	annotationProcessor platform('org.springframework.boot:spring-boot-dependencies:4.0.10')
+	testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.0.10')
 
 	// What a MyBatis project declares: MyBatis and Spring Data's paging types,
 	// and no JPA - the runtime library does not bring it either.

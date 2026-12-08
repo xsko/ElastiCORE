@@ -1007,7 +1007,7 @@ The status codes are the same as before.
   ```
   For Kotlin, `@org.springframework.context.annotation.Import(io.elasticore.springboot3.validation.RequestShapeErrors::class)`.
 - It needs Spring Framework 6.1 (Spring Boot 3.2) or later (`NoResourceFoundException`, `HandlerMethodValidationException`).
-  The samples are checked with Spring Boot 3.3.2 and 4.0.8.
+  The samples are checked with Spring Boot 3.3.2 and 4.0.10.
 - **A call to another system fails (502)**: when the code that called a port decides that it failed, it throws `io.elasticore.springboot3.http.PortCallException`.
   `ShopApiErrors` answers 502 with `"code": "upstream"`. When to treat what as a failure is in
   `elasticore-dsl-port-guide.md` 2.8.

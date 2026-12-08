@@ -32,7 +32,7 @@ Spring Web, Spring Data JPA, Validation, Lombok, H2 를 고릅니다(기본값�
 
 | Spring Boot 4 | Spring Boot 3 |
 |---|---|
-| Boot 플러그인 `4.0.8` | `3.5.16` |
+| Boot 플러그인 `4.0.10` | `3.5.16` |
 | `io.elasticore.springboot4:elasticore-springboot4` | `io.elasticore.springboot3:elasticore-springboot3` |
 | `spring-boot-starter-webmvc` | `spring-boot-starter-web` |
 | springdoc `3.0.3` | `2.8.17` |
