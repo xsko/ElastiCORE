@@ -1,3 +1,166 @@
+## 3.1.0-rc2
+
+### New Features (MongoDB - the domain model and the hexagon)
+
+#### `mode: mongo` is generated with `architecture = 'ddd'` and `'hexagonal'`, in Java and Kotlin
+- Why (issue 412): a MongoDB domain stopped the build under ddd and hexagonal (`[elcore3] domain '<d>' is mode: mongo, but
+  MongoDB code is written layered ...`). Behaviour classes, repository ports, `@invariant`, domain events and the outbox
+  existed for JPA and MyBatis only, while every DSL word is meant to work in every mode.
+- Now: four bundles - `ddd-mongo-springboot`, `hexagonal-mongo-springboot`, `ddd-mongo-springboot-kt`,
+  `hexagonal-mongo-springboot-kt` - the MongoDB layered bundle with the domain rules on top and the new rule set
+  `mongo-ddd`, chosen by `architecture` + `mode: mongo` as the MyBatis ones are; a domain naming `ddd-springboot` or
+  `hexagonal-springboot` (and their `-kt`) in its env.yml gets the MongoDB one, and one naming a `ddd-*` / `hex-*` set
+  without `mongo-ddd` is refused with the reason, as over MyBatis.
+  - A member of an aggregate is a nested document of its root, whatever `@service` it declares: no collection,
+    repository or API of its own, so a root is one document and its save is atomic by itself.
+  - The root implements `io.elasticore.springboot3.domain.Lifecycle` with the methods the domain rules mark with JPA's
+    callbacks (the MyBatis code's mechanism, now `AggregateLifecycle`, shared by both); Spring Data's mapping stays and
+    its event annotations go.
+  - The repository adapter (over the `MongoRepository` and `MongoTemplate`) calls the Lifecycle, draws the keys of the
+    root and of new members (`@sequence`, `@genid`), stamps the times, inserts or saves (the version compared, 409),
+    publishes the events once the document is written, hands each member the way back to its root on a read, and is the
+    `Lookup.Source` of its root. The query port takes the search DTO, as over MyBatis.
+  - Another aggregate named by its id stores the id; the object is read with the document by that id
+    (`@ReadOnlyProperty @DocumentReference(lookup = "{ '_id' : ?#{#self.customerId} }")`, lazily in Java), so a DTO's
+    `@ref(customer.firstName)` is filled.
+  - Commands load through the domain port and refuse a missing row with `NotFoundException`; nothing is discarded on a
+    refusal (MongoDB reads a new object each time).
+  - The outbox, on the owner's decision for this issue: with `outbox: true` the services' writes and the commands run in
+    a MongoDB transaction on the domain's own manager (`<domain>MongoTransactionManager`, declared by the generated
+    `<Domain>OutboxTransactions` and named by every `@Transactional` and adapter of the domain, so another store's
+    manager is never taken for it), so the event is recorded with the change or not at all. This needs a replica set,
+    MongoDB 4.4 or later (one node with `--replSet` is enough); it is generated, not refused, and the generated
+    configuration warns at startup when the server is neither a replica set nor a sharded cluster, and when the
+    application has a database whose transaction manager Spring Boot now leaves out. The message is a document numbered
+    from a sequence drawn outside the transaction (two writes at once do not conflict on its counter), and the relay
+    writes each message it changes, not one transaction per batch (MongoDB aborts a transaction after 60 s by default,
+    which would resend a slow batch forever). The manager is written with `mongo-ddd` whenever `outbox: true`, whatever
+    else a custom selection names. Without the outbox nothing is transactional, as in the layered MongoDB code (an
+    `@TransactionalEventListener` then needs `fallbackExecution = true`).
+  - Said, not stopped: the repository DSL's queries (`repository.yml`) are not written under MongoDB ddd/hexagonal
+    (`[<D>] repository <E>: under mode: mongo the repository DSL's queries are not written, and the ports leave them out
+    ...`).
+- Also: under MongoDB a search through one member held by a to-one relation (`vipProfile.profileId`, which the search DTO
+  derives) searches the nested document instead of stopping the build; `@deleted` on a root whose members are nested
+  documents is no longer refused (the delete keeps the document, members included).
+- Unchanged: JPA and MyBatis output (the MyBatis Lifecycle code moved to `AggregateLifecycle` and writes what it wrote),
+  the layered MongoDB output, the 2.x output. A command's `@Transactional` and its `EntityNotFoundException` are what
+  they were for JPA and MyBatis.
+- Checked: `elasticore-template-ddd-mongo` (Java; shop hexagonal with the outbox, billing ddd) and
+  `elasticore-template-kt-ddd-mongo` (Kotlin, the same blueprint and tests) generated, compiled and run against a
+  MongoDB 7.0 single-node replica set: one document per aggregate (stored documents read back), invariants on create and
+  update, references by identity (404), a stale version (409), commands and their refusals (409), a lifecycle with
+  stamps and `@deleted`, an event recorded in the outbox and relayed, a change refused at commit leaving neither the
+  document nor the message, billing's listener writing a receipt, the ports and the Lookup; the generated
+  `ShopArchitectureTest`. On a standalone server the startup warning was seen and the writes failed as said.
+  `MongoGenerationTest` (ddd, hexagonal, Kotlin, the outbox, the refusal without `mongo-ddd`, repository queries),
+  `PersistenceAxisTest`, `RefusedWriteGenerationTest`, `DefaultGenerationTest`, `elcoreRulesCheck -Pstrict`
+  (158 MATCH / 0 DIFF / 2 ACCEPTED), `elcoreTreeCheck` (0 / 0 / 0).
+- Files: `RulesConfig`, `RuleCatalog`, `RulesGenRunner`, `MongoDddRules` (new), `AggregateLifecycle` (new),
+  `MyBatisDddRules`, `DddMongoPorts` / `DddMongoPortsKt` (new), `DddMyBatisPorts`, `DddRepositoryPortRules`,
+  `DddReferenceRules`, `DddCommandRules`, `DddOutboxRules`, `MongoRepositoryRules`, `SoftDelete`, templates
+  `mongo_port_service`, `mongo_repositoryAdapter`, `mongo_outboxMessage`, `mongo_outboxRepository`, `mongo_outboxRelay`,
+  `mongo_outboxTransactions` (v3 and kt), samples `elasticore-template-ddd-mongo` and `elasticore-template-kt-ddd-mongo`,
+  environment, rule and DSL guides (en, ko).
+
+### New Features (MyBatis - Kotlin)
+
+#### `mode: mybatis` is generated in Kotlin: `language = 'kotlin'`, layered, ddd and hexagonal
+- Why (issue 411): a Kotlin build over MyBatis stopped (`[elcore3] domain '<d>' is mode: mybatis, but MyBatis code is
+  written in Java; language = 'kotlin' is generated for JPA only. No source was written.`). Every DSL word is meant to work
+  in every mode, and a Kotlin team on MyBatis could not use the generator.
+- Now: three bundles - `mybatis-springboot-kt`, `ddd-mybatis-springboot-kt`, `hexagonal-mybatis-springboot-kt` - chosen by
+  `architecture`, `language` and `mode` as the Java ones are; a Kotlin domain naming `jpa-springboot-kt`, `ddd-springboot-kt` or
+  `hexagonal-springboot-kt` (in `publisher.rules` or `publisher.rules.kt`) gets the MyBatis one. Nothing in the DSL changes: no new
+  word, setting or option.
+  - The XML, the schema and the DDL are the Java ones, byte for byte (the `kt/` skeletons `mybatis_xml`, `mybatis_schema`,
+    `mybatis_portXml` are copies of the `v3/` ones).
+  - The entity is a Kotlin class of `var` properties (the Kotlin entity shell, without Lombok or JPA), which MyBatis fills
+    through its no-arg constructor.
+  - The mapper is a Kotlin interface whose functions are its statements. MyBatis runs only the interface's own functions, and
+    a body in a Kotlin interface is not a JVM default method unless the build says `-Xjvm-default=all`; so what the Java
+    interface writes as a `default` method is an extension function in the same file (`existsById`, a declared query's page,
+    an `existsBy...`, a native query's rows read whole, `whole`), and what it writes as a `static` one (`SORT_COLUMNS`,
+    `hasCondition`, `orderBy`) is the interface's `companion object`, each function `@JvmStatic`. No compiler flag is needed.
+    The generated callers import the extensions; the repository adapter, in another package, imports them by name.
+  - The layered service (`kt/mybatis_service.tmpl`) keeps the Java service's methods and signatures: the collections read for
+    a page of rows in batches of 500 keys, the members written, replaced and deleted with their root, the stamps, the version
+    check, the refused write discarded (`RefusedWrite`).
+  - ddd and hexagonal: the root implements `Lifecycle` (`AggregateLifecycle`, as in Java and over MongoDB), the query port takes
+    the search DTO and holds the declared queries, the application service takes the ports and the `Lookup`, and the repository
+    adapter (`DddMyBatisPortsKt`, new) does what the Java one does - INSERT or a versioned UPDATE, members against the stored
+    rows, to-one members before the root, the delete's version lock, a derived delete row by row, the events published,
+    `Lookup.Source`.
+  - A dbms port is a Kotlin mapper and adapter; the outbox is a Kotlin mapper (`save` and the relay's read are extensions),
+    message and relay.
+- Said, not stopped: `testCode` writes no service test under MyBatis in Kotlin (its skeleton is JPA's), once per domain.
+- Refused, with the bundle to name: a Java build naming `mybatis-springboot-kt` (and the other Kotlin MyBatis bundles) in
+  `publisher.rules`; a Kotlin build naming a Java or JPA rule set there; `ddd-*`/`hex-*` sets without `mybatis-ddd`, as in Java.
+- Unchanged: the Java MyBatis output and every other output - `elasticore-template-mybatis`, `-ddd-mybatis`,
+  `elasticore-sample-petstore-mybatis`, `elasticore-template-kt`, `-mongo`, `-kt-mongo`, `-ddd-mongo`, `-kt-ddd-mongo`,
+  `elasticore-template-ddd` and `elasticore-sample-petstore` regenerate byte-identical to the previous commit. The per-entity
+  generation of the runner was split into methods (the MyBatis and the 2.x-compatible artifacts); what each writes is the same.
+- Checked: `elasticore-template-kt-mybatis` (new: `elasticore-template-mybatis`'s shop and its HTTP tests - not its
+  `MigrationTest`, which checks the DDL and not the language - and a cart domain whose basket holds member lines and is read with
+  tags through `@joinBy`, `CartApiTest`) - generated, compiled, 21 tests on H2; `elasticore-template-kt-ddd-mybatis`
+  (new: `elasticore-template-ddd-mybatis`'s blueprint - shop hexagonal with the outbox, ports and declared queries, billing ddd,
+  catalog layered - and its tests, run against the Kotlin application) - generated, compiled, 149 tests on H2, among them the
+  generated Kotlin contract tests and `ShopArchitectureTest`. Of the Java tests, `BoundaryInvariantTest` (it reads the Java
+  sources) and `ValueObjectTest` (Lombok's value object) are left out: the Kotlin value object is the Kotlin JPA one; a factory
+  is a Kotlin `object`. Both samples run on Oracle, PostgreSQL and SQL Server in CI's database job (`dbTest`).
+  `MyBatisGenerationTest` (Kotlin: the mapper, extensions and companion, the XML equal to Java's, collections and members,
+  declared queries, the hexagon and its adapter, to-one members and versions, a dbms port, the outbox, the refusals),
+  `PageSizeBoundTest` (Kotlin MyBatis, layered and hexagonal),
+  `PersistenceAxisTest`; `elcoreRulesCheck -Pstrict` (158 MATCH / 0 DIFF / 2 ACCEPTED), `elcoreTreeCheck` (0 / 0 / 0).
+- Files: `RulesConfig`, `RuleCatalog`, `RulesGenRunner`, `MyBatisEntityFileRules`, `MyBatisMapperRules`, `MyBatisQueries`,
+  `MyBatisServiceFileRules`, `MyBatisDddRules`, `MyBatisPortRules`, `DddMyBatisPorts`, `DddMyBatisPortsKt` (new); templates
+  `kt/mybatis_*.tmpl` (new); samples `elasticore-template-kt-mybatis` and `elasticore-template-kt-ddd-mybatis` (new); CI's database
+  job; environment and rule guides (en, ko) 2.3 and the bundle tables.
+
+### Bug Fixes (Gradle plugin - continuous build)
+
+#### A save under `gradle -t` no longer runs a second build for the copied guides
+- Why: `elcoreReloadTrigger` took each module's main output - classes and resources - as its inputs, so a continuous
+  build watched `build/resources/main`, which `processResources` writes again in the same build, the guides generation
+  copies into the blueprint included. After a save, Gradle often reported `blueprint/elasticore-rule-guide.md` or
+  `elasticore-rule-dev-guide.md` there as modified and ran a second build (`elcore3` again, about a second, no
+  restart) - 5 of 8 saves in the report (issue 450).
+- After: the trigger's inputs leave `blueprint/*.md` of the resources output out - the guides and
+  `elasticore-guide-index.md`, which the application does not read. Classes, every other resource, and the
+  blueprint's model files still touch the trigger.
+- Not changed: what any task writes; the trigger file and when DevTools restarts on a class or resource change.
+- Checked: `ElastiCorePluginTest.theReloadTriggerLeavesTheCopiedGuidesOut` (TestKit; fails before the change):
+  rewritten guides rerun `processResources` and leave `elcoreReloadTrigger` up to date; a changed class and a changed
+  model file still run it. `theReloadTriggerFollowsTheBuild` and `theReloadTriggerFollowsEveryModule` pass.
+- Files: `ElastiCorePlugin.java` (`reloadTrigger`, `withoutGuides`), `elasticore-rule-guide.md` (en, ko),
+  `ElastiCorePluginTest`.
+
+### New Features (elcoreValidate - a report for tools)
+
+#### `elcoreValidate` writes `build/elasticore/validate.json` next to `validate.md`
+- Why (issue 400): `validate.md` is written for a person. CI annotations, an IDE, the agent kit's hooks or the live
+  model's check had to parse its prose, or the console, to learn what failed.
+- Now: the same findings, one JSON object each, from the same lists `validate.md` is written from - nothing is
+  computed again. Top level: `version` (1), `result` (`PASSED` / `FAILED`, as the exit code), `strict`,
+  `generationFailed`, `reasons` (the reasons `validate.md` gives), `counts` and `findings`. A finding has `kind`
+  (`modelCheckFailure`, `stale`, `noLongerProduced`, `migration`, `conflict`, `dslWarning`, `edited`, `notChecked`,
+  `removedDsl`, `note`), then `file` (relative to the project) or `message` (the text the build prints), `fails` (it
+  fails this run) and `strictFails` (it fails a run with `-Pstrict`). DSL warnings are listed with their text - in
+  `validate.md` they are only counted - so the unknown-annotation warning (issue 399) and the unclosed-bracket
+  warning (issue 449) reach a tool as they are printed. The format is versioned: within version 1 a field or a kind
+  may be added; one renamed, removed or given another meaning raises it. A run that stops before it reports leaves no
+  earlier `validate.json`, as it leaves no earlier `validate.md`.
+- Unchanged: `validate.md`, byte for byte (the pet store's `-Pstrict` report compared against main), the console
+  lines, the exit code, and every generated file. No code per warning and no YAML line yet: warnings are sentences
+  raised in many places; a `code` and a `line` can be added within version 1 later.
+- Checked: `ValidateTest` - a clean project (version 1, `PASSED`, no finding, every count 0, `validate.md` as
+  before), a DSL warning and an unclosed bracket (findings with the console's text, `fails` only with `-Pstrict`,
+  `validate.md` as before), a stale file and files no longer produced (findings with their paths, the same as
+  `validate.md`'s), and a run that stops removing an earlier `validate.json`; all four failed before the change.
+  `elcoreValidate` on the pet store sample, with and without `-Pstrict`.
+- Files: `ValidateJson` (new), `RulesGenRunner`, `ElastiCorePlugin` (the task description), `ValidateTest`, rule guide
+  (en, ko).
+
 ## 3.1.0-rc1
 
 ### Changes (contributing - CI time and the mutation gate)
@@ -1433,6 +1596,135 @@
 - Files: `UpgradeNotes.java`, `UpgradeSection.java` (new), `RulesGenRunner.java`, `MigrationPreview.java`,
   `ServiceAccessRules.java`, `HtmlRules.java`, `ServiceStateRules.java`, `MyBatisSearchRules.java`, `ElastiCorePlugin.java` (task description);
   `UpgradeSectionTest.java` (new), `MigrationCheckTest.java`; `elasticore-migration-guide.md` (en, ko).
+
+## 3.0.261207
+
+### Bug Fixes (v3 lifecycle commands - a parameter named as a secret field)
+
+#### A lifecycle move no longer stores a `@password`, `@writeonly` or `@nooutput` field from a parameter of its name
+- Why: since 3.0.261117-rc17 (issue 170) a command parameter named as a field of the entity, of the same type, is
+  stored by the generated move. That included a `@password` field: a command that asks for the current password to
+  confirm (`withdraw: password: string(255)`) wrote it into the field as it came, unhashed - the generated `save`
+  hashes a password, the move did not - and the build said nothing, as it does for every other parameter the move
+  does not keep.
+- Before: `MemberBase.withdraw(String password, String confirmText)` did `moveStatus(...); this.password = password;`,
+  and the build warned only about `confirmText`.
+- After: the move never fills a `@password`, `@writeonly` or `@nooutput` field. Such a parameter is treated as any
+  other one the move does not keep - the warning names it, with the reason:
+  `Member.withdraw(password, confirmText): the generated move does not keep password, confirmText - ...; password is
+  a @password field: the move does not store it; if the command sets a new password, hash it through PasswordHasher
+  and store it in your own code`. A command that overrides the move in the behaviour class is not warned, as before.
+  Java and Kotlin, JPA and MyBatis, ddd and hexagonal (one rule writes every move). 2.x output is unchanged: moves are
+  3.0 code only.
+- Checked: `CommandParamKeptTest` - Java hexagonal JPA, Kotlin hexagonal JPA and Java ddd MyBatis generate `withdraw`
+  without `this.password` / `this.pin` while a same-named plain field (`withdrawReason`) is still kept, and the warning
+  names both secret fields; the new tests fail without the change. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF /
+  2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `DddStateRules.java`, `CommandParamKeptTest.java`, `elasticore-dsl-guide.md` (en, ko).
+
+### Bug Fixes (elcoreMigrationCheck - the DDL and orm.xml)
+
+#### elcoreMigrationCheck no longer lists the project DDL or orm.xml as removed
+- Why: the check does not run the DDL step nor write `orm.xml` (`mapping: xml`). A project with
+  `ddl { databases = ['postgresql']; migration = 'flyway' }`, generated by ElastiCORE itself (reported on 3.1.0-rc1;
+  the 3.0 check has the same code), got
+  `src/main/resources/db/schema-postgresql.sql  REMOVED(the DSL no longer produces it)`, `removed: 1`, and the file
+  under "Removed", while `elcore3` right after left it `UNCHANGED` (issue 448).
+  `META-INF/orm.xml` under `mapping: xml` was listed the same way.
+- After: the files those steps write - the full schema of each database (`db/schema-<db>.sql`, `db/<domain>/` for a
+  `ddl.separate` domain) and each module's `META-INF/orm.xml` (or `elasticore-orm.xml`) - are listed under a section
+  "Not checked - written by the DDL step or as orm.xml" and printed as `not checked`, never as removed. Their paths
+  come from the same grouping the DDL step uses (`DdlRun.schemaFiles`), without reading a table. A file the DSL no
+  longer produces is still listed as removed.
+- Not changed: what `elcore3` writes or removes, and `elcoreValidate`, which runs both steps and checks their files.
+- Checked: `MigrationCheckDdlTest` (fails before the change): a project with the DDL on (PostgreSQL, Flyway) and one
+  with `mapping: xml` (Boot 4), each generated and then checked - no `REMOVED` line for the schema or `orm.xml`,
+  `removed: 0`, both in "Not checked", nothing written; an entity taken out of the DSL is listed as removed while the
+  schema is not, and the build after it keeps the schema. `MigrationCheckTest`, `ValidateTest`, `DdlMigrationTest`
+  pass.
+- Files: `RulesGenRunner.java` (`removeUnused`, `ddlAndOrmFiles`, `finishMigrationCheck`), `DdlRun.java` (`groups`,
+  `schemaFiles`), `MigrationPreview.java`, `elasticore-migration-guide.md` (en, ko), `MigrationCheckDdlTest`.
+
+### Bug Fixes (v3 search - page size)
+
+#### A search answers a page of at most 1000 rows, or `@expose(maxPageSize=N)`
+- Why: `PageableObject.getPageable()` refused a `pageSize` below 1 and nothing above. The search DTO builds the
+  `PageRequest` itself, so Spring Data's `spring.data.web.pageable.max-page-size` does not apply:
+  `POST /api/<domain>/<entity>/search {"pageSize":100000000}` answered 200 with every row - one request read a whole
+  table, and a public search needs no account.
+- After: `getPageable()` answers a `pageSize` above the search's maximum with a 400, as it answers one below 1:
+  `pageSize must be at most 1000, not 100000000`. The maximum is 1000, or the entity's `@expose(maxPageSize=N)` (an
+  option of the existing annotation), and never less than the search's own default page size (`@expose(2000)` answers
+  up to 2000). The generated `PageableObject` (Java and Kotlin) gains `maxPageSize()` (1000); a search DTO whose maximum
+  is another number overrides it - nothing changes in the search DTOs of an entity that says nothing. Every 3.0
+  combination goes through `getPageable()` - JPA, MyBatis and MongoDB, Java and Kotlin, layered, ddd and hexagonal - and so do
+  the ports that page with a search DTO. `POST /export` under `maxPageSize` reads pages no larger than it. A
+  `maxPageSize` that is not a whole number 1 or more is a DSL warning and the search keeps 1000.
+- The runtime library's `io.elasticore.springboot3.dto.PageableObject` (the `interface.pageable` that the init wizard
+  writes into env.yml) checks the same bounds, below 1 included, which it did not check at all. Its own
+  `maxPageSize()` has no bound, so a 2.x-compatible search DTO on it pages as before (one with `@expose(2000)` still
+  answers its default page); every 3.0 search DTO on it overrides `maxPageSize()`, 1000 included.
+- A port that pages with a search DTO (`PortRows.pageable`, `DbmsServiceProxyFactory`) swallowed what `getPageable()`
+  threw and paged by 50 instead: a page larger than the maximum now stays the caller's 400 there too.
+- Not changed: the 2.x-compatible output (`output = 'v2'`, `jpa-springboot`) - its `PageableObject` template has the
+  same gap and stays as 2.x wrote it; a project that names its own pageable interface bounds its pages there.
+- Checked: `PageSizeBoundTest` generates every combination this line has (JPA in Java and Kotlin x layered, ddd,
+  hexagonal; MyBatis in Java x layered, ddd, hexagonal; MongoDB layered in Java and Kotlin) and checks the
+  bound, the overrides (50, 2000, a maximum below the default page), the export page and the warning, and that the
+  2.x output has none of it, and that on the runtime interface every 3.0 search DTO says its maximum;
+  `PageableObjectTest` (runtime: the bounds, a 2.x DTO unbounded, a port's 400); the pet store answers `pageSize` 100000000 with 400 and
+  1000 with 200; template-ddd answers 1001 with 400; template-kt's `Country` (`@expose(pageSize=20, maxPageSize=50)`)
+  answers 50 and refuses 51. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 / 0 / 0.
+- Files: `v3/java_PageableObject.tmpl`, `kt/java_PageableObject.tmpl`, `EntitySpec`, `SpecFactory`,
+  `SearchDtoFileRules`, `SearchDtoCleanFileRules`, `KotlinSearchDtoFileRules`, `ControllerBaseRules`,
+  `elasticore-springboot3` `PageableObject`, `PortRows`, `DbmsServiceProxyFactory`, `elasticore-annotation-guide.md`
+  (en, ko), template-kt `code.yml`, tests.
+
+### Bug Fixes (DSL warnings - an annotation without its closing bracket)
+
+#### An annotation whose `(` is not closed is a DSL warning that names the field
+- Why (issue 449): `name: string(50)! @length(min=2 -- name` gave no warning and exit code 0, and the DTO got
+  `@Size(max=50)` - the minimum was gone. The brackets of an annotation are optional to the loader, so with no `)` that
+  closes them the bare `@length` was read and the text after its `(` skipped.
+- Now: while the 3.0 rule engine loads the model (`elcore3`, `elcoreValidate`, `elcoreRulesCheck`), an annotation on
+  an entity or DTO field line, or on an entity or DTO `meta:` line, whose `(` the loader could not close is a DSL
+  warning, said once: `[shop] Product.name: @length( is not closed - its arguments are not read`. Being a DSL
+  warning, `elcoreValidate -Pstrict` fails on it. The check is the loader's own reading: it is said exactly when the
+  arguments were not read, so a `(` or `)` inside a quoted value the loader reads (`@pattern("^(A|B)[0-9]+$")`, issue
+  267) is not said.
+- Unchanged: generated output - the check only stores a warning. The 2.x generator (annotation processor, `elcore`)
+  does not say it: it fails the build on any DSL warning, and a project that built there yesterday must build today.
+- Checked: `UnclosedAnnotationWarningTest` - an unclosed bracket on a field, a `meta:` line and a DTO field is said
+  once each, the quoted brackets of other lines are not; `elcoreValidate -Pstrict` fails on it and passes once the
+  brackets are closed. Both failed before the change. `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `AbstractModelLoader`, `EntityModelLoader`, `DataTransferModelLoader`, `UnclosedAnnotationWarningTest`.
+
+### Bug Fixes (DDL - a column whose type does not resolve)
+
+#### A column the schema reader leaves out is no longer migrated as a drop
+- Why (issue 447): a field whose type does not resolve - a typo such as `pinnedMemo: PinnedKind!` for `boolean` - is
+  generated as a plain field with no column type, and the reader of the entity sources left its column out with a
+  warning. With `migration = 'flyway'` the run then wrote a migration whose only statement was the commented
+  `-- ALTER TABLE board DROP COLUMN pinned_memo;` and took the column out of `schema-state.json`; once the type was fixed,
+  the next run wrote `ALTER TABLE board ADD COLUMN pinned_memo BOOLEAN;` again, which PostgreSQL refuses
+  (`column "pinned_memo" of relation "board" already exists`) and which stops Flyway. Under `./gradlew -t classes` a typo
+  saved for a moment is enough.
+- Now: when a column left out for that reason is one the migration history's `schema-state.json` holds, the run writes
+  no migration for that group and leaves the state as it is, as it already does for a table it cannot read, and says
+  why: `[elcore3] ddl: Board.pinnedMemo (board.pinned_memo) has no column type, so its column was not read, and
+  src/main/resources/db/migration/schema-state.json holds it - a migration now would drop it; no migration was written
+  for the project and the state is as it was. Fix the type and build again`. It is a warning, not a failure: the code
+  does not compile with the unresolved type anyway. The run after the fix finds nothing changed and writes nothing.
+- Unchanged: a column left out that the history never held (a type the reader has no column type for, from the
+  start) holds nothing back, so a project whose history never had such a column writes its migrations as before.
+  `schema-{db}.sql`, written again on every run, is the model as it is read - without the column while the type does
+  not resolve, as before. Without `migration`, nothing else changes. Generated code is not touched.
+- Not in this change: writing no migration at all in a continuous build (the issue's second suggestion).
+- Checked: `DdlMigrationTest.aColumnNotReadIsNotMigratedAsADrop` (H2 and PostgreSQL, Flyway): the first run writes
+  the history, the typo writes no migration and leaves `schema-state.json` byte for byte, the fix writes no `ADD
+  COLUMN`; it failed before the change. `withoutMigrationsAColumnNotReadIsLeftOutOfTheSchemaUntilItsTypeIsFixed`: the
+  plain DDL path as before. `DdlMigrationTest`, `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `JpaSchemaReader`, `DdlRun`, `DdlMigrationTest`, environment guide (en, ko).
 
 ## 3.0.261203
 

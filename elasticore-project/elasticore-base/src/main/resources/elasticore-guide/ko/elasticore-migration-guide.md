@@ -199,7 +199,7 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 
 ```gradle
 - implementation      'io.elasticore:elasticore-base:2.2.260703'
-+ implementation      'io.elasticore:elasticore-base:3.0.261203'
++ implementation      'io.elasticore:elasticore-base:3.0.261207'
 ```
 
 **생성되는 소스 코드는 바뀌지 않습니다** - 2.x 의 결함을 고친 몇 곳만 다르고, 그 목록은
