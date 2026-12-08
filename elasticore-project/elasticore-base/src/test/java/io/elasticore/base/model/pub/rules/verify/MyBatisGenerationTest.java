@@ -1651,6 +1651,7 @@ public class MyBatisGenerationTest {
                         "private fun currentAuditor(): Any? = auditorAware.ifAvailable?.currentAuditor?.orElse(null)"),
                 adapter);
         assertTrue(adapter.contains("private val auditorAware: ObjectProvider<AuditorAware<*>>"), adapter);
+        assertTrue(adapter.contains("private val events: ApplicationEventPublisher,\n"), adapter);
         // A derived delete deletes each row as delete() does; a stale delete is refused.
         assertTrue(adapter.contains("val rows = loaded(helper.basket.deleteByNoteRows(note))"), adapter);
         assertTrue(adapter.contains("for (row in rows) delete(row)"), adapter);
@@ -1685,6 +1686,8 @@ public class MyBatisGenerationTest {
         assertTrue(mapper.contains("fun findRowsCount(@Param(\"p\") p: OrderFind?): Long"), mapper);
         assertTrue(mapper.contains("fun orderNos(): MutableList<String>"), mapper);
         assertFalse(mapper.contains(";\n"), mapper);
+        // The model's packages, imported as Kotlin imports them.
+        assertTrue(mapper.contains("import io.acme.dgshop.application.dto.*\n"), mapper);
 
         String adapter = readKt(project, "OrderReportAdapter.kt");
         assertTrue(
@@ -1793,6 +1796,164 @@ public class MyBatisGenerationTest {
                 log.contains("its publisher.rules names hexagonal-mybatis-springboot-kt, which is Kotlin code - name"
                         + " hexagonal-mybatis-springboot,"),
                 log);
+    }
+
+    /**
+     * The Kotlin adapter in a package of its own: what it imports by name - the ports, and the mapper's
+     * extension functions, the declared queries' among them - and what each aggregate's save and delete say.
+     */
+    @Test
+    public void inKotlinTheAdapterImportsWhatItCallsAndWritesWhatEachAggregateHas() throws Exception {
+        File project = project(MODEL + "\n" + QUERIES, "mybatis");
+        String env = new String(Files.readAllBytes(envOf(project, "dgshop")), StandardCharsets.UTF_8)
+                .replace("    repository: io.acme.dgshop.repository\n",
+                        "    repository: io.acme.dgshop.repository\n    persistence: io.acme.dgshop.adapter\n");
+        Files.write(envOf(project, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.architecture", "hexagonal");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+
+        String adapter = readKt(project, "PurchaseOrderRepositoryAdapter.kt");
+        assertTrue(adapter.startsWith("package io.acme.dgshop.adapter\n"), adapter);
+        // The mapper's extensions, by name: existsById, and each declared query written as one - no other.
+        for (String name : new String[] {"existsById", "findByStatus", "existsByOrderNo", "findLarge", "whole"}) {
+            assertTrue(adapter.contains("import io.acme.dgshop.repository." + name + "\n"), name + "\n" + adapter);
+        }
+        for (String name : new String[] {"findByOrderNo", "countByStatusIn", "markPaid", "findAllByOrderByOrderNoDesc"}) {
+            assertFalse(adapter.contains("import io.acme.dgshop.repository." + name + "\n"), name + "\n" + adapter);
+        }
+        assertTrue(adapter.contains("import io.acme.dgshop.repository.PurchaseOrderRepository\n"), adapter);
+        String queryPort = readKt(project, "PurchaseOrderQueryPort.kt");
+        String queryPkg = queryPort.substring("package ".length(), queryPort.indexOf('\n'));
+        assertTrue(adapter.contains("import " + queryPkg + ".PurchaseOrderQueryPort\n"), adapter);
+        // No auditor here: the events are the constructor's last parameter.
+        assertTrue(adapter.contains("private val events: ApplicationEventPublisher\n"), adapter);
+        assertFalse(adapter.contains("auditorAware"), adapter);
+        // An object version: new while it is null, counted up in memory after an UPDATE.
+        assertTrue(adapter.contains("    return purchaseOrder.version == null\n"), adapter);
+        assertTrue(adapter.contains("if (purchaseOrder.version == null) Rows.set(purchaseOrder, \"version\", 0L)"), adapter);
+        assertTrue(adapter.contains("Rows.set(purchaseOrder, \"version\", (purchaseOrder.version ?: 0L) + 1)"), adapter);
+        // The creation time is stamped on an insert only, before the row is written.
+        String stamp = "if (purchaseOrder.createdAt == null) Rows.set(purchaseOrder, \"createdAt\", java.time.LocalDateTime.now())";
+        int at = adapter.indexOf(stamp);
+        assertTrue(at > adapter.indexOf("life.beforeInsert()") && at < adapter.indexOf("helper.purchaseOrder.insert(purchaseOrder)"),
+                adapter);
+        assertEquals(at, adapter.lastIndexOf(stamp), adapter);
+        // No member held by a to-one relation: nothing to compare before a save or a delete.
+        assertFalse(adapter.contains("membersBefore"), adapter);
+        assertFalse(adapter.contains("storedMembers"), adapter);
+
+        // The query port: one blank line between its functions, none before the first.
+        assertTrue(queryPort.contains("fun findAll(): List<PurchaseOrder>\n    \n    /** Every PurchaseOrder, sorted. */"),
+                queryPort);
+        assertFalse(queryPort.contains("{\n    \n    \n"), queryPort);
+    }
+
+    /** A port's batch writes and single rows, in Kotlin. */
+    @Test
+    public void inKotlinAPortWritesABatchAndReadsOneRow() throws Exception {
+        String batch = String.join("\n",
+                "  OrderBatch:",
+                "    meta: dbms",
+                "    methods:",
+                "      insertAll:",
+                "        meta: method",
+                "        params:",
+                "          rows: List<OrderRow>",
+                "        return: int",
+                "        nativeQuery: true",
+                "        query: INSERT INTO purchase_order (order_no, amount) VALUES (:orderNo, :amount)",
+                "      updateAll:",
+                "        meta: method",
+                "        params:",
+                "          rows: List<OrderRow>",
+                "        return: void",
+                "        nativeQuery: true",
+                "        query: UPDATE purchase_order SET amount = :amount WHERE order_no = :orderNo",
+                "      oneFound:",
+                "        meta: method",
+                "        params:",
+                "          input: OrderFind",
+                "        return: OrderRow",
+                "        nativeQuery: true",
+                "        query: SELECT order_no as orderNo, amount FROM purchase_order WHERE order_no = :orderNo",
+                "      oneByNo:",
+                "        meta: method",
+                "        params:",
+                "          orderNo: string",
+                "        return: OrderRow",
+                "        nativeQuery: true",
+                "        query: SELECT order_no as orderNo, amount FROM purchase_order WHERE order_no = :orderNo",
+                "");
+        File project = project(MODEL + "\n" + PORT + batch, "mybatis");
+        String env = new String(Files.readAllBytes(envOf(project, "dgshop")), StandardCharsets.UTF_8)
+                .replace("    repository: io.acme.dgshop.repository\n",
+                        "    repository: io.acme.dgshop.repository\n    port: io.acme.dgshop.port\n");
+        Files.write(envOf(project, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+
+        String adapter = readKt(project, "OrderBatchAdapter.kt");
+        String insertAll = adapter.substring(adapter.indexOf("override fun insertAll("), adapter.indexOf("override fun updateAll("));
+        assertTrue(insertAll.contains("for (portRow in rows) portTotal += mapper.insertAll(portRow)"), adapter);
+        assertTrue(insertAll.contains("return portTotal"), adapter);
+        String updateAll = adapter.substring(adapter.indexOf("override fun updateAll("), adapter.indexOf("override fun oneFound("));
+        assertTrue(updateAll.contains("for (portRow in rows) portTotal += mapper.updateAll(portRow)"), adapter);
+        assertFalse(updateAll.contains("return"), adapter);
+        // One row: sorted by what the object asks for, or as the SQL says.
+        assertTrue(adapter.contains("return PortRows.first(mapper.oneFound(input, PortRows.orderBy(input)), OrderRow::class.java)"),
+                adapter);
+        assertTrue(adapter.contains("return PortRows.first(mapper.oneByNo(orderNo), OrderRow::class.java)"), adapter);
+        String mapper = readKt(project, "OrderBatchMapper.kt");
+        assertTrue(mapper.contains("fun oneFound(@Param(\"p\") p: OrderFind?, @Param(\"orderBy\") orderBy: String?)"), mapper);
+        assertTrue(mapper.contains("fun oneByNo(@Param(\"orderNo\") orderNo: String?): MutableList<"), mapper);
+    }
+
+    /** A short version, in Kotlin: started at 0 and counted up as a Short. */
+    @Test
+    public void inKotlinAShortVersionStaysAShort() throws Exception {
+        File project = project(BASKETS.replace("      version: long @jpa:Version\n      \n", "")
+                .replace("      label: BasketLabel @OneToOne @cascade(ALL)\n      version: long @jpa:Version\n",
+                        "      label: BasketLabel @OneToOne @cascade(ALL)\n      version: short @jpa:Version\n"), "mybatis");
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+        String adapter = readKt(project, "BasketRepositoryAdapter.kt");
+        assertTrue(adapter.contains("if (basket.version == null) Rows.set(basket, \"version\", 0.toShort())"), adapter);
+        assertTrue(adapter.contains("Rows.set(basket, \"version\", ((basket.version ?: 0).toInt() + 1).toShort())"), adapter);
+        // The member's version is a Long still.
+        assertTrue(adapter.contains("Rows.set(m, \"version\", (m.version ?: 0L) + 1)"), adapter);
+    }
+
+    /** Members with their own stamps and keys, in Kotlin: written by the root's adapter. */
+    @Test
+    public void inKotlinAMembersStampsAndKeysAreWrittenByTheRoot() throws Exception {
+        String model = AGGREGATES
+                .replace("      profileId: long @id @sequence\n", "      profileId: string(36) @id @genid\n")
+                .replace("      qty: int! @min(1)\n", "      qty: int! @min(1)\n      changedAt: datetime @jpa:LastModifiedDate\n");
+        File project = project(model, "mybatis");
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+
+        String orders = readKt(project, "OrderRepositoryAdapter.kt");
+        // A member's modification time: on the lines kept and on the lines inserted.
+        String changed = "Rows.set(m, \"changedAt\", java.time.LocalDateTime.now())";
+        int kept = orders.indexOf("if (key != null && key in kept) {");
+        int inserted = orders.indexOf("helper.orderLine.insert(m)");
+        assertTrue(kept > 0 && orders.indexOf(changed, kept) > kept && orders.indexOf(changed, kept) < orders.indexOf("} else {", kept),
+                orders);
+        assertTrue(orders.lastIndexOf(changed) > orders.indexOf("} else {", kept) && orders.lastIndexOf(changed) < inserted, orders);
+        assertFalse(orders.contains("membersBefore"), orders);
+
+        String customers = readKt(project, "CustomerRepositoryAdapter.kt");
+        // The to-one member's key, made by @genid when it is new.
+        assertTrue(customers.contains("if (m.profileId == null) Rows.set(m, \"profileId\", "), customers);
+        // Its stored key, compared before a save and before a delete.
+        assertTrue(customers.contains("    val membersBefore = if (created) null else storedMembers(customer)\n"), customers);
+        assertTrue(customers.contains("    val membersBefore = storedMembers(customer)\n"), customers);
+        // No version: an UPDATE that counts nothing up.
+        assertFalse(customers.contains("Rows.set(customer, \"version\""), customers);
     }
 
     private static String readKt(File project, String name) throws IOException {
