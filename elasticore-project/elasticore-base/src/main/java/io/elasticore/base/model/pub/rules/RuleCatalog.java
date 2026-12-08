@@ -706,6 +706,47 @@ public final class RuleCatalog {
                 "port",
                 "proto",
                 "grpc-stub");
+        // The same over MyBatis in Kotlin (issue 411): the Kotlin file shells
+        // (entity, DTOs, enums, mapper) with the MyBatis mapper interface, its
+        // XML, the service and the schema, whose skeletons are under kt/
+        // (mybatis_*.tmpl). The XML and the schema are the Java ones.
+        c.bundle(
+                "mybatis-springboot-kt",
+                "jpa-entity",
+                "mybatis-entity-file",
+                "jpa-entity-file-kt",
+                "jpa-dto",
+                "jpa-dto-file-kt",
+                "jpa-searchdto",
+                "jpa-searchdto-file-kt",
+                "jpa-enum-kt",
+                "jpa-views",
+                "jpa-support-types",
+                "mybatis-mapper",
+                "mybatis-search",
+                "jpa-repository-helper",
+                "jpa-mapper",
+                "jpa-mapper-assemble-kt",
+                "jpa-mapper-file",
+                "mybatis-mapper-members",
+                "mybatis-service-file",
+                "spring-service-extend",
+                "spring-controller",
+                "spring-api-errors",
+                "spring-graphql",
+                "jpa-write-guard",
+                "jpa-value-object-boundary",
+                "jpa-service-access",
+                "jpa-service-state",
+                "spring-signin-refresh",
+                "jpa-on-delete",
+                "jpa-count",
+                "jpa-html",
+                "jpa-encrypt",
+                "mybatis-schema",
+                "port",
+                "proto",
+                "grpc-stub");
         // The v3 layered bundle over MongoDB: the same DTOs, mapper, controller
         // and access checks, with the entity mapped by Spring Data MongoDB, a
         // MongoRepository and a search of Criteria. The search DTO's conditions
@@ -844,6 +885,25 @@ public final class RuleCatalog {
                 "mybatis-ddd");
         c.bundle("hexagonal-mybatis-springboot",
                 "ddd-mybatis-springboot", "hex-usecase");
+        c.bundle(
+                "ddd-mybatis-springboot-kt",
+                "mybatis-springboot-kt",
+                "ddd-aggregate",
+                "ddd-reference",
+                "ddd-mapper-ref",
+                "ddd-collection",
+                "ddd-value-object-kt",
+                "ddd-invariant",
+                "ddd-factory",
+                "ddd-event",
+                "ddd-repository-port",
+                "ddd-behavior",
+                "ddd-command",
+                "ddd-outbox",
+                "ddd-state",
+                "ddd-derive",
+                "mybatis-ddd");
+        c.bundle("hexagonal-mybatis-springboot-kt", "ddd-mybatis-springboot-kt", "hex-usecase");
         // The same two over MongoDB (issue 412): the MongoDB layered bundle with
         // the domain rules on top, and mongo-ddd for what JPA did by itself. A
         // member of an aggregate is a nested document of its root, so the root

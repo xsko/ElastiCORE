@@ -40,6 +40,28 @@ public class MyBatisDddRules implements CodeRules {
     }
 
     /**
+     * Kotlin: before the MyBatis entity rules take JPA's annotations off (80),
+     * the listeners named so far - as the MongoDB domain rules read them. The
+     * Java rule reads them at 89 alone, as it always has.
+     */
+    @Rule(value = "mybatis-ddd-listeners-first", target = "entity", order = 79, phase = Rule.Phase.TAIL)
+    void listenersFirst(EntitySpec e) {
+        if (!MyBatisSql.applies(e) || ctx(e).syntax() != Syntax.KOTLIN) return;
+        remember(ctx(e));
+    }
+
+    private static void remember(SourceCode c) {
+        java.util.Set<String> all = new java.util.LinkedHashSet<String>();
+        String before = c.varValue(LISTENERS);
+        if (before != null && !before.isEmpty()) {
+            all.addAll(java.util.Arrays.asList(before.split(",", -1)));
+        }
+        all.addAll(c.entityListeners());
+        all.remove("");
+        c.var(LISTENERS, String.join(",", all));
+    }
+
+    /**
      * Before the file shell renders the class annotations (90): the entity
      * listeners the domain rules named go - JPA's mechanism - and are
      * remembered, so the root calls them itself.
@@ -48,8 +70,12 @@ public class MyBatisDddRules implements CodeRules {
     void listeners(EntitySpec e) {
         if (!MyBatisSql.applies(e)) return;
         SourceCode c = ctx(e);
-        if (c.syntax() != Syntax.JAVA) return;
-        c.var(LISTENERS, String.join(",", c.entityListeners()));
+        if (c.syntax() == Syntax.KOTLIN) {
+            // Kotlin (issue 411): the listeners named since the first look, with those of it.
+            remember(c);
+        } else {
+            c.var(LISTENERS, String.join(",", c.entityListeners()));
+        }
         c.removeAnnotations(new java.util.function.Predicate<String>() {
             public boolean test(String fqcn) {
                 return MyBatisEntityFileRules.persistenceOnly(fqcn);
@@ -67,7 +93,6 @@ public class MyBatisDddRules implements CodeRules {
     void lifecycle(EntitySpec e) {
         if (!MyBatisSql.applies(e)) return;
         SourceCode c = ctx(e);
-        if (c.syntax() != Syntax.JAVA) return;
         AggregateLifecycle.write(
                 e, c, AggregateLifecycle.Store.MYBATIS, c.varValue(LISTENERS), livesThroughLifecycle(e));
     }
@@ -83,12 +108,19 @@ public class MyBatisDddRules implements CodeRules {
     void portService(EntitySpec e) {
         if (!MyBatisSql.applies(e) || !io.elasticore.base.model.pub.rules.ddd.DddRepositoryPortRules.applies(e)) return;
         SourceCode c = ctx(e);
-        if (c.syntax() != Syntax.JAVA) return;
         c.template("mybatis_port_service");
         c.slot("deriveBeforeSave");
         for (String slot : io.elasticore.base.model.pub.rules.base.HtmlRules.SLOTS) c.slot(slot);
         String root = e.getName();
         c.var("readBackOpen", "readBack(").var("readBackClose", ")");
+        if (c.syntax() == Syntax.KOTLIN) {
+            c.addMethod(String.format(
+                    "    /** The aggregate as stored, read again after a save: with what the database filled in and the rows it points at. */%n"
+                            + "    private fun readBack(saved: %1$s): %1$s =%n"
+                            + "        repository.findById(%2$s!!).orElse(saved)",
+                    root, c.syntax().getter("saved", e.pkField().name())).replace("\r\n", "\n"));
+            return;
+        }
         c.addMethod(String.format(
                 "    /** The aggregate as stored, read again after a save: with what the database filled in and the rows it points at. */%n"
                         + "    private %1$s readBack(%1$s saved) {%n"
@@ -118,9 +150,7 @@ public class MyBatisDddRules implements CodeRules {
 
     private static void plainBody(EntitySpec e) {
         if (!MyBatisSql.applies(e)) return;
-        SourceCode c = ctx(e);
-        if (c.syntax() != Syntax.JAVA) return;
-        AggregateLifecycle.plainBody(c, AggregateLifecycle.Store.MYBATIS);
+        AggregateLifecycle.plainBody(ctx(e), AggregateLifecycle.Store.MYBATIS);
     }
 
     /** Lines of text without those that import or name JPA, Hibernate or Spring Data. */

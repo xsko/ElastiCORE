@@ -49,12 +49,16 @@ final class DddMyBatisPorts {
     }
 
     static boolean applies(EntitySpec e, SourceCode c) {
-        return MyBatisSql.applies(e) && c.syntax() == Syntax.JAVA;
+        return MyBatisSql.applies(e) && (c.syntax() == Syntax.JAVA || c.syntax() == Syntax.KOTLIN);
     }
 
     // ---- the application's searches -----------------------------------------------
 
     static void queryPort(SourceCode c, EntitySpec e) {
+        if (c.syntax() == Syntax.KOTLIN) {
+            kotlinQueryPort(c, e);
+            return;
+        }
         String root = e.getName();
         String srch = e.searchDtoClassName();
         c.addImport("%s.%s", e.pkg("entity"), root);
@@ -99,9 +103,73 @@ final class DddMyBatisPorts {
          .var("importList", RuleText.stripTrailing(c.renderImports()));
     }
 
+    /** The query port in Kotlin (issue 411): the search DTO's searches, and the declared queries it holds. */
+    private static void kotlinQueryPort(SourceCode c, EntitySpec e) {
+        String root = e.getName();
+        String srch = e.searchDtoClassName();
+        c.addImport("%s.%s", e.pkg("entity"), root);
+        c.addImport("%s.%s", e.pkg("dto"), srch);
+        c.addImport("org.springframework.data.domain.Page");
+        c.addImport("org.springframework.data.domain.Pageable");
+        c.addImport("org.springframework.data.domain.Sort");
+        String[][] methods = {
+            {"Every %1$s.", "fun findAll(): List<%1$s>"},
+            {"Every %1$s, sorted.", "fun findAll(sort: Sort?): List<%1$s>"},
+            {
+                "Those the search matches - the owner's only when owner is given - sorted.",
+                "fun findAll(search: %2$s?, owner: Any?, sort: Sort?): List<%1$s>"
+            },
+            {
+                "One page of those the search matches - the owner's only when owner is given.",
+                "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?): Page<%1$s>"
+            },
+            {"How many the search matches - the owner's only when owner is given.", "fun count(search: %2$s?, owner: Any?): Long"},
+            {"Whether the search names a condition at all: an update by condition needs one.", "fun narrows(search: %2$s?): Boolean"},
+        };
+        for (int i = 0; i < methods.length; i++) {
+            if (i > 0) c.varLine("bodyList", "");
+            c.varLine("bodyList", "/** %s */", String.format(methods[i][0], root, srch))
+                    .varLine("bodyList", methods[i][1], root, srch);
+        }
+        String login = ServiceAccessRules.loginField(e);
+        if (login != null) {
+            c.varLine("bodyList", "")
+                    .varLine("bodyList", "/** Those whose %s is the one given: signing in reads it. */", login)
+                    .varLine("bodyList", "fun findAllByLogin(%2$s: String): List<%1$s>", root,
+                            c.syntax().escapeName(login));
+        }
+        for (DddRepositoryPortRules.Declared q : DddRepositoryPortRules.declared(e, c.syntax())) {
+            if (q.domain) continue;
+            q.importInto(c, true);
+            c.varLine("bodyList", "")
+                    .varLine("bodyList", "/** %s */", q.doc)
+                    .varLine("bodyList", "%s", c.syntax().statement(q.signature("")));
+        }
+        c.var("packageName", DddRepositoryPortRules.queryPortPackage(e))
+                .var("className", DddRepositoryPortRules.queryPortName(e))
+                .var("classAnnotationList", c.renderClassAnnotations())
+                .var("importList", RuleText.stripTrailing(c.renderImports()));
+    }
+
     // ---- what the application service is handed -------------------------------------
 
     static void serviceTakesPorts(SourceCode c, EntitySpec e) {
+        if (c.syntax() == Syntax.KOTLIN) {
+            // As over MongoDB (DddMongoPorts): the ports and the Lookup as constructor properties.
+            String port = DddRepositoryPortRules.portName(e);
+            String query = DddRepositoryPortRules.queryPortName(e);
+            List<String> imports = new ArrayList<String>();
+            imports.add(String.format("import %s.%s", DddRepositoryPortRules.portPackage(e), port));
+            imports.add(String.format("import %s.%s", DddRepositoryPortRules.queryPortPackage(e), query));
+            c.varLines("dependencyImportList", imports);
+            c.var("ctorParams", "protected val repository: %s,\n"
+                            + "    protected val query: %s,\n"
+                            + "    protected val lookup: io.elasticore.springboot3.domain.Lookup", port, query)
+                    .var("cmdRef", "repository")
+                    .var("qryRef", "query")
+                    .var("emRef", "lookup");
+            return;
+        }
         String port = DddRepositoryPortRules.portName(e);
         String query = DddRepositoryPortRules.queryPortName(e);
         List<String> imports = new ArrayList<String>();
@@ -134,14 +202,21 @@ final class DddMyBatisPorts {
     static void extensionHandsPortsOn(SourceCode c, EntitySpec e) {
         String query = DddRepositoryPortRules.queryPortPackage(e) + "." + DddRepositoryPortRules.queryPortName(e);
         c.var("extendImport", "%s.%s", DddRepositoryPortRules.portPackage(e), DddRepositoryPortRules.portName(e))
-         .var("extendCtorParams", String.format("%s repository, %s query, io.elasticore.springboot3.domain.Lookup lookup",
-                 DddRepositoryPortRules.portName(e), query))
+         .var("extendCtorParams", c.syntax() == Syntax.KOTLIN
+                 ? String.format("repository: %s, query: %s, lookup: io.elasticore.springboot3.domain.Lookup",
+                         DddRepositoryPortRules.portName(e), query)
+                 : String.format("%s repository, %s query, io.elasticore.springboot3.domain.Lookup lookup",
+                         DddRepositoryPortRules.portName(e), query))
          .var("extendSuperArgs", "repository, query, lookup");
     }
 
     // ---- the adapter ----------------------------------------------------------------
 
     static void adapter(SourceCode c, EntitySpec e) {
+        if (c.syntax() == Syntax.KOTLIN) {
+            DddMyBatisPortsKt.adapter(c, e);
+            return;
+        }
         c.template("mybatis_repositoryAdapter");
         Syntax syntax = c.syntax();
         String root = e.getName();

@@ -22,7 +22,7 @@ YAML 로 적으면, ElastiCORE 가 그 규칙을 지키게 하는 코드를 생�
   지키면서 모델의 변경을 그대로 반영합니다. 마지막으로 생성한 내용(`.elasticore/generated-base.zip`, 코드와 함께 커밋)을 기준으로 git 이
   브랜치를 병합하듯 합칩니다. 고친 줄과 모델이 바꾸는 줄이 같을 때만 `<<<<<<<` 표시를 남기고 멈춰, 개발자가 정리합니다.
   그래서 코드가 모델과 어긋나지 않고, 고친 내용과 다음 DSL 변경 중 하나를 버릴 일이 없습니다.
-- **모델 하나에서 원하는 코드로.** Java 나 Kotlin, 레이어드·DDD·헥사고날을 JPA 나 MyBatis 로(`mode: mybatis` - Java 만,
+- **모델 하나에서 원하는 코드로.** Java 나 Kotlin, 레이어드·DDD·헥사고날을 JPA 나 MyBatis 로(`mode: mybatis` - Java 와 Kotlin,
   도메인 모델과 헥사고날도. JPA 가 애그리거트에 해 주던 일은 생성된 어댑터가 함), Spring Boot 3 이나 4, 그리고 서버와 같은
   검증 문구를 가진 TypeScript 클라이언트.
 

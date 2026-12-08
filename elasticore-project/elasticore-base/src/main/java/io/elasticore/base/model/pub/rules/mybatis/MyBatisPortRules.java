@@ -442,6 +442,10 @@ public class MyBatisPortRules implements CodeRules {
     void mapper(PortSpec p) {
         SourceCode c = ctx(p);
         c.template("mybatis_portMapper");
+        if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
+            kotlinMapper(c, p);
+            return;
+        }
         StringBuilder body = new StringBuilder();
         for (PortSpec.Operation op : p.operations()) {
             Op o = read(p, op);
@@ -523,6 +527,10 @@ public class MyBatisPortRules implements CodeRules {
     void adapter(PortSpec p) {
         SourceCode c = ctx(p);
         c.template("mybatis_portAdapter");
+        if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
+            kotlinAdapter(c, p);
+            return;
+        }
         StringBuilder body = new StringBuilder();
         for (PortSpec.Operation op : p.operations()) {
             Op o = read(p, op);
@@ -671,6 +679,147 @@ public class MyBatisPortRules implements CodeRules {
          .var("mapperName", p.getName() + "Mapper")
          .var("importList", imports(p))
          .var("body", RuleText.stripTrailing(body.toString()));
+    }
+
+    // ---- Kotlin (issue 411) ----------------------------------------------------
+
+    /** The port's mapper in Kotlin: the same statements, as the interface's functions. */
+    private static void kotlinMapper(SourceCode c, PortSpec p) {
+        io.elasticore.base.model.pub.rules.Syntax kt = c.syntax();
+        StringBuilder body = new StringBuilder();
+        for (PortSpec.Operation op : p.operations()) {
+            Op o = read(p, op);
+            if (o == null) continue;
+            String params = kotlinMapperParams(kt, o);
+            body.append(I).append("/** ").append(op.description()).append(" */\n");
+            switch (o.kind) {
+                case WRITE:
+                    body.append(I).append("fun ").append(op.name()).append('(').append(params).append("): Int\n\n");
+                    break;
+                case VALUE:
+                    body.append(I).append("fun ").append(op.name()).append('(').append(params)
+                            .append("): MutableList<").append(kt.typeName(o.returnType)).append(">\n\n");
+                    break;
+                case PAGE:
+                    body.append(I).append("fun ").append(op.name()).append("Rows(")
+                            .append(join(params, "@Param(\"orderBy\") orderBy: String?, @Param(\"offset\") offset: Long,"
+                                    + " @Param(\"limit\") limit: Int"))
+                            .append("): MutableList<").append(kotlinRowType(kt, o)).append(">\n\n");
+                    body.append(I).append("fun ").append(op.name()).append("Count(").append(params).append("): Long\n\n");
+                    break;
+                default:
+                    body.append(I).append("fun ").append(op.name()).append('(')
+                            .append(o.sorts ? join(params, "@Param(\"orderBy\") orderBy: String?") : params)
+                            .append("): MutableList<").append(kotlinRowType(kt, o)).append(">\n\n");
+            }
+        }
+        c.var("packageName", packageOf(p))
+                .var("className", p.getName() + "Mapper")
+                .var("portName", p.getName())
+                .var("importList", kotlinImports(p))
+                .var("body", RuleText.stripTrailing(body.toString()));
+    }
+
+    /** The port's adapter in Kotlin: each function of the port, run through the mapper. */
+    private static void kotlinAdapter(SourceCode c, PortSpec p) {
+        io.elasticore.base.model.pub.rules.Syntax kt = c.syntax();
+        String i2 = I + I;
+        StringBuilder body = new StringBuilder();
+        for (PortSpec.Operation op : p.operations()) {
+            Op o = read(p, op);
+            if (o == null) continue;
+            StringBuilder sig = new StringBuilder();
+            StringBuilder args = new StringBuilder();
+            for (String[] param : op.params()) {
+                if (sig.length() > 0) sig.append(", ");
+                sig.append(kt.parameter(param[0], kt.escapeName(param[1])));
+                if (paging(param)) continue;
+                if (args.length() > 0) args.append(", ");
+                args.append(kt.escapeName(param[1]));
+            }
+            boolean answers = !"void".equals(op.returnType().trim());
+            // As the port declares it (PortBaseRules): what it answers may be absent.
+            String returns = answers ? kt.nullableType(op.returnType()) : "void";
+            body.append('\n').append(I).append(kt.methodSignature("override", returns, op.name(), sig.toString()))
+                    .append(" {\n");
+            String call = args.toString();
+            String input = input(o);
+            // The adapter's own names start with "port": a parameter may be named anything else.
+            switch (o.kind) {
+                case WRITE: {
+                    if (o.batch) {
+                        body.append(i2).append("var portTotal = 0\n")
+                                .append(i2).append("for (portRow in ").append(kt.escapeName(o.op.params().get(0)[1]))
+                                .append(") portTotal += mapper.").append(op.name()).append("(portRow)\n");
+                        if (answers) body.append(i2).append("return portTotal\n");
+                    } else {
+                        body.append(i2).append(answers ? "return " : "").append("mapper.").append(op.name()).append('(')
+                                .append(call).append(")\n");
+                    }
+                    break;
+                }
+                case VALUE:
+                    body.append(i2).append("val portRows = mapper.").append(op.name()).append('(').append(call).append(")\n")
+                            .append(i2).append("return if (portRows.isEmpty()) null else portRows[0]\n");
+                    break;
+                case PAGE:
+                    body.append(i2).append("val portInput: Any? = ").append(input).append('\n')
+                            .append(i2).append("val portPage = PortRows.pageable(").append(pageableOf(o)).append(")\n")
+                            .append(i2).append("val portTotal = mapper.").append(op.name()).append("Count(").append(call)
+                            .append(")\n")
+                            .append(i2).append("val portRows = mapper.").append(op.name()).append("Rows(")
+                            .append(join(call, orderBy(o, "portInput") + ", portPage.offset, portPage.pageSize"))
+                            .append(")\n")
+                            .append(i2).append("return PageImpl(")
+                            .append(o.values ? "portRows" : "PortRows." + (o.item.indexOf('<') >= 0 ? "listOf" : "list")
+                                    + "(portRows, " + kt.javaClassLiteral(kt.typeName(erasure(o.item))) + ")")
+                            .append(", portPage, portTotal)\n");
+                    break;
+                case LIST: {
+                    String rows = "mapper." + op.name() + "(" + (o.sorts ? join(call, orderBy(o, input)) : call) + ")";
+                    body.append(i2).append("return ")
+                            .append(o.values ? rows : "PortRows." + (o.item.indexOf('<') >= 0 ? "listOf" : "list") + "("
+                                    + rows + ", " + kt.javaClassLiteral(kt.typeName(erasure(o.item))) + ")")
+                            .append('\n');
+                    break;
+                }
+                default:
+                    body.append(i2).append("return PortRows.").append(o.returnType.indexOf('<') >= 0 ? "firstOf" : "first")
+                            .append("(mapper.").append(op.name()).append('(')
+                            .append(o.sorts ? join(call, orderBy(o, input)) : call).append("), ")
+                            .append(kt.javaClassLiteral(kt.typeName(erasure(o.returnType)))).append(")\n");
+            }
+            body.append(I).append("}\n");
+        }
+        c.var("packageName", packageOf(p))
+                .var("className", p.getName() + "Adapter")
+                .var("portName", p.getName())
+                .var("portImport", p.pkg("port") + "." + p.getName())
+                .var("mapperName", p.getName() + "Mapper")
+                .var("importList", kotlinImports(p))
+                .var("body", RuleText.stripTrailing(body.toString()));
+    }
+
+    /** One row of the Kotlin mapper's answer: the value itself, or the row's columns by label. */
+    private static String kotlinRowType(io.elasticore.base.model.pub.rules.Syntax kt, Op o) {
+        return o.values ? kt.typeName(o.item) : "java.util.LinkedHashMap<String, Any?>";
+    }
+
+    private static String kotlinMapperParams(io.elasticore.base.model.pub.rules.Syntax kt, Op o) {
+        if (o.object != null) return "@Param(\"p\") p: " + kt.nullableType(o.object[0]);
+        StringBuilder sb = new StringBuilder();
+        for (String[] param : o.op.params()) {
+            if (paging(param)) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append("@Param(\"").append(param[1]).append("\") ").append(kt.escapeName(param[1])).append(": ")
+                    .append(kt.nullableType(param[0]));
+        }
+        return sb.toString();
+    }
+
+    /** imports(p) without the semicolons. */
+    private static String kotlinImports(PortSpec p) {
+        return imports(p).replace(";\n", "\n").replaceAll(";$", "");
     }
 
     /** What the mapper answers one row as: the value itself, or the row's columns by label. */

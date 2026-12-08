@@ -79,6 +79,9 @@ Each name in `rules` resolves to one of three things.
 | `mybatis-springboot` | Layered Java on MyBatis - taken by domains with `mode: mybatis` (mapper interfaces, XML and schema instead of the JPA entity shell, Repository and Specification; env guide 2.3) |
 | `ddd-mybatis-springboot` | `ddd-springboot` on MyBatis - taken by domains with `architecture = 'ddd'` + `mode: mybatis`. What JPA did by itself (member cascade, orphan removal, version, callbacks, publishing domain events) is done by the generated repository adapter (env guide 2.3) |
 | `hexagonal-mybatis-springboot` | `ddd-mybatis-springboot` + an inbound port - `architecture = 'hexagonal'` + `mode: mybatis` |
+| `mybatis-springboot-kt` | The same in Kotlin - taken by Kotlin domains with `mode: mybatis` (a Kotlin mapper interface over the same XML; what the Java one writes as a default method is an extension function; env guide 2.3) |
+| `ddd-mybatis-springboot-kt` | `ddd-mybatis-springboot` in Kotlin - Kotlin domains with `architecture = 'ddd'` + `mode: mybatis` |
+| `hexagonal-mybatis-springboot-kt` | `hexagonal-mybatis-springboot` in Kotlin - Kotlin domains with `architecture = 'hexagonal'` + `mode: mybatis` |
 | `mongo-springboot` | Layered Java on MongoDB - taken by domains with `mode: mongo` (Spring Data documents, a `MongoRepository` and a `Criteria` search instead of the JPA entity shell, Repository and Specification; env guide 2.4) |
 | `mongo-springboot-kt` | The same in Kotlin - taken by Kotlin domains with `mode: mongo` (the repository's search is its companion object; env guide 2.4) |
 | `ddd-mongo-springboot` | `ddd-springboot` on MongoDB - taken by domains with `architecture = 'ddd'` + `mode: mongo` (since 3.1). A member is a nested document of its root; the callbacks and the domain events are the generated repository adapter's (`mongo-ddd`); with `outbox: true` the writes are a MongoDB transaction, which needs a replica set (env guide 2.4) |
@@ -87,7 +90,7 @@ Each name in `rules` resolves to one of three things.
 | `hexagonal-mongo-springboot-kt` | `hexagonal-mongo-springboot` in Kotlin - Kotlin domains with `architecture = 'hexagonal'` + `mode: mongo` |
 
 If a domain with `mode: mybatis` writes `ddd-springboot`, `hexagonal-springboot` or `jpa-springboot-v3` in the `publisher.rules` of env.yml,
-each is read as its MyBatis bundle - mode says how data is stored, the bundle says the architecture.
+each is read as its MyBatis bundle - mode says how data is stored, the bundle says the architecture. A Kotlin build reads `jpa-springboot-kt`, `ddd-springboot-kt` and `hexagonal-springboot-kt` (in `publisher.rules` or `publisher.rules.kt`) as the Kotlin MyBatis bundles.
 
 #### What the hexagonal bundle adds
 

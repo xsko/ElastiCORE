@@ -195,7 +195,7 @@ Separate modes with commas to run several at once. The output of every mode is g
 > If you list several storages (`jpa,mongo`), it writes the first of jpa, mybatis, mongo (one domain has one storage).
 
 ### 2.3 MyBatis mode (3.0)
-> **Works in:** v3, Java (layered, ddd, hexagonal) · **Not in:** Kotlin, 2.x-compatible output (output = 'v2') (stops the build)
+> **Works in:** v3, Java and Kotlin (layered, ddd, hexagonal) · **Not in:** 2.x-compatible output (output = 'v2') (stops the build)
 
 A domain that stores with MyBatis instead of JPA. **The model (DSL) stays the same; you change only the one word `mode`.** Since: 3.0.261030-rc5
 
@@ -208,11 +208,25 @@ config:
 
 | File | Content |
 |---|---|
-| `<Entity>.java` | The entity - a plain class without JPA annotations. A to-one relation is the target class itself (`Customer customer`) |
-| `<Entity>Repository.java` | The MyBatis mapper interface (`@Mapper`). The service calls it as `helper.getOrder()` |
+| `<Entity>.java` (`.kt`) | The entity - a plain class without JPA annotations. A to-one relation is the target class itself (`Customer customer`) |
+| `<Entity>Repository.java` (`.kt`) | The MyBatis mapper interface (`@Mapper`). The service calls it as `helper.getOrder()` (`helper.order` in Kotlin) |
 | `<Entity>Repository.xml` | Its SQL - under `src/main/resources` at the same package path (where MyBatis finds it by itself) |
-| `<Entity>CoreService.java` | A service with the **same method names and signatures** as the JPA version. The controller and the extension service are the same as the JPA version |
+| `<Entity>CoreService.java` (`.kt`) | A service with the **same method names and signatures** as the JPA version. The controller and the extension service are the same as the JPA version |
 | `db/<domain>-schema.sql` | Tables, foreign keys and `@Index` - for H2. If the project DDL (section 9-1) is on, `db/schema-{db}.sql` from it replaces this file |
+
+**Kotlin** (`elasticore { language = 'kotlin' }`) - the same domain is written in Kotlin, layered, ddd and hexagonal (bundles
+`mybatis-springboot-kt`, `ddd-mybatis-springboot-kt`, `hexagonal-mybatis-springboot-kt`, chosen by `architecture`, `language` and
+`mode` as in Java; a domain naming `jpa-springboot-kt`, `ddd-springboot-kt` or `hexagonal-springboot-kt` gets the MyBatis one). Nothing in the
+model changes. The XML, the schema and the DDL are the Java ones, word for word. The entity is a Kotlin class of `var` properties with a
+no-arg constructor, which is what MyBatis fills. The mapper is a Kotlin interface whose functions are its statements; MyBatis runs only the
+interface's own functions, and a Kotlin function body in an interface is not one it runs (unless the build says `-Xjvm-default=all`), so what the
+Java interface writes as a `default` method is an **extension function** in the same file - `existsById`, a declared query's page
+(`findByStatus(status, pageable)`), an `existsBy...`, a native query's rows read whole - and what it writes as a `static` one (`SORT_COLUMNS`,
+`hasCondition`, `orderBy`) is the interface's `companion object` (`@JvmStatic`). The generated code imports them; code of your own in another package
+imports an extension by name (`import com.x.shop.infrastructure.persistence.existsById`) - the IDE offers it. The outbox mapper's `save` and
+the relay's read are extensions too. `testCode` writes no service test under MyBatis in Kotlin (said once; its skeleton is JPA's). Checked by
+`elasticore-template-kt-mybatis` (the shop of `elasticore-template-mybatis` and an aggregate with members) and `elasticore-template-kt-ddd-mybatis`
+(the blueprint and tests of `elasticore-template-ddd-mybatis`), on H2 and in CI on Oracle, PostgreSQL and SQL Server. Since: 3.1
 
 **Schema per DB** - the schema and migrations for PostgreSQL, Oracle and SQL Server are written by the project DDL (section 9-1, `elasticore { ddl {} }`).
 The types are the same as the ones Hibernate picks for that DB. So the tables can be read together with tables made by JPA.
@@ -361,7 +375,7 @@ every model change has to merge in the same place as the generated code, so ther
   write it. Give that entity a service, or use domain rules (`architecture = 'ddd'` or `'hexagonal'`)
 - a `publisher.rules` that picks the rule sets of the domain rules by hand and leaves out `mybatis-ddd`
 - an entity of a JPA domain that points to an entity of a MyBatis domain (the reverse works), a project that also has a domain that keeps 2.x code,
-  Kotlin (MyBatis code is Java)
+  a Java build naming a Kotlin MyBatis bundle (`mybatis-springboot-kt`) in `publisher.rules`, a Kotlin build naming a Java one
 
 #### DDD and hexagonal (`architecture = 'ddd'`, `'hexagonal'` + `mode: mybatis`)
 
@@ -1337,6 +1351,7 @@ elasticore:
 | `ts-model` | Browser DTOs, enums, a typed REST client |
 | `mybatis-springboot` | Layered Java on MyBatis (a domain with `mode: mybatis` gets it automatically - section 2.3) |
 | `ddd-mybatis-springboot` / `hexagonal-mybatis-springboot` | The domain model / hexagonal on MyBatis (a domain whose `architecture` is ddd or hexagonal and which has `mode: mybatis` gets it automatically - section 2.3) |
+| `mybatis-springboot-kt` / `ddd-mybatis-springboot-kt` / `hexagonal-mybatis-springboot-kt` | The Kotlin versions of the three MyBatis bundles above (a Kotlin domain with `mode: mybatis` gets one automatically - section 2.3; since 3.1) |
 | `mongo-springboot` | Layered Java on Spring Data MongoDB (a domain with `mode: mongo` gets it automatically - section 2.4) |
 | `mongo-springboot-kt` | The Kotlin version of `mongo-springboot` (a Kotlin domain with `mode: mongo` gets it automatically - section 2.4) |
 | `ddd-mongo-springboot` / `hexagonal-mongo-springboot` (`-kt`) | The domain model / hexagonal on MongoDB, in Java (Kotlin) (a domain whose `architecture` is ddd or hexagonal and which has `mode: mongo` gets it automatically - section 2.4; since 3.1) |

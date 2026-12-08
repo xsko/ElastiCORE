@@ -366,11 +366,13 @@ jobs:
           set -o pipefail
           ./gradlew :elasticore-project:elasticore-template-mybatis:dbTest \
             :elasticore-project:elasticore-template-ddd-mybatis:dbTest \
+            :elasticore-project:elasticore-template-kt-mybatis:dbTest \
+            :elasticore-project:elasticore-template-kt-ddd-mybatis:dbTest \
             :elasticore-project:elasticore-sample-petstore-mybatis:dbTest \
             :elasticore-project:elasticore-sample-petstore:dbTest --continue --console=plain 2>&1 | tee build.log
 
       # A database the job did not reach would skip its tests and pass; every
-      # one of the thirteen classes must have run.
+      # one of the nineteen classes must have run.
       - name: No database was skipped
         run: |
           shopt -s nullglob
@@ -379,7 +381,7 @@ jobs:
           skipped=""
           if [ "$files" -gt 0 ]; then skipped=$(grep -l 'skipped="[1-9]' "${results[@]}" || true); fi
           echo "$files result files"
-          if [ "$files" -lt 13 ] || [ -n "$skipped" ]; then
+          if [ "$files" -lt 19 ] || [ -n "$skipped" ]; then
             echo "::error title=Database tests skipped::$files result files; skipped in: $skipped"
             exit 1
           fi

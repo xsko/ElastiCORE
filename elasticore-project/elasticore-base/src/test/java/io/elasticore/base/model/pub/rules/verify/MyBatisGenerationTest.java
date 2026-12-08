@@ -1434,6 +1434,295 @@ public class MyBatisGenerationTest {
         Files.write(new File(blueprint, "model/model.yml").toPath(), model.getBytes(StandardCharsets.UTF_8));
     }
 
+    // ---- Kotlin (issue 411) ------------------------------------------------------------
+
+    @Test
+    public void inKotlinTheMapperIsAKotlinInterfaceAndTheXmlIsTheJavaOne() throws Exception {
+        File java = project(MODEL, "mybatis");
+        run(java, 0);
+        String javaXml = new String(Files.readAllBytes(findResource(java, "PurchaseOrderRepository.xml")), StandardCharsets.UTF_8);
+
+        File project = project(MODEL, "mybatis");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+        assertNull(find(project, "PurchaseOrderRepository.java"), "a Kotlin run writes no Java");
+        String xml = new String(Files.readAllBytes(findResource(project, "PurchaseOrderRepository.xml")), StandardCharsets.UTF_8);
+        assertEquals(javaXml, xml, "the statements are the same in either language");
+
+        String repo = readKt(project, "PurchaseOrderRepository.kt");
+        assertTrue(repo.contains("@Mapper\ninterface PurchaseOrderRepository {"), repo);
+        assertTrue(repo.contains("fun findById(@Param(\"id\") id: Long): Optional<PurchaseOrder>"), repo);
+        assertTrue(repo.contains("fun countBySearch(@Param(\"s\") search: PurchaseOrderSrchDTO?, @Param(\"owner\") owner: Any?): Long"), repo);
+        // No body in the interface: MyBatis runs only the interface's own functions.
+        assertTrue(repo.contains("fun PurchaseOrderRepository.existsById(id: Long): Boolean = countById(id) > 0"), repo);
+        assertTrue(repo.contains("    companion object {"), repo);
+        assertTrue(repo.contains("        @JvmStatic\n        fun orderBy(sort: Sort?): String? {"), repo);
+        assertTrue(repo.contains("m[\"customer.name\"] = \"j1.name\""), repo);
+        assertTrue(repo.contains("!search.orderNo.isNullOrBlank()"), repo);
+        assertTrue(repo.contains("search.amountFrom != null"), repo);
+        assertFalse(repo.contains("default "), repo);
+
+        String entity = readKt(project, "PurchaseOrder.kt");
+        assertFalse(entity.contains("jakarta.persistence"), entity);
+        assertFalse(entity.contains("lombok"), entity);
+        assertTrue(entity.contains("var customer: Customer? = null"), entity);
+
+        String service = readKt(project, "PurchaseOrderCoreService.kt");
+        assertTrue(service.contains("open class PurchaseOrderCoreService("), service);
+        assertTrue(service.contains("val total = helper.purchaseOrder.countBySearch(searchDTO, owner)"), service);
+        assertTrue(service.contains("if (helper.purchaseOrder.update(entity) == 0)"), service);
+        assertTrue(service.contains("throw OptimisticLockingFailureException(\"PurchaseOrder \" + entity.orderId"), service);
+        assertTrue(service.contains("VersionCheck.check(dto, \"version\", entity.version, PurchaseOrder::class.java, dto.orderId)"), service);
+        assertTrue(service.contains("if (entity.createdAt == null) entity.createdAt = java.time.LocalDateTime.now()"), service);
+        assertTrue(service.contains("return helper.purchaseOrder.findById(orderId!!)"), service);
+        assertTrue(service.contains("throw io.elasticore.springboot3.mybatis.RefusedWrite.discard(refused)"), service);
+        assertFalse(service.contains("Specification<"), service);
+
+        assertTrue(readKt(project, "DgshopRepositoryHelper.kt").contains("val purchaseOrder: PurchaseOrderRepository,"));
+        assertNotNull(findKt(project, "PurchaseOrderController.kt"));
+        assertNull(findKt(project, "Q.kt"), "Q is JPA's metadata");
+    }
+
+    @Test
+    public void inKotlinACollectionIsReadWithItsRowsAndItsMembersWrittenWithIt() throws Exception {
+        File project = project(BASKET, "mybatis");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+
+        String member = readKt(project, "BasketLineRepository.kt");
+        assertTrue(member.contains("fun findAllByBasketIn(@Param(\"keys\") keys: Collection<String>): MutableList<BasketLine>"), member);
+        assertTrue(member.contains("fun deleteAllByBasket(@Param(\"key\") key: String?): Int"), member);
+        assertTrue(member.contains("fun BasketLineRepository.existsById(id: Long): Boolean = countById(id) > 0"), member);
+        assertFalse(member.contains("findBySearch"), member);
+
+        String service = readKt(project, "BasketCoreService.kt");
+        assertTrue(service.contains("for (part in keys.chunked(500)) {"), service);
+        assertTrue(service.contains("for (m in helper.basketLine.findAllByBasketIn(part)) {"), service);
+        // Through an id field (@joinBy) the member holds the root's key itself.
+        assertTrue(service.contains("val row = m.basketId?.let { byKey[it] } ?: continue"), service);
+        assertTrue(service.contains("val row = m.basket?.basketId?.let { byKey[it] } ?: continue"), service);
+        assertTrue(service.contains("m.basket = row"), service);
+        assertTrue(service.contains("row.lines?.add(m)"), service);
+        // Written: the members only.
+        assertTrue(service.contains("protected open fun writeMembers(entity: Basket, before: Array<Any?>?) {"), service);
+        assertTrue(service.contains("if (before == null || entity.lines !== before[0]) {"), service);
+        assertTrue(service.contains("if (before != null) helper.basketLine.deleteAllByBasket(entity.basketId)"), service);
+        assertTrue(service.contains("helper.basketLine.insert(m)"), service);
+        assertFalse(service.contains("helper.tag.insert("), service);
+        assertTrue(service.contains("if (m.createdAt == null) m.createdAt = java.time.LocalDateTime.now()"), service);
+        assertTrue(service.replace("\r\n", "\n").contains(
+                "helper.basketLine.deleteAllByBasket(basketId)\n        helper.basket.deleteById(basketId!!)"), service);
+        assertTrue(service.contains("val membersBefore = members(entity)"), service);
+        assertTrue(service.contains("writeMembers(entity, null)"), service);
+    }
+
+    @Test
+    public void inKotlinTheDeclaredQueriesAreFunctionsAndTheirBodiesExtensions() throws Exception {
+        File project = project(MODEL + "\n" + QUERIES, "mybatis");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+        String repo = readKt(project, "PurchaseOrderRepository.kt");
+        assertTrue(repo.contains("fun findByOrderNo(@Param(\"orderNo\") orderNo: String?): Optional<PurchaseOrder>"), repo);
+        assertTrue(repo.contains("fun PurchaseOrderRepository.findByStatus(status: OrderStatus?, pageable: Pageable): Page<PurchaseOrder> {"), repo);
+        assertTrue(repo.contains("PurchaseOrderRepository.orderBy(pageable.sort)"), repo);
+        assertTrue(repo.contains("fun findByStatusCount(@Param(\"status\") status: OrderStatus?): Long"), repo);
+        assertTrue(repo.contains("fun PurchaseOrderRepository.existsByOrderNo(orderNo: String?): Boolean = existsByOrderNoCount(orderNo) > 0"), repo);
+        assertTrue(repo.contains("fun PurchaseOrderRepository.findLarge(min: Long?): List<PurchaseOrder> = whole(findLargeRows(min))"), repo);
+        assertTrue(repo.contains("fun PurchaseOrderRepository.whole(rows: List<PurchaseOrder?>): List<PurchaseOrder> {"), repo);
+        assertTrue(repo.contains("fun countByCustomerSql(): List<CustomerCountDTO>"), repo);
+        assertTrue(repo.contains("fun markPaid(@Param(\"orderNo\") orderNo: String?): Int"), repo);
+        assertTrue(repo.contains("fun countByStatusIn(@Param(\"statuses\") statuses: List<OrderStatus>?): Long"), repo);
+        assertTrue(repo.contains("import org.springframework.data.domain.PageImpl"), repo);
+        // An import twice is an error in Kotlin.
+        assertEquals(repo.indexOf("import io.acme.dgshop.entity.PurchaseOrder\n"),
+                repo.lastIndexOf("import io.acme.dgshop.entity.PurchaseOrder\n"), repo);
+        assertFalse(repo.contains("default "), repo);
+    }
+
+    @Test
+    public void inKotlinTheHexagonIsItsPortsAndAKotlinAdapter() throws Exception {
+        File project = project(AGGREGATES, "mybatis");
+        System.setProperty("elasticore.architecture", "hexagonal");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+
+        String base = readKt(project, "OrderBase.kt");
+        assertFalse(base.contains("jakarta.persistence"), base);
+        assertFalse(base.contains("@PrePersist") || base.contains("@PostLoad"), base);
+        assertTrue(base.contains("io.elasticore.springboot3.domain.Lifecycle {"), base);
+        assertTrue(base.contains("OrderInvariants().check(this as Order)"), base);
+        assertTrue(base.contains("override fun pendingEvents(): MutableCollection<Any> {"), base);
+        assertTrue(base.contains("override fun afterLoad() {"), base);
+
+        String query = readKt(project, "OrderQueryPort.kt");
+        assertTrue(query.contains("fun findAll(search: OrderSrchDTO?, owner: Any?, pageable: Pageable?): Page<Order>"), query);
+        assertFalse(query.contains("Specification"), query);
+
+        String adapter = readKt(project, "OrderRepositoryAdapter.kt");
+        assertTrue(adapter.contains("open class OrderRepositoryAdapter("), adapter);
+        assertTrue(adapter.contains(") : OrderRepositoryPort, OrderQueryPort, Lookup.Source {"), adapter);
+        assertTrue(adapter.contains("life.beforeInsert()"), adapter);
+        assertTrue(adapter.contains("if (helper.order.update(order) == 0)"), adapter);
+        assertTrue(adapter.contains("for (row in helper.orderLine.findAllByOrderIn(listOf(order.orderId!!)))"), adapter);
+        assertTrue(adapter.contains("if (key !in kept) helper.orderLine.deleteById(key)"), adapter);
+        assertTrue(adapter.contains("for (event in ArrayList(raised)) events.publishEvent(event)"), adapter);
+        assertTrue(adapter.contains("Rows.set(row, \"items\", row.orderId?.let { found[it] })"), adapter);
+        assertTrue(adapter.contains("override fun narrows(search: OrderSrchDTO?): Boolean = OrderRepository.hasCondition(search)"), adapter);
+        assertTrue(adapter.contains("override fun type(): Class<*> = Order::class.java"), adapter);
+        assertTrue(adapter.contains("import io.acme.dgshop.repository.existsById"), adapter);
+
+        String customers = readKt(project, "CustomerRepositoryAdapter.kt");
+        assertTrue(customers.contains("writeMemberReferences(customer)"), customers);
+        assertTrue(customers.contains("customer.vipProfile?.also { m ->"), customers);
+        assertTrue(customers.contains("helper.vipProfile.insert(m)"), customers);
+        assertTrue(customers.contains("dropReplacedMembers(customer, membersBefore!!)"), customers);
+
+        String service = readKt(project, "OrderCoreService.kt");
+        assertTrue(service.contains("protected val lookup: io.elasticore.springboot3.domain.Lookup"), service);
+        assertTrue(service.contains("repository.findById(saved.orderId!!).orElse(saved)"), service);
+        assertTrue(service.contains("@Transactional(readOnly = true)"), service);
+        assertFalse(service.contains("helper"), service);
+        assertNull(findKt(project, "OrderLineCoreService.kt"));
+        assertNull(find(project, "OrderRepositoryAdapter.java"), "a Kotlin run writes no Java");
+    }
+
+    @Test
+    public void inKotlinMembersTheModelMakesAreWrittenByTheirRoot() throws Exception {
+        File project = project(BASKETS, "mybatis");
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+
+        String adapter = readKt(project, "BasketRepositoryAdapter.kt");
+        assertTrue(adapter.contains("writeMemberReferences(basket)"), adapter);
+        assertTrue(adapter.contains("helper.basket.findStoredById(basket.basketId!!).orElse(null) ?: return arrayOfNulls(1)"), adapter);
+        // A member's version counts up in memory too, and starts at the row's 0.
+        assertTrue(adapter.contains("Rows.set(m, \"version\", (m.version ?: 0L) + 1)"), adapter);
+        assertTrue(adapter.contains("if (m.version == null) Rows.set(m, \"version\", 0L)"), adapter);
+        assertTrue(adapter.contains("private fun currentAuditor(): Any? = auditorAware.ifAvailable?.currentAuditor?.orElse(null)"), adapter);
+        assertTrue(adapter.contains("private val auditorAware: ObjectProvider<AuditorAware<*>>"), adapter);
+        // A derived delete deletes each row as delete() does; a stale delete is refused.
+        assertTrue(adapter.contains("val rows = loaded(helper.basket.deleteByNoteRows(note))"), adapter);
+        assertTrue(adapter.contains("for (row in rows) delete(row)"), adapter);
+        assertTrue(adapter.contains("return rows.size.toLong()"), adapter);
+        assertTrue(adapter.contains(
+                "if (basket.version != null && helper.basket.lockVersion(basket.basketId!!, basket.version) == null"), adapter);
+        assertTrue(adapter.contains("io.elasticore.springboot3.mybatis.LoadedRows.first(it)"), adapter);
+        assertTrue(readKt(project, "BasketRepository.kt").contains("fun lockVersion(@Param(\"id\") id: Long, @Param(\"version\") version: Long?): Int?"));
+    }
+
+    @Test
+    public void inKotlinADatabasePortIsAKotlinMapperAndAdapter() throws Exception {
+        File project = project(MODEL + "\n" + PORT, "mybatis");
+        String env = new String(Files.readAllBytes(envOf(project, "dgshop")), StandardCharsets.UTF_8)
+                .replace("    repository: io.acme.dgshop.repository\n",
+                        "    repository: io.acme.dgshop.repository\n    port: io.acme.dgshop.port\n");
+        Files.write(envOf(project, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.language", "kotlin");
+        run(project, 0);
+
+        String mapper = readKt(project, "OrderReportMapper.kt");
+        assertTrue(mapper.contains("@Mapper\ninterface OrderReportMapper {"), mapper);
+        assertTrue(mapper.contains("fun updateAmount(@Param(\"orderNo\") orderNo: String?, @Param(\"amount\") amount: Long?): Int"), mapper);
+        assertTrue(mapper.contains("fun countAll(@Param(\"status\") status: String?): MutableList<Long>"), mapper);
+        assertTrue(mapper.contains("fun findRowsCount(@Param(\"p\") p: OrderFind?): Long"), mapper);
+        assertTrue(mapper.contains("fun orderNos(): MutableList<String>"), mapper);
+        assertFalse(mapper.contains(";\n"), mapper);
+
+        String adapter = readKt(project, "OrderReportAdapter.kt");
+        assertTrue(adapter.contains("open class OrderReportAdapter(private val mapper: OrderReportMapper) : OrderReport {"), adapter);
+        assertTrue(adapter.contains("override fun countAll(status: String): Long? {"), adapter);
+        assertTrue(adapter.contains("return if (portRows.isEmpty()) null else portRows[0]"), adapter);
+        assertTrue(adapter.contains("return PageImpl(PortRows.list(portRows, OrderRow::class.java), portPage, portTotal)"), adapter);
+        assertTrue(adapter.contains("override fun touch(orderNo: String) {"), adapter);
+        assertTrue(adapter.contains("return PortRows.listOf(mapper.asMaps(row, PortRows.orderBy("), adapter);
+        // The XML is the Java one's.
+        assertNotNull(findResource(project, "OrderReportMapper.xml"));
+    }
+
+    @Test
+    public void inKotlinTheOutboxIsAKotlinMapper() throws Exception {
+        File project = project(AGGREGATES, "mybatis");
+        String env = new String(Files.readAllBytes(envOf(project, "dgshop")), StandardCharsets.UTF_8)
+                .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    outbox: true\n");
+        Files.write(envOf(project, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        String log = run(project, 0);
+        // Order raises Placed: the outbox is written, in Kotlin.
+        String text = readKt(project, "DgshopOutboxRepository.kt");
+        assertTrue(text.contains("fun DgshopOutboxRepository.save(message: DgshopOutboxMessage): DgshopOutboxMessage {"), text);
+        assertTrue(text.contains("fun pending(@Param(\"maxAttempts\") maxAttempts: Int, bounds: RowBounds)"), text);
+        String relay = readKt(project, "DgshopOutboxRelay.kt");
+        assertTrue(relay.contains("@Value(\"\\${elasticore.outbox.max-attempts:10}\") private val maxAttempts: Int"), relay);
+        assertTrue(readKt(project, "DgshopOutboxMessage.kt").contains("var attempts: Int = 0"), log);
+    }
+
+    @Test
+    public void aKotlinBuildNamingTheJavaMyBatisRulesIsRefused() throws Exception {
+        // ddd-aggregate without mybatis-ddd: refused in Kotlin as in Java.
+        File project = project(MODEL, "mybatis");
+        String env = new String(Files.readAllBytes(envOf(project, "dgshop")), StandardCharsets.UTF_8)
+                .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    publisher:\n      rules: [mybatis-springboot-kt, ddd-aggregate]\n");
+        Files.write(envOf(project, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.language", "kotlin");
+        String log = run(project, 1);
+        assertTrue(log.contains("names ddd-aggregate without mybatis-ddd"), log);
+
+        // The Kotlin MyBatis bundle holds it, under either of its names: not refused.
+        for (String named : new String[] {"ddd-mybatis-springboot-kt", "ddd-springboot-kt"}) {
+            File bundled = project(MODEL, "mybatis");
+            env = new String(Files.readAllBytes(envOf(bundled, "dgshop")), StandardCharsets.UTF_8)
+                    .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    publisher:\n      rules: [" + named + "]\n");
+            Files.write(envOf(bundled, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+            log = run(bundled, 0);
+            assertNotNull(findKt(bundled, "PurchaseOrderRepositoryAdapter.kt"), log);
+        }
+
+        // A Java bundle in a Kotlin build: refused with its Kotlin name.
+        for (String[] named : new String[][] {
+            {"hexagonal-springboot", "hexagonal-mybatis-springboot-kt"},
+            {"ddd-mybatis-springboot", "ddd-mybatis-springboot-kt"},
+            {"mybatis-springboot", "mybatis-springboot-kt"}
+        }) {
+            File java = project(MODEL, "mybatis");
+            env = new String(Files.readAllBytes(envOf(java, "dgshop")), StandardCharsets.UTF_8)
+                    .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    publisher:\n      rules: [" + named[0] + "]\n");
+            Files.write(envOf(java, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+            log = run(java, 1);
+            assertTrue(log.contains("its publisher.rules names " + named[0] + ", which is Java code - name " + named[1]), log);
+        }
+
+        // A JPA bundle of Kotlin code that has no MyBatis reading: refused with the bundle to name.
+        File jpa = project(MODEL, "mybatis");
+        env = new String(Files.readAllBytes(envOf(jpa, "dgshop")), StandardCharsets.UTF_8)
+                .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    publisher:\n      rules: [jpa-entity-file-kt]\n");
+        Files.write(envOf(jpa, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+        log = run(jpa, 1);
+        assertTrue(log.contains("its publisher.rules names jpa-entity-file-kt, which is JPA code - name mybatis-springboot-kt"), log);
+    }
+
+    @Test
+    public void aJavaBuildNamingTheKotlinMyBatisBundleIsRefused() throws Exception {
+        File project = project(MODEL, "mybatis");
+        String env = new String(Files.readAllBytes(envOf(project, "dgshop")), StandardCharsets.UTF_8)
+                .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n    publisher:\n      rules: [hexagonal-mybatis-springboot-kt]\n");
+        Files.write(envOf(project, "dgshop"), env.getBytes(StandardCharsets.UTF_8));
+        String log = run(project, 1);
+        assertTrue(log.contains("its publisher.rules names hexagonal-mybatis-springboot-kt, which is Kotlin code - name"
+                + " hexagonal-mybatis-springboot,"), log);
+    }
+
+    private static String readKt(File project, String name) throws IOException {
+        Path p = findKt(project, name);
+        assertNotNull(p, name + " was not written");
+        return new String(Files.readAllBytes(p), StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
+
+    private static Path findKt(File project, String name) throws IOException {
+        return findUnder(new File(project, "src/main/kotlin"), name);
+    }
+
     private String run(File project, int expected) throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream out = System.out;

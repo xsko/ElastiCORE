@@ -195,7 +195,7 @@ config:
 > jpa, mybatis, mongo 순으로 앞의 것 하나를 씁니다(한 도메인은 한 저장 방식).
 
 ### 2.3 MyBatis 모드 (3.0)
-> **동작:** v3, Java (layered, ddd, hexagonal) · **안 됨:** Kotlin, 2.x-compatible output (output = 'v2') (빌드 중단)
+> **동작:** v3, Java 와 Kotlin (layered, ddd, hexagonal) · **안 됨:** 2.x-compatible output (output = 'v2') (빌드 중단)
 
 JPA 대신 MyBatis 로 저장하는 도메인. **모델(DSL)은 그대로이고 `mode` 한 단어만 바꿉니다.** Since: 3.0.261030-rc5
 
@@ -208,11 +208,25 @@ config:
 
 | 파일 | 내용 |
 |---|---|
-| `<Entity>.java` | 엔티티 - JPA 어노테이션이 없는 평범한 클래스. to-one 관계는 대상 클래스 그대로 (`Customer customer`) |
-| `<Entity>Repository.java` | MyBatis 매퍼 인터페이스 (`@Mapper`). 서비스가 `helper.getOrder()` 로 부르는 것 |
+| `<Entity>.java` (`.kt`) | 엔티티 - JPA 어노테이션이 없는 평범한 클래스. to-one 관계는 대상 클래스 그대로 (`Customer customer`) |
+| `<Entity>Repository.java` (`.kt`) | MyBatis 매퍼 인터페이스 (`@Mapper`). 서비스가 `helper.getOrder()` (Kotlin 에서는 `helper.order`) 로 부르는 것 |
 | `<Entity>Repository.xml` | 그 SQL - 같은 패키지 경로의 `src/main/resources` 아래 (MyBatis 가 저절로 찾는 곳) |
-| `<Entity>CoreService.java` | JPA 판과 **메서드 이름·시그니처가 같은** 서비스. 컨트롤러와 확장 서비스는 JPA 판 그대로 |
+| `<Entity>CoreService.java` (`.kt`) | JPA 판과 **메서드 이름·시그니처가 같은** 서비스. 컨트롤러와 확장 서비스는 JPA 판 그대로 |
 | `db/<domain>-schema.sql` | 테이블·외래키·`@Index` - H2 용. 프로젝트 DDL(9-1 절)이 켜져 있으면 그쪽 `db/schema-{db}.sql` 이 대신합니다 |
+
+**Kotlin** (`elasticore { language = 'kotlin' }`) - 같은 도메인을 Kotlin 으로, layered·ddd·hexagonal 모두 만듭니다 (번들
+`mybatis-springboot-kt`, `ddd-mybatis-springboot-kt`, `hexagonal-mybatis-springboot-kt` - Java 와 똑같이 `architecture`·`language`·`mode` 로
+저절로 고릅니다. 도메인이 `jpa-springboot-kt`, `ddd-springboot-kt`, `hexagonal-springboot-kt` 를 적으면 MyBatis 판으로 읽습니다). 모델은
+하나도 바뀌지 않습니다. XML·스키마·DDL 은 Java 판과 글자 하나까지 같습니다. 엔티티는 `var` 프로퍼티와 인자 없는 생성자를 가진 Kotlin 클래스이고,
+MyBatis 가 그것을 채웁니다. 매퍼는 함수가 곧 SQL 문인 Kotlin 인터페이스입니다. MyBatis 는 인터페이스 자신의 함수만 실행하고, 인터페이스 안의
+Kotlin 함수 본문은 (빌드가 `-Xjvm-default=all` 을 주지 않는 한) 그런 함수가 아니므로, Java 인터페이스가 `default` 메서드로 쓰는 것은 같은 파일의
+**확장 함수**입니다 - `existsById`, 선언한 쿼리의 페이지(`findByStatus(status, pageable)`), `existsBy...`, 네이티브 쿼리 행을 통째로 다시 읽기.
+`static` 으로 쓰는 것(`SORT_COLUMNS`, `hasCondition`, `orderBy`)은 인터페이스의 `companion object`(`@JvmStatic`)입니다. 생성 코드는 이것들을
+import 합니다. 다른 패키지의 직접 쓴 코드는 확장 함수를 이름으로 import 합니다 (`import com.x.shop.infrastructure.persistence.existsById` - IDE 가
+제안). 아웃박스 매퍼의 `save` 와 릴레이의 읽기도 확장 함수입니다. MyBatis 의 Kotlin 에서는 `testCode` 가 서비스 테스트를 쓰지 않습니다(한 번
+알림 - 그 뼈대는 JPA 용). `elasticore-template-kt-mybatis`(`elasticore-template-mybatis` 의 상점과 멤버를 가진 애그리거트)와
+`elasticore-template-kt-ddd-mybatis`(`elasticore-template-ddd-mybatis` 의 블루프린트와 테스트)가 H2 에서, CI 에서는 Oracle·PostgreSQL·SQL Server
+에서 확인합니다. Since: 3.1
 
 **DB 별 스키마** - PostgreSQL·Oracle·SQL Server 의 스키마와 마이그레이션은 프로젝트 DDL 이 씁니다(9-1 절, `elasticore { ddl {} }`).
 타입은 그 DB 에서 Hibernate 가 고르는 것과 같습니다. 그래서 JPA 로 만든 테이블과 서로 읽을 수 있습니다.
@@ -361,7 +375,7 @@ SQL Server").
   쓰지 않습니다. 그 엔티티에 서비스를 주거나 도메인 규칙(`architecture = 'ddd'`·`'hexagonal'`)으로
 - 도메인 규칙의 룰셋을 직접 고르면서 `mybatis-ddd` 를 빠뜨린 `publisher.rules`
 - JPA 도메인의 엔티티가 MyBatis 도메인의 엔티티를 가리키는 것(반대는 됨), 2.x 코드를 지키는 도메인과 같은 프로젝트,
-  Kotlin(MyBatis 코드는 Java)
+  Java 빌드가 `publisher.rules` 에 Kotlin MyBatis 번들(`mybatis-springboot-kt`)을 적은 것, Kotlin 빌드가 Java 번들을 적은 것
 
 #### DDD·헥사고날 (`architecture = 'ddd'`·`'hexagonal'` + `mode: mybatis`)
 
@@ -1337,6 +1351,7 @@ elasticore:
 | `ts-model` | 브라우저용 DTO, enum, 타입 있는 REST 클라이언트 |
 | `mybatis-springboot` | 레이어드 Java 를 MyBatis 로 (`mode: mybatis` 인 도메인이 저절로 받음 - 2.3 절) |
 | `ddd-mybatis-springboot` / `hexagonal-mybatis-springboot` | 도메인 모델·헥사고날을 MyBatis 로 (`architecture` 가 ddd·hexagonal 이고 `mode: mybatis` 인 도메인이 저절로 받음 - 2.3 절) |
+| `mybatis-springboot-kt` / `ddd-mybatis-springboot-kt` / `hexagonal-mybatis-springboot-kt` | 위 세 MyBatis 번들의 Kotlin 판 (`mode: mybatis` 인 Kotlin 도메인이 저절로 받음 - 2.3 절, 3.1 부터) |
 | `mongo-springboot` | 레이어드 Java 를 Spring Data MongoDB 로 (`mode: mongo` 인 도메인이 저절로 받음 - 2.4 절) |
 | `mongo-springboot-kt` | `mongo-springboot` 의 Kotlin 판 (`mode: mongo` 인 Kotlin 도메인이 저절로 받음 - 2.4 절) |
 | `ddd-mongo-springboot` / `hexagonal-mongo-springboot` (`-kt`) | 도메인 모델·헥사고날을 MongoDB 로, Java (Kotlin) (`architecture` 가 ddd·hexagonal 이고 `mode: mongo` 인 도메인이 저절로 받음 - 2.4 절; 3.1 부터) |

@@ -79,6 +79,9 @@ env.yml publisher.rules  >  시스템 속성 elasticore.publisher.rules  >  기�
 | `mybatis-springboot` | 레이어드 Java 를 MyBatis 로 — `mode: mybatis` 인 도메인이 받음 (JPA 엔티티 껍데기·Repository·Specification 대신 매퍼 인터페이스·XML·스키마; env 가이드 2.3) |
 | `ddd-mybatis-springboot` | `ddd-springboot` 를 MyBatis 로 — `architecture = 'ddd'` + `mode: mybatis` 인 도메인이 받음. JPA 가 스스로 하던 일(멤버 cascade·고아 삭제·버전·콜백·도메인 이벤트 발행)은 생성된 저장소 어댑터가 함 (env 가이드 2.3) |
 | `hexagonal-mybatis-springboot` | `ddd-mybatis-springboot` + 인바운드 포트 — `architecture = 'hexagonal'` + `mode: mybatis` |
+| `mybatis-springboot-kt` | 같은 것을 Kotlin 으로 — `mode: mybatis` 인 Kotlin 도메인이 받음 (같은 XML 위의 Kotlin 매퍼 인터페이스; Java 판의 default 메서드는 확장 함수; env 가이드 2.3) |
+| `ddd-mybatis-springboot-kt` | `ddd-mybatis-springboot` 의 Kotlin 판 — `architecture = 'ddd'` + `mode: mybatis` 인 Kotlin 도메인 |
+| `hexagonal-mybatis-springboot-kt` | `hexagonal-mybatis-springboot` 의 Kotlin 판 — `architecture = 'hexagonal'` + `mode: mybatis` 인 Kotlin 도메인 |
 | `mongo-springboot` | 레이어드 Java 를 MongoDB 로 — `mode: mongo` 인 도메인이 받음 (JPA 엔티티 껍데기·Repository·Specification 대신 Spring Data 문서·`MongoRepository`·`Criteria` 검색; env 가이드 2.4) |
 | `mongo-springboot-kt` | 같은 것을 Kotlin 으로 — `mode: mongo` 인 Kotlin 도메인이 받음 (저장소의 검색은 companion object; env 가이드 2.4) |
 | `ddd-mongo-springboot` | `ddd-springboot` 를 MongoDB 로 — `architecture = 'ddd'` + `mode: mongo` 인 도메인이 받음 (3.1 부터). 멤버는 루트 문서 안의 중첩 문서; 콜백과 도메인 이벤트 발행은 생성된 저장소 어댑터가 함 (`mongo-ddd`); `outbox: true` 면 쓰기가 MongoDB 트랜잭션이라 레플리카 셋이 필요 (env 가이드 2.4) |
@@ -87,7 +90,7 @@ env.yml publisher.rules  >  시스템 속성 elasticore.publisher.rules  >  기�
 | `hexagonal-mongo-springboot-kt` | `hexagonal-mongo-springboot` 의 Kotlin 판 — `architecture = 'hexagonal'` + `mode: mongo` 인 Kotlin 도메인 |
 
 `mode: mybatis` 인 도메인이 env.yml 의 `publisher.rules` 에 `ddd-springboot`·`hexagonal-springboot`·`jpa-springboot-v3` 를
-적으면 각각의 MyBatis 번들로 읽습니다 — mode 는 저장 방식을, 번들은 아키텍처를 말합니다.
+적으면 각각의 MyBatis 번들로 읽습니다 — mode 는 저장 방식을, 번들은 아키텍처를 말합니다. Kotlin 빌드는 `jpa-springboot-kt`·`ddd-springboot-kt`·`hexagonal-springboot-kt` 를 (`publisher.rules` 에서든 `publisher.rules.kt` 에서든) Kotlin MyBatis 번들로 읽습니다.
 
 #### 육각형 번들이 더 만드는 것
 

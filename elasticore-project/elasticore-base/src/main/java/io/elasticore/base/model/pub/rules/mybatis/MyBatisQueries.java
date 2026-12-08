@@ -479,6 +479,10 @@ public final class MyBatisQueries {
 
     /** The interface's methods for the queries, and the imports they need. */
     static void interfaceLines(SourceCode c, EntitySpec e, List<Query> queries) {
+        if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
+            kotlinLines(c, e, queries);
+            return;
+        }
         c.slot("declaredQueries");
         Set<String> imports = new LinkedHashSet<String>();
         String entity = e.getName();
@@ -613,6 +617,273 @@ public final class MyBatisQueries {
 
     private static String getter(FieldSpec f) {
         return "get" + RuleText.capital(f.name());
+    }
+
+    /**
+     * The queries in Kotlin (issue 411): each statement an abstract function
+     * of the interface, and what the Java interface writes as a default
+     * method - a page, an exists, the rows of a native query read whole - an
+     * extension function beside it ("extensions"), since MyBatis runs only
+     * the interface's own methods and a Kotlin body is not a JVM default one.
+     */
+    private static void kotlinLines(SourceCode c, EntitySpec e, List<Query> queries) {
+        io.elasticore.base.model.pub.rules.Syntax kt = c.syntax();
+        c.slot("declaredQueries");
+        c.slot("extensions");
+        Set<String> imports = new LinkedHashSet<String>();
+        String entity = e.getName();
+        String mapper = entity + "Repository";
+        String keyType = e.pkField() == null ? "Any" : kt.typeName(e.pkField().typeName());
+        String rowsTail = "@Param(\"orderBy\") orderBy: String?, @Param(\"offset\") offset: Long?,"
+                + " @Param(\"limit\") limit: Int?";
+        for (Query q : queries) {
+            for (Param p : q.params) importsOf(e, p.type, imports);
+            importsOf(e, q.returnType, imports);
+            String params = kotlinParams(kt, q.params, true);
+            String plain = kotlinParams(kt, q.params, false);
+            String args = kotlinArgs(kt, q.params);
+            String doc = q.doc != null && !q.doc.isEmpty() ? q.doc : "Declared in the repository DSL.";
+            String returns = kotlinReturn(kt, q.returnType);
+            String sort = mapper + ".orderBy(pageable.sort)";
+            switch (q.kind) {
+                case ROWS: {
+                    if ("page".equals(q.container)) {
+                        imports.add("org.springframework.data.domain.Page");
+                        imports.add("org.springframework.data.domain.PageImpl");
+                        imports.add("org.springframework.data.domain.Pageable");
+                        line(c, "extensions", "")
+                                .varLine("extensions", "/** %s */", doc)
+                                .varLine(
+                                        "extensions",
+                                        "fun %s.%s(%s)%s {",
+                                        mapper,
+                                        q.name,
+                                        join(plain, "pageable: Pageable"),
+                                        returns)
+                                .varLine("extensions", "    if (pageable.isUnpaged) {")
+                                .varLine(
+                                        "extensions",
+                                        "        val all = %sRows(%s)",
+                                        q.name,
+                                        join(args, sort + ", null, null"))
+                                .varLine("extensions", "        return PageImpl(all, pageable, all.size.toLong())")
+                                .varLine("extensions", "    }")
+                                .varLine("extensions", "    val total = %sCount(%s)", q.name, args)
+                                .varLine(
+                                        "extensions",
+                                        "    val rows: List<%s> = if (total <= pageable.offset) emptyList()",
+                                        entity)
+                                .varLine(
+                                        "extensions",
+                                        "            else %sRows(%s)",
+                                        q.name,
+                                        join(args, sort + ", pageable.offset, pageable.pageSize"))
+                                .varLine("extensions", "    return PageImpl(rows, pageable, total)")
+                                .varLine("extensions", "}");
+                        line(c, "declaredQueries", "")
+                                .varLine("declaredQueries", "/** The rows of %s, a page of them where limit is given. */", q.name)
+                                .varLine(
+                                        "declaredQueries",
+                                        "fun %sRows(%s): MutableList<%s>",
+                                        q.name,
+                                        join(params, rowsTail),
+                                        entity)
+                                .varLine("declaredQueries", "")
+                                .varLine("declaredQueries", "/** How many rows %s reads. */", q.name)
+                                .varLine("declaredQueries", "fun %sCount(%s): Long", q.name, params);
+                    } else if (q.pageable) {
+                        imports.add("org.springframework.data.domain.Pageable");
+                        // A list that takes a Pageable: the page of rows, without the count.
+                        line(c, "extensions", "")
+                                .varLine("extensions", "/** %s */", doc)
+                                .varLine(
+                                        "extensions",
+                                        "fun %s.%s(%s)%s =",
+                                        mapper,
+                                        q.name,
+                                        join(plain, "pageable: Pageable"),
+                                        returns)
+                                .varLine(
+                                        "extensions",
+                                        "    if (pageable.isUnpaged) %sRows(%s)",
+                                        q.name,
+                                        join(args, sort + ", null, null"))
+                                .varLine(
+                                        "extensions",
+                                        "    else %sRows(%s)",
+                                        q.name,
+                                        join(args, sort + ", pageable.offset, pageable.pageSize"));
+                        line(c, "declaredQueries", "")
+                                .varLine("declaredQueries", "/** The rows of %s, a page of them where limit is given. */", q.name)
+                                .varLine(
+                                        "declaredQueries",
+                                        "fun %sRows(%s): MutableList<%s>",
+                                        q.name,
+                                        join(params, rowsTail),
+                                        entity);
+                    } else {
+                        line(c, "declaredQueries", "")
+                                .varLine("declaredQueries", "/** %s */", doc)
+                                .varLine("declaredQueries", "fun %s(%s)%s", q.name, params, returns);
+                    }
+                    break;
+                }
+                case DELETE:
+                    line(c, "declaredQueries", "").varLine("declaredQueries", "/** %s */", doc);
+                    if (deletesRowByRow(e, q.name)) {
+                        // The rows it names: the adapter deletes each one whole.
+                        c.varLine("declaredQueries", "fun %sRows(%s): MutableList<%s>", q.name, params, entity);
+                        break;
+                    }
+                    c.varLine("declaredQueries", "fun %s(%s)%s", q.name, params, returns);
+                    break;
+                case EXISTS:
+                    line(c, "extensions", "")
+                            .varLine("extensions", "/** %s */", doc)
+                            .varLine(
+                                    "extensions",
+                                    "fun %s.%s(%s)%s = %sCount(%s) > 0",
+                                    mapper,
+                                    q.name,
+                                    plain,
+                                    returns,
+                                    q.name,
+                                    args);
+                    line(c, "declaredQueries", "")
+                            .varLine("declaredQueries", "/** How many rows %s finds. */", q.name)
+                            .varLine("declaredQueries", "fun %sCount(%s): Long", q.name, params);
+                    break;
+                case NATIVE_ROWS: {
+                    String rows = String.format("whole(%sRows(%s))", q.name, args);
+                    line(c, "extensions", "").varLine("extensions", "/** %s */", doc);
+                    if ("list".equals(q.container)) {
+                        c.varLine("extensions", "fun %s.%s(%s)%s = %s", mapper, q.name, plain, returns, rows);
+                    } else {
+                        c.varLine("extensions", "fun %s.%s(%s)%s {", mapper, q.name, plain, returns)
+                                .varLine("extensions", "    val rows = %s", rows)
+                                .varLine(
+                                        "extensions",
+                                        "    if (rows.size > 1) throw org.springframework.dao"
+                                                + ".IncorrectResultSizeDataAccessException(1, rows.size)")
+                                .varLine(
+                                        "extensions",
+                                        "    return %s",
+                                        "optional".equals(q.container)
+                                                ? "if (rows.isEmpty()) Optional.empty() else Optional.of(rows[0])"
+                                                : "rows.firstOrNull()")
+                                .varLine("extensions", "}");
+                    }
+                    line(c, "declaredQueries", "")
+                            .varLine("declaredQueries", "/** The rows %s reads, each read whole again by its key. */", q.name)
+                            .varLine("declaredQueries", "fun %sRows(%s): MutableList<%s?>", q.name, params, entity);
+                    break;
+                }
+                default:
+                    line(c, "declaredQueries", "")
+                            .varLine("declaredQueries", "/** %s */", doc)
+                            .varLine("declaredQueries", "fun %s(%s)%s", q.name, params, returns);
+            }
+        }
+        if (readsWhole(queries)) {
+            line(c, "declaredQueries", "")
+                    .varLine("declaredQueries", "/** The rows of these keys, each read whole with the rows it joins. */")
+                    .varLine(
+                            "declaredQueries",
+                            "fun findAllByIdIn(@Param(\"keys\") keys: Collection<%s>): MutableList<%s>",
+                            keyType,
+                            entity);
+            String key = kt.escapeName(e.pkField().name());
+            line(c, "extensions", "")
+                    .varLine(
+                            "extensions",
+                            "/** Rows a native query read, read again whole by their keys, in the order it gave them. */")
+                    .varLine("extensions", "fun %s.whole(rows: List<%s?>): List<%s> {", mapper, entity, entity)
+                    .varLine("extensions", "    val keys = rows.mapNotNull { it?.%s }", key)
+                    .varLine("extensions", "    val byKey = LinkedHashMap<%s, %s>()", keyType, entity)
+                    .varLine("extensions", "    for (part in keys.chunked(500)) {")
+                    .varLine("extensions", "        for (row in findAllByIdIn(part)) {")
+                    .varLine("extensions", "            val key = row.%s", key)
+                    .varLine("extensions", "            if (key != null) byKey[key] = row")
+                    .varLine("extensions", "        }")
+                    .varLine("extensions", "    }")
+                    .varLine("extensions", "    return keys.mapNotNull { byKey[it] }")
+                    .varLine("extensions", "}");
+        }
+        // The template imports these already, and Kotlin has its own List, Map and Collection.
+        // An import of a name twice is an error in Kotlin (Java takes it).
+        imports.remove(e.pkg("entity") + "." + entity);
+        imports.remove(e.pkg("dto") + "." + e.searchDtoClassName());
+        imports.removeAll(Arrays.asList(
+                "java.util.Collections",
+                "java.util.LinkedHashMap",
+                "java.util.Map",
+                "java.util.List",
+                "java.util.Optional",
+                "java.util.Collection",
+                "java.util.Set",
+                "org.springframework.data.domain.Sort"));
+        StringBuilder sb = new StringBuilder();
+        for (String imp : imports) sb.append("\nimport ").append(imp);
+        c.var("queryImportList", sb.toString());
+    }
+
+    /**
+     * The names of the extension functions the Kotlin mapper of an entity
+     * declares for its queries, which a caller in another package imports by
+     * name: a page, a list that takes a Pageable, an exists, a native query's
+     * rows, and whole.
+     */
+    public static List<String> kotlinExtensionNames(EntitySpec e) {
+        List<Query> queries = of(e);
+        Set<String> out = new LinkedHashSet<String>();
+        for (Query q : queries) {
+            boolean extension = q.kind == Kind.EXISTS
+                    || q.kind == Kind.NATIVE_ROWS
+                    || (q.kind == Kind.ROWS && ("page".equals(q.container) || q.pageable));
+            if (extension) out.add(q.name);
+        }
+        if (readsWhole(queries)) out.add("whole");
+        return new ArrayList<String>(out);
+    }
+
+    /** Whether the Kotlin mapper answers this type as nullable: anything but a holder or a primitive. */
+    public static boolean kotlinNullable(String type) {
+        return kotlinReturn(io.elasticore.base.model.pub.rules.Syntax.KOTLIN, type).endsWith("?");
+    }
+
+    /** A slot line, so the calls after it chain on the SourceCode. */
+    private static SourceCode line(SourceCode c, String slot, String text) {
+        return c.varLine(slot, "%s", text);
+    }
+
+    /** What a function answers, after its parameters; nothing for void. */
+    private static String kotlinReturn(io.elasticore.base.model.pub.rules.Syntax kt, String type) {
+        if (type == null || type.trim().isEmpty() || "void".equals(type.trim())) return "";
+        String t = type.trim();
+        boolean holder = isCollection(t)
+                || t.startsWith("Optional<")
+                || t.startsWith("Page<")
+                || t.startsWith("java.util.Optional<");
+        return ": " + (holder ? kt.typeName(t) : kt.nullableType(t));
+    }
+
+    private static String kotlinParams(io.elasticore.base.model.pub.rules.Syntax kt, List<Param> params, boolean annotated) {
+        StringBuilder sb = new StringBuilder();
+        for (Param p : params) {
+            if (sb.length() > 0) sb.append(", ");
+            if (annotated) sb.append("@Param(\"").append(p.name).append("\") ");
+            sb.append(kt.escapeName(p.name)).append(": ").append(kt.nullableType(p.type));
+        }
+        return sb.toString();
+    }
+
+    private static String kotlinArgs(io.elasticore.base.model.pub.rules.Syntax kt, List<Param> params) {
+        StringBuilder sb = new StringBuilder();
+        for (Param p : params) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(kt.escapeName(p.name));
+        }
+        return sb.toString();
     }
 
     private static void importsOf(EntitySpec e, String type, Set<String> imports) {

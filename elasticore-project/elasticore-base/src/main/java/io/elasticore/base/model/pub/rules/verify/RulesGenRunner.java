@@ -821,21 +821,47 @@ public final class RulesGenRunner {
                                         : kotlin ? RulesConfig.Language.KOTLIN : RulesConfig.Language.JAVA);
                 // What the domain's own env.yml names counts as much as the build's word.
                 if (refusal == null) {
+                    // The server's language: a Kotlin build reads publisher.rules.kt where the domain has it.
+                    RulesConfig.Language language = kotlin ? RulesConfig.Language.KOTLIN : RulesConfig.Language.JAVA;
                     java.util.List<String> named = RulesConfig.domainList(model, "publisher.rules");
+                    if (language == RulesConfig.Language.KOTLIN) {
+                        java.util.List<String> kt = RulesConfig.domainList(model, "publisher.rules.kt");
+                        if (kt != null) named = kt;
+                    }
                     if (named != null) {
                         // The sets the names stand for, a MyBatis bundle's included.
                         java.util.Set<String> sets = new java.util.HashSet<String>();
                         RuleCatalog catalog = RuleCatalog.standard();
                         for (String rule : named) {
-                            String mybatis = RulesConfig.mybatisBundleOf(rule);
-                            sets.addAll(catalog.setNamesOf(mybatis != null ? mybatis : rule));
+                            String mybatis = RulesConfig.mybatisBundleOf(rule, language);
+                            sets.addAll(catalog.setNamesOf(mybatis != null ? mybatis : rule.trim()));
                         }
                         for (String rule : named) {
                             // The architecture bundles are read as their MyBatis ones
                             // (RulesConfig.mybatisBundleOf); the rest are JPA's own.
-                            if (RulesConfig.mybatisBundleOf(rule) != null) continue;
+                            if (RulesConfig.mybatisBundleOf(rule, language) != null) continue;
+                            if (rule.contains("mybatis") && rule.trim().endsWith("-kt")) {
+                                String java = rule.trim().substring(0, rule.trim().length() - "-kt".length());
+                                refusal = "its publisher.rules names " + rule + ", which is Kotlin code - name "
+                                        + java + ", or leave publisher.rules out";
+                                break;
+                            }
+                            // A Kotlin build naming a Java architecture bundle: its Kotlin name is the one read.
+                            String javaBundle = RulesConfig.mybatisBundleOf(rule);
+                            if (language == RulesConfig.Language.KOTLIN
+                                    && (javaBundle != null || rule.contains("mybatis-springboot"))) {
+                                String kt = RulesConfig.kotlinCounterpartOf(javaBundle != null ? javaBundle : rule);
+                                refusal = "its publisher.rules names " + rule + ", which is Java code - name "
+                                        + (kt != null ? kt : RulesConfig.MYBATIS_BUNDLE_KT)
+                                        + ", or leave publisher.rules out";
+                                break;
+                            }
                             if (rule.endsWith("-kt") || rule.startsWith("jpa-springboot")) {
-                                refusal = "its publisher.rules names " + rule + ", which is JPA code";
+                                refusal = "its publisher.rules names " + rule + ", which is JPA code"
+                                        + (language == RulesConfig.Language.KOTLIN
+                                                ? " - name " + RulesConfig.MYBATIS_BUNDLE_KT
+                                                        + ", or leave publisher.rules out"
+                                                : "");
                                 break;
                             }
                             // The domain rules over MyBatis need what stands in for JPA's callbacks.
@@ -1687,7 +1713,7 @@ public final class RulesGenRunner {
             currentModel = model;
             return (v3 || kotlin || typescript)
                     && (shapes(io.elasticore.base.model.pub.rules.ImmutableValueObjects.class)
-                            || (v3 && !kotlin && !typescript && persistence() == RulesConfig.Persistence.MYBATIS)
+                            || ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.MYBATIS)
                             || ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.MONGO));
         } finally {
             currentModel = saved;
@@ -1788,7 +1814,7 @@ public final class RulesGenRunner {
             // Over MongoDB the same member is a nested document of its root (issue 412): no
             // collection of its own (MongoDocs.ownCollection), whatever @service it declares.
             java.util.Set<String> boundMembers = null;
-            if (((v3 && !kotlin && persistence() == RulesConfig.Persistence.MYBATIS)
+            if ((((v3 || kotlin) && persistence() == RulesConfig.Persistence.MYBATIS)
                             || ((v3 || kotlin) && persistence() == RulesConfig.Persistence.MONGO))
                     && !typescript
                     && selectsNamed("DddAggregateRules")) {
@@ -2245,7 +2271,7 @@ public final class RulesGenRunner {
             emitPort(spec, target(model.getNamespace("port"), name));
             if (spec.springHttp() && !spec.operations().isEmpty() && !typescript) springPorts.add(spec);
             // A database port of a MyBatis domain runs on MyBatis: a mapper, its XML and the adapter.
-            if (v3 && !kotlin && !typescript
+            if ((v3 || kotlin) && !typescript
                     && io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.applies(spec)) {
                 emitMyBatisPort(spec);
             }
@@ -2311,11 +2337,11 @@ public final class RulesGenRunner {
         String pkg = io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.packageOf(spec);
         String name = spec.getName();
         emitPortArtifact(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.MAPPER,
-                ArtifactTarget.java(pkg, name + "Mapper"));
+                target(pkg, name + "Mapper"));
         emitPortArtifact(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.XML,
                 ArtifactTarget.resource("src/main/resources", "xml", pkg, name + "Mapper"));
         emitPortArtifact(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.ADAPTER,
-                ArtifactTarget.java(pkg, name + "Adapter"));
+                target(pkg, name + "Adapter"));
     }
 
     private void emitPortArtifact(io.elasticore.base.model.pub.rules.PortSpec spec, String targetName, ArtifactTarget out) {
@@ -2434,16 +2460,7 @@ public final class RulesGenRunner {
         System.out.println("  [" + domainDirName + " domain artifacts]");
 
         boolean mybatis = persistence() == RulesConfig.Persistence.MYBATIS;
-        // Where a MyBatis run writes its XML and schema, looked at whichever
-        // persistence this run writes: a domain moved back to JPA must not
-        // leave a mapper behind that MyBatis would still bind. Only stamped,
-        // never edited files go (removeStale).
-        for (ArtifactTarget where : new ArtifactTarget[]{
-                ArtifactTarget.resource("src/main/resources", "xml", model.getNamespace("repository"), "x"),
-                ArtifactTarget.resource("src/main/resources", "sql", "db", "x")}) {
-            File dir = new File(rootFor(where) + "/" + where.relativePath()).getParentFile();
-            if (dir != null && dir.isDirectory()) generatedDirs.add(dir);
-        }
+        markMyBatisResourceDirs(model);
         // Q is the JPA Criteria's metadata; a MyBatis domain has none.
         if (persistence() == RulesConfig.Persistence.MONGO) emitMongoRepositories(specs);
         else if (!mybatis) emitDomain(domain, "Q", ArtifactTarget.java(queryPackage(model), "Q"), "jpa-q");
@@ -2463,6 +2480,22 @@ public final class RulesGenRunner {
         generateSupportTypes(domainDirName, model, specs);
         emitArchitectureTest(domain, model);
         emitContractTests(domain, model, specs);
+    }
+
+    /**
+     * Where a MyBatis run writes its XML and schema, looked at whichever
+     * persistence this run writes: a domain moved back to JPA must not
+     * leave a mapper behind that MyBatis would still bind. Only stamped,
+     * never edited files go (removeStale).
+     */
+    private void markMyBatisResourceDirs(ECoreModel model) {
+        for (ArtifactTarget where : new ArtifactTarget[] {
+            ArtifactTarget.resource("src/main/resources", "xml", model.getNamespace("repository"), "x"),
+            ArtifactTarget.resource("src/main/resources", "sql", "db", "x")
+        }) {
+            File dir = new File(rootFor(where) + "/" + where.relativePath()).getParentFile();
+            if (dir != null && dir.isDirectory()) generatedDirs.add(dir);
+        }
     }
 
     /**
@@ -2551,7 +2584,7 @@ public final class RulesGenRunner {
                     mybatisSearch.get(spec.searchDtoClassName()));
             String name = spec.getName() + "Repository";
             emit(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.REPOSITORY,
-                    ArtifactTarget.java(model.getNamespace("repository"), name), "mybatis-mapper");
+                    target(model.getNamespace("repository"), name), "mybatis-mapper");
             emit(spec, io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.XML,
                     ArtifactTarget.resource("src/main/resources", "xml",
                             model.getNamespace("repository"), name), "mybatis-mapper");
@@ -3292,9 +3325,16 @@ public final class RulesGenRunner {
         if (specs.isEmpty()) return;
         io.elasticore.base.model.pub.rules.DomainSpec domain =
                 SpecFactory.fromDomain(domainDirName, model, specs);
-        // Q is the JPA Criteria's metadata; a MongoDB domain has its repositories instead.
-        if (persistence() == RulesConfig.Persistence.MONGO) emitMongoRepositories(specs);
-        else emitDomain(domain, "Q", target(queryPackage(model), "Q"), "jpa-q-kt");
+        // Q is the JPA Criteria's metadata; a MongoDB domain has its repositories instead, a MyBatis one its
+        // mappers (issue 411) - where it writes its XML and schema looked at as the Java run does.
+        if (persistence() == RulesConfig.Persistence.MONGO) {
+            emitMongoRepositories(specs);
+        } else if (persistence() == RulesConfig.Persistence.MYBATIS) {
+            markMyBatisResourceDirs(model);
+            emitMyBatisMappers(domain, model, specs);
+        } else {
+            emitDomain(domain, "Q", target(queryPackage(model), "Q"), "jpa-q-kt");
+        }
         assembleMapper(domain, model);
         emitDomain(domain, "repositoryHelper",
                 target(model.getNamespace("repository"),
@@ -3658,10 +3698,13 @@ public final class RulesGenRunner {
         java.util.List<String> named = RulesConfig.domainList(currentModel, key);
         // A MyBatis domain naming its architecture's bundle gets the MyBatis
         // one of it: mode says the persistence, the bundle the architecture.
-        if (named != null && "publisher.rules".equals(key) && persistence() == RulesConfig.Persistence.MYBATIS) {
+        if (named != null
+                && ("publisher.rules".equals(key) || (kotlin && "publisher.rules.kt".equals(key)))
+                && persistence() == RulesConfig.Persistence.MYBATIS) {
             java.util.List<String> out = new ArrayList<String>();
             for (String rule : named) {
-                String mybatis = RulesConfig.mybatisBundleOf(rule);
+                String mybatis = RulesConfig.mybatisBundleOf(
+                        rule, kotlin ? RulesConfig.Language.KOTLIN : RulesConfig.Language.JAVA);
                 out.add(mybatis != null ? mybatis : rule);
             }
             return out;
@@ -3892,10 +3935,11 @@ public final class RulesGenRunner {
 
         // Over MyBatis the artifacts a rule set contributes - the repository
         // adapter writing the aggregate's members - read the related entities.
-        // A MongoDB domain in Kotlin too.
+        // A MyBatis and a MongoDB domain in Kotlin too.
         if (!typescript
-                && ((v3 && !kotlin && persistence() == RulesConfig.Persistence.MYBATIS)
-                        || ((v3 || kotlin) && persistence() == RulesConfig.Persistence.MONGO))) {
+                && (v3 || kotlin)
+                && (persistence() == RulesConfig.Persistence.MYBATIS
+                        || persistence() == RulesConfig.Persistence.MONGO)) {
             relateMyBatisEarly(spec);
         }
 
@@ -3931,6 +3975,11 @@ public final class RulesGenRunner {
 
         if ((v3 || kotlin) && persistence() == RulesConfig.Persistence.MONGO) {
             generateMongoArtifacts(spec, model, name, exposed, serviced, repositoryOnly, hasPk);
+            return;
+        }
+
+        if ((v3 || kotlin) && persistence() == RulesConfig.Persistence.MYBATIS) {
+            generateMyBatisArtifacts(spec, model, name, exposed, serviced, repositoryOnly, hasPk);
             return;
         }
 
@@ -3987,57 +4036,6 @@ public final class RulesGenRunner {
             return;
         }
 
-        if (v3 && persistence() == RulesConfig.Persistence.MYBATIS) {
-            // What the MyBatis code does not write yet is refused, not written
-            // so that it loses data quietly.
-            relateMyBatisEarly(spec);
-            java.util.List<String> unsupported =
-                    io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.unsupported(spec);
-            if (!unsupported.isEmpty() && !spec.hasMeta("embeddable") && !spec.isMappedSuperclass()) {
-                io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
-                        "[elcore3] %s.%s: mode: mybatis does not write %s yet - model it otherwise,"
-                                + " or keep this domain on JPA", spec.domainClassName(), name,
-                        String.join("; ", unsupported)));
-                return;
-            }
-            // A root the domain rules split (OrderBase + Order) is written as its base.
-            emit(spec, "entity",
-                    ArtifactTarget.java(model.getNamespace("entity"), entityClassName(spec)),
-                    "jpa-entity", "mybatis-entity-file");
-            if (repositoryOnly) {
-                io.elasticore.base.util.ConsoleLog.storeLog(
-                        "DSL_WARN",
-                        String.format(
-                                "[%s] @repository is not written under mode: mybatis yet - no mapper is generated for it;"
-                                        + " give it @service, or write a mapper of your own",
-                                name));
-            }
-            // A member of a bound aggregate is its root's to write (hasOwnService).
-            serviced = serviced && io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.hasOwnService(name);
-            exposed = exposed && serviced;
-            if (serviced && hasPk) {
-                coreOk = emitSucceeded(spec, "service",
-                        ArtifactTarget.java(model.getNamespace("service"),
-                                String.format("%sCoreService", name)),
-                        "mybatis-service-file");
-                // The mapper and its XML wait for the search DTO's conditions,
-                // which the DTO pass reads: they are written with the domain.
-                mybatisMapped.add(spec);
-                if (coreOk) emit(spec, "service_extend",
-                        ArtifactTarget.java(model.getNamespace("service"),
-                                String.format("%sService", name)),
-                        "spring-service-extend");
-            }
-            if (exposed && hasPk && coreOk) {
-                emit(spec, "control",
-                        ArtifactTarget.java(model.getNamespace("control"),
-                                String.format("%sController", name)),
-                        "spring-controller");
-                contractServed.add(ContractTestSource.key(model, name));
-            }
-            return;
-        }
-
         if (v3) {
             emit(spec, "entity",
                     ArtifactTarget.java(model.getNamespace("entity"), entityClassName(spec)),
@@ -4075,7 +4073,87 @@ public final class RulesGenRunner {
             }
             return;
         }
+        generateCompatibleArtifacts(spec, entity, model, name, hasPk);
+    }
 
+    /**
+     * A MyBatis domain's entity, service and controller, in Java or Kotlin
+     * (issue 411); the mappers and their XML wait for the search DTO's
+     * conditions and are written with the domain (emitMyBatisMappers).
+     */
+    private void generateMyBatisArtifacts(
+            EntitySpec spec,
+            ECoreModel model,
+            String name,
+            boolean exposed,
+            boolean serviced,
+            boolean repositoryOnly,
+            boolean hasPk) {
+        boolean coreOk = true;
+            // What the MyBatis code does not write yet is refused, not written
+            // so that it loses data quietly.
+            relateMyBatisEarly(spec);
+            java.util.List<String> unsupported =
+                    io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.unsupported(spec);
+            if (!unsupported.isEmpty() && !spec.hasMeta("embeddable") && !spec.isMappedSuperclass()) {
+                io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                        "[elcore3] %s.%s: mode: mybatis does not write %s yet - model it otherwise,"
+                                + " or keep this domain on JPA", spec.domainClassName(), name,
+                        String.join("; ", unsupported)));
+                return;
+            }
+            // A root the domain rules split (OrderBase + Order) is written as its base.
+            if (kotlin) {
+                emit(spec, "entity",
+                        target(model.getNamespace("entity"), entityClassName(spec)),
+                        "jpa-entity", "mybatis-entity-file", "jpa-entity-file-kt");
+            } else {
+                emit(spec, "entity",
+                        ArtifactTarget.java(model.getNamespace("entity"), entityClassName(spec)),
+                        "jpa-entity", "mybatis-entity-file");
+            }
+            if (kotlin && serviced && hasPk && spec.testCode()) {
+                // Said, not skipped quietly: Kotlin writes the test for JPA, whose skeleton it is.
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "[%s] testCode is not written for mode: mybatis - no service test is generated for its"
+                                + " entities; test the MyBatis service against a database instead.",
+                        model.getInternalDomainName()));
+            }
+            if (repositoryOnly) {
+                io.elasticore.base.util.ConsoleLog.storeLog(
+                        "DSL_WARN",
+                        String.format(
+                                "[%s] @repository is not written under mode: mybatis yet - no mapper is generated for it;"
+                                        + " give it @service, or write a mapper of your own",
+                                name));
+            }
+            // A member of a bound aggregate is its root's to write (hasOwnService).
+            serviced = serviced && io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.hasOwnService(name);
+            exposed = exposed && serviced;
+            if (serviced && hasPk) {
+                coreOk = emitSucceeded(spec, "service",
+                        target(model.getNamespace("service"),
+                                String.format("%sCoreService", name)),
+                        "mybatis-service-file");
+                // The mapper and its XML wait for the search DTO's conditions,
+                // which the DTO pass reads: they are written with the domain.
+                mybatisMapped.add(spec);
+                if (coreOk) emit(spec, "service_extend",
+                        target(model.getNamespace("service"),
+                                String.format("%sService", name)),
+                        "spring-service-extend");
+            }
+            if (exposed && hasPk && coreOk) {
+                emit(spec, "control",
+                        target(model.getNamespace("control"),
+                                String.format("%sController", name)),
+                        "spring-controller");
+                contractServed.add(ContractTestSource.key(model, name));
+            }
+    }
+
+    /** The code 2.x generates for an entity: the compatibility mode's artifacts. */
+    private void generateCompatibleArtifacts(EntitySpec spec, Entity entity, ECoreModel model, String name, boolean hasPk) {
         // Compatibility mode: the artifacts whose whole file the rules render.
         // The entity renders through the compat file rules of the configured
         // selection (jpa-entity / jpa-entity-class / jpa-entity-file-compat).

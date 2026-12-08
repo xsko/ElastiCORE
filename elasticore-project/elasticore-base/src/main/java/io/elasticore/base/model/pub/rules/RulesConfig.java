@@ -133,16 +133,22 @@ public final class RulesConfig {
     /** The hexagon over MyBatis: the domain model over MyBatis plus the inbound port. */
     public static final String MYBATIS_HEXAGONAL_BUNDLE = "hexagonal-mybatis-springboot";
 
+    /** The MyBatis bundle in Kotlin: the same layered code, written in Kotlin (issue 411). */
+    public static final String MYBATIS_BUNDLE_KT = "mybatis-springboot-kt";
+
+    /** The domain model over MyBatis in Kotlin. */
+    public static final String MYBATIS_DDD_BUNDLE_KT = "ddd-mybatis-springboot-kt";
+
+    /** The hexagon over MyBatis in Kotlin. */
+    public static final String MYBATIS_HEXAGONAL_BUNDLE_KT = "hexagonal-mybatis-springboot-kt";
+
     /**
      * Why an architecture and language cannot be generated as MyBatis code, or
-     * null when they can. MyBatis code is Java - the Kotlin service is the JPA
-     * one; every architecture is written for it.
+     * null when they can. Every architecture is written for MyBatis, in Java
+     * and Kotlin (issue 411); the client (TypeScript) is shaped as for any
+     * server. Kept as the one place a combination would be refused.
      */
     public static String mybatisRefusal(Architecture architecture, Language language) {
-        if (language == Language.TYPESCRIPT) return null;
-        if (language == Language.KOTLIN) {
-            return "MyBatis code is written in Java; language = 'kotlin' is generated for JPA only";
-        }
         return null;
     }
 
@@ -158,6 +164,30 @@ public final class RulesConfig {
             case "hexagonal-springboot": return MYBATIS_HEXAGONAL_BUNDLE;
             case "jpa-springboot-v3": return MYBATIS_BUNDLE;
             default: return null;
+        }
+    }
+
+    /**
+     * As mybatisBundleOf, for the language being written: a Kotlin run reads
+     * the Kotlin bundles (jpa-springboot-kt, ddd-springboot-kt,
+     * hexagonal-springboot-kt and their MyBatis names) as the Kotlin MyBatis
+     * ones. Null for any other name.
+     */
+    public static String mybatisBundleOf(String bundle, Language language) {
+        if (language != Language.KOTLIN) return mybatisBundleOf(bundle);
+        if (bundle == null) return null;
+        switch (bundle.trim()) {
+            case DEFAULT_BUNDLE_KT:
+            case MYBATIS_BUNDLE_KT:
+                return MYBATIS_BUNDLE_KT;
+            case "ddd-springboot-kt":
+            case MYBATIS_DDD_BUNDLE_KT:
+                return MYBATIS_DDD_BUNDLE_KT;
+            case "hexagonal-springboot-kt":
+            case MYBATIS_HEXAGONAL_BUNDLE_KT:
+                return MYBATIS_HEXAGONAL_BUNDLE_KT;
+            default:
+                return null;
         }
     }
 
@@ -251,9 +281,12 @@ public final class RulesConfig {
         if (persistence == Persistence.MYBATIS) {
             String refusal = mybatisRefusal(architecture, language);
             if (refusal != null) throw new IllegalArgumentException(refusal + ".");
-            if (architecture == Architecture.DOMAIN_MODEL) return MYBATIS_DDD_BUNDLE;
-            if (architecture == Architecture.HEXAGONAL) return MYBATIS_HEXAGONAL_BUNDLE;
-            return MYBATIS_BUNDLE;
+            boolean kotlin = language == Language.KOTLIN;
+            if (architecture == Architecture.DOMAIN_MODEL) return kotlin ? MYBATIS_DDD_BUNDLE_KT : MYBATIS_DDD_BUNDLE;
+            if (architecture == Architecture.HEXAGONAL) {
+                return kotlin ? MYBATIS_HEXAGONAL_BUNDLE_KT : MYBATIS_HEXAGONAL_BUNDLE;
+            }
+            return kotlin ? MYBATIS_BUNDLE_KT : MYBATIS_BUNDLE;
         }
         String refusal = mongoRefusal(architecture, language);
         if (refusal != null) throw new IllegalArgumentException(refusal + ".");
@@ -345,6 +378,12 @@ public final class RulesConfig {
                 return MONGO_DDD_BUNDLE_KT;
             case MONGO_HEXAGONAL_BUNDLE:
                 return MONGO_HEXAGONAL_BUNDLE_KT;
+            case MYBATIS_BUNDLE:
+                return MYBATIS_BUNDLE_KT;
+            case MYBATIS_DDD_BUNDLE:
+                return MYBATIS_DDD_BUNDLE_KT;
+            case MYBATIS_HEXAGONAL_BUNDLE:
+                return MYBATIS_HEXAGONAL_BUNDLE_KT;
             case "ddd-value-object":
                 return "ddd-value-object-kt";
             case "jpa-identity":

@@ -1,0 +1,29 @@
+entity:
+  Basket:
+    meta: entity @root @expose(20) @access(*=public)
+    fields:
+      basketId: string(36) @id @genid
+      label: string(20)
+      lines: List<BasketLine> @OneToMany(mappedBy="basket") @dtype(List<BasketLineDTO>)
+      tags: List<Tag> @OneToMany(mappedBy="basket")
+
+  BasketLine:
+    meta: entity -- a member (no service, written with its basket)
+    fields:
+      lineId: long @id @sequence
+      basket: Basket @ManyToOne
+      qty: int!
+      note: string(20)
+      createdAt: datetime @jpa:CreatedDate
+
+  Tag:
+    meta: entity @root @expose(20) @access(*=public) -- a root of its own, read with the basket only
+    fields:
+      tagId: long @id @sequence
+      basketId: string(36)
+      basket: Basket @ManyToOne @joinBy(basketId)
+      name: string(20)
+
+dto:
+  BasketLineDTO:
+    meta: dto @template(BasketLine)

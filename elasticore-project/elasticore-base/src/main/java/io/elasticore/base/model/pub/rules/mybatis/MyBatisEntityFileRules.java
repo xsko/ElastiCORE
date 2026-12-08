@@ -24,6 +24,8 @@ public class MyBatisEntityFileRules implements CodeRules {
 
     @Rule(value = "mybatis-lombok", target = "entity", order = 6)
     void lombok(EntitySpec e) {
+        // A Kotlin property has its accessors already, and the class its no-arg constructor (issue 411).
+        if (ctx(e).syntax() != io.elasticore.base.model.pub.rules.Syntax.JAVA) return;
         ctx(e).ensureClassAnnotation(AnnoCode.of("lombok.Getter"))
               .ensureClassAnnotation(AnnoCode.of("lombok.Setter"))
               .ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"));
@@ -52,6 +54,8 @@ public class MyBatisEntityFileRules implements CodeRules {
     @Rule(value = "mybatis-entity-file", target = "entity", order = 90, phase = Rule.Phase.TAIL)
     void fileVars(EntitySpec e) {
         SourceCode c = ctx(e);
+        // The Kotlin file shell is kt-entity-file's (KotlinEntityFileRules), on kt/entity.tmpl.
+        if (c.syntax() != io.elasticore.base.model.pub.rules.Syntax.JAVA) return;
         for (FieldSpec f : e.fields()) {
             RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
         }

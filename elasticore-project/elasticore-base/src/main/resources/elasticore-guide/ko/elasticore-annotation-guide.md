@@ -1398,7 +1398,7 @@ public java.util.Set<String> sortableProperties() {
   `elasticore-template-mongo` `ClubApi` / `ShopApi` 와 `elasticore-template-kt-mongo` `ClubApi`(MongoDB).
 
 ### 4.2.2 @search(words:...) - 여러 필드를 찾는 검색창 하나
-> **동작:** v3, Kotlin (JPA), MyBatis, MongoDB (Java, Kotlin) · **안 됨:** 2.x-compatible output (output = 'v2') - 경고 후 속성을 뺌; 2.x generator (생성 안 됨)
+> **동작:** v3; JPA, MyBatis, MongoDB (Java, Kotlin) · **안 됨:** 2.x-compatible output (output = 'v2') - 경고 후 속성을 뺌; 2.x generator (생성 안 됨)
 검색 DTO 의 필드 하나에 들어온 글을 공백으로 나눕니다: 모든 단어가 찾아져야 하고, 각 단어는 적은 필드 중 어디에 있어도 됩니다.
 ```yaml
 dto:

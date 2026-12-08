@@ -115,6 +115,10 @@ public class MyBatisMapperRules implements CodeRules {
          .var("keyType", keyType);
 
         c.slot("inboundFinders");
+        if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
+            kotlinRepository(c, e, serviced, keyType);
+            return;
+        }
         for (FieldSpec back : inbound(e)) {
             EntitySpec root = e.related(back.coreItemType());
             String rootKey = c.syntax().nullableType(root.pkField().typeName());
@@ -198,6 +202,129 @@ public class MyBatisMapperRules implements CodeRules {
             }
         }
         c.var("conditionTest", test.length() == 0 ? "false" : test.toString());
+    }
+
+    /**
+     * The mapper interface in Kotlin (kt/mybatis_repository.tmpl): the same
+     * statements as functions. MyBatis runs an interface method that is a JVM
+     * default method itself, and a Kotlin interface body is not one unless the
+     * build says -Xjvm-default=all - so what the Java interface writes as a
+     * default method (existsById, a declared query's paging) is an extension
+     * function in the same file here, and what it writes as a static one (the
+     * sort columns, hasCondition, orderBy) is its companion object's, each
+     * function @JvmStatic, so OrderRepository.orderBy(sort) is one call from
+     * Java and Kotlin.
+     */
+    private static void kotlinRepository(SourceCode c, EntitySpec e, boolean serviced, String keyType) {
+        String entity = e.getName();
+        c.slot("extensions");
+        c.varLine("extensions", "")
+                .varLine("extensions", "/** Whether a row has the key: countById, as Spring Data's existsById answers it. */")
+                .varLine("extensions", "fun %sRepository.existsById(id: %s): Boolean = countById(id) > 0", entity, keyType);
+        for (FieldSpec back : inbound(e)) {
+            EntitySpec root = e.related(back.coreItemType());
+            String rootKey = c.syntax().typeName(root.pkField().typeName());
+            String by = RuleText.capital(back.name());
+            c.varLine("inboundFinders", "")
+                    .varLine(
+                            "inboundFinders",
+                            "/** The rows whose %s is one of the given keys: what reads the %s rows' collection of these. */",
+                            back.name(),
+                            root.getName())
+                    .varLine(
+                            "inboundFinders",
+                            "fun findAllBy%sIn(@Param(\"keys\") keys: Collection<%s>): MutableList<%s>",
+                            by,
+                            rootKey,
+                            entity)
+                    .varLine("inboundFinders", "")
+                    .varLine(
+                            "inboundFinders",
+                            "/** Deletes the rows of one %s: its collection, replaced or deleted with it. */",
+                            root.getName())
+                    .varLine("inboundFinders", "fun deleteAllBy%s(@Param(\"key\") key: %s?): Int", by, rootKey);
+            if (SoftDelete.applies(e)) {
+                c.varLine("inboundFinders", "")
+                        .varLine(
+                                "inboundFinders",
+                                "/** Removes the live rows of one %s outright: its collection, replaced by an update. */",
+                                root.getName())
+                        .varLine("inboundFinders", "fun purgeAllBy%s(@Param(\"key\") key: %s?): Int", by, rootKey);
+            }
+        }
+        if (deletesVersioned(e)) {
+            FieldSpec version = MyBatisSql.version(e);
+            c.varLine("inboundFinders", "")
+                    .varLine(
+                            "inboundFinders",
+                            "/** Locks the row while it holds that version, before a delete: null when someone else wrote it first. */")
+                    .varLine(
+                            "inboundFinders",
+                            "fun lockVersion(@Param(\"id\") id: %s, @Param(\"version\") version: %s): Int?",
+                            keyType,
+                            c.syntax().nullableType(version.typeName()));
+        }
+        if (holdsMembers(e)) {
+            c.varLine("inboundFinders", "")
+                    .varLine(
+                            "inboundFinders",
+                            "/** The row as stored, not as this transaction holds it: the members it held before a save. */")
+                    .varLine(
+                            "inboundFinders",
+                            "fun findStoredById(@Param(\"id\") id: %s): Optional<%s>",
+                            keyType,
+                            entity);
+        }
+        if (SoftDelete.applies(e)) {
+            c.varLine("inboundFinders", "")
+                    .varLine(
+                            "inboundFinders",
+                            "/** The row deleted or not (@deleted): what a row that names it checks it by - it still exists. */")
+                    .varLine(
+                            "inboundFinders", "fun findAnyById(@Param(\"id\") id: %s): Optional<%s>", keyType, entity);
+        }
+
+        MyBatisQueries.interfaceLines(c, e, MyBatisQueries.of(e));
+
+        if (!serviced) return;
+
+        c.var("searchDTOClassName", e.searchDtoClassName());
+        for (Map.Entry<String, String> s : sortColumns(e).entrySet()) {
+            c.varLine("sortColumnList", "m[%s] = %s", RuleText.quote(s.getKey()), RuleText.quote(s.getValue()));
+        }
+
+        String login = ServiceAccessRules.loginField(e);
+        c.slot("loginFinder");
+        if (login != null) {
+            c.varLine("loginFinder", "")
+                    .varLine("loginFinder", "/** The rows whose %s is the one given: signing in reads it. */", login)
+                    .varLine(
+                            "loginFinder",
+                            "fun findAllByLogin(@Param(\"value\") %s: String?): MutableList<%s>",
+                            c.syntax().escapeName(login),
+                            entity);
+        }
+
+        // Only the conditions the XML writes, as in Java (resolved() stops the build for the rest).
+        List<String[]> conditions = resolved(e, joins(e));
+        StringBuilder test = new StringBuilder();
+        for (String[] cond : conditions) {
+            for (String prop : properties(cond)) {
+                if (test.length() > 0) test.append("\n                || ");
+                String read = "search." + c.syntax().escapeName(prop);
+                test.append(
+                        MyBatisSearchRules.WORDS.equals(cond[0])
+                                ? "!io.elasticore.springboot3.mybatis.Rows.words(" + read + ", null).isEmpty()"
+                                : hasValueKotlin(cond[3], read, "in".equals(cond[0])));
+            }
+        }
+        c.var("conditionTest", test.length() == 0 ? "false" : test.toString());
+    }
+
+    private static String hasValueKotlin(String type, String read, boolean list) {
+        if (list) return "!" + read + ".isNullOrEmpty()";
+        if ("String".equals(RuleText.simpleName(type))) return "!" + read + ".isNullOrBlank()";
+        return read + " != null";
     }
 
     /** The search DTO properties one condition reads. */

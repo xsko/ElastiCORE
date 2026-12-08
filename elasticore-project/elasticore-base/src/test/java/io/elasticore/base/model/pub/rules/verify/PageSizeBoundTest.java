@@ -108,7 +108,15 @@ public class PageSizeBoundTest {
         javaAlike("mongo", "layered");
     }
 
-    // MongoDB is generated layered only, and MyBatis in Java only: those are all the combinations there are.
+    @Test
+    public void kotlinLayeredMyBatis() throws Exception {
+        kotlinAlike("mybatis", "layered");
+    }
+
+    @Test
+    public void kotlinHexagonalMyBatis() throws Exception {
+        kotlinAlike("mybatis", "hexagonal");
+    }
 
     @Test
     public void kotlinDddJpa() throws Exception {

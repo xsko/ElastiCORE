@@ -1398,7 +1398,7 @@ public java.util.Set<String> sortableProperties() {
   `elasticore-template-mongo` `ClubApi` / `ShopApi` and `elasticore-template-kt-mongo` `ClubApi` (MongoDB).
 
 ### 4.2.2 @search(words:...) - one search box over several fields
-> **Works in:** v3, Kotlin (JPA), MyBatis, MongoDB (Java, Kotlin) · **Not in:** 2.x-compatible output (output = 'v2') - a warning, the property is left out; 2.x generator (not generated)
+> **Works in:** v3; JPA, MyBatis, MongoDB (Java, Kotlin) · **Not in:** 2.x-compatible output (output = 'v2') - a warning, the property is left out; 2.x generator (not generated)
 A field of a search DTO whose text is split on white space: every word has to be found, and each word may be in any of the fields.
 ```yaml
 dto:
