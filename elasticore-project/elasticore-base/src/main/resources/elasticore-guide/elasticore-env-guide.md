@@ -535,6 +535,14 @@ config:
 ElastiCORE **3.0** supports both Spring Boot 3 and 4. 2.2 supports only Spring Boot 3.
 Verified versions: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
 
+> **Spring Framework on Spring Boot 3.** `elasticore-springboot3` is built against Spring Boot 3.5.16, the last Boot 3
+> release, and so against Spring Framework 6.2.19. Releases of 6.2 after 6.2.19 come only with Spring's commercial
+> support; the open-source fix for the CVEs reported against 6.2.19 (CVE-2026-59281 in spring-web, and the
+> spring-webflux and spring-webmvc advisories) is 7.0.9, which comes with Spring Boot 4. Of Spring's web stack the
+> library itself calls only `WebClient` (the HTTP ports): it serves no WebFlux or MVC endpoint of its own and renders no
+> binding error as HTML. The Spring version that runs is the one your application's own Spring Boot BOM chooses - to
+> have those fixes, move to Spring Boot 4 (`elasticore-springboot4`) or to a commercially supported 6.2.
+
 ### What to change in the project
 
 ```gradle

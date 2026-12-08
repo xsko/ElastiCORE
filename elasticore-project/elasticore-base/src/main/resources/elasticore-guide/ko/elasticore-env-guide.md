@@ -535,6 +535,14 @@ config:
 ElastiCORE **3.0**은 Spring Boot 3과 4 둘 다 지원합니다. 2.2는 Spring Boot 3만 지원합니다.
 확인한 버전: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
 
+> **Spring Boot 3 의 Spring Framework.** `elasticore-springboot3` 은 마지막 Boot 3 릴리스인 Spring Boot 3.5.16, 곧
+> Spring Framework 6.2.19 로 빌드합니다. 6.2.19 이후의 6.2 릴리스는 Spring 의 상용 지원으로만 나옵니다. 6.2.19 에 보고된
+> CVE(spring-web 의 CVE-2026-59281, spring-webflux·spring-webmvc 권고)의 오픈소스 수정은 Spring Boot 4 와 함께 오는
+> 7.0.9 입니다. 라이브러리가 Spring 웹 스택에서 직접 부르는 것은 `WebClient`(HTTP 포트)뿐입니다: 자기 WebFlux·MVC
+> 엔드포인트를 두지 않고, 바인딩 오류를 HTML 로 그리지 않습니다.
+> 실제로 도는 Spring 버전은 애플리케이션 자신의 Spring Boot BOM 이 정합니다 - 그 수정이 필요하면
+> Spring Boot 4(`elasticore-springboot4`)나 상용 지원 6.2 로 옮기십시오.
+
 ### 프로젝트에서 바꿀 것
 
 ```gradle

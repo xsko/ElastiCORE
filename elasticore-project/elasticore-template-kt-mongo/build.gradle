@@ -105,3 +105,10 @@ tasks.named('elcore3') {
 }
 
 compileKotlin.mustRunAfter 'elcore3'
+
+// Testcontainers brings commons-compress 1.24.0; 1.26.0 fixes CVE-2024-25710 and CVE-2024-26308.
+dependencies {
+	constraints {
+		testImplementation 'org.apache.commons:commons-compress:1.26.0'
+	}
+}

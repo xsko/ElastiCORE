@@ -1,3 +1,13 @@
+buildscript {
+    // The plugins below bring Guava 33.7.1 onto the build's own classpath; 33.7.2 fixes
+    // GHSA-xxph-c9ww-hj94 (CVE-2026-102554).
+    dependencies {
+        constraints {
+            classpath 'com.google.guava:guava:33.7.2-jre'
+        }
+    }
+}
+
 plugins {
     id 'maven-publish'
     // The merge gates (gradle/quality.gradle) apply these to the libraries.

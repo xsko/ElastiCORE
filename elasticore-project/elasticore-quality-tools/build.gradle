@@ -28,6 +28,16 @@ dependencies {
     testImplementation "com.palantir.javaformat:palantir-java-format:${palantirJavaFormatVersion}"
     testImplementation libs.junit.jupiter
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // palantir-java-format and PIT bring Jackson 2.19.2 and Guava 33.4.8, whose published CVEs
+    // are fixed in Jackson 2.21.7 and Guava 33.7.2; every configuration here takes those.
+    constraints {
+        ['compileOnly', 'formatter', 'testImplementation'].each { conf ->
+            add(conf, 'com.fasterxml.jackson.core:jackson-core:2.21.8')
+            add(conf, 'com.fasterxml.jackson.core:jackson-databind:2.21.8')
+            add(conf, 'com.google.guava:guava:33.7.2-jre')
+        }
+    }
 }
 
 // palantir-java-format runs on javac's parser, which JDK 16+ keeps to itself.
