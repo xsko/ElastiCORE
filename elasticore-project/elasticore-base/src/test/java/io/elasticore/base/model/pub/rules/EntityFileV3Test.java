@@ -121,6 +121,35 @@ public class EntityFileV3Test {
         assertTrue(out.contains("@Table(name = \"hr_project_assignment\")"), out);
     }
 
+    /**
+     * Issue 476: a @discriminator field makes a single-table root whose annotations name
+     * InheritanceType and DiscriminatorType in their values - imported too, or the file
+     * does not compile.
+     */
+    @Test
+    public void discriminatorRoot_importsTheEnumsItsAnnotationsName() {
+        EntitySpec e = new EntitySpec("Payment")
+                .pkg("entity", "kr.co.acme.entity")
+                .addField(loader.parse("type", "string @discriminator(BASE) @search(eq)"))
+                .addField(loader.parse("id", "string(30) @id"));
+
+        String out = render(e, engine());
+
+        assertTrue(out.contains("@Inheritance(strategy = InheritanceType.SINGLE_TABLE)"), out);
+        assertTrue(out.contains("discriminatorType = DiscriminatorType.STRING"), out);
+        assertTrue(out.contains("import jakarta.persistence.InheritanceType;"), out);
+        assertTrue(out.contains("import jakarta.persistence.DiscriminatorType;"), out);
+    }
+
+    /** An entity without a @discriminator field imports neither. */
+    @Test
+    public void plainEntity_importsNoInheritanceEnums() {
+        String out = render(bookmark(), engine());
+
+        assertFalse(out.contains("InheritanceType"), out);
+        assertFalse(out.contains("DiscriminatorType"), out);
+    }
+
     @Test
     public void enumField_importsEnumTypeAndConverter() {
         EntitySpec e = new EntitySpec("Card")
