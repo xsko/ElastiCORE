@@ -611,6 +611,13 @@ public final class RulesGenRunner {
             new File(basePath, "build/elasticore/validate.md").delete();
             new File(basePath, "build/elasticore/validate.json").delete();
         }
+        // Nor the reason an earlier check failed for (issue 481).
+        String failureFile = System.getProperty(PROP_FAILURE_FILE);
+        if ((checking || validating)
+                && failureFile != null
+                && !failureFile.trim().isEmpty()) {
+            new File(failureFile.trim()).delete();
+        }
         boolean v3Asked = checking || Boolean.getBoolean("elasticore.rules.v3");
         boolean v2Asked = !checking && Boolean.getBoolean("elasticore.rules.v2");
         if (v3Asked && v2Asked) {
@@ -1307,10 +1314,15 @@ public final class RulesGenRunner {
 
     /** Says the model check's failures, if any, and whether there were. */
     private static boolean refusedByModelCheck() {
+        return refusedByModelCheck("build again");
+    }
+
+    /** The same, ending with what to run once they are fixed. */
+    private static boolean refusedByModelCheck(String then) {
         java.util.List<String> refused = io.elasticore.base.model.pub.rules.ModelCheck.failures();
         if (refused.isEmpty()) return false;
         io.elasticore.base.util.ConsoleLog.printWarn(
-                "[elcore3] the model check failed (" + refused.size() + ") - fix these and build again:");
+                "[elcore3] the model check failed (" + refused.size() + ") - fix these and " + then + ":");
         for (String r : refused) io.elasticore.base.util.ConsoleLog.printWarn("  " + r);
         return true;
     }
@@ -6323,17 +6335,24 @@ public final class RulesGenRunner {
                     + " Should the build's DDL step fail its model"
                     + " check, the build keeps the files listed as removed until that is fixed.");
         }
-        if (runner.succeeded() && modelChecked) {
+        boolean generated = runner.succeeded();
+        int notesOfTheGeneration = runner.notes.size();
+        if (generated && modelChecked) {
             runner.removeStale();
             runner.removeStaleMerged();
             runner.ddlNotRun = true;
             runner.removeUnused();
+            // Nothing is written or removed from here on: the checks below read the sources once.
+            runner.heldSources = runner.projectSources();
             runner.findLeftBehind();
             runner.checkAdviceOrder();
             runner.checkStringLobs();
         } else {
-            preview.note("The generation failed or the model check did not pass: fix that first - the lists below"
-                    + " are of what was generated before it stopped.");
+            // Said at the report's top, in the console's words, and the sections it did not reach say so (issue 481).
+            preview.stopped(
+                    io.elasticore.base.model.pub.rules.ModelCheck.failures(),
+                    runner.failed,
+                    new ArrayList<String>(runner.notes));
         }
         runner.printSummary();
         // Read before they are printed: printing clears them.
@@ -6363,15 +6382,36 @@ public final class RulesGenRunner {
         for (Map.Entry<String, Integer> en : done.counts().entrySet()) {
             System.out.println("  " + en.getKey() + ": " + en.getValue());
         }
-        System.out.println("  removed: " + done.removed().size()
-                + ", removed or no longer written and used by your code: " + done.usedLeftBehind()
-                + ", files losing an import: " + done.droppedImports().size());
-        if (MigrationPreview.write(report, text)) {
+        if (done.isStopped()) {
+            System.out.println(
+                    "  removed, and used by your code: not checked - the run stopped; files losing an import: "
+                            + done.droppedImports().size());
+        } else {
+            System.out.println("  removed: " + done.removed().size()
+                    + ", removed or no longer written and used by your code: " + done.usedLeftBehind()
+                    + ", files losing an import: " + done.droppedImports().size());
+        }
+        boolean written = MigrationPreview.write(report, text);
+        if (written) {
             System.out.println("[elcore3] the report: " + report.getPath());
         } else {
             System.out.println(text);
         }
-        return runner.succeeded() && modelChecked ? 0 : 1;
+        if (!done.isStopped()) {
+            if (runner.succeeded()) return 0;
+            // A file the checks after the generation could not read fails it too: its note is the reason.
+            writeFailure(
+                    afterTheGeneration(runner.failed, runner.notes, notesOfTheGeneration), written ? report : null);
+            return 1;
+        }
+        // Why it stopped, again at the end - as elcore3 says it - and for the build that ran it (issue 481).
+        refusedByModelCheck("run the check again");
+        if (!generated) {
+            io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] the migration check did not finish: "
+                    + runner.failed + " artifact(s) could not be generated - see the notes above.");
+        }
+        writeFailure(done.firstReason(), written ? report : null);
+        return 1;
     }
 
     /**
@@ -6604,7 +6644,8 @@ public final class RulesGenRunner {
         for (String f : changed) System.out.println("  stale: " + f);
         for (String f : removed) System.out.println("  no longer produced: " + f);
         for (String f : conflicts) System.out.println("  conflict or error: " + f);
-        if (MigrationPreview.write(report, text)) {
+        boolean written = MigrationPreview.write(report, text);
+        if (written) {
             System.out.println("[elcore3] the report: " + report.getPath());
         } else {
             System.out.println(text);
@@ -6625,7 +6666,14 @@ public final class RulesGenRunner {
                 .count("notCounted", inTree ? 0 : missing.size())
                 .text(strict, generated, reasons);
         MigrationPreview.write(new File(basePath, "build/elasticore/validate.json"), json);
-        return reasons.isEmpty() ? 0 : 1;
+        if (reasons.isEmpty()) return 0;
+        // For the build that ran it: the first model check failure in its words, or the reasons (issue 481).
+        writeFailure(
+                failures.isEmpty()
+                        ? String.join(", ", reasons)
+                        : failures.get(0) + (failures.size() > 1 ? " (and " + (failures.size() - 1) + " more)" : ""),
+                written ? report : null);
+        return 1;
     }
 
     /** A text without the //ecd: stamp line a 2.x-style file starts with. */
@@ -6813,6 +6861,7 @@ public final class RulesGenRunner {
 
     /** The Java and Kotlin sources under src of the project and its modules, by canonical file. */
     private Map<File, String> projectSources() {
+        if (heldSources != null) return heldSources;
         java.util.Set<File> roots = new java.util.LinkedHashSet<File>();
         roots.add(canonical(new File(projectRoot, "src")));
         if (domainRoot != null) roots.add(canonical(new File(domainRoot, "src")));
@@ -6843,6 +6892,13 @@ public final class RulesGenRunner {
         }
         return sources;
     }
+
+    /**
+     * A migration check's sources once nothing more is written or removed: the
+     * checks that follow the generation read them from here, not each from
+     * the disk again. Null until then.
+     */
+    private Map<File, String> heldSources;
 
     /**
      * The sources that use a class: name it, or - for a repository - call
@@ -6972,6 +7028,32 @@ public final class RulesGenRunner {
 
     /** With elcoreValidate: a DSL warning fails it too (-Pstrict). */
     static final String PROP_VALIDATE_STRICT = "elasticore.validate.strict";
+
+    /**
+     * Where elcoreMigrationCheck and elcoreValidate write, when they fail, the
+     * first reason and the report's path - one line each - for the Gradle
+     * plugin to fail the task with, rather than with the exit value alone
+     * (issue 481). Unset, nothing is written.
+     */
+    static final String PROP_FAILURE_FILE = "elasticore.failure.file";
+
+    /**
+     * Why a migration check failed after the generation succeeded - a file the
+     * checks that follow could not read: the first note said since then, or
+     * the count when there is none.
+     */
+    static String afterTheGeneration(int failed, List<String> notes, int from) {
+        return notes.size() > from ? notes.get(from) : failed + " file(s) could not be checked after the generation";
+    }
+
+    /** Writes why the check failed where the build asked for it (PROP_FAILURE_FILE); report null: none written. */
+    private static void writeFailure(String reason, File report) {
+        String path = System.getProperty(PROP_FAILURE_FILE);
+        if (path == null || path.trim().isEmpty()) return;
+        MigrationPreview.write(
+                new File(path.trim()),
+                reason.replace("\r", "").replace('\n', ' ') + "\n" + (report == null ? "" : report.getPath()) + "\n");
+    }
 
     /** While the migration check runs: what the run would do, gathered instead of done. */
     private static MigrationPreview preview;

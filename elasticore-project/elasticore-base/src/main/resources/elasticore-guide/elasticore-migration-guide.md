@@ -371,6 +371,8 @@ The v3 service up to 3.0.261028-rc3 did not fetch them, so it read the associati
      `helper.getXxx()` included - give those entities `@repository` (or `@service` / `@expose`) first;
    - files you edited that would conflict, be kept as yours, or stay the 2.x code (base not confirmed);
    - imports a merge would take out of a file you wrote more into.
+   If the model check refuses the model, or a file cannot be generated, the check stops where the build would: the
+   report says why at its top ("The check did not finish"), and the task fails with the first reason.
    Change the DSL and run the check again until nothing in its first section is left.
 3. **Move.** `elasticore { output = 'v3' }` and `./gradlew compileJava`. The statuses it prints are the ones the check
    printed. Resolve each `CONFLICT`, take over what a `KEPT` line names, then fix what the table below says.

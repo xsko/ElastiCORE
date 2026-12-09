@@ -38,6 +38,12 @@ public class MigrationCheckTest {
 
     /** A project the 2.x generator wrote, the developer's code in it, and the check's output. */
     private String check() throws Exception {
+        twoXProject();
+        return run(true);
+    }
+
+    /** A project the 2.x generator wrote, with the developer's code in it. */
+    private void twoXProject() throws Exception {
         project = Files.createTempDirectory("elcore-migration-check").toFile();
         File dir = new File(project, "src/main/resources/blueprint/shop");
         assertTrue(new File(dir, "model").mkdirs());
@@ -138,8 +144,6 @@ public class MigrationCheckTest {
                                 + "    }\n"
                                 + "    // ------------!\n}\n")
                         .getBytes(StandardCharsets.UTF_8));
-
-        return run(true);
     }
 
     private static void restamp(File dir) throws IOException {
@@ -178,6 +182,11 @@ public class MigrationCheckTest {
 
     /** The migration check (true) or the 3.0 build itself (false), and what it printed. */
     private String run(boolean checking) throws Exception {
+        return run(checking, 0);
+    }
+
+    /** The same, ending with the status given; the check writes why it failed where the plugin tells it to. */
+    private String run(boolean checking, int expected) throws Exception {
         String[] keys = {
             "elasticore.base.path",
             "elasticore.architecture",
@@ -186,7 +195,8 @@ public class MigrationCheckTest {
             "elasticore.rules.v3",
             "elasticore.rules.v2",
             "elasticore.rules.ts",
-            RulesGenRunner.PROP_MIGRATION_CHECK
+            RulesGenRunner.PROP_MIGRATION_CHECK,
+            RulesGenRunner.PROP_FAILURE_FILE
         };
         String[] saved = new String[keys.length];
         for (int i = 0; i < keys.length; i++) saved[i] = System.getProperty(keys[i]);
@@ -200,6 +210,8 @@ public class MigrationCheckTest {
                 // The build still keeps 2.x's code: the check runs the 3.0 build all the same.
                 System.setProperty("elasticore.rules.v2", "true");
                 System.setProperty(RulesGenRunner.PROP_MIGRATION_CHECK, "true");
+                System.setProperty(
+                        RulesGenRunner.PROP_FAILURE_FILE, failureFile().getAbsolutePath());
             } else {
                 System.setProperty("elasticore.rules.v3", "true");
             }
@@ -214,8 +226,12 @@ public class MigrationCheckTest {
             }
         }
         String printed = new String(captured.toByteArray(), java.nio.charset.Charset.defaultCharset());
-        assertEquals(0, status, printed);
+        assertEquals(expected, status, printed);
         return printed;
+    }
+
+    private File failureFile() {
+        return new File(project, "build/elasticore/migration-check.failure");
     }
 
     private String report() throws IOException {
@@ -296,6 +312,72 @@ public class MigrationCheckTest {
                 report.contains("- `src/main/java/com/acme/shop/repository/PurchaseOrderRepository.java`: ")
                         && report.contains("`import java.util.*`"),
                 report);
+    }
+
+    /**
+     * A model the 3.0 build refuses (issue 481): the report says so at its top in the console's words, the sections
+     * the run did not reach say they were not checked, the console says it again at the end, and the build that ran
+     * the check is told the reason and the report.
+     */
+    @Test
+    public void aModelTheCheckRefusesIsSaidAtTheTopOfTheReport() throws Exception {
+        twoXProject();
+        // The model as the check finds it: an enum code longer than its field, which the 3.0 build refuses.
+        write(
+                "src/main/resources/blueprint/shop/model/model.yml",
+                String.join(
+                        "\n",
+                        "enumeration:",
+                        "  Channel:",
+                        "    meta: enum @json(code) @db(code)",
+                        "    fields:",
+                        "      code: string(3) @length(3)",
+                        "      description: string(100)",
+                        "    enum:",
+                        "      WEB: WEB,web shop",
+                        "      STORE: STORE,store",
+                        "entity:",
+                        "  PurchaseOrder:",
+                        "    meta: entity @expose(20)",
+                        "    fields:",
+                        "      orderId: long @id @sequence",
+                        "      note: string(100)",
+                        "      channel: Channel",
+                        "  Code:",
+                        "    meta: entity",
+                        "    fields:",
+                        "      codeId: string(10) @id",
+                        "      label: string(50)",
+                        ""));
+        String output = run(true, 1);
+        String report = report();
+        String refused = "[shop] enum Channel.STORE: field 'code' value 'STORE' (length 5) exceeds max length 3."
+                + " Make field 'code' at least 5 characters long or shorten the value.";
+        int top = report.indexOf("## The check did not finish\n\nThe model check failed (1) - the 3.0 build stops on"
+                + " this model too. Fix these and run the check again:\n\n- " + refused + "\n");
+        assertTrue(top > 0 && top < report.indexOf("## Summary\n"), report);
+        assertFalse(report.contains("The generation failed or the model check did not pass"), report);
+        assertTrue(
+                report.contains("- removed (the 3.0 code does not produce it): not checked - the run stopped\n"),
+                report);
+        for (String title : new String[] {
+            "## Generated files the 3.0 build removes or no longer writes, that your code uses",
+            "## Files an older generator stamped that the 3.0 code does not write",
+            "## Removed - the 3.0 code does not produce them"
+        }) {
+            assertTrue(report.contains(title + "\n\nNot checked - the run stopped.\n"), title + "\n" + report);
+        }
+        // What the generation reached is still listed.
+        assertTrue(report.contains("## Imports the build would take out of your files\n\n"), report);
+        // The console says it again at the end, as elcore3 does - after the report's path.
+        int end = output.lastIndexOf("[elcore3] the model check failed (1) - fix these and run the check again:");
+        assertTrue(end > output.indexOf("[elcore3] the report: "), output);
+        assertTrue(output.indexOf(refused, end) > end, output);
+        assertTrue(output.contains("removed, and used by your code: not checked - the run stopped"), output);
+        // And the build that ran it gets the reason and the report.
+        java.util.List<String> said = Files.readAllLines(failureFile().toPath(), StandardCharsets.UTF_8);
+        assertEquals(refused, said.get(0));
+        assertEquals(new File(project, "build/elasticore/migration-check.md").getPath(), said.get(1));
     }
 
     /** Each file's status as the check printed it equals what the build then prints. */

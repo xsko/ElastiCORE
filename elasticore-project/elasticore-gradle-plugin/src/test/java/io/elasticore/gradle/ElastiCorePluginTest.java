@@ -682,6 +682,88 @@ public class ElastiCorePluginTest {
     }
 
     @Test
+    @DisplayName("a failed check says its first reason and the report, or where the reason is")
+    public void aFailedCheckSaysWhy() throws IOException {
+        File failure =
+                projectDir.resolve("build/elasticore/migration-check.failure").toFile();
+        long started = System.currentTimeMillis();
+        assertEquals(
+                "elcoreMigrationCheck failed (exit value 1) - the reason is in its output above",
+                ElastiCorePlugin.failureMessage("elcoreMigrationCheck", 1, failure, started));
+        write("build/elasticore/migration-check.failure", "[shop] enum Channel.STORE: too long\n/p/report.md\n");
+        assertEquals(
+                "elcoreMigrationCheck failed: [shop] enum Channel.STORE: too long - the report: /p/report.md",
+                ElastiCorePlugin.failureMessage("elcoreMigrationCheck", 1, failure, started));
+        // A file an earlier run left - one the task could not delete, held open - is not this run's reason.
+        assertTrue(failure.setLastModified(started - 60_000L));
+        assertEquals(
+                "elcoreMigrationCheck failed (exit value 1) - the reason is in its output above",
+                ElastiCorePlugin.failureMessage("elcoreMigrationCheck", 1, failure, started));
+        write("build/elasticore/migration-check.failure", "2 model check failure(s)\n\n");
+        assertEquals(
+                "elcoreValidate failed: 2 model check failure(s)",
+                ElastiCorePlugin.failureMessage("elcoreValidate", 1, failure, started));
+        write("build/elasticore/migration-check.failure", "\n");
+        assertTrue(ElastiCorePlugin.failureMessage("elcoreValidate", 2, failure, started)
+                .endsWith("(exit value 2) - the" + " reason is in its output above"));
+    }
+
+    /**
+     * The check's process stands in for the generator: it writes the reason
+     * where the plugin told it, and exits 1 - or 0. Run with the configuration
+     * cache, which the task's actions must survive.
+     */
+    @Test
+    @DisplayName("elcoreMigrationCheck and elcoreValidate fail with the generator's reason, not the exit value")
+    public void aFailingCheckFailsTheTaskWithItsReason() throws IOException {
+        writeSettings("single");
+        write(
+                "src/main/java/Refuse.java",
+                "import java.nio.file.*;\n"
+                        + "public class Refuse {\n"
+                        + "    public static void main(String[] args) throws Exception {\n"
+                        + "        if (args[0].equals(\"pass\")) return;\n"
+                        + "        Path p = Paths.get(System.getProperty(\"elasticore.failure.file\"));\n"
+                        + "        Files.createDirectories(p.getParent());\n"
+                        + "        Files.write(p, java.util.Arrays.asList(\"[shop] enum Channel.STORE: field 'code'"
+                        + " value 'STORE' (length 5) exceeds max length 3.\", \"/p/migration-check.md\"));\n"
+                        + "        System.exit(1);\n"
+                        + "    }\n"
+                        + "}\n");
+        String standIn = "elasticore { generateBeforeCompile = false }\n"
+                + "['elcoreMigrationCheck', 'elcoreValidate'].each { n ->\n"
+                + "    tasks.named(n) { classpath = sourceSets.main.runtimeClasspath; mainClass = 'Refuse'; args 'ARG' }\n"
+                + "}";
+        writeBuild("plugins { id 'java'; id 'io.elasticore' }", standIn.replace("ARG", "refuse"));
+
+        for (String task : new String[] {"elcoreMigrationCheck", "elcoreValidate"}) {
+            String output = runAndFail(task, "--configuration-cache").getOutput();
+            assertTrue(
+                    output.contains("> " + task + " failed: [shop] enum Channel.STORE: field 'code' value 'STORE'"
+                            + " (length 5) exceeds max length 3. - the report: /p/migration-check.md"),
+                    output);
+            assertTrue(!output.contains("non-zero exit value"), output);
+            assertTrue(!output.contains("Configuration cache problems found"), output);
+        }
+        // A build that set ignoreExitValue itself keeps it: the task does not fail.
+        writeBuild(
+                "plugins { id 'java'; id 'io.elasticore' }",
+                standIn.replace("ARG", "refuse"),
+                "tasks.named('elcoreMigrationCheck') { ignoreExitValue = true }");
+        run("elcoreMigrationCheck", "--configuration-cache");
+        assertTrue(runAndFail("elcoreValidate", "--configuration-cache")
+                .getOutput()
+                .contains("> elcoreValidate failed: [shop] enum Channel.STORE"));
+        // Passing: the task passes, and the reason the last run left is gone.
+        writeBuild("plugins { id 'java'; id 'io.elasticore' }", standIn.replace("ARG", "pass"));
+        run("elcoreMigrationCheck", "--configuration-cache");
+        assertTrue(!projectDir
+                .resolve("build/elasticore/migration-check.failure")
+                .toFile()
+                .exists());
+    }
+
+    @Test
     @DisplayName("turning the ordering off leaves compilation alone")
     public void theOrderingCanBeDeclined() throws IOException {
         writeSettings("single");

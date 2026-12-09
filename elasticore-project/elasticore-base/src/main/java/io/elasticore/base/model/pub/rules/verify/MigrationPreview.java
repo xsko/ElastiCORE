@@ -264,6 +264,74 @@ final class MigrationPreview {
         return firstThreeZeroBuild ? twoX : threeX;
     }
 
+    /** The model check's failures, when the run stopped on them; empty otherwise (issue 481). */
+    private final List<String> stoppedFailures = new ArrayList<String>();
+
+    /** The artifacts that could not be generated, when the run stopped on them (issue 481). */
+    private int stoppedFailed;
+
+    /** The run's notes, when it stopped because the generation failed (issue 481). */
+    private final List<String> stoppedNotes = new ArrayList<String>();
+
+    private boolean stopped;
+
+    /**
+     * The run stopped before the checks that follow the generation: the model
+     * check refused the model, or artifacts could not be generated. The report
+     * then says so at its top, in the console's words, and each section the run
+     * did not reach says it was not checked - rather than "None.".
+     */
+    void stopped(List<String> modelCheckFailures, int failedArtifacts, List<String> runNotes) {
+        this.stopped = true;
+        stoppedFailures.addAll(modelCheckFailures);
+        stoppedFailed = failedArtifacts;
+        if (failedArtifacts > 0) stoppedNotes.addAll(runNotes);
+    }
+
+    boolean isStopped() {
+        return stopped;
+    }
+
+    /** Why the run stopped, in one line - the first failure - or null when it did not. */
+    String firstReason() {
+        if (!stopped) return null;
+        if (!stoppedFailures.isEmpty()) {
+            return stoppedFailures.get(0).replace("\n", " ")
+                    + (stoppedFailures.size() > 1 ? " (and " + (stoppedFailures.size() - 1) + " more)" : "");
+        }
+        return stoppedFailed + " artifact(s) could not be generated";
+    }
+
+    /** What a section the run did not reach says. */
+    private static final String NOT_CHECKED = "Not checked - the run stopped.\n";
+
+    /** The top of a report of a run that stopped: why, then what the rest is. */
+    private void stoppedSection(StringBuilder b) {
+        b.append("## The check did not finish\n\n");
+        if (!stoppedFailures.isEmpty()) {
+            b.append("The model check failed (")
+                    .append(stoppedFailures.size())
+                    .append(says(") - the 3.0 build", ") - the build"))
+                    .append(" stops on this model too. Fix these and run the check again:\n\n");
+            for (String f : stoppedFailures)
+                b.append("- ").append(f.replace("\n", " ")).append('\n');
+            b.append('\n');
+        }
+        if (stoppedFailed > 0) {
+            b.append(stoppedFailed)
+                    .append(says(
+                            " artifact(s) could not be generated - the 3.0 build fails on them too.",
+                            " artifact(s) could not be generated - the build fails on them too."))
+                    .append(stoppedNotes.isEmpty() ? "\n\n" : " The notes of the run:\n\n");
+            for (String n : stoppedNotes)
+                b.append("- ").append(n.replace("\n", " ")).append('\n');
+            if (!stoppedNotes.isEmpty()) b.append('\n');
+        }
+        b.append("What follows is what was generated before the run stopped. The sections that say \"Not checked\"\n")
+                .append("were not looked at: what the build would remove or no longer write, and the code of yours\n")
+                .append("that uses it.\n\n");
+    }
+
     private static Set<String> imports(String source) {
         Set<String> out = new LinkedHashSet<String>();
         for (String l : source.replace("\r\n", "\n").split("\n", -1)) {
@@ -323,6 +391,7 @@ final class MigrationPreview {
                     .append("`. Nothing was written; this is what `elcore3` would do now\n")
                     .append("(elasticore-migration-guide.md).\n\n");
         }
+        if (stopped) stoppedSection(b);
         b.append("## Summary\n\n");
         for (Map.Entry<String, Integer> en : counts().entrySet()) {
             b.append("- ")
@@ -332,10 +401,10 @@ final class MigrationPreview {
                     .append('\n');
         }
         b.append(says("- removed (the 3.0 code does not produce it): ", "- removed (this build does not produce it): "))
-                .append(removed.size())
+                .append(stopped ? "not checked - the run stopped" : String.valueOf(removed.size()))
                 .append('\n');
         b.append("- removed or no longer written, and used by your code: ")
-                .append(usedLeftBehind())
+                .append(stopped ? "not checked - the run stopped" : String.valueOf(usedLeftBehind()))
                 .append('\n');
         b.append("- files that would lose an import your code may need: ")
                 .append(droppedImports.size())
@@ -347,7 +416,7 @@ final class MigrationPreview {
                 "\n## Generated files the 3.0 build removes or no longer writes, that your code uses\n\n",
                 "\n## Generated files this build removes or no longer writes, that your code uses\n\n"));
         if (usedLeftBehind() == 0) {
-            b.append("None.\n");
+            b.append(stopped ? NOT_CHECKED : "None.\n");
         } else {
             b.append("Code of yours that names one of these - or calls the domain helper's getter of a repository\n")
                     .append(
@@ -421,7 +490,7 @@ final class MigrationPreview {
                 "\n## Files an older generator stamped that the 3.0 code does not write\n\n",
                 "\n## Files an older generator stamped that this build does not write\n\n"));
         if (leftBehind.isEmpty()) {
-            b.append("None.\n");
+            b.append(stopped ? NOT_CHECKED : "None.\n");
         } else {
             b.append("They stay on disk as they are; delete one nothing uses.\n\n");
             for (Map.Entry<String, List<String>> en : leftBehind.entrySet()) {
@@ -433,11 +502,13 @@ final class MigrationPreview {
             }
         }
 
-        section(
-                b,
-                says("Removed - the 3.0 code does not produce them", "Removed - this build does not produce them"),
-                "Unedited generated files.",
-                removed);
+        String removedTitle =
+                says("Removed - the 3.0 code does not produce them", "Removed - this build does not produce them");
+        if (stopped && removed.isEmpty()) {
+            b.append("\n## ").append(removedTitle).append("\n\n").append(NOT_CHECKED);
+        } else {
+            section(b, removedTitle, "Unedited generated files.", removed);
+        }
         if (!notChecked.isEmpty()) {
             section(
                     b,
