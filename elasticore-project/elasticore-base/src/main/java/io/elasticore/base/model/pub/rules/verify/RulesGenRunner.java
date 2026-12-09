@@ -1848,6 +1848,7 @@ public final class RulesGenRunner {
                 specs.add(spec);
                 generateEntityArtifacts(entity, spec, model);
             }
+            warnWithoutControl(model);
 
             generateDtos(domainDirName, model);
             if (!typescript) warnUnenforced(model);
@@ -3882,7 +3883,7 @@ public final class RulesGenRunner {
                         "spring-service-extend");
             }
         }
-        if (exposed && hasPk && coreOk) {
+        if (exposed && hasPk && coreOk && controlPackage(model, spec) != null) {
             emit(
                     spec,
                     "control",
@@ -3890,6 +3891,38 @@ public final class RulesGenRunner {
                     "spring-controller");
             contractServed.add(ContractTestSource.key(model, name));
         }
+    }
+
+    /** The @expose entities of the domain being generated that got no controller: it names no namespace.control. */
+    private final java.util.List<String> withoutControl = new ArrayList<String>();
+
+    /**
+     * The package an @expose entity's controller is written to, or null when
+     * the domain names none - no namespace.control, and no namespace.base to
+     * lay one out from (FileBasedModelLoader.withBaseLayout). 2.x writes no
+     * controller then (ControlSrcPublisher), and a namespace key left out
+     * generates nothing; written anyway, the class went to the default package,
+     * where component scanning never finds it (issue 477). The entity is noted
+     * for the warning the domain gets once (warnWithoutControl) - unless its
+     * controller is declined anyway, as an aggregate member's is (ddd-controller).
+     */
+    private String controlPackage(ECoreModel model, EntitySpec spec) {
+        String pkg = model.getNamespace("control");
+        if (pkg == null && (spec.aggregateRoot() || !selectsNamed("DddAggregateRules"))) {
+            withoutControl.add(spec.getName());
+        }
+        return pkg;
+    }
+
+    /** One warning per domain for the @expose entities that got no controller (controlPackage). */
+    private void warnWithoutControl(ECoreModel model) {
+        if (withoutControl.isEmpty()) return;
+        String names = String.join(", ", withoutControl);
+        boolean one = withoutControl.size() == 1;
+        withoutControl.clear();
+        io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                "[%s] %s %s @expose but namespace.control is not set - no controller is generated",
+                model.getInternalDomainName(), names, one ? "is" : "are"));
     }
 
     private void generateEntityArtifacts(Entity entity, EntitySpec spec, ECoreModel model) {
@@ -3963,8 +3996,9 @@ public final class RulesGenRunner {
         // unwritten rather than emitted in the wrong language.
         if (typescript) {
             // The client for what the controller exposes. Only an entity the
-            // DSL exposed has endpoints to call.
-            if (exposed && hasPk) {
+            // DSL exposed has endpoints to call - and only where the server
+            // writes its controller: a domain with no namespace.control has none.
+            if (exposed && hasPk && model.getNamespace("control") != null) {
                 emit(spec, "api", target("", String.format("%sApi", name)), "ts-api");
             }
             // The shape of a value object the server's DTOs carry inline.
@@ -4016,7 +4050,7 @@ public final class RulesGenRunner {
                                 String.format("%sService", name)),
                         "spring-service-extend");
             }
-            if (exposed && hasPk && coreOk) {
+            if (exposed && hasPk && coreOk && controlPackage(model, spec) != null) {
                 emit(spec, "control",
                         target(model.getNamespace("control"),
                                 String.format("%sController", name)),
@@ -4079,7 +4113,7 @@ public final class RulesGenRunner {
                             ArtifactTarget.java(model.getNamespace("service"), String.format("%sService", name)),
                             "spring-service-extend");
             }
-            if (exposed && hasPk && coreOk) {
+            if (exposed && hasPk && coreOk && controlPackage(model, spec) != null) {
                 emit(
                         spec,
                         "control",
@@ -4169,14 +4203,14 @@ public final class RulesGenRunner {
                         target(model.getNamespace("service"), String.format("%sService", name)),
                         "spring-service-extend");
             }
-            if (exposed && hasPk && coreOk) {
+        if (exposed && hasPk && coreOk && controlPackage(model, spec) != null) {
             emit(
                     spec,
                     "control",
                     target(model.getNamespace("control"), String.format("%sController", name)),
                     "spring-controller");
-                contractServed.add(ContractTestSource.key(model, name));
-            }
+            contractServed.add(ContractTestSource.key(model, name));
+        }
     }
 
     /** The code 2.x generates for an entity: the compatibility mode's artifacts. */
@@ -4228,7 +4262,8 @@ public final class RulesGenRunner {
                             String.format("%sServiceTest", name), true),
                     "spring-service-test");
         }
-        if (dtoPair != null && compatWritesController(entity, model)) {
+        // Not without namespace.control, as 2.x (ControlSrcPublisher): said nowhere, as there.
+        if (dtoPair != null && compatWritesController(entity, model) && model.getNamespace("control") != null) {
             emit(spec, "control",
                     ArtifactTarget.java(model.getNamespace("control"),
                             String.format("%sController", name)),
@@ -5642,6 +5677,12 @@ public final class RulesGenRunner {
                             if (entity.domainName() != null
                                     && entity.domainName().equals(name)) {
                                 return schemaSearched.contains(entity.getName());
+                            }
+                            // Another domain serves it only where it names namespace.control (issue 477).
+                            for (ECoreModel m : runModels) {
+                                if (entity.domainName() != null
+                                        && entity.domainName().equals(m.getInternalDomainName())
+                                        && m.getNamespace("control") == null) return false;
                             }
                             return entity.hasMeta("expose")
                                     && !io.elasticore.base.model.pub.rules.base.ControllerBaseRules.exposeOmitted(

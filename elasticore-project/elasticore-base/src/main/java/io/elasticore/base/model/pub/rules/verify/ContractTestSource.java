@@ -1436,9 +1436,14 @@ final class ContractTestSource {
             return out;
         }
 
-        /** Whether its controller is written: as this run wrote it for the domain, as the DSL says for another. */
+        /**
+         * Whether its controller is written: as this run wrote it for the domain, as the DSL says for another
+         * - which writes none without a namespace.control to put it in (issue 477).
+         */
         private boolean servedAnywhere(EntitySpec target) {
-            return !java.util.Objects.equals(modelOf.get(target), current) || servedHere(target);
+            ECoreModel home = modelOf.get(target);
+            if (java.util.Objects.equals(home, current)) return servedHere(target);
+            return home == null || home.getNamespace("control") != null;
         }
 
         /**

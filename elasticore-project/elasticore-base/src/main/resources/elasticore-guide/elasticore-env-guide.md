@@ -1482,6 +1482,7 @@ The `domainService:` and `processManager:` sections are no longer read since 3.1
 Nor is `namespace.processManager`: a leftover one gets a notice (not a `DSL_WARN`, so `-Pstrict` passes); remove it.
 
 It is used in the `package` declaration and the `import` statements of each generated class.
+With no `control` (and no `base` it is laid out from, 8.0) a domain's `@expose` entities get no REST controller, as in 2.x (and the TypeScript client no API for them), and the 3.0 code says so once with a DSL warning (`[shop] Product is @expose but namespace.control is not set - no controller is generated`); the GraphQL controllers, the `<Domain>ApiErrors` handler and the sign-in session controller are then written to the `service` package.
 
 **Recommended naming pattern:** `{base package}.{domain}.{type}`
 ```
