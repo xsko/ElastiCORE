@@ -83,18 +83,41 @@ public final class MaskedFields {
         private final String shape;
         private final boolean inListOnly;
         private final String separator;
+        private final String holder;
 
         Masked(String field, String maskType, String masks, String shape, boolean inListOnly, String separator) {
+            this(field, maskType, masks, shape, inListOnly, separator, null);
+        }
+
+        private Masked(
+                String field,
+                String maskType,
+                String masks,
+                String shape,
+                boolean inListOnly,
+                String separator,
+                String holder) {
             this.field = field;
             this.maskType = maskType;
             this.masks = masks;
             this.shape = shape;
             this.inListOnly = inListOnly;
             this.separator = separator;
+            this.holder = holder;
+        }
+
+        /** The same mask on a part of the embedded value the DTO field of that name holds. */
+        Masked in(String holderField) {
+            return new Masked(field, maskType, masks, shape, inListOnly, separator, holderField);
         }
 
         public String field() {
             return field;
+        }
+
+        /** The DTO field holding the embedded value the masked part is in (issue 484), or null for a field of its own. */
+        public String holder() {
+            return holder;
         }
 
         /**
@@ -158,6 +181,7 @@ public final class MaskedFields {
      */
     public static String keepStatements(Syntax syntax, EntitySpec e, String indent) {
         List<Masked> masked = of(e);
+        masked.addAll(nested(e));
         if (masked.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
         sb.append('\n')
@@ -167,8 +191,72 @@ public final class MaskedFields {
         return sb.toString();
     }
 
+    /**
+     * The masked parts of the embedded values the DTO holds as their embeddable's DTO (issue 484): an update writes
+     * such a value into the row's own (MapperBaseRules), so a part sent back as the response showed it keeps the
+     * stored part, as a field of the DTO's own does.
+     */
+    static List<Masked> nested(EntitySpec e) {
+        List<Masked> out = new ArrayList<Masked>();
+        List<String> names = maskClassNames();
+        for (FieldSpec d : e.dtoFields()) {
+            if (d.isList()) continue;
+            io.elasticore.base.model.entity.Entity value = embeddable(d.typeName());
+            FieldSpec stored = entityField(e, d.name());
+            if (value == null || stored == null || WriteGuardRules.serverSet(stored)) continue;
+            if (!heldAsItsDto(d, value)) continue;
+            EntitySpec parts = new EntitySpec(value.getIdentity().getName());
+            io.elasticore.base.model.core.ListMap<String, io.elasticore.base.model.entity.Field> fields =
+                    value.getAllFieldListMap();
+            if (fields == null) continue;
+            for (io.elasticore.base.model.entity.Field part : fields.getList()) parts.addField(part);
+            for (FieldSpec part : parts.fields()) {
+                if (!isText(part) || WriteGuardRules.serverSet(part)) continue;
+                for (String line : part.dtoNativeAnnotationLines()) {
+                    Masked found = masked(line, names, parts, part);
+                    if (found == null) continue;
+                    out.add(found.in(d.name()));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Whether the DTO holds the value as a DTO, whose parts the response masks: one its @dtype names, or - in the
+     * 3.0 layered JPA code - the embeddable's own (SpecFactory.embeddedAsDto). A DTO holding the value class (DDD,
+     * hexagonal, MyBatis, MongoDB) masks none of its parts.
+     */
+    private static boolean heldAsItsDto(FieldSpec d, io.elasticore.base.model.entity.Entity value) {
+        String declared = d.dtoTypeName();
+        if (declared != null && !declared.isEmpty()) return !declared.startsWith("List<");
+        if (io.elasticore.base.model.pub.rules.verify.SpecFactory.valueObjectsInDto()
+                || io.elasticore.base.model.pub.rules.verify.SpecFactory.embeddedDtos()
+                        != io.elasticore.base.model.pub.rules.verify.SpecFactory.EmbeddedDtos.BOTH_WAYS) return false;
+        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        return ctx != null
+                && ctx.findModelComponent(
+                                value.getIdentity().getName() + "DTO", io.elasticore.base.model.dto.DataTransfer.class)
+                        != null;
+    }
+
+    /** The @embeddable of that name in any loaded domain, or null. */
+    private static io.elasticore.base.model.entity.Entity embeddable(String typeName) {
+        if (typeName == null) return null;
+        try {
+            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            io.elasticore.base.model.entity.Entity entity =
+                    ctx == null ? null : ctx.findModelComponent(typeName, io.elasticore.base.model.entity.Entity.class);
+            return entity != null && entity.getMetaInfo().hasMetaAnnotation("embeddable") ? entity : null;
+        } catch (RuntimeException notFound) {
+            return null;
+        }
+    }
+
     /** One field's statement. */
     static String keep(Syntax syntax, Masked m) {
+        if (m.holder() != null) return keepPart(syntax, m);
         String stored = syntax.getter("entity", m.field());
         String sent = syntax.getter("dto", m.field());
         if (syntax == Syntax.KOTLIN) {
@@ -184,6 +272,30 @@ public final class MaskedFields {
                 stored,
                 sent,
                 syntax.statement(syntax.setter("dto", m.field(), stored)));
+    }
+
+    /**
+     * A masked part of an embedded value: when the row and the request both hold the value, and the part sent is the
+     * stored part masked, the stored part goes back on the DTO's value.
+     */
+    static String keepPart(Syntax syntax, Masked m) {
+        String held = syntax.getter("entity", m.holder());
+        String sent = syntax.getter("dto", m.holder());
+        if (syntax == Syntax.KOTLIN) {
+            return String.format(
+                    "%s?.%s?.let { stored -> %s?.let { sent -> if (%s.apply(stored) == sent.%s) sent.%s = stored } }",
+                    held, m.field(), sent, m.function("sent.javaClass"), m.field(), m.field());
+        }
+        String stored = syntax.getter(held, m.field());
+        return String.format(
+                "if (%s != null && %s != null && %s != null && %s.apply(%s).equals(%s)) %s",
+                held,
+                stored,
+                sent,
+                m.function(sent + ".getClass()"),
+                stored,
+                syntax.getter(sent, m.field()),
+                syntax.statement(syntax.setter(sent, m.field(), stored)));
     }
 
     /** Whether an annotation line the DSL hands to the DTO is the runtime's mask - the response writes the field masked. */

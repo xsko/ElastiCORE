@@ -90,6 +90,7 @@ public final class RulesVerifyRunner {
         // The compatible check never carries value objects in DTOs, whatever
         // ran before it in this JVM.
         SpecFactory.valueObjectsInDto(false);
+        SpecFactory.embeddedDtos(SpecFactory.EmbeddedDtos.TOWARD_DTO, false);
         SpecFactory.valueListsInDto(false);
         SpecFactory.sortsShownOnly(false);
         SpecFactory.rootsSplitByDefault(false);

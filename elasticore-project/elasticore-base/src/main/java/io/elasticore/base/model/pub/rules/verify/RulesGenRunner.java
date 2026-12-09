@@ -112,6 +112,7 @@ public final class RulesGenRunner {
         this.kotlin = kotlin;
         this.typescript = typescript;
         SpecFactory.valueObjectsInDto(false);
+        SpecFactory.embeddedDtos(SpecFactory.EmbeddedDtos.TOWARD_DTO, false);
         SpecFactory.valueListsInDto(false);
         SpecFactory.sortsShownOnly(false);
         SpecFactory.rootsSplitByDefault(false);
@@ -1733,6 +1734,14 @@ public final class RulesGenRunner {
         }
     }
 
+    /** How the domain's DTOs hold an embedded value when they hold no value objects (SpecFactory.embeddedAsDto). */
+    private SpecFactory.EmbeddedDtos embeddedDtos() {
+        if (persistence() != RulesConfig.Persistence.JPA) return SpecFactory.EmbeddedDtos.LEFT_OUT;
+        return v3 || kotlin || (typescript && serverIsClean())
+                ? SpecFactory.EmbeddedDtos.BOTH_WAYS
+                : SpecFactory.EmbeddedDtos.TOWARD_DTO;
+    }
+
     /** The value types some entity of the run embeds without requiring them; worked out once, on first use. */
     private java.util.Set<String> optionalEmbeddables;
 
@@ -1794,6 +1803,10 @@ public final class RulesGenRunner {
             boolean shaped = v3 || kotlin || typescript;
             // Per domain, because the selection is.
             SpecFactory.valueObjectsInDto(dtoCarriesValueObjects(currentModel));
+            // Where it does not (layered JPA), an embedded value goes as its embeddable's DTO: both ways in the 3.0
+            // code, which says where there is none; toward the DTO in the 2.x-compatible output, as 2.x. A client
+            // describes its server's DTO (issue 484).
+            SpecFactory.embeddedDtos(embeddedDtos(), (v3 || kotlin) && !typescript);
             // A reserved word is said for the databases this domain writes its DDL for (issue 168).
             io.elasticore.base.model.pub.rules.schema.ReservedWords.declared(declaredDatabases(currentModel));
             SpecFactory.valueListsInDto(v3 || kotlin || typescript);
@@ -2048,6 +2061,13 @@ public final class RulesGenRunner {
         if (f.isBaseType()) return;
         String pkg = SpecFactory.packageOfType(f.coreItemType());
         if (pkg != null) mapperNamespaces.add(pkg + ".*");
+        // The 3.0 code reads a value through the DTO its @dtype names, and so through that DTO's mapper - another
+        // domain's (common's AddressDTO, CommonMapper) is in that domain's dto package (issue 484).
+        String declared = v3 || kotlin ? f.dtoTypeName() : null;
+        if (declared == null || declared.isEmpty() || currentModel == null) return;
+        String dtoPkg =
+                SpecFactory.packageOfType(io.elasticore.base.model.entity.TypeInfo.getParameterTypeName(declared));
+        if (dtoPkg != null && !dtoPkg.equals(currentModel.getNamespace("dto"))) mapperNamespaces.add(dtoPkg + ".*");
     }
 
     /**
@@ -6480,6 +6500,8 @@ public final class RulesGenRunner {
         Map<String, String> carried = io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CARRIED_ROW);
         s.carriedRows.putAll(carried);
+        s.embeddedDtos.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.EMBEDDED_DTO));
         s.searchCompared = cache != null && cache.existed();
         s.searchDtos.putAll(searchDtoChanges);
         Map<String, String> pairs = io.elasticore.base.model.pub.rules.UpgradeNotes.of(

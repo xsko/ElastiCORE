@@ -170,12 +170,95 @@ public class MapperBaseRules implements CodeRules {
             String once = !code.compatible() && f.hasDsl("idof") && "false".equals(f.dslValue("updatable"))
                     ? code.syntax().getter("to", f.name()) : null;
 
-            Conversion plain = conversion(e, f, false, false);
+            // The 2.x-compatible output copies an embedded value toward the DTO only, as 2.x.
+            FieldSpec read = code.compatible() ? f : heldAsDto(e, f);
+            String merged = once == null && !f.hasDsl("forceupdate") ? mergedInto(code, e, f, read) : null;
+            if (merged != null) {
+                emitMerge(code, REV_BODY, f, merged, false);
+                emitMerge(code, REV_BODY_EM, f, merged, true);
+                continue;
+            }
+            Conversion plain = conversion(e, read, false, false);
             if (!plain.skip) emitSetter(code, REV_BODY, f, plain, code.mapperTarget(f.name()), once);
 
-            Conversion managed = conversion(e, f, false, true);
+            Conversion managed = conversion(e, read, false, true);
             if (!managed.skip) emitSetter(code, REV_BODY_EM, f, managed, code.mapperTarget(f.name()), once);
         }
+    }
+
+    /**
+     * An embedded value the DTO holds as a DTO the entity's field does not name - AddressDTO, which the 3.0 layered
+     * DTO gives an Address without @dtype (issue 484): the DTO's field, so the value is written back through that
+     * DTO, as a @dtype on the entity's field would have it. Any other field as it is.
+     */
+    private static FieldSpec heldAsDto(EntitySpec e, FieldSpec f) {
+        String own = f.dslValue("dtype");
+        if (f.isList() || (own != null && !own.isEmpty()) || !embeddable(e, f.typeName())) return f;
+        for (FieldSpec d : e.dtoFields()) {
+            if (!d.name().equals(f.name())) continue;
+            String held = d.dslValue("dtype");
+            return held != null && !held.isEmpty() && f.typeName().equals(d.typeName()) ? d : f;
+        }
+        return f;
+    }
+
+    /**
+     * Whether the type is an @embeddable of any loaded domain. A DTO spec registers its own domain's alone, and a
+     * value may be declared in another (common's Address in shop's Shipment).
+     */
+    private static boolean embeddable(EntitySpec e, String typeName) {
+        if (typeName == null) return false;
+        if (e.isEmbeddableType(typeName)) return true;
+        try {
+            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            io.elasticore.base.model.entity.Entity entity =
+                    ctx == null ? null : ctx.findModelComponent(typeName, io.elasticore.base.model.entity.Entity.class);
+            return entity != null && entity.getMetaInfo().hasMetaAnnotation("embeddable");
+        } catch (RuntimeException notFound) {
+            return false;
+        }
+    }
+
+    /**
+     * The mapper prefix ("" or "OtherMapper.") of an embedded value the 3.0 layered JPA code writes into the entity's
+     * own instance, or null for any other field. The value goes through its embeddable's DTO - one @dtype names, or
+     * the one the DTO holds it as (issue 484) - and the DTO's sub-values are written into the value the row holds,
+     * so what a request leaves out (a skip-null update, a @writeonly part the response did not show) is kept. A
+     * value object of DDD and hexagonal is immutable, and the 2.x-compatible output replaces it, as 2.x does.
+     */
+    private static String mergedInto(SourceCode code, EntitySpec e, FieldSpec f, FieldSpec read) {
+        if (code.compatible() || e.valueObjectsInDto() || !"to".equals(code.mapperTarget(f.name()))) return null;
+        if (f.isList() || !embeddable(e, f.typeName())) return null;
+        String held = read.dslValue("dtype");
+        if (held == null || held.isEmpty() || held.startsWith("List<")) return null;
+        return e.isKnownDto(held) ? "" : foreignMapperOf(held, e);
+    }
+
+    /**
+     * When the request sends the value, the row's value - made when it has none - takes its sub-values:
+     * mapping(from.getAddr(), to.getAddr(), isSkipNull, c), with the EntityManager in its overload.
+     */
+    private static void emitMerge(
+            SourceCode code, String block, FieldSpec f, String mapper, boolean withEntityManager) {
+        Syntax syntax = code.syntax();
+        String sent = syntax.getter("from", f.name());
+        String held = syntax.getter("to", f.name());
+        String child = syntax == Syntax.KOTLIN ? "c?.getChild()" : "c!=null?c.getChild():null";
+        code.line(block, "        if(c==null || c.fd(%s).checkEnable()){", RuleText.quote(f.name()))
+                .line(block, "            if(%s != null){", sent)
+                .line(
+                        block,
+                        "                if(%s == null) %s",
+                        held,
+                        syntax.statement(syntax.setter("to", f.name(), syntax.newInstance(f.typeName(), ""))))
+                .line(
+                        block,
+                        "                %s",
+                        syntax.statement(String.format(
+                                "%smapping(%s, %s, isSkipNull, %s%s)",
+                                mapper, sent, held, child, withEntityManager ? ", em" : "")))
+                .line(block, "            }")
+                .line(block, "        }");
     }
 
     private void emitSetter(SourceCode code, String block, FieldSpec f, Conversion conv) {
@@ -585,7 +668,7 @@ public class MapperBaseRules implements CodeRules {
         // A value object is immutable and has no identity: the same instance
         // can sit on both sides, and replacing it is how it changes. v3 and
         // Kotlin carry it in the DTO; 2.x does not, and its output stays as is.
-        if (!isList && e.valueObjectsInDto() && e.isEmbeddableType(checkType) && !ctx(e).compatible()) {
+        if (!isList && e.valueObjectsInDto() && embeddable(e, checkType) && !ctx(e).compatible()) {
             return Conversion.PLAIN;
         }
         return Conversion.SKIP;

@@ -30,6 +30,7 @@ final class UpgradeSection {
     static final String ONE_TO_ONE = "@OneToOne(mappedBy) under JPA: the inverse column";
     static final String LIFECYCLE = "Layered states: commands and read-only fields";
     static final String NESTED = "Nested rows for the holder's readers";
+    static final String EMBEDDED = "Embedded values in layered JPA DTOs";
     static final String SEARCH = "Search DTO properties";
     static final String WORDS = "Words search under MyBatis and MongoDB";
     static final String WARNINGS = "Misspelled annotations and @relation";
@@ -43,6 +44,7 @@ final class UpgradeSection {
     static final String HEADING = "Changes 3.1 makes in this project";
 
     final Map<String, String> carriedRows = new LinkedHashMap<String, String>();
+    final Map<String, String> embeddedDtos = new LinkedHashMap<String, String>();
     final Map<String, String> searchDtos = new TreeMap<String, String>();
 
     /** Whether the search DTOs could be compared: the project has a merge base. */
@@ -64,6 +66,7 @@ final class UpgradeSection {
     /** Whether any item was found - the reminders aside. */
     boolean found() {
         return !carriedRows.isEmpty()
+                || !embeddedDtos.isEmpty()
                 || !searchDtos.isEmpty()
                 || !cleanClashes.isEmpty()
                 || !rootEnvs.isEmpty()
@@ -126,6 +129,17 @@ final class UpgradeSection {
             rows.add("`" + en.getKey() + "` now carries `" + v[0] + "`" + (v.length > 1 ? " (" + v[1] + ")" : ""));
         }
         item(b, NESTED, "Responses gain these rows; `config: nestedRows: public` keeps them out as 3.0 did:", rows);
+
+        List<String> values = new ArrayList<String>();
+        for (Map.Entry<String, String> en : embeddedDtos.entrySet()) {
+            values.add("`" + en.getKey() + "` now holds `" + en.getValue() + "`");
+        }
+        item(
+                b,
+                EMBEDDED,
+                "DTO fields 3.0 left out, now copied both ways (an update keeps the parts it does not send) - remove a"
+                        + " copy you added by hand:",
+                values);
 
         List<String> search = new ArrayList<String>();
         for (Map.Entry<String, String> en : searchDtos.entrySet()) {

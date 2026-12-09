@@ -72,6 +72,18 @@ public class UpgradeSectionTest {
                     "      label:  string(30) @search(like)",
                     "      price:  int",
                     "",
+                    "  CrAddress:",
+                    "    meta: entity @embeddable @dto",
+                    "    fields:",
+                    "      zipCode: string(6)",
+                    "      street:  string(100)",
+                    "",
+                    "  CrParcel:",
+                    "    meta: entity @expose(20) @searchResult",
+                    "    fields:",
+                    "      parcelId: long @id @sequence",
+                    "      fromAddr: CrAddress @Embedded",
+                    "",
                     "enumeration:",
                     "  CrShipStatus:",
                     "    meta: enum @db(code) @json(code)",
@@ -80,6 +92,12 @@ public class UpgradeSectionTest {
                     "    enum:",
                     "      PLACED:  PLACED",
                     "      SHIPPED: SHIPPED",
+                    "",
+                    "dto:",
+                    "  CrParcelRequest:",
+                    "    meta: dto",
+                    "    fields:",
+                    "      addr: CrAddress",
                     "");
 
     /** Nothing 3.1 changes: no @access, no html, no relation, no states:, no typo. */
@@ -138,6 +156,14 @@ public class UpgradeSectionTest {
                 item(section, UpgradeSection.NESTED)
                         .contains("`[Crshop] CrCoverage.product` now carries `CrProductDTO`"),
                 section);
+        // An embedded value 3.0 left out of the layered JPA DTO (issue 484).
+        assertTrue(
+                item(section, UpgradeSection.EMBEDDED)
+                        .contains("- `[Crshop] CrParcelDTO.fromAddr` now holds `CrAddressDTO`\n"),
+                section);
+        // Not its @searchResult DTO, which the mapper only writes, nor a DTO of no entity, which it never maps.
+        assertFalse(item(section, UpgradeSection.EMBEDDED).contains("CrParcelResultDTO"), section);
+        assertFalse(item(section, UpgradeSection.EMBEDDED).contains("CrParcelRequest"), section);
         // Search DTO: price, which the base did not have, and label, which it had.
         assertTrue(
                 item(section, UpgradeSection.SEARCH).contains("CrItemSrchDTO.java`: gains `price`; loses `label`"),
@@ -273,6 +299,7 @@ public class UpgradeSectionTest {
             UpgradeSection.ONE_TO_ONE,
             UpgradeSection.LIFECYCLE,
             UpgradeSection.NESTED,
+            UpgradeSection.EMBEDDED,
             UpgradeSection.SEARCH,
             UpgradeSection.WORDS,
             UpgradeSection.WARNINGS,
@@ -309,6 +336,7 @@ public class UpgradeSectionTest {
             UpgradeSection.ONE_TO_ONE,
             UpgradeSection.LIFECYCLE,
             UpgradeSection.NESTED,
+            UpgradeSection.EMBEDDED,
             UpgradeSection.SEARCH,
             UpgradeSection.WORDS,
             UpgradeSection.WARNINGS,
@@ -399,6 +427,17 @@ public class UpgradeSectionTest {
         s.apiErrorsKept.add("`src/a/ShopApiErrors.java` (KEPT(yours))");
         assertTrue(s.found());
         assertTrue(item(s.render(), UpgradeSection.FIELD_ERRORS).contains("ShopApiErrors.java"));
+    }
+
+    /** An embedded value a layered JPA DTO now holds as its embeddable's DTO (issue 484) is a finding of its own. */
+    @Test
+    public void anEmbeddedValueHeldAsItsDtoIsAnItem() {
+        UpgradeSection s = new UpgradeSection();
+        s.embeddedDtos.put("[Shop] ShipmentDTO.fromAddr", "AddressDTO");
+        assertTrue(s.found());
+        String item = item(s.render(), UpgradeSection.EMBEDDED);
+        assertTrue(item.contains("- `[Shop] ShipmentDTO.fromAddr` now holds `AddressDTO`\n"), item);
+        assertTrue(item.contains("now copied both ways"), item);
     }
 
     /** A gRPC client method as GrpcStubRules records it (issue 485): what it takes and returns now. */

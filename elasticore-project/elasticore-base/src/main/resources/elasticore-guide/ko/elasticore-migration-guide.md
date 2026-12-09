@@ -108,6 +108,26 @@ NULL 을 허용하기 전까지 새 행을 모두 거절합니다. 반대편 DTO
 **할 일:** 클라이언트가 그 필드를 받아들이는지 확인합니다. **3.0 의 동작:** 도메인의 `env.yml` 에
 `config: nestedRows: public` (도메인 전체). 3.0 에서 `nestedRows: readers` 를 적은 도메인은 바뀌는 것이 없고 그 줄을 빼도 됩니다.
 
+### layered JPA DTO 의 임베디드 값 (Embedded values in layered JPA DTOs)
+
+**누구:** 타입이 `@embeddable @dto` 이고 필드에 `@dtype` 이 없는 임베디드 값(`fromAddr: Address @Embedded`)이 있는
+layered JPA (Java, Kotlin) (#484). **보이는 것:** 엔티티의 DTO 들이 그 필드를 embeddable 의 DTO 로 갖습니다:
+`@dtype(AddressDTO)` 로 선언한 것처럼 `private AddressDTO fromAddr;` 이고, DTO 와 함께 검사되며(`@Valid`; `Address!` 처럼 필수면
+생성에서 필수) 매퍼가 양쪽으로 복사합니다 - 응답에 실리고, 생성·수정 요청이 보낸 값이
+저장됩니다. TypeScript 타입에도 생깁니다. 3.0 은 DTO 와 매퍼에서 아무 말 없이 뺐습니다 (`output = 'v2'` 도 그랬고, 이제는
+2.x 처럼 DTO 쪽으로만 씁니다. 그 TypeScript 클라이언트에도 필드가 생깁니다). 엔티티가 없는 DTO(`addr: Address`)와
+embeddable 자신의 DTO(`AddressDTO.geo`)도 그런 값을 같은 방식으로 담습니다. `@dto` 가 없는 `@embeddable` 은 계속 빠지고,
+DSL 경고가 그렇게 말합니다: `[shop] Shipment.point is left out of ShipmentDTO: GeoPoint has no @dto`.
+검색 DTO 는 바뀌지 않습니다. 점검이 그 필드들을 나열합니다.
+수정은 보낸 부분을 저장된 값 안에 씁니다 - 명시한 `@dtype(AddressDTO)` 도 같습니다. 3.0 은 DTO 로 새로 만든 값으로 바꿨습니다:
+수정이 보내지 않은 것은 남습니다 - skip-null 수정이 보내지 않은 부분, 응답에 없던 `@writeonly` 부분, 응답이 보여 준 그대로
+다시 보낸 `@Mask` 부분. 다른 도메인의 embeddable 도 다시 쓰이고,
+DDD·hexagonal 은 이제 그것을 양쪽으로 복사합니다 (3.0 은 어느 쪽으로도 복사하지 않았습니다).
+**할 일:** 그런 필드를 DTO 나 매퍼에 손으로 넣었다면 그 사본을 지웁니다. 클라이언트가 그 필드를 받아들이는지
+확인합니다. DTO 에는 `@AllArgsConstructor` 가 있어서, 모든 인자를 넘기는 손으로 쓴 `new ShipmentDTO(...)` 는 새 필드마다
+인자가 하나씩 늘어납니다. `@dto` 가 없는 embeddable 을 담으려면 `@dto` 를 붙입니다. **3.0 의 동작:** 설정은 없습니다.
+DDD, hexagonal, MyBatis, MongoDB 는 3.0 처럼 값 클래스를 담습니다.
+
 ### 검색 DTO 의 속성 (Search DTO properties)
 
 **누구:** 검색 DTO 가 엔티티나 파일의 순서에 기대던 프로젝트(#376): 같은 `@extend` 부모를 둔 `@expose` 엔티티와

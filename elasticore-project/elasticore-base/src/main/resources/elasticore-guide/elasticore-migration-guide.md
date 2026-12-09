@@ -108,6 +108,26 @@ answer it as `null`, and a row sent in a create or update never writes the refer
 **What to do:** check that your clients accept the field. **The 3.0 behaviour:** `config: nestedRows: public` in the
 domain's `env.yml` (domain-wide). A domain that said `nestedRows: readers` in 3.0 sees no change and may drop the line.
 
+### Embedded values in layered JPA DTOs
+
+**Who:** layered JPA (Java or Kotlin) with an embedded value whose type is `@embeddable @dto` and whose field has no `@dtype`
+(`fromAddr: Address @Embedded`) (#484). **What you see:** the entity's DTOs gain the field as the embeddable's DTO,
+`private AddressDTO fromAddr;`, as `@dtype(AddressDTO)` would declare it: checked with it (`@Valid`; a required one, `Address!`,
+is required on create), and copied both ways by the mapper - responses carry it, and a create or an update that sends it
+stores it. The TypeScript type gains it. 3.0 left it out of the DTO and the mapper without a word (so did `output = 'v2'`,
+which now writes it as 2.x does, toward the DTO only; its TypeScript client gains the field too). A DTO of no entity
+(`addr: Address`) and an embeddable's own DTO (`AddressDTO.geo`) hold such a value the same way. An `@embeddable` without
+`@dto` stays out, and a DSL warning says so: `[shop] Shipment.point is left out of ShipmentDTO: GeoPoint has no @dto`.
+Search DTOs do not change. The check lists the fields.
+An update writes the parts it sends into the stored value, with an explicit `@dtype(AddressDTO)` too, where 3.0 replaced the
+value with one made from the DTO: what the update leaves out is kept - a part a skip-null update does not send, a `@writeonly`
+part the response did not show, a `@Mask` part sent back as shown. An embeddable of another domain is written back as well, and
+DDD and hexagonal now copy one both ways (3.0 copied it neither way).
+**What to do:** where you added such a field to a DTO or to the mapper by hand, remove your copy; check that your clients
+accept the field. The DTOs carry `@AllArgsConstructor`: a hand-written `new ShipmentDTO(...)` with every argument gains one
+per new field. To hold an embeddable without `@dto`, give it `@dto`. **The 3.0 behaviour:** no setting; DDD, hexagonal,
+MyBatis and MongoDB keep the value class, as in 3.0.
+
 ### Search DTO properties
 
 **Who:** a project whose search DTOs depended on the order of the entities or the files (#376): an `@expose` entity and a

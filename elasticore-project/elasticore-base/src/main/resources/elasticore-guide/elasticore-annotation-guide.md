@@ -235,6 +235,15 @@ private String creditCardNumber;
 private CreditCard creditCard;
 ```
 
+In layered JPA (Java and Kotlin), the DTO holds the value as **its embeddable's DTO**. Give the embeddable `@dto`, and
+`shipTo: Address @Embedded` is `private AddressDTO shipTo;` in the DTO, as `@dtype(AddressDTO)` would declare it: checked with it
+(`@Valid`) and copied both ways by the mapper, so a create or an update stores what it sends (from 3.1.0). An update writes the
+parts it sends into the stored value - with `@dtype(AddressDTO)` too - so what it leaves out is kept: a part a skip-null update
+does not send, a `@writeonly` part the response did not show, a `@Mask` part sent back as the response showed it. The same
+holds for an embeddable of another domain; a DTO of no entity and an embeddable's own DTO hold it so too. Without `@dto` the DTO cannot hold it: it is
+left out, with a DSL warning (`[shop] Order.shipTo is left out of OrderDTO: Address has no @dto`). The 2.x code
+(`output = 'v2'`) writes what 2.x writes: the entity's own DTO holds it read-only, copied toward the DTO only.
+
 The columns of a value object are created in the table of the entity that holds it. So when an entity holds a value object **optionally**
 (`shipTo: Address @Embedded`, no `!`), the `!` fields of that value object do not get `nullable = false` on the column
 (from 3.0.261022-rc1, v3). If a value arrives, the DTO checks the required fields (400); a row without a value is saved as it is.

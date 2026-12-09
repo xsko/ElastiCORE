@@ -235,6 +235,15 @@ private String creditCardNumber;
 private CreditCard creditCard;
 ```
 
+layered JPA (Java, Kotlin) 에서는 DTO 가 값을 **그 embeddable 의 DTO** 로 담습니다. embeddable 에 `@dto` 를 붙이면
+`shipTo: Address @Embedded` 는 DTO 에서 `@dtype(AddressDTO)` 로 선언한 것처럼 `private AddressDTO shipTo;` 가 됩니다: DTO 와 함께
+검사되고(`@Valid`) 매퍼가 양쪽으로 복사하므로, 생성·수정 요청이 보낸 값이 저장됩니다 (3.1.0 부터). 수정은 보낸 부분을 저장된
+값 안에 씁니다 - `@dtype(AddressDTO)` 도 같습니다 - 그래서 보내지 않은 부분은 남습니다: skip-null 수정이 보내지 않은 부분,
+응답에 없던 `@writeonly` 부분, 응답이 보여 준 그대로 다시 보낸 `@Mask` 부분. 다른 도메인의 embeddable 도 같고, 엔티티가 없는
+DTO 와 embeddable 자신의 DTO 도 그렇게 담습니다. `@dto` 가 없으면 DTO 가 담을 수 없어 빠지고, DSL 경고가 그렇게 말합니다
+(`[shop] Order.shipTo is left out of OrderDTO: Address has no @dto`). 2.x
+코드(`output = 'v2'`)는 2.x 가 쓰는 대로 씁니다: 엔티티 자신의 DTO 가 읽기 전용으로 담고, 매퍼는 DTO 쪽으로만 복사합니다.
+
 값 객체의 컬럼은 그것을 담는 엔티티의 테이블에 생깁니다. 그래서 어느 엔티티가 값 객체를 **선택으로**
 담으면(`shipTo: Address @Embedded`, `!` 없음) 그 값 객체의 `!` 필드는 컬럼에 `nullable = false` 를 붙이지
 않습니다 (3.0.261022-rc1 부터, v3). 값이 오면 DTO 가 필수 필드를 검사하고(400), 값이 없는 행은 그대로 저장됩니다.

@@ -16,6 +16,11 @@ public final class UpgradeNotes {
     public enum Kind {
         /** A DTO field that carries a whole row for the holder's readers (issue 321): key Holder.field. */
         CARRIED_ROW,
+        /**
+         * A layered JPA DTO field that holds an embedded value as its embeddable's DTO, which 3.0 left out (issue
+         * 484): key [domain] Dto.field, value the DTO it holds.
+         */
+        EMBEDDED_DTO,
         /** A CoreService method an owned service may clash with (issue 217): key Entity#method, value the row type. */
         CLEAN_PAIR,
         /** An @OneToOne(mappedBy) side the v3 JPA code maps without a column (issue 407). */
