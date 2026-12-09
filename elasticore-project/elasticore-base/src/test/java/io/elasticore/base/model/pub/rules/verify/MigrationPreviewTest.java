@@ -90,6 +90,39 @@ public class MigrationPreviewTest {
         assertEquals("x();\n", MigrationPreview.addedLines("a\n", "a\nimport q;\n// c\n/* d */\n * e\nx();\n"));
     }
 
+    /** A run that stopped says why at the top, and what it did not reach is not checked (issue 481). */
+    @Test
+    public void aRunThatStoppedSaysWhyAtTheTop() {
+        MigrationPreview p = new MigrationPreview();
+        assertEquals(null, p.firstReason());
+        p.stopped(Collections.<String>emptyList(), 2, Arrays.asList("[elcore3] a.java: cannot be read", "b.java: x"));
+        String report = p.report("/p");
+        int top = report.indexOf("## The check did not finish\n\n2 artifact(s) could not be generated - the 3.0 build"
+                + " fails on them too. The notes of the run:\n\n- [elcore3] a.java: cannot be read\n- b.java: x\n\n");
+        assertTrue(top > 0 && top < report.indexOf("## Summary"), report);
+        assertTrue(
+                report.contains("## Removed - the 3.0 code does not produce them\n\nNot checked - the run stopped.\n"));
+        assertEquals("2 artifact(s) could not be generated", p.firstReason());
+        // The model check's failures come first, in one line each; the notes are not the reason then.
+        MigrationPreview q = new MigrationPreview();
+        q.stopped(Arrays.asList("[shop] one\nline", "[shop] two"), 0, Arrays.asList("a note"));
+        assertEquals("[shop] one line (and 1 more)", q.firstReason());
+        assertTrue(q.report("/p").contains("The model check failed (2)"), q.report("/p"));
+        assertTrue(!q.report("/p").contains("a note"), q.report("/p"));
+    }
+
+    /** A check that fails after the generation: the first note since is the reason the build is told (issue 481). */
+    @Test
+    public void aFailureAfterTheGenerationIsItsFirstNote() {
+        assertEquals(
+                "[elcore3] a.java: cannot be read",
+                RulesGenRunner.afterTheGeneration(
+                        1, Arrays.asList("generated", "[elcore3] a.java: cannot be read", "later"), 1));
+        assertEquals(
+                "2 file(s) could not be checked after the generation",
+                RulesGenRunner.afterTheGeneration(2, Arrays.asList("generated"), 1));
+    }
+
     @Test
     public void aRemovedFileYourCodeUsesComesFirst() {
         MigrationPreview p = new MigrationPreview();

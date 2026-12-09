@@ -177,19 +177,41 @@ public class ValidateTest {
     public void aModelThatDoesNotPassFails() throws Exception {
         File project = project("elcore-validate-bad", MODEL.replace("@search(like)", "@count(VdItem.itemId)"));
         String[] log = new String[1];
-        assertEquals(1, run(project, true, false, log), log[0]);
+        File failure = new File(project, "build/elasticore/validate.failure");
+        extra.put(RulesGenRunner.PROP_FAILURE_FILE, failure.getAbsolutePath());
+        try {
+            assertEquals(1, run(project, true, false, log), log[0]);
+        } finally {
+            extra.remove(RulesGenRunner.PROP_FAILURE_FILE);
+        }
         assertTrue(report(project).contains("## Model check failures"), report(project));
         assertFalse(find(project, "VdItem.java") != null, "nothing generated");
+        // The build that ran it is told the first failure in its words, and the report (issue 481).
+        List<String> said = Files.readAllLines(failure.toPath(), StandardCharsets.UTF_8);
+        String first = report(project).split("## Model check failures\n\n- ")[1].split("\n")[0];
+        assertEquals(first, said.get(0));
+        assertEquals(new File(project, "build/elasticore/validate.md").getPath(), said.get(1));
     }
 
     @Test
     public void aWarningFailsOnlyWhenStrict() throws Exception {
         File project = project("elcore-validate-warn", MODEL.replace("@search(like)", "@search(ilike)"));
         String[] log = new String[1];
-        assertEquals(0, run(project, false, false, log), log[0]);
-        assertEquals(0, run(project, true, false, log), log[0]);
-        assertTrue(report(project).contains("DSL warnings: 1"), report(project));
-        assertEquals(1, run(project, true, true, log), log[0]);
+        File failure = new File(project, "build/elasticore/validate.failure");
+        extra.put(RulesGenRunner.PROP_FAILURE_FILE, failure.getAbsolutePath());
+        try {
+            assertEquals(0, run(project, false, false, log), log[0]);
+            assertEquals(0, run(project, true, false, log), log[0]);
+            assertFalse(failure.exists(), "a validation that passes says no reason");
+            assertTrue(report(project).contains("DSL warnings: 1"), report(project));
+            assertEquals(1, run(project, true, true, log), log[0]);
+            // No model check failure: the reasons, as the report's first line says them (issue 481).
+            assertEquals(
+                    "1 DSL warning(s) (-Pstrict)",
+                    Files.readAllLines(failure.toPath(), StandardCharsets.UTF_8).get(0));
+        } finally {
+            extra.remove(RulesGenRunner.PROP_FAILURE_FILE);
+        }
         assertTrue(report(project).contains("DSL warning(s) (-Pstrict)"), report(project));
         assertTrue(report(project).contains("(fail with -Pstrict)"), report(project));
     }
@@ -356,7 +378,8 @@ public class ValidateTest {
             io.elasticore.base.model.pub.rules.schema.DdlConfig.DATABASES,
             "elasticore.ddl.migration",
             "elasticore.merge",
-            "elasticore.springBoot"
+            "elasticore.springBoot",
+            RulesGenRunner.PROP_FAILURE_FILE
         };
         String[] saved = new String[keys.length];
         for (int i = 0; i < keys.length; i++) saved[i] = System.getProperty(keys[i]);

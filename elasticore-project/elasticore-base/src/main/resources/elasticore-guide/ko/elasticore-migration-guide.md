@@ -181,6 +181,8 @@ elasticore:
    - 더 써 넣은 파일에서 병합이 빼 버릴 import.
    점검은 DDL 단계를 돌리지 않고 `orm.xml`(`mapping: xml`)도 쓰지 않습니다. 그 단계가 쓰는 파일(`db/schema-<db>.sql`,
    `META-INF/orm.xml`)은 지워지는 파일이 아니라 "Not checked" 절에 나옵니다.
+   모델 검사가 모델을 거절하거나 파일을 생성하지 못하면 점검은 빌드가 멈출 곳에서 멈춥니다: 보고서 맨 위
+   ("The check did not finish")에 이유가 있고, 태스크는 첫 이유를 말하며 실패합니다.
    DSL 을 고치고, 첫 절에 남는 것이 없을 때까지 점검을 다시 돌립니다.
 3. **옮기기.** `elasticore { output = 'v3' }` 와 `./gradlew compileJava`. 출력되는 상태는 점검이 출력한 것과
    같습니다. `CONFLICT` 를 하나씩 풀고, `KEPT` 줄이 말하는 것을 옮긴 뒤, 아래 표대로 고칩니다.

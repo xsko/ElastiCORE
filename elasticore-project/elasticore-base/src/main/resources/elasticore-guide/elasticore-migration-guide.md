@@ -181,6 +181,8 @@ The v3 service up to 3.0.261028-rc3 did not fetch them, so it read the associati
    - imports a merge would take out of a file you wrote more into.
    The check does not run the DDL step or write `orm.xml` (`mapping: xml`): the files they write (`db/schema-<db>.sql`,
    `META-INF/orm.xml`) are listed under "Not checked", not as removed.
+   If the model check refuses the model, or a file cannot be generated, the check stops where the build would: the
+   report says why at its top ("The check did not finish"), and the task fails with the first reason.
    Change the DSL and run the check again until nothing in its first section is left.
 3. **Move.** `elasticore { output = 'v3' }` and `./gradlew compileJava`. The statuses it prints are the ones the check
    printed. Resolve each `CONFLICT`, take over what a `KEPT` line names, then fix what the table below says.
