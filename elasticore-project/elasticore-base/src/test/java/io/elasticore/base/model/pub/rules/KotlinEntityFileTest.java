@@ -92,6 +92,23 @@ public class KotlinEntityFileTest {
                 "a class literal is written ::class in Kotlin: " + out);
     }
 
+    /** Issue 476: the enums a single-table root's annotations name are imported in Kotlin as well. */
+    @Test
+    public void discriminatorRoot_importsTheEnumsItsAnnotationsName() {
+        EntitySpec e = new EntitySpec("Payment")
+                .domain("shop", "Shop")
+                .pkg("entity", "io.elasticore.blueprint.domain.shop.entity")
+                .addField(loader.parse("type", "string @discriminator(BASE)"))
+                .addField(loader.parse("id", "string(30) @id"));
+
+        String out = render(e);
+
+        assertTrue(out.contains("@Inheritance(strategy = InheritanceType.SINGLE_TABLE)"), out);
+        assertTrue(out.contains("discriminatorType = DiscriminatorType.STRING"), out);
+        assertTrue(out.contains("import jakarta.persistence.InheritanceType\n"), out);
+        assertTrue(out.contains("import jakarta.persistence.DiscriminatorType\n"), out);
+    }
+
     /**
      * Lombok is a Java annotation processor and does nothing for Kotlin, which
      * has its own accessors - so the accessor rule is not in this bundle.
