@@ -63,7 +63,10 @@ public class AbstractModelLoader implements ConstantParam {
         fieldInfo.forEach((fieldNm, fieldPropery) -> {
             unclosed.clear();
             Field f = parseFieldLine(fieldNm, fieldPropery, metaInfo);
-            if (entityName != null) sayUnclosed(entityName + "." + fieldNm);
+            if (entityName != null) {
+                sayUnclosed(entityName + "." + fieldNm);
+                sayType(entityName + "." + fieldNm, fieldPropery);
+            }
 
             if (entityName != null && !isValidFieldName(f.getName())) {
                 ConsoleLog.storeLog("FIELD_NM_ERR", entityName + "." + fieldNm);
@@ -137,6 +140,169 @@ public class AbstractModelLoader implements ConstantParam {
      */
     private static boolean opens(Matcher m, String line) {
         return m.end() == m.end(1) && m.end() < line.length() && line.charAt(m.end()) == '(';
+    }
+
+    /**
+     * A type that does not read as it looks (issue 480): string(!00) was a required string of length 0.
+     * Said as an unclosed annotation is: by the 3.0 rule engine only, once.
+     *
+     * @param where the entity or DTO and the field ("Product.memo")
+     * @param line  the field line as written
+     */
+    protected void sayType(String where, Object line) {
+        if (!(line instanceof String) || !io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) return;
+        String domain = modelLoaderContext == null ? null : modelLoaderContext.getDomainId();
+        String warning = typeWarning(domain, where, (String) line);
+        if (warning == null || ConsoleLog.storedLogs("DSL_WARN").contains(warning)) return;
+        ConsoleLog.storeLog("DSL_WARN", warning);
+    }
+
+    /** The types whose brackets are a precision and scale, which the loader keeps whole as the type. */
+    private static final Pattern PRECISION_TYPE = Pattern.compile("decimal|bigdecimal|money", Pattern.CASE_INSENSITIVE);
+
+    /** A precision and scale as TypeInfo reads them: decimal(10.2), bigdecimal(15,2), money(14.2). */
+    private static final Pattern PRECISION = Pattern.compile(
+            "(?:decimal|bigdecimal|money)\\s*\\(\\s*\\d+\\s*[.,]\\s*\\d+\\s*\\)", Pattern.CASE_INSENSITIVE);
+
+    /** A type name whose brackets are a length: string, text, an enum. */
+    private static final Pattern TYPE_NAME = Pattern.compile("[A-Za-z_]\\w*");
+
+    /** A space or a tab: the loader ends the type at a space. */
+    private static final Pattern SPACE = Pattern.compile("\\s");
+
+    /** What a length whose '(' is not closed is said with - by sayUnclosed here, as the @length( it becomes. */
+    private static final String LENGTH_NOT_CLOSED = " is not closed - the length is not read";
+
+    /**
+     * The warning for the type a field line starts with when the loader reads it otherwise than it is
+     * written (issue 480); null when there is none. parseFieldLine takes a '!' anywhere in the type as
+     * "required" and removes it, and reads the brackets of any type but a decimal as the length, so
+     * "string(!00)" - shift held on the 1 - was a required string of length 0, a field that takes no value.
+     * Said for a '!' before the end of the type; a length that is not a whole number above 0; a decimal,
+     * bigdecimal or money whose brackets are not p.s or p,s, or are not closed, which is no type; a space
+     * inside the brackets, where the type ends (decimal(10, 2)); an annotation against a decimal, which the
+     * loader keeps in the type (decimal(10.2)@min(0)). Not said for the forms the guides write -
+     * string(30)!, decimal(10.2), money(14.2)! - nor for a length written as @length's own arguments,
+     * string(min=2, max=30), nor for an annotation against a length, string(30)!@id, which the loader reads
+     * as the annotation it is. A length whose '(' is not closed, string(100, is said as the @length( it
+     * becomes (sayUnclosed).
+     *
+     * @param domain the domain, as the warning names it; null for none
+     * @param where  the entity or DTO and the field ("Product.memo")
+     * @param line   the field line as written
+     */
+    protected static String typeWarning(String domain, String where, String line) {
+        if (line == null) return null;
+        // As parseFieldLine splits it: the type is the text before the first space ...
+        String[] parts = line.split(" ", 2);
+        String token = parts[0];
+        String rest = parts.length > 1 ? parts[1] : "";
+        // ... up to an annotation or a tab written against it outside its brackets: string(30)!@id.
+        int end = typeEnd(token);
+        String type = token.substring(0, end);
+        String after = token.substring(end).trim();
+        if (!after.isEmpty()) rest = after + " " + rest;
+        // A line that starts with an annotation, or a '!' the loader keeps in the type: an unknown type, said as one.
+        if (type.isEmpty() || type.charAt(0) == '!') return null;
+        String at = (domain == null ? "" : "[" + domain + "] ") + where + ": ";
+        String bare = type.replace("!", "");
+        int open = bare.indexOf('(');
+        String base = open > 0 ? bare.substring(0, open) : bare;
+        boolean precision = PRECISION_TYPE.matcher(base).matches();
+        String problem = bracketProblem(bare, rest);
+        int bang = type.indexOf('!');
+        if (bang >= 0 && bang < type.length() - 1) {
+            // The type itself when its brackets read as written (string!(100) -> string(100)!), else an example.
+            String example = problem == null || open <= 0 ? bare + "!" : base + (precision ? "(10.2)!" : "(30)!");
+            return at + type + " - a ! inside the type is read as \"required\" and taken out; write it last, as in "
+                    + example;
+        }
+        // A length is read up to its ')', and what follows as the annotation it is; a decimal keeps it in the type.
+        if (precision && open > 0 && !after.isEmpty()) {
+            return at + token + " is not a type - the type ends at a space, as in " + type + " " + after;
+        }
+        return problem == null || problem.endsWith(LENGTH_NOT_CLOSED) ? null : at + problem;
+    }
+
+    /** Where the type ends in the text before the first space: at an '@' or a tab outside its brackets. */
+    private static int typeEnd(String token) {
+        int depth = 0;
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth = Math.max(0, depth - 1);
+            } else if (depth == 0 && (c == '@' || Character.isWhitespace(c))) {
+                return i;
+            }
+        }
+        return token.length();
+    }
+
+    /**
+     * Whether a type name that resolves to nothing is one the type warning says under the rule engine - a
+     * decimal, bigdecimal or money whose brackets do not read, such as decimal(10, from "decimal(10, 2)" -
+     * so the unresolved-type warning does not say the same field a second time (issue 480).
+     *
+     * @param typeName the type as the loader kept it
+     */
+    public static boolean saysType(String typeName) {
+        int open = typeName == null ? -1 : typeName.indexOf('(');
+        return open > 0 && PRECISION_TYPE.matcher(typeName.substring(0, open)).matches();
+    }
+
+    /**
+     * What is wrong with the brackets of a type, as the warning says it after the field, the type first;
+     * null when they are read as written or the type has none.
+     *
+     * @param bare the type without its '!'
+     * @param rest the line after the type
+     */
+    private static String bracketProblem(String bare, String rest) {
+        int open = bare.indexOf('(');
+        if (open <= 0) return null;
+        String base = bare.substring(0, open);
+        boolean precision = PRECISION_TYPE.matcher(base).matches();
+        // Kept whole as the type, which TypeInfo reads with p.s or p,s.
+        if (precision && PRECISION.matcher(bare).matches()) return null;
+        // biginteger(n) is kept whole too, an unresolved type said as one; a generic or a class name is not a length.
+        if (!precision
+                && ("biginteger".equalsIgnoreCase(base)
+                        || !TYPE_NAME.matcher(base).matches())) return null;
+        // The brackets as the loader reads them, up to the ')' that closes them on the line.
+        String text = "@length" + bare.substring(open) + " " + beforeText(rest);
+        Matcher m = ANNOTATION.matcher(text);
+        if (!m.lookingAt() || m.end() == m.end(1)) {
+            return bare + (precision ? " is not closed - it is not a type" : LENGTH_NOT_CLOSED);
+        }
+        String inside = m.group(2);
+        // @length's own arguments, string(min=2, max=30), are read as written.
+        if (!precision && inside.indexOf('=') >= 0) return null;
+        if (SPACE.matcher(inside).find()) {
+            // decimal(10, 2): the type ends at the space, and a '!' after its ')' is not read.
+            boolean later = bare.indexOf(')', open) < 0;
+            String bang = later && m.end() < text.length() && text.charAt(m.end()) == '!' ? "!" : "";
+            String joined = base + "(" + SPACE.matcher(inside).replaceAll("") + ")";
+            String example = bracketProblem(joined, "") == null ? joined : base + (precision ? "(10.2)" : "(30)");
+            return (later ? base + "(" + inside + ")" : bare) + bang + " - a type is written without spaces, as in "
+                    + example + bang + (bang.isEmpty() ? "" : "; the ! after the space is not read");
+        }
+        if (precision) {
+            return bare + " is not a type - its precision and scale are p.s or p,s, as in " + base + "(10.2)";
+        }
+        if (inside.matches("[0-9]{1,10}")) {
+            long n = Long.parseLong(inside);
+            if (n > 0 && n <= Integer.MAX_VALUE) return null;
+        }
+        return bare + " - a length is a whole number above 0, as in " + base + "(30)";
+    }
+
+    /** A line without its "--" text. */
+    private static String beforeText(String line) {
+        int comment = line.indexOf(" --");
+        if (comment < 0 && line.startsWith("--")) comment = 0;
+        return comment >= 0 ? line.substring(0, comment) : line;
     }
 
     /**
