@@ -67,6 +67,28 @@ public class KotlinEntityFileTest {
     }
 
     /**
+     * Issue 478: with no @extend, the entity a @rollup(entity=X) names is the parent, constructed in the supertype
+     * list as an @extend parent is - the model gives the entity X's fields, and its DTO and mapper read them.
+     */
+    @Test
+    public void rollupTargetWithoutExtend_isTheParent() {
+        EntitySpec e = new EntitySpec("CardPayment")
+                .domain("shop", "Shop")
+                .pkg("entity", "io.elasticore.blueprint.domain.shop.entity")
+                .meta("rollup", null)
+                .meta("rollupTarget", "Payment")
+                .rollupParent("Payment")
+                .meta("rollup.discriminator", "CARD")
+                .addField(loader.parse("approvalNo", "string(15)"));
+
+        String out = render(e);
+
+        assertTrue(out.contains("class CardPayment : Payment(), java.io.Serializable {"), out);
+        assertTrue(out.contains("@DiscriminatorValue(\"CARD\")"), out);
+        assertFalse(out.contains("@Table"), out);
+    }
+
+    /**
      * Fields become properties: the type follows the name, and one the DSL
      * did not mark required is nullable and starts null.
      */

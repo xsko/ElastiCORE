@@ -27,6 +27,9 @@ public final class EntitySpec {
     /** Parent entity name from @extend, or null. */
     private String parentName;
 
+    /** The entity a @rollup(entity=X) without @extend extends, or null; parentName() falls back to it. */
+    private String rollupParent;
+
     /** Enum models of the domain: name -> db-column length ("" when none). */
     private final java.util.Map<String, String> enumDbLength = new java.util.HashMap<String, String>();
 
@@ -607,7 +610,30 @@ public final class EntitySpec {
         return this;
     }
 
+    /**
+     * The entity a @rollup(entity=X) without @extend folds into, when the 3.0 code extends it (SpecFactory decides:
+     * an entity without a key of its own, over JPA and MyBatis, not MongoDB); null otherwise.
+     */
+    public EntitySpec rollupParent(String entityName) {
+        this.rollupParent = entityName;
+        return this;
+    }
+
+    /**
+     * The class the entity extends: the one its @extend names, or else the entity its @rollup(entity=X) folds into
+     * (rollupParent). 2.x reads the parent so (EntitySrcFilePublisher.getExtendInfo), and the model gives the entity
+     * X's fields on that reading (AbstractDataModel), so its DTO and its mapper have them (issue 478). Every 3.0
+     * artifact that asks for the parent gets this answer.
+     */
     public String parentName() {
+        return parentName != null ? parentName : rollupParent;
+    }
+
+    /**
+     * The parent set by parent(...) - the @extend - alone. The 2.x-compatible entity reads a @rollup target after
+     * it, its own way.
+     */
+    public String declaredParentName() {
         return parentName;
     }
 

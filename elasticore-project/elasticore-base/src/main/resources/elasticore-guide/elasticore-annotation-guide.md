@@ -291,6 +291,9 @@ the domain writes a DDL).
 ### @rollup
 > **Works in:** JPA · **Not in:** MyBatis (mode: mybatis) (stops the build)
 Merges columns into the parent table. Creates no table of its own. Use it with `@extend` of a parent entity that has an `@id`.
+Without `@extend`, the entity `@rollup(entity=...)` (or `target=`) names is the parent when the entity has no key (`@id`) of its own,
+as in 2.x. An entity with a key of its own is not made a subclass: 2.x's reading of it fails at startup or, in Kotlin, does not
+compile. The form below, with `@extend`, is the recommended one.
 ```yaml
 Item:
   meta: entity
