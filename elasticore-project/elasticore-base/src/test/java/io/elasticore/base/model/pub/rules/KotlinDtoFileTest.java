@@ -80,6 +80,32 @@ public class KotlinDtoFileTest {
         assertFalse(out.contains("@SuperBuilder"), out);
     }
 
+    /**
+     * A field declared with its @dtype imports the type it is declared with, not the model type it stands
+     * for (issue 483): here an enum of the domain, which the file imported beside the String it declares.
+     */
+    @Test
+    public void aFieldDeclaredWithItsDtoType_importsThatTypeNotTheModelType() {
+        EntitySpec e = order().pkg("enumeration", "io.elasticore.blueprint.domain.sales.enums")
+                .knownEnum("OrderStatus", null, false)
+                .addField(loader.parse("status", "OrderStatus @dtype(String)"));
+        String out = render(e);
+
+        assertTrue(out.contains("var status: String? = null"), out);
+        assertFalse(out.contains("import io.elasticore.blueprint.domain.sales.enums.OrderStatus"), out);
+    }
+
+    /** A @dtype naming an enum of the domain imports it from the domain's enums, as a field of that type does. */
+    @Test
+    public void aDtoTypeNamingAnEnumOfTheDomain_importsIt() {
+        EntitySpec e = order().pkg("enumeration", "io.elasticore.blueprint.domain.sales.enums")
+                .knownEnum("OrderStatus", null, false)
+                .addField(loader.parse("statuses", "List<string> @dtype(List<OrderStatus>)"));
+
+        String out = render(e);
+        assertTrue(out.contains("import io.elasticore.blueprint.domain.sales.enums.OrderStatus"), out);
+    }
+
     /** A decision a shared field rule made still arrives. */
     @Test
     public void sharedRuleDecisions_arrive() {
