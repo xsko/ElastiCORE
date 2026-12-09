@@ -1393,6 +1393,14 @@ public final class EntitySpec {
         return allFields.isEmpty() ? fields : allFields;
     }
 
+    /**
+     * Whether the spec carries its entity's own field list (addAllField) - a DTO's spec does, beside the DTO's
+     * fields it walks - so that allFields() is the entity's and not a fallback to the fields walked.
+     */
+    public boolean knowsEntityFields() {
+        return !allFields.isEmpty();
+    }
+
     /** DTO names of the model, mapped to the entity of their @template ("" when none). */
     private final java.util.Map<String, String> knownDtos =
             new java.util.LinkedHashMap<String, String>();

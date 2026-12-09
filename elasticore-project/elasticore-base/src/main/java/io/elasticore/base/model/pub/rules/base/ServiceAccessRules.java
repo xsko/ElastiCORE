@@ -351,7 +351,9 @@ public class ServiceAccessRules implements CodeRules {
         if (ref == null) return null;
         String[] path = ref.split("\\.");
         if (path.length < 2 || path[0].trim().isEmpty() || path[1].trim().isEmpty()) return null;
-        String relation = path[0].trim();
+        // A capital first letter names the field it does once lower-cased, as the mapper reads it (issue 479).
+        String read = MapperBaseRules.refRelation(e, f, false);
+        String relation = read != null ? read.trim() : path[0].trim();
         String type = null;
         for (FieldSpec rel : e.allFields()) {
             if (rel.name().equals(relation)) {

@@ -48,7 +48,10 @@ public class DddMapperRules implements CodeRules {
             String ref = f.dslValue("ref");
             if (ref == null || ref.indexOf('.') < 0) continue;
 
-            if (leavesAggregate(e, ref.substring(0, ref.indexOf('.')))) {
+            // The relation as the mapper reads it - a capital first letter names the field it does once
+            // lower-cased (issue 479); a path through no field of the entity writes nothing back.
+            String relation = MapperBaseRules.refRelation(e, f, false);
+            if (relation != null && leavesAggregate(e, relation)) {
                 c.refReadOnly(f.name());
             }
         }

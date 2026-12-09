@@ -213,6 +213,137 @@ public class RefForceUpdateTest {
                 log);
     }
 
+    /** Issue 479: an entity field whose @ref starts with an entity's name, not with a relation of the entity. */
+    private static final String NO_RELATION = String.join(
+            "\n",
+            "entity:",
+            "  RfModel:",
+            "    meta: entity @expose -- car model",
+            "    fields:",
+            "      id: string(36)! @id -- model id",
+            "      name: string(100)! -- model name",
+            "",
+            "  RfDealer:",
+            "    meta: entity -- dealer",
+            "    fields:",
+            "      dealerId: string(36)! @id -- dealer id",
+            "      name: string(100) -- dealer name",
+            "",
+            "  RfCar:",
+            "    meta: entity @expose -- car",
+            "    fields:",
+            "      id: string(36)! @id -- car id",
+            "      name: string(50) @search(like) -- car name",
+            "      modelId: string(36)! @ref(RfModel.id) -- model id",
+            "      dealer: RfDealer @ManyToOne -- dealer",
+            "",
+            "dto:",
+            "  RfCarView:",
+            "    meta: dto @template(RfCar)",
+            "    fields:",
+            "      dealerName: string @ref(Dealer.name) -- the relation dealer, written with a capital",
+            "");
+
+    private static final String NO_RELATION_SAID = "[rfdesk] RfCarDTO.modelId @ref(RfModel.id): RfModel is no"
+            + " relation of RfCar - the @ref is ignored and modelId is copied as its own column; a @ref path"
+            + " starts with a relation field, as in rfModel.id";
+
+    private static final String CAPITAL_SAID = "[rfdesk] RfCarView.dealerName @ref(Dealer.name): Dealer names no"
+            + " field of RfCar and is read as its field dealer; a @ref path starts with a relation field, as in"
+            + " dealer.name";
+
+    private static final String FORWARD = "mapping(RfCar from, RfCarDTO to, boolean isSkipNull, MappingContext c)";
+    private static final String REVERSE = "mapping(RfCarDTO from, RfCar to, boolean isSkipNull, MappingContext c)";
+    private static final String COLUMN = "setVal(from.getModelId(), to::setModelId, isSkipNull);";
+
+    /**
+     * Issue 479: the 3.0 mapper read @ref(RfModel.id) as the path rfModel.id through a relation RfCar does not
+     * have - from.getRfModel(), which did not compile - and nothing was said. The 3.0 code now copies modelId
+     * as the entity's own column both ways, in Java and Kotlin, searches and sorts by it, and says why, once
+     * per DTO. A capital first letter that names a relation once lower-cased - @ref(Dealer.name) - reads
+     * through that relation, as the Java getter always did, and is said too.
+     */
+    @Test
+    public void aRefThroughNoRelationIsTheOwnColumnInTheV3CodeAndSaid() throws Exception {
+        File java = project(NO_RELATION, "jpa");
+        String log = run(java, "layered", "java", "elasticore.rules.v3", 0);
+        String mapper = found(java, "RfdeskMapper.java");
+        assertFalse(mapper.contains("getRfModel()"), mapper);
+        assertTrue(body(mapper, FORWARD).contains(COLUMN), mapper);
+        assertTrue(body(mapper, REVERSE).contains(COLUMN), mapper);
+        assertEquals(1, count(log, NO_RELATION_SAID), log);
+        // The search reads the column too, and is said for the search DTO.
+        assertTrue(mapper.contains("sp=setSpec(sp, \"modelId\", searchDTO.getModelId());"), mapper);
+        assertEquals(1, count(log, NO_RELATION_SAID.replace("RfCarDTO", "RfCarSrchDTO")), log);
+        String search = found(java, "RfCarSrchDTO.java");
+        assertTrue(search.contains("\"modelId\""), search);
+        assertFalse(search.contains("\"RfModel.id\""), search);
+        // @ref(Dealer.name): through dealer.
+        assertTrue(mapper.contains("to.setDealerName(from.getDealer().getName());"), mapper);
+        assertEquals(1, count(log, CAPITAL_SAID), log);
+
+        File kotlin = project(NO_RELATION, "jpa");
+        log = run(kotlin, "layered", "kotlin", "elasticore.rules.v3", 0);
+        String kt = found(kotlin, "RfdeskMapper.kt");
+        assertFalse(kt.contains(".rfModel"), kt);
+        assertTrue(kt.contains("from.modelId"), kt);
+        assertTrue(kt.contains("from.dealer"), kt);
+        assertFalse(kt.contains(".Dealer"), kt);
+        assertEquals(1, count(log, NO_RELATION_SAID), log);
+        assertEquals(1, count(log, CAPITAL_SAID), log);
+    }
+
+    /**
+     * Over MyBatis the search reads the column as well: the path RfModel.id reached no column of the
+     * mapper's WHERE clause, and stopped the build.
+     */
+    @Test
+    public void myBatisSearchesByTheOwnColumnToo() throws Exception {
+        File project = project(NO_RELATION, "mybatis");
+        String log = run(project, "layered", "java", "elasticore.rules.v3", 0);
+        assertTrue(body(found(project, "RfdeskMapper.java"), FORWARD).contains(COLUMN), log);
+        assertEquals(1, count(log, NO_RELATION_SAID.replace("RfCarDTO", "RfCarSrchDTO")), log);
+    }
+
+    /**
+     * The 2.x-compatible output writes what 2.x writes for both - nothing - and says nothing, as 2.x: the
+     * mapping methods of RfCar are the 2.x generator's, line for line.
+     */
+    @Test
+    public void theCompatibleMapperIsThe2xOnesForARefThroughNoRelation() throws Exception {
+        File compatible = project(NO_RELATION, "jpa");
+        String log = run(compatible, "layered", "java", "elasticore.rules.v2", 0);
+        assertFalse(log.contains("is no relation of RfCar"), log);
+        assertFalse(log.contains("names no field of RfCar"), log);
+        String mapper = found(compatible, "RfdeskMapper.java");
+        assertFalse(mapper.contains("getRfModel()"), mapper);
+        assertFalse(mapper.contains("setDealerName"), mapper);
+
+        File twoX = project(NO_RELATION, "jpa");
+        String[] run = extract(twoX);
+        assertEquals("0", run[0], run[1]);
+        assertFalse(run[1].contains("is no relation of RfCar"), run[1]);
+        String generated = found(twoX, "RfdeskMapper.java");
+        for (String signature : new String[] {
+            FORWARD,
+            REVERSE,
+            "mapping(RfCarDTO from, RfCar to, boolean isSkipNull, MappingContext c, EntityManager em)",
+            "mapping(RfCar from, RfCarView to, boolean isSkipNull, MappingContext c)",
+            "mapping(RfCarView from, RfCar to, boolean isSkipNull, MappingContext c)"
+        }) {
+            assertEquals(body(generated, signature), body(mapper, signature), signature);
+        }
+    }
+
+    /** A method's text, from its signature to its closing brace. */
+    private static String body(String text, String signature) {
+        int at = text.indexOf(signature);
+        assertTrue(at >= 0, signature + " not in\n" + text);
+        int end = text.indexOf("\n    }\n", at);
+        assertTrue(end > at, signature + " has no end in\n" + text);
+        return text.substring(at, end);
+    }
+
     /**
      * The same entity name in another domain, with another key: the template's own domain is read
      * first, as a model looks up its own - not the first domain that has the name.
