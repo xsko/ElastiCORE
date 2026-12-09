@@ -1445,7 +1445,7 @@ e.fields()               // 자기 필드
 e.allFields()            // 상속 포함
 e.dtoFields()            // DTO 쪽 필드
 e.pkFields()             // @id/@pk 필드들
-e.parentName()           // @extend 대상
+e.parentName()           // 상속하는 클래스: @extend, 없으면 자기 키가 없는 entity 의 @rollup(entity=X) 대상
 e.hasMeta("expose")      // 메타 애노테이션
 e.metaValue("dynamicupdate")
 e.isKnownEnum(type)      // 모델이 아는 열거형인가

@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -243,7 +244,8 @@ public class SignInAndReferencesTest {
      * references. SeAlbum adds nothing of its own and inherits the check; SeBook
      * adds one and runs its parent's first.
      */
-    private static final String MODEL_EXTEND = String.join("\n",
+    private static final String MODEL_EXTEND = String.join(
+            "\n",
             "entity:",
             "  SeSupplier:",
             "    meta: entity @root @editable @expose(20)",
@@ -280,6 +282,56 @@ public class SignInAndReferencesTest {
             "    meta: entity @root @extend(SeItem) @expose(20)",
             "    fields:",
             "      minutes: int",
+            "",
+            // Issue 478: rolled up without @extend - the @rollup target is the parent, as in 2.x.
+            "  SeCd:",
+            "    meta: entity @rollup(entity=SeItem, type=CD) @expose(20)",
+            "    fields:",
+            "      tracks: int",
+            "",
+            "  SeTape:",
+            "    meta: entity @rollup(entity=SeItem, type=TAPE) @expose(20)",
+            "    fields:",
+            "      maker: SeMaker @ManyToOne",
+            "");
+
+    /**
+     * Issue 478, the reporter's model: CardPayment names its parent only in @rollup(entity=...), as a 2.x model may.
+     * RxCardPayment's target is declared in another domain (rxbase).
+     */
+    private static final String MODEL_ROLLUP = String.join(
+            "\n",
+            "entity:",
+            "  Payment:",
+            "    meta: entity -- payment",
+            "    fields:",
+            "      type: string @discriminator('BASE') @search(eq) -- payment kind",
+            "      id: string(30) @id",
+            "      amount: long -- amount",
+            "",
+            "  CardPayment:",
+            "    meta: entity @rollup(entity=Payment, type=CARD) @dto",
+            "    fields:",
+            "      approvalNo: string(15) -- card approval number",
+            "");
+
+    private static final String MODEL_ROLLUP_BASE = String.join(
+            "\n",
+            "entity:",
+            "  RxPayment:",
+            "    meta: entity",
+            "    fields:",
+            "      type: string @discriminator('BASE')",
+            "      id: string(30) @id",
+            "      amount: long",
+            "");
+    private static final String MODEL_ROLLUP_CARD = String.join(
+            "\n",
+            "entity:",
+            "  RxCardPayment:",
+            "    meta: entity @rollup(entity=RxPayment, type=CARD) @dto",
+            "    fields:",
+            "      approvalNo: string(15)",
             "");
 
     /** REF1: the parent is declared in one domain (generated first), its subclass in another. */
@@ -446,6 +498,10 @@ public class SignInAndReferencesTest {
     private static File kproject;
     private static File extendJ;
     private static File extendK;
+    private static File rollupJ;
+    private static File rollupK;
+    private static File rollupCompat;
+    private static File rollupTwoX;
     private static File values;
     private static File compat;
     private static File extendAcross;
@@ -525,6 +581,14 @@ public class SignInAndReferencesTest {
         extendK = Files.createTempDirectory("elcore-refs-extend-kt").toFile();
         write(extendK, "seshop", env("seshop", "io.acme.seshop", null), MODEL_EXTEND);
         run(extendK, "kotlin", false);
+
+        // Issue 478 on the layered 3.0 code, as reported: every namespace key set.
+        rollupJ = Files.createTempDirectory("elcore-rollup-java").toFile();
+        writeRollup(rollupJ);
+        run(rollupJ, "java", false, "layered", null);
+        rollupK = Files.createTempDirectory("elcore-rollup-kt").toFile();
+        writeRollup(rollupK);
+        run(rollupK, "kotlin", false, "layered", null);
 
         extendAcross = Files.createTempDirectory("elcore-refs-extend-across").toFile();
         write(extendAcross, "rpa", env("rpa", "io.acme.rpa", null), MODEL_PARENT_DOMAIN);
@@ -608,6 +672,34 @@ public class SignInAndReferencesTest {
                 "  namespace:",
                 "    base: " + base,
                 "");
+    }
+
+    /** The env.yml of a domain that names every namespace, as a 2.x project does. */
+    private static String envKeys(String domain) {
+        String ns = "io.acme." + domain;
+        return String.join(
+                "\n",
+                "elasticore:",
+                "  enable: true",
+                "  config:",
+                "    domainName: " + domain,
+                "    framework: springboot",
+                "    mode: jpa",
+                "    j2ee: jakarta",
+                "  namespace:",
+                "    entity: " + ns + ".entity",
+                "    dto: " + ns + ".dto",
+                "    repository: " + ns + ".repository",
+                "    service: " + ns + ".service",
+                "    control: " + ns + ".controller",
+                "");
+    }
+
+    /** Issue 478's model, and a target of another domain. */
+    private static void writeRollup(File project) throws Exception {
+        write(project, "r4pay", envKeys("r4pay"), MODEL_ROLLUP);
+        write(project, "rxbase", envKeys("rxbase"), MODEL_ROLLUP_BASE);
+        write(project, "rxcard", envKeys("rxcard"), MODEL_ROLLUP_CARD);
     }
 
     private static void write(File project, String domain, String env, String model) throws Exception {
@@ -993,11 +1085,139 @@ public class SignInAndReferencesTest {
             String book = found(project, "SeBook" + ext);
             assertFalse(book.contains("@Table"), project + ": " + book);
             assertTrue(book.contains("@DiscriminatorValue(\"SeBook\")"), project + ": " + book);
+            // Without @extend too (issue 478).
+            String tape = found(project, "SeTape" + ext);
+            assertFalse(tape.contains("@Table"), project + ": " + tape);
+            assertTrue(tape.contains("@DiscriminatorValue(\"TAPE\")"), project + ": " + tape);
             assertTrue(found(project, "SeItem" + ext).contains("@Table(name = \"se_item\")"), project.toString());
             // Not rolled up: a table of its own.
             assertTrue((found(project, "SeDiscBase" + ext) + found(project, "SeDisc" + ext)).contains("@Table("),
                     project.toString());
         }
+    }
+
+    /**
+     * Issue 478 in the domain rules: a @rollup(entity=SeItem) without @extend extends SeItem, so it keeps SeItem's
+     * reference check, as an @extend child does - nothing of its own, no method (SeCd wrote an empty one, which would
+     * hide SeItem's); a reference of its own, an override that calls SeItem's first (a Kotlin fun without override
+     * does not compile under a parent that has one).
+     */
+    @Test
+    public void aRolledUpSubclassWithoutExtendKeepsItsParentsReferenceCheck() throws Exception {
+        String cd = read(extendJ, "src/main/java/io/acme/seshop/domain/model/SeCd.java");
+        assertTrue(cd.contains("public class SeCd extends SeItem implements java.io.Serializable {"), cd);
+        assertFalse(cd.contains("requireReferences"), "inherits SeItem's: " + cd);
+        String tape = read(extendJ, "src/main/java/io/acme/seshop/domain/model/SeTape.java");
+        assertTrue(tape.contains("public class SeTape extends SeItem implements java.io.Serializable {"), tape);
+        assertTrue(
+                squashed(tape)
+                        .contains(
+                                "@Override public void requireReferences(io.elasticore.springboot3.domain.Lookup lookup) {"
+                                        + " super.requireReferences(lookup); if (this.makerId != null"),
+                tape);
+
+        String ktCd = read(extendK, "src/main/kotlin/io/acme/seshop/domain/model/SeCd.kt");
+        assertTrue(ktCd.contains("class SeCd : SeItem(), java.io.Serializable {"), ktCd);
+        assertFalse(ktCd.contains("requireReferences"), "a fun here hides SeItem's and does not compile: " + ktCd);
+        String ktTape = read(extendK, "src/main/kotlin/io/acme/seshop/domain/model/SeTape.kt");
+        assertTrue(ktTape.contains("class SeTape : SeItem(), java.io.Serializable {"), ktTape);
+        assertTrue(
+                squashed(ktTape)
+                        .contains("override fun requireReferences(lookup: io.elasticore.springboot3.domain.Lookup) {"
+                                + " super.requireReferences(lookup) if (this.makerId != null"),
+                ktTape);
+    }
+
+    /**
+     * Issue 478, the reporter's model on the layered 3.0 code: CardPayment names Payment only in @rollup(entity=...),
+     * and extends it, in Java and Kotlin, as 2.x does. Its DTO and mapper read Payment's fields through it - an entity
+     * that extended nothing had no getType(), getId() or getAmount(), and compileJava failed. A target of another
+     * domain is imported.
+     */
+    @Test
+    public void aRollupTargetWithoutExtendIsTheParent() throws Exception {
+        String java = found(rollupJ, "CardPayment.java");
+        assertTrue(java.contains("public class CardPayment extends Payment implements java.io.Serializable {"), java);
+        assertTrue(java.contains("@DiscriminatorValue(\"CARD\")"), java);
+        assertFalse(java.contains("@Table"), java);
+        String mapper = found(rollupJ, "R4payMapper.java");
+        assertTrue(mapper.contains("setVal(from.getAmount(), to::setAmount, isSkipNull);"), mapper);
+        String kt = found(rollupK, "CardPayment.kt");
+        assertTrue(kt.contains("class CardPayment : Payment(), java.io.Serializable {"), kt);
+        assertTrue(kt.contains("@DiscriminatorValue(\"CARD\")"), kt);
+
+        String across = found(rollupJ, "RxCardPayment.java");
+        assertTrue(
+                across.contains("public class RxCardPayment extends RxPayment implements java.io.Serializable {"),
+                across);
+        assertTrue(across.contains("import io.acme.rxbase.entity.RxPayment;"), across);
+        String acrossKt = found(rollupK, "RxCardPayment.kt");
+        assertTrue(acrossKt.contains("class RxCardPayment : RxPayment(), java.io.Serializable {"), acrossKt);
+        assertTrue(acrossKt.replace("\r\n", "\n").contains("import io.acme.rxbase.entity.RxPayment\n"), acrossKt);
+    }
+
+    /**
+     * Issue 478: the 2.x-compatible output (output = 'v2') keeps reading the parent as 2.x does, the @rollup target
+     * as written - CardPayment's imports, annotations and class line, Payment and the DTOs are the 2.x generator's.
+     */
+    @Test
+    public void theCompatibleOutputReadsTheRollupParentAs2xDoes() throws Exception {
+        rollupCompat = Files.createTempDirectory("elcore-rollup-compat").toFile();
+        write(rollupCompat, "r4pay", envKeys("r4pay"), MODEL_ROLLUP);
+        capturedCompat(rollupCompat);
+        rollupTwoX = Files.createTempDirectory("elcore-rollup-2x").toFile();
+        write(rollupTwoX, "r4pay", envKeys("r4pay"), MODEL_ROLLUP);
+        String log = twoX(rollupTwoX);
+
+        String twoXCard = found(rollupTwoX, "CardPayment.java");
+        assertTrue(
+                twoXCard.contains("public  class CardPayment extends Payment implements java.io.Serializable  {"),
+                log + twoXCard);
+        assertEquals(declaration(twoXCard), declaration(found(rollupCompat, "CardPayment.java")));
+        for (String name :
+                new String[] {"Payment.java", "CardPaymentDTO.java", "CardPaymentSrchDTO.java", "CardPaymentKeyDTO.java"
+                }) {
+            assertEquals(stampless(found(rollupTwoX, name)), stampless(found(rollupCompat, name)), name);
+        }
+    }
+
+    /** A generated file without its //ecd: stamp line, which names the run. */
+    private static String stampless(String text) {
+        return text.replace("\r\n", "\n").replaceAll("(?m)^//ecd:.*\n", "");
+    }
+
+    /** A class file's head: its imports, annotations and class line, stamp aside. */
+    private static String declaration(String text) {
+        String s = stampless(text);
+        int at = s.indexOf(" class ");
+        assertTrue(at >= 0, s);
+        return s.substring(0, s.indexOf('\n', at));
+    }
+
+    /** The 2.x generator in a JVM of its own, as ./gradlew elcore runs it; what it printed. */
+    private static String twoX(File project) throws Exception {
+        File log = new File(project, "gen.log");
+        Process p = new ProcessBuilder(
+                        java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java")
+                                .toString(),
+                        "-Xmx256m",
+                        "-Dfile.encoding=UTF-8",
+                        "-Delasticore.base.path=" + project.getAbsolutePath(),
+                        "-cp",
+                        System.getProperty("java.class.path"),
+                        io.elasticore.base.extract.ModelExtractor.class.getName())
+                .directory(project)
+                .redirectErrorStream(true)
+                .redirectOutput(log)
+                .start();
+        try {
+            assertTrue(p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS), "generation did not finish");
+        } finally {
+            p.destroyForcibly();
+        }
+        String said = new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8);
+        assertEquals(0, p.exitValue(), said);
+        return said;
     }
 
     /** Every repository the domain's helper injects is one the run wrote - @extend children included. */
@@ -1271,8 +1491,30 @@ public class SignInAndReferencesTest {
         SpecFactory.valueObjectsInDto(false);
         SpecFactory.rootsSplitByDefault(false);
         SpecFactory.commandOnlyRoots(false);
-        for (File dir : new File[]{jproject, kproject, unsafe, two, refused, modules, owned, extendJ, extendK, values, compat,
-                extendAcross, layeredJ, layeredK, childFirstJ, childFirstK, childOnly, cases}) {
+        for (File dir : new File[] {
+            jproject,
+            kproject,
+            unsafe,
+            two,
+            refused,
+            modules,
+            owned,
+            extendJ,
+            extendK,
+            values,
+            compat,
+            extendAcross,
+            layeredJ,
+            layeredK,
+            childFirstJ,
+            childFirstK,
+            childOnly,
+            cases,
+            rollupJ,
+            rollupK,
+            rollupCompat,
+            rollupTwoX
+        }) {
             if (dir == null || !dir.exists()) continue;
             Files.walkFileTree(dir.toPath(), new SimpleFileVisitor<Path>() {
                 @Override

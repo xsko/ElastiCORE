@@ -298,6 +298,9 @@ Message:
 ### @rollup
 > **동작:** JPA · **안 됨:** MyBatis (mode: mybatis) (빌드 중단)
 부모 테이블로 컬럼 통합. 자신의 테이블 생성 안함. `@id`가 있는 상위 entity를 `@extend`한 상태에서 사용.
+`@extend` 가 없고 자기 키(`@id`)도 없으면 `@rollup(entity=...)`(또는 `target=`)이 가리키는 entity 가 부모입니다 - 2.x 와 같습니다.
+자기 키가 있는 entity 는 하위 클래스로 만들지 않습니다: 2.x 처럼 읽으면 시작할 때 실패하거나, Kotlin 에서는 컴파일되지 않습니다.
+아래처럼 `@extend` 와 함께 쓰는 형태를 권장합니다.
 ```yaml
 Item:
   meta: entity

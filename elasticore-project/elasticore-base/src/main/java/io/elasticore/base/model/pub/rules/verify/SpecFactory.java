@@ -436,8 +436,10 @@ public final class SpecFactory {
         registerDtos(spec, model);
 
         String parent = extendOf(entity);
-        if (parent != null && !parent.isEmpty()) {
-            spec.parent(parent);
+        if (parent != null && !parent.isEmpty()) spec.parent(parent);
+        // A @rollup(entity=X) without @extend extends X (EntitySpec.parentName): what is above it is X's.
+        else spec.rollupParent(rollupParentOf(entity, model));
+        if (spec.parentName() != null) {
             spec.abstractEntityAbove(abstractEntityAbove(entity, model));
             teachAbstractEntityRoot(spec, model);
         }
@@ -460,8 +462,8 @@ public final class SpecFactory {
         spec.docLabel(entity.getMetaInfo().getLabel());
         spec.docDescription(entity.getMetaInfo().getDescription());
 
-        // A rolled-up entity extends its target and declares a discriminator;
-        // the aliases live behind the dotted meta lookups.
+        // A rolled-up entity extends its target when it has no @extend (EntitySpec.parentName)
+        // and declares a discriminator; the aliases live behind the dotted meta lookups.
         String rollupTarget = entity.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_ROLL_UP_TARGET);
         if (rollupTarget != null && !rollupTarget.isEmpty()) {
             spec.meta("rollupTarget", rollupTarget);
@@ -987,8 +989,9 @@ public final class SpecFactory {
             spec.dtoImport(fq);
         }
 
-        // A parent of another domain is named simply and imported fully.
-        String parent = spec.parentName();
+        // A parent of another domain is named simply and imported fully. The
+        // @extend, or else the @rollup target as written: what 2.x reads here.
+        String parent = spec.declaredParentName();
         if (parent == null || parent.isEmpty()) parent = spec.metaValue("rollupTarget");
         if (parent != null && !parent.isEmpty()) {
             try {
@@ -3395,19 +3398,67 @@ public final class SpecFactory {
         return null;
     }
 
-    /** The @abstract(entity) above an entity, through its @extend, of this domain or another; null when there is none. */
+    /**
+     * The @abstract(entity) above an entity, through the classes it extends (parentOf), of this domain or another;
+     * null when there is none.
+     */
     private static String abstractEntityAbove(Entity entity, ECoreModel model) {
         java.util.Set<String> seen = new java.util.HashSet<String>();
-        String parent = extendOf(entity);
+        String parent = parentOf(entity, model);
         while (parent != null && seen.add(parent)) {
             Entity above = model.getEntityModels().findByName(parent);
             if (above == null) above = globalEntity(parent);
             if (above == null) return null;
             String kind = above.getMetaInfo().getMetaAnnotationValue("abstract");
             if (kind != null && "entity".equalsIgnoreCase(kind.trim())) return parent;
-            parent = extendOf(above);
+            parent = parentOf(above, model);
         }
         return null;
+    }
+
+    /**
+     * The class an entity's 3.0 code extends: what its @extend names or, without one, the entity its rollup target
+     * folds into (rollupParentOf); null for neither. extendOf stays the one of @extend alone, for the readings that
+     * follow 2.x's walk through it - the key flattened onto a DTO, the deleted field (@deleted) of a parent.
+     */
+    static String parentOf(Entity entity, ECoreModel model) {
+        String parent = extendOf(entity);
+        return parent != null && !parent.isEmpty() ? parent : rollupParentOf(entity, model);
+    }
+
+    /**
+     * The entity a @rollup(entity=X) - or target=X - folds into, which the 3.0 code of an entity without @extend
+     * extends, as 2.x writes it (EntitySrcFilePublisher.getExtendInfo, issue 478); null without one. Not for an
+     * entity that declares a key of its own: 2.x's subclass of it does not start (a subclass of a single-table
+     * hierarchy has its root's key) or, in Kotlin, does not compile, and the 3.0 code kept it a class of its own.
+     * Not over MongoDB either: 2.x's document follows @extend alone (DocEntitySrcFilePublisher), and so does the
+     * 3.0 one.
+     */
+    static String rollupParentOf(Entity entity, ECoreModel model) {
+        if (entity == null || entity.getMetaInfo() == null || declaresKey(entity)) return null;
+        if (model != null && io.elasticore.base.model.pub.rules.RulesConfig.mongo(model.getConfig("mode", "jpa")))
+            return null;
+        return rollupParentName(entity.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_ROLL_UP_TARGET));
+    }
+
+    /** Whether one of the entity's own fields is a key (@id, @pk) - what EntitySpec.pkField() finds. */
+    private static boolean declaresKey(Entity entity) {
+        ModelComponentItems<Field> items = entity.getItems();
+        for (int i = 0; items != null && i < items.size(); i++) {
+            if (items.get(i).hasAnnotation(EntityAnnotation.META_ID, "pk")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A rollup target by its simple name (billing:Payment is Payment), or null. One that names several
+     * (entity="A,B") is read by its first: a class extends one, and 2.x's "extends A,B" does not compile.
+     */
+    static String rollupParentName(String target) {
+        if (target == null) return null;
+        int comma = target.indexOf(',');
+        String first = simpleParent(comma < 0 ? target : target.substring(0, comma));
+        return first == null || first.isEmpty() ? null : first;
     }
 
     /**

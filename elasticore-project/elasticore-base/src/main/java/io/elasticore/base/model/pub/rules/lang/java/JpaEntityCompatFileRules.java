@@ -65,10 +65,12 @@ public class JpaEntityCompatFileRules implements CodeRules {
 
     /**
      * An entity extends what @extend names, or the entity a rolled-up one
-     * folds into.
+     * folds into - its @rollup target exactly as written. 2.x drops a domain
+     * written before the target (billing:Payment is Payment); this keeps it,
+     * a known gap.
      */
     private String extendClause(EntitySpec e) {
-        String parent = e.parentName();
+        String parent = e.declaredParentName();
         if (parent == null || parent.isEmpty()) parent = e.metaValue("rollupTarget");
         return (parent == null || parent.isEmpty()) ? "" : String.format("extends %s", parent);
     }
