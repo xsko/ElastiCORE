@@ -1148,6 +1148,7 @@ them in the same place breaks the dependency direction.
 The `domainService:` and `processManager:` sections are deprecated and removed in 3.1 (annotation guide, "domainService").
 
 It is used in the `package` declaration and the `import` statements of each generated class.
+With no `control` (and no `base` it is laid out from, 8.0) a domain's `@expose` entities get no REST controller, as in 2.x (and the TypeScript client no API for them), and the 3.0 code says so once with a DSL warning (`[shop] Product is @expose but namespace.control is not set - no controller is generated`); the GraphQL controllers, the `<Domain>ApiErrors` handler and the sign-in session controller are then written to the `service` package.
 
 **Recommended naming pattern:** `{base package}.{domain}.{type}`
 ```

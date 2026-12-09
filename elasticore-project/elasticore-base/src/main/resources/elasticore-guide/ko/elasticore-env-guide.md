@@ -1148,6 +1148,7 @@ namespace:
 `domainService:` 와 `processManager:` 섹션은 폐지 예정이며 3.1 에서 제거됩니다(애노테이션 가이드 "domainService").
 
 각 생성 클래스의 `package` 선언과 `import` 문에 사용된다.
+`control` 이 없는(그리고 그것을 펼쳐 줄 `base` 도 없는, 8.0) 도메인의 `@expose` 엔티티는 2.x 처럼 REST 컨트롤러를 받지 않고(TypeScript 클라이언트도 그 API 를 받지 않음), 3.0 코드는 DSL 경고로 한 번 알립니다(`[shop] Product is @expose but namespace.control is not set - no controller is generated`). 이때 GraphQL 컨트롤러, `<Domain>ApiErrors` 처리기, 로그인 세션 컨트롤러는 `service` 패키지에 쓰입니다.
 
 **네이밍 권장 패턴:** `{기본패키지}.{도메인}.{타입}`
 ```
