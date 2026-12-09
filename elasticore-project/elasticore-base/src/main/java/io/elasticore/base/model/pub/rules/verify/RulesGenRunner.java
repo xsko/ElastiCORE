@@ -1144,6 +1144,7 @@ public final class RulesGenRunner {
             runner.checkAdviceOrder();
             runner.checkStringLobs();
         }
+        runner.checkGrpcClients();
         // Whatever else happened: the files this run wrote are on disk, and
         // the next run merges against what it wrote into them.
         runner.saveCache();
@@ -2315,10 +2316,75 @@ public final class RulesGenRunner {
                 System.out.println(label + "  SKIP(dontMake)");
                 return;
             }
+            if ("grpc_svc_client".equals(artifact)) {
+                File file = new File(rootFor(out) + "/" + out.relativePath());
+                String twoX = twoXClientText(file);
+                if (twoX != null) twoXGrpcClients.put(canonical(file), twoX);
+            }
             write(label, out, code.render());
         } catch (RuntimeException e) {
             failed(label, out, e);
         }
+    }
+
+    /**
+     * The gRPC clients 2.x wrote that this run writes again, by file, with 2.x's text (issue 485): the 3.0
+     * client takes and returns the protobuf messages where 2.x's took the dto: classes of plain DTOs, so code
+     * written against 2.x's stops compiling. checkGrpcClients says which.
+     */
+    private final Map<File, String> twoXGrpcClients = new java.util.LinkedHashMap<File, String>();
+
+    /**
+     * A stamped gRPC client in 2.x's form, or null. Told by its text, not its stamp: the 2.x generator of
+     * 3.0 (elcore, output = 'v2') stamps _V3.0 as the 3.0 code does. 2.x's client converts a DTO with Mapper
+     * or builds the empty request of an rpc without params; the 3.0 code's client does neither.
+     */
+    private String twoXClientText(File file) {
+        if (!file.isFile()) return null;
+        HashUtils.Response st = readStatus(file);
+        if (st == null || st.getOldEcdLine() == null) return null;
+        String text = readLf(file);
+        return text != null && isTwoXClient(text) ? text : null;
+    }
+
+    /** Whether a gRPC client's text is 2.x's form: it calls Mapper.of or builds a request (twoXClientText). */
+    static boolean isTwoXClient(String text) {
+        String code = withoutComments(text);
+        return code.contains("Mapper.of(") || code.contains(".newBuilder()");
+    }
+
+    /**
+     * Each gRPC client 2.x wrote whose public methods this run declares otherwise, with the sources of the
+     * developer's that use it (issue 485): a warning of the build, and a note of elcoreMigrationCheck. A client
+     * the run leaves as it is - one the developer made their own - is not said.
+     */
+    private void checkGrpcClients() {
+        Map<File, String> sources = null;
+        for (Map.Entry<File, String> en : twoXGrpcClients.entrySet()) {
+            String now = preview != null ? preview.written().get(en.getKey()) : readLf(en.getKey());
+            if (now == null) continue;
+            java.util.List<String> changed = MigrationPreview.changedSignatures(en.getValue(), now);
+            if (changed.isEmpty()) continue;
+            if (sources == null) sources = projectSources();
+            String message = grpcClientChanged(
+                    relative(en.getKey()),
+                    changed,
+                    usersOf(en.getKey(), sources, java.util.Collections.<File>emptySet()));
+            io.elasticore.base.util.ConsoleLog.printWarn(message);
+            notes.add(message);
+            // Counted in the check's summary too: the change breaks the build of the code that calls it.
+            if (preview != null) preview.grpcClientChanged(message);
+        }
+    }
+
+    /** What is said of a gRPC client whose methods change: the file, the methods, the sources that use it. */
+    static String grpcClientChanged(String path, java.util.List<String> changed, java.util.List<String> users) {
+        java.util.List<String> quoted = new ArrayList<String>();
+        for (String u : users) quoted.add("`" + u + "`");
+        return "[elcore3] `" + path + "`: the 3.0 gRPC client takes and returns the protobuf messages where 2.x's took"
+                + " the dto: classes - " + String.join("; ", changed)
+                + (quoted.isEmpty() ? ". Nothing of yours uses it" : ". Used by " + String.join(", ", quoted))
+                + ". Change the calls, or keep the 2.x file as your own (elasticore-migration-guide.md, gRPC client).";
     }
 
     private void emitProto(io.elasticore.base.model.pub.rules.ProtoServiceSpec spec, ArtifactTarget out) {
@@ -5857,6 +5923,7 @@ public final class RulesGenRunner {
             runner.checkStringLobs();
             runner.checkNewApiErrors();
             runner.checkServerSetWrites();
+            runner.checkGrpcClients();
         } else {
             // Said at the report's top, in the console's words, and the sections it did not reach say so (issue 481).
             preview.stopped(
@@ -5885,7 +5952,8 @@ public final class RulesGenRunner {
         } else {
             System.out.println("  removed: " + done.removed().size()
                     + ", removed or no longer written and used by your code: " + done.usedLeftBehind()
-                    + ", files losing an import: " + done.droppedImports().size());
+                    + ", files losing an import: " + done.droppedImports().size()
+                    + ", gRPC clients whose methods change: " + done.grpcClientsChanged());
         }
         boolean written = MigrationPreview.write(report, text);
         if (written) {
@@ -7187,6 +7255,12 @@ public final class RulesGenRunner {
                 if (st.getStatus() == HashUtils.NO_MODIFIED
                         || (st.getStatus() == HashUtils.UNTRACKED && neverEdited(st))) {
                     base = st.getPreSourceContent().replace("\r\n", "\n");
+                } else if (st.getStatus() == HashUtils.UNTRACKED && !skeleton) {
+                    // A managed file the developer marked as their own (the generate-once marker) and
+                    // edited: theirs, whatever base a hash could confirm - the stamp's rules leave it,
+                    // SKIP(user-owned), as the migration guide says (issue 485). A skeleton the developer
+                    // edited is merged as before.
+                    return false;
                 } else {
                     // With runtimePackages the stamp's hash is of the text before the renaming: that, too.
                     base = confirmedBase(

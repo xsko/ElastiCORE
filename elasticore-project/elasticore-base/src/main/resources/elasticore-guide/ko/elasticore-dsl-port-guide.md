@@ -959,6 +959,11 @@ port:
 - `@server`: gRPC 서버 코드 생성
 - `@client`: gRPC 클라이언트 코드 생성
 - Protocol Buffer 서비스 정의(.proto)가 자동 생성됨
+- 3.0 코드(`output = 'v3'`)의 클라이언트는 `dto:` 클래스가 아니라, `protoc` 가 `proto` 패키지에 만드는 protobuf
+  메시지를 받고 돌려줍니다: `public UserProtoOutput getUser(UserProtoInput request)`. `params:` 가 없는 rpc 는 빈
+  메시지를 받습니다(`_Empty request`). 서버 스텁(`...Provider`)도 메시지를 받고 돌려줍니다.
+- 2.x 가 생성하는 코드(`output = 'v2'`, 3.0 에서도)는 보통의 DTO 에서 `dto:` 클래스를 받고 돌려주며 `Mapper` 로 옮기고,
+  3.1 의 코드가 다시 그렇게 합니다. `@proto` 로 표시한 DTO 는 모두에서 메시지입니다(elasticore-migration-guide.md).
 
 ### gRPC 빌드 설정
 

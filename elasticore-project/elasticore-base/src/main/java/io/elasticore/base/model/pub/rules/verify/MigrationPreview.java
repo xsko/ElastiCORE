@@ -191,6 +191,83 @@ final class MigrationPreview {
                 .find();
     }
 
+    /** A public method's head: the line's annotations, modifiers, return type and name, up to its "(". */
+    private static final Pattern PUBLIC_METHOD =
+            Pattern.compile("(?m)^[ \\t]*(?:@[\\w.]+(?:\\([^)]*\\))?\\s+)*public\\s+"
+                    + "(?:(?:static|final|synchronized|abstract|default)\\s+)*([\\w.$<>\\[\\]?, ]+?)\\s+(\\w+)\\s*\\(");
+
+    /**
+     * The public methods a Java source declares, by name: the return type, the name and the parameter types as
+     * written, without the parameter names, annotations, comments and spacing. Overloads share their name's entry.
+     */
+    static Map<String, String> publicMethods(String source) {
+        String text = RulesGenRunner.withoutComments(source.replace("\r\n", "\n"));
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        Matcher m = PUBLIC_METHOD.matcher(text);
+        while (m.find()) {
+            int depth = 1;
+            int at = m.end();
+            while (at < text.length() && depth > 0) {
+                char c = text.charAt(at++);
+                if (c == '(') depth++;
+                else if (c == ')') depth--;
+            }
+            if (depth > 0) break;
+            List<String> types = new ArrayList<String>();
+            for (String p : topLevel(text.substring(m.end(), at - 1))) {
+                String t = p.replaceAll("@[\\w.]+(?:\\([^)]*\\))?", " ")
+                        .replaceAll("\\bfinal\\b", " ")
+                        .trim()
+                        .replaceAll("\\s+", " ");
+                if (t.isEmpty()) continue;
+                int space = t.lastIndexOf(' ');
+                types.add((space > 0 ? t.substring(0, space) : t).replace(" ", ""));
+            }
+            String name = m.group(2);
+            String signature = m.group(1).replaceAll("\\s+", "") + " " + name + "(" + String.join(", ", types) + ")";
+            String had = out.get(name);
+            out.put(name, had == null ? signature : had + " / " + signature);
+        }
+        return out;
+    }
+
+    /** A parameter list split at its commas, not those inside a type's angle brackets. */
+    private static List<String> topLevel(String params) {
+        List<String> out = new ArrayList<String>();
+        int depth = 0;
+        int from = 0;
+        for (int i = 0; i < params.length(); i++) {
+            char c = params.charAt(i);
+            if (c == '<' || c == '(') depth++;
+            else if (c == '>' || c == ')') depth--;
+            else if (c == ',' && depth == 0) {
+                out.add(params.substring(from, i));
+                from = i + 1;
+            }
+        }
+        out.add(params.substring(from));
+        return out;
+    }
+
+    /**
+     * The public methods of before that after declares otherwise or not at all (issue 485), each as
+     * "`before` -> `after`" ("-> none" for one that is gone), in before's order. A method only after has is no
+     * change for code written against before. Java sources: types are compared as written, so a type named by its
+     * full name in one and by its simple name in the other differs - as the dto: class of 2.x's gRPC client and
+     * the protobuf message of the 3.0 one do.
+     */
+    static List<String> changedSignatures(String before, String after) {
+        Map<String, String> was = publicMethods(before);
+        Map<String, String> now = publicMethods(after);
+        List<String> out = new ArrayList<String>();
+        for (Map.Entry<String, String> en : was.entrySet()) {
+            String is = now.get(en.getKey());
+            if (en.getValue().equals(is)) continue;
+            out.add("`" + en.getValue() + "` -> " + (is == null ? "none" : "`" + is + "`"));
+        }
+        return out;
+    }
+
     /** A generated file the run would delete: the DSL no longer produces it. */
     void removed(File file, String label) {
         removed.add(label);
@@ -300,6 +377,19 @@ final class MigrationPreview {
                 .append("that uses it.\n\n");
     }
 
+    /** gRPC clients whose methods the build changes (issue 485): noted under "Also", and counted. */
+    private int grpcClientsChanged;
+
+    /** A gRPC client whose methods change: its note, which the summary counts as well. */
+    void grpcClientChanged(String text) {
+        notes.add(text);
+        grpcClientsChanged++;
+    }
+
+    int grpcClientsChanged() {
+        return grpcClientsChanged;
+    }
+
     private static Set<String> imports(String source) {
         Set<String> out = new LinkedHashSet<String>();
         for (String l : source.replace("\r\n", "\n").split("\n", -1)) {
@@ -366,6 +456,9 @@ final class MigrationPreview {
                 .append('\n');
         b.append("- files that would lose an import your code may need: ")
                 .append(droppedImports.size())
+                .append('\n');
+        b.append("- gRPC clients whose methods change (under \"Also\"): ")
+                .append(stopped ? "not checked - the run stopped" : String.valueOf(grpcClientsChanged))
                 .append('\n');
 
         b.append("\n## Generated files the 3.0 build removes or no longer writes, that your code uses\n\n");

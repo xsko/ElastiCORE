@@ -959,6 +959,11 @@ port:
 - `@server`: generates gRPC server code
 - `@client`: generates gRPC client code
 - The Protocol Buffer service definition (.proto) is generated automatically
+- The 3.0 code's client (`output = 'v3'`) takes and returns the protobuf messages `protoc` generates in the `proto`
+  package, not the `dto:` classes: `public UserProtoOutput getUser(UserProtoInput request)`. An rpc without `params:`
+  takes the empty message (`_Empty request`). The server stub (`...Provider`) takes and returns the messages too.
+- The code 2.x generates (`output = 'v2'`, also on 3.0) takes and returns the `dto:` classes of plain DTOs, converted with
+  `Mapper`, and 3.1's code does so again; a DTO marked `@proto` is the message in all (elasticore-migration-guide.md).
 
 ### Build setup for gRPC
 
