@@ -45,7 +45,9 @@ import java.util.TreeSet;
  * answer off the class itself - the properties a value is read through when it
  * is answered, the ones it is written through when it is sent. So a field is
  * in the schema because the class has it, with the type the class gives it,
- * whatever rules decided that type; nothing is computed twice.
+ * whatever rules decided that type; nothing is computed twice. The search
+ * argument of a query is read last, and a property of it whose input type
+ * would take a name another class's input already has is left out, and said.
  *
  * Into src/main/resources/graphql:
  * <ul>
@@ -71,6 +73,9 @@ public final class GraphQlSchemaWriter {
     private static final String QUERY_MAPPING = "org.springframework.graphql.data.method.annotation.QueryMapping";
     private static final String MUTATION_MAPPING = "org.springframework.graphql.data.method.annotation.MutationMapping";
     private static final String ARGUMENT = "org.springframework.graphql.data.method.annotation.Argument";
+
+    /** The argument a generated search query takes its search DTO by. */
+    private static final String SEARCH = "search";
 
     /** A schema the classes cannot be written as. */
     public static final class Problem extends RuntimeException {
@@ -116,8 +121,26 @@ public final class GraphQlSchemaWriter {
         }
     }
 
+    /** A query's search argument, written after every other type (readSearches). */
+    private static final class SearchArgument {
+        final Operation op;
+        final String name;
+        final Type type;
+        final boolean required;
+        final String where;
+
+        SearchArgument(Operation op, String name, Type type, boolean required, String where) {
+            this.op = op;
+            this.name = name;
+            this.type = type;
+            this.required = required;
+            this.where = where;
+        }
+    }
+
     private final Map<String, TypeDef> types = new LinkedHashMap<>();
     private final List<Operation> operations = new ArrayList<>();
+    private final List<SearchArgument> searches = new ArrayList<>();
     private final Set<String> scalars = new TreeSet<>();
     private final List<String> problems = new ArrayList<>();
 
@@ -132,6 +155,7 @@ public final class GraphQlSchemaWriter {
         List<Class<?>> sorted = new ArrayList<>(controllers);
         sorted.sort(Comparator.comparing(Class::getName));
         for (Class<?> c : sorted) w.read(c);
+        w.readSearches();
         if (!w.problems.isEmpty()) throw new Problem(String.join("\n", w.problems));
         return w.render();
     }
@@ -165,6 +189,17 @@ public final class GraphQlSchemaWriter {
                 String argName = attribute(argument, "name");
                 if (argName.isEmpty()) argName = attribute(argument, "value");
                 if (argName.isEmpty()) argName = p.getName();
+                if (!mutation && SEARCH.equals(argName)) {
+                    // Its place among the arguments now, its type once every other input has its name.
+                    op.args.put(argName, null);
+                    searches.add(new SearchArgument(
+                            op,
+                            argName,
+                            p.getParameterizedType(),
+                            p.getType().isPrimitive() || nonNull(p),
+                            where + "(" + argName + ")"));
+                    continue;
+                }
                 String ref = ref(p.getParameterizedType(), true, where + "(" + argName + ")");
                 if (ref != null && (p.getType().isPrimitive() || nonNull(p))) ref = ref + "!";
                 op.args.put(argName, ref);
@@ -183,14 +218,33 @@ public final class GraphQlSchemaWriter {
         }
     }
 
+    /**
+     * The search arguments, once every other input has its name. An entity's search DTO may hold a field the
+     * entity inherits with the model's type - Role, where its DTO holds RoleDTO (issue 483) - and the input
+     * types of both are named RoleInput: such a property is left out of the search input, and said, rather
+     * than the schema refused. A schema without such a clash is written as it was.
+     */
+    private void readSearches() {
+        for (SearchArgument s : searches) {
+            String ref = ref(s.type, true, s.where, true);
+            if (ref != null && s.required) ref = ref + "!";
+            s.op.args.put(s.name, ref);
+        }
+    }
+
     /** The schema's way of writing a value of this Java type, defining the types it needs on the way. */
     private String ref(Type type, boolean input, String where) {
+        return ref(type, input, where, false);
+    }
+
+    /** As above; search: the type is a query's search argument, whose properties that would clash are left out. */
+    private String ref(Type type, boolean input, String where, boolean search) {
         Class<?> raw = rawClass(type);
         if (raw == null) {
             problems.add(where + ": the type " + type + " cannot be written in a GraphQL schema");
             return null;
         }
-        if (raw == Optional.class) return ref(typeArgument(type, 0), input, where);
+        if (raw == Optional.class) return ref(typeArgument(type, 0), input, where, search);
         String scalar = GraphQlTypes.scalarOf(raw);
         if (scalar != null) {
             if (GraphQlTypes.isCustom(scalar)) scalars.add(scalar);
@@ -221,7 +275,7 @@ public final class GraphQlSchemaWriter {
                     + " - it is not a value class with properties, an enum, a list or a known scalar");
             return null;
         }
-        return objectType(raw, input, where);
+        return objectType(raw, input, where, search);
     }
 
     private String enumType(Class<?> raw, String where) {
@@ -247,7 +301,7 @@ public final class GraphQlSchemaWriter {
         return name;
     }
 
-    private String objectType(Class<?> raw, boolean input, String where) {
+    private String objectType(Class<?> raw, boolean input, String where, boolean search) {
         String name = input ? GraphQlTypes.inputName(raw) : GraphQlTypes.outputName(raw);
         boolean known = types.containsKey(name);
         TypeDef def = claim(name, input ? Kind.INPUT : Kind.OBJECT, raw, where);
@@ -285,6 +339,13 @@ public final class GraphQlSchemaWriter {
             Type t = byField
                     ? field.getGenericType()
                     : input ? access.getGenericParameterTypes()[0] : access.getGenericReturnType();
+            String taken = search && input ? takenBy(t) : null;
+            if (taken != null) {
+                System.out.println("[elcoreGraphQl] " + raw.getSimpleName() + "." + pd.getName()
+                        + " is not in the GraphQL search input: its input type would clash with " + taken
+                        + " - the REST search takes it");
+                continue;
+            }
             String ref = ref(t, input, raw.getSimpleName() + "." + pd.getName());
             if (ref != null) def.fields.put(pd.getName(), ref);
         }
@@ -330,6 +391,25 @@ public final class GraphQlSchemaWriter {
             }
         }
         return false;
+    }
+
+    /**
+     * What already has the name the input type of a value of this Java type - or of its items - would take,
+     * when that is another class ("RoleInput of com.acme.RoleDTO"); null when the name is free or is this
+     * type's own.
+     */
+    private String takenBy(Type type) {
+        Class<?> raw = rawClass(type);
+        if (raw == null) return null;
+        if (raw == Optional.class) return takenBy(typeArgument(type, 0));
+        if (GraphQlTypes.scalarOf(raw) != null) return null;
+        if (raw.isArray()) return takenBy(componentType(type));
+        if (Iterable.class.isAssignableFrom(raw)) return isPage(raw) ? null : takenBy(typeArgument(type, 0));
+        String name = raw.isEnum() ? raw.getSimpleName() : GraphQlTypes.inputName(raw);
+        Kind kind = raw.isEnum() ? Kind.ENUM : Kind.INPUT;
+        TypeDef def = types.get(name);
+        if (def == null || (def.source == raw && def.kind == kind)) return null;
+        return name + " of " + (def.source == null ? "a page" : def.source.getName());
     }
 
     /** A page of a search: Spring Data's Page, or any Slice. */

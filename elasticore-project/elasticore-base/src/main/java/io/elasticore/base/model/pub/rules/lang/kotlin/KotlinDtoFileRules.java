@@ -62,10 +62,11 @@ public class KotlinDtoFileRules implements CodeRules {
         }
 
         // Only the fields the file declares: a key DTO imports what its key
-        // uses, not the enums of the fields it left out.
+        // uses, not the enums of the fields it left out. A field declared with
+        // its @dtype imports that type (issue 483).
         for (FieldSpec f : e.fields()) {
             if (c.field(f) != null && c.field(f).isRemoved()) continue;
-            RuleText.registerFieldTypeImport(c, e, f, e.pkg("dto"));
+            RuleText.registerDtoFieldTypeImport(c, e, f, e.pkg("dto"));
         }
         RuleText.registerParentImport(c, parentName(e), e.pkg("dto"));
 

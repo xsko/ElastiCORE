@@ -33,9 +33,31 @@ public class SearchDtoBaseRules implements CodeRules {
     @Rule(value = "srchdto-type", target = "srchdto", order = 1)
     void dtoType(EntitySpec e, FieldSpec f) {
         String declared = f.dtoTypeName();
+        if (inheritedKeepsTheModelType(e, f)) return;
         if (declared != null && !declared.isEmpty()) {
             ctx(e).field(f).type(declared);
         }
+    }
+
+    /**
+     * Whether a field the entity inherits keeps the model's type in the search DTO (issue
+     * 483) - through @extend, or from X of a @rollup(entity=X) without @extend
+     * (EntitySpec.parentName): role: Role @dtype(RoleDTO) of the parent is private Role role
+     * in the child's search DTO, as 2.x writes it, because the mapper's toSpec reads every
+     * search property with the model's type (MapperSpecRules). The parent's own search DTO
+     * searches such a relation by its flattened key (roleRoleId), which the child's fields
+     * never got: they come with the parent's entity fields, not through the DTO's own. A
+     * field the search DTO declares itself is not inherited. The 3.0 Java and Kotlin code
+     * only: the 2.x-compatible output is left as it was, and so is the TypeScript client,
+     * which sends a relation by its key and has no interface for an embedded value of its
+     * own - it keeps the value's DTO.
+     */
+    static boolean inheritedKeepsTheModelType(EntitySpec e, FieldSpec f) {
+        SourceCode c = ctx(e);
+        if (c.compatible() || c.syntax() == Syntax.TYPESCRIPT) return false;
+        if (e.parentName() == null || f.declaredInDto()) return false;
+        String declaring = f.declaringName();
+        return declaring != null && !declaring.equals(e.getName());
     }
 
     /** The prose above the declaration, as the DTO and entity artifacts do. */

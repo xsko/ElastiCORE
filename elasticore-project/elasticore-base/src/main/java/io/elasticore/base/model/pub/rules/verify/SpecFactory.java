@@ -710,6 +710,9 @@ public final class SpecFactory {
         if (entity != null) {
             String parent = extendOf(entity);
             if (parent != null && !parent.isEmpty()) spec.parent(parent);
+            // A @rollup(entity=X) without @extend has X's fields, as fromEntity reads it: what the
+            // search DTO inherits from X keeps the model's type there (issue 483).
+            else spec.rollupParent(rollupParentOf(entity, model));
             Field deleted = deletedFieldOf(entity, model);
             spec.softDeleteField(deleted == null ? null : deleted.getName());
         }

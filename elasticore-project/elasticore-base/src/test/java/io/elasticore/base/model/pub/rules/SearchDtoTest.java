@@ -18,6 +18,14 @@ public class SearchDtoTest {
         Field parse(String name, String fieldLine) {
             return super.parseFieldLine(name, fieldLine, null);
         }
+
+        /** A field as the model of that name declares it: a parent's field, as its child inherits it. */
+        Field parse(String name, String fieldLine, String declaredBy) {
+            java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
+                    new java.util.HashMap<String, io.elasticore.base.model.core.Annotation>();
+            meta.put("name", io.elasticore.base.model.core.Annotation.create("name", declaredBy));
+            return super.parseFieldLine(name, fieldLine, io.elasticore.base.model.MetaInfo.creat(null, meta, null));
+        }
     }
 
     private final TestLoader loader = new TestLoader();
@@ -259,6 +267,65 @@ public class SearchDtoTest {
                 "@Schema(description = \"Field is empty (true) or set (false). field:returnedDate\"  )\n"
                 + "private Boolean returnedDateEmpty;\n"), out);
         assertFalse(out.contains("returnedDateFrom"), out);
+    }
+
+    // ---- a field inherited through @extend (issue 483) ---------------------
+
+    /** CustomerSrchDTO: Customer @extend(Party), whose role and homeAddr name their DTOs. */
+    private EntitySpec childSearch() {
+        return exposed("Customer")
+                .parent("Party")
+                .addField(loader.parse("grade", "string(10)", "Customer"))
+                .addField(loader.parse("role", "Role @dtype(RoleDTO)", "Party"))
+                .addField(loader.parse("homeAddr", "Address @Embedded @dtype(AddressDTO)", "Party"));
+    }
+
+    /**
+     * A field the child inherits keeps the model's type, as 2.x writes it and as the mapper's toSpec reads
+     * it: the parent's own search DTO searches the relation by its flattened key, which the child's never got.
+     */
+    @Test
+    public void inheritedFieldWithADtoType_keepsTheModelType() {
+        String out = renderClean(childSearch());
+        assertTrue(
+                out.contains("@Schema(description = \"Field equals value. field:role\"  )\nprivate Role role;\n"), out);
+        assertTrue(out.contains("private Address homeAddr;"), out);
+        assertFalse(out.contains("RoleDTO"), out);
+        assertFalse(out.contains("AddressDTO"), out);
+    }
+
+    /** The same for a @rollup(entity=Payment) entity without @extend: Payment's fields are its own (issue 478). */
+    @Test
+    public void fieldOfTheRollupTarget_keepsTheModelType() {
+        EntitySpec e = exposed("CardPayment")
+                .rollupParent("Payment")
+                .addField(loader.parse("payer", "Member @dtype(MemberDTO) @search(eq)", "Payment"));
+        String out = renderClean(e);
+        assertTrue(out.contains("private Member payer;"), out);
+        assertFalse(out.contains("MemberDTO"), out);
+    }
+
+    /** A field of the entity's own, and one the search DTO declares itself, still take their @dtype. */
+    @Test
+    public void ownFieldWithADtoType_takesTheDtoType() {
+        EntitySpec own =
+                exposed("Party").addField(loader.parse("homeAddr", "Address @Embedded @dtype(AddressDTO)", "Party"));
+        assertTrue(renderClean(own).contains("private AddressDTO homeAddr;"), renderClean(own));
+
+        EntitySpec declared = childSearch();
+        declared.fields().get(1).declaredInDto(true);
+        assertTrue(renderClean(declared).contains("private RoleDTO role;"), renderClean(declared));
+    }
+
+    /** The TypeScript client keeps the value's DTO: it has no interface of its own for an embedded value. */
+    @Test
+    public void inheritedFieldWithADtoType_typeScriptKeepsTheDtoType() {
+        String out = new RuleEngine()
+                .templateSet(SourceCode.TemplateSet.TYPESCRIPT)
+                .register(new SearchDtoBaseRules())
+                .run(childSearch(), "srchdto")
+                .renderFieldBlock(1);
+        assertTrue(out.contains("AddressDTO"), out);
     }
 
     /** Without @expose only the annotated fields become properties. */
