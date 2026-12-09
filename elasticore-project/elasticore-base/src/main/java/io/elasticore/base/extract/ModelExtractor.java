@@ -287,6 +287,9 @@ public class ModelExtractor {
             String typeToCheck = null;
             if (ti.getBaseFieldType() == BaseFieldType.UNKNOWN) {
                 typeToCheck = ti.getBaseTypeName();
+                // decimal(10, 2): the loader says it under the rule engine, with what to write (issue 480).
+                if (BaseFieldType.ruleEngineTypes()
+                        && io.elasticore.base.model.loader.module.AnnotationWords.saysType(typeToCheck)) continue;
             } else if (ti.isList() && ti.getTypeParameterName() != null && !ti.isTypeParameterBaseType()) {
                 typeToCheck = ti.getTypeParameterName();
             }

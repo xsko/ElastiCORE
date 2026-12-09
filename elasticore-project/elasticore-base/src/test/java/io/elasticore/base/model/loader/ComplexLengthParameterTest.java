@@ -122,6 +122,44 @@ public class ComplexLengthParameterTest {
     }
 
     /**
+     * string(1O0) or string( 100 ): the length is no number, and getLength() threw a NumberFormatException
+     * out of whichever publisher asked (issue 480). It is no length now, as getMaxLength() always read it;
+     * a length that is a number reads as before, and so does the 2.x reading of string(!00).
+     */
+    @Test
+    public void aLengthThatIsNoNumberIsNoLength() {
+        TestModelLoader loader = new TestModelLoader();
+        for (String line : new String[] {"string(1O0)", "string( 100 ) -- memo", "string(10.2)", "string(1 00)"}) {
+            Field f = loader.parseFieldLine("code", line);
+            assertTrue(f.hasAnnotation("length"), line);
+            assertEquals(-1, f.getLength(), line);
+            assertEquals(-1, f.getMaxLength(), line);
+        }
+        assertEquals(100, loader.parseFieldLine("code", "string(100)").getLength());
+        assertEquals(
+                100, loader.parseFieldLine("code", "string(100)! @search(like)").getLength());
+        Field typo = loader.parseFieldLine("memo", "string(!00) -- memo");
+        assertTrue(typo.hasAnnotation("notnull"), "a ! anywhere in the type is read as required");
+        assertEquals(0, typo.getLength(), "and the rest as the length");
+    }
+
+    /**
+     * string(30)!@id - an annotation against the type, or a tab before it - is read as written: required,
+     * length 30, and the key. The type warning (issue 480) says nothing about it.
+     */
+    @Test
+    public void anAnnotationAgainstALengthIsReadAsWritten() {
+        TestModelLoader loader = new TestModelLoader();
+        for (String line : new String[] {"string(30)!@id", "string(30)!\t@id"}) {
+            Field f = loader.parseFieldLine("code", line);
+            assertTrue(f.getTypeInfo().isStringType(), line);
+            assertTrue(f.hasAnnotation("notnull"), line);
+            assertTrue(f.hasAnnotation("id"), line);
+            assertEquals(30, f.getLength(), line);
+        }
+    }
+
+    /**
      * Test model loader that extends AbstractModelLoader
      */
     private static class TestModelLoader extends AbstractModelLoader {

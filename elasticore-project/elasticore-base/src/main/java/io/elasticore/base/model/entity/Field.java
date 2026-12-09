@@ -51,7 +51,13 @@ public class Field implements ModelComponent {
             if(lenTxt.contains("max=")) {
                 return getComplexParameterIntValue(lenTxt, "max");
             }
-            return Integer.parseInt(lenTxt);
+            // string(1O0) or string( 100 ): no length, as getMaxLength reads it, rather than a
+            // NumberFormatException out of a publisher - the loader says the line (issue 480).
+            try {
+                return Integer.parseInt(lenTxt);
+            } catch (NumberFormatException e) {
+                return -1;
+            }
         }
 
         return -1;

@@ -79,7 +79,88 @@ public class UnclosedAnnotationWarningTest {
         assertFalse(log.contains("is not closed"), log);
     }
 
+    // ---- a type that does not read as written (issue 480) -----------------------------------
+
+    private static final String BANG = "[dgshop] Product.memo: string(!00) - a ! inside the type is read as"
+            + " \"required\" and taken out; write it last, as in string(30)!";
+    private static final String LENGTH =
+            "[dgshop] Product.code: string(1O0) - a length is a whole number above 0, as in string(30)";
+    private static final String PRECISION = "[dgshop] Product.price: decimal(10.x) is not a type - its precision"
+            + " and scale are p.s or p,s, as in decimal(10.2)";
+    private static final String OPEN_TYPE =
+            "[dgshop] ProductView.note: string(100 is not closed - the length is not read";
+    private static final String SPACED = "[dgshop] Product.rate: money(14, 2)! - a type is written without spaces,"
+            + " as in money(14,2)!; the ! after the space is not read";
+
+    /**
+     * string(!00) was a required string of length 0 without a word; string(1O0) failed the entity with a
+     * NumberFormatException; decimal(10.x) was an unknown type nobody named; string(100 lost its length;
+     * money(14, 2)! was the unknown type money(14, and not required.
+     */
+    @Test
+    public void aTypeThatDoesNotReadAsWrittenIsSaidOnceWhereItIs() throws Exception {
+        String log = run(project(types(true)), 0);
+        for (String said : new String[] {BANG, LENGTH, PRECISION, OPEN_TYPE, SPACED}) {
+            assertTrue(log.contains(said), said + "\n" + log);
+            assertEquals(log.indexOf(said), log.lastIndexOf(said), said + "\n" + log);
+        }
+        // Said once: not again as an unresolved type, which the run still says for a name it does not explain.
+        assertFalse(log.contains("unresolved type 'money(14,'"), log);
+        assertTrue(log.contains("[dgshop] Product.count: unresolved type 'biginteger(20)'"), log);
+        // An annotation against a length is read as written: nothing said.
+        assertFalse(log.contains("Product.sku"), log);
+    }
+
+    @Test
+    public void validateStrictFailsOnATypeAndPassesWithoutIt() throws Exception {
+        File wrong = project(types(true));
+        run(wrong, 0);
+        System.setProperty(RulesGenRunner.PROP_VALIDATE, "true");
+        System.setProperty(RulesGenRunner.PROP_VALIDATE_STRICT, "true");
+        String log = run(wrong, 1);
+        assertTrue(log.contains("DSL warning(s) (-Pstrict)"), log);
+        assertTrue(log.contains(BANG), log);
+
+        System.clearProperty(RulesGenRunner.PROP_VALIDATE);
+        System.clearProperty(RulesGenRunner.PROP_VALIDATE_STRICT);
+        File right = project(types(false));
+        run(right, 0);
+        System.setProperty(RulesGenRunner.PROP_VALIDATE, "true");
+        System.setProperty(RulesGenRunner.PROP_VALIDATE_STRICT, "true");
+        log = run(right, 0);
+        assertFalse(
+                log.contains("is not a type")
+                        || log.contains("a length is")
+                        || log.contains("inside the type")
+                        || log.contains("without spaces"),
+                log);
+    }
+
     // ---- helpers ----------------------------------------------------------------------
+
+    private static String types(boolean wrong) {
+        return String.join(
+                "\n",
+                "entity:",
+                "  Product:",
+                "    meta: entity",
+                "    fields:",
+                "      productId: long @id @sequence",
+                "      memo: " + (wrong ? "string(!00)" : "string(100)!") + " -- memo",
+                "      code: " + (wrong ? "string(1O0)" : "string(100)"),
+                "      price: " + (wrong ? "decimal(10.x)" : "decimal(10.2)"),
+                "      rate: " + (wrong ? "money(14, 2)!" : "money(14,2)!"),
+                "      count: " + (wrong ? "biginteger(20)" : "biginteger"),
+                "      sku: string(30)!@unique",
+                "      amount: money(14.2)!",
+                "",
+                "dto:",
+                "  ProductView:",
+                "    meta: dto",
+                "    fields:",
+                "      note: " + (wrong ? "string(100" : "string(100)") + " -- note",
+                "");
+    }
 
     private static String model(boolean open) {
         return String.join(

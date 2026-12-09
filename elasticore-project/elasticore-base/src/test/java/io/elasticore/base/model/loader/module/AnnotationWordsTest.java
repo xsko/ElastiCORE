@@ -374,6 +374,248 @@ public class AnnotationWordsTest {
                 ConsoleLog.storedLogs("DSL_WARN"));
     }
 
+    // ---- a type that does not read as written (issue 480) ---------------------------------
+
+    @Test
+    public void aBangInsideTheTypeIsSaidWithWhereItGoes() {
+        // The issue's line: shift held on the 1 - a required string of length 0.
+        assertEquals(
+                "[shop] Product.memo: string(!00) - a ! inside the type is read as \"required\" and taken out;"
+                        + " write it last, as in string(30)!",
+                AnnotationWords.typeWarning("shop", "Product.memo", "string(!00) -- memo"));
+        assertEquals(
+                "[shop] Product.memo: string!(100) - a ! inside the type is read as \"required\" and taken out;"
+                        + " write it last, as in string(100)!",
+                AnnotationWords.typeWarning("shop", "Product.memo", "string!(100) @search(like)"));
+        assertEquals(
+                "[shop] Product.price: decimal(!10.2) - a ! inside the type is read as \"required\" and taken out;"
+                        + " write it last, as in decimal(10.2)!",
+                AnnotationWords.typeWarning("shop", "Product.price", "decimal(!10.2)"));
+    }
+
+    @Test
+    public void aLengthThatIsNoWholeNumberAboveZeroIsSaid() {
+        String[][] cases = {
+            {"string(0)", "string(0)"},
+            {"string(00) -- memo", "string(00)"},
+            {"string()", "string()"},
+            {"string(-5)", "string(-5)"},
+            {"string(1O0)", "string(1O0)"},
+            {"string(10.2)", "string(10.2)"},
+            {"string(99999999999)", "string(99999999999)"},
+            {"text(abc) @search(like)", "text(abc)"},
+        };
+        for (String[] c : cases) {
+            String base = c[1].substring(0, c[1].indexOf('('));
+            assertEquals(
+                    "[shop] Product.memo: " + c[1] + " - a length is a whole number above 0, as in " + base + "(30)",
+                    AnnotationWords.typeWarning("shop", "Product.memo", c[0]),
+                    c[0]);
+        }
+        assertEquals(
+                "[shop] Product.memo: string(100 is not closed - the length is not read",
+                AnnotationWords.typeWarning("shop", "Product.memo", "string(100 -- memo"));
+    }
+
+    @Test
+    public void aPrecisionThatIsNotPDotSIsSaid() {
+        String[][] cases = {
+            {"decimal(10.x)", "decimal(10.x)"},
+            {"money(14.x)! @min(0)", "money(14.x)"},
+            {"bigdecimal(15)", "bigdecimal(15)"},
+            {"Money()", "Money()"},
+        };
+        for (String[] c : cases) {
+            String base = c[1].substring(0, c[1].indexOf('('));
+            assertEquals(
+                    "[shop] Product.price: " + c[1] + " is not a type - its precision and scale are p.s or p,s,"
+                            + " as in " + base + "(10.2)",
+                    AnnotationWords.typeWarning("shop", "Product.price", c[0]),
+                    c[0]);
+        }
+        assertEquals(
+                "[shop] Product.price: decimal(10.2 is not closed - it is not a type",
+                AnnotationWords.typeWarning("shop", "Product.price", "decimal(10.2 -- price"));
+    }
+
+    /**
+     * The type ends at a space: decimal(10, 2) was the unknown type decimal(10, and the ! of money(14, 2)!
+     * was not read - the field was not required.
+     */
+    @Test
+    public void aSpaceInsideTheBracketsIsSaid() {
+        String[][] cases = {
+            {"decimal(10, 2) -- price", "decimal(10, 2) - a type is written without spaces, as in decimal(10,2)"},
+            {
+                "money(14, 2)! @min(0)",
+                "money(14, 2)! - a type is written without spaces, as in money(14,2)!; the ! after the space is not read"
+            },
+            {"string( 100 ) -- memo", "string( 100 ) - a type is written without spaces, as in string(100)"},
+            {
+                "string(1 00)! @search(like)",
+                "string(1 00)! - a type is written without spaces, as in string(100)!; the ! after the space is not read"
+            },
+            // Without its spaces still no length: the example is one.
+            {"string(1 O0)", "string(1 O0) - a type is written without spaces, as in string(30)"},
+        };
+        for (String[] c : cases) {
+            assertEquals(
+                    "[shop] Product.price: " + c[1], AnnotationWords.typeWarning("shop", "Product.price", c[0]), c[0]);
+        }
+        // The unresolved-type warning leaves these to it under the rule engine; others it says as before.
+        assertTrue(AnnotationWords.saysType("decimal(10,"));
+        assertTrue(AnnotationWords.saysType("Money(14.x)"));
+        assertFalse(AnnotationWords.saysType("biginteger(20)"));
+        assertFalse(AnnotationWords.saysType("money@min"));
+        assertFalse(AnnotationWords.saysType("PinnedKind"));
+    }
+
+    /**
+     * An annotation against the type, string(30)!@id, is read as the annotation it is: @length(30)@id. A
+     * decimal keeps it in the type, which is then none - said, and not as a precision.
+     */
+    @Test
+    public void anAnnotationAgainstTheTypeIsReadAsTheLoaderReadsIt() {
+        for (String line : new String[] {
+            "string(30)!@id", "string(30)!\t@id", "string(30)\t@search(like)", "string(36)@id @genid", "@id long"
+        }) {
+            assertNull(AnnotationWords.typeWarning("d", "A.b", line), line);
+        }
+        assertEquals(
+                "[shop] Product.price: decimal(10.2)!@min(0) is not a type - the type ends at a space, as in"
+                        + " decimal(10.2)! @min(0)",
+                AnnotationWords.typeWarning("shop", "Product.price", "decimal(10.2)!@min(0) -- price"));
+        assertEquals(
+                "[shop] Product.price: money(14.2)!\t@min(0) is not a type - the type ends at a space, as in"
+                        + " money(14.2)! @min(0)",
+                AnnotationWords.typeWarning("shop", "Product.price", "money(14.2)!\t@min(0)"));
+    }
+
+    /** The forms the guides, the samples and the tests write: read as written, never said. */
+    @Test
+    public void whatTheGuidesAndSamplesWriteIsNotSaid() {
+        for (String line : new String[] {
+            "string",
+            "string!",
+            "string(30)",
+            "string(30)!",
+            "string(36) @id @genid",
+            "string(30)! @search(like)",
+            "string(255)! @length(min=8, max=255)",
+            "string(50)! @length(min=2 -- name",
+            "string(30) -- (A or B",
+            "string(30)! -- Name!",
+            "text",
+            "text(2000)",
+            "longtext",
+            "html",
+            "json",
+            "clob",
+            "blob",
+            "string(min=2,max=30)",
+            "string(min=2, max=30) -- name",
+            "decimal",
+            "decimal(10.2)",
+            "decimal(10.2)!",
+            "decimal(15,2)",
+            "DECIMAL(25,5)",
+            "bigdecimal(12.2)!",
+            "BigDecimal(18,6) @min(0)",
+            "money",
+            "money!",
+            "money(14.2)",
+            "money(10.2)! @min(0.01, 'price')",
+            "Money(14,2)",
+            "decimal(10,\t2)",
+            "biginteger",
+            "quantity!",
+            "int",
+            "long!",
+            "Long @Column(name = \"log_id\")",
+            "LocalDate",
+            "timestamp!",
+            "Member!",
+            "Address! @Embedded",
+            "List<OrderItem>",
+            "List<OrderItem>!",
+            "common:Grade!",
+            "OrderStatus! @default(PLACED)",
+            "--",
+            "-- just a label",
+            "",
+            "@id long"
+        }) {
+            assertNull(AnnotationWords.typeWarning("d", "A.b", line), line);
+        }
+    }
+
+    /** Every type an entity, DTO or command of the samples writes reads as written. */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void everyTypeTheSamplesWriteIsReadAsWritten() throws IOException {
+        com.fasterxml.jackson.databind.ObjectMapper yaml = new com.fasterxml.jackson.databind.ObjectMapper(
+                new com.fasterxml.jackson.dataformat.yaml.YAMLFactory());
+        List<String> said = new ArrayList<String>();
+        int read = 0;
+        File[] modules = new File("..").listFiles();
+        assertTrue(modules != null && modules.length > 5, "the modules beside elasticore-base");
+        for (File module : modules) {
+            File blueprint = new File(module, "src/main/resources/blueprint");
+            if (!blueprint.isDirectory()) continue;
+            try (Stream<Path> files = Files.walk(blueprint.toPath())) {
+                for (Path p : (Iterable<Path>) files.filter(x -> x.toString().endsWith(".yml"))::iterator) {
+                    Object doc = yaml.readValue(p.toFile(), Object.class);
+                    if (!(doc instanceof Map)) continue;
+                    for (String section : new String[] {"entity", "dto"}) {
+                        Object components = ((Map<String, Object>) doc).get(section);
+                        if (!(components instanceof Map)) continue;
+                        for (Map.Entry<String, Object> c : ((Map<String, Object>) components).entrySet()) {
+                            if (!(c.getValue() instanceof Map)) continue;
+                            Map<String, Object> body = (Map<String, Object>) c.getValue();
+                            List<Object> lines = new ArrayList<Object>();
+                            if (body.get("fields") instanceof Map)
+                                lines.addAll(((Map<String, Object>) body.get("fields")).values());
+                            if (body.get("commands") instanceof Map) {
+                                for (Object params : ((Map<String, Object>) body.get("commands")).values()) {
+                                    if (params instanceof Map) lines.addAll(((Map<String, Object>) params).values());
+                                }
+                            }
+                            for (Object line : lines) {
+                                if (!(line instanceof String)) continue;
+                                read++;
+                                String warning = AnnotationWords.typeWarning(
+                                        module.getName(), p.getFileName() + " " + c.getKey(), (String) line);
+                                if (warning != null) said.add(warning);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(read > 1000, "the field lines were found: " + read);
+        assertEquals(Collections.emptyList(), said);
+    }
+
+    /** The loader says it under the rule engine only, once - for a project with rule sets of its own too. */
+    @Test
+    public void theLoaderSaysATypeForTheRuleEngineOnlyAndOnce() {
+        Map<String, String> fields = new LinkedHashMap<String, String>();
+        fields.put("memo", "string(!00) -- memo");
+        fields.put("name", "string(30)! @search(like)");
+
+        new Probe().parse(fields);
+        assertEquals(Collections.emptyList(), ConsoleLog.storedLogs("DSL_WARN"), "2.x: as before");
+
+        BaseFieldType.ruleEngineTypes(true);
+        System.setProperty(RulesConfig.PROP_RULES_ADD, "com.acme.probe.UiMarkerRules");
+        new Probe().parse(fields);
+        new Probe().parse(fields);
+        assertEquals(
+                Collections.singletonList("[petstore] Category.memo: string(!00) - a ! inside the type is read as"
+                        + " \"required\" and taken out; write it last, as in string(30)!"),
+                ConsoleLog.storedLogs("DSL_WARN"));
+    }
+
     private static final class Probe extends AbstractModelLoader {
         void parse(Map<String, String> fields) {
             setModelLoaderContext(ModelLoaderContext.createForRuntime("petstore", "."));

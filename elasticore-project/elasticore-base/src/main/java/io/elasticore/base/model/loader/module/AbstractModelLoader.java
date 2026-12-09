@@ -70,11 +70,11 @@ public class AbstractModelLoader implements ConstantParam {
             // DSL validation: check for common field definition mistakes
             if (entityName != null && fieldPropery != null) {
                 validateFieldDsl(entityName, fieldNm, fieldPropery, f);
-                checkAnnotationWords(
-                        annotationWordsCommand == null
-                                ? entityName + "." + fieldNm
-                                : entityName + "." + annotationWordsCommand + "(" + fieldNm + ")",
-                        fieldPropery);
+                String where = annotationWordsCommand == null
+                        ? entityName + "." + fieldNm
+                        : entityName + "." + annotationWordsCommand + "(" + fieldNm + ")";
+                checkAnnotationWords(where, fieldPropery);
+                checkFieldType(where, fieldPropery);
             }
 
             items.addItem(f);
@@ -111,6 +111,26 @@ public class AbstractModelLoader implements ConstantParam {
         if (!AnnotationWords.teamRules(config)) {
             warnings.addAll(AnnotationWords.warnings(domain, where, (String) line, AnnotationWords.declared(config)));
         }
+        storeOnce(warnings);
+    }
+
+    /**
+     * A type that does not read as it looks (issue 480): string(!00) was a required string of length 0.
+     * Said beside the words of the line, under the same terms: by the 3.0 rule engine only, once.
+     *
+     * @param where the entity or DTO and the field ("Product.memo")
+     * @param line  the field line as written
+     */
+    protected void checkFieldType(String where, Object line) {
+        if (annotationWordsChecked || where == null || !(line instanceof String)) return;
+        if (!io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) return;
+        String domain = modelLoaderContext == null ? null : modelLoaderContext.getDomainId();
+        String warning = AnnotationWords.typeWarning(domain, where, (String) line);
+        if (warning != null) storeOnce(Collections.singletonList(warning));
+    }
+
+    /** DSL warnings not stored yet, stored: a line several loaders read is said once. */
+    private static void storeOnce(List<String> warnings) {
         List<String> stored = null;
         for (String warning : warnings) {
             if (stored == null) stored = ConsoleLog.storedLogs("DSL_WARN");
