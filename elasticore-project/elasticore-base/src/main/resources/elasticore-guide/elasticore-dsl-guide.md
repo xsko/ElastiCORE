@@ -275,7 +275,7 @@ YAML read each of them differently. The annotation guide explains the reasons in
 | `@search(like\|eq\|between\|in\|isnull)` | Search condition (see annotation-guide). `isnull` searches for empty values - search property `<field>Empty: Boolean` (v3 bundles). `words:a, b.c` (no space after the colon) - one search box over several fields (annotation-guide 4.2.2) |
 | `@updatable(false)` | Field that cannot be updated |
 | `@readonly` / `@noinput` | Field decided by the server: it goes out in the response and is not accepted from the request. v3 bundles also do not write it from DTO -> entity in the mapper and drop `@NotNull`/`@NotBlank` from the DTO (annotation-guide §2.2) |
-| `@ref(path)` | Refers to another field |
+| `@ref(path)` | Refers to a field of a related entity. The path starts with a relation field of this entity (`model.id`, `customer.name`), not with an entity's name. The 3.0 code reads `@ref(Customer.name)` through `customer`, and copies `modelId @ref(Model.id)` as its own column when the entity has it, each with a warning; the 2.x code leaves such a field out of the mapper. A column that holds another entity's key without a relation is `@fk(Model.id)` |
 | `@dtype(type)` | Sets the DTO conversion type |
 | `@cascade(ALL\|PERSIST\|MERGE\|REMOVE)` | Relation cascade |
 | `@OneToMany(mappedBy="field")` | The other side's field that holds the key. schema.yml shows it as `@relation(mappedBy="field")`, which the DSL does not read |

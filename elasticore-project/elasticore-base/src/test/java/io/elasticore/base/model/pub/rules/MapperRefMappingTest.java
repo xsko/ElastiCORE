@@ -203,6 +203,131 @@ public class MapperRefMappingTest {
         assertTrue(!out.contains("setLastModifiedDate"), out);
     }
 
+    // ---- a @ref through no field of the entity (issue 479) -----------------
+
+    /** Car with modelId: string @ref(Model.id) - an entity's name where a relation's belongs. */
+    private EntitySpec carWithRefToAnEntityName() {
+        return new EntitySpec("Car")
+                .knownEntity("Model")
+                .knownEntityPk("Model", "id")
+                .domain("shop", "Shop")
+                .addAllField(loader.parse("id", "string(36) @id"))
+                .addAllField(loader.parse("modelId", "string(36) @ref(Model.id)"))
+                .addDtoField(loader.parse("id", "string(36) @id"))
+                .addDtoField(loader.parse("modelId", "string(36) @ref(Model.id)"));
+    }
+
+    /**
+     * In the 2.x-compatible output, nothing to read the path through: left out both ways, as 2.x leaves
+     * it out - the mapper wrote from.getModel() and to.getModel(), which Car does not have.
+     */
+    @Test
+    public void refThroughNoFieldOfTheEntity_isLeftOutBothWays() {
+        SourceCode code = new RuleEngine()
+                .register(new MapperBaseRules())
+                .register(new io.elasticore.base.model.pub.rules.base.MapperAssembleRules())
+                .run(carWithRefToAnEntityName(), "mapper");
+
+        String forward = code.renderBlock("forward");
+        String reverse = code.renderBlock("reverse");
+        assertFalse(forward.contains("getModel()"), forward);
+        assertFalse(forward.contains("ModelId"), forward);
+        assertFalse(reverse.contains("getModel()"), reverse);
+        assertFalse(reverse.contains("ModelId"), reverse);
+        // The rest is mapped as before.
+        assertTrue(forward.contains("setVal(from.getId(), to::setId, isSkipNull);"), forward);
+    }
+
+    /**
+     * In the 3.0 code the entity's column of the field's own name is copied both ways, its @ref ignored:
+     * left out, every create through the API failed on the column.
+     */
+    @Test
+    public void refThroughNoFieldOfTheEntity_isItsOwnColumnInTheV3Code() {
+        SourceCode code = new RuleEngine()
+                .register(new MapperBaseRules())
+                .templateSet(SourceCode.TemplateSet.V3)
+                .run(carWithRefToAnEntityName(), "mapper");
+
+        String forward = code.renderBlock(MapperBaseRules.FWD_BODY);
+        String reverse = code.renderBlock(MapperBaseRules.REV_BODY) + code.renderBlock(MapperBaseRules.REV_TAIL);
+        assertTrue(forward.contains("setVal(from.getModelId(), to::setModelId, isSkipNull);"), forward);
+        assertTrue(reverse.contains("setVal(from.getModelId(), to::setModelId, isSkipNull);"), reverse);
+        assertFalse(forward.contains("getModel()"), forward);
+        assertFalse(reverse.contains("getModel()"), reverse);
+    }
+
+    /** Order with a relation customer, and DTO fields reading it as @ref(Customer.name) / @ref(Customer.customerId). */
+    private EntitySpec orderWithACapitalisedRef() {
+        return new EntitySpec("Order")
+                .knownEntity("Customer")
+                .knownEntityPk("Customer", "customerId")
+                .domain("shop", "Shop")
+                .addAllField(loader.parse("orderId", "long @id"))
+                .addAllField(loader.parse("customer", "Customer @ManyToOne"))
+                .addDtoField(loader.parse("orderId", "long @id"))
+                .addDtoField(loader.parse("customerName", "string @ref(Customer.name)"))
+                .addDtoField(loader.parse("customerKey", "string @ref(Customer.customerId)"));
+    }
+
+    /**
+     * The 3.0 code reads a capital first letter as the field it names once lower-cased - the Java getter
+     * always did - so a model that worked keeps working, and in Kotlin too. The 2.x-compatible output
+     * looks the name up as written, as 2.x, and leaves the field out.
+     */
+    @Test
+    public void aCapitalisedRefReadsThroughTheRelationInTheV3CodeOnly() {
+        SourceCode v3 = new RuleEngine()
+                .register(new MapperBaseRules())
+                .templateSet(SourceCode.TemplateSet.V3)
+                .run(orderWithACapitalisedRef(), "mapper");
+        String forward = v3.renderBlock(MapperBaseRules.FWD_BODY);
+        String tail = v3.renderBlock(MapperBaseRules.REV_TAIL);
+        assertTrue(forward.contains("to.setCustomerName(from.getCustomer().getName());"), forward);
+        assertTrue(tail.contains("to.getCustomer().setName(from.getCustomerName());"), tail);
+        // Onto the relation's key, the reference is pointed at the row, as for @ref(customer.customerId).
+        assertTrue(tail.contains("t.setCustomerId(from.getCustomerKey());"), tail);
+        assertTrue(tail.contains("to.setCustomer(t);"), tail);
+
+        SourceCode compatible =
+                new RuleEngine().register(new MapperBaseRules()).run(orderWithACapitalisedRef(), "mapper");
+        String all =
+                compatible.renderBlock(MapperBaseRules.FWD_BODY) + compatible.renderBlock(MapperBaseRules.REV_TAIL);
+        assertFalse(all.contains("Customer"), all);
+    }
+
+    /** A path through a relation, a key field's @ref and a @ref with no dot are not asked about. */
+    @Test
+    public void refStartsOutside_onlyForADottedPathThroughNoField() {
+        EntitySpec e = new EntitySpec("Car")
+                .addAllField(loader.parse("carId", "string(36) @id @ref(Owner.id)"))
+                .addAllField(loader.parse("model", "Model @ManyToOne"))
+                .addAllField(loader.parse("modelId", "string(36) @ref(Model.id)"))
+                .addAllField(loader.parse("makerId", "string(36) @ref(Maker.id)"));
+        java.util.Map<String, FieldSpec> f = new java.util.HashMap<String, FieldSpec>();
+        for (FieldSpec each : e.allFields()) f.put(each.name(), each);
+
+        // Maker names no field, in any output; the entity holds makerId, which the 3.0 code copies.
+        assertTrue(MapperBaseRules.refStartsOutside(e, f.get("makerId"), true));
+        assertTrue(MapperBaseRules.refStartsOutside(e, f.get("makerId"), false));
+        assertTrue(MapperBaseRules.refIgnoredForOwnColumn(e, f.get("makerId"), false));
+        assertFalse(MapperBaseRules.refIgnoredForOwnColumn(e, f.get("makerId"), true));
+        // Model is the relation model once lower-cased: read through it in the 3.0 code only.
+        assertTrue(MapperBaseRules.refStartsOutside(e, f.get("modelId"), true));
+        assertEquals("model", MapperBaseRules.refRelation(e, f.get("modelId"), false));
+        assertFalse(MapperBaseRules.refIgnoredForOwnColumn(e, f.get("modelId"), false));
+
+        assertFalse(MapperBaseRules.refStartsOutside(e, f.get("carId"), true));
+        assertFalse(MapperBaseRules.refStartsOutside(
+                e, new FieldSpec(loader.parse("modelName", "string @ref(model.name)"), e), true));
+        assertFalse(MapperBaseRules.refStartsOutside(
+                e, new FieldSpec(loader.parse("alias", "string @ref(model)"), e), true));
+        assertFalse(MapperBaseRules.refStartsOutside(e, f.get("model"), true));
+        // A spec without its entity's fields has nothing to look the path up in: taken as written.
+        EntitySpec bare = new EntitySpec("Car").addField(loader.parse("modelId", "string(36) @ref(Model.id)"));
+        assertFalse(MapperBaseRules.refStartsOutside(bare, bare.fields().get(0), false));
+    }
+
     // ---- @forceupdate ------------------------------------------------------
 
     /**

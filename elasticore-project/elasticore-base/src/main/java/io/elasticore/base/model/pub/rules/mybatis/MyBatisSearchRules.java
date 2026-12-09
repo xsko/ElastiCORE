@@ -66,7 +66,16 @@ public class MyBatisSearchRules implements CodeRules {
 
         String path = f.name();
         String ref = f.dslValue("ref");
-        if (ref != null && !ref.isEmpty()) path = ref;
+        // A @ref path read as the mapper reads it (issue 479): through the field a capital first letter
+        // names, or - starting at no field of the entity - the entity's column of the field's own name.
+        io.elasticore.base.model.pub.rules.base.MapperBaseRules.sayRefStart(c, e, f, e.searchDtoClassName());
+        if (ref != null
+                && !ref.isEmpty()
+                && !io.elasticore.base.model.pub.rules.base.MapperBaseRules.refIgnoredForOwnColumn(
+                        e, f, c.compatible())) {
+            String relation = io.elasticore.base.model.pub.rules.base.MapperBaseRules.refRelation(e, f, c.compatible());
+            path = relation == null ? ref : relation + ref.substring(ref.indexOf('.'));
+        }
 
         // An encrypted column is compared by its blind index (EncryptRules): "bidx", the index field, the value.
         FieldSpec encrypted = path.indexOf('.') >= 0 ? null : EncryptRules.encryptedTarget(e, f, path);

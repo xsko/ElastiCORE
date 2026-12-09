@@ -56,6 +56,13 @@ public class MapperSpecRules implements CodeRules {
         // The search DTO dropped it; the identity field carries the condition.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
+        // A @ref path that does not start at a field of the entity as written (issue 479): the 3.0 code
+        // searches through the field a capital first letter names, or by the entity's column of the
+        // field's own name, as the mapper reads them, and says so. Neither, the condition stays as 2.x
+        // writes it: it fails when a request uses it, where one left out would match more rows than
+        // asked - and widen an update by condition.
+        MapperBaseRules.sayRefStart(c, e, f, e.searchDtoClassName());
+        boolean ownColumn = MapperBaseRules.refIgnoredForOwnColumn(e, f, c.compatible());
 
         String type = f.typeName();
         String fieldNm = f.name();
@@ -97,11 +104,12 @@ public class MapperSpecRules implements CodeRules {
         // @ref(a.b) searches through a relation: r.get("a").get("b")
         String childField = "";
         boolean isListEntityField = f.isList();
-        String ref = f.dslValue("ref");
+        String ref = ownColumn ? null : f.dslValue("ref");
         if (ref != null) {
             String[] parts = ref.split("\\.");
             if (parts.length == 2) {
-                entityFieldNm = parts[0];
+                String relation = c.compatible() ? null : MapperBaseRules.refRelation(e, f, false);
+                entityFieldNm = relation != null ? relation : parts[0];
                 childField = String.format(".get(%s)", RuleText.quote(parts[1]));
             } else {
                 entityFieldNm = ref;

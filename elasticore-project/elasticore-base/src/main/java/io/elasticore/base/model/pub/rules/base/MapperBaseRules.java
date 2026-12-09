@@ -94,10 +94,16 @@ public class MapperBaseRules implements CodeRules {
             if (!ServiceAccessRules.nestedIsVisible(e, f)) continue;
             // Or because a rule left it out of the DTO (a related row's password).
             if (code.isRefHidden(f.name())) continue;
-            if (ref != null && ref.contains(".")) {
+            // A path through no field of the entity has nothing to read through (issue 479): left
+            // out, either way - or, in the 3.0 code, copied as the entity's column of the same name.
+            sayRefStart(code, e, f, e.dtoClassName());
+            boolean ownColumn = refIgnoredForOwnColumn(e, f, code.compatible());
+            if (ref != null && ref.contains(".") && !ownColumn) {
+                String relation = refRelation(e, f, code.compatible());
+                if (relation == null) continue;
                 String[] path = ref.split("\\.");
                 Syntax syntax = code.syntax();
-                String relRead = syntax.getter("from", path[0]);
+                String relRead = syntax.getter("from", relation);
                 code.line(FWD_BODY, "        if(hasValue(%s))", relRead)
                     .line(FWD_BODY, "            %s", syntax.statement(syntax.setter(
                             "to", f.name(), syntax.getter(relRead, path[1]))));
@@ -142,7 +148,9 @@ public class MapperBaseRules implements CodeRules {
     private void reversePass(SourceCode code, EntitySpec e, java.util.Set<String> dtoNames) {
         java.util.List<FieldSpec> walk = e.allFields().isEmpty() ? e.fields() : e.allFields();
         for (FieldSpec f : walk) {
-            if (f.dslValue("ref") != null) continue;
+            // Its @ref is the DTO's way to read it - unless the path starts at no field of the
+            // entity, which the 3.0 code ignores for the column itself (issue 479).
+            if (f.dslValue("ref") != null && !refIgnoredForOwnColumn(e, f, code.compatible())) continue;
 
             // A field the DTO dropped with "--" has nothing to write from.
             if (!dtoNames.contains(f.name())) continue;
@@ -222,6 +230,10 @@ public class MapperBaseRules implements CodeRules {
         for (FieldSpec f : e.dtoFields()) {
             String ref = f.dslValue("ref");
             if (ref == null || !ref.contains(".")) continue;
+            // The relation the path starts at; none - said by the forward pass, which copies the
+            // field as its own column where the 3.0 code finds one.
+            String relField = refRelation(e, f, code.compatible());
+            if (relField == null) continue;
             if (SearchDtoBaseRules.flattensAReferenceById(e, f)) {
                 doesNothing(e, f, "the relation is another aggregate's, held by its id field - send that id instead");
                 continue;
@@ -229,7 +241,6 @@ public class MapperBaseRules implements CodeRules {
             if (code.isRefHidden(f.name())) continue;
 
             String[] path = ref.split("\\.");
-            String relField = path[0];
             String childField = path[1];
             Syntax syntax = code.syntax();
             String relRead = syntax.getter("to", relField);
@@ -350,6 +361,103 @@ public class MapperBaseRules implements CodeRules {
                     .line(block, "            %s", syntax.statement(syntax.setter(target, relField, "null")))
                     .line(block, "        }");
         }
+    }
+
+    /**
+     * The field of the entity a DTO field's dotted @ref path reads through, or
+     * null when the path starts at none (issue 479). 2.x looks the first part
+     * up among the entity's fields, exactly as written, and leaves the field
+     * out of the mapper both ways when it finds none
+     * (MapperSrcPublisher.makeModelRefMappingCode); the 2.x-compatible output
+     * does the same. The 3.0 code also reads a first part written with a
+     * capital letter, @ref(Customer.name), through the field it names once
+     * lower-cased - the Java getter always did. A key field's @ref names the
+     * entity its key refers to (AbstractDataModel), another reading: its path
+     * is taken as written - as is any path of a spec that does not carry its
+     * entity's fields, which has nothing to look it up in.
+     */
+    public static String refRelation(EntitySpec e, FieldSpec f, boolean compatible) {
+        String ref = f.dslValue("ref");
+        if (ref == null || ref.indexOf('.') < 0) return null;
+        String first = firstPart(ref);
+        if (!e.knowsEntityFields() || isKey(e, f) || entityField(e, first) != null) return first;
+        if (compatible || first.isEmpty()) return null;
+        String lower = decapitalized(first);
+        return entityField(e, lower) != null ? lower : null;
+    }
+
+    /** Whether a DTO field's dotted @ref path starts at no field of the entity (refRelation). */
+    public static boolean refStartsOutside(EntitySpec e, FieldSpec f, boolean compatible) {
+        String ref = f.dslValue("ref");
+        return ref != null && ref.indexOf('.') >= 0 && refRelation(e, f, compatible) == null;
+    }
+
+    /**
+     * Whether the 3.0 code copies the field as the entity's own column of its
+     * name, its @ref ignored: the path starts at no field of the entity, and
+     * the entity holds the field - modelId: string! @ref(Model.id) on the
+     * entity, copied into its DTO. Left out, every create through the API
+     * failed on the column. The 2.x-compatible output leaves it out, as 2.x.
+     */
+    public static boolean refIgnoredForOwnColumn(EntitySpec e, FieldSpec f, boolean compatible) {
+        return !compatible && refStartsOutside(e, f, false) && entityField(e, f.name()) != null;
+    }
+
+    /**
+     * Says how the 3.0 code reads a dotted @ref path that does not start at a
+     * field of the entity as written - nothing for one that does. Not in the
+     * 2.x-compatible output, which is 2.x's: it left such a field out without
+     * a word, and a model that built there must not meet a new DSL warning.
+     */
+    public static void sayRefStart(SourceCode code, EntitySpec e, FieldSpec f, String dtoName) {
+        if (code.compatible()) return;
+        String ref = f.dslValue("ref");
+        if (ref == null || ref.indexOf('.') < 0) return;
+        String first = firstPart(ref);
+        String relation = refRelation(e, f, false);
+        if (first.equals(relation)) return;
+        String what;
+        if (relation != null) {
+            what = String.format("%s names no field of %s and is read as its field %s", first, e.getName(), relation);
+        } else if (entityField(e, f.name()) != null) {
+            what = String.format(
+                    "%s is no relation of %s - the @ref is ignored and %s is copied as its own column",
+                    first, e.getName(), f.name());
+        } else {
+            what = String.format("%s is no relation of %s, so the path reads nothing", first, e.getName());
+        }
+        // An entity's name: the relation to it is usually named the same, starting lower-case.
+        String example = !first.isEmpty() && Character.isUpperCase(first.charAt(0))
+                ? String.format(", as in %s%s", decapitalized(first), ref.substring(first.length()))
+                : "";
+        SourceCode.dslWarnOnce(String.format(
+                "[%s] %s.%s @ref(%s): %s; a @ref path starts with a relation field%s",
+                e.domainName(), dtoName, f.name(), ref, what, example));
+    }
+
+    // The entity's field of that name - the entity's own fields only, as 2.x looks it up - or null.
+    private static FieldSpec entityField(EntitySpec e, String name) {
+        for (FieldSpec own : e.allFields()) {
+            if (own.name().equals(name)) return own;
+        }
+        return null;
+    }
+
+    // Whether the field, or the entity's field of its name, is a key.
+    private static boolean isKey(EntitySpec e, FieldSpec f) {
+        if (f.hasDslAny("id", "pk")) return true;
+        FieldSpec own = entityField(e, f.name());
+        return own != null && own.hasDslAny("id", "pk");
+    }
+
+    // What a @ref path names before its first dot - the whole path when it has none.
+    private static String firstPart(String ref) {
+        int dot = ref.indexOf('.');
+        return dot < 0 ? ref : ref.substring(0, dot);
+    }
+
+    private static String decapitalized(String name) {
+        return name.isEmpty() ? name : Character.toLowerCase(name.charAt(0)) + name.substring(1);
     }
 
     /** A @ref with @forceupdate whose relation this mapper does not write: said, as it clears nothing. */

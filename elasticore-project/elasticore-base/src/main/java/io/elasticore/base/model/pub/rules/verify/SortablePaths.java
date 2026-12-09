@@ -127,9 +127,13 @@ final class SortablePaths {
             if (d.hasAnnotation(EntityAnnotation.META_DEFERRED) && deferred(d, entity, model, prefix, depth, out))
                 continue;
             String ref = d.getAnnotationValue("ref");
-            if (ref != null && !ref.trim().isEmpty()) {
+            // A @ref whose path starts at no field of the entity (@ref(Model.id)) is no path to sort by
+            // (issue 479); on a field the entity holds under its own name, the mapper copies that column.
+            boolean outside = ref != null && startsOutside(d, ref.trim(), entityFields);
+            boolean ownColumn = outside && entityFields.get(d.getName()) != null;
+            if (ref != null && !ref.trim().isEmpty() && !ownColumn) {
                 // A @ref that reads a @password is left out of the DTO (access-dto-ref-password).
-                if (!readsAPassword(entity, ref.trim(), model)) out.add(prefix + ref.trim());
+                if (!readsAPassword(entity, ref.trim(), model) && !outside) out.add(prefix + ref.trim());
                 continue;
             }
             Field stored = entityFields == null ? null : entityFields.get(d.getName());
@@ -172,6 +176,25 @@ final class SortablePaths {
             if (nested != null) shown(nested, target, model, prefix + d.getName() + ".", depth + 1, out);
         }
         return true;
+    }
+
+    /**
+     * Whether a DTO field's dotted @ref starts at no field of the entity - @ref(Model.id), an entity's name
+     * where a relation's belongs (issue 479) - as the 3.0 mapper reads it (MapperBaseRules.refRelation): a
+     * first part that names a field once its first letter is lower-cased (@ref(Customer.name)) is that
+     * field's path, and sorts as written. A key field's @ref names the entity its key refers to, another
+     * reading, and stays.
+     */
+    private static boolean startsOutside(Field d, String ref, ListMap<String, Field> entityFields) {
+        int dot = ref.indexOf('.');
+        if (dot < 0 || entityFields == null || d.isPrimaryKey()) return false;
+        String first = ref.substring(0, dot);
+        if (entityFields.get(first) != null) return false;
+        if (!first.isEmpty() && entityFields.get(Character.toLowerCase(first.charAt(0)) + first.substring(1)) != null) {
+            return false;
+        }
+        Field own = entityFields.get(d.getName());
+        return own == null || !own.isPrimaryKey();
     }
 
     /** The key fields of an entity, its @extend parents' first, as flattenIdentity finds them. */
