@@ -1,10 +1,19 @@
 package io.elasticore.springboot3.validation;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
+
 /**
  * A request the caller got wrong in a way no bean constraint describes - a
  * negative page, a sort on a property the entity does not have. The
  * generated API errors answer it with 400, where an IllegalArgumentException
  * from the same place would have been a 500.
+ *
+ * Marked 400 itself, as {@link NotFoundException} is 404: where no handler
+ * takes it - the generated one switched off, a controller outside its
+ * package, an application that keeps the code 2.x generates - Spring still
+ * answers 400 rather than 500. A handler of the application's that matches
+ * it (a catch-all of Exception) still answers first.
  *
  * Given a message code, it is said in the request's language as the
  * generated refusals are (see {@link ConflictException}):
@@ -12,6 +21,7 @@ package io.elasticore.springboot3.validation;
  *   throw new BadRequestException("loan.due-before-start", "The due date is before the loan starts");
  * </pre>
  */
+@ResponseStatus(HttpStatus.BAD_REQUEST)
 public class BadRequestException extends RuntimeException {
 
     /** The message code a translation is found by, or null for a plain message. */
