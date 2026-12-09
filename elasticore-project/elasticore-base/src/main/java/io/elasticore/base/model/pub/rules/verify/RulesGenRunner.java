@@ -2095,6 +2095,15 @@ public final class RulesGenRunner {
                 String rev = code.renderBlock("reverse");
                 if (!fwd.isEmpty()) mapperForwardSections.add(new String[]{entityName, fwd});
                 if (!rev.isEmpty()) mapperReverseSections.add(rev);
+                // A migration check's, on a first 3.0 build: never this section's failure.
+                if (preview != null && upgradeBases != null && Boolean.getBoolean(PROP_MIGRATION_CHECK)) {
+                    try {
+                        noteServerSet(dto.getIdentity().getName(), spec, code);
+                    } catch (RuntimeException e) {
+                        notes.add("[elcore3] " + dto.getIdentity().getName() + ": its @readonly / @noinput fields"
+                                + " could not be read for the migration check (" + e + ")");
+                    }
+                }
             }
         } catch (RuntimeException e) {
             // A section that threw is mapping code the mapper will not carry,
@@ -5847,6 +5856,7 @@ public final class RulesGenRunner {
             runner.checkAdviceOrder();
             runner.checkStringLobs();
             runner.checkNewApiErrors();
+            runner.checkServerSetWrites();
         } else {
             // Said at the report's top, in the console's words, and the sections it did not reach say so (issue 481).
             preview.stopped(
@@ -6208,6 +6218,171 @@ public final class RulesGenRunner {
                     + " (elasticore-rule-guide.md, API error responses).");
         }
         return out;
+    }
+
+    /**
+     * A migration check's: by DTO class, its fields the 3.0 mapper does not
+     * copy to the entity because the server sets them - @readonly / @noinput,
+     * on the entity's field (every DTO of it) or on the DTO's own (issue 487).
+     */
+    private final Map<String, java.util.Set<String>> serverSetFields =
+            new java.util.TreeMap<String, java.util.Set<String>>();
+
+    /** The DTO's fields this mapper section took the reverse write of away for being @readonly / @noinput. */
+    private void noteServerSet(String dtoName, EntitySpec spec, SourceCode code) {
+        List<io.elasticore.base.model.pub.rules.FieldSpec> fields =
+                new ArrayList<io.elasticore.base.model.pub.rules.FieldSpec>(
+                        spec.allFields().isEmpty() ? spec.fields() : spec.allFields());
+        fields.addAll(spec.dtoFields());
+        for (io.elasticore.base.model.pub.rules.FieldSpec f : fields) {
+            if (!io.elasticore.base.model.pub.rules.base.WriteGuardRules.serverSet(f)
+                    || !code.isSystemManaged(f.name())) continue;
+            java.util.Set<String> names = serverSetFields.get(dtoName);
+            if (names == null) {
+                names = new java.util.TreeSet<String>();
+                serverSetFields.put(dtoName, names);
+            }
+            names.add(f.name());
+        }
+    }
+
+    /**
+     * The first 3.0 build of a project 2.x generated (issue 487): code of the
+     * developer's that sets a @readonly / @noinput field on a DTO - which the
+     * 2.x mapper copied to the entity, so save / update stored it, and the 3.0
+     * mapper does not. Read off the files as they are; in a file 2.x generated,
+     * only the lines the code 2.x generates for it does not have.
+     */
+    private void checkServerSetWrites() {
+        if (upgradeBases == null || serverSetFields.isEmpty()) return;
+        Map<String, String> sources = new java.util.TreeMap<String, String>();
+        Map<String, String> bases = new java.util.TreeMap<String, String>();
+        for (Map.Entry<File, String> en : projectSources().entrySet()) {
+            File f = en.getKey();
+            // The file as it is: for one the build would write, the sources hold what it would leave.
+            String disk = preview.written().containsKey(f) ? readLf(f) : en.getValue();
+            if (disk == null) continue;
+            String rel = relative(f);
+            String base = upgradeBases.get(rel);
+            // Stamped by 2.x, and not what its code of today generates: no base to tell its lines from.
+            if (base == null && disk.startsWith("//ecd:")) continue;
+            sources.put(rel, disk);
+            if (base != null) bases.put(rel, base);
+        }
+        for (String message : serverSetWrites(serverSetFields, sources, bases)) {
+            io.elasticore.base.util.ConsoleLog.printWarn(message);
+            notes.add(message);
+            preview.note(message);
+        }
+    }
+
+    /**
+     * The messages for setters of server-set fields called on a DTO: by
+     * relative path, the fields of each DTO class, the sources, and - for a
+     * file 2.x generated - the code 2.x generates for it, whose lines are not
+     * the developer's. A call counts on a variable the source declares of the
+     * DTO's type: Java dto.setDeptCd( and Kotlin dto.deptCd = . By name, so
+     * each is a line to check.
+     */
+    static java.util.List<String> serverSetWrites(
+            Map<String, java.util.Set<String>> fieldsByDto, Map<String, String> sources, Map<String, String> bases) {
+        // Per DTO, once: how a source declares a variable of it, and which field each setter name sets.
+        Map<String, java.util.regex.Pattern[]> declarations =
+                new java.util.HashMap<String, java.util.regex.Pattern[]>();
+        Map<String, Map<String, String>> setters = new java.util.HashMap<String, Map<String, String>>();
+        for (Map.Entry<String, java.util.Set<String>> dto : fieldsByDto.entrySet()) {
+            declarations.put(dto.getKey(), declarationsOf(dto.getKey()));
+            Map<String, String> bySetter = new java.util.HashMap<String, String>();
+            for (String field : dto.getValue()) {
+                bySetter.put(Character.toUpperCase(field.charAt(0)) + field.substring(1), field);
+            }
+            setters.put(dto.getKey(), bySetter);
+        }
+        java.util.List<String> out = new ArrayList<String>();
+        for (Map.Entry<String, String> src : sources.entrySet()) {
+            String text = null;
+            String[] lines = null;
+            java.util.Set<String> generated = null;
+            for (Map.Entry<String, java.util.Set<String>> dto : fieldsByDto.entrySet()) {
+                // A source that never names the DTO declares no variable of it.
+                if (src.getValue().indexOf(dto.getKey()) < 0) continue;
+                if (text == null) {
+                    text = blankComments(src.getValue());
+                    lines = text.split("\n", -1);
+                    generated = linesOf(bases.get(src.getKey()));
+                }
+                java.util.Set<String> variables = variablesOf(declarations.get(dto.getKey()), text);
+                if (variables.isEmpty()) continue;
+                Map<String, String> bySetter = setters.get(dto.getKey());
+                java.util.List<String> fieldNames = new ArrayList<String>();
+                for (String field : dto.getValue()) fieldNames.add(java.util.regex.Pattern.quote(field));
+                java.util.List<String> setterNames = new ArrayList<String>();
+                for (String setter : bySetter.keySet()) setterNames.add(java.util.regex.Pattern.quote(setter));
+                // dto.setDeptCd( or dto.deptCd = , for every field of the DTO at once.
+                java.util.regex.Pattern sets = java.util.regex.Pattern.compile("\\b(?:" + String.join("|", variables)
+                        + ")\\s*\\.\\s*(?:set(" + String.join("|", setterNames) + ")\\s*\\(|("
+                        + String.join("|", fieldNames) + ")\\s*=(?!=))");
+                java.util.List<String> hits = new ArrayList<String>();
+                for (int i = 0; i < lines.length; i++) {
+                    if (generated.contains(lines[i].trim())) continue;
+                    java.util.regex.Matcher m = sets.matcher(lines[i]);
+                    while (m.find()) {
+                        hits.add((m.group(1) != null ? bySetter.get(m.group(1)) : m.group(2)) + " (line " + (i + 1)
+                                + ")");
+                    }
+                }
+                if (hits.isEmpty()) continue;
+                out.add("[elcore3] " + src.getKey() + ": sets " + String.join(", ", hits) + " on a " + dto.getKey()
+                        + " - @readonly / @noinput, which the 3.0 code does not copy from a DTO to the entity: save"
+                        + " and update no longer store what is set there. Check each; a value the server decides"
+                        + " goes on the entity, in the service's beforeSave(entity, request)"
+                        + " (elasticore-migration-guide.md).");
+            }
+        }
+        return out;
+    }
+
+    /** How a source declares a variable of a type: Java "Dto name" and var name = new Dto, Kotlin name: Dto and = Dto(. */
+    private static java.util.regex.Pattern[] declarationsOf(String type) {
+        String t = java.util.regex.Pattern.quote(type);
+        return new java.util.regex.Pattern[] {
+            java.util.regex.Pattern.compile("\\b" + t + "(?:\\s*<[^<>]*>)?\\s+([A-Za-z_$][\\w$]*)\\s*[=;,):]"),
+            java.util.regex.Pattern.compile("\\bvar\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*new\\s+" + t + "\\b"),
+            java.util.regex.Pattern.compile("\\b([A-Za-z_][\\w]*)\\s*:\\s*" + t + "\\b(?!\\s*\\()"),
+            java.util.regex.Pattern.compile("\\bva[lr]\\s+([A-Za-z_][\\w]*)\\s*=\\s*" + t + "\\s*\\(")
+        };
+    }
+
+    /** The names a source declares by these patterns, quoted for a pattern. */
+    private static java.util.Set<String> variablesOf(java.util.regex.Pattern[] declarations, String text) {
+        java.util.Set<String> names = new java.util.TreeSet<String>();
+        for (java.util.regex.Pattern declaration : declarations) {
+            java.util.regex.Matcher m = declaration.matcher(text);
+            while (m.find()) names.add(java.util.regex.Pattern.quote(m.group(1)));
+        }
+        return names;
+    }
+
+    /** The lines of a text, trimmed - those of the code 2.x generates for a file; none for null. */
+    private static java.util.Set<String> linesOf(String text) {
+        java.util.Set<String> lines = new java.util.HashSet<String>();
+        if (text != null) {
+            for (String l : text.replace("\r\n", "\n").split("\n", -1)) lines.add(l.trim());
+        }
+        return lines;
+    }
+
+    /** The source with its comments blanked, their line breaks kept: a line number stays the line's. */
+    private static String blankComments(String text) {
+        java.util.regex.Matcher m = COMMENT.matcher(text);
+        StringBuilder b = new StringBuilder();
+        int last = 0;
+        while (m.find()) {
+            String breaks = m.group().replaceAll("[^\\n]", "");
+            b.append(text, last, m.start()).append(breaks.isEmpty() ? " " : breaks);
+            last = m.end();
+        }
+        return b.append(text.substring(last)).toString();
     }
 
     /**

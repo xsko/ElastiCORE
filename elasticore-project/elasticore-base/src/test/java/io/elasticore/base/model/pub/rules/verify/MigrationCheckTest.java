@@ -44,6 +44,11 @@ public class MigrationCheckTest {
 
     /** A project the 2.x generator wrote, with the developer's code in it. */
     private void twoXProject() throws Exception {
+        twoXProject("");
+    }
+
+    /** The same, PurchaseOrder with these field lines more. */
+    private void twoXProject(String orderFields) throws Exception {
         project = Files.createTempDirectory("elcore-migration-check").toFile();
         File dir = new File(project, "src/main/resources/blueprint/shop");
         assertTrue(new File(dir, "model").mkdirs());
@@ -75,7 +80,7 @@ public class MigrationCheckTest {
                         "    meta: entity @expose(20)",
                         "    fields:",
                         "      orderId: long @id @sequence",
-                        "      note: string(100)",
+                        "      note: string(100)" + orderFields,
                         "  Code:",
                         "    meta: entity",
                         "    fields:",
@@ -401,6 +406,44 @@ public class MigrationCheckTest {
         run(false);
         run(true);
         assertFalse(report().contains("HouseErrors.java: an advice of yours"), report());
+    }
+
+    /**
+     * Code of the developer's that sets a @readonly field on the DTO it saves (issue 487): 2.x stored the value, the
+     * 3.0 mapper does not copy it to the entity. Said with the line; the generated files are not.
+     */
+    @Test
+    public void aReadonlyValueYourCodeSetsOnADtoIsSaid() throws Exception {
+        twoXProject("\n      channelCd: string(4) @readonly -- numbered by the service");
+        write(
+                "src/main/java/com/acme/shop/OrderDesk.java",
+                String.join(
+                        "\n",
+                        "package com.acme.shop;",
+                        "",
+                        "import com.acme.shop.dto.PurchaseOrderDTO;",
+                        "",
+                        "public class OrderDesk {",
+                        "    public PurchaseOrderDTO open(String note) {",
+                        "        PurchaseOrderDTO dto = new PurchaseOrderDTO();",
+                        "        dto.setNote(note);",
+                        "        /* the service numbers it,",
+                        "           as a 2.x service did before save() */",
+                        "        dto.setChannelCd(\"0001\");",
+                        "        return dto;",
+                        "    }",
+                        "}",
+                        ""));
+        String output = run(true);
+        String report = report();
+        String said = "[elcore3] src/main/java/com/acme/shop/OrderDesk.java: sets channelCd (line 11) on a"
+                + " PurchaseOrderDTO - @readonly / @noinput, which the 3.0 code does not copy from a DTO to the entity:"
+                + " save and update no longer store what is set there. Check each; a value the server decides goes on"
+                + " the entity, in the service's beforeSave(entity, request) (elasticore-migration-guide.md).";
+        assertTrue(report.contains("- " + said + "\n"), report);
+        assertTrue(output.contains(said), output);
+        // Only the developer's code: the mapper and the DTO 2.x generated set it too, as generated code.
+        assertEquals(1, report.split("sets channelCd", -1).length - 1, report);
     }
 
     /** Each file's status as the check printed it equals what the build then prints. */

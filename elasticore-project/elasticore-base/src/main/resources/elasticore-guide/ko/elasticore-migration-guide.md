@@ -179,7 +179,8 @@ elasticore:
      포함) - 그 엔티티에 먼저 `@repository`(또는 `@service`·`@expose`)를 적습니다;
    - 고친 파일 중 충돌할 것, 그대로 둘 것, 2.x 코드로 남을 것(base 확인 안 됨);
    - 더 써 넣은 파일에서 병합이 빼 버릴 import;
-   - "Also" 절에: 새 `<Domain>ApiErrors` 가 먼저 답하게 될, 직접 쓴 `@RestControllerAdvice`(아래 표).
+   - "Also" 절에: 새 `<Domain>ApiErrors` 가 먼저 답하게 될, 직접 쓴 `@RestControllerAdvice`, 그리고
+     DTO 의 `@readonly`·`@noinput` 필드에 값을 넣는 직접 쓴 줄(둘 다 아래 표).
    점검은 DDL 단계를 돌리지 않고 `orm.xml`(`mapping: xml`)도 쓰지 않습니다. 그 단계가 쓰는 파일(`db/schema-<db>.sql`,
    `META-INF/orm.xml`)은 지워지는 파일이 아니라 "Not checked" 절에 나옵니다.
    모델 검사가 모델을 거절하거나 파일을 생성하지 못하면 점검은 빌드가 멈출 곳에서 멈춥니다: 보고서 맨 위
@@ -207,11 +208,23 @@ elasticore:
 | `@fetchjoin`·`table.autoJoin` | `withJoinFetches()` 로 페이지 검색에서 루트와 함께 가져옴 | 같음 - 3.0.261029-rc4 부터 (3.0.261028-rc3 까지의 v3 는 가져오지 않았음, 위) | 없음. rc3 까지의 v3 로 옮기며 `JoinSpec.fetchJoin()` 으로 대신 쓴 쿼리는 그대로 동작합니다 |
 | CoreService 의 `withJoinFetches()` | 모든 CoreService 에 - 가져올 연관이 없으면 아무 조건도 더하지 않는 빈 Specification | 가져올 연관(`@fetchjoin`·`table.autoJoin`)이 있는 엔티티에만 | 연관이 없는 엔티티의 확장 서비스가 부르면 컴파일되지 않습니다. 2.x 에서도 아무것도 하지 않던 호출이므로 `.and(withJoinFetches())` 를 지웁니다 |
 | `@writeonly`·`@nooutput` 값 | 엔티티 → DTO 로 복사 (JSON 응답에서만 빠짐) | 복사하지 않음 | 서버 코드에서 그 값이 필요하면 엔티티에서 읽습니다 |
+| 직접 쓴 코드가 `save`·`update` 전에 DTO 에 넣는 `@readonly`·`@noinput` 값 | DTO → 엔티티로 복사되어 저장됨 | 복사하지 않음: 서버가 정하는 값이라 DTO 에 넣은 값은 오류 없이 버려짐 | 확장 서비스의 `beforeSave(entity, request)` 에서 엔티티에 넣습니다(아래). DTO 에 그런 setter 를 부르는 직접 쓴 줄은 `elcoreMigrationCheck` 가 알려 줍니다 |
 | CoreService `save(dto)` | 키가 이미 있으면 그 행을 덮어씀 | 먼저 Bean Validation (`ConstraintViolationException`), 키가 이미 있으면 `DuplicateKeyException` | 있는 행은 `update(dto)` 로 바꿉니다 |
 | CoreService `update(dto)` | 검증 없음 | 먼저 Bean Validation (기본은 보낸 값만) - 없는 키보다 검증 오류가 먼저 납니다 | |
 | CoreService `delete(searchDTO)` | 조건으로 한 번에 지움 (bulk DELETE) | 찾은 행을 하나씩 지움 - 엔티티 리스너와 cascade 가 동작합니다 | |
 | CoreService `updateBySpecification` | 한 번의 bulk UPDATE | 행마다 읽어 매퍼로 바꾸고 저장 - 버전·감사 필드·`beforeSave` 가 적용됩니다 | |
 | `@Order` 없이 직접 쓴 `@RestControllerAdvice`·`@ControllerAdvice` (오류 봉투, 모든 예외 처리) | 모든 컨트롤러에 답함 - 2.x 는 advice 를 쓰지 않음 | 엔티티를 노출하는 도메인마다 컨트롤러 옆(`control`, 없으면 `service`)에 `<Domain>ApiErrors` 가 `@Order(Ordered.LOWEST_PRECEDENCE - 1)` 로 생김: 그 패키지와 그 아래의 컨트롤러에는, 직접 쓴 것까지, 이것이 먼저 답함 - 직접 정한 상태·본문 대신 404·409·400 problem 본문 | 지금 답을 지키려면 그 advice 에 `@Order(Ordered.LOWEST_PRECEDENCE - 2)` 를 붙이거나, `suppress: [spring-api-errors]` 로 그 파일을 끕니다(`elasticore-ddd-customize-guide.md`). 그러면 먼저 답하는 `@ExceptionHandler(Exception.class)` 가 `BadRequestException`(범위를 벗어난 페이지·정렬)도 받는데, 이것은 받는 처리기가 없을 때만 400 입니다: 400 으로 답하는 처리기를 둡니다. 그런 advice 는 `elcoreMigrationCheck` 가 하나씩 알려 줍니다 |
+
+`save(dto)` 전에 직접 쓴 코드가 DTO 의 `@readonly`·`@noinput` 필드에 넣던 값은 확장 서비스(여기서는 `DeptService`)에서
+엔티티에 넣습니다 - DTO 에 값을 넣는 코드는 그대로 둡니다:
+
+```java
+@Override
+protected void beforeSave(Dept entity, DeptDTO request) {
+    if (request.getDeptCd() != null) entity.setDeptCd(request.getDeptCd()); // 요청이 보낸 값은 여기 오지 않습니다
+    super.beforeSave(entity, request);
+}
+```
 
 2.x 가 생성한 서비스 테스트(`*ServiceTest`)는 2.x CoreService 가 부르는 리포지토리 메서드를 mock 으로 고정해 두었습니다.
 v3 CoreService 는 다른 메서드를 부르므로(`deleteById` 는 `findById` 후 `delete`, `delete(searchDTO)` 는 `findAll` 후
