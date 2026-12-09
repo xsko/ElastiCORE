@@ -269,6 +269,7 @@ public class UpgradeSectionTest {
         String ko = resource("/elasticore-guide/ko/elasticore-migration-guide.md");
         for (String title : new String[] {
             UpgradeSection.HTML,
+            UpgradeSection.GRPC,
             UpgradeSection.ONE_TO_ONE,
             UpgradeSection.LIFECYCLE,
             UpgradeSection.NESTED,
@@ -304,6 +305,7 @@ public class UpgradeSectionTest {
         String section = section(report(p));
         for (String title : new String[] {
             UpgradeSection.HTML,
+            UpgradeSection.GRPC,
             UpgradeSection.ONE_TO_ONE,
             UpgradeSection.LIFECYCLE,
             UpgradeSection.NESTED,
@@ -397,6 +399,38 @@ public class UpgradeSectionTest {
         s.apiErrorsKept.add("`src/a/ShopApiErrors.java` (KEPT(yours))");
         assertTrue(s.found());
         assertTrue(item(s.render(), UpgradeSection.FIELD_ERRORS).contains("ShopApiErrors.java"));
+    }
+
+    /** A gRPC client method as GrpcStubRules records it (issue 485): what it takes and returns now. */
+    @Test
+    public void aGrpcClientMethodSaysWhatItTakesAndReturns() {
+        UpgradeSection s = new UpgradeSection();
+        s.grpcClients.put("OrderClient.place", "a.dto.PlaceReq\ta.dto.PlaceResp");
+        s.grpcClients.put("OrderClient.track", "\ta.dto.TrackResp");
+        s.grpcClients.put("OrderClient.ping", "-\t");
+        assertTrue(s.found());
+        String item = item(s.render(), UpgradeSection.GRPC);
+        assertTrue(item.contains("- `OrderClient.place`: takes `a.dto.PlaceReq`, returns `a.dto.PlaceResp`\n"), item);
+        assertTrue(item.contains("- `OrderClient.track`: returns `a.dto.TrackResp`\n"), item);
+        assertTrue(item.contains("- `OrderClient.ping`: takes no parameter (3.0: `_Empty request`)\n"), item);
+        assertTrue(item.contains("`meta: dto @proto` keeps the message"), item);
+    }
+
+    /** A client the build leaves as the developer's own (a 2.x client kept on 3.0) is not listed: its calls stay. */
+    @Test
+    public void aGrpcClientKeptAsYoursIsNotListed() {
+        Map<String, String> methods = new LinkedHashMap<String, String>();
+        methods.put("OrderClient.place", "a.dto.PlaceReq\ta.dto.PlaceResp");
+        methods.put("StockClient.reserve", "a.dto.PlaceReq\ta.dto.PlaceResp");
+        methods.put("PingClient.ping", "-\t");
+        Map<String, String> statuses = new TreeMap<String, String>();
+        statuses.put("src/main/java/a/OrderClient.java", "MERGED(your edits kept)");
+        statuses.put("src/main/java/a/StockClient.java", "SKIP(user-owned)");
+        statuses.put("src/main/kotlin/a/PingClient.kt", "WROTE");
+        assertEquals(
+                java.util.Arrays.asList("OrderClient.place", "PingClient.ping"),
+                new java.util.ArrayList<String>(
+                        UpgradeSection.grpcClientsChanging(methods, statuses).keySet()));
     }
 
     // ---- runs

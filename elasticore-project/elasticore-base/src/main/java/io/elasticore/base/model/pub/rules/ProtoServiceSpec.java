@@ -25,18 +25,50 @@ public final class ProtoServiceSpec {
         private final String inputType;
         private final String outputType;
         private final String description;
+        private final boolean parameter;
+        private final String inputDto;
+        private final String outputDto;
 
-        Rpc(String name, String inputType, String outputType, String description) {
+        Rpc(
+                String name,
+                String inputType,
+                String outputType,
+                String description,
+                boolean parameter,
+                String inputDto,
+                String outputDto) {
             this.name = name;
             this.inputType = inputType;
             this.outputType = outputType;
             this.description = description;
+            this.parameter = parameter;
+            this.inputDto = inputDto;
+            this.outputDto = outputDto;
         }
 
         public String name() { return name; }
         public String inputType() { return inputType; }
         public String outputType() { return outputType; }
         public String description() { return description; }
+
+        /** Whether the DSL declared a parameter; without one the input type is 2.x's "_Empty". */
+        public boolean parameter() {
+            return parameter;
+        }
+
+        /**
+         * The DTO class (full name) the client's method takes instead of the
+         * input message: a plain dto: type. Null for a DTO marked proto, a
+         * type that is no DTO, and an rpc without a parameter.
+         */
+        public String inputDto() {
+            return inputDto;
+        }
+
+        /** The DTO class (full name) the client's method returns instead of the output message; null as inputDto. */
+        public String outputDto() {
+            return outputDto;
+        }
     }
 
     private final String name;
@@ -58,8 +90,25 @@ public final class ProtoServiceSpec {
         this.javaPackage = javaPackage;
     }
 
+    /** An rpc whose client method takes and returns the protobuf messages. */
     public ProtoServiceSpec rpc(String name, String inputType, String outputType, String description) {
-        rpcs.add(new Rpc(name, inputType, outputType, description));
+        return rpc(name, inputType, outputType, description, true, null, null);
+    }
+
+    /**
+     * An rpc as its client method is written: whether the DSL declared a
+     * parameter, and the DTO classes (full names) taken and returned in
+     * place of the messages - null for a message, as Rpc says.
+     */
+    public ProtoServiceSpec rpc(
+            String name,
+            String inputType,
+            String outputType,
+            String description,
+            boolean parameter,
+            String inputDto,
+            String outputDto) {
+        rpcs.add(new Rpc(name, inputType, outputType, description, parameter, inputDto, outputDto));
         return this;
     }
 

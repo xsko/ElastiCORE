@@ -959,6 +959,18 @@ port:
 - `@server`: gRPC 서버 코드 생성
 - `@client`: gRPC 클라이언트 코드 생성
 - Protocol Buffer 서비스 정의(.proto)가 자동 생성됨
+- 클라이언트 메서드가 받고 돌려주는 것은 2.x 처럼 각 타입의 DTO 가 정합니다:
+  - 보통의 `dto:` 타입: DTO 클래스. protobuf 메시지와는 `Mapper` 로 서로 옮깁니다. 예:
+    `public com.acme.integ.dto.UserProtoOutput getUser(com.acme.integ.dto.UserProtoInput input)`;
+  - `@proto` 로 표시한 DTO(`meta: dto @proto`, 또는 `@grpc`): protobuf 메시지 그대로. 예: 둘 다 표시했다면
+    `public UserListResponse listUsers(UserListRequest request)`;
+  - `params:` 가 없는 rpc: 파라미터 없음 - 빈 메시지는 클라이언트가 만듭니다.
+- `Mapper` 는 이름이 같은 필드를 옮깁니다: 문자열·숫자·불리언, 그리고 메시지에서 읽는 중첩 DTO. 그 밖에 DTO 와 메시지의
+  타입이 다른 필드는 한쪽 또는 양쪽 방향에서 변환되지 않습니다 - 열거형, `bytes`, 메시지로 보내는 중첩 DTO, 메시지에서
+  다시 읽는 날짜나 소수: 값이 비어 있는 채로 남고, 표준 오류에 경고만 찍힙니다.
+  그런 DTO 는 `@proto` 로 표시해 protobuf 메시지를 그대로 주고받게 합니다.
+- 서버 스텁(`...Provider`)은 메시지를 받고 돌려줍니다. 3.0 클라이언트는 모든 타입에서 메시지를 받고 돌려줬습니다
+  (elasticore-migration-guide.md, "3.0 → 3.1").
 
 ### gRPC 빌드 설정
 

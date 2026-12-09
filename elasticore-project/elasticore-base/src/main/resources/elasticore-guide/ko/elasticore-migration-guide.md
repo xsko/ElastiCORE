@@ -43,6 +43,23 @@
 오버라이드합니다(애너테이션 가이드 "html / @safe / @plain"). **3.0 의 동작:** 설정은 없습니다. 이 쌍이 3.0 이 하던 일을 하고,
 바뀌지 않은 필드를 다시 정리하지 않는 것에도 설정은 없습니다.
 
+### gRPC 클라이언트: 다시 DTO 클래스 (gRPC client: the DTO classes again)
+
+**누구:** `@client` 가 붙은 proto 포트(Java·Kotlin)에, `params:` 나 `return:` 이 보통의 `dto:` 타입인 rpc 나 `params:` 가
+없는 rpc 가 있는 경우(#485). **보이는 것:** 생성되는 `<Service>Client` 가 2.x 의 것과 같은 타입을 받고 돌려줍니다. 보통의
+`dto:` 타입은 DTO 클래스이고, protobuf 메시지와는 `Mapper` 로 서로 옮깁니다:
+`public com.acme.dto.PlaceOrderResp placeOrder(com.acme.dto.PlaceOrderReq input)`. 3.0 은 메시지로
+`public PlaceOrderResp placeOrder(PlaceOrderReq request)` 라고 썼습니다. `params:` 가 없는 rpc 는 파라미터를 받지 않습니다
+(3.0: `_Empty request`). `@proto`(또는 `@grpc`)로 표시한 DTO 는 3.0 처럼 메시지입니다. Java 클라이언트는 다시 2.x 의 것과
+한 줄 한 줄 같고, 서버 스텁(`...Provider`)과 `.proto` 는 바뀌지 않습니다.
+**할 일:** 클라이언트를 메시지로 부르는 개발자 코드는 컴파일되지 않습니다: DTO 를 넘기고 돌려받은 DTO 를 읽고,
+`params:` 가 없는 rpc 의 인자는 지웁니다. `Mapper` 는 DTO 와 메시지의 타입이 다른 필드를 비워 두고 표준 오류에 경고만
+찍습니다 - 열거형, `bytes`, 메시지로 보내는 중첩 DTO, 다시 읽는 날짜나 소수: 그런 DTO 는 `@proto` 로 표시해 protobuf
+메시지를 그대로 주고받게 합니다(포트 가이드 "4. gRPC Port"). 3.0 에서 개발자의 파일로 둔 2.x 클라이언트(generate-once
+표식)는 그대로 남습니다. 표식을 지우면 빌드가 같은 모양으로 다시 관리합니다.
+**3.0 의 동작:** 개발자 코드가 메시지를 계속 쓸 타입은 그 DTO 를 `@proto` 로 표시합니다(`meta: dto @proto`).
+그러면 클라이언트가 그 메시지를 받거나 돌려줍니다.
+
 ### JPA 의 @OneToOne(mappedBy): 반대편 컬럼 (@OneToOne(mappedBy) under JPA: the inverse column)
 
 **누구:** JPA 코드(Java·Kotlin, 모든 아키텍처)에

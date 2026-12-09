@@ -6504,6 +6504,10 @@ public final class RulesGenRunner {
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.LAYERED_LIFECYCLE));
         s.wordsSearches.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.WORDS_SEARCH));
+        s.grpcClients.putAll(UpgradeSection.grpcClientsChanging(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                        io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.GRPC_CLIENT),
+                preview.statuses()));
         for (String w : warned) {
             if (w.contains(UpgradeSection.UNKNOWN_ANNOTATION)) s.unknownAnnotations.add(w.trim());
         }
@@ -7813,6 +7817,12 @@ public final class RulesGenRunner {
                 if (st.getStatus() == HashUtils.NO_MODIFIED
                         || (st.getStatus() == HashUtils.UNTRACKED && neverEdited(st))) {
                     base = st.getPreSourceContent().replace("\r\n", "\n");
+                } else if (st.getStatus() == HashUtils.UNTRACKED && !skeleton) {
+                    // A managed file the developer marked as their own (the generate-once marker) and
+                    // edited: theirs, whatever base a hash could confirm - the stamp's rules leave it,
+                    // SKIP(user-owned), as the migration guide says of a 2.x gRPC client kept on 3.0
+                    // (issue 485). A skeleton the developer edited is merged as before.
+                    return false;
                 } else {
                     // With runtimePackages the stamp's hash is of the text before the renaming: that, too.
                     base = confirmedBase(

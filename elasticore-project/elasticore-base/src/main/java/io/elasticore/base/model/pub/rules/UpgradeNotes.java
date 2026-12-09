@@ -23,7 +23,13 @@ public final class UpgradeNotes {
         /** A layered entity whose states: are written in its CoreService (issue 320). */
         LAYERED_LIFECYCLE,
         /** A search DTO field whose @search(words: ...) MyBatis or MongoDB now applies (issue 410): value mode TAB paths. */
-        WORDS_SEARCH
+        WORDS_SEARCH,
+        /**
+         * A gRPC client method that takes or returns a dto: class, or takes no parameter, where 3.0 used the
+         * messages (issue 485): key Client.rpc, value the DTO taken (empty: the message; "-": no parameter) TAB the
+         * DTO returned (empty: the message).
+         */
+        GRPC_CLIENT
     }
 
     private static final Map<Kind, Map<String, String>> NOTES = new EnumMap<Kind, Map<String, String>>(Kind.class);

@@ -959,6 +959,18 @@ port:
 - `@server`: generates gRPC server code
 - `@client`: generates gRPC client code
 - The Protocol Buffer service definition (.proto) is generated automatically
+- The client's methods take and return what each type's DTO says, as 2.x's did:
+  - a plain `dto:` type: the DTO class, converted to and from the protobuf message with `Mapper`, e.g.
+    `public com.acme.integ.dto.UserProtoOutput getUser(com.acme.integ.dto.UserProtoInput input)`;
+  - a DTO marked `@proto` (`meta: dto @proto`, or `@grpc`): the protobuf message itself, e.g.
+    `public UserListResponse listUsers(UserListRequest request)` when both are marked;
+  - an rpc without `params:`: no parameter - the client builds the empty message itself.
+- `Mapper` copies the fields of the same name: strings, numbers and booleans, and a nested DTO read from the message. A
+  field whose DTO and message types differ otherwise is not converted, one way or both - an enumeration, `bytes`, a
+  nested DTO sent as a message, a date or a decimal read back from the message: it is left unset, with only a warning on
+  standard error. Mark such a DTO `@proto` to pass the protobuf message instead.
+- The server stub (`...Provider`) takes and returns the messages. The 3.0 client took and returned the messages for every
+  type (elasticore-migration-guide.md, "3.0 → 3.1").
 
 ### Build setup for gRPC
 

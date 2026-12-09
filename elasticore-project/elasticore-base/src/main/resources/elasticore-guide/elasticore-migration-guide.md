@@ -43,6 +43,23 @@ A value stored before the field became `html` is not cleaned again until it chan
 way (the annotation guide, "html / @safe / @plain"). **The 3.0 behaviour:** no setting; the pair does what 3.0 did, and
 that an unchanged field is not cleaned again has no setting either.
 
+### gRPC client: the DTO classes again
+
+**Who:** a proto port with `@client` (Java or Kotlin) with an rpc whose `params:` or `return:` is a plain `dto:` type, or
+that has no `params:` (#485). **What you see:** the generated `<Service>Client` takes and returns what 2.x's did. A plain
+`dto:` type is the DTO class, converted to and from the protobuf message with `Mapper`:
+`public com.acme.dto.PlaceOrderResp placeOrder(com.acme.dto.PlaceOrderReq input)`, where 3.0 wrote
+`public PlaceOrderResp placeOrder(PlaceOrderReq request)` with the messages. An rpc without `params:` takes no parameter
+(3.0: `_Empty request`). A DTO marked `@proto` (or `@grpc`) is the message, as in 3.0. The Java client is 2.x's again,
+line for line; the server stub (`...Provider`) and the `.proto` do not change.
+**What to do:** code of yours that calls the client with the messages does not compile: pass the DTO and read the DTO it
+returns, and drop the argument of an rpc without `params:`. `Mapper` leaves unset, with only a warning on standard error,
+a field whose DTO and message types differ - an enumeration, `bytes`, a nested DTO sent as a message, a date or a decimal
+read back: mark such a DTO `@proto` to pass the protobuf message instead (the port guide, "4. gRPC Port"). A 2.x client
+you kept as your own on 3.0 (the generate-once marker) stays as it is; remove the marker and the build manages it again,
+in the same form. **The 3.0 behaviour:** for a type whose message your code should keep using, mark its DTO `@proto`
+(`meta: dto @proto`); the client then takes or returns that message.
+
 ### @OneToOne(mappedBy) under JPA: the inverse column
 
 **Who:** the JPA code (Java or Kotlin, any architecture) with a line such as

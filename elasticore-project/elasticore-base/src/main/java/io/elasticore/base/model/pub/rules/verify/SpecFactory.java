@@ -1349,20 +1349,29 @@ public final class SpecFactory {
             .client(meta.hasMetaAnnotation("client"), meta.getMetaAnnotationValue("client"));
 
         java.util.LinkedHashSet<String> referencedTypes = new java.util.LinkedHashSet<String>();
+        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
 
         ModelComponentItems<io.elasticore.base.model.repo.Method> methods = port.getItems();
         int count = methods.size();
         for (int i = 0; i < count; i++) {
             io.elasticore.base.model.repo.Method m = methods.get(i);
-            String inputType = protoInputType(m.getParams());
+            String declared = protoParamType(m.getParams());
+            String inputType = declared == null ? "_Empty" : declared;
             String outputType = m.getReturnType();
-            spec.rpc(m.getIdentity().getName(), inputType, outputType, m.getDescription());
+            // The client takes and returns what 2.x's did (issue 485): the dto: class
+            // of a plain DTO, the message of one marked proto.
+            spec.rpc(
+                    m.getIdentity().getName(),
+                    inputType,
+                    outputType,
+                    m.getDescription(),
+                    declared != null,
+                    grpcClientDto(ctx, declared),
+                    grpcClientDto(ctx, outputType));
             referencedTypes.add(inputType);
             referencedTypes.add(outputType);
         }
 
-        io.elasticore.base.ECoreModelContext ctx =
-                io.elasticore.base.model.core.BaseECoreModelContext.getContext();
         java.util.Set<String> seenMessages = new java.util.HashSet<String>();
         java.util.Set<String> seenEnums = new java.util.HashSet<String>();
         for (String type : referencedTypes) {
@@ -1372,14 +1381,31 @@ public final class SpecFactory {
         return spec;
     }
 
-    /** A method's own single parameter type, or the 2.x "_Empty" sentinel for none. */
-    private static String protoInputType(io.elasticore.base.model.core.Items<Field> params) {
+    /** A method's own single parameter type, or null for none (the rpc's input is 2.x's "_Empty"). */
+    private static String protoParamType(io.elasticore.base.model.core.Items<Field> params) {
         if (params != null) {
             for (Field f : params.getItemList()) {
                 return f.getTypeInfo().getDefaultTypeName();
             }
         }
-        return "_Empty";
+        return null;
+    }
+
+    /**
+     * The DTO class, by its full name, a gRPC client's method takes or returns
+     * for a type, as ProtoSrcPublisher's client does: a dto: type. Null where
+     * the method uses the protobuf message - a DTO marked proto (meta words
+     * proto, grpc), a type that is no DTO - and for no type.
+     */
+    private static String grpcClientDto(io.elasticore.base.ECoreModelContext ctx, String typeName) {
+        if (typeName == null || typeName.isEmpty() || ctx == null) return null;
+        io.elasticore.base.model.dto.DataTransfer dto =
+                ctx.findModelComponent(typeName, io.elasticore.base.model.dto.DataTransfer.class);
+        if (dto == null
+                || dto.getMeta().hasMetaAnnotation(io.elasticore.base.model.dto.DataTransferAnnotation.META_PROTO)) {
+            return null;
+        }
+        return dto.getFullName();
     }
 
     private static void collectProtoMessage(io.elasticore.base.model.pub.rules.ProtoServiceSpec spec,
