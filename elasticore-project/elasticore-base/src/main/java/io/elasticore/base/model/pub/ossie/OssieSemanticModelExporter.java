@@ -13,13 +13,11 @@ import io.elasticore.base.model.enums.EnumConstant;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.pub.rules.EnumLabelColumns;
 import io.elasticore.base.util.ConsoleLog;
+import io.elasticore.base.util.FileWrites;
 import io.elasticore.base.util.StringUtils;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStreamWriter;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1374,13 +1372,10 @@ public final class OssieSemanticModelExporter {
     }
 
     private void write(File file) throws IOException {
-        // Never FileWriter: the platform charset is MS949 on the machine this
+        // UTF-8, never the platform charset: that is MS949 on the machine this
         // framework is developed on, and Korean labels come out corrupted.
-        Writer writer = new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8);
-        try {
-            writer.write(out.toString());
-        } finally {
-            writer.close();
-        }
+        // Written only when it changed: a file watcher takes a rewrite with the
+        // same bytes for a change (issue 450).
+        FileWrites.writeIfChanged(file.toPath(), out.toString().getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -1,12 +1,12 @@
 package io.elasticore.base.util;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 
 /**
  * Puts the guides beside the model they describe.
@@ -22,6 +22,10 @@ import java.nio.file.StandardCopyOption;
  *
  * Failure is always a warning, never an exception. A guide that could not be
  * copied is a worse manual, not a broken build.
+ *
+ * A guide is written only when it differs from the copy already there
+ * ({@link FileWrites}): a continuous build watches these files, and one
+ * written again with the same bytes set off another build (issue 450).
  *
  * After the copy it writes {@link GuideIndex#FILE_NAME}: every section of the
  * guides with its line range, so a reader can open one section instead of a
@@ -205,7 +209,7 @@ public final class GuideDeployer {
                 continue;
             }
             try {
-                Files.copy(from, blueprint.resolve(guide), StandardCopyOption.REPLACE_EXISTING);
+                FileWrites.writeIfChanged(blueprint.resolve(guide), Files.readAllBytes(from));
                 ConsoleLog.printInfo("Copied guide file: " + guide);
             } catch (IOException e) {
                 ConsoleLog.printWarn("Failed to copy guide file " + guide + ": " + e.getMessage());
@@ -229,7 +233,7 @@ public final class GuideDeployer {
                 continue;
             }
             try {
-                Files.copy(in, blueprint.resolve(guide), StandardCopyOption.REPLACE_EXISTING);
+                FileWrites.writeIfChanged(blueprint.resolve(guide), readAll(in));
                 ConsoleLog.printInfo("Copied guide file from classpath: " + guide);
             } catch (IOException e) {
                 ConsoleLog.printWarn("Failed to copy guide file " + guide
@@ -242,5 +246,13 @@ public final class GuideDeployer {
                 }
             }
         }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int n;
+        while ((n = in.read(buffer)) != -1) bytes.write(buffer, 0, n);
+        return bytes.toByteArray();
     }
 }

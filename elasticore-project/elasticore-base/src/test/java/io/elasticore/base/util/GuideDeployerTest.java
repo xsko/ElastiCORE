@@ -8,23 +8,34 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Which guides a project receives: the language a build asks for, read from
- * {@link GuideDeployer#LANGUAGE_PROPERTY}.
+ * {@link GuideDeployer#LANGUAGE_PROPERTY}. And that a copy already there is
+ * written again only when it differs.
  */
 public class GuideDeployerTest {
 
     private static final Pattern HANGUL = Pattern.compile("[\\uac00-\\ud7a3]");
+
+    /** A modification time no write of a test can give a file: 2001-01-01. */
+    private static final FileTime LONG_AGO = FileTime.fromMillis(978307200000L);
 
     private String before;
 
@@ -137,6 +148,77 @@ public class GuideDeployerTest {
     @DisplayName("no guide in the blueprint yet is not Korean")
     public void anEmptyBlueprintIsNotKorean(@TempDir Path root) {
         assertFalse(GuideDeployer.isKorean(root));
+    }
+
+    /**
+     * Issue 450: a file written again with the bytes it already had still gets
+     * a new modification time, which is what a continuous build and an IDE go
+     * by - every generation set off one more build that had nothing to do. The
+     * times are set far back, so the assertion does not hang on how fine the
+     * clock or the file system is.
+     */
+    @Test
+    @DisplayName("the same guides copied again leave every file as it was, the index too")
+    public void theSameGuidesAreNotWrittenAgain(@TempDir Path blueprint) throws IOException {
+        System.setProperty(GuideDeployer.LANGUAGE_PROPERTY, "en");
+        GuideDeployer.deployTo(blueprint.toString(), null);
+        List<Path> copied = copiedInto(blueprint);
+        setLongAgo(copied);
+
+        GuideDeployer.deployTo(blueprint.toString(), null);
+
+        for (Path file : copied) {
+            assertEquals(LONG_AGO, Files.getLastModifiedTime(file), file.getFileName() + " was written again");
+        }
+    }
+
+    @Test
+    @DisplayName("a guide that changed is copied again with the index, and the others are left as they were")
+    public void aGuideThatChangedIsCopiedAgain(@TempDir Path root) throws IOException {
+        System.setProperty(GuideDeployer.LANGUAGE_PROPERTY, "en");
+        Path sources = Files.createDirectories(root.resolve("checkout/src/main/resources/elasticore-guide"));
+        for (String guide : GuideDeployer.GUIDE_FILES) {
+            try (InputStream in = GuideDeployer.class.getResourceAsStream("/elasticore-guide/" + guide)) {
+                Files.copy(in, sources.resolve(guide));
+            }
+        }
+        Path blueprint = Files.createDirectories(root.resolve("blueprint"));
+        String checkout = root.resolve("checkout").toString();
+        GuideDeployer.deployTo(blueprint.toString(), checkout);
+        List<Path> copied = copiedInto(blueprint);
+        setLongAgo(copied);
+
+        GuideDeployer.deployTo(blueprint.toString(), checkout);
+        for (Path file : copied) {
+            assertEquals(LONG_AGO, Files.getLastModifiedTime(file), file.getFileName() + " was written again");
+        }
+
+        String guide = GuideDeployer.GUIDE_FILES[1];
+        Files.write(
+                sources.resolve(guide),
+                "\nA line a later version adds.\n".getBytes(StandardCharsets.UTF_8),
+                StandardOpenOption.APPEND);
+        GuideDeployer.deployTo(blueprint.toString(), checkout);
+
+        assertArrayEquals(Files.readAllBytes(sources.resolve(guide)), Files.readAllBytes(blueprint.resolve(guide)));
+        assertNotEquals(LONG_AGO, Files.getLastModifiedTime(blueprint.resolve(guide)), guide);
+        // Its line count changed, so the index of it did.
+        assertNotEquals(LONG_AGO, Files.getLastModifiedTime(blueprint.resolve(GuideIndex.FILE_NAME)));
+        Path other = blueprint.resolve(GuideDeployer.GUIDE_FILES[0]);
+        assertEquals(LONG_AGO, Files.getLastModifiedTime(other), other.getFileName() + " was written again");
+    }
+
+    /** Every guide and the index in the blueprint, each asserted to be there. */
+    private static List<Path> copiedInto(Path blueprint) {
+        List<Path> files = new ArrayList<Path>();
+        for (String guide : GuideDeployer.GUIDE_FILES) files.add(blueprint.resolve(guide));
+        files.add(blueprint.resolve(GuideIndex.FILE_NAME));
+        for (Path file : files) assertTrue(Files.isRegularFile(file), file + " was not copied");
+        return files;
+    }
+
+    private static void setLongAgo(List<Path> files) throws IOException {
+        for (Path file : files) Files.setLastModifiedTime(file, LONG_AGO);
     }
 
     private static String printedBy(Runnable action) {

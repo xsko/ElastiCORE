@@ -94,7 +94,7 @@ public final class GuideIndex {
         // and the same jar should write the same index on Windows and Linux.
         StringBuilder text = new StringBuilder();
         for (String line : out) text.append(line).append('\n');
-        Files.write(blueprint.resolve(FILE_NAME), text.toString().getBytes(StandardCharsets.UTF_8));
+        FileWrites.writeIfChanged(blueprint.resolve(FILE_NAME), text.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     /** The index lines of one guide: the whole file first, then every section. */

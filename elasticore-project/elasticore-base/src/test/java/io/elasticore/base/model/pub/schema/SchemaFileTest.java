@@ -11,15 +11,18 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The schema file: where it lands, and in what encoding.
+ * The schema file: where it lands, in what encoding, and that it is written
+ * only when it changes.
  *
- * Both were wrong at once and neither was caught. It was written against the
+ * The first two were wrong at once and neither was caught. It was written against the
  * root directory, so in a multi-module build one module's schema went to the
  * repository root while the module's own copy went stale - the same
  * root-versus-module confusion the generated sources had. And it was written
@@ -44,6 +47,10 @@ public class SchemaFileTest {
      * writer - is the kind of setup that makes a test nobody runs.
      */
     private SchemaCodePublisher publisherWithKoreanLabel() throws Exception {
+        return publisherWithLabel("주문");
+    }
+
+    private SchemaCodePublisher publisherWithLabel(String label) throws Exception {
         SchemaCodePublisher publisher = new SchemaCodePublisher();
 
         Field entitiesField = SchemaCodePublisher.class.getDeclaredField("allEntities");
@@ -61,7 +68,7 @@ public class SchemaFileTest {
         set(info, "tableName", "shop_order");
         set(info, "javaClassName", "io.acme.shop.Order");
         set(info, "metaAnnotations", "entity");
-        set(info, "label", "주문");
+        set(info, "label", label);
         set(info, "description", "주문을 담는 애그리거트");
         set(info, "fields", new java.util.ArrayList<Object>());
         entities.add(info);
@@ -118,6 +125,32 @@ public class SchemaFileTest {
         assertTrue(asUtf8.contains("주문"),
                 "a platform-default writer stores this in the console codepage and it comes"
                         + " back as mojibake - which is how it was committed for months");
+    }
+
+    /**
+     * Issue 450: schema.yml was written on every generation, and a file
+     * written again with the same bytes still gets a new modification time -
+     * what a continuous build and an IDE go by. The time is set far back, so
+     * the assertion does not hang on how fine the clock or the file system is.
+     */
+    @Test
+    @DisplayName("the same schema written again leaves the file as it was; a changed one is written")
+    public void writtenOnlyWhenItChanges() throws Exception {
+        File blueprint = tempDir.resolve("app-shop")
+                .resolve(ConstantParam.PROPERTY_ELCORE_HOME)
+                .toFile();
+        assertTrue(blueprint.mkdirs());
+        Path schema = new File(blueprint, "schema.yml").toPath();
+        FileTime longAgo = FileTime.fromMillis(978307200000L); // 2001-01-01
+
+        publisherWithKoreanLabel().generateSchemaFileInBlueprintDir(blueprint.getPath());
+        Files.setLastModifiedTime(schema, longAgo);
+        publisherWithKoreanLabel().generateSchemaFileInBlueprintDir(blueprint.getPath());
+        assertEquals(longAgo, Files.getLastModifiedTime(schema), "the same schema was written again");
+
+        publisherWithLabel("발주").generateSchemaFileInBlueprintDir(blueprint.getPath());
+        assertNotEquals(longAgo, Files.getLastModifiedTime(schema), "a changed schema was not written");
+        assertTrue(read(schema.toFile()).contains("발주"));
     }
 
     private String read(File file) throws IOException {
