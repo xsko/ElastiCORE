@@ -732,6 +732,7 @@ config:
   because the class has it: a value object without setters, a `@JsonProperty(access = WRITE_ONLY)` password (sent, never answered) and
   the scalars `Long`, `BigDecimal`, `Date`, `DateTime`, `Money` and so on follow the class. Then every `.graphqls` under `graphql/` -
   your own files too - is built into one schema; if it does not build, the build stops with the file and the reason.
+  A search input (`members(search)`) leaves out a property whose input type would clash with another class's (`RoleInput` of `Role` and of `RoleDTO`), and says so; the REST search takes it.
 - Refusals are GraphQL errors with the REST status and code in `extensions`: `NOT_FOUND` 404, `FORBIDDEN` 403, `BAD_REQUEST` 400,
   `CONFLICT` 409 (a duplicate, a stale version, a state that does not allow the command), `UNPROCESSABLE` 422. A refusal of
   the database or MongoDB says only its kind - code `unique`, `referenced`, `required`, `check`, `conflict` or `stale`, with

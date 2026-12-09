@@ -36,8 +36,9 @@ public class SearchDtoCleanFileRules implements CodeRules {
          .ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"))
          .ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
 
+        // A field declared with its @dtype imports that type (issue 483).
         for (FieldSpec f : e.fields()) {
-            RuleText.registerFieldTypeImport(c, e, f, e.pkg("dto"));
+            RuleText.registerDtoFieldTypeImport(c, e, f, e.pkg("dto"));
         }
         sortAndPageImports(c, e);
 

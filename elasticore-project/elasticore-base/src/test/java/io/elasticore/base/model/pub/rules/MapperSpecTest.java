@@ -37,6 +37,14 @@ public class MapperSpecTest {
         Field parse(String name, String fieldLine) {
             return super.parseFieldLine(name, fieldLine, null);
         }
+
+        /** A field as the model of that name declares it: a parent's field, as its child inherits it. */
+        Field parse(String name, String fieldLine, String declaredBy) {
+            java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
+                    new java.util.HashMap<String, io.elasticore.base.model.core.Annotation>();
+            meta.put("name", io.elasticore.base.model.core.Annotation.create("name", declaredBy));
+            return super.parseFieldLine(name, fieldLine, io.elasticore.base.model.MetaInfo.creat(null, meta, null));
+        }
     }
 
     private final TestLoader loader = new TestLoader();
@@ -436,6 +444,27 @@ public class MapperSpecTest {
         assertTrue(out.contains("java.time.LocalDate f = searchDTO.getF();"), out);
         assertTrue(out.contains("sp = sp.and((r,q,c) -> c.equal(r.get(\"f\"),f));"), out);
         assertTrue(!out.contains("Empty"), out);
+    }
+
+    /**
+     * Issue 483: a field an @extend child inherits with a @dtype - Party's role: Role @dtype(RoleDTO) - is
+     * read by the child's toSpec with the model's type, and the child's search DTO now declares that type:
+     * it declared RoleDTO, and the mapper did not compile.
+     */
+    @Test
+    public void inheritedFieldWithADtoType_searchDtoDeclaresWhatToSpecReads() {
+        EntitySpec e = new EntitySpec("Customer")
+                .parent("Party")
+                .addField(loader.parse("role", "Role @dtype(RoleDTO) @search(eq)", "Party"));
+
+        String spec = render(e);
+        String search = new RuleEngine()
+                .templateSet(SourceCode.TemplateSet.V3)
+                .register(new io.elasticore.base.model.pub.rules.base.SearchDtoBaseRules())
+                .run(e, "srchdto")
+                .renderFieldBlock(1);
+        assertTrue(spec.contains("Role role = searchDTO.getRole();"), spec);
+        assertTrue(search.contains("private Role role;"), search);
     }
 
     /** Fields without a search annotation take no part. */

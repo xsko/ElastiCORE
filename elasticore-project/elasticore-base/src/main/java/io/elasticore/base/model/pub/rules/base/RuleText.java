@@ -98,6 +98,50 @@ public final class RuleText {
     }
 
     /**
+     * A DTO field's import: the type the file declares it with (issue 483). A field
+     * declared with its @dtype - RoleDTO, List&lt;RoleDTO&gt; - imports that type, from
+     * the domain that declares it, and not the model type it stands for. The fields a
+     * child inherits through @extend come with the entity's type and its @dtype, as does
+     * an embedded value, and the file imported the entity while it declared the DTO.
+     * Any other field, and one a rule took out of the file, imports as
+     * registerFieldTypeImport says. Only the DTO and search DTO file rules ask this: an
+     * entity, a MyBatis or a MongoDB file declares the model type.
+     */
+    public static void registerDtoFieldTypeImport(
+            io.elasticore.base.model.pub.rules.SourceCode c,
+            io.elasticore.base.model.pub.rules.EntitySpec e,
+            io.elasticore.base.model.pub.rules.FieldSpec f,
+            String ownPackage) {
+        String declared = declaredDtoType(c, f);
+        if (declared == null) {
+            registerFieldTypeImport(c, e, f, ownPackage);
+            return;
+        }
+        if (f.isList()) c.addImport("java.util.List");
+        for (String fqcn : modelTypeImports(declared, java.util.Collections.singleton(ownPackage))) {
+            c.addImport(fqcn);
+        }
+        // An enum of the domain the registry cannot find, as registerFieldTypeImport falls back to it.
+        String enums = e.pkg("enumeration");
+        if (enums == null || enums.equals(ownPackage)) return;
+        java.util.regex.Matcher m = TYPE_WORD.matcher(declared);
+        while (m.find()) {
+            String word = m.group();
+            if (componentPackage(word) == null && e.isKnownEnum(word)) c.addImport("%s.%s", enums, word);
+        }
+    }
+
+    /** The @dtype the file declares the field with, or null when it declares another type or none. */
+    private static String declaredDtoType(
+            io.elasticore.base.model.pub.rules.SourceCode c, io.elasticore.base.model.pub.rules.FieldSpec f) {
+        String dtoType = f.dtoTypeName();
+        if (dtoType == null || dtoType.trim().isEmpty()) return null;
+        io.elasticore.base.model.pub.rules.FieldCode code = c.field(f);
+        if (code == null || code.isRemoved()) return null;
+        return dtoType.equals(code.declaredType()) ? dtoType : null;
+    }
+
+    /**
      * A parent the class declaration names by its simple name - a DSL
      * @extend - wants the import a field of that type would get: a parent of
      * another domain lives in another package. A parent of the same package,
