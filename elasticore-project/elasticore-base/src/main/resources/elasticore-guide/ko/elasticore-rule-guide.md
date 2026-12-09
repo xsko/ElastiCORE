@@ -985,7 +985,7 @@ generate-once 라 응답 형식은 개발자 것입니다. 생성자에서 Sprin
   `error/404.html`)가 그대로 나옵니다.
 - 생성된 컨트롤러의 `findById`·`delete` 가 없는 행에 답하던 **빈 본문의 404** 도 이제 같은 모양입니다
   (`NotFoundException`, `"code": "not-found"`, `"detail": "Item not found"`). `NotFoundException` 은 `@ResponseStatus(404)` 라서
-  `spring-api-errors` 를 꺼도 404 입니다 (본문은 Spring Boot 의 것).
+  `spring-api-errors` 를 꺼도 404 입니다 (본문은 Spring Boot 의 것). `BadRequestException` 도 같은 식으로 `@ResponseStatus(400)` 입니다.
 - **다르게 답하려면** 그 예외를 `ShopApiErrors` 에서 처리하세요 - 그 파일이 먼저 불립니다. 회사 공통
   `@RestControllerAdvice` 도 `RequestShapeErrors` 가 등록한 처리기(`RequestShapeAdvice`)보다 먼저입니다(그 처리기는 맨 뒤). 확실히 하려면 공통
   advice 에 `@Order` 를 붙이세요.

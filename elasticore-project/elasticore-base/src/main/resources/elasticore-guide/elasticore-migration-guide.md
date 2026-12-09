@@ -370,7 +370,8 @@ The v3 service up to 3.0.261028-rc3 did not fetch them, so it read the associati
    - generated files the build would remove or no longer write that code of yours uses, a repository's
      `helper.getXxx()` included - give those entities `@repository` (or `@service` / `@expose`) first;
    - files you edited that would conflict, be kept as yours, or stay the 2.x code (base not confirmed);
-   - imports a merge would take out of a file you wrote more into.
+   - imports a merge would take out of a file you wrote more into;
+   - under "Also": an `@RestControllerAdvice` of yours that a new `<Domain>ApiErrors` would answer before (table below).
    If the model check refuses the model, or a file cannot be generated, the check stops where the build would: the
    report says why at its top ("The check did not finish"), and the task fails with the first reason.
    Change the DSL and run the check again until nothing in its first section is left.
@@ -400,6 +401,7 @@ show up at compile or test time. They are what actually came up when moving a pr
 | CoreService `update(dto)` | No validation | Bean Validation first (by default only the values sent) - a validation error comes before a missing-key error | |
 | CoreService `delete(searchDTO)` | Deletes by condition in one statement (bulk DELETE) | Deletes the found rows one by one - entity listeners and cascade work | |
 | CoreService `updateBySpecification` | One bulk UPDATE | Reads each row, changes it with the mapper and saves - version, audit fields and `beforeSave` apply | |
+| An `@RestControllerAdvice` / `@ControllerAdvice` of yours with no `@Order` (an error envelope, a catch-all) | It answers for every controller - 2.x writes no advice | Each domain that exposes an entity gets `<Domain>ApiErrors` beside its controllers (`control`, or `service` when there is none) at `@Order(Ordered.LOWEST_PRECEDENCE - 1)`: for the controllers in that package and below, yours too, it answers first - 404 / 409 / 400 as a problem body instead of your status and body | To keep your answers, give your advice `@Order(Ordered.LOWEST_PRECEDENCE - 2)`, or switch the file off with `suppress: [spring-api-errors]` (`elasticore-ddd-customize-guide.md`). A catch-all `@ExceptionHandler(Exception.class)` that answers first then also takes `BadRequestException` (a page or sort out of bounds), which is 400 only where no handler takes it: give it a handler that answers 400. `elcoreMigrationCheck` names each such advice |
 
 The service tests that 2.x generated (`*ServiceTest`) pin with mocks the repository methods that the 2.x CoreService calls.
 The v3 CoreService calls other methods (`deleteById` is `findById` then `delete`, `delete(searchDTO)` is `findAll` then

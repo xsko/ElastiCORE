@@ -985,7 +985,7 @@ The status codes are the same as before.
   `error/404.html`) as it is.
 - The **404 with an empty body** that `findById` and `delete` of a generated controller used to answer for a row that does not exist now has the same shape
   (`NotFoundException`, `"code": "not-found"`, `"detail": "Item not found"`). `NotFoundException` is `@ResponseStatus(404)`, so
-  it is a 404 even if you turn off `spring-api-errors` (the body is Spring Boot's).
+  it is a 404 even if you turn off `spring-api-errors` (the body is Spring Boot's). `BadRequestException` is `@ResponseStatus(400)` the same way.
 - **To answer differently**, handle that exception in `ShopApiErrors` - that file is called first. A company-wide
   `@RestControllerAdvice` also comes before the handler that `RequestShapeErrors` registers (`RequestShapeAdvice`) (that handler is last). To be sure, put `@Order` on the common
   advice.

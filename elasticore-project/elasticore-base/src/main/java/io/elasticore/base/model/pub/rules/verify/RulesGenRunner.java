@@ -6347,6 +6347,7 @@ public final class RulesGenRunner {
             runner.findLeftBehind();
             runner.checkAdviceOrder();
             runner.checkStringLobs();
+            runner.checkNewApiErrors();
         } else {
             // Said at the report's top, in the console's words, and the sections it did not reach say so (issue 481).
             preview.stopped(
@@ -6821,9 +6822,214 @@ public final class RulesGenRunner {
                     + String.join(", ", generated) + " is: Spring consults the two in no set order, so it may answer"
                     + " the generated controllers' 404 / 409 / 400 with its own. Give each generated ApiErrors"
                     + " @Order(Ordered.LOWEST_PRECEDENCE - 1), or this advice an @Order of its own after that"
-                    + " (elasticore-env-guide.md, API errors).");
+                    + " (elasticore-rule-guide.md, API error responses).");
         }
         return out;
+    }
+
+    /**
+     * A migration check whose run writes a new XxxApiErrors (issue 486): the
+     * advice classes of the application's that cover the package it answers
+     * for and come after it - no @Order, or the lowest. For the controllers
+     * there, the application's own among them, the generated one then answers
+     * first, and the status and body a client reads change. Said, with the two
+     * ways out.
+     */
+    private void checkNewApiErrors() {
+        Map<String, String> written = new java.util.TreeMap<String, String>();
+        for (Map.Entry<File, String> w : preview.written().entrySet()) {
+            if (!w.getKey().isFile()) written.put(relative(w.getKey()), w.getValue());
+        }
+        Map<String, String> byPath = new java.util.TreeMap<String, String>();
+        for (Map.Entry<File, String> en : projectSources().entrySet()) byPath.put(relative(en.getKey()), en.getValue());
+        for (String message : answeredBefore(written, byPath)) {
+            io.elasticore.base.util.ConsoleLog.printWarn(message);
+            notes.add(message);
+            preview.note(message);
+        }
+    }
+
+    /**
+     * The messages for advice of the application's that a generated ApiErrors
+     * the run writes anew answers before, one for each advice: by relative
+     * path, the files the run writes that are not there yet, and the project's
+     * sources. An advice counts when it is in src/main (Spring Boot leaves a
+     * test's out of its scan), handles an exception (@ExceptionHandler, or a
+     * ResponseEntityExceptionHandler), comes after the generated one or ties
+     * with it, and covers its package - or may: a scope not written out as
+     * names cannot be read here.
+     */
+    static java.util.List<String> answeredBefore(Map<String, String> written, Map<String, String> sources) {
+        // Each new generated advice: its name, path and package.
+        java.util.List<String[]> generated = new ArrayList<String[]>();
+        for (Map.Entry<String, String> g : written.entrySet()) {
+            String name = baseName(new File(g.getKey()));
+            if (!name.endsWith("ApiErrors")) continue;
+            String text = withoutComments(g.getValue());
+            if (!text.contains("RequestShapeErrors") || !ADVICE.matcher(text).find()) continue;
+            generated.add(new String[] {name, g.getKey(), quotedPackageOf(g.getValue())});
+        }
+        java.util.List<String> out = new ArrayList<String>();
+        if (generated.isEmpty()) return out;
+        for (Map.Entry<String, String> s : sources.entrySet()) {
+            String path = s.getKey();
+            if (!("/" + path.replace('\\', '/')).contains("/src/main/")
+                    || !s.getValue().contains("ControllerAdvice")) {
+                continue;
+            }
+            String own = withoutComments(s.getValue());
+            java.util.regex.Matcher advice = ADVICE_ARGUMENTS.matcher(own);
+            if (!advice.find()) continue;
+            String ownName = baseName(new File(path));
+            // Another domain's generated one: one of the same order, not the application's.
+            if (ownName.endsWith("ApiErrors") && own.contains("RequestShapeErrors")) continue;
+            // A body envelope or a binder only: it answers no exception, so nothing changes for it.
+            if (!own.contains("@ExceptionHandler")
+                    && !EXCEPTION_HANDLER_BASE.matcher(own).find()) continue;
+            int order = orderAgainstGenerated(own);
+            if (order == ORDERED_BEFORE) continue;
+            java.util.List<String[]> covered = new ArrayList<String[]>();
+            java.util.List<String[]> mayCover = new ArrayList<String[]>();
+            for (String[] g : generated) {
+                Scope scope = covers(advice.group(1), own, g[2]);
+                if (scope == Scope.COVERS) covered.add(g);
+                else if (scope == Scope.MAY) mayCover.add(g);
+            }
+            boolean may = covered.isEmpty();
+            java.util.List<String[]> met = may ? mayCover : covered;
+            if (met.isEmpty()) continue;
+            out.add(answeredBeforeMessage(path, ownName, order == TIED, may, met));
+        }
+        return out;
+    }
+
+    /** The note for one advice of the application's and the new generated ones it meets: name, path, package. */
+    private static String answeredBeforeMessage(
+            String path, String ownName, boolean tied, boolean may, java.util.List<String[]> met) {
+        boolean one = met.size() == 1;
+        java.util.Set<String> packages = new java.util.LinkedHashSet<String>();
+        java.util.List<String> adds = new ArrayList<String>();
+        for (String[] g : met) {
+            packages.add(g[2]);
+            adds.add(g[0] + (one ? " there" : "") + " (" + g[1] + ")");
+        }
+        String it = one ? "it" : "they";
+        String handles = one ? "it handles" : "they handle";
+        String its = one ? "its" : "their";
+        return "[elcore3] " + path + ": an advice of yours "
+                + (tied
+                        ? "at @Order(Ordered.LOWEST_PRECEDENCE - 1), the generated advice's own order,"
+                        : "with no @Order (or the lowest)")
+                + " that " + (may ? "may cover " : "covers ") + String.join(", ", packages)
+                + (may ? " (its scope is not written out as package or class names)" : "")
+                + ". This build adds " + String.join(", ", adds) + (one ? "" : " there")
+                + " at @Order(Ordered.LOWEST_PRECEDENCE - 1): for the controllers in "
+                + (one ? met.get(0)[2] : "those packages") + " and below, yours too, "
+                + (tied
+                        ? "the two orders are the same and Spring consults the advice in no set order, so the"
+                                + " exceptions " + handles + " - not found, conflicts, invalid values - may get " + its
+                        : it + (one ? " answers" : " answer") + " first, so the exceptions " + handles
+                                + " - not found, conflicts, invalid values - get " + its)
+                + " status and problem body, not yours. To keep yours, give " + ownName
+                + " @Order(Ordered.LOWEST_PRECEDENCE - 2), or switch the generated file" + (one ? "" : "s")
+                + " off with suppress: [spring-api-errors] (elasticore-migration-guide.md).";
+    }
+
+    /** An advice annotation and what is inside its parentheses (group 1, null without). */
+    private static final java.util.regex.Pattern ADVICE_ARGUMENTS = java.util.regex.Pattern.compile(
+            "@(?:org\\.springframework\\.web\\.bind\\.annotation\\.)?(?:Rest)?ControllerAdvice\\b"
+                    + "(?:\\s*\\(([^)]*)\\))?");
+
+    /** An advice that handles exceptions by extending Spring MVC's base class, Java or Kotlin. */
+    private static final java.util.regex.Pattern EXCEPTION_HANDLER_BASE =
+            java.util.regex.Pattern.compile("(?:\\bextends|:)\\s*(?:[\\w.]+\\.)?ResponseEntityExceptionHandler\\b");
+
+    private static final java.util.regex.Pattern QUOTED_NAME = java.util.regex.Pattern.compile("\"([\\w.]+)\"");
+    private static final java.util.regex.Pattern CLASS_NAME =
+            java.util.regex.Pattern.compile("([\\w.$]+)\\s*(?:\\.class|::class)");
+
+    /** The attributes of @RestControllerAdvice / @ControllerAdvice that select controllers; name does not. */
+    private static final java.util.Set<String> SELECTORS = new java.util.HashSet<String>(
+            java.util.Arrays.asList("value", "basePackages", "basePackageClasses", "assignableTypes", "annotations"));
+
+    /** Whether an advice answers for the controllers of a package: yes, no, or it may - its scope is not names. */
+    private enum Scope {
+        COVERS,
+        MAY,
+        NOT
+    }
+
+    /**
+     * Whether an advice with these arguments answers for controllers in the
+     * package or below it. Spring takes a controller any selector names: its
+     * package (basePackages, value, basePackageClasses - one over the package
+     * or under it), its type (assignableTypes - read as the package of the
+     * type), or an annotation it carries (RestController, Controller). With no
+     * selector, or only empty ones, every controller. A selector whose value is
+     * not a name - a constant - may cover it.
+     */
+    private static Scope covers(String arguments, String source, String pkg) {
+        if (arguments == null || arguments.trim().isEmpty()) return Scope.COVERS;
+        boolean selects = false;
+        boolean unread = false;
+        for (String part : topLevel(arguments)) {
+            int eq = part.indexOf('=');
+            String key = eq < 0 ? "value" : part.substring(0, eq).trim();
+            if (!SELECTORS.contains(key)) continue;
+            String value = (eq < 0 ? part : part.substring(eq + 1)).trim();
+            String inner = value.replaceAll("^(?:arrayOf\\s*\\(|[\\[{])", "")
+                    .replaceAll("[)\\]}]$", "")
+                    .trim();
+            for (String item : topLevel(inner)) {
+                selects = true;
+                boolean names = key.equals("value") || key.equals("basePackages");
+                java.util.regex.Matcher m = (names ? QUOTED_NAME : CLASS_NAME).matcher(item);
+                if (!m.matches()) {
+                    unread = true;
+                } else if (names || key.equals("basePackageClasses")) {
+                    String p = names ? m.group(1) : packageOfClass(m.group(1), source);
+                    if (p.equals(pkg) || pkg.startsWith(p + ".") || p.startsWith(pkg + ".")) return Scope.COVERS;
+                } else if (key.equals("assignableTypes")) {
+                    String p = packageOfClass(m.group(1), source);
+                    if (p.equals(pkg) || p.startsWith(pkg + ".")) return Scope.COVERS;
+                } else {
+                    String simple = m.group(1).substring(m.group(1).lastIndexOf('.') + 1);
+                    if (simple.equals("RestController") || simple.equals("Controller")) return Scope.COVERS;
+                }
+            }
+        }
+        if (!selects) return Scope.COVERS;
+        return unread ? Scope.MAY : Scope.NOT;
+    }
+
+    /** The parts of an annotation's arguments between the commas outside braces, brackets and parentheses. */
+    private static java.util.List<String> topLevel(String arguments) {
+        java.util.List<String> parts = new ArrayList<String>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < arguments.length(); i++) {
+            char c = arguments.charAt(i);
+            if (c == '{' || c == '[' || c == '(') depth++;
+            else if (c == '}' || c == ']' || c == ')') depth--;
+            else if (c == ',' && depth == 0) {
+                parts.add(arguments.substring(start, i));
+                start = i + 1;
+            }
+        }
+        parts.add(arguments.substring(start));
+        java.util.List<String> out = new ArrayList<String>();
+        for (String p : parts) if (!p.trim().isEmpty()) out.add(p.trim());
+        return out;
+    }
+
+    /** The package of a class a source names: its full name, its import, or the source's own package. */
+    private static String packageOfClass(String reference, String source) {
+        int dot = reference.lastIndexOf('.');
+        if (dot > 0 && Character.isLowerCase(reference.charAt(0))) return reference.substring(0, dot);
+        java.util.regex.Matcher imported = java.util.regex.Pattern.compile(
+                        "(?m)^\\s*import\\s+([\\w.]+)\\." + java.util.regex.Pattern.quote(reference) + "\\s*;?\\s*$")
+                .matcher(source);
+        return imported.find() ? imported.group(1) : quotedPackageOf(source);
     }
 
     private static final java.util.regex.Pattern CLASS_DECLARATION =
@@ -6841,15 +7047,50 @@ public final class RulesGenRunner {
 
     /** No @Order on the class, or the lowest precedence: last in line. */
     private static boolean lastInLine(String text) {
+        return orderAgainstGenerated(text) == LAST;
+    }
+
+    /** Where an advice stands against a generated ApiErrors (LOWEST_PRECEDENCE - 1). */
+    private static final int LAST = 1;
+
+    private static final int TIED = 0;
+    private static final int ORDERED_BEFORE = -1;
+
+    /**
+     * Where an advice's order puts it against a generated ApiErrors: LAST (no
+     * order annotation, or the lowest), TIED (LOWEST_PRECEDENCE - 1, the
+     * generated one's: Spring consults the two in no set order), or
+     * ORDERED_BEFORE - another order, or one the source does not write as an
+     * order annotation (a priority, Ordered implemented), which is taken as
+     * the developer's choice.
+     */
+    private static int orderAgainstGenerated(String text) {
         java.util.regex.Matcher cls = CLASS_DECLARATION.matcher(text);
-        String head = cls.find() ? text.substring(0, cls.start()) : text;
+        boolean declared = cls.find();
+        String head = declared ? text.substring(0, cls.start()) : text;
+        if (head.contains("@Priority")) return ORDERED_BEFORE;
+        if (declared) {
+            int body = text.indexOf('{', cls.start());
+            String declaration = text.substring(cls.start(), body < 0 ? text.length() : body);
+            if (java.util.regex.Pattern.compile("\\bOrdered\\b")
+                    .matcher(declaration)
+                    .find()) return ORDERED_BEFORE;
+        }
         java.util.regex.Matcher m = ORDER.matcher(head);
         String order = null;
         while (m.find()) order = m.group(1).replace(" ", "");
-        if (order == null) return true;
-        return order.endsWith("LOWEST_PRECEDENCE")
-                || order.equals(String.valueOf(Integer.MAX_VALUE))
-                || order.equals("Integer.MAX_VALUE");
+        if (order == null) return LAST;
+        if (order.endsWith("LOWEST_PRECEDENCE")
+                || order.endsWith(String.valueOf(Integer.MAX_VALUE))
+                || order.endsWith("Integer.MAX_VALUE")) {
+            return LAST;
+        }
+        if (order.endsWith("LOWEST_PRECEDENCE-1")
+                || order.endsWith(String.valueOf(Integer.MAX_VALUE - 1))
+                || order.endsWith("Integer.MAX_VALUE-1")) {
+            return TIED;
+        }
+        return ORDERED_BEFORE;
     }
 
     private void keptInUse(String rel, File user) {

@@ -380,6 +380,45 @@ public class MigrationCheckTest {
         assertEquals(new File(project, "build/elasticore/migration-check.md").getPath(), said.get(1));
     }
 
+    /**
+     * An advice of the developer's with no @Order, over every controller (issue 486): the ShopApiErrors the first 3.0
+     * build writes answers before it for the controllers of its package - said, with the two ways out.
+     */
+    @Test
+    public void anAdviceOfYoursThatTheNewApiErrorsAnswersBeforeIsSaid() throws Exception {
+        twoXProject();
+        write(
+                "src/main/java/com/acme/web/HouseErrors.java",
+                String.join(
+                        "\n",
+                        "package com.acme.web;",
+                        "",
+                        "import org.springframework.web.bind.annotation.ExceptionHandler;",
+                        "import org.springframework.web.bind.annotation.RestControllerAdvice;",
+                        "",
+                        "@RestControllerAdvice",
+                        "public class HouseErrors {",
+                        "    @ExceptionHandler(Exception.class)",
+                        "    public String other(Exception e) { return \"INTERNAL\"; }",
+                        "}",
+                        ""));
+        String output = run(true);
+        String report = report();
+        String said = "[elcore3] src/main/java/com/acme/web/HouseErrors.java: an advice of yours with no @Order (or the"
+                + " lowest) that covers com.acme.shop.control. This build adds ShopApiErrors there"
+                + " (src/main/java/com/acme/shop/control/ShopApiErrors.java) at @Order(Ordered.LOWEST_PRECEDENCE - 1)";
+        assertTrue(report.contains("## Also\n") && report.contains("- " + said), report);
+        assertTrue(
+                report.contains("give HouseErrors @Order(Ordered.LOWEST_PRECEDENCE - 2), or switch the generated"
+                        + " file off with suppress: [spring-api-errors]"),
+                report);
+        assertTrue(output.contains(said), output);
+        // Once the build has written it, a check has nothing new to say of it.
+        run(false);
+        run(true);
+        assertFalse(report().contains("HouseErrors.java: an advice of yours"), report());
+    }
+
     /** Each file's status as the check printed it equals what the build then prints. */
     @Test
     public void theBuildDoesWhatTheCheckSaid() throws Exception {
