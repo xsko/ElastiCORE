@@ -140,6 +140,21 @@ keep a parent's field out, mark it `@searchBypass` on the parent (it then leaves
 extend that parent, `@expose` ones too). The check lists each search DTO whose properties differ from
 `.elasticore/generated-base.zip`.
 
+### Kotlin search DTOs declare what the Java ones declare
+
+**Who:** Kotlin over JPA (layered, DDD, hexagonal) with a field of an entity's own declared with a `@dtype` that its search
+compares: an enumeration - `status: OrderStatus @dtype(String)` with `@search(eq)`, `@search(in)`, the equality `@expose`
+derives, or an enumeration of another domain. **What you see:** the search DTO holds the model's type, as the Java one does:
+`var status: OrderStatus? = null` (3.0: `String?`). Unchanged: a bare `@search` (`String`), `@search(isnull)` (`Boolean`), a
+list searched with `in` (`List<String>`), a field a search DTO written in the DSL declares itself, MyBatis, MongoDB and the
+TypeScript client; an embedded value of the entity's own is in no search DTO, in either language. A base type with another
+`@dtype` (`int @dtype(Long)`) changes the same way; its DTO mapper did not compile in 3.0. **REST:** a request sends the
+enumeration's JSON form - for one with a code column its code, the stored value, as before (`"O"`); a value that is no
+constant of it, which found no row in 3.0, is refused when the request is read. **GraphQL** (where it is on): the search
+input's property is the enumeration's GraphQL enum, its constant names (`OPEN`), where 3.0 took a `String`. **What to do:**
+Kotlin code that sets such a property sets the model's type (`searchDTO.status = OrderStatus.OPEN`); a GraphQL client sends
+the constant's name. **The 3.0 behaviour:** no setting.
+
 ### Words search under MyBatis and MongoDB
 
 **Who:** `mode: mybatis` or `mode: mongo` with `@search(words: ...)` on a search DTO field

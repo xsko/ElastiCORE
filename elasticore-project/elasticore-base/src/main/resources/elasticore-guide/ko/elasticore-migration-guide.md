@@ -140,6 +140,21 @@ TypeScript 타입); DSL 에 적고 X 의 것보다 뒤에 만들어지던 검색
 `@expose` 의 것까지 빠집니다). 점검은 속성이 `.elasticore/generated-base.zip` 과 다른
 검색 DTO 를 하나씩 나열합니다.
 
+### Kotlin 검색 DTO 가 Java 와 같은 것을 선언 (Kotlin search DTOs declare what the Java ones declare)
+
+**누구:** JPA 위의 Kotlin(layered, DDD, hexagonal) 에서, 엔티티 고유의 필드를 `@dtype` 으로 선언하고 검색이 그 필드를
+비교하는 경우: 열거형 - `@search(eq)`, `@search(in)`, `@expose` 가 끌어내는 동등 조건, 또는 다른 도메인의 열거형을 단
+`status: OrderStatus @dtype(String)`. **보이는 것:** 검색 DTO 가 Java 와 같이 모델의 타입을 가집니다:
+`var status: OrderStatus? = null` (3.0: `String?`). 바뀌지 않는 것: 값 없는 `@search`(`String`), `@search(isnull)`(`Boolean`),
+`in` 으로 검색하는 리스트(`List<String>`), DSL 로 쓴 검색 DTO 가 스스로 선언한 필드, MyBatis·MongoDB 와 TypeScript
+클라이언트; 엔티티 고유의 임베디드 값은 두 언어 모두 어느 검색 DTO 에도 없습니다. 다른 `@dtype` 을 단 기본 타입
+(`int @dtype(Long)`) 도 같이 바뀌며, 그 DTO 매퍼는 3.0 에서 컴파일되지 않았습니다. **REST:** 요청은 열거형의 JSON 형태를
+보냅니다 - 코드 열이 있는 열거형이면 이전처럼 그 코드, 곧 저장된 값(`"O"`); 열거형의 상수가 아닌 값은 3.0 에서 행을
+찾지 못했고, 이제는 요청을 읽을 때 거절됩니다. **GraphQL**(켜져 있으면): 검색 입력의 속성이 3.0 의 `String` 대신
+열거형의 GraphQL enum, 곧 상수 이름(`OPEN`) 입니다. **할 일:** 그 속성을 설정하는 Kotlin 코드는 모델의 타입을
+설정합니다(`searchDTO.status = OrderStatus.OPEN`); GraphQL 클라이언트는 상수 이름을 보냅니다.
+**3.0 의 동작:** 설정 없음.
+
 ### MyBatis·MongoDB 의 단어 검색 (Words search under MyBatis and MongoDB)
 
 **누구:** 검색 DTO 필드에 `@search(words: ...)` 가 있는 `mode: mybatis` 또는 `mode: mongo`

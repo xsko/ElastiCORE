@@ -424,20 +424,35 @@ public class SearchDtoTest {
     }
 
     /**
-     * Kotlin keeps the @dtype: its toSpec reads the property into an untyped local that equal and in take whatever
-     * its type, so it compiled and searched, and its requests keep their types.
+     * Kotlin declares what Java declares: the model's type for a property toSpec compares, the @dtype for a bare
+     * @search. One model, one search API (KotlinSearchDtoMatchesJavaTest compares whole files).
      */
     @Test
-    public void ownFieldWithADtoType_kotlinKeepsTheDtoType() {
+    public void ownFieldWithADtoType_kotlinDeclaresWhatJavaDeclares() {
         String kt = new RuleEngine()
                 .templateSet(SourceCode.TemplateSet.KOTLIN)
                 .register(new SearchDtoBaseRules())
                 .run(
-                        exposed("Order").addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)")),
+                        exposed("Order")
+                                .addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)"))
+                                .addField(loader.parse("bare", "OrderStatus @dtype(String) @search")),
                         "srchdto")
                 .renderFieldBlock(1);
-        assertTrue(kt.contains("status: String?"), kt);
-        assertFalse(kt.contains("OrderStatus"), kt);
+        assertTrue(kt.contains("status: OrderStatus?"), kt);
+        assertTrue(kt.contains("bare: String?"), kt);
+        // Over MongoDB and MyBatis the Kotlin search DTO keeps the @dtype, as the Java one does.
+        for (String mode : new String[] {"mybatis", "mongo"}) {
+            String other = new RuleEngine()
+                    .templateSet(SourceCode.TemplateSet.KOTLIN)
+                    .register(new SearchDtoBaseRules())
+                    .run(
+                            exposed("Order")
+                                    .config("mode", mode)
+                                    .addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)")),
+                            "srchdto")
+                    .renderFieldBlock(1);
+            assertTrue(other.contains("status: String?"), mode + ": " + other);
+        }
     }
 
     /** The TypeScript client keeps the value's DTO: it has no interface of its own for an embedded value. */

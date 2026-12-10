@@ -71,14 +71,15 @@ public class SearchDtoBaseRules implements CodeRules {
      * declared: a bare @search ("auto"), which toSpec hands to setSpec(sp, name, String); an emptiness check (a
      * Boolean); a plain property, which toSpec does not read; a field a search DTO the developer wrote declares
      * itself, with the type it was written with (issue 483); and a @dtype toSpec already took - the model's own
-     * type spelled out in full, or its primitive (int for Integer). The Java code over JPA only: MyBatis and
-     * MongoDB read the property as it is declared, the TypeScript client describes the JSON with its own types,
-     * the 2.x-compatible output is left as it was, and so is the Kotlin code, whose toSpec reads the property
-     * into an untyped local that equal and in take whatever its type.
+     * type spelled out in full, or its primitive (int for Integer). The Java and Kotlin code over JPA, so one
+     * model gives one search API in both languages - the Kotlin toSpec reads the property into an untyped local
+     * and compiled either way, but declared String where Java declares OrderStatus. MyBatis and MongoDB read the
+     * property as it is declared, the TypeScript client describes the JSON with its own types, and the
+     * 2.x-compatible output is left as it was.
      */
     static boolean readByToSpecAsTheModelType(EntitySpec e, FieldSpec f) {
         SourceCode c = ctx(e);
-        if (c.compatible() || c.syntax() != Syntax.JAVA) return false;
+        if (c.compatible() || c.syntax() == Syntax.TYPESCRIPT) return false;
         if (sameTypeAsTheModel(f.dtoTypeName(), f.typeName())) return false;
         // The search DTO an entity gets (@expose, entity @dto) holds the entity's non-base fields as its own
         // items, so only a search DTO the developer wrote declares fields of its own.

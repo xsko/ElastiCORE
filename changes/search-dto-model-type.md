@@ -14,14 +14,13 @@
   `setSpec(sp, name, String)` and which keeps `String`; an emptiness check; a plain property; a field a search DTO written
   in the DSL declares itself (issue 483); a `@dtype` `toSpec` already took (the model's type written in full, or its
   primitive - `int` for `Integer`); MyBatis and MongoDB, which read the property as declared and compiled; the TypeScript
-  client; the 2.x-compatible output. The Kotlin code keeps the `@dtype` too: its `toSpec` reads the property into an
-  untyped local that `equal` and `in` take whatever its type, so it compiled and searched, and its requests keep their
-  types. The search DTO an entity gets holds its non-base fields as its own items (`declaredInDto`), so a search DTO
+  client; the 2.x-compatible output. The Kotlin code declares the same since `kotlin-search-dto-matches-java.md` (3.1;
+  release/3.0 keeps the `@dtype` there). The search DTO an entity gets holds its non-base fields as its own items (`declaredInDto`), so a search DTO
   marked `@autogen` is read as the entity's. The #483 fragment (`child-dto-inherited-dtype.md`) says so for the Java code.
 - Checked: `SearchDtoTest.ownFieldWithADtoType_keepsTheModelTypeToSpecReads` (fails before: `private String status;`),
   `ownFieldWithADtoType_autoConditionKeepsTheDtoType`, `ownFieldWithADtoType_mybatisMongoAndTypeScriptKeepTheDtoType`,
-  `ownFieldWithADtoType_kotlinKeepsTheDtoType`, `ownFieldWithADtoTypeToSpecTakes_keepsIt`,
+  `ownFieldWithADtoTypeToSpecTakes_keepsIt`,
   `declaredFieldWithADtoType_takesTheDtoType`, `MapperSpecTest.ownFieldWithADtoType_searchDtoDeclaresWhatToSpecReads`. A
   throwaway layered project (a JPA, a MyBatis and a MongoDB domain): `compileJava` had 4 errors and has none, a
-  `@DataJpaTest` found the row by `{"status":"O"}`; the Kotlin search DTOs keep `String`.
+  `@DataJpaTest` found the row by `{"status":"O"}`.
 - Files: `SearchDtoBaseRules.java`, `SearchDtoTest.java`, `MapperSpecTest.java`, `changes/child-dto-inherited-dtype.md`.

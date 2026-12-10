@@ -36,7 +36,7 @@
     with RoleInput of ...RoleDTO - the REST search takes it`). The REST search still takes the property. The env guide
     (en, ko) says so.
 - Unchanged: the parent's own search DTO (`roleRoleId`) and the search DTO of every entity without a parent; a field of
-  the entity's own keeps its `@dtype` there, except in the Java code over JPA, where a property `toSpec` compares is
+  the entity's own keeps its `@dtype` there, except in the Java and Kotlin code over JPA, where a property `toSpec` compares is
   declared with the model's type (`search-dto-model-type.md`), and one a search DTO declares itself keeps its `@dtype`.
   The TypeScript client: its search DTO
   sends an inherited relation by its key (`role?: { roleId: string }`) as before, and keeps `homeAddr?: AddressDTO` -
