@@ -135,7 +135,8 @@ public class JpaServiceCompatFileRules implements CodeRules {
         String pkDtoInfo = fromDto.toString();
         String pkDtoInfo2 = fromArgs.toString();
         if (count > 1) {
-            String identity = String.format("%sIdentity", e.getName());
+            // A child's inherited key is its parent's class (issue 509).
+            String identity = e.identityClassName();
             pkDtoInfo = String.format("new %s(%s)", identity, fromDto);
             pkDtoInfo2 = String.format("new %s(%s)", identity, fromArgs);
             c.varLine("importList", "%s.%s", e.pkg("entity"), identity);
