@@ -98,18 +98,20 @@ public final class AnnoCode {
         }
 
         String render(NameStyle style) {
-            String open = style.syntax() == Syntax.KOTLIN ? "[" : "{";
-            String close = style.syntax() == Syntax.KOTLIN ? "]" : "}";
+            return render(style, true);
+        }
+
+        /** The list, or without its brackets only its entries: how Kotlin passes a vararg. */
+        String render(NameStyle style, boolean bracketed) {
+            boolean kotlin = style != null && style.syntax() == Syntax.KOTLIN;
+            String open = !bracketed ? "" : kotlin ? "[" : "{";
+            String close = !bracketed ? "" : kotlin ? "]" : "}";
             if (items.isEmpty()) return open + close;
             StringBuilder sb = new StringBuilder(open);
             for (int i = 0; i < items.size(); i++) {
                 boolean first = i == 0;
                 boolean last = i == items.size() - 1;
-                String text = items.get(i).render(style);
-                // Nested as an argument, Kotlin writes a constructor call.
-                if (style.syntax() == Syntax.KOTLIN && text.startsWith("@")) {
-                    text = text.substring(1);
-                }
+                String text = nested(items.get(i), style);
                 if (inline) {
                     if (!first) sb.append(", ");
                     sb.append(text);
@@ -315,9 +317,22 @@ public final class AnnoCode {
 
     /** An attribute's value, rendered now that the naming style is known. */
     private static String value(Object v, NameStyle style) {
-        if (v instanceof AnnoCode) return ((AnnoCode) v).render(style);
+        if (v instanceof AnnoCode) return nested((AnnoCode) v, style);
         if (v instanceof AnnoList) return ((AnnoList) v).render(style);
         return String.valueOf(v);
+    }
+
+    /**
+     * An annotation written inside another one, as an attribute's value or a list's entry. Kotlin
+     * writes it as a constructor call, without the @ - column = Column(name = "x") inside an
+     * AttributeOverride; Java keeps the @.
+     */
+    private static String nested(AnnoCode a, NameStyle style) {
+        String text = a.render(style);
+        if (style != null && style.syntax() == Syntax.KOTLIN && text.startsWith("@")) {
+            return text.substring(1);
+        }
+        return text;
     }
 
     /** How this annotation is written: its full name, or its simple one. */
@@ -439,7 +454,10 @@ public final class AnnoCode {
             return rawLine;
         }
         if (valueList != null) {
-            return String.format("@%s(%s)", name(style), valueList.render(style));
+            // An array as the single value is a vararg in Kotlin - @AttributeOverrides(AttributeOverride(...), ...);
+            // an array literal there does not compile.
+            boolean kotlin = style != null && style.syntax() == Syntax.KOTLIN;
+            return String.format("@%s(%s)", name(style), valueList.render(style, !kotlin));
         }
         if (singleValue != null) {
             return String.format("@%s(%s)", name(style), singleValue);
