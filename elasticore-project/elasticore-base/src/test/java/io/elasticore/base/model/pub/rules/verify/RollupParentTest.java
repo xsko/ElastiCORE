@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * extends X wherever the 3.0 code asks for the parent - an @abstract(entity) above X is above the entity too, and
  * MyBatis refuses the table inheritance - but not over MongoDB, whose 2.x generator follows @extend alone, and not
  * with a key of its own. The class lines themselves are EntityFileV3Test's, KotlinEntityFileTest's and
- * SignInAndReferencesTest's.
+ * SignInAndReferencesTest's. Also the key class a child without a key of its own is found by (issue 509).
  */
 public class RollupParentTest {
 
@@ -166,6 +167,47 @@ public class RollupParentTest {
         assertTrue(kt.contains("class RpCardPayment : java.io.Serializable {"), kt);
     }
 
+    /**
+     * Issue 509: a child of a parent with a composite key, through @extend or @rollup, has no key of its own. The
+     * 2.x-compatible service wrapped the inherited key in a &lt;Child&gt;Identity nothing writes (2.x writes one
+     * without fields, which does not compile either); it is the parent's PairIdentity, the id type Hibernate gives
+     * the child.
+     */
+    @Test
+    public void aChildOfACompositeKeyIsFoundByItsParentsKeyClass() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Pair:",
+                "    meta: entity @expose",
+                "    fields:",
+                "      leftId: string(10) @id",
+                "      rightId: string(10) @id",
+                "      pairNm: string(50)",
+                "",
+                "  PairChild:",
+                "    meta: entity @expose @extend(Pair)",
+                "    fields:",
+                "      note: string(100)",
+                "",
+                "  PairRoll:",
+                "    meta: entity @expose @rollup(entity=Pair, type=ROLL)",
+                "    fields:",
+                "      memo: string(100)",
+                "");
+        File project = project(model, "jpa");
+        run(project, "java", 0, "elasticore.rules.v2");
+        found(project, "PairIdentity.java");
+        for (String child : new String[] {"PairChild", "PairRoll"}) {
+            String service = found(project, child + "CoreService.java");
+            assertTrue(service.contains("import io.acme.rpdesk.entity.PairIdentity;"), service);
+            assertTrue(service.contains("findById(new PairIdentity(leftId ,rightId))"), service);
+            assertFalse(service.contains(child + "Identity"), service);
+        }
+        String parent = found(project, "PairCoreService.java");
+        assertTrue(parent.contains("findById(new PairIdentity(leftId ,rightId))"), parent);
+    }
+
     private File project(String model, String mode) throws IOException {
         File project = Files.createTempDirectory("elcore-rollup-parent").toFile();
         projects.add(project);
@@ -197,6 +239,11 @@ public class RollupParentTest {
 
     /** One layered 3.0 run, its exit code checked; what it said, echoed. */
     private static String run(File project, String language, int expected) throws Exception {
+        return run(project, language, expected, "elasticore.rules.v3");
+    }
+
+    /** The same run, for the output that property names (elasticore.rules.v2: the 2.x-compatible one). */
+    private static String run(File project, String language, int expected, String output) throws Exception {
         String[] keys = {
             "elasticore.base.path",
             "elasticore.architecture",
@@ -217,7 +264,7 @@ public class RollupParentTest {
             System.setProperty("elasticore.architecture", "layered");
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
-            System.setProperty("elasticore.rules.v3", "true");
+            System.setProperty(output, "true");
             status = RulesGenRunner.run(new String[0]);
         } finally {
             System.setOut(out);

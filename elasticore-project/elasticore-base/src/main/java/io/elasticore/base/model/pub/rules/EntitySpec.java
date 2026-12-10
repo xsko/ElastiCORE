@@ -680,6 +680,28 @@ public final class EntitySpec {
         return out;
     }
 
+    /**
+     * The class a composite key is written as: the entity's own &lt;Entity&gt;Identity, or, for an entity without a key
+     * of its own (an @extend or @rollup child), that of the model that declared every key field it inherits -
+     * Hibernate gives a child its root's id type, and only the root's class is written. 2.x named a
+     * &lt;Child&gt;Identity, wrote it without fields, and the project did not compile (issue 509).
+     */
+    public String identityClassName() {
+        String owner = null;
+        if (pkCount() == 0) {
+            for (FieldSpec f : allFields()) {
+                if (!f.hasDsl("id") && !f.hasDsl("pk")) continue;
+                String declaring = f.declaringName();
+                if (declaring == null || (owner != null && !owner.equals(declaring))) {
+                    owner = null;
+                    break;
+                }
+                owner = declaring;
+            }
+        }
+        return (owner == null ? name : owner) + "Identity";
+    }
+
     // ---- entity meta annotations (meta: entity @expose @readonly ...) ----
 
     private final java.util.Map<String, String> metaAnnotations =

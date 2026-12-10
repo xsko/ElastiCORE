@@ -4,6 +4,7 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.module.AbstractModelLoader;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +18,14 @@ public class ServiceCompatFileTest {
     private static class TestLoader extends AbstractModelLoader {
         Field parse(String name, String fieldLine) {
             return super.parseFieldLine(name, fieldLine, null);
+        }
+
+        /** A field as the model of that name declares it: a parent's field, as its child inherits it. */
+        Field parse(String name, String fieldLine, String declaredBy) {
+            java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
+                    new java.util.HashMap<String, io.elasticore.base.model.core.Annotation>();
+            meta.put("name", io.elasticore.base.model.core.Annotation.create("name", declaredBy));
+            return super.parseFieldLine(name, fieldLine, io.elasticore.base.model.MetaInfo.creat(null, meta, null));
         }
     }
 
@@ -117,5 +126,44 @@ public class ServiceCompatFileTest {
         assertTrue(out.contains("import io.elasticore.blueprint.domain.shop.entity.OrderIdentity;"), out);
         assertTrue(out.contains("public boolean deleteById(Long orderId ,Integer lineNo)"), out);
         assertTrue(out.contains("deleteById(new OrderIdentity(orderId ,lineNo));"), out);
+    }
+
+    /**
+     * Issue 509: a child without a key of its own wraps the composite key it inherits in the class of the model that
+     * declared it, which is the class written - not a &lt;Child&gt;Identity nothing writes.
+     */
+    @Test
+    public void inheritedCompositeKey_isWrappedInTheParentsIdentity() {
+        EntitySpec e = base("OrderPart")
+                .meta("service", null)
+                .parent("Order")
+                .addField(loader.parse("note", "string(100)"))
+                .addAllField(loader.parse("orderId", "long @id", "Order"))
+                .addAllField(loader.parse("lineNo", "int @id", "Order"))
+                .addAllField(loader.parse("note", "string(100)", "OrderPart"));
+        String out = run(e).render();
+
+        assertTrue(out.contains("import io.elasticore.blueprint.domain.shop.entity.OrderIdentity;"), out);
+        assertTrue(out.contains("deleteById(new OrderIdentity(orderId ,lineNo));"), out);
+        assertFalse(out.contains("OrderPartIdentity"), out);
+        assertEquals("OrderIdentity", e.identityClassName());
+    }
+
+    /** Key fields of two models, or of none known, leave the entity's own name, as before. */
+    @Test
+    public void inheritedCompositeKey_ofNoSingleModelKeepsTheEntitysName() {
+        EntitySpec mixed = base("OrderPart")
+                .addField(loader.parse("note", "string(100)"))
+                .addAllField(loader.parse("orderId", "long @id", "Order"))
+                .addAllField(loader.parse("lineNo", "int @id", "OrderBase"));
+        assertEquals("OrderPartIdentity", mixed.identityClassName());
+        EntitySpec unknown = base("OrderPart")
+                .addField(loader.parse("note", "string(100)"))
+                .addAllField(loader.parse("orderId", "long @id"))
+                .addAllField(loader.parse("lineNo", "int @id"));
+        assertEquals("OrderPartIdentity", unknown.identityClassName());
+        EntitySpec own =
+                base("Order").addField(loader.parse("orderId", "long @id")).addField(loader.parse("lineNo", "int @id"));
+        assertEquals("OrderIdentity", own.identityClassName());
     }
 }
