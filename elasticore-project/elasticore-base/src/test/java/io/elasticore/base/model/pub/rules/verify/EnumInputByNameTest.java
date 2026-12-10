@@ -86,7 +86,7 @@ public class EnumInputByNameTest {
         Run on = generate(MODEL, "true", "layered", "java", "v2", "jpa");
         Run off = generate(MODEL, null, "layered", "java", "v2", "jpa");
         try {
-            assertEquals(off.read("ApprovalStatus.java"), on.read("ApprovalStatus.java"));
+            assertEquals(withoutStamp(off.read("ApprovalStatus.java")), withoutStamp(on.read("ApprovalStatus.java")));
             assertFalse(on.anyContains(FROM_JSON));
             assertFalse(on.log.contains("enumInputByName"), on.log);
         } finally {
@@ -256,6 +256,11 @@ public class EnumInputByNameTest {
         String log = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
         out.print(log);
         return new Run(project, status, log);
+    }
+
+    /** The source without its "//ecd:" line, which carries the time it was written. */
+    private static String withoutStamp(String src) {
+        return src.replaceAll("(?m)^//ecd:.*\n", "");
     }
 
     private static boolean anyFileContains(File dir, String text) throws Exception {
