@@ -5,6 +5,7 @@ import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.util.StringUtils;
 
@@ -492,6 +493,17 @@ public class JpaEntityBaseRules implements CodeRules {
         ctx(e).addImport(JPA, "FetchType");
         ctx(e).addImport(JPA, "JoinColumn");
         String joinColumn = AnnoCode.of(JPA, "JoinColumn").val("name", "map_seq").render();
+        // joinColumns is an array of annotations. Java takes the one as it is; Kotlin writes the array in
+        // brackets and the annotation in it as a constructor call - joinColumns = [JoinColumn(name = "map_seq")].
+        // Over JPA only: MyBatis and MongoDB take the jakarta annotations off, and their entities stay as they were.
+        if (ctx(e).syntax() == Syntax.KOTLIN
+                && RulesConfig.persistenceOfMode(e.config("mode")) == RulesConfig.Persistence.JPA) {
+            joinColumn = String.format("[%s]", joinColumn.substring(1));
+            // Kotlin writes the field of a List<Color> property as java.util.List<? extends Color> (javap), which
+            // Hibernate refuses to map ("declared with a raw type"). @JvmSuppressWildcards writes List<Color>;
+            // the property is still a List, so the mapper and code that assign one are unchanged.
+            ctx(e).field(f).type(String.format("List<@JvmSuppressWildcards %s>", f.coreItemType()));
+        }
         ctx(e).field(f)
               // 2.x's extra space after "(" here is a genuine template quirk;
               // AnnoCode always renders "(attr" with none, so this one line

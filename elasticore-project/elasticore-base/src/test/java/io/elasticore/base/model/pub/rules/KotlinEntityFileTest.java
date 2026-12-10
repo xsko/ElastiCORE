@@ -159,6 +159,40 @@ public class KotlinEntityFileTest {
     }
 
     /**
+     * tags: List&lt;Color&gt; of an enum is an element collection whose table joins by map_seq. joinColumns is an
+     * array: Kotlin writes it in brackets, the annotation in it as a constructor call. Java's form,
+     * joinColumns = @JoinColumn(...), did not compile in Kotlin. The property stays a List; its field is written
+     * List&lt;Color&gt;, which Hibernate maps, rather than List&lt;? extends Color&gt;, which it refused.
+     */
+    @Test
+    public void enumList_joinColumnsIsAKotlinArray() {
+        EntitySpec e = bookmark().knownEnum("Color", "2", true).addField(loader.parse("tags", "List<Color>"));
+
+        String out = render(e);
+
+        assertTrue(
+                out.contains(
+                        "@CollectionTable(name = \"bookmark_tags\", joinColumns = [JoinColumn(name = \"map_seq\")])"),
+                out);
+        assertFalse(out.contains("joinColumns = @JoinColumn"), out);
+        assertTrue(out.contains("var tags: List<@JvmSuppressWildcards Color>? = null"), out);
+    }
+
+    /** Over MyBatis and MongoDB the entity keeps List&lt;Color&gt; as before: they map no element collection. */
+    @Test
+    public void enumList_outsideJpaIsAsBefore() {
+        for (String mode : new String[] {"mybatis", "mongo"}) {
+            EntitySpec e = bookmark()
+                    .config("mode", mode)
+                    .knownEnum("Color", "2", true)
+                    .addField(loader.parse("tags", "List<Color>"));
+            String out = render(e);
+            assertTrue(out.contains("var tags: List<Color>? = null"), mode + ": " + out);
+            assertTrue(out.contains("joinColumns = @JoinColumn(name = \"map_seq\")"), mode + ": " + out);
+        }
+    }
+
+    /**
      * Lombok is a Java annotation processor and does nothing for Kotlin, which
      * has its own accessors - so the accessor rule is not in this bundle.
      */
