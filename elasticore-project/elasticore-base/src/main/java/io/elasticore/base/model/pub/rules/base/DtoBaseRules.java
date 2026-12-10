@@ -125,11 +125,18 @@ public class DtoBaseRules implements CodeRules {
 
     /**
      * A field that names its DTO type is declared with that type: a relation
-     * appears as the counterpart's DTO, not as the entity.
+     * appears as the counterpart's DTO, not as the entity. In the 3.0 code a
+     * base type the model's type does not convert to and back without loss -
+     * code: string(20) @dtype(Integer) - is not used (BaseTypeDtype).
      */
     @Rule(value = "dto-type", target = "dto", order = 1)
     void dtoType(EntitySpec e, FieldSpec f) {
         String declared = f.dtoTypeName();
+        if (BaseTypeDtype.keepsTheModelType(e, f, ctx(e))) return;
+        if (BaseTypeDtype.applies(ctx(e)) && BaseTypeDtype.namesAnotherBaseType(f)) {
+            ctx(e).field(f).type(BaseTypeDtype.declaredType(f));
+            return;
+        }
         if (declared != null && !declared.isEmpty()) {
             ctx(e).field(f).type(declared);
         }

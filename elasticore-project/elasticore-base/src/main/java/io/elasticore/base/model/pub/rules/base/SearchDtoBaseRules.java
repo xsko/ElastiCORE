@@ -36,6 +36,7 @@ public class SearchDtoBaseRules implements CodeRules {
     void dtoType(EntitySpec e, FieldSpec f) {
         String declared = f.dtoTypeName();
         if (inheritedKeepsTheModelType(e, f)) return;
+        if (searchedByTheModelType(e, f)) return;
         if (readByToSpecAsTheModelType(e, f)) return;
         if (declared != null && !declared.isEmpty()) {
             ctx(e).field(f).type(declared);
@@ -92,6 +93,23 @@ public class SearchDtoBaseRules implements CodeRules {
         return kind != SearchProperty.Kind.PLAIN
                 && kind != SearchProperty.Kind.EMPTY
                 && !"auto".equals(properties.get(0).op());
+    }
+
+    /**
+     * Whether a field whose @dtype names another base type (BaseTypeDtype) is searched by the model's type, honoured
+     * in the DTO or not: qty: int @dtype(Long) @search(between) is Integer qtyFrom and Integer qtyTo. That is the
+     * type the JPA toSpec, the MyBatis SQL and the MongoDB query compare with the column; with the @dtype, MyBatis and
+     * MongoDB called trim() on code: string(20) @dtype(Integer), and the two ends of a range differed, in Java and
+     * Kotlin alike. Kept: a bare @search over JPA whose @dtype is String, which toSpec hands to setSpec(sp, name,
+     * String). The 3.0 code, and a TypeScript client of it, only.
+     */
+    static boolean searchedByTheModelType(EntitySpec e, FieldSpec f) {
+        SourceCode c = ctx(e);
+        if (!BaseTypeDtype.applies(c) || !BaseTypeDtype.namesAnotherBaseType(f)) return false;
+        if (RulesConfig.persistenceOfMode(e.config("mode")) != RulesConfig.Persistence.JPA) return true;
+        if (!"String".equals(BaseTypeDtype.baseType(f.dtoTypeName()))) return true;
+        java.util.List<SearchProperty> properties = decide(c, e, f).properties;
+        return properties.isEmpty() || !"auto".equals(properties.get(0).op());
     }
 
     /** The wrapper each primitive boxes to: a @dtype(int) on an Integer is the model's own type. */
