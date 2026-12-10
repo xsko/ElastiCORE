@@ -206,6 +206,14 @@ public class MapperBaseRules implements CodeRules {
 
         if (f.hasDsl("forceupdate")) {
             String value = conv.method == null ? read : String.format("%s(%s)", conv.method, read);
+            // A value converted on the way (BaseTypeDtype), null staying null.
+            if (conv.method == null && conv.func != null) {
+                value = syntax == Syntax.KOTLIN
+                        ? String.format("%s?.let(%s)", read, syntax.lambda("e", conv.func))
+                        : String.format(
+                                "java.util.Optional.ofNullable(%s).map(%s).orElse(null)",
+                                read, syntax.lambda("e", conv.func));
+            }
             code.line(block, "        %s", syntax.statement(syntax.setter(target, f.name(), value)));
             return;
         }
@@ -533,7 +541,12 @@ public class MapperBaseRules implements CodeRules {
      * drops out of the method entirely.
      */
     private Conversion conversion(EntitySpec e, FieldSpec f, boolean toDto, boolean withEntityManager) {
-        if (f.isBaseType()) return Conversion.PLAIN;
+        if (f.isBaseType()) {
+            // A @dtype of another base type the 3.0 code honours is converted, both ways (BaseTypeDtype). The DTO's
+            // field says it: the way back walks the entity's fields, which may not carry the DTO's @dtype.
+            String value = BaseTypeDtype.conversion(ctx(e), toDto ? f : dtoFieldNamed(e, f.name()), toDto);
+            return value == null ? Conversion.PLAIN : Conversion.of(null, value);
+        }
 
         // @dtype names the DTO-side type explicitly and may itself be a list.
         String declared = f.dslValue("dtype");
@@ -580,6 +593,14 @@ public class MapperBaseRules implements CodeRules {
             return Conversion.PLAIN;
         }
         return Conversion.SKIP;
+    }
+
+    /** The DTO's field of that name, or null. */
+    private static FieldSpec dtoFieldNamed(EntitySpec e, String name) {
+        for (FieldSpec d : e.dtoFields()) {
+            if (d.name().equals(name)) return d;
+        }
+        return null;
     }
 
     /**

@@ -677,6 +677,19 @@ DTO 전환시 사용할 타입 명시.
 articles: List<Article> @dtype(List<ArticleDTO>)
 ```
 
+필드 자신의 타입과 다른 기본 타입을 `@dtype` 으로 주면(3.0 코드), 필드 타입이 그 타입으로 바뀌었다가 손실 없이 돌아올 수 있을 때만 쓴다. 그때 매퍼가 양쪽으로 변환하고, 필드 타입에 담을 수 없는 값(`int` 를 넘는 `Long`, 숫자가 아닌 문자열)은 다른 값으로 저장되지 않고 오류가 난다.
+
+| 필드 타입 | 쓰는 `@dtype` |
+|------|------|
+| `int` | `Long`, `Double`, `BigDecimal`, `BigInteger`, `String` |
+| `long` | `BigDecimal`, `BigInteger`, `String` |
+| `float` | `Double`, `String` |
+| `double` | `String` |
+| `BigInteger` | `BigDecimal`, `String` |
+| `decimal` | `String` |
+
+그 밖의 조합 - `code: string(20) @dtype(Integer)`, `total: long @dtype(Integer)`, `price: double @dtype(BigDecimal)` - 은 쓰지 않는다: DTO 는 필드 타입을 그대로 두고, 빌드가 필드마다 한 번 경고한다. 검색 DTO 는 어느 쪽이든 필드 타입으로 검색한다(JPA 에서 조건 없는 `@search` 는 `String` `@dtype` 을 유지). 엔티티에 없는 DTO 필드는 적은 `@dtype` 그대로이고, 2.x 호환 출력(`output = 'v2'`)은 바뀌지 않는다.
+
 #### @fetchjoin
 > **동작:** JPA · **안 됨:** MyBatis (mode: mybatis) - to-one 관계는 어차피 한 단계 모두 조인됨 (생성 안 됨)
 N+1 방지를 위한 JOIN FETCH. Service의 `withJoinFetches()`에서 적용 - 페이지 검색(`findBySearch`)이 씀. count 쿼리에서 자동 제외.

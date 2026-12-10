@@ -677,6 +677,19 @@ Names the type to use when converting to a DTO.
 articles: List<Article> @dtype(List<ArticleDTO>)
 ```
 
+A `@dtype` naming another base type than the field's own (3.0 code) is used only when the field's type converts to it and back without loss. The mapper then converts both ways; a value the field's type cannot hold (a `Long` beyond an `int`, text that is no number) fails with an error instead of being saved as another value.
+
+| Field type | `@dtype` used |
+|------|------|
+| `int` | `Long`, `Double`, `BigDecimal`, `BigInteger`, `String` |
+| `long` | `BigDecimal`, `BigInteger`, `String` |
+| `float` | `Double`, `String` |
+| `double` | `String` |
+| `BigInteger` | `BigDecimal`, `String` |
+| `decimal` | `String` |
+
+Any other pair - `code: string(20) @dtype(Integer)`, `total: long @dtype(Integer)`, `price: double @dtype(BigDecimal)` - is not used: the DTO keeps the field's type, and the build warns once per field. A search DTO searches by the field's type either way (over JPA a bare `@search` keeps a `String` `@dtype`). A DTO field the entity does not have keeps its `@dtype` as written, and the 2.x-compatible output (`output = 'v2'`) is unchanged.
+
 #### @fetchjoin
 > **Works in:** JPA · **Not in:** MyBatis (mode: mybatis) - every to-one relation is joined one level anyway (not generated)
 JOIN FETCH to avoid N+1. Applied in the Service's `withJoinFetches()` - used by the page search (`findBySearch`). Automatically excluded from the count query.
