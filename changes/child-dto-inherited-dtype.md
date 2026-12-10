@@ -36,7 +36,9 @@
     with RoleInput of ...RoleDTO - the REST search takes it`). The REST search still takes the property. The env guide
     (en, ko) says so.
 - Unchanged: the parent's own search DTO (`roleRoleId`) and the search DTO of every entity without a parent; a field of
-  the entity's own and one a search DTO declares itself keep their `@dtype` there. The TypeScript client: its search DTO
+  the entity's own keeps its `@dtype` there, except in the Java code over JPA, where a property `toSpec` compares is
+  declared with the model's type (`search-dto-model-type.md`), and one a search DTO declares itself keeps its `@dtype`.
+  The TypeScript client: its search DTO
   sends an inherited relation by its key (`role?: { roleId: string }`) as before, and keeps `homeAddr?: AddressDTO` -
   a layered project's client has no interface for the embedded value itself. The entity, MyBatis and MongoDB files,
   which declare the model type (`registerFieldTypeImport`, as before). A field a rule takes out of a file imports what it
@@ -53,7 +55,7 @@
   reads `Role role = searchDTO.getRole();`, the parent's search DTO keeps `roleRoleId`; a `@rollup(entity=Payment)`
   entity's search DTO holds `Member payer` and its DTO imports `MemberDTO`. The test now leaves the generator's static
   model context as it found it. `SearchDtoTest` (an inherited field and a rollup target's field keep the model's type; a
-  field of the entity's own, one the search DTO declares, and the TypeScript client keep `@dtype`), `MapperSpecTest`
+  field the search DTO declares and the TypeScript client keep `@dtype`), `MapperSpecTest`
   (the search DTO declares the type `toSpec` reads), `KotlinDtoFileTest` (a field declared with its `@dtype` does not
   import the model type; a `@dtype` naming an enum of the domain imports it), `GraphQlSearchInputTest` (the inherited
   model's clashing properties - an entity, an embedded value, a list of entities - are left out and said, the DTO's
