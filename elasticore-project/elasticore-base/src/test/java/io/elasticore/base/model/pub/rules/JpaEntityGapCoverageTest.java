@@ -111,6 +111,8 @@ public class JpaEntityGapCoverageTest {
         assertTrue(out.contains("  @AttributeOverride(name = \"zipCode\", column = @Column(name = \"home_zip_code\"))"), out);
         assertTrue(out.contains(" , @AttributeOverride(name = \"street\", column = @Column(name = \"home_street\"))"), out);
         assertTrue(out.contains("})"), out);
+        // Java nests the column as an annotation, @ and all (Kotlin writes Column(...), KotlinEntityFileTest).
+        assertTrue(out.contains("column = @Column(name = \"home_street\")"), out);
         // an embedded field gets no relation annotation
         assertFalse(out.contains("@ManyToOne"), out);
     }

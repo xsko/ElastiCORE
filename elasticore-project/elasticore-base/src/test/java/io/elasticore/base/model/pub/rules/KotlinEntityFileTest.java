@@ -132,6 +132,33 @@ public class KotlinEntityFileTest {
     }
 
     /**
+     * shipTo: Address @embedded(ship): each column of the embedded value is renamed by an AttributeOverride. Kotlin
+     * writes an annotation inside another one as a constructor call - column = Column(...) - and passes the array
+     * value of @AttributeOverrides as a vararg, without brackets. Written as Java writes them (column = @Column(...),
+     * @AttributeOverrides([...])) the entity did not compile.
+     */
+    @Test
+    public void embeddedWithPrefix_isWrittenAsKotlinWritesNestedAnnotations() {
+        EntitySpec e = bookmark()
+                .knownEntity("Address")
+                .knownEmbeddable("Address", java.util.Arrays.asList("zipCode", "street"))
+                .addField(loader.parse("shipTo", "Address @embedded(ship)"));
+
+        String out = render(e);
+
+        assertTrue(out.contains("@AttributeOverrides(\n"), out);
+        assertTrue(
+                out.contains(" AttributeOverride(name = \"zipCode\", column = Column(name = \"ship_zip_code\"))\n"),
+                out);
+        assertTrue(
+                out.contains(", AttributeOverride(name = \"street\", column = Column(name = \"ship_street\"))\n"), out);
+        assertFalse(out.contains("@AttributeOverrides(["), out);
+        assertFalse(out.contains("])"), out);
+        assertFalse(out.contains("@Column(name = \"ship_"), out);
+        assertTrue(out.contains("import jakarta.persistence.AttributeOverride\n"), out);
+    }
+
+    /**
      * Lombok is a Java annotation processor and does nothing for Kotlin, which
      * has its own accessors - so the accessor rule is not in this bundle.
      */
