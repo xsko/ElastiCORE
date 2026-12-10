@@ -225,6 +225,62 @@ public class SearchInValueListTest {
         assertFalse(v3Mapper.contains("c.equal(r.get(\"customer\")"), v3Mapper);
     }
 
+    // ------------------------------------------------------------------
+    // A list searched by eq through @ref(lines.productName): the item is compared with productName of the
+    // joined line. Every generator compared it with the joined OrderLine itself - it compiled, and the
+    // query compared an entity with a text.
+
+    private static final String REF_MODEL = String.join(
+            "\n",
+            "entity:",
+            "  PurchaseOrder:",
+            "    meta: entity @expose(20)",
+            "    fields:",
+            "      orderId: long @id @sequence",
+            "      orderNo: string(20)",
+            "      lines: List<OrderLine> @OneToMany(mappedBy=\"order\")",
+            "",
+            "  OrderLine:",
+            "    meta: entity",
+            "    fields:",
+            "      lineId: long @id @sequence",
+            "      productName: string(50)",
+            "      order: PurchaseOrder @ManyToOne",
+            "",
+            "dto:",
+            "  PurchaseOrderSrchDTO:",
+            "    meta: dto @searchable(entity=PurchaseOrder)",
+            "    fields:",
+            "      productName: List<String> @ref(lines.productName) @search(eq)",
+            "");
+
+    private static final String PRODUCT_EQ =
+            "return criteriaBuilder.equal(join.get(\"productName\"), productNameItem);";
+
+    @Test
+    public void anEqualityOnAListThroughARefComparesTheReferencedField() throws Exception {
+        File legacy = project(REF_MODEL);
+        extract(legacy);
+        String mapper = toSpec(found(legacy, "ShopMapper.java"));
+        assertTrue(mapper.contains("Join<PurchaseOrder, String> join = root.join(\"lines\");"), mapper);
+        assertTrue(mapper.contains(PRODUCT_EQ), mapper);
+        assertFalse(mapper.contains("equal(join, productNameItem)"), mapper);
+        File compatible = project(REF_MODEL);
+        assertEquals(0, run(compatible, "layered", "java", "elasticore.rules.v2"));
+        assertEquals(mapper, toSpec(found(compatible, "ShopMapper.java")));
+        for (String[] output : new String[][] {{"layered", "elasticore.rules.v3"}, {"hexagonal", null}}) {
+            File v3 = project(REF_MODEL);
+            assertEquals(0, run(v3, output[0], "java", output[1]), output[0]);
+            String v3Mapper = toSpec(found(v3, "ShopMapper.java"));
+            assertTrue(v3Mapper.contains(PRODUCT_EQ), output[0] + ": " + v3Mapper);
+        }
+        File kotlin = project(REF_MODEL);
+        assertEquals(0, run(kotlin, "layered", "kotlin", null));
+        String kt = found(kotlin, "ShopMapper.kt");
+        assertTrue(kt.contains("root.join<PurchaseOrder, String>(\"lines\")"), kt);
+        assertTrue(kt.contains("criteriaBuilder.equal(join.get<Any>(\"productName\"), productNameItem)"), kt);
+    }
+
     private static void assertSearchesTheColumn(String mapper) {
         assertTrue(mapper.contains(STATUS_IN), mapper);
         assertFalse(mapper.contains("root.join(\"status\")"), mapper);

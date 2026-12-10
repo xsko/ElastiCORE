@@ -1233,6 +1233,8 @@ drivers: List<RentDriver> @search(eq)
 
 엔티티의 한 컬럼을 값 목록으로 찾는 검색 DTO 필드 - 엔티티의 `status` 가 enum 하나일 때의 `status: List<OrderStatus> @search(eq)` - 도 `statusItem` 을 받고, join 없이 그 컬럼과 비교합니다: `c.equal(r.get("status"),statusItem)` (3.0.261119 까지는 join 으로 만들어져 쿼리가 실패했습니다).
 
+관계의 필드를 통한 검색 - `productName: List<String> @ref(lines.productName) @search(eq)` - 은 관계를 join 하고 값을 그 필드와 비교합니다: `return criteriaBuilder.equal(join.get("productName"), productNameItem);` (이전에는 join 한 행 자체를 값과 비교해, 검색이 실패했습니다).
+
 ### 3.6 in 연산자와 List 필드
 
 **일반 필드** - 엔티티의 한 컬럼을 값 목록으로 찾는 검색 DTO 필드도 여기에 듭니다. 예: 엔티티의 `status` 가 enum 하나일 때의 `status: List<OrderStatus> @search(in)` (`status in (...)`; 3.0.261119 까지는 join 으로 만들어져 쿼리가 실패했고, 3.0 Java 매퍼는 컴파일되지 않았습니다):

@@ -397,7 +397,8 @@ public class MapperSrcPublisher extends SrcFilePublisher {
                     cb.line("  Join<%s, %s> join = root.join(%s);",entityNm
                             ,joinWithSingleDataTypeName
                             ,quoteString(entityFieldNm));
-                    cb.line("  return criteriaBuilder.equal(join, %s);",joinWithSingleDatafieldName);
+                    // @ref(a.b): the item is compared with b of the joined a, not with a itself.
+                    cb.line("  return criteriaBuilder.equal(join%s, %s);", childFieldName, joinWithSingleDatafieldName);
                     cb.line("});");
 
                 }
