@@ -326,7 +326,7 @@ public class MapperSpecRules implements CodeRules {
                             sx.localVar(
                                     String.format("Join<%s, %s>", e.getName(), f.coreItemType()),
                                     "join",
-                                    sx.genericCall("root", "join", f.coreItemType(), RuleText.quote(entityFieldNm))))
+                                    joinCall(sx, e, f, entityFieldNm)))
                     .line(
                             BLOCK,
                             "%s  %s",
@@ -336,6 +336,19 @@ public class MapperSpecRules implements CodeRules {
         } else {
             and(c, e.getName(), "c.equal(%s,%s)", path, nn(c, fieldNm));
         }
+    }
+
+    /**
+     * root.join("tags"), joining a collection of the entity. Java infers both of Join's types from the
+     * declaration; Kotlin is told them, and From.join has two - root.join&lt;Order, String&gt;("tags"). With
+     * one, root.join&lt;String&gt;("tags"), the Kotlin mapper did not compile.
+     */
+    private static String joinCall(Syntax sx, EntitySpec e, FieldSpec f, String entityFieldNm) {
+        return sx.genericCall(
+                "root",
+                "join",
+                String.format("%s, %s", e.getName(), sx.typeName(f.coreItemType())),
+                RuleText.quote(entityFieldNm));
     }
 
     /** The entity's own field of that name - the search DTO's spec carries them as allFields - or null. */
@@ -382,8 +395,7 @@ public class MapperSpecRules implements CodeRules {
                             syntax.localVar(
                                     String.format("Join<%s, %s>", e.getName(), f.coreItemType()),
                                     "join",
-                                    syntax.genericCall(
-                                            "root", "join", f.coreItemType(), RuleText.quote(entityFieldNm))))
+                                    joinCall(syntax, e, f, entityFieldNm)))
                     .line(
                             BLOCK,
                             "%s    %s",

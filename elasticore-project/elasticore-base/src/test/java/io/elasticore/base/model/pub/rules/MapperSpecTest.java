@@ -334,6 +334,35 @@ public class MapperSpecTest {
         assertTrue(out.contains("return criteriaBuilder.equal(join, tagsItem);"), out);
     }
 
+    /**
+     * Kotlin is told both of Join's types: root.join&lt;Article, Tag&gt;("tags"). From.join has two, and with one -
+     * root.join&lt;Tag&gt;("tags") - the mapper did not compile (None of the following functions can be called).
+     */
+    @Test
+    public void collectionJoin_kotlinNamesBothTypes() {
+        for (String condition : new String[] {"in", "eq"}) {
+            EntitySpec e =
+                    new EntitySpec("Article").addField(loader.parse("tags", "List<Tag> @search(" + condition + ")"));
+            String out = new RuleEngine()
+                    .templateSet(SourceCode.TemplateSet.KOTLIN)
+                    .register(new MapperSpecRules())
+                    .register(new io.elasticore.base.model.pub.rules.lang.kotlin.KotlinMapperSpecShellRules())
+                    .run(e, "mapper")
+                    .renderBlock("spec");
+            assertTrue(out.contains("root.join<Article, Tag>(\"tags\")"), condition + ": " + out);
+            assertFalse(out.contains("root.join<Tag>("), condition + ": " + out);
+        }
+        // A collection of Integer is joined as Kotlin names it.
+        EntitySpec ints = new EntitySpec("Article").addField(loader.parse("scores", "List<Integer> @search(in)"));
+        String out = new RuleEngine()
+                .templateSet(SourceCode.TemplateSet.KOTLIN)
+                .register(new MapperSpecRules())
+                .register(new io.elasticore.base.model.pub.rules.lang.kotlin.KotlinMapperSpecShellRules())
+                .run(ints, "mapper")
+                .renderBlock("spec");
+        assertTrue(out.contains("root.join<Article, Int>(\"scores\")"), out);
+    }
+
     /** LocalDate between shifts the upper bound by a day and uses lessThan. */
     @Test
     public void betweenOnLocalDate_shiftsUpperBound() {
