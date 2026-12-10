@@ -496,6 +496,26 @@ public class MapperSpecTest {
         assertTrue(search.contains("private Role role;"), search);
     }
 
+    /**
+     * The entity's own status: OrderStatus @dtype(String) is read by toSpec with the model's type too, and the search
+     * DTO declares that type, as 2.x writes it: it declared String, and the mapper did not compile
+     * (String cannot be converted to OrderStatus).
+     */
+    @Test
+    public void ownFieldWithADtoType_searchDtoDeclaresWhatToSpecReads() {
+        EntitySpec e =
+                new EntitySpec("Order").addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)"));
+
+        String spec = renderClean(e);
+        String search = new RuleEngine()
+                .templateSet(SourceCode.TemplateSet.V3)
+                .register(new io.elasticore.base.model.pub.rules.base.SearchDtoBaseRules())
+                .run(e, "srchdto")
+                .renderFieldBlock(1);
+        assertTrue(spec.contains("OrderStatus status = searchDTO.getStatus();"), spec);
+        assertTrue(search.contains("private OrderStatus status;"), search);
+    }
+
     /** Fields without a search annotation take no part. */
     @Test
     public void fieldWithoutSearchAnnotation_isSkipped() {

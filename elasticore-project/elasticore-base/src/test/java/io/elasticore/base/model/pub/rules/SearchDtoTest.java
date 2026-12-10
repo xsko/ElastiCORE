@@ -305,16 +305,139 @@ public class SearchDtoTest {
         assertFalse(out.contains("MemberDTO"), out);
     }
 
-    /** A field of the entity's own, and one the search DTO declares itself, still take their @dtype. */
+    /** A field the search DTO declares itself still takes its @dtype. */
     @Test
-    public void ownFieldWithADtoType_takesTheDtoType() {
-        EntitySpec own =
-                exposed("Party").addField(loader.parse("homeAddr", "Address @Embedded @dtype(AddressDTO)", "Party"));
-        assertTrue(renderClean(own).contains("private AddressDTO homeAddr;"), renderClean(own));
-
+    public void declaredFieldWithADtoType_takesTheDtoType() {
         EntitySpec declared = childSearch();
         declared.fields().get(1).declaredInDto(true);
         assertTrue(renderClean(declared).contains("private RoleDTO role;"), renderClean(declared));
+    }
+
+    // ---- a field of the entity's own with a @dtype, read by toSpec -------------
+
+    /**
+     * OrderSrchDTO of status: OrderStatus @dtype(String): the mapper's toSpec reads every property it compares
+     * with the model's type (OrderStatus status = searchDTO.getStatus();), so the search DTO declares that type,
+     * as 2.x writes it - with the @dtype it declared String and the mapper did not compile. An explicit
+     * condition, one @expose derives, a range, an embedded value the same.
+     */
+    @Test
+    public void ownFieldWithADtoType_keepsTheModelTypeToSpecReads() {
+        EntitySpec e = exposed("Order")
+                .addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)"))
+                .addField(loader.parse("state", "OrderStatus @dtype(String)"))
+                .addField(loader.parse("kinds", "OrderStatus @dtype(String) @search(in)"))
+                .addField(loader.parse("amount", "long @dtype(String) @search(between)"))
+                .addField(loader.parse("homeAddr", "Address @Embedded @dtype(AddressDTO)"));
+        // The search DTO an entity gets holds the entity's non-base fields as its own items.
+        e.meta("autogen", null);
+        e.fields().get(0).declaredInDto(true);
+
+        String out = renderClean(e);
+        assertTrue(
+                out.contains("@Schema(description = \"Field equals value. field:status\"  )\n"
+                        + "private OrderStatus status;\n"),
+                out);
+        assertTrue(out.contains("private OrderStatus state;"), out);
+        assertTrue(out.contains("private OrderStatus kinds;"), out);
+        assertTrue(out.contains("private Long amountFrom;"), out);
+        assertTrue(out.contains("private Long amountTo;"), out);
+        assertTrue(out.contains("private Address homeAddr;"), out);
+        assertFalse(out.contains("String status"), out);
+        assertFalse(out.contains("AddressDTO"), out);
+    }
+
+    /**
+     * A bare @search is "auto": toSpec hands the value to setSpec(sp, name, String), which takes a String only,
+     * so the property keeps its @dtype(String) - the model's type would not compile there.
+     */
+    @Test
+    public void ownFieldWithADtoType_autoConditionKeepsTheDtoType() {
+        EntitySpec e = srch("Order").addField(loader.parse("status", "OrderStatus @dtype(String) @search"));
+        assertTrue(renderClean(e).contains("private String status;"), renderClean(e));
+    }
+
+    /**
+     * Over MyBatis and MongoDB no toSpec is written: the search reads the property as it is declared, and
+     * status: OrderStatus @dtype(String) compiled and searched by the stored text - it keeps its @dtype. So does
+     * the TypeScript client, which describes the JSON with its own types.
+     */
+    @Test
+    public void ownFieldWithADtoType_mybatisMongoAndTypeScriptKeepTheDtoType() {
+        for (String mode : new String[] {"mybatis", "mongo"}) {
+            EntitySpec e = exposed("Order")
+                    .config("mode", mode)
+                    .addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)"));
+            assertTrue(renderClean(e).contains("private String status;"), mode + ": " + renderClean(e));
+        }
+        String ts = new RuleEngine()
+                .templateSet(SourceCode.TemplateSet.TYPESCRIPT)
+                .register(new SearchDtoBaseRules())
+                .run(
+                        exposed("Order").addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)")),
+                        "srchdto")
+                .renderFieldBlock(1);
+        assertFalse(ts.contains("OrderStatus"), ts);
+    }
+
+    /**
+     * A @dtype toSpec already took keeps the type the search DTO declared: the primitive of the model's wrapper
+     * (Integer qty = searchDTO.getQty() boxes an int), which compiled before.
+     */
+    @Test
+    public void ownFieldWithADtoTypeToSpecTakes_keepsIt() {
+        EntitySpec e = exposed("Order").addField(loader.parse("qty", "int @dtype(int) @search(eq)"));
+        String out = renderClean(e);
+        assertTrue(out.contains("private int qty;"), out);
+        assertFalse(out.contains("Integer qty"), out);
+    }
+
+    /**
+     * Each property the Java toSpec compares with the model's type takes it - an item of a list, the words of a
+     * search box - and each it does not compare keeps its @dtype: an emptiness check, a plain property of the search
+     * DTO an entity gets, and a field the search DTO has no property for. The model's type written in full is the
+     * model's own.
+     */
+    @Test
+    public void ownFieldWithADtoType_eachKindOfProperty() {
+        EntitySpec e = exposed("Order")
+                .knownEnum("OrderStatus", null, false)
+                .addField(loader.parse("states", "List<OrderStatus> @dtype(List<String>) @search(eq)"))
+                .addField(loader.parse("keyword", "string(50) @dtype(Text) @search(words: note, memo)"))
+                .addField(loader.parse("closed", "OrderStatus @dtype(String) @search(isnull)"))
+                .addField(loader.parse("count", "int @dtype(java.lang.Integer) @search(eq)"));
+        String out = renderClean(e);
+        assertTrue(out.contains("private OrderStatus statesItem;"), out);
+        assertTrue(out.contains("private String keyword;"), out);
+        assertTrue(out.contains("private Boolean closedEmpty;"), out);
+        assertTrue(out.contains("Integer count;"), out);
+
+        // The search DTO an entity gets, not exposed: a field it declares without a condition is a plain property.
+        EntitySpec plain = srch("Order")
+                .addField(loader.parse("status", "OrderStatus @dtype(String)"))
+                .addField(loader.parse("kind", "OrderStatus @dtype(String)"));
+        plain.meta("autogen", null);
+        plain.fields().get(0).declaredInDto(true);
+        String plainOut = renderClean(plain);
+        assertTrue(plainOut.contains("private String status;"), plainOut);
+        assertFalse(plainOut.contains("kind"), plainOut);
+    }
+
+    /**
+     * Kotlin keeps the @dtype: its toSpec reads the property into an untyped local that equal and in take whatever
+     * its type, so it compiled and searched, and its requests keep their types.
+     */
+    @Test
+    public void ownFieldWithADtoType_kotlinKeepsTheDtoType() {
+        String kt = new RuleEngine()
+                .templateSet(SourceCode.TemplateSet.KOTLIN)
+                .register(new SearchDtoBaseRules())
+                .run(
+                        exposed("Order").addField(loader.parse("status", "OrderStatus @dtype(String) @search(eq)")),
+                        "srchdto")
+                .renderFieldBlock(1);
+        assertTrue(kt.contains("status: String?"), kt);
+        assertFalse(kt.contains("OrderStatus"), kt);
     }
 
     /** The TypeScript client keeps the value's DTO: it has no interface of its own for an embedded value. */
