@@ -96,6 +96,10 @@ public final class FieldDoc {
                 sb.append(" ").append(values.get(i));
             }
         }
+        // env.yml enumInputByName: the API also reads APPROVED for "02" - said in the 3.0 code's example.
+        if (jsonIndex >= 0 && spec.readsInputByName() && !ctx(e).compatible()) {
+            sb.append(" (the constant names are read too)");
+        }
         return sb.toString();
     }
 

@@ -1575,6 +1575,16 @@ public final class SpecFactory {
     }
 
     /**
+     * env.yml {@code config: enumInputByName: true}: the domain's enumerations read a JSON value
+     * by the code, then by the constant's name (query and path parameters are Spring's: by the name). Anything but "true" leaves it off (a value that is
+     * neither true nor false is said by the runner).
+     */
+    public static boolean enumInputByName(ECoreModel model) {
+        String value = model == null ? null : model.getConfig("enumInputByName");
+        return value != null && "true".equals(value.trim());
+    }
+
+    /**
      * Wraps a loaded enumeration for the rule engine: its declared fields, the
      * constants and the values they pass, and the fields @json and @db name.
      */
@@ -1604,6 +1614,7 @@ public final class SpecFactory {
 
         spec.jsonField(model.getMetaInfo().getMetaAnnotationValue("json"));
         spec.dbField(model.getMetaInfo().getMetaAnnotationValue("db"));
+        spec.inputByName(enumInputByName(domainModel));
         // label_en, label_ja: the label column the screen shows, in other languages.
         spec.labelTranslations(io.elasticore.base.model.pub.rules.EnumLabelColumns.translations(
                 model,

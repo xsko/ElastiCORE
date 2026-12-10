@@ -978,7 +978,7 @@ enumeration:
 | 어노테이션 | 설명 |
 |-----------|------|
 | `@db(field)` | DB 저장시 사용할 필드 |
-| `@json(field)` | JSON 직렬화시 사용할 필드 |
+| `@json(field)` | JSON 직렬화시 사용할 필드. 상수 이름으로 보내는 JSON 입력도 받으려면: `enumInputByName` (3.0 코드, `elasticore-env-guide.md` 6-6) |
 
 ### 필드 어노테이션
 | 어노테이션 | 설명 |

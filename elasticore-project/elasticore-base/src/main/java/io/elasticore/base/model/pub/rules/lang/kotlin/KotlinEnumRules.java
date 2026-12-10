@@ -107,8 +107,10 @@ public class KotlinEnumRules implements CodeRules {
                 && e.jsonFieldName().equals(e.dbFieldName());
         boolean needsJson = jsonField != null;
         boolean needsDb = dbField != null;
+        // env.yml enumInputByName: JSON read through fromJson - the code, then the constant's name.
+        boolean byName = e.readsInputByName();
 
-        companion(body, e, jsonField, dbField, sameField);
+        companion(body, e, jsonField, dbField, sameField, byName);
 
         if (needsJson && io.elasticore.base.model.pub.rules.RulesConfig.jackson3()) {
             // Spring Boot 4 reads JSON with Jackson 3, which looks past Jackson
@@ -117,7 +119,7 @@ public class KotlinEnumRules implements CodeRules {
             imports.line("import com.fasterxml.jackson.annotation.JsonCreator")
                    .line("import com.fasterxml.jackson.annotation.JsonValue");
         } else if (needsJson) {
-            jsonMembers(body, enumName, jsonField);
+            jsonMembers(body, enumName, jsonField, byName);
             imports.line("import com.fasterxml.jackson.core.JsonGenerator")
                    .line("import com.fasterxml.jackson.core.JsonParser")
                    .line("import com.fasterxml.jackson.databind.DeserializationContext")
@@ -147,8 +149,13 @@ public class KotlinEnumRules implements CodeRules {
      * reflective listing every generated enum carries, and one lookup per
      * field that names itself across a boundary.
      */
-    private void companion(CodeStringBuilder cb, EnumSpec e,
-                           FieldSpec jsonField, FieldSpec dbField, boolean sameField) {
+    private void companion(
+            CodeStringBuilder cb,
+            EnumSpec e,
+            FieldSpec jsonField,
+            FieldSpec dbField,
+            boolean sameField,
+            boolean byName) {
         String enumName = e.getName();
 
         cb.line("companion object").block();
@@ -167,10 +174,34 @@ public class KotlinEnumRules implements CodeRules {
         cb.line("return list");
         cb.end();
 
-        if (jsonField != null) lookup(cb, enumName, jsonField,
-                io.elasticore.base.model.pub.rules.RulesConfig.jackson3());
+        boolean jackson3 = io.elasticore.base.model.pub.rules.RulesConfig.jackson3();
+        if (jsonField != null) lookup(cb, enumName, jsonField, jackson3 && !byName);
+        if (jsonField != null && byName) fromJson(cb, enumName, jsonField, jackson3);
         if (dbField != null && !sameField) lookup(cb, enumName, dbField, false);
 
+        cb.end();
+    }
+
+    /**
+     * env.yml enumInputByName: a JSON value, read by the code first, then by the constant's
+     * name. from&lt;Field&gt;, which the database converter reads with, stays as it is.
+     */
+    private void fromJson(CodeStringBuilder cb, String enumName, FieldSpec f, boolean creator) {
+        String name = propertyName(f.name());
+        cb.line("");
+        cb.line("/** A JSON value: the %s first, then the constant's name. */", f.name());
+        if (creator) cb.line("@JsonCreator(mode = JsonCreator.Mode.DELEGATING)");
+        cb.line("@JvmStatic");
+        cb.line("fun fromJson(value: String?): %s?", enumName).block();
+        cb.line("if (value == null) return null");
+        cb.line("if (value.isEmpty()) return null");
+        cb.line("for (type in values())").block();
+        cb.line("if (type.%s == value) return type", name);
+        cb.end();
+        cb.line("for (type in values())").block();
+        cb.line("if (type.name == value) return type");
+        cb.end();
+        cb.line("throw IllegalArgumentException(\"Unknown %s %s or name: $value\")", enumName, f.name());
         cb.end();
     }
 
@@ -203,7 +234,7 @@ public class KotlinEnumRules implements CodeRules {
     }
 
     /** The Jackson pair, as nested classes of the enum. */
-    private void jsonMembers(CodeStringBuilder cb, String enumName, FieldSpec f) {
+    private void jsonMembers(CodeStringBuilder cb, String enumName, FieldSpec f, boolean byName) {
         String name = f.name();
 
         cb.line("");
@@ -218,7 +249,7 @@ public class KotlinEnumRules implements CodeRules {
         cb.line("class CustomDeserializer : JsonDeserializer<%s>()", enumName).block();
         cb.line("override fun deserialize(p: JsonParser, ctxt: DeserializationContext): %s?",
                 enumName).block();
-        cb.line("return from%s(p.text)", f.capitalName());
+        cb.line("return from%s(p.text)", byName ? "Json" : f.capitalName());
         cb.end();
         cb.end();
     }

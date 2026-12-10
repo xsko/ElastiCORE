@@ -83,6 +83,62 @@ public final class EnumSpec {
         return jsonFieldName;
     }
 
+    /** env.yml config: enumInputByName: true of the enumeration's own domain. */
+    private boolean inputByName;
+
+    /** Whether the domain reads a JSON value by the code, then by the constant's name. */
+    public EnumSpec inputByName(boolean inputByName) {
+        this.inputByName = inputByName;
+        return this;
+    }
+
+    public boolean inputByName() {
+        return inputByName;
+    }
+
+    /**
+     * The by-name lookup (fromJson) this enumeration gets: the domain asks for it, the field @json names is
+     * text, and neither lookup field (@json, @db) is called json - its from&lt;Field&gt; would already be a
+     * fromJson. Rules ask this for the 3.0 code only - the 2.x-compatible output never changes.
+     */
+    public boolean readsInputByName() {
+        FieldSpec json = field(jsonFieldName);
+        FieldSpec db = field(dbFieldName);
+        return inputByName
+                && json != null
+                && "String".equals(json.typeName())
+                && !"Json".equals(json.capitalName())
+                && (db == null || !"Json".equals(db.capitalName()));
+    }
+
+    /** A constant value as the code reads it: the quotes a string literal may carry taken off. */
+    public static String unquoted(String value) {
+        if (value != null && value.length() > 1 && value.charAt(0) == '"' && value.endsWith("\"")) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
+    }
+
+    /**
+     * Where one constant's name is another constant's @json code, so a value read by the code first, then
+     * by the name, would mean two constants: {the named constant, the coded one} for each such pair; empty
+     * when there is none.
+     */
+    public List<String[]> nameCodeCollisions() {
+        List<String[]> found = new ArrayList<String[]>();
+        int at = fields.indexOf(field(jsonFieldName));
+        if (at < 0) return found;
+        for (Constant named : constants) {
+            for (Constant coded : constants) {
+                if (coded == named || at >= coded.values().size()) continue;
+                if (named.name().equals(unquoted(coded.values().get(at)))) {
+                    found.add(new String[] {named.name(), coded.name()});
+                }
+            }
+        }
+        return found;
+    }
+
     private Map<String, Map<String, String>> labelTranslations = java.util.Collections.emptyMap();
 
     /**

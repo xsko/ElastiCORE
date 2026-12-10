@@ -93,20 +93,24 @@ public class EnumBaseRules implements CodeRules {
         boolean needsJson = false;
         boolean needsDb = false;
 
+        // env.yml enumInputByName: a JSON value is read through fromJson - the code, then the
+        // constant's name - in the 3.0 code only; the 2.x-compatible output stays as 2.x writes it.
+        boolean byName = e.readsInputByName() && !ctx(e).compatible();
+
         if (jsonField != null || dbField != null) {
             boolean sameField = jsonField != null && dbField != null
                     && e.jsonFieldName().equals(e.dbFieldName());
             if (sameField) {
-                lookup(body, enumName, jsonField, true, true);
+                lookup(body, enumName, jsonField, true, true, byName);
                 needsJson = true;
                 needsDb = true;
             } else {
                 if (jsonField != null) {
-                    lookup(body, enumName, jsonField, true, false);
+                    lookup(body, enumName, jsonField, true, false, byName);
                     needsJson = true;
                 }
                 if (dbField != null) {
-                    lookup(body, enumName, dbField, false, true);
+                    lookup(body, enumName, dbField, false, true, false);
                     needsDb = true;
                 }
             }
@@ -172,8 +176,8 @@ public class EnumBaseRules implements CodeRules {
      * The from&lt;Field&gt; lookup, and whichever of the Jackson pair and the
      * JPA converter the caller asked for.
      */
-    private void lookup(CodeStringBuilder cb, String enumName, FieldSpec f,
-                        boolean withJson, boolean withDb) {
+    private void lookup(
+            CodeStringBuilder cb, String enumName, FieldSpec f, boolean withJson, boolean withDb, boolean byName) {
         cb.block("");
 
         String fieldName = f.name();
@@ -181,7 +185,9 @@ public class EnumBaseRules implements CodeRules {
         String capitalNm = f.capitalName();
 
         boolean jackson3 = withJson && io.elasticore.base.model.pub.rules.RulesConfig.jackson3();
-        if (jackson3) cb.line("@JsonCreator(mode = JsonCreator.Mode.DELEGATING)");
+        // What JSON (and the generated PropertyEditor, for code that uses it) reads with: fromJson where the
+        String inputLookup = withJson && byName ? "Json" : capitalNm;
+        if (jackson3 && !byName) cb.line("@JsonCreator(mode = JsonCreator.Mode.DELEGATING)");
         cb.line("public static %s from%s(%s %s)", enumName, capitalNm, type, fieldName).block();
         cb.line("if(%s ==null) return null;", fieldName);
         if ("String".equals(type)) {
@@ -194,11 +200,13 @@ public class EnumBaseRules implements CodeRules {
                 enumName, fieldName, fieldName);
         cb.end();
 
+        if (withJson && byName) fromJson(cb, enumName, fieldName, jackson3);
+
         if (jackson3) {
             jsonValue(cb, type, fieldName);
-            propertyEditor(cb, enumName, capitalNm);
+            propertyEditor(cb, enumName, inputLookup);
         } else if (withJson) {
-            jsonMembers(cb, enumName, capitalNm);
+            jsonMembers(cb, enumName, capitalNm, inputLookup);
         }
         if (withDb) {
             dbConverter(cb, enumName, type, capitalNm);
@@ -207,7 +215,28 @@ public class EnumBaseRules implements CodeRules {
         cb.end("");
     }
 
-    private void jsonMembers(CodeStringBuilder cb, String enumName, String capitalNm) {
+    /**
+     * env.yml enumInputByName: a JSON value, read by the code first, then by the constant's
+     * name ("02" and "APPROVED" alike). fromCode, which the database converter reads with, stays as it is.
+     */
+    private void fromJson(CodeStringBuilder cb, String enumName, String fieldName, boolean jackson3) {
+        cb.line("");
+        cb.line("/** A JSON value: the %s first, then the constant's name. */", fieldName);
+        if (jackson3) cb.line("@JsonCreator(mode = JsonCreator.Mode.DELEGATING)");
+        cb.line("public static %s fromJson(String value)", enumName).block();
+        cb.line("if(value ==null) return null;");
+        cb.line("if(value.isEmpty()) return null;");
+        cb.line("for (%s type : %s.values())", enumName, enumName).block();
+        cb.line("if (type.%s.equals(value)) return type;", fieldName);
+        cb.end();
+        cb.line("for (%s type : %s.values())", enumName, enumName).block();
+        cb.line("if (type.name().equals(value)) return type;");
+        cb.end();
+        cb.line("throw new IllegalArgumentException(\"Unknown %s %s or name: \" + value);", enumName, fieldName);
+        cb.end();
+    }
+
+    private void jsonMembers(CodeStringBuilder cb, String enumName, String capitalNm, String inputLookup) {
         cb.line("");
         cb.line("public static class CustomSerializer extends JsonSerializer<%s>", enumName);
         cb.block();
@@ -226,11 +255,11 @@ public class EnumBaseRules implements CodeRules {
         cb.line("public %s deserialize(JsonParser p, DeserializationContext ctxt) throws IOException, JsonProcessingException",
                 enumName);
         cb.block();
-        cb.line("return %s.from%s(p.getText());", enumName, capitalNm);
+        cb.line("return %s.from%s(p.getText());", enumName, inputLookup);
         cb.end();
         cb.end();
 
-        propertyEditor(cb, enumName, capitalNm);
+        propertyEditor(cb, enumName, inputLookup);
     }
 
     /** What the enum is written as in JSON, for Jackson 2 and 3 alike. */

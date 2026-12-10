@@ -25,6 +25,40 @@ public class SharedEnumExampleTest {
         assertTrue(out.contains("example=\"YES: Y YES | NO: N NO\""), out);
     }
 
+    /** env.yml enumInputByName: the 3.0 code's example says the names are read too; 2.x's stays as it was. */
+    @Test
+    public void anEnumReadByNameSaysSoInTheExample() {
+        for (SourceCode.TemplateSet set :
+                new SourceCode.TemplateSet[] {SourceCode.TemplateSet.V3, SourceCode.TemplateSet.COMPATIBLE}) {
+            EntitySpec menu = new EntitySpec("MenuDTO")
+                    .domain("account", "Account")
+                    .pkg("dto", "com.acme.account.dto")
+                    .field("isFavoritable", "Indicator");
+            EnumSpec indicator = indicator("YES")
+                    .addField(field("code"))
+                    .addField(field("label"))
+                    .jsonField("code")
+                    .inputByName(true);
+            menu.documentEnum(indicator);
+            String out = RuleCatalog.standard()
+                    .engineFor("jpa-springboot")
+                    .templateSet(set)
+                    .run(menu, "dto")
+                    .render();
+            boolean v3 = set == SourceCode.TemplateSet.V3;
+            assertEquals(v3, out.contains("example=\"Y: YES | N: NO (the constant names are read too)\""), out);
+            assertEquals(!v3, out.contains("example=\"Y: YES | N: NO\""), out);
+        }
+    }
+
+    private static io.elasticore.base.model.entity.Field field(String name) {
+        return new io.elasticore.base.model.loader.module.AbstractModelLoader() {
+            io.elasticore.base.model.entity.Field parse() {
+                return parseFieldLine(name, "string(10)", null);
+            }
+        }.parse();
+    }
+
     @Test
     public void theDomainsOwnEnumWinsASharedName() {
         EntitySpec menu = new EntitySpec("MenuDTO").domain("account", "Account");
