@@ -1901,6 +1901,9 @@ public final class RulesGenRunner {
                 RemovedDsl.record(
                         RemovedDsl.ofRuleSets(model.getInternalDomainName(), contributingRules()), deprecationsSaid);
             }
+            // env.yml config: enumInputByName - a value it does not take is said here, where every domain's run
+            // passes, a domain of no enumeration too.
+            if ((v3 || kotlin) && !typescript) warnEnumInputByName(model);
             if (!typescript) {
                 warnStubsOverMoves(specs);
                 recordDdl(domainDirName, model, specs);
@@ -2493,12 +2496,47 @@ public final class RulesGenRunner {
 
         ModelComponentItems<io.elasticore.base.model.enums.EnumModel> enums =
                 model.getEnumModels().getItems();
+        boolean readsNames = (v3 || kotlin || typescript) && enumInputByName(model);
         for (int i = 0; i < enums.size(); i++) {
             io.elasticore.base.model.enums.EnumModel em = enums.get(i);
             String name = em.getIdentity().getName();
 
-            emitEnum(SpecFactory.fromEnum(em, model), name,
-                    target(model.getNamespace("enumeration"), name));
+            io.elasticore.base.model.pub.rules.EnumSpec spec = SpecFactory.fromEnum(em, model);
+            if (readsNames && spec.readsInputByName()) refuseNameCodeCollisions(model, spec);
+            emitEnum(spec, name, target(model.getNamespace("enumeration"), name));
+        }
+    }
+
+    /** env.yml {@code config: enumInputByName}, for the 3.0 code: whether it is true (anything else reads as false). */
+    private static boolean enumInputByName(ECoreModel model) {
+        return SpecFactory.enumInputByName(model);
+    }
+
+    /** env.yml {@code config: enumInputByName} that is neither true nor false: said once, and read as false. */
+    private static void warnEnumInputByName(ECoreModel model) {
+        String value = model.getConfig("enumInputByName");
+        if (value == null) return;
+        String setting = value.trim();
+        if (!"true".equals(setting) && !"false".equals(setting)) {
+            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                    "[%s] enumInputByName: '%s' is not a value it takes - true (a JSON value names an"
+                            + " enumeration by its code, then by its constant's name) or false;"
+                            + " it is read as false.",
+                    model.getInternalDomainName(), setting));
+        }
+    }
+
+    /**
+     * Under enumInputByName a value is read by the code first, then by the constant's name: a constant
+     * named as another constant's code would make that value mean two constants. The build stops on it.
+     */
+    private static void refuseNameCodeCollisions(ECoreModel model, io.elasticore.base.model.pub.rules.EnumSpec spec) {
+        for (String[] names : spec.nameCodeCollisions()) {
+            io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                    "[%s] %s: with enumInputByName the constant %s is also read by its name, which is the %s"
+                            + " of %s - \"%s\" would mean both. Rename one constant or change the code, or leave"
+                            + " enumInputByName off.",
+                    model.getInternalDomainName(), spec.getName(), names[0], spec.jsonFieldName(), names[1], names[0]));
         }
     }
 

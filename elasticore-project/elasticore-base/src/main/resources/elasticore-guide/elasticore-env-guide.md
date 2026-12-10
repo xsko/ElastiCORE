@@ -1320,6 +1320,27 @@ config:
 - A value that is not a whole number 1 or more is a `DSL_WARN` (`env.yml config.maxPageSize=lots: ...`), and the searches keep 1000.
 - Example: `PageSizeBoundTest` (80 beside entities of 50 and 100 and a search DTO of no entity, in each mode, language and architecture it generates; a value below the default page size, one in `blueprint/env.yml`, one that is no number, in a domain of no entity too).
 
+## 6-8. Enumerations read by their name too (`enumInputByName`, 3.0)
+> **Works in:** the 3.0 code - JPA, MyBatis, MongoDB, Java, Kotlin, layered, ddd, hexagonal, Spring Boot 3 (Jackson 2) and 4 (Jackson 3), and the TypeScript `xxxOf` · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator
+
+```yaml
+config:
+  enumInputByName: true    # an enumeration sent by its code also reads its constant's name (default: false)
+```
+
+- Every enumeration of the domain whose `@json` field is text reads a JSON value - a request body, where the search and the
+  export take their values too - by the code first, then by the constant's name: with `APPROVED: 02, approved`, `"02"` and
+  `"APPROVED"` both read as `APPROVED`. The enum gets a `fromJson(String)` that the Jackson deserializer (Boot 4:
+  `@JsonCreator`) calls, and the generated `PropertyEditor` too, for code that uses it.
+- Query and path parameters (`@RequestParam`, `@PathVariable`) are bound by Spring, by the constant's name, whatever the
+  switch says.
+- Unchanged: the output (`"02"`), the database column and `fromCode`, which the JPA converter, the MyBatis type handler
+  and the MongoDB converter read with. The `@Schema` example adds `(the constant names are read too)`.
+- A constant whose name is another constant's code is refused, since the value would mean both:
+  `[shop] ApprovalStatus: with enumInputByName the constant APPROVED is also read by its name, which is the code of PENDING`.
+- Not covered: a `@json` field that is a number, and an enumeration with a `@json` or `@db` field called `json`.
+- Written in the domain's `env.yml`, or in `blueprint/env.yml` for every domain of the folder (section 1-1); the domain's own value wins. A value other than `true` or `false` is a `DSL_WARN` and read as `false`.
+
 ## 7. apiPath setting
 
 ```yaml

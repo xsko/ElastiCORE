@@ -1062,7 +1062,7 @@ enumeration:
 | Annotation | Description |
 |-----------|------|
 | `@db(field)` | The field used when saving to the DB |
-| `@json(field)` | The field used for JSON serialization |
+| `@json(field)` | The field used for JSON serialization. JSON input that sends the constant's name too: `enumInputByName` (3.0 code, `elasticore-env-guide.md` 6-8) |
 
 ### Field annotations
 | Annotation | Description |

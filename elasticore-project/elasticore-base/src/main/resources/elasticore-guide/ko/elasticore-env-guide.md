@@ -1320,6 +1320,27 @@ config:
 - 1 이상의 정수가 아닌 값은 `DSL_WARN`(`env.yml config.maxPageSize=lots: ...`)이고, 검색은 1000 을 유지합니다.
 - 예제: `PageSizeBoundTest`(테스트가 생성하는 모드·언어·아키텍처마다 50 과 100 인 엔티티와 엔티티 없는 검색 DTO 옆의 80, 기본 페이지 크기보다 작은 값, `blueprint/env.yml` 의 값, 엔티티 없는 도메인에서도 숫자가 아닌 값).
 
+## 6-8. 이름으로도 읽는 enumeration (`enumInputByName`, 3.0)
+> **동작:** 3.0 코드 - JPA, MyBatis, MongoDB, Java, Kotlin, layered, ddd, hexagonal, Spring Boot 3 (Jackson 2)·4 (Jackson 3), 그리고 TypeScript `xxxOf` · **안 됨:** 2.x-compatible output (output = 'v2'), 2.x generator
+
+```yaml
+config:
+  enumInputByName: true    # 코드로 주고받는 enumeration 이 상수 이름도 읽는다 (기본값: false)
+```
+
+- `@json` 필드가 문자열인 도메인의 모든 enumeration 은 JSON 값 - 요청 본문, 검색과 내보내기도 값을 여기서 받음 - 을
+  먼저 코드로, 그다음 상수 이름으로 읽습니다: `APPROVED: 02, approved` 이면 `"02"` 와 `"APPROVED"` 모두
+  `APPROVED` 입니다. enum 에 `fromJson(String)` 이 생기고 Jackson 역직렬화기(Boot 4:
+  `@JsonCreator`)가 이것을 부릅니다. 생성된 `PropertyEditor` 도 이것을 쓰므로, 그것을 쓰는 코드에도 적용됩니다.
+- 쿼리·경로 파라미터(`@RequestParam`, `@PathVariable`)는 이 설정과 상관없이 Spring 이 상수 이름으로
+  바인딩합니다.
+- 그대로인 것: 출력(`"02"`), DB 컬럼, 그리고 JPA 컨버터·MyBatis 타입 핸들러·MongoDB 컨버터가 읽는 `fromCode`.
+  `@Schema` 예시에 `(the constant names are read too)` 가 붙습니다.
+- 한 상수의 이름이 다른 상수의 코드이면 그 값이 둘 다를 뜻하므로 거부됩니다:
+  `[shop] ApprovalStatus: with enumInputByName the constant APPROVED is also read by its name, which is the code of PENDING`.
+- 적용되지 않는 것: 숫자인 `@json` 필드, 그리고 `@json` 이나 `@db` 필드 이름이 `json` 인 enumeration.
+- 도메인의 `env.yml` 에, 또는 폴더의 모든 도메인을 위해 `blueprint/env.yml` 에 씁니다(1-1 절). 도메인 자신의 값이 이깁니다. `true`·`false` 가 아닌 값은 `DSL_WARN` 이고 `false` 로 읽습니다.
+
 ## 7. apiPath 설정
 
 ```yaml

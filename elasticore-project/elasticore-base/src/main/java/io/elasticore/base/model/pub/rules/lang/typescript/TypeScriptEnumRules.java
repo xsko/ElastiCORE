@@ -60,8 +60,16 @@ public class TypeScriptEnumRules implements CodeRules {
         cb.line("export function %sOf(value: string | null | undefined): %s | undefined",
                 uncapital(name), name).block();
         cb.line("if (value == null) return undefined;");
-        cb.line("return Object.values(%s).find((v) => v === value) as %s | undefined;",
-                name, name);
+        if (e.readsInputByName()) {
+            // env.yml enumInputByName: the server reads the constant's name too, and so does this.
+            cb.line("const byCode = Object.values(%s).find((v) => v === value) as %s | undefined;", name, name);
+            cb.line("if (byCode !== undefined) return byCode;");
+            cb.line(
+                    "return Object.prototype.hasOwnProperty.call(%s, value) ? %s[value as keyof typeof %s] : undefined;",
+                    name, name, name);
+        } else {
+            cb.line("return Object.values(%s).find((v) => v === value) as %s | undefined;", name, name);
+        }
         cb.end();
 
         return cb.toString() + "\n\n" + labels(e) + columns(e);
