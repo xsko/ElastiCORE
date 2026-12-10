@@ -335,6 +335,47 @@ public class MapperSpecTest {
     }
 
     /**
+     * A list searched by eq through @ref(a.b) compares the item with b of the joined a. It was compared with
+     * the joined entity itself, which compiled and found nothing (or failed) at run time.
+     */
+    @Test
+    public void eqCondition_onAListThroughARef_comparesTheReferencedField() {
+        String line = "List<String> @search(eq) @ref(lines.productName)";
+        for (SourceCode.TemplateSet set :
+                new SourceCode.TemplateSet[] {SourceCode.TemplateSet.COMPATIBLE, SourceCode.TemplateSet.V3}) {
+            String out = renderIn(set, line);
+            assertTrue(out.contains("String fItem = searchDTO.getFItem();"), set + ": " + out);
+            assertTrue(out.contains("Join<Order, String> join = root.join(\"lines\");"), set + ": " + out);
+            assertTrue(
+                    out.contains("return criteriaBuilder.equal(join.get(\"productName\"), fItem);"), set + ": " + out);
+        }
+        String kotlin = renderIn(SourceCode.TemplateSet.KOTLIN, line);
+        assertTrue(kotlin.contains("root.join<Order, String>(\"lines\")"), kotlin);
+        assertTrue(kotlin.contains("criteriaBuilder.equal(join.get<Any>(\"productName\"), fItem)"), kotlin);
+
+        // @ref with one part names the collection joined: the item is compared with its element, as before.
+        String whole = renderIn(SourceCode.TemplateSet.V3, "List<String> @search(eq) @ref(tags)");
+        assertTrue(whole.contains("Join<Order, String> join = root.join(\"tags\");"), whole);
+        assertTrue(whole.contains("return criteriaBuilder.equal(join, fItem);"), whole);
+    }
+
+    /** in through @ref(a.b), and one value through it, read b of a without a join - unchanged. */
+    @Test
+    public void throughARef_inAndASingleValueKeepTheirPath() {
+        for (SourceCode.TemplateSet set :
+                new SourceCode.TemplateSet[] {SourceCode.TemplateSet.COMPATIBLE, SourceCode.TemplateSet.V3}) {
+            String in = renderIn(set, "List<String> @search(in) @ref(lines.productName)");
+            assertTrue(
+                    in.contains("sp = sp.and((r,q,c) -> r.get(\"lines\").get(\"productName\").in(f));"),
+                    set + ": " + in);
+            assertFalse(in.contains("join"), set + ": " + in);
+            String eq = renderIn(set, "string(30) @search(eq) @ref(customer.name)");
+            assertTrue(eq.contains("c.equal(r.get(\"customer\").get(\"name\"),f)"), set + ": " + eq);
+            assertFalse(eq.contains("join"), set + ": " + eq);
+        }
+    }
+
+    /**
      * Kotlin is told both of Join's types: root.join&lt;Article, Tag&gt;("tags"). From.join has two, and with one -
      * root.join&lt;Tag&gt;("tags") - the mapper did not compile (None of the following functions can be called).
      */

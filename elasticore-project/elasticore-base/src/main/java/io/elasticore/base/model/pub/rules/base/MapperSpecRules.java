@@ -314,6 +314,14 @@ public class MapperSpecRules implements CodeRules {
         } else if (joinSingle) {
             Syntax sx = c.syntax();
             String sp = String.format("Specification<%s>", e.getName());
+            // @ref(a.b): the item is compared with b of the joined a, not with a itself.
+            String joined = childField.isEmpty()
+                    ? "join"
+                    : sx.genericCall(
+                            "join",
+                            "get",
+                            "Any",
+                            childField.substring(childField.indexOf('(') + 1, childField.length() - 1));
             c.line(BLOCK, "%ssp = sp.and(%s", I3, sx.samBlockOpen(sp, "root, query, criteriaBuilder"))
                     .line(
                             BLOCK,
@@ -327,7 +335,7 @@ public class MapperSpecRules implements CodeRules {
                             BLOCK,
                             "%s  %s",
                             I3,
-                            sx.lambdaReturn(String.format("criteriaBuilder.equal(join, %s)", joinItemNm)))
+                            sx.lambdaReturn(String.format("criteriaBuilder.equal(%s, %s)", joined, joinItemNm)))
                     .line(BLOCK, "%s%s", I3, sx.samBlockClose());
         } else {
             and(c, e.getName(), "c.equal(%s,%s)", path, nn(c, fieldNm));

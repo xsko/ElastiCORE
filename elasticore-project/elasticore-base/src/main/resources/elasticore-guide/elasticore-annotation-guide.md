@@ -1198,6 +1198,8 @@ drivers: List<RentDriver> @search(eq)
 
 A search DTO's list of values for one column of the entity - `status: List<OrderStatus> @search(eq)` where the entity's `status` is one enum - also gets `statusItem`, and compares the column with it, no join: `c.equal(r.get("status"),statusItem)` (up to 3.0.261119 it was joined, so the query failed).
 
+Through a relation's field - `productName: List<String> @ref(lines.productName) @search(eq)` - the relation is joined and the value compared with that field of it: `return criteriaBuilder.equal(join.get("productName"), productNameItem);` (before, the joined row itself was compared with the value, so the search failed).
+
 ### 3.6 The in operator and List fields
 
 **Plain field** - also a search DTO's list of values for one column of the entity, such as `status: List<OrderStatus> @search(in)` where the entity's `status` is one enum (`status in (...)`; up to 3.0.261119 it was joined, so the query failed and the 3.0 Java mapper did not compile):
