@@ -490,7 +490,7 @@ public interface CreditCheckPort {
 | 4xx/5xx, JSON 본문 | **반환값** (본문을 반환 타입으로 읽음 - 없는 필드는 `null`) | **반환값** (같음) |
 | 4xx/5xx, 반환 타입으로 읽을 수 없는 본문 (HTML 오류 페이지 등) | **`HttpPortException`** (상태, 헤더, 본문) | 예외 (읽기 실패) |
 | 반환값이 없는 메서드(`void`), 4xx/5xx | 본문과 관계없이 **`HttpPortException`** - 확인할 반환값이 없으므로 | **`HttpPortException`** (같음) |
-| 반환값이 없는 메서드, 2xx | 반환함. 본문은 읽지 않음 | 반환함. 본문은 읽지 않음 |
+| 반환값이 없는 메서드, 2xx | 반환함. 본문은 읽지 않음 | 반환함. 본문은 문자열로 받고 버림 |
 | 답이 없음 - 연결 거부, 시간 초과 | 예외 (`WebClientRequestException` 등) | `RestClientException` (`ResourceAccessException`) |
 | `multipart/form-data` 요청이 4xx/5xx | **`HttpPortException`** (RestTemplate 로 보냄, 같은 예외) | (반환값, 위와 같음) |
 
