@@ -25,6 +25,7 @@ import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.web.util.UriBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import reactor.core.publisher.Flux;
@@ -324,27 +325,16 @@ public class HttpApiClient {
         if (httpMethod == HttpMethod.GET) {
             URI inputUri = URI.create(path); // path  "/v1/catalogs/bmw/cars2/?modelId=xxx&page=1" OK
             String pathOnly = inputUri.getPath(); // "/v1/catalogs/bmw/cars2"
+            MultiValueMap<String, String> mergedParams = getQueryParams(sendObj, inputUri);
 
-            MultiValueMap<String, String> mergedParams = new LinkedMultiValueMap<>();
-            //mergedParams.addAll(UriComponentsBuilder.fromUri(inputUri).build().getQueryParams()); // path query
-            mergedParams.addAll(getQueryParamConvert(sendObj)); // sendObj
-
-            UriComponentsBuilder.fromUri(inputUri).build().getQueryParams().forEach((key, values) -> {
-                for (String value : values) {
-                    mergedParams.add(key, decode(value));
-                }
-            });
-
+            // A GET carries the object in its query only: no body (issue 517).
             return configureRequest(
                             requestSpec.uri(uriBuilder -> {
-                                URI uri = uriBuilder
-                                        .path(pathOnly)
-                                        .queryParams(mergedParams)
-                                        .build();
+                                URI uri = withQuery(uriBuilder, pathOnly, mergedParams);
                                 log.debug("HTTP[GET] URI: {}", uri);
                                 return uri;
                             }),
-                            sendObj,
+                            null,
                             headerMapList,
                             mediaType)
                     .retrieve()
@@ -354,24 +344,10 @@ public class HttpApiClient {
             String[] pathParts = path.split("\\?", 2);
 
             String basePath = pathParts[0];
-            String queryStr = pathParts.length > 1 ? pathParts[1] : null;
+            MultiValueMap<String, String> query = pathQuery(pathParts.length > 1 ? pathParts[1] : null);
 
             return configureRequest(
-                            requestSpec.uri(uriBuilder -> {
-                                uriBuilder.path(basePath);
-                                if (queryStr != null) {
-                                    // As it always parsed: a trailing "&" adds no empty parameter.
-                                    @SuppressWarnings("StringSplitter")
-                                    String[] queryParams = queryStr.split("&");
-                                    for (String param : queryParams) {
-                                        String[] keyValue = param.split("=", 2);
-                                        String key = keyValue[0];
-                                        String value = keyValue.length > 1 ? keyValue[1] : "";
-                                        uriBuilder.queryParam(key, value);
-                                    }
-                                }
-                                return uriBuilder.build();
-                            }),
+                            requestSpec.uri(uriBuilder -> withQuery(uriBuilder, basePath, query)),
                             sendObj,
                             headerMapList,
                             mediaType)
@@ -381,6 +357,60 @@ public class HttpApiClient {
         }
     }
 
+    /**
+     * A GET's query: the object's values (not encoded, so not decoded), then the values
+     * the path carries, which the port proxy encoded and are decoded once here.
+     */
+    private static MultiValueMap<String, String> getQueryParams(Object sendObj, URI inputUri) {
+        MultiValueMap<String, String> mergedParams = new LinkedMultiValueMap<>();
+        mergedParams.addAll(getQueryParamConvert(sendObj));
+        UriComponentsBuilder.fromUri(inputUri).build().getQueryParams().forEach((key, values) -> {
+            for (String value : values) {
+                mergedParams.add(key, decode(value));
+            }
+        });
+        return mergedParams;
+    }
+
+    /**
+     * The query the path of a call other than GET carries, decoded once - the port proxy
+     * encoded each value. As it always parsed: a trailing "&amp;" adds no empty parameter,
+     * and "key" without "=" is an empty value.
+     */
+    private static MultiValueMap<String, String> pathQuery(String queryStr) {
+        MultiValueMap<String, String> query = new LinkedMultiValueMap<>();
+        if (queryStr == null) return query;
+        @SuppressWarnings("StringSplitter")
+        String[] queryParams = queryStr.split("&");
+        for (String param : queryParams) {
+            String[] keyValue = param.split("=", 2);
+            query.add(keyValue[0], keyValue.length > 1 ? decode(keyValue[1]) : "");
+        }
+        return query;
+    }
+
+    /**
+     * The path with the query, each value passed as a URI variable so that it is encoded
+     * strictly - '+' as %2B, '{' as %7B, '%' once - as a Spring HTTP service client encodes
+     * it (issue 517). Put into the URI template itself, as before, '+' stayed and the server
+     * read it as a space, and "{x}" was read as a variable.
+     */
+    static URI withQuery(UriBuilder uriBuilder, String path, MultiValueMap<String, String> query) {
+        uriBuilder.path(path);
+        Map<String, Object> values = new HashMap<>();
+        for (Map.Entry<String, List<String>> entry : query.entrySet()) {
+            for (String value : entry.getValue()) {
+                if (value == null) {
+                    uriBuilder.queryParam(entry.getKey());
+                    continue;
+                }
+                String name = "ecq" + values.size();
+                values.put(name, value);
+                uriBuilder.queryParam(entry.getKey(), "{" + name + "}");
+            }
+        }
+        return uriBuilder.build(values);
+    }
 
     /**
      * Performs an HTTP exchange and returns a ResponseEntity with headers and status.
@@ -524,27 +554,16 @@ public class HttpApiClient {
             // Parse path to separate base path and query parameters (same logic as exchange method)
             URI inputUri = URI.create(path);
             String pathOnly = inputUri.getPath();
+            MultiValueMap<String, String> mergedParams = getQueryParams(sendObj, inputUri);
 
-            MultiValueMap<String, String> mergedParams = new LinkedMultiValueMap<>();
-            mergedParams.addAll(getQueryParamConvert(sendObj));
-
-            // Merge query parameters from path
-            UriComponentsBuilder.fromUri(inputUri).build().getQueryParams().forEach((key, values) -> {
-                for (String value : values) {
-                    mergedParams.add(key, decode(value));
-                }
-            });
-
+            // A GET carries the object in its query only: no body (issue 517).
             return configureRequest(
                             requestSpec.uri(uriBuilder -> {
-                                URI uri = uriBuilder
-                                        .path(pathOnly)
-                                        .queryParams(mergedParams)
-                                        .build();
+                                URI uri = withQuery(uriBuilder, pathOnly, mergedParams);
                                 log.debug("HTTP[GET] ResponseEntity URI: {}", uri);
                                 return uri;
                             }),
-                            sendObj,
+                            null,
                             headerMapList,
                             mediaType)
                     .exchangeToMono(response -> {
@@ -557,24 +576,10 @@ public class HttpApiClient {
         } else {
             String[] pathParts = path.split("\\?", 2);
             String basePath = pathParts[0];
-            String queryStr = pathParts.length > 1 ? pathParts[1] : null;
+            MultiValueMap<String, String> query = pathQuery(pathParts.length > 1 ? pathParts[1] : null);
 
             return configureRequest(
-                            requestSpec.uri(uriBuilder -> {
-                                uriBuilder.path(basePath);
-                                if (queryStr != null) {
-                                    // As it always parsed: a trailing "&" adds no empty parameter.
-                                    @SuppressWarnings("StringSplitter")
-                                    String[] queryParams = queryStr.split("&");
-                                    for (String param : queryParams) {
-                                        String[] keyValue = param.split("=", 2);
-                                        String key = keyValue[0];
-                                        String value = keyValue.length > 1 ? keyValue[1] : "";
-                                        uriBuilder.queryParam(key, value);
-                                    }
-                                }
-                                return uriBuilder.build();
-                            }),
+                            requestSpec.uri(uriBuilder -> withQuery(uriBuilder, basePath, query)),
                             sendObj,
                             headerMapList,
                             mediaType)
