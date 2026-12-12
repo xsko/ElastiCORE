@@ -470,11 +470,12 @@ at that time (the old key `erp.CreditCheckPort.url` too) is used to the end. The
 - Not GET, and more than one object parameter (the runtime sends only the last one)
 - Array parameter (the runtime sends it as the one value `ids=1,2,3`)
 - No simple-value parameter matches the URL's `{name}` (the runtime erases that part)
+- A parameter declared as `HttpAuthProvider` or `HttpTransformer` (the runtime lets it set the headers of that call; a Spring client would send it as the query or the body). Declare it as the interface: a parameter declared as an implementing class is not recognised
 
 **Not supported** (when `httpPort: spring`):
 - `@timeout(write=...)`, `@timeout(response=...)` - the Spring HTTP client has no such setting, so it only warns and does not apply them.
 - `ignoreSSL`, `proxyHost/proxyPort` - use `spring.http.serviceclient.<group>.ssl.bundle` or the JVM proxy settings.
-- An `HttpAuthProvider` that changes the request body, `HttpTransformerFactory` - only the headers take effect.
+- A bean `{id}.httpAuthProvider` that changes the request body, `HttpTransformerFactory` - only the headers take effect.
 - The value of the per-part `@contentType` of a multipart - an object part goes out as JSON, and a file part goes out with the file's type.
 
 ### 2.8 Handling failure - when the other side fails
