@@ -69,6 +69,14 @@ public final class SpringHttpPorts {
             int objects = 0;
             boolean typedParts = false;
             for (String[] param : op.params()) {
+                String carried = runtimeArgument(param);
+                if (carried != null) {
+                    // The runtime takes such an argument out of the request and lets it
+                    // set the headers (and the body); a Spring client would send it as an
+                    // object, with no Authorization header (issue 519).
+                    return where + " takes an " + carried + ": the runtime lets it set the headers, a Spring client"
+                            + " would send it as the query or the body";
+                }
                 if (!PortSpec.Operation.isSimple(param)) objects++;
                 if (param[0].startsWith("@MultipartContentType")) typedParts = true;
                 if (PortSpec.Operation.isSimple(param) && PortSpec.Operation.typeOf(param).trim().endsWith("[]")) {
@@ -92,6 +100,19 @@ public final class SpringHttpPorts {
                 }
             }
         }
+        return null;
+    }
+
+    /**
+     * HttpAuthProvider or HttpTransformer when the parameter is declared as one of
+     * them (with or without its package), else null. The generator sees only the
+     * declared type, so a parameter declared as an implementing class is not
+     * recognised; the port guide asks for the interface.
+     */
+    static String runtimeArgument(String[] param) {
+        String type = PortSpec.Operation.typeOf(param).trim();
+        String simple = type.substring(type.lastIndexOf('.') + 1);
+        if ("HttpAuthProvider".equals(simple) || "HttpTransformer".equals(simple)) return simple;
         return null;
     }
 

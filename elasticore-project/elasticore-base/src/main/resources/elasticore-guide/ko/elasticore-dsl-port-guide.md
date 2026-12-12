@@ -470,11 +470,12 @@ public interface CreditCheckPort {
 - GET이 아닌데 객체 파라미터가 둘 이상 (런타임은 마지막 것만 보냄)
 - 배열 파라미터 (런타임은 `ids=1,2,3` 한 값으로 보냄)
 - URL의 `{이름}`에 맞는 단순 값 파라미터가 없음 (런타임은 그 부분을 지움)
+- `HttpAuthProvider`나 `HttpTransformer`로 선언한 파라미터 (런타임은 그 호출의 헤더를 정하게 하지만, Spring 클라이언트는 쿼리나 본문으로 보냄). 인터페이스 타입으로 선언합니다: 구현 클래스로 선언한 파라미터는 알아보지 못합니다
 
 **지원하지 않는 것** (`httpPort: spring`일 때):
 - `@timeout(write=...)`, `@timeout(response=...)` - Spring HTTP 클라이언트에 해당 설정이 없어 경고만 하고 적용하지 않습니다.
 - `ignoreSSL`, `proxyHost/proxyPort` - `spring.http.serviceclient.<group>.ssl.bundle`이나 JVM 프록시 설정을 씁니다.
-- `HttpAuthProvider`가 요청 본문을 바꾸는 것, `HttpTransformerFactory` - 헤더만 반영됩니다.
+- 요청 본문을 바꾸는 빈 `{id}.httpAuthProvider`, `HttpTransformerFactory` - 헤더만 반영됩니다.
 - 멀티파트 파트별 `@contentType`의 값 - 객체 파트는 JSON, 파일 파트는 파일 형식으로 나갑니다.
 
 ### 2.8 실패 처리 - 상대가 실패했을 때

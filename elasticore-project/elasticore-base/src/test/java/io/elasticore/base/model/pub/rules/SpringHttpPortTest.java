@@ -104,6 +104,42 @@ public class SpringHttpPortTest {
         org.junit.jupiter.api.Assertions.assertNull(SpringHttpPorts.runtimeOnlyReason(port(true)));
     }
 
+    /**
+     * A per-call HttpAuthProvider (or HttpTransformer) sets the headers on the runtime; a Spring client
+     * sent it as the query or the body with no Authorization header (issue 519), so the port stays.
+     */
+    @Test
+    public void aPortThatTakesAnAuthProviderStaysOnTheRuntime() {
+        PortSpec get = new PortSpec("ProfilePort", "erp").protocol("http");
+        get.operation("me", "ProfileDTO")
+                .param("io.elasticore.runtime.port.HttpAuthProvider", "auth")
+                .endpoint("/me", "GET", null);
+        String reason = SpringHttpPorts.runtimeOnlyReason(get);
+        org.junit.jupiter.api.Assertions.assertNotNull(reason);
+        assertTrue(reason.startsWith("me() takes an HttpAuthProvider"), reason);
+
+        PortSpec post = new PortSpec("ProfileEditPort", "erp").protocol("http");
+        post.operation("update", "ProfileDTO")
+                .param("ProfileDTO", "body")
+                .param("HttpAuthProvider", "auth")
+                .endpoint("/me", "POST", null);
+        assertTrue(
+                SpringHttpPorts.runtimeOnlyReason(post).startsWith("update() takes an HttpAuthProvider"),
+                SpringHttpPorts.runtimeOnlyReason(post));
+
+        PortSpec transformer = new PortSpec("TransformPort", "erp").protocol("http");
+        transformer
+                .operation("me", "R")
+                .param("io.elasticore.runtime.port.HttpTransformer", "t")
+                .endpoint("/me", "GET", null);
+        assertTrue(SpringHttpPorts.runtimeOnlyReason(transformer).contains("HttpTransformer"));
+
+        // A type that only ends in the same letters is an object like any other.
+        PortSpec other = new PortSpec("OtherPort", "erp").protocol("http");
+        other.operation("me", "R").param("MyHttpAuthProviderDTO", "d").endpoint("/me", "GET", null);
+        org.junit.jupiter.api.Assertions.assertNull(SpringHttpPorts.runtimeOnlyReason(other));
+    }
+
     @Test
     public void groupsOfDifferentDomainsDoNotMeet() {
         org.junit.jupiter.api.Assertions.assertNotEquals(
