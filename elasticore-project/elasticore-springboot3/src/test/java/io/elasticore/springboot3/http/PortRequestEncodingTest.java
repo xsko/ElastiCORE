@@ -62,6 +62,9 @@ public class PortRequestEncodingTest {
 
         @HttpEndpoint(method = "POST", url = "/find", paramNames = "q,form")
         String send(String q, TokenForm form);
+
+        @HttpEndpoint(method = "POST", url = "/report?fmt=%Y-%m", paramNames = "q")
+        String report(String q);
     }
 
     private static final String NASTY = "a&b=c+d e/f?g#h%i";
@@ -128,6 +131,16 @@ public class PortRequestEncodingTest {
             RecordedRequest r = answerAndTake();
             assertEquals(value, r.getRequestUrl().queryParameter("q"), r.getPath());
         }
+    }
+
+    /** A '%' in the URL that is not an encoding is sent as written, as it was before. */
+    @Test
+    public void aPercentThatIsNotAnEncodingIsSentAsWritten() throws Exception {
+        ok();
+        echo.report("a+b");
+        RecordedRequest r = answerAndTake();
+        assertEquals("%Y-%m", r.getRequestUrl().queryParameter("fmt"), r.getPath());
+        assertEquals("a+b", r.getRequestUrl().queryParameter("q"), r.getPath());
     }
 
     /** A GET's object goes into the query, and no longer again as a JSON body. */

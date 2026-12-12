@@ -16,7 +16,11 @@
     is a `default` method in Java and has a block body in Kotlin. A void method with a query object does both in the
     one method it already had.
   - The generated interface of a Spring port changes for its void methods only.
+  - On the runtime a void method's 2xx keeps its headers, for an `HttpTransformer` that reads them.
   - The port guide's 2.8 table (en, ko) has rows for a void method.
+- Upgrading: a void method that got a 4xx/5xx with a JSON body used to return normally on the runtime, and every
+  void method did on `httpPort: spring`. Code that relied on that - a `DELETE` whose 404 means "already gone" -
+  now catches `HttpPortException` and checks `getStatusCode()`.
 - Checked:
   - `VoidPortFailureTest`, against a local server:
     - on the runtime proxy and on a Spring client shaped as the generator writes it (`HttpServiceProxyFactory`
@@ -24,8 +28,8 @@
       empty `500`, each throw with the body and the port and method;
     - a `200` with an empty, a text and a JSON body returns;
     - on the code before the change, every case fails.
-  - `SpringHttpPortTest.aVoidMethodChecksTheStatus`: the Java and Kotlin text, with and without a query object
-    and a path variable.
+  - `SpringHttpPortTest.aVoidMethodChecksTheStatus`: the Java and Kotlin text of a void method with no parameter,
+    with a query object and with a path variable.
   - The Kotlin text compiles with kotlinc 2.2.21 against spring-web 7.0.11, and its void methods are JVM
     `default` methods, as in Java (javap).
 - Files: `HttpApiClient.java`, `PortAuth.java`, `SpringHttpPorts.java`, `VoidPortFailureTest.java`,

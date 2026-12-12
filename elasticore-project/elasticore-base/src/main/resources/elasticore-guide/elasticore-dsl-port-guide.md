@@ -490,7 +490,7 @@ judging that something failed is the job of the code that calls the port.
 | 4xx/5xx, JSON body | **return value** (the body is read as the return type - missing fields are `null`) | **return value** (same) |
 | 4xx/5xx, body that cannot be read as the return type (HTML error page, etc.) | **`HttpPortException`** (status, headers, body) | exception (read failure) |
 | A method that returns nothing (`void`), 4xx/5xx | **`HttpPortException`**, whatever the body - such a method has no reply to check | **`HttpPortException`** (same) |
-| A method that returns nothing, 2xx | returns; the body is not read | returns; the body is not read |
+| A method that returns nothing, 2xx | returns; the body is not read | returns; the body is read as text and dropped |
 | No answer - connection refused, timeout | exception (`WebClientRequestException`, etc.) | `RestClientException` (`ResourceAccessException`) |
 | `multipart/form-data` request gets 4xx/5xx | **`HttpPortException`** (sent with RestTemplate, same exception) | (return value, as above) |
 

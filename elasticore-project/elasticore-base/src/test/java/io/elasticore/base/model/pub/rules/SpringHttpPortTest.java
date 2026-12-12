@@ -102,6 +102,14 @@ public class SpringHttpPortTest {
                         + "    }"),
                 kt);
         assertTrue(kt.contains("    fun pingExchange(): org.springframework.http.ResponseEntity<String>\n"), kt);
+        assertTrue(
+                kt.contains("io.elasticore.springboot3.http.PortAuth.requireSuccess(\"erp.CreditCheckPort\", \"alert\","
+                        + " alertExchange(kind, HttpQuery.of(cond)))\n"),
+                kt);
+        assertTrue(
+                kt.contains("fun removeExchange(@PathVariable(\"bizNo\") bizNo: String):"
+                        + " org.springframework.http.ResponseEntity<String>\n"),
+                kt);
     }
 
     @Test

@@ -384,9 +384,21 @@ public class HttpApiClient {
         String[] queryParams = queryStr.split("&");
         for (String param : queryParams) {
             String[] keyValue = param.split("=", 2);
-            query.add(keyValue[0], keyValue.length > 1 ? decode(keyValue[1]) : "");
+            query.add(keyValue[0], keyValue.length > 1 ? decodeOrAsWritten(keyValue[1]) : "");
         }
         return query;
+    }
+
+    /**
+     * A value decoded once; one that is not a valid encoding ("%Y" written in the URL) is
+     * sent as written, as this call sent it before it decoded its query.
+     */
+    private static String decodeOrAsWritten(String value) {
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException notEncoded) {
+            return value;
+        }
     }
 
     /**
@@ -1114,7 +1126,12 @@ public class HttpApiClient {
         boolean noValue = isVoid(responseType.getType());
         if (!response.statusCode().isError()) {
             // A void method has no value to read: a 2xx body is not decoded (issue 518).
-            if (noValue) return response.releaseBody().then(Mono.just(new ResponseEntity<T>(response.statusCode())));
+            // The headers stay, for a transformer that reads them.
+            if (noValue) {
+                return response.releaseBody()
+                        .then(Mono.just(
+                                new ResponseEntity<T>(response.headers().asHttpHeaders(), response.statusCode())));
+            }
             return response.toEntity(responseType);
         }
         int status = response.statusCode().value();
