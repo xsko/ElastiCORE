@@ -5,6 +5,7 @@ import org.springframework.beans.BeansException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.web.client.RestClient;
 
@@ -72,6 +73,27 @@ public final class PortAuth {
     public static void passErrorBodies(RestClient.Builder builder) {
         builder.defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {
         });
+    }
+
+    /**
+     * The answer of a method that returns nothing, checked: a 4xx/5xx is an
+     * HttpPortException with the status, headers and body, as the port runtime
+     * throws for such a method. A method with a reply reads an error answer as
+     * that reply (passErrorBodies); a void method has nothing the caller could
+     * check, so its generated client calls this (issue 518).
+     *
+     * @param port   the port id, domain.PortName
+     * @param method the port method's name
+     */
+    public static void requireSuccess(String port, String method, ResponseEntity<String> answer) {
+        if (answer == null || !answer.getStatusCode().isError()) return;
+        throw new HttpPortException(
+                port,
+                method,
+                answer.getStatusCode().value(),
+                answer.getHeaders(),
+                answer.getBody() == null ? "" : answer.getBody(),
+                null);
     }
 
     private static HttpAuthProvider provider(ApplicationContext context, String id) {

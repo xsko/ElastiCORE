@@ -56,6 +56,54 @@ public class SpringHttpPortTest {
         assertFalse(out.contains("@ExternalService") || out.contains("@HttpEndpoint"), out);
     }
 
+    /**
+     * A void method has no reply to check, and the client reads error answers as replies: its
+     * exchange answers the status, and the caller's method throws on a 4xx/5xx (issue 518).
+     */
+    @Test
+    public void aVoidMethodChecksTheStatus() {
+        PortSpec p = port(true);
+        p.operation("ping", "void").endpoint("/ping", "GET", null);
+        p.operation("alert", "void")
+                .param("String", "kind")
+                .param("SearchDTO", "cond")
+                .endpoint("/alert", "GET", null);
+        p.operation("remove", "void").param("String", "bizNo").endpoint("/partners/{bizNo}", "DELETE", null);
+
+        String java = render(p, SourceCode.TemplateSet.V3).replace("\r\n", "\n");
+        assertTrue(
+                java.contains("    default void ping() {\n"
+                        + "        io.elasticore.springboot3.http.PortAuth.requireSuccess(\"erp.CreditCheckPort\", \"ping\","
+                        + " pingExchange());\n"
+                        + "    }"),
+                java);
+        assertTrue(
+                java.contains("    @GetExchange(url = \"/ping\")\n"
+                        + "    org.springframework.http.ResponseEntity<String> pingExchange();"),
+                java);
+        // With a query object: one caller's method does both.
+        assertTrue(
+                java.contains(
+                        "io.elasticore.springboot3.http.PortAuth.requireSuccess(\"erp.CreditCheckPort\", \"alert\","
+                                + " alertExchange(kind, HttpQuery.of(cond)));"),
+                java);
+        assertTrue(
+                java.contains("org.springframework.http.ResponseEntity<String> removeExchange("
+                        + "@PathVariable(\"bizNo\") String bizNo);"),
+                java);
+        // A method with a reply is as it was.
+        assertTrue(java.contains("    CreditResultDTO checkCredit(@PathVariable(\"bizNo\") String bizNo);"), java);
+
+        String kt = render(p, SourceCode.TemplateSet.KOTLIN).replace("\r\n", "\n");
+        assertTrue(
+                kt.contains("    fun ping() {\n"
+                        + "        io.elasticore.springboot3.http.PortAuth.requireSuccess(\"erp.CreditCheckPort\", \"ping\","
+                        + " pingExchange())\n"
+                        + "    }"),
+                kt);
+        assertTrue(kt.contains("    fun pingExchange(): org.springframework.http.ResponseEntity<String>\n"), kt);
+    }
+
     @Test
     public void withoutTheSwitchThePortIsWhatItWas() {
         String out = render(port(false), SourceCode.TemplateSet.V3);

@@ -1111,19 +1111,35 @@ public class HttpApiClient {
      */
     private static <T> Mono<ResponseEntity<T>> toEntity(
             ClientResponse response, ParameterizedTypeReference<T> responseType) {
+        boolean noValue = isVoid(responseType.getType());
         if (!response.statusCode().isError()) {
+            // A void method has no value to read: a 2xx body is not decoded (issue 518).
+            if (noValue) return response.releaseBody().then(Mono.just(new ResponseEntity<T>(response.statusCode())));
             return response.toEntity(responseType);
         }
         int status = response.statusCode().value();
         HttpHeaders headers = response.headers().asHttpHeaders();
         MediaType type = headers.getContentType();
         Charset charset = type != null && type.getCharset() != null ? type.getCharset() : StandardCharsets.UTF_8;
+        if (noValue) {
+            // A void method has no reply for the caller to check: every 4xx/5xx is an
+            // HttpPortException, whatever the body (issue 518).
+            return response.bodyToMono(byte[].class)
+                    .defaultIfEmpty(new byte[0])
+                    .flatMap(bytes -> Mono.<ResponseEntity<T>>error(
+                            new HttpPortException(null, null, status, headers, new String(bytes, charset), null)));
+        }
         return response.bodyToMono(byte[].class).defaultIfEmpty(new byte[0]).flatMap(bytes -> response.mutate()
                 .body(Flux.<DataBuffer>just(DefaultDataBufferFactory.sharedInstance.wrap(bytes)))
                 .build()
                 .toEntity(responseType)
                 .onErrorMap(unreadable ->
                         new HttpPortException(null, null, status, headers, new String(bytes, charset), unreadable)));
+    }
+
+    /** Whether a port method returns nothing: void, or Void. */
+    static boolean isVoid(java.lang.reflect.Type type) {
+        return type == void.class || type == Void.class;
     }
 
     /** An error status answered to a WebClient call, as an HttpPortException with its body and headers. */
