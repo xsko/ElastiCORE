@@ -316,6 +316,30 @@ public class DddInvariantRules implements CodeRules,
     /** Said once per run of this rule set, per domain and member - not once per JVM. */
     private final java.util.Set<String> warned = new java.util.HashSet<String>();
 
+    /**
+     * An @invariant whose condition the grammar does not read is left out of
+     * the listener - one mistyped declaration should not stop the domain
+     * generating - and said, once for each, so that a promise nothing checks
+     * is not mistaken for one that is kept. Said where the server's check is
+     * written (Java, Kotlin): that is the one that makes the promise true.
+     */
+    private void warnUnread(EntitySpec e, String var, Syntax syntax) {
+        if (!e.aggregateRoot() || !e.hasMeta("invariant")) return;
+        for (String declared : e.metaValues("invariant")) {
+            if (declared == null || declared.trim().isEmpty()) continue;
+            if (parse(e, declared, var, syntax) != null) continue;
+            if (!warned.add("unread " + e.domainClassName() + "." + e.getName() + " " + declared.trim())) continue;
+            io.elasticore.base.util.ConsoleLog.storeLog(
+                    "DSL_WARN",
+                    String.format(
+                            "%s: @invariant(%s) cannot be read, so nothing checks it. A condition is one field against a"
+                                    + " number (total >= 0, lines.size > 0), 'field notNull' or 'field notEmpty'; a rule"
+                                    + " over two fields (startDate <= endDate) goes in the behaviour class or a domain"
+                                    + " service (annotation guide, \"Condition syntax\").",
+                            e.getName(), declared.trim()));
+        }
+    }
+
     private String removalCheckName(EntitySpec e) {
         return e.getName() + "RemovalCheck";
     }
@@ -338,6 +362,7 @@ public class DddInvariantRules implements CodeRules,
         String root = e.getName();
         String var = e.varName();
         List<Invariant> invariants = invariantsOf(e, var, c.syntax());
+        warnUnread(e, var, c.syntax());
 
         c.addImport(JPA, "PrePersist");
         c.addImport(JPA, "PreUpdate");
@@ -527,11 +552,11 @@ public class DddInvariantRules implements CodeRules,
      * The promises this entity declares, in order, skipping any this rule set
      * cannot read.
      *
-     * An unreadable condition is dropped with a comment rather than failing
-     * the run, for the same reason a member's event declaration is ignored:
-     * one mistyped annotation should not stop a domain generating. It is not
-     * silent either - the run says so in the generated source, where the
-     * developer who wrote the annotation will see it.
+     * An unreadable condition is dropped rather than failing the run, for the
+     * same reason a member's event declaration is ignored: one mistyped
+     * annotation should not stop a domain generating. It is not silent
+     * either - the run says so as a DSL warning (warnUnread), which
+     * elcoreValidate -Pstrict fails on.
      */
     private static List<Invariant> invariantsOf(EntitySpec e, String var, Syntax syntax) {
         List<Invariant> out = new ArrayList<Invariant>();

@@ -2074,12 +2074,14 @@ Use cases:
 
 > **Where to use it?** Write a rule about a single field on the field - `unitPrice: money(12.2)! @min(0.01, 'unit price must be greater than 0')`,
 > and a collection size as `lines: ... @minsize(1, '...')`. In the DDD bundles, the field rules of a root become invariants that are also checked at save time.
-> You need `@invariant` only for a **rule that looks at several fields together**:
+> `@invariant` reads one field against a number (`total != 7`, `items.size > 0`), `field notNull` and `field notEmpty` -
+> the "Condition syntax" below. A rule that looks at several fields together is **not** in that syntax - put it in a
+> method of the behavior class or in a domain service:
 > - Comparing two fields: `startDate <= endDate`, `discount <= totalAmount`
 > - Required depending on another field's value: if the status is shipped, the ship date is required
 > - A rule that looks at the members as a whole: the sum of line amounts = the total, no duplicate items
 >
-> Put a rule that the condition syntax does not support (such as comparing two fields) in a method of the behavior class or in a domain service.
+> Written as `@invariant`, such a rule is not checked, and the build says so with a DSL warning.
 
 Declares what the aggregate root has **promised to keep always true**.
 It works in a project that has the `ddd-invariant` rule (included in the `ddd-springboot` / `hexagonal-springboot`
@@ -2246,9 +2248,15 @@ It accepts only fields, comparisons and literals. The intent is not to build an 
 > `:` is not available either - the meta line is a YAML scalar, so
 > `name: ` is read as the start of a mapping and the file fails to load.
 
-A condition that cannot be read is **dropped silently** (the build continues). This is so that
-one typo does not block the generation of the whole domain - if the generated file lacks the check,
-check your condition.
+A condition that cannot be read is **left out, with a DSL warning** (the build continues, so that one typo
+does not block the generation of the whole domain; `elcoreValidate -Pstrict` fails on it):
+
+```
+[elcore3] DSL validation warnings:
+  Order: @invariant(startDate <= endDate, 'ends after it starts') cannot be read, so nothing checks it. A condition is
+  one field against a number (total >= 0, lines.size > 0), 'field notNull' or 'field notEmpty'; a rule over two fields
+  (startDate <= endDate) goes in the behaviour class or a domain service (annotation guide, "Condition syntax").
+```
 
 ## @access / @owner - who can do what (v3)
 > **Works in:** v3, Kotlin, TypeScript client · **Not in:** 2.x-compatible output (output = 'v2') (warning); 2.x generator (not generated); MyBatis (mode: mybatis) with an `@owner` field that is not a column of the row (stops the build)
