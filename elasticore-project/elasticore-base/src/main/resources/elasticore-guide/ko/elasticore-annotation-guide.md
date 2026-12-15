@@ -2069,12 +2069,14 @@ public class SalesOrder extends SalesOrderBase {
 
 > **어디에 쓸까?** 필드 하나에 대한 규칙은 필드에 씁니다 — `unitPrice: money(12.2)! @min(0.01, '단가는 0보다 커야 한다')`,
 > 컬렉션 개수는 `lines: ... @minsize(1, '...')`. DDD 번들에서 루트의 필드 규칙은 저장 시점에도 검사되는 불변식이
-> 됩니다. `@invariant` 가 꼭 필요한 것은 **여러 필드를 함께 보는 규칙**뿐입니다:
+> 됩니다. `@invariant` 는 필드 하나와 숫자의 비교(`total != 7`, `items.size > 0`), `필드 notNull`, `필드 notEmpty` 만
+> 읽습니다 - 아래 "조건 문법". 여러 필드를 함께 보는 규칙은 이 문법에 **없습니다** - 행위 클래스의 메서드나 도메인
+> 서비스에 씁니다:
 > - 두 필드 비교: `startDate <= endDate`, `discount <= totalAmount`
 > - 다른 필드 값에 따라 필수: 상태가 출고면 출고일 필수
 > - 멤버를 모아서 보는 규칙: 품목 금액 합 = 합계, 같은 품목 중복 금지
 >
-> 조건 문법이 지원하지 않는 규칙(두 필드 비교 등)은 행위 클래스의 메서드나 도메인 서비스에 씁니다.
+> 이런 규칙을 `@invariant` 로 쓰면 검사되지 않고, 빌드가 DSL 경고로 알립니다.
 
 애그리거트 루트가 **항상 참으로 유지하겠다고 약속한 것**을 선언합니다.
 `ddd-invariant` 규칙이 있는 프로젝트(`ddd-springboot` / `hexagonal-springboot`
@@ -2201,9 +2203,15 @@ export function highValue(order: OrderDTO | null | undefined): boolean {
 > `:` 도 쓸 수 없습니다 — meta 줄은 YAML 스칼라라
 > `이름: ` 이 매핑 시작으로 해석되어 파일 로드가 실패합니다.
 
-읽지 못하는 조건은 **조용히 빠집니다**(빌드는 계속). 오타 하나가 도메인 전체의
-생성을 막지 않게 하기 위해서입니다 — 생성된 파일에 해당 검사가 없으면 조건을
-확인하세요.
+읽지 못하는 조건은 **DSL 경고와 함께 빠집니다**(빌드는 계속 - 오타 하나가 도메인 전체의 생성을 막지 않게;
+`elcoreValidate -Pstrict` 는 실패):
+
+```
+[elcore3] DSL validation warnings:
+  Order: @invariant(startDate <= endDate, 'ends after it starts') cannot be read, so nothing checks it. A condition is
+  one field against a number (total >= 0, lines.size > 0), 'field notNull' or 'field notEmpty'; a rule over two fields
+  (startDate <= endDate) goes in the behaviour class or a domain service (annotation guide, "Condition syntax").
+```
 
 ## @access / @owner — 누가 무엇을 할 수 있는가 (v3)
 > **동작:** v3, Kotlin, TypeScript client · **안 됨:** 2.x-compatible output (output = 'v2') (경고); 2.x generator (생성 안 됨); MyBatis (mode: mybatis) 에서 행의 컬럼이 아닌 `@owner` 필드 (빌드 중단)
