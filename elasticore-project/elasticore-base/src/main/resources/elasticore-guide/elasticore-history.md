@@ -1,3 +1,806 @@
+## 3.1.0-rc3
+
+### Bug Fixes (CI - the samples' generated `blueprint/` files)
+
+#### CI holds what the build writes into the samples' `blueprint/` as committed; three stale `schema.yml` are regenerated
+- Why: the CI step "Generated files - the build left every sample's blueprint as committed" (since a1bdc91f) ran
+  `git status` with the pathspec `'elasticore-project/*/src/main/resources/blueprint'`. A pathspec with a wildcard
+  has to match the whole path, so a folder name with a `*` in it matched none of the files inside the folders, and
+  the step passed whatever the build wrote there (issue 474). `CONTRIBUTING.md` gave contributors the same
+  command, with the same pathspec. Meanwhile the models of three samples gained fields and an entity with #425
+  (`@Mask` options) whose `schema.yml` was not regenerated.
+- After: the pathspec ends in `/**` (`'elasticore-project/*/src/main/resources/blueprint/**'`), in the step and in
+  `CONTRIBUTING.md`. It matches the committed files under every sample's `blueprint/`; the guide copies and their
+  index stay out, as `.gitignore` ignores them. The three `schema.yml` are what the build writes now:
+  - `elasticore-template-kt`: `Agent.address` and `Ticket.contactTel`;
+  - `elasticore-template-mongo`: `Customer.phone`;
+  - `elasticore-template-mybatis`: the `Contact` entity.
+  Sample output only; the generator is unchanged.
+- Checked: `./gradlew build --parallel -x errorprone --continue` (the CI build of a pull request) on a clean
+  checkout of `main` changed those three files and nothing else under the samples' `blueprint/`. With them
+  committed, the same build on a clean checkout leaves the step's `git status` empty; with a line appended to a
+  `schema.yml` it lists the file, which the old pathspec did not.
+- Files: `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `blueprint/schema.yml` of `elasticore-template-kt`,
+  `elasticore-template-mongo` and `elasticore-template-mybatis`.
+
+### Changes (build - dependency updates for known CVEs)
+
+#### The samples, the templates and the versions the guides recommend take the patch releases that fix published CVEs
+- Why: an OSV scan of every resolved configuration (and the 3.1.0-rc2 SBOMs) found known CVEs in versions the
+  repository puts in front of users: the pet store samples on the Spring Boot 4.0.8 BOM (Tomcat 11.0.24 -
+  GHSA-9xv2-5v5q-p794, GHSA-f525-44xv-f2qj, GHSA-gcx9-497g-6cp6, GHSA-h3x4-894j-xpx5; Jackson
+  3.1.5 and 2.21.5), the templates on the Spring Boot 3.5.16 BOM (Tomcat 10.1.55, Netty 4.1.135, Jackson 2.21.4,
+  Log4j API 2.24.3, commons-lang3 3.17.0, PostgreSQL JDBC 42.7.11), and protobuf-java 3.25.1 in the port guide's
+  gRPC example (GHSA-735f-pc8j-v9w8). The published libraries were already clean apart from Spring Framework 6.2.19.
+- What:
+  - `elasticore-sample-petstore`, `elasticore-sample-petstore-mybatis`: Spring Boot BOM 4.0.8 -> 4.0.10 (Tomcat
+    11.0.27, Jackson 3.1.8 / 2.21.8).
+  - The eight templates on the Spring Boot 3.5.16 BOM (mybatis, ddd-mybatis, mongo, ddd-mongo, kt-mongo,
+    kt-ddd-mongo, kt-mybatis, kt-ddd-mybatis): the BOM's own properties are raised - Tomcat 10.1.59, Netty
+    4.1.141.Final, Jackson 2.21.8, Log4j 2.25.5, commons-lang3 3.19.0, PostgreSQL JDBC 42.7.12 - the same
+    releases `elasticore-springboot3` already takes over that BOM.
+  - Guides (en, ko), README and getting-started: the Spring Boot 4 example says 4.0.10; the port guide's gRPC
+    example uses protobuf-java and protoc 3.25.5.
+  - Not changed: Spring Framework 6.2.19 (CVE-2026-59281 and the spring-webflux/webmvc advisories fixed only in
+    7.0.9; no open-source 6.2 release after 6.2.19), and the three templates on Spring Boot 3.3.2
+    (`elasticore-template`, `-ddd`, `-kt`), which would need a minor Boot upgrade. Nothing ElastiCORE generates
+    changes: no generator writes a dependency version, and the Boot version selects only 3 or 4.
+- Checked: an OSV scan of every resolved configuration after the change leaves, in the samples and the eight
+  templates, only Spring Framework 6.2.19 (and commons-compress 1.24.0 on the MongoDB templates' test path,
+  from Testcontainers). `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck`
+  0 differ / 0 missing / 0 extra; tests: the pet store (206) and its MyBatis sibling (19), template-mybatis (22),
+  template-ddd-mybatis (162), template-kt-mybatis (21), template-kt-ddd-mybatis (149), the four MongoDB templates
+  (0 failed; their MongoDB tests skip without a database), and the README and guide tests of `elasticore-base` (45).
+- Files: `elasticore-project/elasticore-sample-petstore*/build.gradle`, `elasticore-project/elasticore-template-*/build.gradle`
+  (the eight above), `elasticore-env-guide.md`, `elasticore-dsl-port-guide.md`, `elasticore-rule-guide.md` (en, ko),
+  `README.md`, `README.ko.md`, `docs/getting-started.md`, `docs/getting-started.ko.md`.
+
+### New Features (v3 search - page size)
+
+#### A domain sets the largest page of its searches: `config: maxPageSize` in env.yml
+- Why (issue 469): the maximum was set per entity (`@expose(maxPageSize=N)`). A project that wanted one bound for every
+  search wrote it on every entity, and had to remember it on each new one.
+- After: `config: maxPageSize: 200` is the maximum of every search of the domain whose entity has no
+  `@expose(maxPageSize=N)`. It is written in the domain's `env.yml`, or in `blueprint/env.yml` for every domain of the
+  folder: the loader merges that file under each domain's settings, and a domain's own value wins.
+  - The search DTO overrides `maxPageSize()` with it, and the entity's `POST /export` reads pages no larger
+    (`Math.min(size, 200)`). A search DTO that names no entity (`@searchable(pageSize=30)`, no `entity=`) takes it
+    too, never below its own page size.
+  - An entity's own `@expose(maxPageSize=N)` wins, smaller or larger. A search's default page size above it is the
+    search's maximum, as under `@expose`.
+  - A value that is not a whole number 1 or more is a DSL warning, said once for the domain - a domain of no entity
+    too, as its search DTOs read the setting - and the searches keep 1000: `[<domain>] env.yml
+    config.maxPageSize=lots: maxPageSize is a whole number 1 or more; the searches answer pages of up to 1000.`
+  - An `@expose(maxPageSize=...)` that is not a whole number 1 or more says none, so the domain's maximum applies; its
+    warning names that number instead of 1000.
+- Not changed: a domain without the setting generates what it did. The 2.x-compatible output (`output = 'v2'`) has
+  no bound, and a project that names its own `interface.pageable` bounds its pages there.
+- Checked: `PageSizeBoundTest`, four tests that fail before the change (`expected: <80> but was: <null>`, and no
+  warning): 80 in Java and Kotlin (layered, JPA) beside entities of 50 and 100, a default page of 2000, an
+  `@expose(maxPageSize=lots)` and a search DTO of no entity, with the export's page; 10, below the default page sizes
+  of 20 and 30; `lots`, the warning once and 1000 kept; 300 in `blueprint/env.yml`, then 60 in the domain's `env.yml`,
+  which wins. `theTwoXOutputHasNoDomainDefault`: in the 2.x-compatible output 80 writes no `maxPageSize()`, and `lots`
+  is not said. Without the maximum on the entity's spec the export still asked for `setPageSize(size)`; with the old
+  `entity != null` guard the search DTO of no entity kept no maximum. Each of the 18 outputs the test generates (Java
+  and Kotlin; JPA, MyBatis and MongoDB, each in layered, ddd and hexagonal) also runs with 80: the search DTO of an
+  entity and the one of no entity say 80, the entity's own 50 stays. `aDomainOfNoEntityIsWarnedToo`: `lots` in a
+  domain whose only model is a search DTO is said once, in Java and Kotlin. Tests: elasticore-base, -springboot3 and
+  -springboot4 (3307 passed, the guide tests among them), template-ddd (356), the pet store (206), template-kt (249).
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `SpecFactory`, `RulesGenRunner` (the domain's run, after its DTOs), `ControllerBaseRules`
+  (`exposeProblems`), `EntitySpec`, `SearchDtoFileRules`, `v3/java_PageableObject.tmpl`, `kt/java_PageableObject.tmpl`
+  and `elasticore-springboot3` `PageableObject` (comments), `elasticore-env-guide.md` (6-7),
+  `elasticore-annotation-guide.md` (en, ko), `PageSizeBoundTest`.
+
+### Bug Fixes (label bundle - `{0}` of a field error)
+
+#### The label bundle keys every field of a DTO by the DTO, so `{0}` of a request's field error says its label (issue 468)
+- Why: a field's message that says `{0}` (issue 398) names the field by the label bundle's `<Type>.<field>`, the class
+  that holds the field - for a request, its DTO (`ItemDTO.name`, `BeanValidation.labelKeyOf`). The bundle had keys for
+  the entities' fields and for the fields a DTO holds itself, not for those it takes from its entity or its
+  `@template`, so `{0}` said the property name (`name is required`) where the TypeScript client and an export's titles
+  said the label. A DTO generated from an entity had keys only for its relations and enumerations, which the loader
+  puts in its own body; declaring the DTO with `@template` lost even those.
+- What: `LabelCatalog` writes, for every DTO of the model - generated from an entity, declared with `@template`, a
+  search DTO - a `<Dto>.<field>` key for each field it carries: the fields it holds itself, as before, then each field
+  it takes from its entity, `@template`, `@searchable` entity or parent DTO under a name it does not hold, with that
+  field's label - the `--` text in the default file, `@label(en=...)` in `_en`, and so on, the `labelLanguage` file as
+  before. A field the DTO declares keeps its own label, and has no key when its line gives none: the line replaces the
+  template's field as a whole, and the TypeScript client and OpenAPI say the property name there, so `{0}` does too.
+  An `@extend` DTO's inherited fields get keys under its own name, as Bean Validation names a violation after the leaf
+  bean's class. The languages - the files the bundle has - still come from the labels each type declares (a type's
+  own label, an entity's fields, the fields a DTO holds itself, an enumeration's label columns), not from the fields a
+  DTO takes: a DTO that takes a field of another domain's entity (`@template(lib:Book)`) gets its line in the files
+  the domain writes for its own labels, and no file of its own. A domain's label file counts as a translation
+  (`SearchExport`, `SchemaInfo`), so a file for a language the domain has no label in would answer a request in that
+  language with the property names of every other field and export column, and with the default wording of the
+  messages instead of the fallback language. The rule guide's `{0}` paragraph says that a field the DTO declares
+  again needs a label of its own. The runtime is unchanged.
+- Changed output: `i18n/<domain>-labels*.properties` gains these lines; no line written before changes or goes away,
+  and a domain writes the same files as before. A message of the project's own that says `{0}` says the label for
+  these fields too, as issue 398 describes; the generated message bundles have no such message.
+- Checked: `LabelTranslationGenerationTest.everyFieldOfADtoHasTheLabelOfTheFieldItComesFrom` (a generated `ItemDTO`
+  and `ItemSrchDTO`, a `@template(Post)` DTO with a field of its own and one declared again without a label) failed
+  before the change with `expected: <Item name> but was: <null>` for `ItemDTO.name`.
+  `LabelTranslationGenerationTest.anotherDomainsLabelAddsLinesNotFiles` generates two domains: `lib`, whose `Book`
+  has a `title` with an English and a Japanese label, and `desk`, with an English label of its own and a
+  `@template(lib:Book)` DTO. `desk-labels_en.properties` and `desk-labels.properties` get `BookCardDTO.title`, and
+  there is no `desk-labels_ja.properties`; without a translated label of its own, `desk` writes no bundle at all.
+  When the languages are read from every field a DTO carries, it fails with `lib's Japanese label wrote a file for
+  desk ==> expected: <null> but was: <.../desk-labels_ja.properties>`, and its second half with `lib's labels wrote a
+  bundle for desk ==> expected: <null> but was: <.../desk-labels.properties>`.
+  `FieldErrorValuesTest.aDtosFieldIsSaidByItsLabel` names its bean as the request body is named, `AccountDTO` - the
+  other tests name it `Account`, the entity, which is why they did not see this - and failed with `expected: <Annual
+  revenue can be at most 100> but was: <annualRevenue can be at most 100>` until its label bundle had the line the
+  build now writes. `prCheck` passes, `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0
+  differ / 0 missing / 0 extra; tests: `elasticore-base` (2281), `elasticore-springboot3` (510),
+  `elasticore-springboot4` (511), the pet store (206), whose `petstore-labels_en.properties` gains
+  `PurchaseOrderDTO.status`, `ItemDTO.unitCost` and `ItemSrchDTO.unitCost` beside the `PurchaseOrderSrchDTO.status` it
+  had.
+- Files: `LabelCatalog.java`, `LabelTranslationGenerationTest.java`, `FieldErrorValuesTest.java`,
+  `elasticore-springboot3/src/test/resources/i18n/crm-labels.properties`, `crm-labels_en.properties`,
+  `crm-labels_ko.properties`, `elasticore-guide/elasticore-rule-guide.md`,
+  `elasticore-guide/ko/elasticore-rule-guide.md`.
+
+### Bug Fixes (v3 layered JPA DTO - an embedded value)
+
+#### A layered JPA DTO holds an embedded value as its embeddable's DTO, and an update writes into the stored value
+- Why (issue 484, and point 1 of issue 475): an embedded value whose `@embeddable` has `@dto`, declared without `@dtype`
+  (`fromAddr: Address @Embedded`), was left out of the layered JPA DTO and its mapper by the rule engine - in the 3.0
+  code and in the 2.x-compatible output alike, without a word. `SpecFactory.resolveDeferredFields` skips an embeddable,
+  where 2.x turns the field into the DTO type (`SrcFilePublisher.processDeferredField`), and `SpecFactory.fromDto` kept
+  an embedded value only where the DTO holds value objects as classes (DDD, hexagonal, layered MyBatis and MongoDB).
+  Only `@dtype(AddressDTO)` took the other path. A 2.x project moved to `output = 'v3'` lost the field from its API: the
+  build compiled, responses lost the value, a create or an update that sent it dropped it, and hand code that read the
+  DTO field no longer compiled.
+- After, the 3.0 code (layered JPA, Java and Kotlin): every DTO of the entity (its own, a `@template` DTO, its
+  `@searchResult` DTO, the DTO of an `@extend` child) holds the value as its embeddable's DTO -
+  `private AddressDTO fromAddr;`, `@Valid`, `@NotNull` where the value is required (`Address!`) - as
+  `@dtype(AddressDTO)` declares it, and the mapper copies it both ways. So does a DTO of no entity (`addr: Address`), and
+  an embeddable's own DTO holding another embeddable (`AddressDTO.geo` as `GeoPointDTO`). The DTO is looked up by name in
+  every domain, as 2.x does. An embeddable without `@dto` cannot be held: it is left out as before, and a DSL warning
+  says so once per DTO field - `[shop] Shipment.point is left out of ShipmentDTO: GeoPoint has no @dto`, or
+  `[shop] ShipRequest.spot is left out: Spot has no @dto` for a DTO of no entity (the server's run only; the TypeScript
+  run does not repeat it). The TypeScript client of such a server describes the same DTO (`fromAddr?: AddressDTO;`).
+  `elcoreMigrationCheck` lists, under "Embedded values in layered JPA DTOs", the fields of the DTOs the mapper writes
+  both ways (not a `@searchResult` DTO, which it only reads into, nor a DTO of no entity).
+- An update writes into the stored value (review of issue 484): the reverse mapping of such a value - and of an explicit
+  `@dtype` embedded field, which is a value too - no longer replaces it with `toEntity(dto)`, a new value without what the
+  request left out. It writes the parts sent into the row's own value, made where the row has none:
+  `if(to.getFromAddr() == null) to.setFromAddr(new Address()); mapping(from.getFromAddr(), to.getFromAddr(), isSkipNull, c)`
+  (Kotlin alike, the `EntityManager` overload too). A part a skip-null update does not send and a `@writeonly` part the
+  response did not show are kept. The update keeps a `@Mask` part sent back as the response showed it, as it keeps a
+  masked field of the DTO's own (issue 270): `MaskedFields` reads the parts of the embeddable the DTO holds
+  (`if (entity.getFromAddr() != null && ... MaskType.PHONE.apply(entity.getFromAddr().getPhone()).equals(dto.getFromAddr().getPhone())) dto.getFromAddr().setPhone(...)`).
+  DDD and hexagonal (whose value objects are immutable), MyBatis and MongoDB still replace a value whole.
+- An embeddable of another domain (common's `Address` in shop's `Shipment`): the mapper decided it was a value by the
+  embeddables of its own domain alone. Layered JPA now writes it back through `CommonMapper`, and the mapper imports that
+  domain's dto package for a `@dtype` it reads through (only another domain's, so a one-domain mapper is unchanged); DDD
+  and hexagonal now copy it both ways, where they copied it neither way. The v3 DTO file itself still imports the entity
+  (`Address`) and not the DTO (`AddressDTO`) of another domain, as for any `@dtype` - issue 483 changes that.
+- After, the 2.x-compatible output (`output = 'v2'`, `jpa-springboot`): what 2.x writes - the entity's own DTO holds the
+  field as `AddressDTO` with `@Schema(..., accessMode = Schema.AccessMode.READ_ONLY)` (as #470 settled for a field
+  without a `@dtype` value), and the mapper copies it toward the DTO only, replacing nothing. A `@template` DTO, an
+  `@extend` child and an entity's `@searchResult` DTO leave it out, as 2.x does. No warning. The TypeScript client of
+  such a server gains `fromAddr?: AddressDTO` as that server's DTO has it.
+- Unchanged: the 2.x generator; DDD, hexagonal and layered MyBatis and MongoDB, which keep the value class; search DTOs,
+  which neither gain the field nor sort by it; the TypeScript client of a MyBatis or MongoDB server.
+- 3.0 projects (main only): their layered JPA DTOs gain the fields (the DTOs carry `@AllArgsConstructor`, so a
+  hand-written all-arguments `new ShipmentDTO(...)` changes arity), an update keeps the parts it leaves out of an embedded
+  value, and an embedded value whose embeddable has no `@dto` gets the warning. No sample's generated files change and
+  none prints the warning: the template writes the 2.x code and its `Address` has no `@dto`; `template-kt`
+  (`hexagonal-springboot-kt`), `template-ddd` and the pet store (hexagonal) and the MyBatis and MongoDB samples hold the
+  value class.
+- Checked: `EmbeddedDtoFieldTest` on the issue's model and issue 475's: the v3 Java and Kotlin `ShipmentDTO` and mapper
+  (`fromAddr`, `toAddr: Address!`, the `@dtype` `billAddr` alike, written into the stored value) and an `@extend` child's
+  DTO; a two-domain model (common's `Address` with a masked and a `@writeonly` part, shop's `Shipment` and a DTO of no
+  entity) in layered Java, Kotlin and hexagonal, both ways, the mask kept in `ShipmentCoreService`, and the warnings'
+  wording; the warning once in v3 Java and Kotlin and never in the 2.x-compatible or a TypeScript run; the TypeScript
+  `ShipmentDTO.ts` of a v3 and of a 2.x-compatible server; and the 2.x-compatible `PlainDTO`, `PlainKeyDTO`,
+  `PlainChildDTO`, `BareDtoDTO`, `BareDtypeDTO` and `ShipmentDTO` (and no field in `ShipmentResultDTO`) and the
+  `mapping` methods of `Plain` and `Shipment` against the 2.x generator's, stamp aside. `UpgradeSectionTest` lists
+  `[Crshop] CrParcelDTO.fromAddr` and not its `@searchResult` DTO nor a DTO of no entity. By hand: the issue's model as
+  v3 layered Java and a model without `prefix` as Kotlin compile whole (javac and kotlinc against the samples'
+  classpaths), and so does the two-domain model once the DTO import of issue 483 is added; a program over the compiled
+  two-domain code (Java and Kotlin) runs the generated `ShipmentCoreService.update` over an in-memory repository: a part
+  changed is stored, the street left out is kept, the masked phone sent back keeps the stored phone, the `@writeonly`
+  part not sent is kept. `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` are unchanged.
+- Files: `SpecFactory.java` (`fromDto`, `embeddedAsDto`, `EmbeddedDtos`), `MapperBaseRules.java` (`reversePass`,
+  `heldAsDto`, `embeddable`, `mergedInto`, `emitMerge`, `conversion`), `MaskedFields.java` (`nested`, `keepPart`),
+  `RulesGenRunner.java` (`embeddedDtos`, `addMapperNamespace`), `RulesVerifyRunner.java`, `UpgradeNotes.java`,
+  `UpgradeSection.java`, `EmbeddedDtoFieldTest.java`, `UpgradeSectionTest.java`, the annotation guide (`@embeddable`)
+  and the migration guide ("Embedded values in layered JPA DTOs"), English and Korean.
+
+### Bug Fixes (2.x generator - an embedded value in the DTO)
+
+#### The nested DTO of an embedded value declared with `@dtype` is no longer documented READ_ONLY
+- Why (issue 467): in the DTO an entity gets (`@expose`, `@service` or `@dto`), the 2.x generator marked every
+  nested DTO it added - `bizInfo: BusinessInfo @Embedded @dtype(BusinessInfoDTO)` as well as
+  `branch: Branch @ManyToOne` - with `@Schema(..., accessMode = Schema.AccessMode.READ_ONLY)`. The mark (2.2.260703)
+  is for a relation, whose request sets it through the flattened FK id field (`branchBranchId`). An embedded value
+  has no such field: its nested DTO is the only way a request sends it. With `@dtype`, Swagger UI left `bizInfo` out
+  of the request body of save and update, and client generators made it read-only (orval:
+  `readonly bizInfo?: BusinessInfoDTO;`), while the server still read and saved it (the mapper's `toEntity` copies
+  it). It was also uneven: the entity that declares the field got the mark, one that inherits it through `@extend`
+  did not. `SrcFilePublisher.processDeferredField` knew whether the field's type is `@embeddable` and did not use it.
+- Without `@dtype`, or when `@dtype` names no DTO the model has (a bare `@dtype` or `@dto`, or a misspelled name), the
+  mark is right and stays: the 2.x mapper copies such a field into the DTO (`toDTO`) but not back. Toward the entity
+  it looks for the DTO that `@dtype` names - without a value, one named after the type (`BusinessInfo`) - finds none
+  and skips the field (`MapperSrcPublisher`, in the `mapping` method with an `EntityManager` too), so a request cannot
+  set it. The new check copies the mapper's value test and DTO lookup: `@dtype` has a value, and `findDTO` finds the
+  DTO it names. Issue 484 is about how the rule engine (v3 and the 2.x-compatible output) writes the field without
+  `@dtype`.
+- After: the 2.x `CustomerDTO` has `@Schema(description = "bizInfo"  )` on `private BusinessInfoDTO bizInfo;`, as an
+  inheriting entity's DTO already had. A `@ManyToOne`/`@OneToOne` nested DTO keeps `accessMode = READ_ONLY`, and so
+  does an embedded value without `@dtype` (`Plain.bizInfo: BusinessInfo @Embedded`) or whose `@dtype` names no DTO
+  the model has.
+- 2.x: a DTO field whose type is an `@embeddable` entity with a DTO and whose `@dtype` names a DTO
+  (`bizInfo: BusinessInfo @Embedded @dtype(BusinessInfoDTO)`, or `@dto(BusinessInfoDTO)`, or the same field without
+  `@Embedded`) loses `accessMode = Schema.AccessMode.READ_ONLY`, in the DTO of an `@expose`, `@service` or `@dto`
+  entity. The OpenAPI document lists the field in request bodies again; the JSON (de)serialization does not change.
+  Nothing else moves. The rule engine (v3, the 2.x-compatible output, Kotlin) never wrote the mark on an embedded
+  value - its `SpecFactory.resolveDeferredFields` leaves embeddables out - so its output does not change, and the
+  `@Schema` line of such a field is now the same in 2.x and in the 2.x-compatible output. (Without `@dtype` the two
+  still differ as before: 2.x writes the field, the 2.x-compatible output leaves it out.)
+- Checked: `EmbeddedDtoFieldTest` on the issue's model: the 2.x `CustomerDTO` (`bizInfo` without `accessMode`,
+  `branch` still READ_ONLY), the 2.x `CompanyDTO` against the inheriting `SupplierDTO`, and the three 2.x DTOs against
+  the 2.x-compatible output fail before the change and pass after; the 2.x `PlainDTO` (`bizInfo` without `@dtype`
+  keeps READ_ONLY), the 2.x `BareDtoDTO`, `BareDtypeDTO` and `TypoDtypeDTO` (a bare `@dto` / `@dtype`, and
+  `@dtype(BizInfoDTO)` with no such DTO: READ_ONLY too) and the v3 `CustomerDTO` pass before and after.
+  `NestedRelationSchemaTest` and `RequiredReferenceDtoTest` pass. `./gradlew build` leaves the template as committed
+  (its `Address` has no `@dto`, so no DTO of the template carries it).
+- Files: `SrcFilePublisher.java` (`processDeferredField`), `EmbeddedDtoFieldTest.java`.
+
+### New Features (v3 gRPC client - a deadline for each call)
+
+#### The gRPC client gives each call the deadline `grpc.<client>.deadline-ms` sets
+- Why (issue 508): the 3.0 code's `<Service>Client` of a proto port with `@client` built one blocking stub in its
+  constructor and called it with no deadline, so a call the server never answered held its caller for good - in a loop
+  of calls, every call after it too. The stub is private and the file is regenerated, so a project could not add a
+  deadline there; each caller wrapped its calls in an `io.grpc.Context` with a deadline of its own.
+- After: the client reads `grpc.<client>.deadline-ms` (`<client>`: the name `@client(...)` gives, as for `.ip` and
+  `.port`) - `@Value("${grpc.<client>.deadline-ms:0}") private long deadlineMs;`, Kotlin
+  `private var deadlineMs: Long = 0` - and every call goes through a new private `stub()`: with `deadlineMs > 0`,
+  `blockingStub.withDeadlineAfter(deadlineMs, java.util.concurrent.TimeUnit.MILLISECONDS)`, otherwise the stored stub.
+  The deadline is taken at each call; set once on the stored stub, it would run out that long after start-up. A call
+  the server has not answered by then throws `io.grpc.StatusRuntimeException` with `DEADLINE_EXCEEDED`. `0`, the
+  default, sets none, as before. No DSL change: a property lets each environment set its own deadline without
+  generating again. Java and Kotlin come from the same rule (`GrpcStubRules.client`, through `Syntax`).
+- Not changed: the 2.x generator and the 2.x-compatible output (`output = 'v2'`). The Java template is also the 2.x
+  generator's (`ProtoSrcPublisher`), so the new lines come from a slot, `${gRpcDeadline}`, on the blank line 2.x writes
+  between the constructor and the methods: neither of them sets it, so it stays that blank line, and their calls stay
+  on `blockingStub`. The server stub (`...Provider`) and the `.proto` do not change.
+- On `main` only (3.1): every client of the 3.0 code changes, Java and Kotlin, with or without the property. The
+  migration guide's "3.0 -> 3.1" says so under "Smaller changes", and its "gRPC client: the DTO classes again" no
+  longer calls the Java client 2.x's line for line without it; the port guide's "4. gRPC Port" gives the property, its
+  default and the exception. A server-streaming call (issue 462, not in yet) goes through the same `stub()`.
+- Checked: `GrpcStubTest.javaClient_callsEveryRpcThroughAStubWithTheDeadline` and
+  `kotlinClient_callsEveryRpcThroughAStubWithTheDeadline` (two rpcs: the property's placeholder, the field, `stub()`,
+  both calls through it and none on `blockingStub`) and `client_readsTheDeadlineUnderTheNameTheDslGaveIt`
+  (`@client(interface.syncService)` reads `grpc.interface.syncService.deadline-ms`) fail before the change, as do the
+  client tests that now expect `stub()` in the 3.0 code and Kotlin; `compatibleClient_hasNoDeadline` passes before and
+  after. `GrpcClientTwoXTest`: the 2.x-compatible client still equals the 2.x generator's, stamp aside;
+  `theV3ClientIs2xsWithTheDeadline` holds the 3.0 Java client to 2.x's with exactly the deadline's lines added and the
+  three calls through `stub()`. `GrpcClientDeadlineTest` (`elasticore-template`, which has gRPC 1.75.0 on its
+  classpath): the 3.0 client, generated and compiled in the test with a stand-in for protoc's classes, made by Spring
+  with `grpc.slow.deadline-ms: 300`, against a server in the same JVM (Netty, loopback) that never answers - two calls
+  in a row each end with `DEADLINE_EXCEEDED`, each after at least 300 ms; without the property the call is still
+  waiting after 900 ms and ends, when the server stops, with another status. Before the change the first call was still
+  waiting after 10 s. `GrpcClientTwoXTest`'s model, generated with the 3.0 code in Java and Kotlin, compiles with no
+  warning (javac 17 with Lombok, kotlinc 1.9.24) against the classes protoc 3.25.5 and protoc-gen-grpc-java 1.75.0
+  write from its `.proto`. `./gradlew build`: 5187 tests, none failed. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF
+  / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra, as before.
+- Files: `GrpcStubRules.java`, `elasticore-template/grpc_svc_client.tmpl` and `kt/grpc_svc_client.tmpl` (the
+  `${gRpcDeadline}` slot), `GrpcStubTest`, `GrpcClientTwoXTest`, `GrpcClientDeadlineTest` (new, `elasticore-template`),
+  port guide and migration guide (en, ko).
+
+### Bug Fixes (v3 gRPC client - the types its methods take)
+
+#### The gRPC client takes and returns the `dto:` classes again, as 2.x's did
+- Why: the 3.0 code's `<Service>Client` of a proto port with `@client` took and returned the protobuf messages for
+  every rpc, where 2.x's took and returned the `dto:` class of a plain DTO and converted it with `Mapper` (issue 485).
+  Nothing recorded the change: the rule said it was a port of 2.x's, and the template still imported `Mapper`. A project
+  moving from 2.x found every call that passed a DTO no longer compiled; one rpc without `params:` took `_Empty request`
+  where 2.x's took nothing.
+- After: the client follows the DSL as 2.x did, in Java and Kotlin. A plain `dto:` type is the DTO class, converted to
+  and from the message with `Mapper` (`public com.example.rpc.dto.PlaceOrderResp placeOrder(com.example.rpc.dto.PlaceOrderReq input)`,
+  Kotlin `fun placeOrder(input: com.example.rpc.dto.PlaceOrderReq): com.example.rpc.dto.PlaceOrderResp` with
+  `Mapper.of(input, builder).execute<Any>()`); a DTO marked `@proto` (or `@grpc`) is the message, as before; an rpc
+  without `params:` takes no parameter and builds the empty message itself. For DTOs and messages the Java client is
+  2.x's line for line - the 2.x-compatible output (`output = 'v2'` through `elcore3`) now writes it as the 2.x generator
+  does, which it did not either - and the 3.0 code writes the same without its stamp line. For a type that is no DTO
+  the two differ, in both the 2.x-compatible output and the 3.0 code: it stays the message, where 2.x wrote `null`
+  (`null input`, a return type `null`), which did not compile. The server stub and the `.proto` do not change.
+  `SpecFactory.fromProtoService` records on each rpc whether it declares a parameter and the DTO classes its client takes
+  and returns (`ProtoServiceSpec.Rpc.parameter`, `inputDto`, `outputDto`).
+- What `Mapper` converts, as in 2.x (the runtime is not changed here): the fields of the same name - strings, numbers and
+  booleans, and a nested DTO read from the message. A field whose DTO and message types differ otherwise - `bytes`, a
+  date or a decimal read back from the message - is not converted, one way or both: it is left unset, with only a
+  warning on standard error. Mark such a DTO `@proto` to pass the protobuf message instead. The port guide and the
+  migration guide say so. An enumeration and a nested DTO sent as a message are converted since issue 528
+  (`grpc-mapper-enum-repeated.md`).
+- Not the default for a project already on 3.0's client - which is why this is on 3.1 only: its calls that pass the
+  messages change. `elcoreMigrationCheck` lists each such method under "Changes 3.1 makes in this project", "gRPC client:
+  the DTO classes again" - not a client the build leaves as the developer's own (`SKIP(user-owned)`, a 2.x client kept on
+  3.0); the migration guide's "3.0 -> 3.1" says what to do, that `meta: dto @proto` keeps the message for a type, and
+  that removing the generate-once marker from a kept client has the build manage it again. The port guide's
+  "4. gRPC Port" says which types the client takes.
+- Also: a file the build manages that the developer marked as their own (the generate-once marker) and edited is left
+  as it is, `SKIP(user-owned)`, on a build that finds no merge base for it too. Before, that build merged it whenever the
+  hash of its stamp confirmed a base - and the 3.1 client, being 2.x's text, confirms the stamp of a 2.x client kept on
+  3.0. A skeleton (generate-once by the generator itself) the developer edited is merged as before.
+- Checked: `GrpcClientTwoXTest` generates the issue's model, with a DTO marked `@proto` and an rpc without `params:`, with
+  the 2.x generator and with the rule engine: the 2.x-compatible client equals 2.x's but for the stamp line, the 3.0
+  code's equals it without one, and the Kotlin client takes the same types (all three fail before the change).
+  `GrpcStubTest` pins the Java (2.x-compatible and 3.0) and Kotlin client for a plain DTO, a DTO marked proto and no
+  parameter, and what is recorded for the migration check; `UpgradeSectionTest` the item, and that a client kept as the
+  developer's is not listed; `MigrationCheckTest.aFileYouMarkedAsYourOwnIsLeftAsItIs` that an edited DTO marked as the
+  developer's is `SKIP(user-owned)` (it was `MERGED`). What `Mapper` left unset then was run against the runtime jar with
+  stand-ins shaped as a DTO and a protoc message (no public constructor): enumerations and `bytes` both ways, a nested
+  DTO into the message, a date and a decimal out of it. The Kotlin sample's client (`elasticore-template-kt`,
+  `integration/port/grpc_port.yml`, plain DTOs, with an rpc without `params:` and one of DTOs marked `@proto` added for
+  the run) was generated and compiled, with its provider and DTOs, against the classes `protoc` 3.25.3 and
+  `protoc-gen-grpc-java` 1.60.0 generate from its `.proto` and the runtime's `Mapper` - outside the sample, which leaves
+  its gRPC package out of the compile - with no warning; the sample builds and its 249 tests pass.
+- Files: `GrpcStubRules.java`, `ProtoServiceSpec.java`, `SpecFactory.java` (`fromProtoService`, `grpcClientDto`),
+  `UpgradeNotes.java`, `UpgradeSection.java` (`grpcMethod`, `grpcClientsChanging`), `RulesGenRunner.java`
+  (`upgradeSection`, `writeMergedSource`), `elasticore-template/kt/grpc_svc_client.tmpl` (imports `Mapper`),
+  `GrpcStubTest`, `GrpcClientTwoXTest` (new), `UpgradeSectionTest`, `MigrationCheckTest`, port guide and migration guide
+  (en, ko).
+
+### Bug Fixes (v3 HTTP port - a port without `@url`)
+
+#### The 3.0 code writes `@ExternalService` for an HTTP port without `@url`, so the runtime registers it
+- Why (issue 516): a port whose address differs by environment gives none in the model and sets
+  `{domain}.{Port}.url` in each. `PortBaseRules.serviceAnnotation` wrote the annotation only for a port with a url,
+  as 2.x does, and the port runtime registers only an interface that carries it (`PortServiceRegistrar`):
+  - a port with no `@url` had no bean - `No qualifying bean of type '...NoUrlPort' available` where it is injected;
+  - its `@auth` and `@timeout` values were dropped with the annotation;
+  - under `httpPort: spring`, a port without `@url` that stays on the port runtime (a form post, say) had no bean
+    either. The same model's Spring client had one, calling `shop.NoUrlPort.url`.
+
+  `elcoreValidate -Pstrict` and the build said nothing about it.
+- After: the 3.0 code, Java and Kotlin, writes the annotation for every HTTP port on the port runtime, with
+  `url=""` when the model has no `@url`, and the `authKey` and timeouts as before:
+  `@ExternalService(protocol="http", id="shop.TimeoutOnlyPort" ,url="", connectTimeout=300, readTimeout=500)`. The
+  runtime registers the port, calls `{id}.url`, and fails a call that has no address with
+  `shop.NoUrlPort.url is not set` (`http-port-url-from-configuration.md`).
+- Not changed: the 2.x generator and the 2.x-compatible output (`output = 'v2'`), which write no annotation without
+  a url, and a port generated as a Spring client. A port with an `@url` is written as it was.
+- On `main` only (3.1): the generated interface of an existing 3.0 project changes for its HTTP ports without
+  `@url`, and such a port becomes a bean. A bean the application declares for the port itself is still the one
+  injected: the registrar drops its own beside it
+  (`PortServiceRegistrarTest.aBeanTheApplicationDeclaredIsTheOneUsed`), or keeps it under the port's name when the
+  application's is `@Primary`. A bean declared `@ConditionalOnMissingBean` is skipped where the port runtime's
+  registration is loaded first, as for any port with `@url`: run by hand, with the class that imports the registrar
+  registered before the class declaring the bean, the proxy was injected and the call failed with
+  `shop.NoUrlPort.url is not set`; declared in the importing class, in a class registered before it, or beside the
+  auto-configuration, the application's bean was injected. The migration guide's "3.0 -> 3.1" says so under
+  "Smaller changes"; the port guide's 2.3 no longer asks for `@url("")` in the 3.0 code (en, ko).
+- Checked:
+  - `HttpPortWithoutUrlTest`, from the issue's model through the generators: the 3.0 Java and the Kotlin interface
+    of `NoUrlPort`, `TimeoutOnlyPort`, an `@auth`-only port and `PlaceholderPort` carry the annotation with what
+    the model gave; the 2.x-compatible interface of each equals the 2.x generator's under the stamp line, with no
+    annotation for the three without a url, and with it for `@url("")` - the form the port guide gives a
+    2.x-compatible project; under `httpPort: spring` (Spring Boot 4) `NoUrlPort` is the `@HttpExchange` client it
+    was, with `base-url=${shop.NoUrlPort.url:}`, and a form port without `@url` is annotated. The 2.x-compatible
+    case passes before the change too; the others fail there.
+  - `PortArtifactTest.aPortWithoutAUrl_isAnExternalServiceInThe30Code`: the same on the rule alone.
+  - `HttpPortAddressTest` in `elasticore-template-ddd` (Java) and in `elasticore-template-kt` (Kotlin): `NoUrlPort`
+    and `TimeoutOnlyPort` join `PlaceholderPort` in each sample's model (`http_address_port.yml`), are generated
+    and compiled with it, registered by `PortServiceRegistrar` and called against a server in the test's JVM. Each
+    call arrives at the address its property gives, `TimeoutOnlyPort` carries `connectTimeout=300,
+    readTimeout=500`, and without its property `NoUrlPort` fails with `... .url is not set`. Before the change
+    these three tests fail in both samples: `No qualifying bean of type '...NoUrlPort' available`, and
+    `TimeoutOnlyPort carries no @ExternalService`.
+  - `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` report what they did before.
+- Files: `PortBaseRules.java`, `HttpPortWithoutUrlTest.java` (new), `PortArtifactTest.java`,
+  `elasticore-template-ddd` and `elasticore-template-kt` (`http_address_port.yml`, `HttpPortAddressTest`),
+  `elasticore-dsl-port-guide.md` and `elasticore-migration-guide.md` (en, ko).
+
+### New Features (runtime - `JoinSpec`)
+
+#### `JoinSpec` groups rows: `groupBy`, a count, sum, average, minimum or maximum with a condition of its own, `having`, an order by alias, and the rows filled into a DTO by alias
+- Why (issue 529): a summary screen shows one line per group, each column an aggregate over the group's rows with its
+  own condition - per customer, the orders placed, those not shipped yet, the revenue of the shipped ones. `JoinSpec`
+  had `select`, `selectSubquery` and `count(em)`, and no `groupBy` or `having`: a `SubQuery` aggregate is a correlated
+  subquery per row, so a DBMS port with native SQL was the way, its column names and stored enum codes (`'SHP'`) plain
+  text that only a run against the database checks.
+- After: one query, built from the Q class.
+  - `groupBy(field, alias)` groups by the field and selects it under the alias.
+  - `count(alias)`, `sum(field, alias)`, `avg(field, alias)`, `min(field, alias)` and `max(field, alias)` select an
+    aggregate under its alias; without `groupBy`, one row over every row the `where` keeps. Each takes a condition as
+    its last argument, the `Specification` that `where` takes, written as `CASE WHEN condition THEN field END`
+    (`THEN 1` for a count) with no `ELSE`: a count counts only the rows the condition holds for, and a `SUM`, `AVG`,
+    `MIN` or `MAX` of no such row is `null`, not 0. An enum value in the condition is bound as the code the column
+    stores, as in a `where`.
+  - A condition through an association (`customer().grade(Op.EQ, "VIP")`) joins it for the whole query, as a `where`
+    does: Hibernate resolves the path with an inner join, so a row without it - an order with no customer - leaves
+    every column, not only that one; a `leftJoin(customer)` on the spec does not change that. A `Specification` that
+    joins it left keeps such rows: `(root, query, cb) -> cb.equal(root.join("customer", JoinType.LEFT).get("grade"),
+    "VIP")`. The guide and the Javadoc say so.
+  - `having(alias, op, value)` keeps the groups whose aggregate or `groupBy` column compares with the value: `EQ`,
+    `NEQ`, `GT`, `GTE`, `LT` or `LTE` (another `Op` is refused with `IllegalArgumentException`). Several hold together.
+  - `orderBy(alias, ascending)`, `orderByAsc(alias)` and `orderByDesc(alias)` order by a selected column named by its
+    alias. An alias that names no column is refused with `IllegalArgumentException`.
+  - `list(em, type)` fills each row by alias as a DBMS port fills its result - `PortRows.list`, the same name matching
+    and conversion (a `COUNT`'s `Long` into an `Integer` field, a `SUM`'s `BigDecimal` into a `Double` one). It reads
+    any spec with a projection, grouped or not. `list(em, Map.class)` answers the rows of `findAllAsMap(em)`, the
+    aliases as given (the port's map is camel-cased from column labels: `allOrders` would be `allorders`).
+  - `findAllAsMap(em)` (and so `findAll(em, type)`) reads a grouped spec too.
+  - Result types, from Hibernate 6.6 and 7.2 alike: a `COUNT` is a `Long`, an `AVG` a `Double` that keeps its
+    fraction - on SQL Server Hibernate casts an integer column to `float` first (`avg(cast(quantity as float(53)))`).
+    A `SUM` of an `Integer`, `Short` or `Byte` field is a `Long`, as JPQL's `SUM`: the argument is cast first
+    (`sum(cast(birth_year as bigint))`, `number(19,0)` on Oracle). Left as it is, Hibernate answers that `SUM` as an
+    `Integer` and fails past `Integer.MAX_VALUE` (`Numeric value out of range: "8000000000"`), and SQL Server's own
+    `SUM` of an `INT` overflows. `MIN` and `MAX` are of the field's type, and a field with a converter keeps its type
+    in `SUM`, `MIN` and `MAX`: a `money` field's sum is a `Money`, so its DTO field is a `Money` too (the port
+    conversion has no `Money` to `BigDecimal` step), and a `quantity` field's sum is a `Quantity`, an `int` that is not
+    widened: past `Integer.MAX_VALUE` it fails (`Numeric value out of range`).
+  - A grouped spec's rows are its groups. `count(em)` and `findAll(em, type, pageable)` count the rows before grouping,
+    so on a spec with `groupBy` or an aggregate they throw `IllegalStateException`; so does `toPredicate`, which a
+    repository calls, on a spec with `groupBy`, an aggregate or an order by alias. A spec without them counts, pages
+    and serves a repository as before.
+- Not changed: every existing method of a spec without the new calls. Generated code is the same.
+- Not now (as decided on the issue): an average of the days between two dates, which the Criteria API cannot write
+  portably. JPA only, as `JoinSpec` is.
+- Checked:
+  - `JoinSpecGroupByTest` (springboot3 on Hibernate 6.6, springboot4 on Hibernate 7.2, H2), 17 tests: the summary of
+    the issue with a `having` and an order by alias into a DTO; one statement with `GROUP BY`, `CASE WHEN` and
+    `HAVING` and no subquery; an enum condition against the stored code read back by SQL (`'S'` for `SHIPPED`); every
+    aggregate with and without a condition and the type it answers (`null` for a sum of no row, 1.5 for the average
+    of 1 and 2, a `Long` for the sum of an `Integer` field, 8000000000 for four rows of 2000000000 with and without a
+    condition); the DTO conversions and `list(em, Map.class)`'s aliases; each `having` operator, several together, and
+    the refusals; an order by a scalar subquery's alias, then by a field; a condition through an optional association,
+    which drops the orders without one from every column, and the same condition joined left, which keeps them;
+    `count(em)`, paging and `toPredicate` refused on a grouped spec and unchanged on one without grouping, its page in
+    the order by alias. They do not compile before the change (`cannot find symbol: method
+    groupBy(FieldInfo<GbOrder>,String)`).
+  - The pet store, through its generated Q class: `GroupBySummaryCheck` runs the summary (with `Money` revenue), an
+    average of whole numbers with and without a condition, and the sum of an `INT` column past `Integer.MAX_VALUE`
+    (`Person.birthYear`, 4000000000), in `SchemaValidateTest` on H2 and in
+    `SchemaValidateOnDatabase` on PostgreSQL 16, Oracle Free 23 and SQL Server 2022 (the CI's "Oracle, PostgreSQL and
+    SQL Server" job). The orders are written by SQL with the codes `PLC`, `SHP` and `CAN`.
+- Files: `JoinSpec.java`, `JoinSpecGroupByTest.java` and its entities (`entity/grouped`), `GroupBySummaryCheck.java`,
+  `SchemaValidateTest.java`, `SchemaValidateOnDatabase.java`, `elasticore-dev-guide.md` (7, en and ko).
+
+### Bug Fixes (v3 Kotlin search DTO over JPA - one model, one search API)
+
+#### A Kotlin search DTO declares what the Java search DTO declares for the same model
+- Why: since `search-dto-model-type.md` the Java search DTO over JPA declares the model's type for a field of the
+  entity's own with a `@dtype` that the mapper's `toSpec` compares (`private OrderStatus status;`), as 2.x does; the
+  Kotlin one kept the `@dtype` (`var status: String?`), because its `toSpec` reads the value into an untyped local and
+  compiled either way. One DSL gave two APIs: the owner's decision is that Kotlin does not differ from Java.
+- After (Kotlin over JPA, layered, DDD and hexagonal): the search DTO declares exactly what the Java one declares - the
+  same properties, present or absent, with the same types: `var status: OrderStatus? = null` for an enumeration with
+  `@dtype(String)` searched by `eq`, `in`, the equality `@expose` derives, and one of another domain; the model's type
+  for both ends of a range and for a base type with another `@dtype`. Unchanged, as in Java: a bare `@search`
+  (`String`), `@search(isnull)` (`Boolean`), a list searched with `in` (`List<String>`), a field a search DTO written in
+  the DSL declares itself, an embedded value of the entity's own (in no search DTO in either language). MyBatis,
+  MongoDB, the TypeScript client and the 2.x-compatible output are unchanged; release/3.0 keeps its Kotlin output.
+- What a client sends: REST, the enumeration's JSON form - its code for one with a code column, which is the stored
+  value, as before (`"O"` found the row before and after); a value that is no constant of it (`"OPEN"` for a code
+  enumeration) found no row and is now refused when the request is read. GraphQL (where it is on): the search input's
+  property is the enumeration's GraphQL enum (`GraphQlSchemaWriter` writes its constant names) where it was a `String`.
+  Kotlin code that sets the property sets the model's type. The migration guide's 3.0 -> 3.1 chapter (en, ko) says so;
+  `search-dto-model-type.md` and `child-dto-inherited-dtype.md` no longer say Kotlin keeps the `@dtype`.
+- Checked: `KotlinSearchDtoMatchesJavaTest` generates one model in Java and Kotlin, layered, DDD and hexagonal (two
+  domains: enumerations with `@dtype(String)` by eq, in, a derived equality and another domain's, `date @dtype(String)`
+  by between, `java.util.UUID @dtype(String)`, an embedded value with `@dtype`, `List<Enum> @dtype(List<String>)` by in,
+  a bare `@search`, isnull, and a `dto @searchable(entity=...)` with its own fields) and compares each search DTO's
+  property names and types - before: `status=String` where Java has `OrderStatus`, and so on. `SearchDtoTest.
+  ownFieldWithADtoType_kotlinDeclaresWhatJavaDeclares`. A throwaway Kotlin JPA project (layered, DDD, hexagonal)
+  compiles; a `@DataJpaTest` finds the row by `{"status":"O"}`, `{"anyOf":"O"}`, `{"kind":"S"}` (another domain),
+  the derived equality, `{"bare":"O"}`, `{"closedEmpty":true}`, `{"tags":["O"]}` and `searchDTO.status =
+  JaStatus.OPEN`, and refuses `{"status":"OPEN"}` (`Unknown JaStatus code: OPEN`).
+- Files: `SearchDtoBaseRules.java`, `SearchDtoTest.java`, `KotlinSearchDtoMatchesJavaTest.java`,
+  `elasticore-migration-guide.md` (en, ko), `changes/search-dto-model-type.md`, `changes/child-dto-inherited-dtype.md`.
+
+### Changes (v3 search - page size)
+
+#### The three page refusals of `PageableObject.getPageable()` have message codes, so a translation says them
+- Why (issue 469): a search's page refusals had no code. They answered `code: "bad-request"` with the English
+  sentence in every language: a `_ko` bundle had nothing to translate, and a client could not tell them from another
+  400.
+- After: each refusal has a code, and its default sentence is in the domain's `<domain>-messages.properties` with the
+  codes every domain shares (`ErrorCatalog.shared()`), so a translation beside it says it:
+  ```properties
+  page.number-min=pageNumber must be 0 or more, not {0}
+  page.size-min=pageSize must be 1 or more, not {0}
+  page.size-max=pageSize must be at most {0}, not {1}
+  ```
+  The answer's `code` is `page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`: the
+  generated handler passes a refusal's code on since 3.0.261022-rc1 (a handler edited by hand before that keeps
+  `bad-request`), and a GraphQL error carries it in its extensions, where it had no code. The status (400), the title
+  (`error.bad-request.title`, "Invalid request") and the English detail stay word for word what they were:
+  `pageSize must be at most 1000, not 100000000`. The numbers are passed as text, so `{0}` and `{1}` say them as
+  written in every language - `1000`, never `1,000`; a translation writes `{0}`, as a `{0,number}` cannot format them
+  and the English sentence is said instead.
+  - The generated `PageableObject` (Java and Kotlin) and the runtime library's
+    `io.elasticore.springboot3.dto.PageableObject` throw `BadRequestException(code, sentence, values...)`.
+  - A client that branched on `code: "bad-request"` for these three answers now reads the `page.*` codes: the migration
+    guide says so ("3.0 → 3.1", "Smaller changes").
+- Not changed: the 2.x-compatible output (`output = 'v2'`), whose `PageableObject` has no bounds. The domain default
+  `maxPageSize` (the issue's second part) is a change of its own, `domain-max-page-size.md`.
+- Checked: `PageSizeBoundTest` (fails before the change: the generated `PageableObject` threw the sentence without a
+  code) - in the 18 combinations the test generates (Java and Kotlin; JPA, MyBatis and MongoDB, each in layered, ddd
+  and hexagonal), each refusal is thrown by its code with the values as text, and the domain's bundle has the three
+  sentences; `PageableObjectTest` (runtime: each code, its values `"1000"`,
+  `"100000000"`, `"-1000"` as text, the message as before); template-ddd `EnglishRefusalAsBeforeTest` (the bundle's
+  sentence with the refusal's values is the English answer as before, for 100000000 and -1000); the pet store's
+  `ShopFlowTest.aBadSearchIsABadRequest` (the body's `code` for each of the three; the title and detail of
+  `page.size-max`). Tests: elasticore-base, -springboot3 and -springboot4 (3307 passed, the guide tests among them),
+  template-ddd (356), the pet store (206), template-kt (249). `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF /
+  2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `v3/java_PageableObject.tmpl`, `kt/java_PageableObject.tmpl`, `ErrorCatalog`, `elasticore-springboot3`
+  `PageableObject`, `elasticore-annotation-guide.md`, `elasticore-rule-guide.md`, `elasticore-migration-guide.md`
+  (en, ko), `PageSizeBoundTest`, `PageableObjectTest`, `EnglishRefusalAsBeforeTest`, `ShopFlowTest`.
+
+### Bug Fixes (search DTO - `@searchable(X)`, issue 475)
+
+#### A search DTO declared `@searchable(X)` is searched by `X`, and the JPA mappers write its `toSpec`
+- Why: a plain `entity @dto` declares its search DTO with the positional `@searchable(BusinessInfo)`, and a model may
+  write one so. 2.x reads the entity from `@searchable(entity=X)` or `@searchable(X)` (`AbstractDataModel`), but the
+  rule engine read only `searchable.entity` (`SpecFactory.viewedEntityOf`): the search DTO was not seen as a view of
+  its entity, and no output wrote its `toSpec`. The 2.x-compatible `CoreService` of a plain `entity @dto` with a key
+  calls `CrmMapper.toSpec(searchDTO)`, as 2.x's does, and did not compile
+  (`no suitable method found for toSpec(ProfileSrchDTO)`); a hand-written call that compiled with 2.x did not either.
+  `RulesGenRunner.warnSearchedElsewhere` read only `searchable.entity` too, so a positional one declared in another
+  domain than its entity was not said.
+- After: both read `DataTransferAnnotation.META_SEARCHABLE_NAME`, as 2.x does, so such a search DTO is a view of `X`
+  in every output. What changes:
+  - The JPA mappers write its `toSpec` pair, in the 2.x-compatible output and in the 3.0 Java and Kotlin code
+    (layered, hexagonal, DDD), as for a search DTO declared `@searchable(entity=X)`. In the 2.x-compatible output it
+    is the pair 2.x writes for the `XSrchDTO` of a plain `entity @dto`. For a search DTO written `dto @searchable(X)`
+    it also sets the fields that search DTO already held and 2.x's does not (`lineId` and `order` of
+    `LineQuery: dto @searchable(OrderLine)`); for a `@rollup` child it is a `Specification` of the child where 2.x's
+    is of the target, as for an exposed child already. MyBatis and MongoDB write no `toSpec`: their mappers do not
+    change.
+  - The 3.0 search DTO, Java and Kotlin, over JPA, MyBatis and MongoDB, lists what its sort may name
+    (`SORTABLE_PROPERTIES` / `sortableProperties()`: the values the search's response shows, its key and its default
+    order), as one declared `@searchable(entity=X)` does. A sort by a property not in the list - by `sortCode` or
+    `sortColumn` - is now refused (400, code `no-such-property`) by its `getSort()`; before, any property sorted. A
+    project that names its own `interface.sortable` is not checked, and the run says so, as before. The
+    2.x-compatible search DTO lists nothing, so any property may be sorted by, as before.
+  - The default order now comes from the entity's `@sort` when the search DTO declares none: with
+    `Vendor: entity @dto @sort(vendorNm-)`, `VendorSrchDTO` has `sortCode="vendorNm-"` in the 2.x-compatible output
+    and the 3.0 Java and Kotlin code (over JPA, MyBatis and MongoDB), as a search DTO declared `@searchable(entity=X)`
+    has (2.x has no `@sort`); before, it had none. A positional search DTO's own `@sort` was left out with a DSL
+    warning, no entity being known (`region is not a field of VendorQuery`); it is now its default order.
+  - Under a DDD or hexagonal bundle, the search DTO of an aggregate member (held through cascade, a root's
+    `@OneToMany`, or `@aggregate(X)`) declared so is still written, now with the above. Read as the member's view, it
+    stood inside the member's aggregate, and `ddd-search-dto` declined it; that rule now declines a member's search
+    DTO only when it names the member by `@template` or `@searchable(entity=X)`, as before.
+  - A positional one declared in another domain than its entity is said as `@searchable(entity=X)` is, and the
+    warning quotes the declaration as written (`@searchable(Company)`).
+  - The search DTO now has its entity's parent, so issue 483's rule reaches it: a field the entity inherits through
+    `@extend`, or from `X` of a `@rollup(entity=X)` without a key of its own, has the model's type in the 3.0 code, as
+    in the search DTO of an `@expose` child, but for a bare `@search` over JPA (the entry below). Over JPA, Java and
+    Kotlin, that is the type #507 and #510 already declare for such a field read as the search DTO's own
+    (`search-dto-model-type.md`, `kotlin-search-dto-matches-java.md`): with `Agent: entity @dto @extend(Company)` and
+    `bizInfo: BusinessInfo @Embedded @dtype(BusinessInfoDTO)` on `Company`, `AgentSrchDTO.bizInfo` is `BusinessInfo`
+    before and after, and so is the `bizInfo` of a keyless
+    `RpGiftPayment: entity @rollup(entity=RpPayment, type=GIFT) @dto`. Over MongoDB, Java and Kotlin, layered,
+    hexagonal and DDD, `AgentSrchDTO.bizInfo` is now `BusinessInfo`, with its import, where it was `BusinessInfoDTO`
+    (an inherited `status: CompanyStatus @dtype(String)` the same: `CompanyStatus`, where it was `String`); code that
+    sets such a property with the DTO's type no longer compiles. A `@rollup` child has no parent over MongoDB and
+    keeps the DTO's type. MyBatis has no such search DTO: it refuses an `@extend` of an entity that is not `@abstract`
+    and a `@rollup`, and an `@abstract` parent's fields are not in the child's search DTO. The 2.x-compatible output
+    declares the model's type for every field already (`v2-search-dto-model-type.md`).
+  - `@search(words: ...)` on a search DTO written `dto @searchable(X)` searches `X`'s text fields. Before, each path was
+    read against no entity and said (`VendorQuery.keyword @search(words: ...): vendorNm - the DTO names no entity, so
+    the search does not look there`), and the build stopped (`VendorQuery.keyword @search(words:...) names no text
+    field of the entity to search - name one, as @search(words:name, description)`). Now every output (2.x-compatible;
+    3.0 Java and Kotlin over JPA, Java over MyBatis and MongoDB; the TypeScript client) is the one
+    `@searchable(entity=Vendor)` gives: the 3.0 `toSpec` matches the words
+    (`Words.match(r, q, c, keyword, "vendorNm", "region")`), and the 2.x-compatible run says it does not search by them.
+  - A search through a relation to an encrypted field is refused there, as on a `@searchable(entity=X)` one (Java and
+    Kotlin over JPA, Java over MyBatis): `phone: string @ref(customer.phone) @search(eq)` of
+    `EnOrderFind: dto @searchable(EnOrder)` was generated without a word and now stops the build with
+    `EnOrderFind.phone: the search through customer.phone reaches EnCustomer.phone, which is encrypted - a search
+    through a relation compares the column, whose text differs each time, and finds nothing; search EnCustomer.phone
+    by its own @search(eq), on its entity`; a words path through it (`@search(words: memo, customer.phone)`) the same,
+    where the build stopped as for any words path above. So is a search of an encrypted field of `X` itself that its
+    column cannot answer, with the messages `@searchable(entity=X)` gives: `phone: string @search(like)`
+    (`@search(like) on phone, which is encrypted - an encrypted column is searched by equality only (@search(eq))`),
+    or `@search(eq)` where `X` does not mark the field `@search(eq)`
+    (`phone is encrypted and has no blind index to search by - mark it @search(eq) on the entity`; MyBatis says
+    `phone is encrypted, and an encrypted column is searched by equality only, ...` for both). Where `X` marks it, the
+    new `toSpec` compares its blind index (`c.equal(r.get("phoneBidx"), ...Bidx.of(phone))`).
+  - The TypeScript client does not change (for a 3.0 and a 2.x-compatible server alike).
+- Who sees it: a model with a plain `entity @dto` (no `@expose`, `@service` or `@pageable`), or a search DTO written
+  `@searchable(X)`. The templates and samples declare neither, so no committed file changes.
+- Checked: `MapperSpecTest.aPositionalSearchableNamesTheEntitySearched` (the spec of the issue's
+  `BusinessInfoSrchDTO`, loaded: its `toSpec` is the 2.x generator's text, and the 3.0 one's head),
+  `DeclaredSearchDtoRelationTest.aPositionalSearchableIsSearchedByItsEntity` (`toSpec(VendorSrchDTO)` of
+  `Vendor: entity @dto` and `toSpec(BranchQuery)` of `BranchQuery: dto @searchable(Branch)`, in the 2.x-compatible
+  and the 3.0 run) and `aPositionalSearchableOfAnotherDomainsEntityIsReported` fail before the change.
+  `AggregateMemberSearchDtoTest` (DDD, Java and Kotlin: the search DTOs of members held through cascade, a root's
+  `@OneToMany` and `@aggregate(X)`, and a `dto @searchable(X)` of one, are written and have their `toSpec`; a member's
+  `@pageable` and `@template` search DTOs are still not written) fails without the `ddd-search-dto` change
+  (`ProfileSrchDTO.java ... expected: <1> but was: <0>`). `InheritedKeyTest.theIssuesModelWritesWhat2xWrites`: the
+  2.x-compatible `BusinessInfoSrchDTO` and `CrmMapper` of the issue's model are the 2.x generator's. Generated before
+  and after: the issue's model with `Vendor: entity @dto` (2.x-compatible; 3.0 layered, hexagonal, DDD and Kotlin over
+  JPA; layered Java and Kotlin over MyBatis and MongoDB; the TypeScript client), aggregate members under DDD and
+  hexagonal (Java and Kotlin, JPA; Java over MyBatis and MongoDB), and `@sort` on a plain `entity @dto` and on a
+  `dto @searchable(X)`: the files that differ are the ones listed above, the same on the current `main`. Also
+  generated before and after: `Agent` and the two `@rollup` children above (Java and Kotlin, layered, hexagonal and
+  DDD, over JPA, MyBatis and MongoDB, with an `@abstract` parent too; the 2.x-compatible output; the TypeScript
+  client), `Agent` with the inherited `status`, and `@search(words: ...)`, `@ref` and the encrypted fields above on a
+  `dto @searchable(X)`, against the same written `@searchable(entity=X)`: the search DTOs differ as said, and the
+  messages are the ones quoted. The 2.x-compatible
+  output of `AggregateMemberSearchDtoTest`'s model without `NoteQuery` failed with 9
+  `no suitable method found for toSpec(...)` (`ProfileSrchDTO`, `NoteSrchDTO`, `LineQuery`, 3 each) and compiles now.
+  `NoteQuery: dto @template(Note) @searchable` brings 10 errors of its own in `NoteCoreService`
+  (`NoteDTO cannot be converted to NoteQuery`, ...), before and after, so the whole model has 19 before and 10 now
+  (2.x's own output has 3 there). The 3.0 layered, DDD and hexagonal Java outputs of the whole model, and the
+  2.x-compatible and 3.0 layered output of the issue's model with `Vendor`, compile.
+  `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` report what they did.
+- Files: `SpecFactory.java` (`viewedEntityOf`), `RulesGenRunner.java` (`warnSearchedElsewhere`),
+  `DddAggregateRules.java` (`ddd-search-dto`), `MapperSpecTest`, `DeclaredSearchDtoRelationTest`,
+  `AggregateMemberSearchDtoTest` (new), `InheritedKeyTest`.
+
+### Bug Fixes (v3 search DTO over JPA - an inherited field searched by a bare `@search`, issue 483)
+
+#### An inherited field searched by a bare `@search` is typed as one of the entity's own, and the JPA `toSpec` compiles
+- Why: issue 483's rule (`SearchDtoBaseRules.inheritedKeepsTheModelType`) gives a field a child inherits the model's
+  type in its search DTO, because `toSpec` reads a property it compares into a local of that type. A bare `@search` is
+  not read so: `toSpec` hands it to `setSpec(sp, name, String)` (`MapperSpecRules`), which is why #507 and #514 leave
+  such a field of the entity's own with a `String` `@dtype`. With `status: CompanyStatus @dtype(String) @search` on
+  `Company`, the search DTO of `Supplier: entity @expose @extend(Company)` declared `CompanyStatus status`, and the
+  mapper did not compile: `incompatible types: CompanyStatus cannot be converted to String` (Kotlin: `type mismatch:
+  inferred type is CompanyStatus? but String? was expected`); `amount: long @dtype(String) @search` the same with
+  `Long`. The search DTO of `Agent: entity @dto @extend(Company)`, which now has its entity's parent (above), would
+  have failed the same way in a model that compiled before.
+- After: over JPA, an inherited field searched by a bare `@search` is typed as one of the entity's own is
+  (`searchedByTheModelType`, `readByToSpecAsTheModelType`): `status` and `amount` keep their `@dtype(String)` in the 3.0
+  Java and Kotlin search DTOs (`private String status;`, `var status: String?`) - `SupplierSrchDTO` and
+  `AgentSrchDTO`, layered, hexagonal and DDD - and `toSpec` compiles. The decision is #507's, shared with
+  `readByToSpecAsTheModelType` (`handedToSetSpec`). Every other inherited property keeps the model's type: one `toSpec`
+  compares (`kind: CompanyStatus @dtype(String)`, searched by equality, stays `CompanyStatus`), and an emptiness check,
+  whose property is a `Boolean` either way. A plain property is never an inherited one: only a field a search DTO
+  declares itself is. A `@dtype` of another base type that is not `String` follows `dtype-other-base-type.md` for an
+  inherited field as for an own one: `code: string(10) @dtype(Integer) @search`, whose `@dtype` is not used, is
+  `String code` in the parent's and the children's search DTOs, before and after.
+- Not changed: MyBatis and MongoDB, which write no `toSpec`, keep the model's type there; the 2.x-compatible output;
+  the TypeScript client.
+- Checked: `SearchDtoTest.inheritedFieldWithADtoType_autoConditionKeepsTheDtoType` (Java and Kotlin; `kind` keeps the
+  model's type; MyBatis and MongoDB keep it for `status`) and
+  `MapperSpecTest.inheritedAutoCondition_searchDtoDeclaresWhatSetSpecTakes` (the model above, loaded through
+  `SpecFactory`: `SupplierSrchDTO` and `AgentSrchDTO` declare `String status`, which their `toSpec` hands to `setSpec`,
+  and `CompanyStatus kind`, which it reads) fail before the change
+  (`private PartyStatus status;`, and `SupplierSrchDTO: ... private CompanyStatus status;`; with the loop reversed,
+  `AgentSrchDTO: ...` the same). `SearchDtoTest.childsOwnFieldWithADtoType_mybatisKeepsTheDtoType` (a field the child
+  declares itself keeps its `@dtype` over MyBatis) passes before and after. Generated on `main` and after this change,
+  and compiled (javac 17; kotlinc 1.9.24 with the allopen and JPA plugins, as `elasticore-template-kt` applies them):
+  the 3.0 layered Java and Kotlin code over JPA of `Company`, `Supplier` and `Agent` has 1 error on `main`
+  (`toSpec(SupplierSrchDTO)`), and none now, with `amount` too; `Company` and `Agent` alone compile on both, and had 1
+  error with the parent above before this change. Under hexagonal and DDD the `setSpec` errors are gone the same way;
+  what is left is there on `main` too (an `@extend` child's `creation()`, in Kotlin also `settleOnLoad` and
+  `settleOnPersist`, hides its parent's). The 2.x-compatible output, the TypeScript client and MongoDB of these
+  models, and every model generated for the entry above, are the same before and after this change.
+  `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` report what they did.
+- Files: `SearchDtoBaseRules.java` (`inheritedKeepsTheModelType`, `handedToSetSpec`), `SearchDtoTest`,
+  `MapperSpecTest`, `child-dto-inherited-dtype.md`.
+
+### Bug Fixes (2.x-compatible output - what 2.x writes, issue 475)
+
+#### A child without a key of its own (`@extend`, or `@rollup` of its target) gets its repository and is served by the key it inherits
+- Why: `Supplier: entity @expose @extend(Company)`, where `Company` has the key `companyId`, has no key of its own.
+  2.x finds the inherited one (`Entity.getPkField`): it writes `SupplierRepository` and a controller whose by-id
+  endpoints take `companyId`. The 2.x-compatible output looked at the entity's own fields only: it wrote no
+  `SupplierRepository`, while the repository helper injected one, and its controller mapped `@GetMapping("")` to
+  `findById()` and called `findById()` and `deleteById()` without an argument, which the service (the same in both
+  outputs) does not have. It did not compile.
+- After: `EntitySpec.pkFieldsOrInherited()` is the entity's own key fields or, without any, the ones it inherits.
+  The 2.x-compatible run writes a repository for every entity it finds a key for this way, as 2.x does;
+  `ControllerBaseRules` (`pkPathInfo`, `pkParamInfo`, `pkFieldInfo`) and `RepositoryBaseRules` (the repository's
+  identity) read the key through it, and the repository helper, which already found the inherited key, uses it in
+  place of its own lookup. The 2.x-compatible `SupplierRepository`, `SupplierController`, `SupplierCoreService`
+  and `CrmRepositoryHelper` are the 2.x generator's, and the issue's model compiles.
+- The same lookup, through the entity's fields with what it inherits, finds the key of any child without one of its
+  own, exposed or not, so these get it too, as in 2.x: an `@extend` child with only `@dto`
+  (`Agent: entity @dto @extend(Company)` gets `AgentRepository` and an `AgentController` keyed by `companyId`, both
+  2.x's, and compiles, where the helper injected the missing `AgentRepository`), and a `@rollup(entity=X)` child
+  without a key of its own (`RpCardPayment: entity @rollup(entity=RpPayment, type=CARD) @dto @expose` and
+  `RpGiftPayment: ... @dto` get `RpCardPaymentRepository`, `RpGiftPaymentRepository` and controllers keyed
+  `@GetMapping("/{id}")`, all 2.x's; before, 5 `cannot find symbol` in the helper). That rollup output still does not
+  compile: its `CoreService`s, the same before and after, have errors javac now reaches (2.x's own output of it has
+  133).
+- A child of a composite-key entity (issue 509): `PairChild: entity @expose @extend(Pair)`, where `Pair` declares two
+  `@id` fields, and `PairRoll: entity @expose @rollup(entity=Pair, type=ROLL)`, without a key of its own, are
+  identified by `Pair`'s class, `EntitySpec.identityClassName()`, as their services are
+  (`v2-composite-key-child-identity.md`): `PairChildRepository extends JpaRepository<PairChild,PairIdentity>`, and
+  `PairRollRepository` the same. 2.x names a `PairChildIdentity` it writes without fields, which does not compile, and
+  Hibernate gives a child its root's id type. Issue 509's model (`Pair`, `PairChild`, `Single`, `SingleChild`) now
+  compiles: 5 errors on `main` (the helper injects the `PairChildRepository` and `SingleChildRepository` nothing
+  wrote), 1 with the inherited key alone (`PairChildIdentity`). `Pair` and `PairRoll` go from 3 errors to 29, all in
+  `PairRollCoreService`, which javac now reaches (`PairRoll` not imported, `Specification<PairRoll>` against
+  `Specification<Pair>`) - the same 29 as a keyless `@rollup` child of a single-key entity; no `*Identity` is missing.
+  `ControllerBaseRules` names a composite key's class through `identityClassName()` too. No file changes with it: the
+  JPA controllers address the key by its fields, and MyBatis and MongoDB refuse a composite key. An entity that
+  declares its composite key generates what it did, in every output.
+- Not changed: the 3.0 code still writes no repository, service or controller for such a child (serving it by the
+  inherited key is a change of its own). Its runs decide by the entity's own key, as before, and reach the two rules
+  only for an entity with one, for which the lookup returns that key.
+- Checked: `ControllerVariableTest.extendChild_isAddressedByTheKeyItInherits`,
+  `RepositoryHelperTest.anExtendChildsRepository_isIdentifiedByTheKeyItInherits` (`Rule 'repo-vars' failed: null`
+  before) and `InheritedKeyTest.theCompatibleOutputWritesWhat2xWrites` (the four files against the 2.x generator's;
+  no `SupplierRepository.java` before) fail before the change, and
+  `InheritedKeyTest.aChildOfACompositeKeyIsIdentifiedByItsParentsKeyClass` (the two children's repositories name
+  `PairIdentity`, `Pair`'s too) before the composite-key one
+  (`... extends JpaRepository<PairChild,PairChildIdentity>, JpaSpecificationExecutor<PairChild> {`).
+  `RepositoryHelperTest.anExtendChildThatInheritsAKey_isInjectedInThe2xCompatibleHelperOnly` and
+  `InheritedKeyTest.the30CodeStillWritesNothingForIt` pass before and after. The template's `@extend` parents have
+  no key, so `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` report what they did.
+- Files: `EntitySpec.java`, `ControllerBaseRules.java`, `RepositoryBaseRules.java`, `RepositoryHelperBaseRules.java`,
+  `RulesGenRunner.java` (`generateEntityArtifacts`), `ControllerVariableTest`, `RepositoryHelperTest`,
+  `InheritedKeyTest` (new), `v2-composite-key-child-identity.md`.
+
+### Bug Fixes (2.x-compatible output - what 2.x writes, issue 475)
+
+#### The 2.x-compatible mapper writes no list methods for an `@embeddable`
+- Why: `MapperAssembleRules` wrote `to<X>DTOList` (three overloads) and `to<X>List` (five) for every DTO and entity
+  pair. 2.x leaves them out when the entity is an `@embeddable` (`MapperSrcPublisher`), so for an
+  `entity @embeddable @dto` the 2.x-compatible mapper had eight methods 2.x does not write.
+- After: in the 2.x-compatible output an `@embeddable`'s section ends with `toDTO` and `toEntity`, and the next
+  section follows after the two separator lines 2.x writes. The mapper is the one 2.x writes.
+- Who sees it: a project on `output = 'v2'` whose own code calls an `@embeddable`'s `to<X>DTOList` or `to<X>List`,
+  or that has a field `List<X> @dtype(List<XDTO>)` of one, no longer compiles. A project coming from 2.x is not
+  affected: 2.x never wrote these methods, and such a field never compiled under 2.x.
+- Not changed: the 3.0 Java and Kotlin mappers keep the list methods of an `@embeddable`. Their field mapping calls
+  one: a field `infos: List<BusinessInfo> @ElementCollection @dtype(List<BusinessInfoDTO>)` maps through
+  `toBusinessInfoDTOList(e,c)` in layered, hexagonal, DDD and Kotlin alike, and the v3 layered output of such a
+  model compiles. 2.x calls it too without writing it, so its mapper does not compile for such a field, and the
+  2.x-compatible one now writes exactly that as well. `KotlinMapperAssembleRules` is not changed: Kotlin has no
+  2.x-compatible output.
+- Checked: `MapperFileTest.anEmbeddableHasNoListMethodsInThe2xCompatibleMapper` fails before the change: the
+  sections of an `@embeddable` and an entity, joined as the runner joins them, have no list methods of the
+  embeddable, the separator lines 2.x writes, and the entity's list methods; the 3.0 sections still have the
+  embeddable's. So does `InheritedKeyTest.theIssuesModelWritesWhat2xWrites`: the 2.x-compatible `CrmMapper` of the
+  issue's model is the 2.x generator's file, stamp aside. The template has no `@embeddable @dto`, so
+  `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` report what they did.
+- Files: `MapperAssembleRules.java`, `MapperFileTest`, `InheritedKeyTest`.
+
+### Bug Fixes (2.x-compatible output - what 2.x writes, issue 475)
+
+#### A search DTO field with `@dtype` keeps the model's type in the 2.x-compatible output
+- Why: the `srchdto-type` rule (`SearchDtoBaseRules`) declared a search DTO field with its `@dtype` in the
+  2.x-compatible output too. 2.x declares every search property with the model's type (`SearchDtoSrcFilePublisher`).
+  A field an `@extend` child inherits from `bizInfo: BusinessInfo @Embedded @dtype(BusinessInfoDTO)` was
+  `private BusinessInfoDTO bizInfo;` in the child's search DTO, with an `import ...dto.*;` 2.x does not write; in 2.x
+  it is `private BusinessInfo bizInfo;`. A 2.x project moving to `elcore3` with `output = 'v2'` saw the type of the
+  property change.
+- After: in the 2.x-compatible output the rule leaves the model's type, returning before it reads the `@dtype` (so
+  `inheritedKeepsTheModelType` and `readByToSpecAsTheModelType`, which it asks after, are reached by the 3.0 code
+  only and no longer ask for the output), and the search DTO's import list takes the packages of the model types, as
+  2.x's shadow model does (`SpecFactory`; only the 2.x-compatible file rules read that list). The file is the one 2.x
+  writes. So is a `@dtype` of another base type: `code: string(20) @dtype(Integer)` is `private String code;` where it
+  was `Integer`, and the two ends of `qty: int @dtype(Long) @search(between)` are `Integer qtyFrom` and
+  `Integer qtyTo`, as 2.x writes them, where they were `Long qtyFrom` and `Integer qtyTo` (the DTO and the mapper of
+  such a field still do not compile in this output, as 2.x's do not: `dtype-other-base-type.md`).
+- Not changed: the 3.0 Java and Kotlin search DTOs. There a field an `@extend` child inherits has the model's type
+  (issue 483), except one searched by a bare `@search` over JPA, which is typed as one of the entity's own
+  (`searchable-positional-entity.md`); a field of the entity's own keeps its `@dtype`, except in the Java and Kotlin
+  code over JPA, where a property `toSpec` compares is declared with the model's type (`search-dto-model-type.md`,
+  `kotlin-search-dto-matches-java.md`), and a `@dtype` of another base type, which `dtype-other-base-type.md` decides;
+  and one a search DTO declares itself keeps its `@dtype`. A search DTO declared `@searchable(X)` now gets its
+  entity's parent, so issue 483's rule reaches its inherited fields too (`searchable-positional-entity.md`).
+- Checked: `SearchDtoTest.dtoType_compatibleOutputKeepsTheModelType` (the rule, both outputs: a field a search DTO
+  declares itself, `bizInfo: BusinessInfo @dtype(BusinessInfoDTO) @search(eq)`, is `private BusinessInfo bizInfo;` in
+  the 2.x-compatible output and `private BusinessInfoDTO bizInfo;` in the 3.0 one; before, the 2.x-compatible output
+  was `private BusinessInfoDTO bizInfo;` too),
+  `SearchDtoFileTest.anInheritedFieldWithADtoTypeIsDeclaredWithTheModelType` (the issue's `SupplierSrchDTO`, loaded and
+  rendered, for four substrings: `private BusinessInfo bizInfo;`, no `BusinessInfoDTO`, `import io.acme.crm.entity.*;`
+  and no `import io.acme.crm.dto.*;`) and `InheritedKeyTest.theIssuesModelWritesWhat2xWrites` (the 2.x-compatible
+  `SupplierSrchDTO` of the issue's model, without `Plain`, is the 2.x generator's file, stamp aside) fail before the
+  change. `BaseTypeDtypeTest.jpaSearchesByTheModelTypeButABareSearchKeepsItsText`, which #514 wrote with the
+  2.x-compatible `Integer code`, asserts `String code` since this branch merged it; the 2.x generator writes
+  `private String code;`, `private Long amount;` and `Integer qtyFrom`, `Integer qtyTo` for that model.
+  `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` report what they did.
+- Files: `SearchDtoBaseRules.java`, `SpecFactory.java` (`collectShadowImports`), `SearchDtoTest`, `SearchDtoFileTest`,
+  `InheritedKeyTest`, `BaseTypeDtypeTest`.
+
 ## 3.1.0-rc2
 
 ### New Features (MongoDB - the domain model and the hexagon)
@@ -1596,6 +2399,1203 @@
 - Files: `UpgradeNotes.java`, `UpgradeSection.java` (new), `RulesGenRunner.java`, `MigrationPreview.java`,
   `ServiceAccessRules.java`, `HtmlRules.java`, `ServiceStateRules.java`, `MyBatisSearchRules.java`, `ElastiCorePlugin.java` (task description);
   `UpgradeSectionTest.java` (new), `MigrationCheckTest.java`; `elasticore-migration-guide.md` (en, ko).
+
+## 3.0.261217
+
+### Bug Fixes (v3 DTO - fields with `@dtype`, and what an `@extend` or `@rollup` child inherits)
+
+#### A DTO imports the `@dtype` a field is declared with, and a child's search DTO holds its inherited fields with the model's types, as 2.x
+- Why (issue 483): a parent's `role: Role @dtype(RoleDTO)` (an entity of another domain) and
+  `homeAddr: Address @Embedded @dtype(AddressDTO)` reach the DTOs of an `@extend` child as the parent's entity fields
+  (`AbstractDataModel`). They never pass the step that turns the parent's own relation into `RoleDTO` and the flattened
+  key `roleRoleId` (`SpecFactory.resolveDeferredFields`). The 3.0 DTO and search DTO declared them with their `@dtype`
+  and imported the model type (`RuleText.registerFieldTypeImport` reads `f.typeName()`): `CustomerDTO` and
+  `CustomerSrchDTO` imported `...account.domain.model.Role` and declared `RoleDTO`, and `compileJava` and
+  `compileKotlin` failed (`cannot find symbol: class RoleDTO`, `Unresolved reference: RoleDTO`, then the Kotlin
+  mapper's `setVal` and `hasValue` on the unresolved type). `AddressDTO`, of the same package, compiled beside an unused
+  `Address` import. With the import right the search DTO still did not fit its mapper: `toSpec` reads every search
+  property with the model's type (`Role role = searchDTO.getRole();`), and the property was `RoleDTO`. The inheritance
+  strategy plays no part - the fields come through `@extend` - so any child of a parent with `@dtype` fields met it, in
+  Java and Kotlin, with no warning. A `@rollup(entity=Payment)` entity without `@extend` or a key of its own, which
+  extends Payment (issue 478), gets Payment's fields the same way. The same import fault failed a field of an entity's
+  own that `@dtype` declares from another domain - an embedded value (`contact: Contact @Embedded @dtype(ContactDTO)`,
+  `Contact` of another domain) is no relation, so that step leaves it to `@dtype` too, and `ShipperDTO` imported
+  `Contact` and declared `ContactDTO`.
+- Now, following 2.x (the owner's decision on the issue):
+  - The DTO and search DTO file rules, Java and Kotlin, import the type a field is declared with: a field declared with
+    its `@dtype` imports that type - `RoleDTO`, or the `RoleDTO` of `List<RoleDTO>`, from the domain that declares it,
+    or from the domain's enums for an enum the model knows - and not the model type
+    (`RuleText.registerDtoFieldTypeImport`). The child's DTO keeps `private RoleDTO role; private AddressDTO homeAddr;`,
+    now with `import ...account.application.dto.RoleDTO;`.
+  - The child's search DTO holds the fields it inherits with the model's types, `private Role role;
+    private Address homeAddr;` with their imports, as 2.x writes them and as the mapper reads them (`srchdto-type`,
+    `SearchDtoBaseRules.inheritedKeepsTheModelType`), in Java and Kotlin: the fields of an `@extend` parent, and those
+    of the target of a `@rollup(entity=X)` without `@extend` or a key of its own - the DTO's spec now knows that parent
+    as the entity's does (`SpecFactory.fromDto`, `rollupParentOf`, not over MongoDB).
+  - GraphQL: the child's search DTO holds `Role` and `Address`, its DTO `RoleDTO` and `AddressDTO`, and the input
+    types of both would be named `RoleInput` and `AddressInput`: the schema step (`elcoreGraphQl`) refused the build.
+    `GraphQlSchemaWriter` now writes a query's search argument after every other input, and leaves out of the search
+    input a property whose input type would clash with another class's, which is what refused the schema before; the
+    build says so (`[elcoreGraphQl] ClientSrchDTO.role is not in the GraphQL search input: its input type would clash
+    with RoleInput of ...RoleDTO - the REST search takes it`). The REST search still takes the property. The env guide
+    (en, ko) says so.
+- Unchanged: the parent's own search DTO (`roleRoleId`) and the search DTO of every entity without a parent; a field of
+  the entity's own keeps its `@dtype` there, except in the Java code over JPA, where a property `toSpec` compares is
+  declared with the model's type (`search-dto-model-type.md`), and one a search DTO declares itself keeps its `@dtype`.
+  The TypeScript client: its search DTO
+  sends an inherited relation by its key (`role?: { roleId: string }`) as before, and keeps `homeAddr?: AddressDTO` -
+  a layered project's client has no interface for the embedded value itself. The entity, MyBatis and MongoDB files,
+  which declare the model type (`registerFieldTypeImport`, as before). A field a rule takes out of a file imports what it
+  did. The 2.x generator, and the 2.x-compatible output: this change does not change it. One line more in the 3.0 code:
+  a DTO that declares one of its own fields with its `@dtype` no longer imports the model type beside it - the parent's
+  `PartyDTO` loses its unused `import ...shop.domain.model.Address;`. A GraphQL schema the step wrote before is written
+  as before: only a property whose input type would clash - a schema the step refused - is left out, so a declared
+  `@searchable` DTO's relation under `@search` whose input type no other class takes stays in its search input.
+- Known limit: a MongoDB embedded value. An `@extend` child's inherited embedded value with `@dtype` was generated and
+  compiled over JPA only; over MongoDB its search property is the plain value class, and neither its mapper nor its
+  GraphQL schema was generated here (the schema writer reads names, not the persistence technology).
+- Checked: `DtoParentImportTest` - the issue's two domains generated on the 3.0 layered code in Java and Kotlin: the
+  child's DTO imports `RoleDTO` and neither entity, its search DTO declares and imports `Role` and `Address`, the mapper
+  reads `Role role = searchDTO.getRole();`, the parent's search DTO keeps `roleRoleId`; a `@rollup(entity=Payment)`
+  entity's search DTO holds `Member payer` and its DTO imports `MemberDTO`. The test now leaves the generator's static
+  model context as it found it. `SearchDtoTest` (an inherited field and a rollup target's field keep the model's type; a
+  field the search DTO declares and the TypeScript client keep `@dtype`), `MapperSpecTest`
+  (the search DTO declares the type `toSpec` reads), `KotlinDtoFileTest` (a field declared with its `@dtype` does not
+  import the model type; a `@dtype` naming an enum of the domain imports it), `GraphQlSearchInputTest` (the inherited
+  model's clashing properties - an entity, an embedded value, a list of entities - are left out and said, the DTO's
+  inputs are the DTOs', the schema builds; a declared search DTO's relation that clashes with nothing keeps its input
+  blocks, which the code before the change writes the same), `GraphQlSchemaWriterTest`. The new tests failed before
+  the change, but the ones that keep what was there (`@dtype`, a relation's search input). Generated and compiled in a scratch
+  project: the issue's model and a `@rollup` child in Java and Kotlin, and a field of an entity's own embedding a value
+  of another domain with `@dtype` - `compileJava` and `compileKotlin` failed before and pass after; an `@extend` child
+  with a key of its own under an `@abstract` parent with a `@dtype` relation and value, with GraphQL on - compiles, and
+  `elcoreGraphQl` writes and builds the schema; the TypeScript client of the issue's model type-checks
+  (`tsc --strict`); the 2.x generator's output of the model compiles, and the 2.x-compatible output is the same before
+  and after. The DTO, search DTO, mapper and generation tests around them, `GuideTranslationTest`, `SourceAsciiTest`,
+  `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `RuleText`, `SearchDtoBaseRules`, `SpecFactory`, `DtoCleanFileRules`, `SearchDtoCleanFileRules`,
+  `KotlinDtoFileRules`, `KotlinSearchDtoFileRules`, `GraphQlSchemaWriter`, `elasticore-env-guide.md` (en, ko),
+  `DtoParentImportTest`, `SearchDtoTest`, `MapperSpecTest`, `KotlinDtoFileTest`, `GraphQlSearchInputTest`.
+
+### Changes (build - dependency updates for known CVEs, second part)
+
+#### The 2.x reference template's own libraries and the build and test tools take releases that fix published CVEs; the guide explains Spring Framework 6.2.19
+- Why: after the first round of dependency updates, the open CVEs were Spring Framework 6.2.19 in
+  `elasticore-springboot3` (no open-source fix in 6.2), the libraries `elasticore-template` pins itself, and
+  build and test tools that are not published.
+- What:
+  - Env guide (en, ko), section 3-1: a note that `elasticore-springboot3` is built on Spring Boot 3.5.16 and so
+    Spring Framework 6.2.19; that 6.2 releases after 6.2.19 come only with Spring's commercial support and the
+    open-source fix for CVE-2026-59281 (spring-web) and the spring-webflux / spring-webmvc advisories is 7.0.9, with
+    Spring Boot 4; that the library itself calls only `WebClient`, serving no WebFlux or MVC endpoint and rendering no
+    binding error as HTML; and that the application's own Spring Boot BOM decides the Spring version at run time.
+  - `elasticore-template` (stays on Spring Boot 3.3.2): protobuf-java 3.25.1 -> 3.25.5 (CVE-2024-7254); gRPC
+    1.60.0 -> 1.75.0 (grpc-netty-shaded, CVE-2025-55163; grpc-protobuf brings protobuf-java 3.25.8); the MySQL driver
+    `mysql:mysql-connector-java` 8.0.23 -> `com.mysql:mysql-connector-j` 8.2.0 (CVE-2023-22102 has no fix under the old
+    coordinates; also CVE-2022-21363, CVE-2021-2471); its build script takes commons-compress 1.26.0.
+  - Build and test tools, by constraint: Guava 33.7.2-jre on the build script classpath of the root and the plugin
+    build, on Error Prone's classpath and in `elasticore-quality-tools` (GHSA-xxph-c9ww-hj94); Jackson 2.21.8 in
+    `elasticore-quality-tools`; Okio 3.4.0 under OkHttp's MockWebServer in the runtime libraries' tests
+    (CVE-2023-3635); commons-compress 1.26.0 under Testcontainers in the MongoDB templates' tests (CVE-2024-25710,
+    CVE-2024-26308).
+  - Not changed: the Kotlin Gradle plugin 1.9.24 (its advisory is fixed only in a 2.4.20 beta).
+- Checked: an OSV scan of every resolved configuration (the plugin build's too) after the change: the advisories
+  above are gone; what is left is Spring Framework 6.2.19, the Spring Boot 3.3.2 stack of the three 3.3.2 templates,
+  the Boot 3.3.2 Gradle plugin's own libraries, the Kotlin Gradle plugin, and Guava 33.3.1-android on
+  `elasticore-template`'s compile classpath only (gRPC's; it runs on 33.7.2). `elcoreRulesCheck -Pstrict` 158 MATCH /
+  0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra; tests: `elasticore-template` (294),
+  `elasticore-quality-tools` (15), `elasticore-springboot3` (465), `elasticore-springboot4` (466), template-mongo and
+  template-kt-mongo (0 failed), the plugin, and the README and guide tests of `elasticore-base` (45, the English and
+  Korean guides line for line); `formatCheck diffErrorprone` with Error Prone on Guava 33.7.2.
+- Files: `elasticore-env-guide.md` (en, ko), `elasticore-project/elasticore-template/build.gradle`, `build.gradle`,
+  `elasticore-project/elasticore-gradle-plugin/build.gradle`, `gradle/quality.gradle`,
+  `elasticore-project/elasticore-quality-tools/build.gradle`, `elasticore-project/elasticore-springboot3/build.gradle`,
+  `elasticore-project/elasticore-springboot4/build.gradle`, the MongoDB templates' `build.gradle`.
+
+### Changes (build - dependency updates for known CVEs)
+
+#### The runtime libraries, the base library, the build, the samples and the guides take the patch releases that fix published CVEs
+- Why: an OSV scan of every resolved configuration of release/3.0 (and the 3.0.261207 SBOMs) found known CVEs in
+  what 3.0 publishes and in what it puts in front of users:
+  - `elasticore-springboot3` runtime: Netty 4.1.135 (CVE-2026-75595 critical, CVE-2026-59901, CVE-2026-55831,
+    CVE-2026-56745, CVE-2026-55833, CVE-2026-56819 high, and moderate ones), Log4j API 2.24.3 (CVE-2026-49844),
+    commons-lang3 3.17.0 (CVE-2025-48924).
+  - `elasticore-springboot4` runtime: Jackson 3.1.5 (CVE-2026-89425, CVE-2026-89407, CVE-2026-91777, CVE-2026-68497,
+    CVE-2026-91776 high, and moderate ones).
+  - `elasticore-base` runtime: Guava 32.1.2-jre (GHSA-xxph-c9ww-hj94).
+  - The build: Gradle 8.8 (CVE-2026-22865, CVE-2026-22816).
+  - The pet store samples on the Spring Boot 4.0.8 BOM: Tomcat 11.0.24 (CVE-2026-65905, CVE-2026-65637,
+    CVE-2026-65182, CVE-2026-68525, critical). The templates on the Spring Boot 3.5.16 BOM: Tomcat 10.1.55 (the same
+    four and CVE-2026-55276, CVE-2026-53404), Netty 4.1.135, Jackson 2.21.4, Log4j API 2.24.3, commons-lang3 3.17.0,
+    PostgreSQL JDBC 42.7.11 (CVE-2026-54291). The port guide's gRPC example: protobuf-java 3.25.1 (CVE-2024-7254).
+- What - the dependency bumps main took in 3.1 (#391), and the samples and guides:
+  - `elasticore-springboot4`: Spring Boot BOM 4.0.8 -> 4.0.10 (Jackson 3.1.8, Netty 4.2.20, Spring Framework 7.0.11).
+  - `elasticore-springboot3`: stays on the Spring Boot 3.5.16 BOM, the last 3.x on Maven Central. Netty is raised
+    with `netty-bom` 4.1.141.Final, Log4j with `log4j-bom` 2.25.5, commons-lang3 with a constraint to 3.19.0. An
+    application's own Spring Boot BOM still decides at run time.
+  - `elasticore-base`: Guava 32.1.2-jre -> 33.7.2-jre (`gradle/libs.versions.toml`); still Java 8 bytecode.
+  - Gradle wrapper 8.8 -> 8.14.8, which the plugin build shares; the daemon gets 2 GB of heap; CONTRIBUTING.md
+    says JDK 17 to 24.
+  - `elasticore-sample-petstore`, `elasticore-sample-petstore-mybatis`: Spring Boot BOM 4.0.8 -> 4.0.10 (Tomcat 11.0.27).
+  - The four templates on the Spring Boot 3.5.16 BOM (mybatis, ddd-mybatis, mongo, kt-mongo): the BOM's own
+    properties are raised - Tomcat 10.1.59, Netty 4.1.141.Final, Jackson 2.21.8, Log4j 2.25.5, commons-lang3
+    3.19.0, PostgreSQL JDBC 42.7.12.
+  - Guides (en, ko), README and getting-started: the Spring Boot 4 example says 4.0.10; the port guide's gRPC
+    example uses protobuf-java and protoc 3.25.5.
+  - Not changed: Spring Framework 6.2.19 in `elasticore-springboot3` (CVE-2026-59281 and the spring-webflux and
+    spring-webmvc advisories are fixed only in 7.0.9; no open-source 6.2 release after 6.2.19 exists), and the three
+    templates on Spring Boot 3.3.2 (`elasticore-template`, `-ddd`, `-kt`), which would need a minor Boot upgrade.
+    Nothing ElastiCORE generates changes: no generator writes a dependency version, and the Boot version selects
+    only 3 or 4.
+- Checked: an OSV scan of every resolved configuration after the change leaves, in the published libraries,
+  only Spring Framework 6.2.19, and in the samples and the four templates nothing else; Gradle 8.14.8 runs the
+  build. `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing /
+  0 extra; tests: the plugin (34), `elasticore-springboot3` (465, 0 failed), `elasticore-springboot4` (466, 0 failed),
+  the pet store (199) and its MyBatis sibling (15), template-mybatis (20), template-ddd-mybatis (161),
+  template-mongo and template-kt-mongo (0 failed; their MongoDB tests skip without a database), and the README and guide tests of `elasticore-base` (45).
+- Files: `gradle/wrapper/gradle-wrapper.properties`, `gradle/libs.versions.toml`, `gradle.properties`,
+  `elasticore-project/elasticore-springboot3/build.gradle`, `elasticore-project/elasticore-springboot4/build.gradle`,
+  `elasticore-project/elasticore-gradle-plugin/build.gradle` (comment), `CONTRIBUTING.md`,
+  `elasticore-project/elasticore-sample-petstore*/build.gradle`, `elasticore-project/elasticore-template-*/build.gradle`
+  (the four above), `elasticore-env-guide.md`, `elasticore-dsl-port-guide.md`, `elasticore-rule-guide.md` (en, ko),
+  `README.md`, `README.ko.md`, `docs/getting-started.md`, `docs/getting-started.ko.md`.
+
+### Bug Fixes (v3 DTO and mapper - a `@dtype` that names another base type)
+
+#### A `@dtype` of another base type converts both ways when nothing is lost, and is not used otherwise
+- Why: a field whose `@dtype` names another base type than its own - `qty: int @dtype(Long)`,
+  `code: string(20) @dtype(Integer)`, `amount: long @dtype(String)` - did not compile in any mode. The DTO declared the
+  `@dtype` (`private Long qty;`) while the mapper copied the value as it was
+  (`setVal(from.getQty(), to::setQty, isSkipNull)`: `no suitable method found for setVal(Integer,to::setQty,boolean)`),
+  in Java and Kotlin, over JPA, MyBatis and MongoDB; 2.x writes the same lines. The MyBatis and MongoDB search called
+  `trim()` on `code`'s `Integer` (`cannot find symbol: method trim()`), and a range's two ends had two types
+  (`Long qtyFrom`, `Integer qtyTo`).
+- After (the 3.0 code, Java and Kotlin alike, and a TypeScript client of it): a `@dtype` the field's type converts to and
+  back without loss, for every value the field's type holds, is the DTO's type, and the mapper converts both ways:
+
+  | Field type | `@dtype` used | To the DTO (Java / Kotlin) | Back to the entity (Java / Kotlin) |
+  |---|---|---|---|
+  | `int` | `Long` | `e.longValue()` / `e.toLong()` | `Math.toIntExact(e)` |
+  | `int` | `Double` | `e.doubleValue()` / `e.toDouble()` | `java.math.BigDecimal.valueOf(e).intValueExact()` |
+  | `int`, `long` | `BigDecimal`, `BigInteger` | `java.math.BigDecimal.valueOf(e.longValue())` / `...valueOf(e.toLong())` | `e.intValueExact()`, `e.longValueExact()` |
+  | `float` | `Double` | `e.doubleValue()` / `e.toDouble()` | `e.floatValue()` / `e.toFloat()` |
+  | `BigInteger` | `BigDecimal` | `new java.math.BigDecimal(e)` / `java.math.BigDecimal(e)` | `e.toBigIntegerExact()` |
+  | `int`, `long`, `float`, `double`, `BigInteger`, `decimal` | `String` | `e.toString()` | `Integer.valueOf(e)` ... `new java.math.BigDecimal(e)` / `e.toInt()` ... `java.math.BigDecimal(e)` |
+
+  Not used: `long` -> `Double` (53 bits do not hold 64), `int` -> `Float`, `double`/`float` -> `BigDecimal` (NaN and the
+  infinities are none), and every narrowing or text-to-number pair (`string` -> `Integer`, `long` -> `Integer`), dates and
+  `boolean`. The way back is exact or fails - a `Long` beyond an `int`, a fraction for an `int`, text that is no number
+  throws instead of saving another value. Any other pair is not used: the DTO keeps the field's type, the mapper copies it,
+  and the build says once per field `[shop] Item.code @dtype(Integer) is not used: a String does not convert to Integer and
+  back without loss - the DTO keeps String`. A search DTO searches by the field's type either way (`Integer qtyFrom`,
+  `Integer qtyTo`, `String code`), over JPA, MyBatis and MongoDB, Java and Kotlin; over JPA a bare `@search` keeps a
+  `String` `@dtype`, which `toSpec` hands to `setSpec(sp, name, String)`. The way back reads the DTO's `@dtype`, so a DTO
+  that gives the entity's `stock: int` its own `@dtype(Long)` converts too. Unchanged: a `@dtype` of the field's own type
+  or no base type; a DTO field the entity does not have (never copied - it keeps its `@dtype`); the 2.x-compatible output
+  and the 2.x generator, which still do not compile such a field.
+- Checked: `BaseTypeDtypeTest` (new; fails before: the DTO declared `Integer code`, the mapper wrote no conversion, the
+  search DTO `Long qtyFrom`), among them `everyHonouredPairComesBackTheSame`, which compiles the mapper's two
+  conversions of every honoured pair and runs them over the ends of each type, zero, a fraction, NaN, the infinities
+  and a scale, and the refusals; `SearchDtoTest`, `MapperSpecTest`, `MapperRefMappingTest`, `KotlinDtoFileTest`. A
+  throwaway project with the fields above over JPA, MyBatis and MongoDB: Java layered stopped at javac's 100 errors
+  (`setVal`, `trim()`) and compiles, as do Java `ddd` and `hexagonal` (JPA, MyBatis) and Kotlin layered (JPA, MongoDB)
+  and `hexagonal` (JPA); a round trip through the generated mappers (Java: JPA, MyBatis, MongoDB; Kotlin: JPA, MongoDB)
+  brings every value back and refuses a `Long` beyond an `int` and `"12a"`. `elcoreRulesCheck -Pstrict` 158 MATCH / 0
+  DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 / 0 / 0.
+- Files: `BaseTypeDtype.java` (new), `DtoBaseRules.java`, `MapperBaseRules.java`, `SearchDtoBaseRules.java`,
+  `BaseTypeDtypeTest.java` (new), `elasticore-annotation-guide.md` (en, ko).
+
+### New Features (enumerations - `enumInputByName`)
+
+#### `config: enumInputByName: true` - an enumeration sent by its code also reads its constant's name in JSON
+- Why (issue 482): an enumeration with `@json(code)` read a JSON value by the code only, through the same `fromCode`
+  that reads the column. A client that sent the constant's name in a request body (`"APPROVED"` for `"02"`) was
+  refused, and accepting names by hand meant editing `fromCode`, which would change how the column is read too - and
+  on Spring Boot 4 (Jackson 3) `@JsonCreator` sits on `fromCode` itself.
+- Now: env.yml `config: enumInputByName: true` (domain-wide, default false). Every enumeration of the domain whose
+  `@json` field is text gets a `fromJson(String)`: the code first, then the constant's name; an unknown value is
+  `Unknown ApprovalStatus code or name: X`. The Jackson 2 `CustomDeserializer` calls it, and on Boot 4 the
+  `@JsonCreator(mode = DELEGATING)` moves from `fromCode` onto it - so a request body reads both, which is where the
+  3.0 search and export take their values too. The generated `PropertyEditor` calls it as well, for code that uses
+  it. With a `@json` field apart from the `@db` one, the JSON field's lookup reads the name too and the column's
+  does not. Kotlin the same (the companion's `fromJson`, the deserializer; Boot 4: `@JsonCreator`). The `@Schema`
+  example of a field of that type adds `(the constant names are read too)`. The TypeScript client's `xxxOf` takes the
+  name too.
+- Not changed by the switch: query and path parameters (`@RequestParam`, `@PathVariable`). Nothing registers the
+  nested `PropertyEditor` with Spring, so Spring binds them itself, by the constant's name, with the switch on or off.
+- Refused: a constant whose name is another constant's code, since the value would mean both - `[shop] ApprovalStatus:
+  with enumInputByName the constant APPROVED is also read by its name, which is the code of PENDING - "APPROVED" would
+  mean both. ...`; the build ends non-zero (ModelCheck). Only with the switch on.
+- A value other than `true` or `false` is a DSL warning (`[shop] enumInputByName: 'yes' is not a value it takes - ...`),
+  said for every domain that has it, one without enumerations too, and read as false.
+- Unchanged: the output (`"02"`), the database column and `fromCode` - which the JPA `EntityConverter`, the MyBatis
+  `ConvertedEnumTypeHandler` and the MongoDB `AttributeValueConverter` read with (all through the `EntityConverter`).
+  A domain without the switch generates the same code byte for byte. The 2.x generator and the 2.x-compatible output
+  (output = 'v2') do not read it and do not warn. Not covered: a `@json` field that is not text (a number has no
+  constant name to stand for), and an enumeration whose `@json` or `@db` field is called `json`, whose own lookup is
+  already a `fromJson` - it generates what it did.
+- Checked: `EnumArtifactTest` - off: the deserializer and `PropertyEditor` read `fromCode`, no `fromJson`; on in the
+  2.x-compatible output: the golden `CustomerType` unchanged; on (v3): the exact `fromJson`, the deserializer and
+  `PropertyEditor` call it, the converter calls `fromCode`; Jackson 3: `@JsonCreator` on `fromJson`, not on
+  `fromCode`; separate `@json`/`@db` fields; a numeric `@json` field untouched; a `@json` or `@db` field called
+  `json` (or `Json`) keeps a single `fromJson` in Java and Kotlin; Kotlin (Boot 3 and 4); the TypeScript `xxxOf`; the
+  collision finder. `SharedEnumExampleTest` - the example's note in v3 only. `EnumInputByNameTest` (the runner):
+  hexagonal Java and layered Kotlin generate it, off and unset generate the same file, the 2.x-compatible output is
+  the same with and without it and says nothing, JPA, MyBatis and MongoDB keep `fromCode` in the converter, the
+  collision ends the run with 1 (0 without the switch), the bad value is warned and read as false, in a domain of no
+  enumeration too. The new tests failed before the change. End to end, with the switch set in a sample and the sources
+  generated and compiled: `elasticore-template-ddd` (Boot 3, Jackson 2) and `elasticore-sample-petstore` (Boot 4,
+  Jackson 3) read `"CFM"` and `"CONFIRMED"` (`"PLC"` and `"PLACED"`) as the constant, write the code, refuse an unknown
+  value; the `PropertyEditor` takes both when called; `fromCode` still refuses the name; `elasticore-template-kt`
+  (Kotlin, Jackson 2) the same for JSON and `fromCode`, and its TypeScript client with the new `orderStatusOf` passes
+  `tsc` (`elcore3tsVerify`). `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ
+  / 0 missing / 0 extra.
+- Files: `EnumSpec`, `SpecFactory`, `RulesGenRunner`, `EnumBaseRules`, `KotlinEnumRules`, `TypeScriptEnumRules`,
+  `FieldDoc`, `EnumArtifactTest`, `SharedEnumExampleTest`, `EnumInputByNameTest`, env guide (6-6) and DSL guide
+  (`@json(field)`), en and ko.
+
+### Bug Fixes (DSL warnings - a type's brackets and `!`)
+
+#### A length, precision or `!` that the loader reads otherwise than it looks is a DSL warning that names the field
+- Why (issue 480): `memo: string(!00)` - `100` typed with shift held on the `1` - gave no warning. The loader takes a
+  `!` anywhere in the type as "required" and removes every `!`, then reads the brackets as the length: the field was
+  NOT NULL with length 0, so the DTO got `@Size(max=0)` and the only value it took was the empty string. Other forms
+  were taken as silently: `string(0)`, `string()`, `string(-5)`; with `string(1O0)` or `string( 100 )` the entity
+  was not generated - `Rule 'jpa-column' failed: For input string: "1O0"`, a `NumberFormatException` from
+  `Field.getLength()` that named neither the field nor the line; `decimal(10.x)` and `money(14.x)` became an unknown
+  type that the unresolved-type check skips (its name holds a `.`). The type ends at a space, so `decimal(10, 2)` was
+  the unknown type `decimal(10,` - said only as `unresolved type 'decimal(10,'` - and the `!` of `money(14, 2)!` was
+  not read: the field was not required.
+- Now: while the 3.0 rule engine loads the model (`elcore3`, `elcoreValidate`, `elcoreRulesCheck`), the type written
+  first on an entity or DTO field line or a command parameter is a DSL warning, said once, when:
+  - a `!` is anywhere but at the end of the type:
+    `[shop] Product.memo: string(!00) - a ! inside the type is read as "required" and taken out; write it last, as in string(30)!`
+    (`string!(100)` is told `as in string(100)!`);
+  - the length is not a whole number above 0:
+    `[shop] Product.memo: string(1O0) - a length is a whole number above 0, as in string(30)` (also `0`, `00`, empty,
+    negative, a space or a `.` inside, more than an `int` holds);
+  - a `decimal`, `bigdecimal` or `money` precision is not `p.s` or `p,s`, or its `(` is not closed, which TypeInfo
+    reads as no type:
+    `[shop] Product.price: decimal(10.x) is not a type - its precision and scale are p.s or p,s, as in decimal(10.2)`
+    (`decimal(10.2 is not closed - it is not a type`);
+  - a space is inside the brackets, where the loader ends the type:
+    `[shop] Product.price: decimal(10, 2) - a type is written without spaces, as in decimal(10,2)`, and with a `!`
+    after the `)`: `money(14, 2)! - a type is written without spaces, as in money(14,2)!; the ! after the space is not read`.
+    Under the rule engine the unresolved-type warning no longer says the same field again (`unresolved type
+    'decimal(10,'`); it still names every other type it cannot find, and says everything as before for the 2.x
+    generator;
+  - an annotation is written against a `decimal`, `bigdecimal` or `money`, which keeps it in the type:
+    `[shop] Product.price: decimal(10.2)!@min(0) is not a type - the type ends at a space, as in decimal(10.2)! @min(0)`.
+
+  A length whose `(` is not closed, `string(100`, was said already (issue 449) as the annotation it becomes:
+  `[shop] Product.memo: @length( is not closed - its arguments are not read`; it is not said twice. Being a DSL
+  warning, `elcoreValidate -Pstrict` fails on it. Not said, because the guides, the samples or the tests write them
+  and they are read as written: `string`, `string(30)`, `string(30)!`, `text(2000)`, `decimal`, `decimal(10.2)`,
+  `decimal(15,2)`, `DECIMAL(25,5)`, `bigdecimal(12.2)!`, `money`, `money(14.2)!`, `Money(14,2)`, `biginteger`,
+  `quantity!`, `Member!`, `Address! @Embedded`, `List<OrderItem>`, `common:Grade!`, `--`, a length written as
+  `@length`'s own arguments (`string(min=2, max=30)`), a line that starts with an annotation, and an annotation or a
+  tab against a length (`string(30)!@id`), which the loader reads as `@length(30)` and `@id`. `biginteger(n)` and a
+  type starting with `!` are left to the unresolved-type warning that already names them. `Field.getLength()` reads a
+  length that is no number as no length (-1), as `getMaxLength()` always did, so the entity is generated and the
+  warning names the line.
+- Unchanged: generated code - the check only stores a warning, and `getLength()` returns what it did for every
+  length that is a number. The 2.x generator (annotation processor, `elcore`) does not say it: it fails the build on
+  any DSL warning, and a project that built there yesterday must build today. For a length that is no number it now
+  says nothing at all: its run printed `Failed to collect schema from domain: <domain> - For input string: "1O0"` and,
+  in the one-domain project it was tried on, wrote no `schema.yml`; now `schema.yml` is written, with that field a
+  `string` of no length. Its entity and DTO are what they were - `@Column(name = "code", length = 1O0)`, which does
+  not compile, or `length =  100 `, which does, and no `@Size`.
+- Checked: `ComplexLengthParameterTest` - each warning's text, the forms above not said, every entity, DTO and command
+  line of the 9 sample blueprints read without a warning, the loader saying it under the rule engine only, once;
+  `getLength()` of `string(1O0)` and `string( 100 )` is -1, of `string(100)` 100, `string(!00)` still reads as
+  required with length 0, and `string(30)!@id` (a tab before `@id` too) as required, length 30 and the key.
+  `UnclosedAnnotationWarningTest` - `elcore3` says them once each, `money(14, 2)!` not again as an unresolved type
+  while `biginteger(20)` still is, `string(30)!@unique` not at all, and the run ends with 0 (before, `Product.java`
+  failed on `string(1O0)` and the run ended with 1), and `elcoreValidate -Pstrict` fails on them and passes once the
+  types are written as the guides write them. The tests of the warnings and of `getLength()` failed before the change.
+  `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `AbstractModelLoader`, `Field`, `ModelExtractor`, `ComplexLengthParameterTest`,
+  `UnclosedAnnotationWarningTest`, DSL guide (en, ko).
+
+### Documentation and migration check (gRPC client - the types its methods take)
+
+#### The guides and `elcoreMigrationCheck` say that the 3.0 gRPC client takes the protobuf messages, not the `dto:` classes
+- Why: the 3.0 code's (`output = 'v3'`) `<Service>Client` of a proto port with `@client` takes and returns the protobuf
+  messages for every rpc, where the code 2.x generates (2.x, and `output = 'v2'` on 3.0) took and returned the `dto:`
+  class of a plain DTO and converted it with `Mapper`; an rpc without `params:` takes `_Empty request` where 2.x's took
+  nothing (issue 485). No guide said so, and `elcoreMigrationCheck` on a project 2.x generated reported nothing: every
+  call that passed a DTO stopped compiling after the first 3.0 build.
+- After: the generated code is unchanged on 3.0 (3.1 writes 2.x's client again). The port guide's "4. gRPC Port" says
+  which types the 3.0 code's client takes, and that the code 2.x generates and 3.1's take the `dto:` classes. The
+  migration guide's table of what to fix moving from 2.x has a row for the gRPC client: change the calls, or keep the 2.x
+  client as your own (the line `// Initially generated by ElastiCORE; no longer managed - do not remove this line.` under
+  its first line, and the build leaves it, `SKIP(user-owned)`). On the first 3.0 build of a project 2.x generated,
+  `elcoreMigrationCheck` names each gRPC client in 2.x's form whose public methods the build declares otherwise - the
+  methods as they were and as they will be, and the sources of the project that use the client - under "Also", and
+  counts them in its summary and on the console (`gRPC clients whose methods change: N`); the build prints the same
+  warning when it writes the client. 2.x's form is told by the client's text - it converts with `Mapper.of(` or builds
+  the empty request - not by its stamp, since the 2.x generator of 3.0 (`elcore`, `output = 'v2'`) stamps `_V3.0` as the
+  3.0 code does. A client the developer kept as their own, and a method whose types do not change (a DTO marked
+  `@proto`), is not named. The comparison is `MigrationPreview.changedSignatures`: the public methods' return and
+  parameter types as written, parameter names, annotations, comments and spacing aside.
+- Also: a file the build manages that the developer marked as their own (the generate-once marker) and edited is left as
+  it is, `SKIP(user-owned)`, on the first merging build too. Before, that build merged it whenever the hash of its stamp
+  confirmed a base - which is why the advice above held for the gRPC client only because 3.0's 2.x-compatible client
+  differs from 2.x's. A skeleton (generate-once by the generator itself) the developer edited is merged as before.
+- Checked: `MigrationCheckTest.aGrpcClientWhoseMethodsChangeIsNamedWithItsCallers` - the issue's model and a second
+  client kept as the developer's, generated by the 2.x generator and stamped as 2.2 stamps, with a class that calls the
+  client with the DTO: the report names `OrderPortServiceClient.java`, `placeOrder` as it was and will be, and
+  `OrderCaller.java`, counts it in the summary and on the console, and does not name the rpc whose DTOs are marked
+  `@proto` or the kept client (`SKIP(user-owned)`); the build prints the warning and writes the 3.0 client.
+  `aGrpcClientThe2xGeneratorOf30WroteIsNamedToo` - the same project stamped `_V3.0` by 3.0's 2.x generator (no note
+  before this change). `aFileYouMarkedAsYourOwnIsLeftAsItIs` - an edited, merged DTO marked as the developer's is
+  `SKIP(user-owned)` (it was `MERGED`). `MigrationPreviewTest.aSignatureChangeIsTheMethodAsItWasAndAsItIs` - changed,
+  removed and unchanged methods, generic types, a constructor and a method in a comment; `a2xGrpcClientIsToldByItsText`.
+  `GuideTranslationTest`.
+- Files: `RulesGenRunner.java` (`emitProtoStub`, `twoXClientText`, `isTwoXClient`, `checkGrpcClients`,
+  `grpcClientChanged`, `writeMergedSource`, the check's summary line), `MigrationPreview.java` (`publicMethods`,
+  `changedSignatures`, `grpcClientChanged`, the report's summary), `MigrationCheckTest`, `MigrationPreviewTest`, port
+  guide and migration guide (en, ko).
+
+### Bug Fixes (runtime - `Mapper` between a DTO and a protobuf message)
+
+#### `Mapper.of` converts an enumeration by its constant's name, and a nested DTO or a list of them to protobuf messages
+- Why (issue 528): the gRPC client of a proto port with `@client` that the code 2.x generates (`output = 'v2'`)
+  converts a plain `dto:` type with `Mapper.of(input, builder)` and `Mapper.of(response, output)`.
+  - An enumeration was not copied, either way. Its target type is the other enum, so `MappingUtils.copy` took it for a
+    nested object and called a constructor an enum does not have: the field was left unset, with only
+    `Warning: Failed to copy field orderType -> orderType` on standard error, and the request went out with
+    protobuf's default.
+  - A `List<OrderLine>` went into `addAllLines(Iterable<? extends OrderLine>)` with the DTOs themselves: the item type
+    is a wildcard, so the list was passed on as it was. The call failed when the message was written
+    (`ClassCastException`: the DTO cannot be cast to the message). With the type known, the mapper would still have
+    called a constructor a protobuf message does not have. A list of DTO enums for a repeated enum never got in:
+    `addAllXxx` threw a `ClassCastException` at its first item, and the mapper left the field empty.
+  - A single nested DTO sent as a message (`setOptions(MessageOptions)`, or `setOptions(MessageOptions.Builder)`) took
+    that constructor too, and was left unset with the warning.
+- After (`MappingUtils.convertObject`, for a field and for each item of a list):
+  - An enumeration goes to the other enumeration's constant of the same name, both ways, the items of a repeated enum
+    too. By the name, not the code of an `@json(code)` enumeration: the `.proto` declares the enumeration's constants
+    by name, numbered from 0. A constant with no counterpart is null: protobuf's `UNRECOGNIZED` makes the DTO's field
+    null; a builder refuses null, so a DTO constant the protobuf enum lacks leaves its field unset, as a null value
+    did. With `skipNull(true)` such a null is skipped like any other, and the target keeps its value.
+  - A protobuf message is made through its `newBuilder()`, filled by `Mapper` and built. A setter that takes the
+    message's `Builder` gets the builder. A message of that very type goes into such a setter as its own
+    `toBuilder()`, and a builder of the message goes into a setter of the message built (into one of the `Builder`
+    as it is): copied field by field either would have every member of a oneof set and every field marked present. For
+    `addAllXxx(Iterable<? extends Item>)` the item type is the wildcard's bound. A target that has only
+    `addXxx(Item)` for the list gets each item, made the same way; before, the whole list was taken for one nested
+    object.
+  - A message is made only from an object that has a property of one of its names. An enum, an array, a value of a class
+    in `java.` or `javax.` - a number, a text, a date - or an object with no such property (a date class of another
+    library) is not made into one, which would hold only defaults; nor is a protobuf message or builder of another class
+    (an `Int64Value` for a `UInt64Value`), which would be copied by name. A message-typed field (`Int64Value`,
+    `Timestamp`, `Any`) stays unset with the warning, as before. A repeated message stays empty, with the same warning;
+    before, such items went into its list as they were, and the call failed when the message was written. A DTO with a
+    property of the message's name is made into one even when that property is null.
+  - A null in a list - a null item, or an enumeration constant with no counterpart - is left out, for `addAllXxx` and
+    for `addXxx` alike (`addXxx` already left a null item out). A protobuf builder takes no null: it refuses a list of
+    messages that holds one, and stops adding an enum list at the null.
+  - A list setter with a wildcard - `setItems(List<? extends OrderItemDTO>)`, as Kotlin writes it for a list of an
+    open class - takes the bound as its item type, so the list of a message read into such a DTO holds DTOs. Before,
+    it held the messages themselves.
+  - A protobuf class is told by the name of the class it extends (`com.google.protobuf.GeneratedMessage...`), as the
+    mapper already told a message to read from, so the library still runs without protobuf-java.
+  - A null list or enumeration adds nothing, and `build()` succeeds; an empty list stays empty.
+- Changes for other mappings: `Mapper.of` between two of your own classes, and `JoinSpec.findAll(em, dtoClass)`, which
+  maps the rows of its query with it, take the same path:
+  - an enum whose target is an enum of another class was left unset with the warning; it gets the constant of the
+    same name now, or null (skipped with `skipNull(true)`);
+  - an enum constant with a body (a class of its own) was left unset with the warning even into its own enum; it is
+    copied now;
+  - a list setter with a wildcard whose bound is a class gets items of that class where the source's items are of
+    another one; before, it got the source's items as they were. A bound that is generic itself
+    (`List<? extends Map<String, ?>>`) gets the items as they are, as before;
+  - an `addAllXxx` method no longer receives null items: `[a, null, b]` gives `[a, b]`;
+  - a target with only `addXxx(Item)` for a list gets each item: before, `addTag(String)` got `"[a, b]"` as one tag,
+    and `addItem(ItemDto)` one `ItemDto` made from the list itself.
+
+  Every other nested object is still made with its constructor.
+- Not changed: `bytes`, and a date or a decimal read back from a message.
+- Checked: `MapperProtobufTest`, in `elasticore-springboot3` and `elasticore-springboot4`, with protobuf-java's own
+  messages (3.25.5, a test dependency of both, the version the template and the port guide's gRPC build use):
+  - `DescriptorProto` and `FieldDescriptorProto` (proto2): a DTO enum with codes to `Label` and back, by name; a list
+    of DTOs to `addAllField`, written and read back, and the repeated message to a list of DTOs, also through a setter
+    with a wildcard; a nested DTO to `setOptions` and back; a setter that takes `MessageOptions.Builder`, with a DTO
+    and with a `MessageOptions`, and a `DescriptorProto` into its own builder: its options equal to the source's; a
+    target with only `addField`; `FieldOptions.targets`, a repeated enum, both ways; a null item and a constant with
+    no counterpart in a list, left out, also for a target with only `addKind`; a `MessageOptions.Builder` and a
+    `Value.Builder` into a setter of the message: built, equal to the source;
+  - `Field` (proto3): its `Kind` both ways, and `UNRECOGNIZED` (`setKindValue(99)`) to null over the DTO's value;
+  - a text for `Option.value` (an `Any`), a `Long` for an `Int64Value`, a value class with no property of `Timestamp`'s
+    names and an `Int64Value` for a `UInt64Value`: unset; a `List<String>` for `ListValue`: empty, with the warning; a
+    DTO whose only property of `MessageOptions`' names is null: made into one;
+  - an enum between two DTOs, to the other class's constant and to null, and with `skipNull`; an enum constant with a
+    body; a `Map` row, as `JoinSpec.findAll` maps one; a wildcard with a generic bound: the same `Map`s;
+  - a DTO constant `Label` lacks; a null list, an empty list and a null enum: unset or empty, and `build()` succeeds.
+
+  On the code before the change 20 of the 26 fail; the six that pass there too keep that behaviour: a text or a
+  `Long` for a message, an `Int64Value` for a `UInt64Value`, `skipNull`, the wildcard with a generic bound, the
+  constant `Label` lacks, and null or empty values. The same mapping, run outside the build against protobuf-java
+  4.33.2, gives the same result.
+- Files: `MappingUtils.java`, `MapperProtobufTest.java`, `build.gradle` of `elasticore-springboot3` and
+  `elasticore-springboot4`.
+
+### Bug Fixes (HTTP port - `httpPort: spring` with a per-call `HttpAuthProvider`)
+
+#### A port whose method takes an `HttpAuthProvider` or an `HttpTransformer` stays on the port runtime
+- Why (issue 519): the port guide (2.3) lists an `HttpAuthProvider` argument as a source of the `Authorization`
+  header for one call, such as the signed-in user's token. Under `httpPort: spring` the generator counted it as an
+  object and sent it as the query (GET) or the body. A lambda failed to serialize. A provider class with a
+  `getToken()` went out as `?token=...`, so the token was in the URL. None of them sent the header, and the build
+  said nothing.
+- After: `SpringHttpPorts.runtimeOnlyReason` keeps such a port on the runtime, which takes the argument out of the
+  request and lets it set the headers. The build says why:
+  `me() takes an HttpAuthProvider: the runtime lets it set the headers, a Spring client would send it as the query
+  or the body`.
+  - The parameter is recognised by its declared type, `HttpAuthProvider` or `HttpTransformer`, with or without its
+    package. A parameter declared as an implementing class is not recognised.
+  - The port guide (2.7, en and ko) lists the case and asks for the interface.
+  - The bean `{id}.httpAuthProvider` works on the Spring client as before.
+- Checked: `SpringHttpPortTest.aPortThatTakesAnAuthProviderStaysOnTheRuntime` covers:
+  - a GET with the provider only;
+  - a POST with a DTO and the provider (it had stayed for a wrong reason, "2 objects");
+  - an `HttpTransformer`;
+  - a DTO whose name only contains the word, which is not kept on the runtime.
+- Files: `SpringHttpPorts.java`, `SpringHttpPortTest.java`, `elasticore-dsl-port-guide.md` (en, ko).
+
+### Bug Fixes (HTTP port runtime - form fields)
+
+#### A form post (`application/x-www-form-urlencoded`) writes what the JSON of the same object writes
+- Why (issue 520): `HttpApiClient.toFormData` read the object's Java fields: the name was `field.getName()`, the value
+  `toString()`. A GET query and a JSON body of the same DTO go through Jackson, so the three did not agree:
+  - `grantType: string @json("grant_type")` was `grant_type` in a query and in a JSON body, and `grantType` in a
+    form - not what an OAuth token endpoint reads;
+  - an enum with a code went out by its name (`kind=AUTH`, not `kind=ac`);
+  - a list went out as one value (`scopes=[read, write]`).
+- After: a form's names and values follow the JSON.
+  - `HttpApiClient.toFormData` asks `HttpCodecs` for the fields, and `HttpCodecs` reads them from the tree of the
+    object: a property under its JSON name, a list as one field for each element (`scopes=read&scopes=write`, as
+    `HttpQuery.of` writes a query), nothing for null. A value goes as its JSON text, a decimal in plain digits, and
+    when that JSON text is a string, as the string's content.
+  - An enum is its `@json` value. A date or time value goes as its `toString()`, as before: a `datetime` is
+    `2026-12-12T10:15:30`, and a field's pattern (the generator's `@JsonFormat`, a `@format`) is not applied. 3.1
+    sends the DTO's JSON format instead.
+  - A `@writeonly` field (`WRITE_ONLY`) is still sent, under the name its `@json` gives it. A form is a request, and
+    a client secret is what a token form sends. The JSON leaves it out when it writes, so `toFormData` adds it from
+    the field, as the JSON writes that value on its own: an enum by its `@json` value and a list as repeated
+    fields.
+  - `elasticore-springboot3` reads the tree with a Jackson 2 mapper that has the Java time and JDK 8 modules (the
+    mapper of a JSON body has neither and refuses a date); its `build.gradle` now names the two, which came with
+    `spring-boot-starter-webflux` before. `elasticore-springboot4` reads it with a copy of the Jackson 3 mapper
+    that writes a JSON body, which has both built in; the JSON body itself is not changed. Both write a date or time
+    value as its `toString()`.
+  - The port guide (2.2, en and ko) says what a form sends, and that a `MultiValueMap` parameter is sent as it is.
+- Upgrading: this changes what goes out for a DTO that uses `@json`, an enum with a code, or a list. Those forms
+  were wrong for the server, so nothing has to be done for them. A model that worked around it by naming the Java
+  field `grant_type` keeps working. What else changes, because the JSON writes it differently from `toString()`:
+  - a `BigDecimal` that `toString()` writes with an exponent goes in plain digits, as a `money` always did
+    (`1000` and `0.00000001`, before `1E+3` and `1E-8`), alone and inside the JSON text of an object. Jackson
+    writes no decimal of a scale past 9999 in plain digits; that one goes as the JSON writes it (`1E+10000`), which
+    for a `money` that large is a change (before, its 10001 digits);
+  - an object or a map inside the object is its JSON text (before, its `toString()`), with a date or time in it as
+    its `toString()`, an `Optional` is its value,
+    an empty list is no field (before, `[]`), and a `byte[]` is its Base64 text. A `@JsonRawValue` that holds a
+    JSON string is that string's content (`q"1`, before `"q\"1"`);
+  - a field the JSON does not write is not sent: `@JsonIgnore`, or a field with no getter in a hand-written class.
+    A getter without a field is sent;
+  - an object whose JSON cannot be written - a getter that throws, an object that holds itself - fails the call
+    (before, the form was sent: the getter not called, the object as its `toString()`);
+  - a plain `Map` given as the form is sent as its entries (before, the call failed with
+    `InaccessibleObjectException`);
+  - the fields go in the order the JSON writes them, the `@writeonly` ones last (before, in the order the class
+    declares them). A server should not depend on that order.
+
+  A port that has to send a form some other way can take a `MultiValueMap` in place of the DTO.
+- Not changed: a `MultiValueMap` and a `String` are sent as they are. A date or time value goes as its
+  `toString()`, alone and as each element of a list: a `date`, `datetime` or `time` of a generated DTO with or
+  without a `@format`, a `@writeonly` one, every ISO `java.time` value, a `java.util.Date`, a `java.sql.Date`, `Time` or
+  `Timestamp`, a `Calendar`, an `XMLGregorianCalendar`. A number (but for the `BigDecimal` above), a `money` in its
+  plain digits (`12350`, not the JSON number's `1.235E+4`), a boolean, a NaN, a field of a superclass and a null
+  field go as before, and so does a `@JsonRawValue` that holds anything but a JSON string: the text it holds,
+  `{"a":1}`. A `multipart/form-data` request still takes its parts from the Java fields.
+- Checked: `PortFormTest`, through the runtime proxy against a local server, in `elasticore-springboot3` (Jackson 2)
+  and `elasticore-springboot4` (Jackson 3):
+  - the token form of the issue: `grant_type`, `kind=ac`, `scopes=read&scopes=write`;
+  - a list of times, one field for each; a `@writeonly` field with a JSON name; a `byte[]`; a `@JsonRawValue` that
+    holds a JSON string; an object, a map, an `Optional`, a null in a list, a `@JsonIgnore` field, a field without a
+    getter and a getter without a field; a `money` inside an object; a `money` of a scale past 9999. These fail on
+    the code before the change;
+  - a `date`, a `datetime` and a `time` of a generated DTO, with and without a `@format`, and a `@writeonly`
+    `datetime`; an `OffsetDateTime`, a `ZonedDateTime`, a `LocalTime`, a `Month`, a `java.util.Date`, a
+    `java.sql.Timestamp` and a `Calendar`; a `LocalDate`, a `LocalDateTime` and a `Duration` without a
+    `@JsonFormat`; a `@writeonly` field without a JSON name, a form of `@writeonly` fields alone, a superclass's
+    fields, a number, a decimal and a boolean, a NaN, a `money` (`12350`, `1000`), a `@JsonRawValue` that holds an
+    object or text that is not JSON, a `MultiValueMap` and a `String`. These pass there too and keep that behaviour.
+
+  `Jackson2CodedEnumFormTest` (Jackson 2 only): an enum written by the `CustomSerializer` the generator gives it on
+  Spring Boot 3, alone and in a list.
+- Files: `HttpApiClient.java`, `HttpCodecs.java` (Jackson 2 and Jackson 3), `elasticore-springboot3/build.gradle`,
+  `PortFormTest.java`, `Jackson2CodedEnumFormTest.java`, `elasticore-dsl-port-guide.md` (en, ko).
+
+### Bug Fixes (HTTP port runtime - query values)
+
+#### The port runtime's WebClient calls send each query value as it was given, and a GET sends no body
+- Why (issue 517): `HttpApiClient` put the query values into the URI template itself. WebClient's default encoding
+  then left `+` alone, so the server read it as a space:
+  - `a+b@example.com` arrived as `a b@example.com`, and `+8210...` as ` 8210...`;
+  - a value with `{x}` in it threw `Not enough variable values available to expand 'x'`.
+
+  Outside GET the value the port proxy had already encoded was encoded again: `a+b c%d` arrived as
+  `a%2Bb%20c%25d`. A GET also sent its object a second time, as a JSON body.
+- After:
+  - The values the path carries are decoded once, as the GET branch already did. The object's values are not
+    encoded, so they are not decoded.
+  - Every value goes in as a URI variable (`HttpApiClient.withQuery`), which encodes it strictly: `+` as `%2B`,
+    `{` as `%7B`, `%` once, as a Spring HTTP service client (`httpPort: spring`) encodes it.
+  - A GET carries its object in the query only.
+  - The object of any other method is still the body.
+  - A GET body could only repeat the query: an object with a nested value cannot become a query
+    (`getQueryParamConvert`), so it never reached the body either.
+  - A `%` written in the endpoint's URL that is not an encoding (`/report?fmt=%Y-%m`) is sent as written, as before.
+- Not changed: a multipart port (`@contentType`) still goes through RestTemplate with the query the proxy encoded,
+  and `HttpApiClient.exchangeForFlux`, which the port proxy does not call, still puts values into the template.
+- Checked: `PortRequestEncodingTest`, through the runtime proxy against a local server:
+  - a GET with `a&b=c+d e/f?g#h%i`, `a+b@example.com`, `+8210`, `ab+/cd==`, `{x}`, `{"k":1}` and `%41`: each read
+    by the server as given, with an empty body;
+  - a query written in the endpoint's URL (`/find?fixed=a+b%2Bc`) arrives as `a b+c`, as before;
+  - a DELETE with `a+b c%d`;
+  - a GET with a DTO: its fields in the query, no body;
+  - a POST: the body unchanged;
+  - a POST to `/report?fmt=%Y-%m`: `fmt` arrives as `%Y-%m`.
+
+  The first five fail on the code before the change; the last passes there too and keeps that behaviour.
+- Files: `HttpApiClient.java`, `PortRequestEncodingTest.java`.
+
+### Bug Fixes (HTTP port runtime - an address only in configuration)
+
+#### The runtime proxy resolves `${...}` in `@url`, and a call with no address fails naming `{id}.url`
+- Why (issue 516): a port whose address differs by environment wants no address in the model - only
+  `{domain}.{Port}.url` in the configuration, or `@url("${...}")` naming a property. `HttpServiceProxyFactory` read
+  `environment.getProperty(id + ".url", externalService.url())` and passed the annotation's value on as written:
+  - `@url("${probe.base-url}")` reached WebClient as a URI template, so every call threw
+    `IllegalArgumentException: Map has no value for 'probe.base-url'`;
+  - the port guide's own shape, `http://localhost:${server.port}/fake-courier`, threw `InvalidUrlException: Bad
+    authority` with `server.port` set;
+  - a default, `${probe.missing:http://...}`, threw `Illegal character in scheme name at index 0`;
+  - an empty address (`@url("")` and no property) called port 80 of the local host:
+    `WebClientRequestException: Connection refused: /[0:0:0:0:0:0:0:1]:80`.
+
+  A Spring HTTP service client (`httpPort: spring`) resolves the same `@url` through its `base-url` property.
+- After: `HttpServiceProxyFactory.serverUrl()` decides the address at each call, for both reads of it (the call and
+  the unused `invoke_old`); the WebClient path and the multipart (RestTemplate) path take it from there.
+  - `{id}.url`, when the property is set, as before. The annotation's placeholders are then not looked at.
+  - Otherwise the annotation's `url` through `Environment.resolveRequiredPlaceholders`, so `${name}` and
+    `${name:default}` mean what they mean on the Spring client. A placeholder with no value and no default fails the
+    call with the Environment's own `IllegalArgumentException`, which names it
+    (`Could not resolve placeholder 'probe.base-url' ...`).
+  - When that leaves no address - the property is blank, or it is not set and the annotation's `url` is empty or
+    resolves to nothing - the call throws `IllegalStateException: shop.NoUrlPort.url is not set` before anything is
+    sent. `IllegalStateException` is what a port call already throws for a configuration it cannot run with
+    (`JdbcDbmsGateway`: a JPQL port query without JPA) and what the runtime throws for a key that is missing
+    (`FieldCrypto`: `elasticore.crypto.key is not set, ...`).
+  - The port guide (2.3 "Address settings in detail", 2.7; en and ko) says where the address comes from, and that
+    an address kept only in configuration is written `@url("")` in the model: a port with no `@url` at all still
+    gets no `@ExternalService`.
+- Upgrading: a port that reached a server on port 80 of its own host through an empty address now fails; give it
+  `{id}.url=http://localhost`. Nothing else that worked changes: an address with `${` in it failed every call.
+- Checked: `PortAddressTest`, through the runtime proxy against a local server, on `elasticore-springboot3` (Spring
+  Framework 6.2) and `elasticore-springboot4` (7.0):
+  - the issue's three ports as `@url("")`, `@url("")` with `@timeout(connect=300, read=500)` and
+    `@url("${probe.base-url}")` write them: each reaches the server, the second ends a call the server never answers
+    with a `ReadTimeoutException`;
+  - the placeholder is read again at the next call, and `{id}.url` wins over it;
+  - `http://localhost:${server.port}/fake-courier` with `server.port` set, and
+    `${probe.missing:http://localhost:${probe.port}/by-default}`;
+  - no address: `shop.NoUrlPort.url is not set`, also for a placeholder that resolves to nothing and for a blank
+    property, with no request sent;
+  - a placeholder without a value: the Environment's error.
+
+  Six of the nine fail on the code before the change. The three that pass there hold what already worked: a port
+  with an empty `url` calls its property, with its timeouts, and the property wins over a placeholder.
+  `HttpServiceProxyFactoryTest` stubs `getProperty("testService.url")`, the read the proxy now makes.
+
+  `HttpPortAddressTest` in `elasticore-template-ddd`: `PlaceholderPort` (`@url("${probe.base-url}")`) is in the
+  sample's model (`blueprint/shop/port/http_address_port.yml`), generated and compiled with it, registered by
+  `PortServiceRegistrar` and called against a server in the test's JVM. The call arrives at the address the
+  property gives; before the change it throws `IllegalArgumentException: Map has no value for 'probe.base-url'`.
+- Files: `HttpServiceProxyFactory.java`, `PortAddressTest.java`, `HttpServiceProxyFactoryTest.java`,
+  `elasticore-template-ddd` (`http_address_port.yml`, `HttpPortAddressTest`), `elasticore-dsl-port-guide.md`
+  (en, ko).
+
+### Bug Fixes (HTTP port - a method that returns nothing)
+
+#### A void port method throws `HttpPortException` on every 4xx/5xx, on both clients
+- Why (issue 518): a void method is for calls whose answer is the status - a `DELETE`, a webhook, a notification.
+  Its caller has no value to look at, so an exception is the only way it learns of a refusal.
+  - On `httpPort: spring` the client reads every error answer as the reply (`PortAuth.passErrorBodies`), so a void
+    method never failed.
+  - On the runtime the exception came only when the error body could not be read as `void`. An empty or text body
+    threw; a JSON body returned normally. A `200` with a text body threw `DecodingException`.
+- After: a void method throws `HttpPortException` (port, method, status, headers, body) on every 4xx/5xx, whatever
+  the body, and does not read the body of a 2xx. A method that returns something keeps "an error answer is the
+  value" (port guide 2.8).
+  - Runtime: `HttpApiClient.toEntity` checks the status before reading, when the return type is `void` or `Void`.
+  - `httpPort: spring`: the generated exchange of a void method answers `ResponseEntity<String>`, named
+    `<method>Exchange`. The method the caller sees calls it and `PortAuth.requireSuccess(port, method, answer)`. It
+    is a `default` method in Java and has a block body in Kotlin. A void method with a query object does both in the
+    one method it already had.
+  - The generated interface of a Spring port changes for its void methods only.
+  - On the runtime a void method's 2xx keeps its headers, for an `HttpTransformer` that reads them.
+  - The port guide's 2.8 table (en, ko) has rows for a void method.
+- Upgrading: a void method that got a 4xx/5xx with a JSON body used to return normally on the runtime, and every
+  void method did on `httpPort: spring`. Code that relied on that - a `DELETE` whose 404 means "already gone" -
+  now catches `HttpPortException` and checks `getStatusCode()`.
+- Checked:
+  - `VoidPortFailureTest`, against a local server:
+    - on the runtime proxy and on a Spring client shaped as the generator writes it (`HttpServiceProxyFactory`
+      over `RestClientAdapter`, with `passErrorBodies`), a `403` with an empty, a text and a JSON body, and an
+      empty `500`, each throw with the body and the port and method;
+    - a `200` with an empty, a text and a JSON body returns;
+    - on the code before the change, every case fails.
+  - `SpringHttpPortTest.aVoidMethodChecksTheStatus`: the Java and Kotlin text of a void method with no parameter,
+    with a query object and with a path variable.
+  - The Kotlin text compiles with kotlinc 2.2.21 against spring-web 7.0.11, and its void methods are JVM
+    `default` methods, as in Java (javap).
+- Files: `HttpApiClient.java`, `PortAuth.java`, `SpringHttpPorts.java`, `VoidPortFailureTest.java`,
+  `SpringHttpPortTest.java`, `elasticore-dsl-port-guide.md` (en, ko).
+
+### Bug Fixes (DSL warnings - `@invariant`)
+
+#### An `@invariant` whose condition cannot be read is a DSL warning, not a promise left out without a word
+- Why: the condition grammar of `@invariant` reads one field against a number (`total >= 0`, `items.size > 0`),
+  `field notNull` and `field notEmpty`. A condition outside it - a typo such as `stock >> 0`, or two fields compared,
+  `startDate <= endDate` - was left out of the `XxxInvariants` listener, and nothing said so: the build passed, the
+  generated file had no trace of it, and `elcoreValidate -Pstrict` counted 0 DSL warnings, so a rule the model
+  declares was checked by nothing. Found by building a project on 3.1.0-rc2 with `@invariant(stock >> 0, '...')`
+  beside a readable `@invariant(stock >= 0, '...')`: the second was generated, the first was not, without a line in
+  the output. The class comment said the run tells it in the generated source; no code did. The annotation guide
+  said "dropped silently", and its box "Where to use it?" gave two fields compared (`startDate <= endDate`,
+  `discount <= totalAmount`) as what `@invariant` is for - a reader following it wrote a rule that was never checked.
+- Now: under ddd and hexagonal, for Java and Kotlin, each declaration of a root that the grammar does not read is said
+  once:
+  `UiOrder: @invariant(startDate <= endDate, 'two fields') cannot be read, so nothing checks it. A condition is one
+  field against a number (total >= 0, lines.size > 0), 'field notNull' or 'field notEmpty'; a rule over two fields
+  (startDate <= endDate) goes in the behaviour class or a domain service (annotation guide, "Condition syntax").`
+  The build goes on as before - one typo does not stop a domain generating - and, being a DSL warning,
+  `elcoreValidate -Pstrict` fails on it. The guide's box now says what the grammar reads and that a rule over several
+  fields goes in the behaviour class or a domain service; "Condition syntax" shows the warning.
+- Unchanged: generated code. The TypeScript client's `violations()` is not where it is said: it is a courtesy check,
+  and the server's listener is what keeps the promise. Layered, where `@invariant` is not generated (as the guide
+  says), says nothing new.
+- Checked: `UnreadInvariantTest` - a typo and two fields compared are said once each in Java and in Kotlin, a readable
+  one is not said and is still in `UiOrderInvariants.java`, a root with only readable ones says nothing, and
+  `elcoreValidate -Pstrict` ends with 1 on it and 0 without `-Pstrict`. Its first two tests failed before the change.
+  `ConditionComparisonTest`, `ContractTestsTest`, `MessageLabelsGenerationTest`, `MyBatisGenerationTest`,
+  `ShopModelTest`, `GuideCoverageTest`. The samples' `@invariant`s are all readable (`price > 0`, `items.size > 0`).
+- Files: `DddInvariantRules`, `UnreadInvariantTest`, annotation guide (en, ko).
+
+### Bug Fixes (v3 Kotlin mapper - a search on a collection)
+
+#### The Kotlin `toSpec` names both of `Join`'s types when it joins a collection
+- Why: a list searched with `@search(in)` or `@search(eq)` joins the collection. The Kotlin mapper wrote
+  `val join = root.join<String>("tags")`; `From.join` has two type parameters, and `compileKotlin` failed
+  (`None of the following functions can be called with the arguments supplied`). Java infers them from the declaration
+  (`Join<Order, String> join = root.join("tags");`).
+- After (Kotlin): `root.join<Order, String>("tags")` - the entity and the element type as Kotlin names it
+  (`root.join<Article, Int>("scores")` for `List<Integer>`). Java is written as before.
+- Checked: `MapperSpecTest.collectionJoin_kotlinNamesBothTypes` (fails before: `root.join<Tag>("tags")`); the Java join tests
+  are unchanged. A throwaway Kotlin JPA project with `tags: List<OrderStatus> @dtype(List<String>) @search(in)`:
+  `compileKotlin` failed before and passes, and a `@DataJpaTest` finds the row by `{"tags":["O"]}`.
+- Files: `MapperSpecRules.java`, `MapperSpecTest.java`.
+
+### Bug Fixes (v3 Kotlin JPA entity - `@embedded(prefix)`)
+
+#### A Kotlin entity with `@embedded(prefix)` compiles: its column overrides are written as Kotlin writes nested annotations
+- Why: `shipTo: Address @embedded(ship)` renames each column of the embedded value with an `@AttributeOverride`
+  (`JpaEntityBaseRules.attributeOverrides`). The Kotlin entity got the Java form - `@AttributeOverrides([` ...
+  `AttributeOverride(name = "street", column = @Column(name = "ship_street"))` ... `])` - and `compileKotlin` failed
+  (`Expecting an element`, `An annotation can't be used as the annotations argument`). With the inner `@` taken off
+  alone, the bracketed list still fails (`Type mismatch: inferred type is Array<AttributeOverride> but
+  AttributeOverride was expected`). Kotlin writes an
+  annotation inside another one as a constructor call, without `@`, and passes the array value of an annotation's
+  single `value` as a vararg, without brackets. No Kotlin sample has a prefixed embedded value, so nothing caught it.
+- After (Kotlin): `AnnoCode` writes an annotation nested as an attribute's value without its `@`, as it already did for
+  the entries of a list, and the array of a single-element annotation as its entries alone:
+  ```kotlin
+  @AttributeOverrides(
+    AttributeOverride(name = "street", column = Column(name = "ship_street"))
+   , AttributeOverride(name = "city", column = Column(name = "ship_city"))
+  )
+  var shipTo: Address? = null
+  ```
+  Java, and every other annotation, are written as before (`@AttributeOverrides({` ... `column = @Column(...)` ...
+  `})`): only this rule nests an annotation as an attribute's value, and only it passes a list as the single value.
+  MyBatis and MongoDB write no `@AttributeOverride` (MyBatis prefixes the SQL columns).
+- Checked: `KotlinEntityFileTest.embeddedWithPrefix_isWrittenAsKotlinWritesNestedAnnotations` (fails before:
+  `@AttributeOverrides([`, `column = @Column(`); `JpaEntityGapCoverageTest.embeddedWithPrefix_emitsAttributeOverrides`
+  keeps the Java form. A throwaway Kotlin project (layered; a JPA, a MyBatis and a MongoDB domain, each with
+  `shipTo: Address @embedded(ship)` beside an unprefixed `billTo: Address @Embedded`): `compileKotlin` failed before
+  with the errors above and passes now, and a `@DataJpaTest` stored and read back `shipTo` in `ship_street` /
+  `ship_city` beside `billTo`'s `street` / `city`.
+- Files: `AnnoCode.java`, `KotlinEntityFileTest.java`, `JpaEntityGapCoverageTest.java`.
+
+### Bug Fixes (v3 Kotlin JPA entity - a list of an enumeration)
+
+#### A Kotlin JPA entity with a list of an enumeration compiles and boots
+- Why: `tags: List<OrderStatus>` is an element collection over JPA (`JpaEntityBaseRules.enumList`). Its `@CollectionTable`
+  was a line written in Java's form, `joinColumns = @JoinColumn(name = "map_seq")`, and `compileKotlin` failed (`An
+  annotation can't be used as the annotations argument`, `Expecting an element`). Written as Kotlin writes it, the entity
+  compiled and Hibernate refused to start: Kotlin writes the field of a `List<OrderStatus>` property as
+  `java.util.List<? extends OrderStatus>` (`javap -v`: `Signature: Ljava/util/List<+L...OrderStatus;>;`), and Hibernate
+  maps no wildcard - "Collection 'Order.tags' is declared with a raw type and has an explicit 'targetEntity'".
+- After (Kotlin over JPA): `@CollectionTable(name = "order_tags", joinColumns = [JoinColumn(name = "map_seq")])` and
+  `var tags: List<@JvmSuppressWildcards OrderStatus>? = null`, whose field is `java.util.List<OrderStatus>`. The property
+  is still a `List`: the mapper and code that assign one are unchanged. Java, and the Kotlin entities over MyBatis and
+  MongoDB (which take the jakarta annotations off), are written as before.
+- Checked: `KotlinEntityFileTest.enumList_joinColumnsIsAKotlinArray` (fails before: `joinColumns = @JoinColumn`),
+  `enumList_outsideJpaIsAsBefore`; `JpaEntityGapCoverageTest` keeps the Java line. A throwaway Kotlin project with a plain
+  `tags: List<OrderStatus>` (mapped both ways by the DTO mapper) and `tags2: List<OrderStatus> @dtype(List<String>)
+  @search(in)` over JPA, and a plain one over MongoDB: `compileKotlin` failed before and passes, the JPA field is
+  `java.util.List<OrderStatus>`, a `@DataJpaTest` stores the list and finds the row by `{"tags2":["O"]}`, and the MongoDB
+  entity is byte-identical to the one before.
+- Files: `JpaEntityBaseRules.java`, `KotlinEntityFileTest.java`.
+
+### Bug Fixes (Kotlin - an HTTP port whose `@url` holds a `${...}`)
+
+#### The Kotlin interface of an HTTP port escapes the `$` of its url, so `@url("${...}")` compiles
+- Why (issue 516): the runtime proxy resolves a Spring placeholder in `@url`
+  (`http-port-url-from-configuration.md`), and the generated Spring client always did. The Kotlin interface wrote
+  the url as the model has it,
+  `@ExternalService(protocol="http", id="shop.PlaceholderPort" ,url="${probe.base-url}")`, and Kotlin reads
+  `"${...}"` in a string as a template of its own, so the file did not compile:
+  `PlaceholderPort.kt:21:69: error: unresolved reference: probe` and `an annotation argument must be a
+  compile-time constant`. A Kotlin project could write a placeholder in `@url` only by escaping the `$` by hand in
+  the model, `@url("\${...}")`.
+- After: `PortBaseRules.serviceAnnotation` escapes in Kotlin a `$` of the url that the model has not escaped and
+  that stands before `{`, `_`, an ASCII letter or a backtick-quoted name - where Kotlin reads a template:
+  `url="\${probe.base-url}"`, as the gRPC client's `@Value` and the outbox relay's already are. The compiled
+  annotation holds the url as the model wrote it, so the runtime sees the same value in both languages. A `$` the
+  model escaped by hand is left as it is: escaped again, the interface would stop compiling. So is any other `$`:
+  before a digit, a `-` or a `/`, or at the end of the url, it compiled already. A url that compiled to the url the
+  model has is written as before. One with a template Kotlin could evaluate as a constant - a `${1}`, or a `$NAME`
+  naming a `const val` the interface sees - compiled to another value, `@url("http://h/${1}")` to `http://h/1`, and
+  now holds the model's text.
+- Not changed: the Java interface, of the 3.0 code and of the 2.x-compatible output, and a Kotlin url with no `$`
+  of the kind above. Three things keep the problem in Kotlin, as before. A `$` before a letter outside ASCII
+  (`http://h/a$é`) is left as 3.0 wrote it: Kotlin reads some of those as a template, which ones depends on its
+  Unicode tables, and escaping one could change a url that compiles. An `@auth` value and an operation's url
+  (`@get("/p/${x}")`) are written as the model has them; the runtime resolves a placeholder in neither.
+- Checked:
+  - `PortArtifactTest.aPlaceholderInTheUrl_isEscapedInKotlinOnly`:
+    `http://${partner.host:localhost}:${partner.port}/api` is as written in the 2.x-compatible and the 3.0 Java
+    text and has each `$` escaped in Kotlin, which fails before the change; a url the model escaped,
+    `http://\${partner.host}/api`, one whose `$` Kotlin does not read as a template, `http://h/a$1/b$`, and one with
+    a `$` before a letter outside ASCII, `http://h/a$é`, are the same text in Kotlin.
+  - `HttpPortAddressTest` in `elasticore-template-kt`: `PlaceholderPort` (`@url("${probe.base-url}")`) is in the
+    Kotlin sample's model (`blueprint/integration/port/http_address_port.yml`), generated and compiled with it,
+    registered by `PortServiceRegistrar` and called against a server in the test's JVM; the compiled interface
+    holds `${probe.base-url}`. Before the change the sample does not compile:
+    `PlaceholderPort.kt:21:76 Unresolved reference: probe`.
+  - By hand, with kotlinc 1.9.24 against the runtime annotations, a port generated from the model for each of
+    `${probe.base-url}`, `${probe.missing:http://127.0.0.1:1}`, `http://h/a$b`, `http://h/a$$b`, `http://h/a$_b`,
+    ``http://h/a$`x`/c``, `http://h/a$1/b$`, `http://h/a$-b/c$/d$$`, ``http://h/a$`b/c`` and the hand-escaped
+    `\${probe.base-url}`: each compiles, and `javap` shows the model's value on the interface (for the
+    hand-escaped one, `${probe.base-url}`). The Kotlin text changes only for the urls that did not compile
+    before the change; `http://h/a$é` does not compile, before and after.
+- Files: `PortBaseRules.java`, `PortArtifactTest.java`, `elasticore-template-kt` (`http_address_port.yml`,
+  `HttpPortAddressTest`).
+
+### Bug Fixes (moving to v3 - the generated ApiErrors and the application's own advice)
+
+#### `elcoreMigrationCheck` names the application's advice that a new `<Domain>ApiErrors` answers before; `BadRequestException` is 400 without a handler
+- Why: the first v3 build adds a `<Domain>ApiErrors` per domain that exposes an entity, in its controller package,
+  at `@Order(Ordered.LOWEST_PRECEDENCE - 1)` and scoped to that package (3.0.261114-rc14). An application's own
+  `@RestControllerAdvice` with no `@Order` - an error envelope, a catch-all - comes after it, so for the controllers
+  of that package, hand-written ones too, the status codes and the body change (a 400 `{success, code, message}`
+  became a 404 problem body). The build, `elcoreValidate` and `elcoreMigrationCheck` said nothing: the order check
+  (`adviceOrderClashes`) reports only a tie, and on a first v3 build the `ApiErrors` file is not on disk yet. Its
+  message also pointed to "elasticore-env-guide.md, API errors", a section that does not exist (#486).
+  Separately, `BadRequestException` (a page or sort out of bounds, `PageableObject` / `SortCheck`) had no
+  `@ResponseStatus`: where no handler took it, it was a 500.
+- What:
+  - `elcoreMigrationCheck`: when the run writes a new `<Domain>ApiErrors`, each advice of the application's in
+    `src/main` (Spring Boot leaves a test's out of its scan) that handles an exception (`@ExceptionHandler`, or a
+    `ResponseEntityExceptionHandler`), covers its package and comes after it (no `@Order`, or the lowest) is said
+    once, under "Also" and on the console, with every new `<Domain>ApiErrors` it meets: "[elcore3]
+    src/main/java/com/acme/web/HouseErrors.java: an advice of yours with no @Order (or the lowest) that covers
+    com.acme.shop.control. This build adds ShopApiErrors there (...) at @Order(Ordered.LOWEST_PRECEDENCE - 1): for
+    the controllers in com.acme.shop.control and below, yours too, it answers first, so the exceptions it handles -
+    not found, conflicts, invalid values - get its status and problem body, not yours. To keep yours, give
+    HouseErrors @Order(Ordered.LOWEST_PRECEDENCE - 2), or switch the generated file off with suppress:
+    [spring-api-errors] (elasticore-migration-guide.md)."
+    - The scope is read as Spring reads it: `value`, `basePackages`, `basePackageClasses` (over the package or under
+      it), `assignableTypes` (a type in the package) and `annotations` (`RestController`, `Controller`) select; with
+      none, or only empty ones, every controller - `name` selects nothing. A selector written as a constant
+      (`basePackages = AppPackages.WEB`) cannot be read: the advice "may cover" the package.
+    - An advice at `@Order(Ordered.LOWEST_PRECEDENCE - 1)` ties with the generated one, which Spring settles in no
+      set order: said as such. One with another order - `@Order`, `@Priority`, `Ordered` implemented - is not said;
+      the order check (`adviceOrderClashes`) reads `@Priority` and `Ordered` the same way now.
+    - A body envelope (`ResponseBodyAdvice`) or a binder-only advice answers no exception and is not said.
+  - The order check's message points to `elasticore-rule-guide.md`, "API error responses".
+  - `BadRequestException` is `@ResponseStatus(HttpStatus.BAD_REQUEST)`, as `NotFoundException` is 404. Where no
+    handler takes it - `spring-api-errors` suppressed, a controller outside the generated advice's package, and an
+    application that keeps the code 2.x generates (`output = 'v2'`), whose page bound and sort refusals were a 500 -
+    it is now a 400. A handler that matches it still answers first: Spring tries the `@ExceptionHandler` methods
+    before the status, so an application's catch-all `@ExceptionHandler(Exception.class)` answers it as before.
+  - Migration guide (en, ko): a row in "2.x code: what to fix" - the order, the two ways out, and that a catch-all
+    which answers first needs a handler of its own for `BadRequestException`; step 2 names the new note. The rule
+    guide's "API error responses" says `BadRequestException` is `@ResponseStatus(400)`.
+- Checked: `AdviceOrderTest` (the message, each scope that covers the package and each that does not, `name`, empty
+  and unreadable selectors, an envelope, a `ResponseEntityExceptionHandler`, `Ordered`, `@Priority`, a tie, a test's
+  advice, one note for two new `ApiErrors`, an order of the application's own, a generated file already there,
+  another domain's `ApiErrors`; the pointer),
+  `MigrationCheckTest.anAdviceOfYoursThatTheNewApiErrorsAnswersBeforeIsSaid` (a project 2.x generated with an
+  unscoped advice: said in the report and on the console, and no longer once the build wrote the file),
+  `BadRequestExceptionTest` (400 without a handler; a catch-all handler still answers 500). Generated output does not
+  change.
+- Files: `elasticore-base/.../rules/verify/RulesGenRunner.java`,
+  `elasticore-springboot3/.../validation/BadRequestException.java` (also compiled into `elasticore-springboot4`),
+  `elasticore-migration-guide.md`, `elasticore-rule-guide.md` (en, ko), the tests above.
+
+### Bug Fixes (moving to v3 - `@readonly` / `@noinput` values set on a DTO)
+
+#### `elcoreMigrationCheck` lists code of yours that sets a `@readonly` / `@noinput` field on a DTO, which v3 no longer stores
+- Why: the 3.0 mapper does not copy an `@readonly` / `@noinput` field from a DTO to the entity (rule
+  `v3-mapper-system-managed`, 3.0.261022-rc1): the server sets it. The 2.x mapper copied it, so a 2.x service that
+  numbered a value on the DTO before `save(dto)` - `dto.setDeptCd("0001")` - stored it; after the move the column
+  stays empty, without an error. The migration guide's "2.x code: what to fix" table had the mirror case
+  (`@writeonly` / `@nooutput`) and not this one, and the check said nothing (#487).
+- What:
+  - `elcoreMigrationCheck`, on the first 3.0 build of a project 2.x generated: the run records, per DTO, the fields
+    its mapper section left out for being `@readonly` / `@noinput` (on the entity's field: every DTO of it; on the
+    DTO's own: that DTO). The project's sources are read as they are; in a file 2.x generated only the lines the code
+    2.x generates for it does not have count. A call on a variable the source declares of that DTO's type is said,
+    under "Also" and on the console - Java `dto.setDeptCd(`, Kotlin `dto.deptCd =`: "[elcore3]
+    src/main/java/com/acme/shop/OrderDesk.java: sets channelCd (line 11) on a PurchaseOrderDTO - @readonly /
+    @noinput, which the 3.0 code does not copy from a DTO to the entity: save and update no longer store what is set
+    there. Check each; a value the server decides goes on the entity, in the service's beforeSave(entity, request)
+    (elasticore-migration-guide.md)." It matches by the variable's name and type in the file, not by what the code
+    does with the DTO, so each is a line to check: a DTO filled for a response is listed too. The entity's own setter
+    (`entity.setDeptCd(...)`, what the 3.0 code wants) is not said. A file 2.x stamped that the code 2.x generates
+    today does not hold (an entity gone, for one) has no base to tell its lines from and is skipped entirely. Only a
+    source that names the DTO is read for it; the fields are recorded by the migration check alone, never by
+    `elcoreValidate`, and a mapper section whose fields cannot be read is a note, not a failed artifact.
+  - Migration guide (en, ko): a row next to the `@writeonly` one, a `beforeSave(entity, request)` example under the
+    table, and step 2 names the note.
+- Checked: `ServerSetWritesTest` (the message and its line, Java and Kotlin declarations and assignments, every field
+  of a DTO in one pass, a source that does not name the DTO, an entity's setter, a field the DTO keeps, another DTO's
+  field, the lines 2.x generated and one added to them),
+  `MigrationCheckTest.aReadonlyValueYourCodeSetsOnADtoIsSaid` (a project 2.x generated with an `@readonly` field and a
+  class that sets it: said once, with its line, not for the generated mapper or DTO). Generated output does not
+  change.
+- Files: `elasticore-base/.../rules/verify/RulesGenRunner.java`, `elasticore-migration-guide.md` (en, ko), the tests
+  above.
+
+### Bug Fixes (elcoreMigrationCheck, elcoreValidate - why a check failed)
+
+#### A migration check that stops says why at the top of its report, and the Gradle task fails with the reason
+- Why: when the model check refused the model (an enum code longer than its field, for one), `elcoreMigrationCheck`
+  skipped the checks that follow the generation and added one note at the end of `build/elasticore/migration-check.md`:
+  "The generation failed or the model check did not pass". It did not say which of the two, nor what; the sections
+  it had not reached said "None.", and the Summary counted 0 removed. The reason was a red console line above the file
+  list, and Gradle said only `Process '...java.exe' finished with non-zero exit value 1` - for `elcoreValidate` too (#481).
+- Before: a report that reads as a check that found nothing; the failure only in the console log.
+- After:
+  - The report has, above its Summary, `## The check did not finish`: "The model check failed (n) - the 3.0 build stops
+    on this model too. Fix these and run the check again:" and each failure in the console's words (or, when files
+    could not be generated, their count and the notes of the run). The sections it did not reach - what the build
+    would remove or no longer write and the code that uses it - say "Not checked - the run stopped.", and so do the
+    two Summary lines that count them.
+  - The console says the failures again at the end, as `elcore3` does: "[elcore3] the model check failed (n) - fix
+    these and run the check again:" and each one.
+  - The generator writes the first reason and the report's path to a file the build names
+    (`elasticore.failure.file`); the plugin's `elcoreMigrationCheck` and `elcoreValidate` read it and fail with
+    "elcoreMigrationCheck failed: [shop] enum Channel.STORE: field 'code' value 'STORE' (length 5) exceeds max
+    length 3. ... - the report: .../build/elasticore/migration-check.md". `elcoreValidate` names its first model check
+    failure, or the reasons of its report's first line. Without the file (an older generator, a run refused before it
+    began) the task says "failed (exit value 1) - the reason is in its output above". A check that fails after the
+    generation - a file the checks that follow could not read - gives the first note said since as its reason. The file
+    is fixed while the build is configured, so the tasks stay usable with the configuration cache; one the task cannot
+    delete first (held open on Windows) does not fail it, and is read only when it was written after the task started.
+  - A build that sets `ignoreExitValue = true` on either task itself keeps it: the task then does not fail, as before.
+  - The checks that follow the generation (what the build removes and the code that uses it, the advice order, `@Lob`
+    strings) read the project's sources once rather than each from the disk again.
+  - The migration guide (en, ko) says so in its step 2.
+- Checked: `MigrationCheckTest.aModelTheCheckRefusesIsSaidAtTheTopOfTheReport` (the issue's enum on a project 2.x
+  generated: the report's top, the sections not checked, the console's end, the reason file),
+  `MigrationPreviewTest.aRunThatStoppedSaysWhyAtTheTop` (files that could not be generated, the first reason),
+  `MigrationPreviewTest.aFailureAfterTheGenerationIsItsFirstNote`, `ValidateTest` (the
+  reason file of a model check failure and of `-Pstrict`, none when it passes), `ElastiCorePluginTest`
+  (`aFailedCheckSaysWhy`, a file an earlier run left included; `aFailingCheckFailsTheTaskWithItsReason` runs both tasks
+  in a real build with `--configuration-cache`, a stand-in process writing the reason, and a build's own
+  `ignoreExitValue = true`). Generated output does not change.
+- Files: `elasticore-base/.../rules/verify/RulesGenRunner.java`, `MigrationPreview.java`,
+  `elasticore-gradle-plugin/.../ElastiCorePlugin.java`, `elasticore-migration-guide.md` (en, ko), the tests above.
+
+### Bug Fixes (controller - a domain without `namespace.control`)
+
+#### No controller in the default package: a domain that names no `namespace.control` gets none, as in 2.x
+- Why (issue 477): `elcore3` placed an `@expose` entity's controller by `namespace.control` without asking whether the
+  domain names one. With neither `control` nor `base` (which lays `control` out as `.adapter.in.web`), the file went
+  to the root of `src/main/java`, with no `package` line. It compiled, but component scanning never reaches the default
+  package, so the API the model exposes was silently absent at run time. A build with `output = 'v2'` generates with
+  `elcore`, the 2.x generator, which writes no controller then (`ControlSrcPublisher`) - so a 2.x project moving to the
+  3.0 code got a new file in the default package, which `elcoreMigrationCheck` listed only as one more `WROTE`. The rule
+  engine's own 2.x-compatible output (`elasticore.rules.v2`, what `elcoreRulesCheck` compares) wrote that file too.
+- Now: no REST controller is written for such a domain - Java and Kotlin, JPA, MyBatis and MongoDB, every
+  architecture, and the rule engine's 2.x-compatible output. The 3.0 code says so once per domain, naming the entities
+  that would have had one (not an aggregate's members, whose controller the domain rules decline anyway): `[shop]
+  Product is @expose but namespace.control is not set - no controller is generated`. The 2.x-compatible output says
+  nothing, as 2.x. What calls the controller follows it: the TypeScript client gets no `ProductApi.ts`; the contract
+  tests (`testCode: contract`) make no rows through it - nor through an entity of another domain that names no
+  `namespace.control`, whose test is not written and is said ("it needs a Maker, which the API does not create").
+- Unchanged: a domain that names `namespace.control` or `namespace.base`; the entity's other files (service,
+  repository, DTOs, mapper). The GraphQL controllers, the `<Domain>ApiErrors` handler and the sign-in session
+  controller fall back to the `service` package, as before. The env guide (section 8) says what leaving `control` out
+  does.
+- Checked: `NoControlNamespaceTest` - no controller and no class in the default package for v3 Java, Kotlin, MyBatis,
+  MongoDB and the 2.x-compatible output, the warning once on the 3.0 outputs and not on the compatible one, no API in
+  the TypeScript client; in a hexagonal domain the warning names the root and not its member; a contract test that needs
+  a row of such a domain is not written; with `namespace.control` the controller is in its package and the client has
+  its API. All but the last failed before the change. `GuideTranslationTest`, `elcoreRulesCheck -Pstrict`,
+  `elcoreTreeCheck`.
+- Files: `RulesGenRunner`, `ContractTestSource`, `elasticore-env-guide.md` (en, ko), `NoControlNamespaceTest`.
+
+### Bug Fixes (mapper - a `@ref` path that starts with no relation)
+
+#### A `@ref` whose path starts at no field of the entity: copied as the entity's own column, or left out, and said
+- Why (issue 479): `modelId: string(36)! @ref(Model.id)` on an entity field - an entity's name where a relation's
+  belongs (`model.id`) - is copied into the entity's `@expose` DTO with its `@ref`. The mapper read every dotted `@ref`
+  as a path through a relation and did not check that the first part is a field of the entity, so it wrote
+  `from.getModel()` and `to.getModel()`, which `Car` does not have: `compileJava` failed in every 3.0 output and in the
+  2.x-compatible one, with no warning. 2.x looks the first part up among the entity's fields, exactly as written, finds
+  nothing and leaves the field out of the mapper both ways (`MapperSrcPublisher.makeModelRefMappingCode`) - so the
+  model compiled there for years, while the API did not read or write `modelId`.
+- Now, in the 2.x-compatible output: the first part is looked up among the entity's fields as written, as 2.x does,
+  and a field whose path starts at none is left out of the mapper both ways - what 2.x writes. Nothing is said.
+- Now, in the 3.0 code (Java and Kotlin, JPA, MyBatis and MongoDB), said once per DTO field:
+  - A first part that names a field of the entity once its first letter is lower-cased, `@ref(Customer.name)` with a
+    relation `customer`, is read through that field - the Java getter (`from.getCustomer()`) always read it so, and the
+    Kotlin mapper now compiles: `[shop] OrderDTO.customerName @ref(Customer.name): Customer names no field of Order
+    and is read as its field customer; a @ref path starts with a relation field, as in customer.name`.
+  - A path that starts at no field, on a field the entity holds under its own name - the issue's case - is copied as
+    that column both ways, its `@ref` ignored; the search reads the column and a sort may name it. Left out, every
+    create through the API failed on the `NOT NULL` column: `[shop] CarDTO.modelId @ref(Model.id): Model is no
+    relation of Car - the @ref is ignored and modelId is copied as its own column; a @ref path starts with a relation
+    field, as in model.id`.
+  - Neither: the field is left out of the mapper both ways, as 2.x leaves it out, and the path out of what a search may
+    sort by: `... Model is no relation of Car, so the path reads nothing; ...`. A JPA search condition on it keeps 2.x's
+    `r.get("Model")`, which fails when a request uses it - left out, it would match more rows than asked and widen an
+    update by condition; over MyBatis the path reaches no column and stops the build, as before.
+  - The search DTO is said the same way, for JPA's `toSpec` and for the MyBatis and MongoDB search conditions, which
+    read the path as the mapper does. So do the rules that make a `@ref` into a guarded or another aggregate's row
+    read-only (`access-mapper-ref`, `ddd-mapper-ref`).
+- The DSL guide's `@ref(path)` row says the path starts with a relation field, and that a column holding another
+  entity's key without a relation is `@fk(Model.id)`.
+- Unchanged: a `@ref` through a relation written as its field is named (`model.id`, `customer.name`), one with no dot,
+  and the `@ref` of a key field (`@id`), which names the entity its key refers to. The 2.x generator says nothing new -
+  a DSL warning would stop a 2.x build that compiles today.
+- Checked: `RefForceUpdateTest` - 3.0 Java and Kotlin: `modelId` copied both ways and searched by its column, sorted by
+  `modelId` and not `RfModel.id`, `@ref(Dealer.name)` read through `dealer`, each said once (the search DTO too); MyBatis
+  builds and searches by the column; `output = 'v2'`'s mapping methods of the entity and of a declared DTO are the 2.x
+  generator's, line for line, and nothing is said. `MapperRefMappingTest` - left out in the compatible output, the own
+  column and the capital letter in the 3.0 code, a key field's `@ref` and one with no dot not asked about. The mapper
+  checks failed before the change. `GuideTranslationTest`, `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `MapperBaseRules`, `MapperSpecRules`, `MyBatisSearchRules`, `SortablePaths`, `ServiceAccessRules`,
+  `DddMapperRules`, `EntitySpec` (`knowsEntityFields`), `elasticore-dsl-guide.md` (en, ko), `RefForceUpdateTest`,
+  `MapperRefMappingTest`.
+
+### Bug Fixes (v3 entity - `@rollup` without `@extend`)
+
+#### A `@rollup(entity=X)` entity without `@extend` or a key of its own extends X in the 3.0 code, as in 2.x
+- Why (issue 478): a 2.x model may name the parent of a rolled-up entity only in `@rollup(entity=Payment, type=CARD)`.
+  2.x and the 2.x-compatible output read the target as the parent and write `extends Payment`
+  (`EntitySrcFilePublisher.getExtendInfo`, `JpaEntityCompatFileRules`), and the model both generators share gives the
+  entity Payment's fields on the same reading (`AbstractDataModel`), so its DTO and its mapper carry `type`, `id` and
+  `amount`. The 3.0 entity took its parent from `@extend` alone and extended nothing: with `mode: jpa`, the mapper's
+  `from.getType()`, `getId()` and `getAmount()` failed `compileJava`, in Java and Kotlin, layered, ddd and hexagonal,
+  with no warning.
+- Now: when the entity has no `@extend` and no key field of its own (`@id`, `@pk`), the entity `@rollup(entity=...)` (or
+  `target=`) names is the parent of the 3.0 code - the class line and its import, `class CardPayment extends Payment`
+  and `class CardPayment : Payment()`. `SpecFactory` decides it once and keeps it on the entity's spec
+  (`EntitySpec.rollupParent`), which `EntitySpec.parentName()` gives every 3.0 rule that asks: a rolled-up entity of the
+  domain rules keeps its parent's reference check (`requireReferences` - no method of its own, or an override that calls
+  the parent's first; a Kotlin `fun` that hid the parent's would not compile), an `@abstract(entity)` above the target is
+  above the entity too, and MyBatis, which writes no table inheritance, stops the build with
+  `extends Payment, which is not @abstract (table inheritance)` instead of writing a mapper that does not compile - the
+  annotation guide already says `@rollup` stops a MyBatis build. A target named with its domain (`billing:Payment`) is
+  the class `Payment`; a `@rollup` that names several (`entity="A,B"`) is read by its first, since a class extends one
+  and 2.x's `extends A,B` does not compile.
+- Not followed: 2.x's reading of a rolled-up entity with a key of its own, which is a fault of 2.x's. Made a subclass,
+  a key of another name (`cardId: long @id`) compiles and Hibernate refuses it when the application starts (a subclass
+  of a single-table hierarchy has its root's key - `ClassCastException: SingleTableSubclass cannot be cast to
+  RootClass`), and a key of the parent's name (`id`) does not compile in Kotlin (`'id' hides member of supertype
+  'Payment' and needs 'override' modifier`). The 3.0 code kept such an entity a class of its own, which compiled and
+  started, and still does: its output is what it was before.
+- Why in `SpecFactory` and not in the two entity file rules: the parent is read by more than the class line - the
+  reference check, the MyBatis refusal, an `@abstract(entity)` above. Read in the file rules alone, the Kotlin entity of
+  a rolled-up child with a reference of its own would extend its parent and still write a `fun requireReferences` that
+  hides the parent's. No warning: the model is read as 2.x read it, and a DSL warning would also fail
+  `elcoreValidate -Pstrict` for a 2.x model that has worked for years.
+- Unchanged: an entity with `@extend` (it wins over the `@rollup` target), a `@rollup` without a target, a rolled-up
+  entity with a key of its own, every project without `@rollup`. MongoDB, whose 2.x generator follows `@extend` alone
+  (`DocEntitySrcFilePublisher`): a rolled-up document extends nothing, as before, in Java and Kotlin. The readings that
+  follow 2.x's walk through `@extend` - the key flattened onto a DTO for a relation to the entity, a parent's
+  `@deleted` - still follow `@extend` alone, as 2.x's do. The 2.x generator. The 2.x-compatible output, which still
+  reads the target as written (`EntitySpec.declaredParentName()`) - a known gap there: for a target named with its
+  domain it writes `extends billing:Payment`, where 2.x writes `extends Payment`. 3.0 still writes no repository,
+  service or controller for a rolled-up entity without a key of its own - as with `@extend(X) @rollup`.
+- The annotation guide's `@rollup` says that, without `@extend`, the entity `@rollup(entity=...)` names is the parent
+  when the entity has no key of its own, as in 2.x, that an entity with a key of its own is not made a subclass, and
+  that the form with `@extend` is the recommended one; the rule guide's `e.parentName()` says it too.
+- Checked: `EntityFileV3Test` and `KotlinEntityFileTest` - `extends Payment` / `: Payment()`, `@extend` winning, a
+  `rollupTarget` meta value alone naming no parent. `SignInAndReferencesTest` - the reporter's model on the layered 3.0
+  code in Java and Kotlin (the mapper reads `getAmount()` through the parent), a target of another domain imported, and
+  on the hexagonal code a rolled-up child without `@extend` that keeps its parent's reference check (no method, or an
+  override calling the parent's first) in Java and Kotlin; the 2.x-compatible output's CardPayment declaration, Payment
+  and the DTOs are the 2.x generator's. `RollupParentTest` - a target named with its domain or several, a key of its
+  own (`cardId`, `id`) making no subclass in Java and Kotlin, the MyBatis refusal, an `@abstract(entity)` above the
+  target (an exposed child is said to be served through it), a MongoDB document in Java and Kotlin that extends
+  nothing. The tests of the parent failed before the change. Generated and compiled: the reporter's model, the same
+  with `@expose`, and the hexagonal one, in Java and Kotlin - `compileJava` and `compileKotlin` failed before the change
+  and pass after, and Hibernate starts on the reporter's entities; the entities with a key of their own are byte for
+  byte what they were, compile in Java and Kotlin and start. The 2.x-compatible output of these models is byte for byte
+  what it was. `GuideTranslationTest`, `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `EntitySpec`, `SpecFactory`, `JpaEntityCompatFileRules`, `elasticore-annotation-guide.md` and
+  `elasticore-rule-guide.md` (en, ko), `EntityFileV3Test`, `KotlinEntityFileTest`, `SignInAndReferencesTest`,
+  `RollupParentTest`.
+
+### Bug Fixes (v3 Java search DTO over JPA - a field of the entity's own with `@dtype`)
+
+#### A Java search DTO declares the model's type for what the mapper's `toSpec` compares, as 2.x
+- Why: `status: OrderStatus @dtype(String) @search(eq)` on an `@expose` entity. The 3.0 search DTO declared the `@dtype`
+  (`private String status;`, rule `srchdto-type`), while the mapper's `toSpec` reads every property it compares with the
+  model's type (`OrderStatus status = searchDTO.getStatus();`, `MapperSpecRules`), as 2.x's search DTO declares it
+  (`SearchDtoSrcFilePublisher`). The Java mapper did not compile - `incompatible types: String cannot be converted to
+  OrderStatus` - for an explicit condition, for the equality `@expose` derives, for `@search(in)` and for an enumeration of
+  another domain.
+- After (the 3.0 Java code over JPA): the search DTO declares the model's type for a property `toSpec` compares -
+  `private OrderStatus status;`, with its import (another domain's enumeration too); a range's two ends the same. A client
+  sends the enumeration's JSON form, which for an enumeration with a code column is its code (`"O"`), the stored value.
+  Only properties whose Java mapper did not compile change. Unchanged: a bare `@search`, which `toSpec` hands to
+  `setSpec(sp, name, String)` and which keeps `String`; an emptiness check; a plain property; a field a search DTO written
+  in the DSL declares itself (issue 483); a `@dtype` `toSpec` already took (the model's type written in full, or its
+  primitive - `int` for `Integer`); MyBatis and MongoDB, which read the property as declared and compiled; the TypeScript
+  client; the 2.x-compatible output. The Kotlin code keeps the `@dtype` too: its `toSpec` reads the property into an
+  untyped local that `equal` and `in` take whatever its type, so it compiled and searched, and its requests keep their
+  types. The search DTO an entity gets holds its non-base fields as its own items (`declaredInDto`), so a search DTO
+  marked `@autogen` is read as the entity's. The #483 fragment (`child-dto-inherited-dtype.md`) says so for the Java code.
+- Checked: `SearchDtoTest.ownFieldWithADtoType_keepsTheModelTypeToSpecReads` (fails before: `private String status;`),
+  `ownFieldWithADtoType_autoConditionKeepsTheDtoType`, `ownFieldWithADtoType_mybatisMongoAndTypeScriptKeepTheDtoType`,
+  `ownFieldWithADtoType_kotlinKeepsTheDtoType`, `ownFieldWithADtoTypeToSpecTakes_keepsIt`,
+  `declaredFieldWithADtoType_takesTheDtoType`, `MapperSpecTest.ownFieldWithADtoType_searchDtoDeclaresWhatToSpecReads`. A
+  throwaway layered project (a JPA, a MyBatis and a MongoDB domain): `compileJava` had 4 errors and has none, a
+  `@DataJpaTest` found the row by `{"status":"O"}`; the Kotlin search DTOs keep `String`.
+- Files: `SearchDtoBaseRules.java`, `SearchDtoTest.java`, `MapperSpecTest.java`, `changes/child-dto-inherited-dtype.md`.
+
+### Bug Fixes (mapper - a list searched by equality through `@ref(a.b)`)
+
+#### `productName: List<String> @ref(lines.productName) @search(eq)` compares the item with `productName` of the joined line
+- Why: a search DTO's list field searched by `eq` carries one value (`productNameItem`) and is joined. Through a
+  dotted `@ref`, every generator joined the relation `lines` and compared the joined `OrderLine` itself with the
+  value, `criteriaBuilder.equal(join, productNameItem)`, leaving `.productName` out. It compiled in Java and Kotlin
+  and failed when a request used it: the query compared an entity with a text. 2.x writes the same line, so the
+  2.x generator is fixed with the rule engine and both stay the same.
+- Before: `Join<PurchaseOrder, String> join = root.join("lines"); return criteriaBuilder.equal(join, productNameItem);`
+- After: `return criteriaBuilder.equal(join.get("productName"), productNameItem);` - in the 2.x generator (`elcore`),
+  the 2.x-compatible output and the 3.0 Java code; Kotlin writes `join.get<Any>("productName")`.
+- Not changed: a list without `@ref`, or with a one-part `@ref(tags)` that names the collection joined, compares the
+  item with the joined element as before; `in` through `@ref(a.b)` and a single value through it read
+  `r.get("a").get("b")` without a join, as before. A model without such a field generates what it did.
+- Checked: `MapperSpecTest.eqCondition_onAListThroughARef_comparesTheReferencedField` and
+  `SearchInValueListTest.anEqualityOnAListThroughARefComparesTheReferencedField` (the 2.x generator, the
+  2.x-compatible output - the same `toSpec` -, the 3.0 layered and hexagonal Java code and the Kotlin code) fail
+  without the change; `MapperSpecTest.throughARef_inAndASingleValueKeepTheirPath` guards what does not change. The generated lambdas, before and after, run against H2 with
+  Hibernate 6.6.53 (a throwaway test, not committed): through `lines` (`@OneToMany`) and through a `@ManyToOne`
+  `customer` (`@ref(customer.name)`), the old one threw `SemanticException: Cannot compare left expression of type
+  'OrderLine' with right expression of type 'java.lang.String'` (`'Customer'` for the relation); the new one finds
+  exactly the orders with such a line, or of such a customer.
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `MapperSpecRules`, `MapperSrcPublisher`, `MapperSpecTest`, `SearchInValueListTest`, the annotation guide
+  (section 3.5, English and Korean).
+
+### Bug Fixes (2.x-compatible service - a child of a composite-key entity)
+
+#### The service of a child without a key of its own wraps the key it inherits in its parent's `<Parent>Identity`
+- Why (issue 509): `PairChild: entity @expose @extend(Pair)`, where `Pair` declares two `@id` fields, has no key of
+  its own. The 2.x-compatible `PairChildCoreService` imported `PairChildIdentity` and called
+  `findById(new PairChildIdentity(leftId ,rightId))`, a class nothing writes, so the output did not compile. 2.x writes
+  `PairChildIdentity` without fields - Lombok then makes two no-argument constructors, which does not compile either -
+  and even filled in, Hibernate gives the child its root's id type, `PairIdentity`, and refuses another
+  (`Supplied id had wrong type`). Following 2.x would keep the error, so the service now names the class of the model
+  that declared the key, which is written.
+- Before: `import io.acme.crm.entity.PairChildIdentity;` ... `findById(new PairChildIdentity(leftId ,rightId))`.
+- After: `import io.acme.crm.entity.PairIdentity;` ... `findById(new PairIdentity(leftId ,rightId))`. The same for a
+  `@rollup(entity=Pair)` child without a key of its own, whose service reads through `Pair`'s repository.
+- `EntitySpec.identityClassName()` is the one answer: the entity's own `<Entity>Identity` when it declares a key, or
+  else that of the one model every inherited key field comes from. An entity that declares its composite key, and
+  every model without such a child, generates what it did; the 3.0 code writes no repository, service or controller
+  for such a child and does not change.
+- Not covered here: the 2.x-compatible output still writes no `PairChildRepository` (issue 475, point 4), so the
+  repository helper does not compile yet; a parent in another domain is imported from the child's entity package.
+- Checked: `ServiceCompatFileTest.inheritedCompositeKey_isWrappedInTheParentsIdentity` and
+  `inheritedCompositeKey_ofNoSingleModelKeepsTheEntitysName`, `RollupParentTest.aChildOfACompositeKeyIsFoundByItsParentsKeyClass`
+  (generated through `RulesGenRunner`); all fail without the change. Against H2 with Hibernate 6.6.53 (a throwaway
+  test, not committed), `findById` of a `PairChild extends Pair` found the row by `new PairIdentity("a", "b")` and threw
+  `IllegalArgumentException: Supplied id had wrong type` for a `PairChildIdentity` with the same fields.
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck`
+  0 differ / 0 missing / 0 extra.
+- Files: `EntitySpec`, `JpaServiceCompatFileRules`, `ServiceCompatFileTest`, `RollupParentTest`.
+
+### Bug Fixes (v3 entity - `@discriminator`)
+
+#### A single-table root imports `InheritanceType` and `DiscriminatorType`
+- Why (issue 476): an entity with a `@discriminator` field is written as the root of a single-table hierarchy,
+  `@Inheritance(strategy = InheritanceType.SINGLE_TABLE)` and
+  `@DiscriminatorColumn(name = "type", discriminatorType = DiscriminatorType.STRING)`. A 3.0 entity imports the types
+  of its annotations and what a rule adds, and nothing read the names inside an annotation's values, so neither enum
+  was imported and `compileJava` failed (`cannot find symbol: variable InheritanceType`). The errors that followed
+  (`getSortAscending()`, a mapper's getters) were Lombok's, which does not run while a symbol is missing. Java and
+  Kotlin, layered, ddd and hexagonal alike; an entity with a `@jpa:` line compiled, since that line brings
+  `jakarta.persistence.*` with it.
+- Now: the rule that writes the two annotations (`v3-class-annotations`) imports
+  `jakarta.persistence.InheritanceType` and `jakarta.persistence.DiscriminatorType` with them, as it does
+  `jakarta.persistence.Index` for an index.
+- Unchanged: an entity without a `@discriminator` field; the 2.x generator and the 2.x-compatible output, which import
+  `jakarta.persistence.*`. MyBatis refuses `@discriminator` and MongoDB does not write these annotations.
+- Checked: `EntityFileV3Test` (Java) and `KotlinEntityFileTest` (Kotlin) - the root imports both enums, an entity
+  without a discriminator neither; the first failed before the change in both languages. `elcoreRulesCheck -Pstrict`, `elcoreTreeCheck`.
+- Files: `JpaEntityAnnotationRules`, `EntityFileV3Test`, `KotlinEntityFileTest`.
+
+### Bug Fixes (generation - the files it writes into the blueprint)
+
+#### Generation writes the guides, their index, `schema.yml` and the Ossie semantic model only when their content changes
+- Why: every `elcore3` (and `elcore`) run wrote the guides it copies into `src/main/resources/blueprint/`,
+  `elasticore-guide-index.md`, `blueprint/schema.yml` and, with the Ossie export on, `blueprint/semantic_model.yml`
+  again, with the same bytes. A file written again gets a new modification time, which is what a file watcher goes
+  by: under `gradle -t` with `bootRun`, the `elcore3` that `bootRun` runs at start rewrote these files and the
+  watcher ran one more build in which every task was up to date, and an IDE re-read the files after every build
+  (issue 450).
+- After: each of these files is written only when its bytes differ from the file on disk; otherwise it is left as it
+  is, modification time included. A guide that changed - a new ElastiCORE version, another language, a copy edited by
+  hand - is written as before, and so is a `schema.yml` or `semantic_model.yml` whose model changed. One helper,
+  `FileWrites.writeIfChanged`, compares the new bytes with the file on disk for all four.
+- Not changed: the content of any file. A guide that differs is now written in place rather than replaced
+  (`Files.write` instead of `Files.copy(..., REPLACE_EXISTING)`), as `schema.yml` and `semantic_model.yml` already
+  were: a read-only copy is reported with the existing warning instead of being replaced, and a copy that is a
+  symbolic link is written through to its target.
+- Checked: `GuideDeployerTest.theSameGuidesAreNotWrittenAgain` (the guides from the jar) and
+  `aGuideThatChangedIsCopiedAgain` (from a checkout), `SchemaFileTest.writtenOnlyWhenItChanges` and
+  `OssieSemanticModelFileTest.writtenOnlyWhenItChanges` (all four fail before the change,
+  `expected: <2001-01-01T00:00:00Z> but was: <...>`): the files' modification times are set to 2001-01-01, and a
+  second run with the same input leaves them so; a changed guide is written again with the index while the other
+  guides are not, and a changed schema or semantic model is written. Two runs of `elcore3` on
+  `elasticore-template-ddd` write the same `semantic_model.yml`, byte for byte the committed one. `GuideIndexTest`
+  and the other Ossie tests pass.
+- Files: `FileWrites.java` (new), `GuideDeployer.java`, `GuideIndex.java` (`writeTo`), `SchemaCodePublisher.java`
+  (`writeSchemaFile`), `OssieSemanticModelExporter.java` (`write`), `GuideDeployerTest`, `SchemaFileTest`,
+  `OssieSemanticModelFileTest` (new).
 
 ## 3.0.261207
 
