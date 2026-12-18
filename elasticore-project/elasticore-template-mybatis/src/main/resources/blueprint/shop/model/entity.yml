@@ -42,6 +42,8 @@ entity:
       grade: int @default(1) @search(>=)
       joinedAt: datetime @jpa:CreatedDate
       changedAt: datetime @jpa:LastModifiedDate
+      # Read with the customer, written through the order's own service; noOrders asks whether any order names it.
+      orders: List<PurchaseOrder> @OneToMany(mappedBy="customer") @dtype(List<PurchaseOrderDTO>) @searchFlag(noOrders, isEmpty)
 
   # Every column type, written and read back alike on each database (TypesTest).
   Gadget:
@@ -50,7 +52,7 @@ entity:
     fields:
       gadgetId: long @id @sequence
       name: string(40)! @search(like)
-      active: boolean @search(eq)
+      active: boolean @search(eq) @searchFlag(inactive, isFalse)
       weight: double
       ratio: float
       amount: decimal(12.3) @search(between)
@@ -81,6 +83,6 @@ entity:
       orderedAt: datetime @search(between)
       customer: Customer! @ManyToOne @search(eq)
       product: Product @ManyToOne @search(eq)
-      memo: string(200) @search(like)
-      deliveredAt: datetime @search(isnull)
+      memo: string(200) @search(like) @searchFlag(hasMemo, isNotNull)
+      deliveredAt: datetime @searchFlag(deliveredAtEmpty, isNull)
       version: long @jpa:Version

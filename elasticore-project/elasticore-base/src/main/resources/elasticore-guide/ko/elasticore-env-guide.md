@@ -130,7 +130,7 @@ SQL Server 의 `UNIQUE` 는 NULL 을 하나만 받으므로, 값이 없어도 �
 - **한 행 + to-one 관계**: 키를 가진 관계(`@ManyToOne` 등)는 모두 LEFT JOIN 으로 한 문장에 읽습니다(한 단계). 지연 로딩이
   없으므로 N+1 이 생기지 않습니다 - 페이지 검색은 count 와 본문, **두 문장**입니다. 조인한 행의 관계는 키만 옵니다.
 - **검색**: 검색 DTO 의 조건(`@search`)마다 `<if>` 한 줄. 값이 있을 때만 적용되고, 빈 문자열은 조건이 아닙니다(JPA 와 같음).
-  `eq`·`like`(대소문자 무시, 부분 일치)·`between`(From/To)·`>`·`>=`·`<`·`<=`·`!=`·`isnull`·`_%`(앞부분 일치)·`%_`(뒷부분 일치)
+  `eq`·`like`(대소문자 무시, 부분 일치)·`between`(From/To)·`>`·`>=`·`<`·`<=`·`!=`·`isnull`·`_%`(앞부분 일치)·`%_`(뒷부분 일치)·`@searchFlag` 조건(`IS NULL`, boolean 비교, 컬렉션은 `NOT EXISTS`)
   를 씁니다. 값 하나인 필드의 `in` 은 JPA 처럼 같음 비교입니다.
 - **정렬**: 엔티티의 속성(`amount`, `customer.name`)만 됩니다. 그 밖의 값은 400 - 요청의 글자가 SQL 에 들어가지 않습니다.
   정렬이 없으면 키 순서입니다.
@@ -338,7 +338,7 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 | `decimal` | `Decimal128` - 숫자로 비교·정렬 |
 | `long @sequence` | `elasticore_sequences` 컬렉션의 번호(`MongoSequences`, `$inc`), 1 부터 - 멤버도 |
 
-검색 조건: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, 텍스트(`like`, 접두, 접미, 대소문자 무시)는 값의
+검색 조건: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, `@searchFlag` (`isNull` 은 필드가 없는 문서도, `isEmpty` 는 배열이 없는 문서도 찾음), 텍스트(`like`, 접두, 접미, 대소문자 무시)는 값의
 문자를 이스케이프한 정규식. 검색 경로는 문서의 값, 임베디드 값의 값, 참조의 id(`customer.customerId`)까지이고 그보다
 먼 것(`customer.name`)은 빌드를 멈춥니다.
 

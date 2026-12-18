@@ -264,6 +264,8 @@ final class MongoKotlinRepository {
             out.add(read(c, "To") + " != null");
         } else if ("isnull".equals(c.op)) {
             out.add(read(c, "Empty") + " != null");
+        } else if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules.isFlag(c.op)) {
+            out.add(read(c, "") + " != null");
         } else {
             out.add(hasValue(c, read(c, "")));
         }
@@ -289,6 +291,22 @@ final class MongoKotlinRepository {
                     .append(".lte(")
                     .append(value(c, "v"))
                     .append(")) }\n");
+            return;
+        }
+        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules.isFlag(c.op)) {
+            String flag = io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules.flagCondition(c.op);
+            String v = read(c, "");
+            b.append(indent)
+                    .append("if (")
+                    .append(v)
+                    .append(" != null) and.add(if (")
+                    .append(v)
+                    .append(" == true) ")
+                    .append(MongoRepositoryRules.flagCriteria(flag, c.path, true))
+                    .append(" else ")
+                    .append(MongoRepositoryRules.flagCriteria(
+                            io.elasticore.base.model.pub.rules.base.SearchFlags.pairOf(flag), c.path, true))
+                    .append(")\n");
             return;
         }
         if ("isnull".equals(c.op)) {

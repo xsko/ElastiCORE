@@ -50,7 +50,8 @@ entity:
       closedAt: timestamp @stamp(CLOSED)    # close or cancel: whichever moves it to CLOSED records when
       deletedAt: timestamp @deleted         # a delete (CLOSED and not billed) keeps the row
       total:    bigdecimal(14.2) @compute(sum(entries.amount))
-      entries:  List<TicketEntry> @OneToMany(mappedBy="ticket") @dtype(List<TicketEntryDTO>)
+      # noEntries: no entry, a deleted one (@deleted) not counted
+      entries:  List<TicketEntry> @OneToMany(mappedBy="ticket") @dtype(List<TicketEntryDTO>) @searchFlag(noEntries, isEmpty)
     states:
       status:
         initial: OPEN

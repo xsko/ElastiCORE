@@ -335,8 +335,8 @@ Specification<VendorInfo> spec = Q.VendorInfo.vendorName(Op.ILIKE, "acme");
 **Difference between DSL `@search` and runtime `Op`:**
 - `@search` -> MapperSrcPublisher generates the Specification code at build time (symbols: `>`, `>=`, `like`, and so on)
 - `Op` -> builds a Specification programmatically at runtime (supports more operations: NEQ, IS_NULL, the case-insensitive `I*` operators, and so on)
-- `IS_NULL` / `IS_NOT_NULL` are also available in the DSL: `@search(isnull)` creates `<field>Empty: Boolean` in the search DTO and
-  generates `isNull` for `true` and `isNotNull` for `false` (v3 bundles, annotation-guide 3.4.1). If the search only needs to check whether that one field
+- `IS_NULL` / `IS_NOT_NULL` are also available in the DSL: `@searchFlag(<field>Empty, isNull)` creates `<field>Empty: Boolean` in the search DTO and
+  generates `isNull` for `true` and `isNotNull` for `false` (v3 bundles, annotation-guide 3.4.2; `isNotNull`, `isTrue`/`isFalse` and `isEmpty`/`isNotEmpty` too). If the search only needs to check whether that one field
   is empty, you do not have to hand-write `Q`/`Op`.
 
 ---

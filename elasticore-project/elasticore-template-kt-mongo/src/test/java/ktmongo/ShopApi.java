@@ -156,6 +156,20 @@ public abstract class ShopApi {
         assertEquals(1, total("purchaseOrder", "{" + mine + ",\"memo\":\"GIFT (3)\"}"));
         assertEquals(4, total("purchaseOrder", "{" + mine + ",\"deliveredAtEmpty\":true}"));
         assertEquals(1, total("purchaseOrder", "{" + mine + ",\"deliveredAtEmpty\":false}"));
+        // @searchFlag(noProduct, isNull) on a reference, @searchFlag(noLines, isEmpty) on the array of members.
+        long flagged = id(create("customer", "{\"name\":\"Flags\"}"), "customerId");
+        String code = create("product", "{\"name\":\"Flagged\",\"price\":10}").get("productCode").asText();
+        create("purchaseOrder", "{\"orderNo\":\"F-1\",\"status\":\"N\",\"amount\":10,\"customerCustomerId\":" + flagged
+                + ",\"productProductCode\":\"" + code + "\",\"lines\":[{\"sku\":\"F\",\"qty\":1}]}");
+        create("purchaseOrder", "{\"orderNo\":\"F-2\",\"status\":\"N\",\"amount\":20,\"customerCustomerId\":" + flagged
+                + "}");
+        String theirs = "\"customerCustomerId\":" + flagged;
+        assertEquals(2, total("purchaseOrder", "{" + theirs + "}"));
+        assertEquals(1, total("purchaseOrder", "{" + theirs + ",\"noProduct\":true,\"amountFrom\":20}"));
+        assertEquals(1, total("purchaseOrder", "{" + theirs + ",\"noProduct\":false,\"amountTo\":10}"));
+        assertEquals(1, total("purchaseOrder", "{" + theirs + ",\"noLines\":true,\"amountFrom\":20}"));
+        assertEquals(1, total("purchaseOrder", "{" + theirs + ",\"noLines\":false,\"amountTo\":10}"));
+        assertEquals(0, total("purchaseOrder", "{" + theirs + ",\"noLines\":true,\"noProduct\":false}"));
         assertEquals(1, total("purchaseOrder", "{\"orderNo\":\"S-9\"}"));
         assertEquals(1, total("customer", "{\"name\":\"park sea\",\"grade\":4}"));
         assertEquals(0, total("customer", "{\"name\":\"park sea\",\"grade\":5}"));

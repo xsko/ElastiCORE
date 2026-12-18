@@ -281,6 +281,9 @@ public class SearchDtoBaseRules implements CodeRules {
         // sends a yes or no rather than a value of the field's own type.
         // Clean output only: the 2.x publisher reads it as an equality.
         if (isNullCheck(conditionCode) && !ctx(e).compatible()) {
+            // Written as before; @searchFlag says the same with a name of the developer's choosing. A notice, not a
+            // warning: a project that passes -Pstrict today must keep passing.
+            SourceCode.dslNoticeOnce(isnullNotice(e, f, name));
             nullCheckProperty(e, f, name);
             return;
         }
@@ -309,6 +312,46 @@ public class SearchDtoBaseRules implements CodeRules {
         }
 
         if (!name.equals(f.name())) ctx(e).field(f).rename(name);
+    }
+
+    /**
+     * The deprecation notice of {@code @search(isnull)}. It advises the flag only where SearchFlags takes it on this
+     * field - following it must not end in a DSL warning - and says what the DTO gains with it: without the isnull
+     * condition the field searches as any other field does, under @expose by its type (text by pattern, a date by a
+     * From/To range, the rest by equality), and as a plain property when the DTO's own body declares it.
+     */
+    private static String isnullNotice(EntitySpec e, FieldSpec f, String name) {
+        String head =
+                String.format("[%s] %s.%s: @search(isnull) is deprecated", e.domainClassName(), e.getName(), f.name());
+        String flag = name + "Empty";
+        String refused = SearchFlags.refusal(e, f, flag, SearchFlags.IS_NULL);
+        if (refused != null) {
+            return String.format("%s, and @searchFlag(%s, isNull) cannot take its place - %s.", head, flag, refused);
+        }
+        String kept = keptProperties(e, f);
+        String gains;
+        if (kept == null) {
+            gains = "placed after the other properties";
+        } else if (e.hasMeta("expose")) {
+            gains = String.format(
+                    "placed after %s - under @expose the field then searches by its type as well, so"
+                            + " the search DTO gains %s",
+                    kept, kept);
+        } else {
+            gains = String.format("placed after %s - the DTO declares the field, so it keeps %s as well", kept, kept);
+        }
+        return String.format(
+                "%s - write @searchFlag(%s, isNull): the same %s property, searched the same way, %s.",
+                head, flag, flag, gains);
+    }
+
+    /** The properties the field itself keeps once @search(isnull) is gone, or null for none. */
+    private static String keptProperties(EntitySpec e, FieldSpec f) {
+        if (e.hasMeta("expose")) {
+            if (f.hasDslAny("writeonly", "nooutput", "password") || f.hasDsl(SoftDelete.DELETED)) return null;
+            return f.isDate() || f.isDateTime() ? f.name() + "From and " + f.name() + "To" : f.name();
+        }
+        return f.declaredInDto() ? f.name() : null;
     }
 
     /**
@@ -369,6 +412,68 @@ public class SearchDtoBaseRules implements CodeRules {
                               StringUtils.getOperatorDescription("isnull", true))))))
               .type("Boolean")
               .rename(String.format("%sEmpty", name));
+    }
+
+    /**
+     * {@code @searchFlag(notReturned, isNull)}: a Boolean property of its own, after the field it asks about -
+     * whether that field is a search property or not (SearchFlags). Documented as an @search(isnull) property is:
+     * the field's description, what true and false ask, and the field. Not in the 2.x-compatible output, which
+     * says so.
+     */
+    @Rule(value = "srchdto-flag", target = "srchdto", order = 2, phase = Rule.Phase.TAIL)
+    void flags(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (c.compatible()) {
+            SearchFlags.sayNotInCompatible(e);
+            return;
+        }
+        for (SearchFlags.Flag flag : SearchFlags.of(e)) {
+            FieldCode code = c.addProperty(flag.field.name(), flag.property, "Boolean");
+            String desc = flag.field.label();
+            if (desc != null) code.before("/*").before("  %s", desc).before("*/");
+            code.ensure(AnnoCode.raw(
+                    "io.swagger.v3.oas.annotations.media.Schema",
+                    String.format(
+                            "@Schema(description = %s  )",
+                            RuleText.quote(conditionText(flag.field, SearchFlags.meaning(flag.condition))))));
+        }
+    }
+
+    /**
+     * The properties the search DTO declares for its fields and for sorting and paging, by name - what a
+     * {@code @searchFlag} property must not be named. Asks what srchdto-field makes of each field without writing it.
+     */
+    static java.util.Set<String> searchPropertyNames(EntitySpec e) {
+        java.util.Set<String> out = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "sortCode", "pageNumber", "pageSize", "sortColumn", "sortAscending", "maxPageSize"));
+        SourceCode c = ctx(e);
+        for (FieldSpec f : e.fields()) {
+            if (searchedByItsFlattenedId(f) || flattensAReferenceById(e, f)) continue;
+            if (f.isList() && !f.isBaseItemType() && !e.isKnownEnum(f.coreItemType())) continue;
+            String condition = conditionOf(e, f, false);
+            if (condition == null) {
+                if (f.declaredInDto()) out.add(f.name());
+                continue;
+            }
+            if (wordsOf(f) != null) {
+                out.add(f.name());
+                continue;
+            }
+            String[] parts = splitCondition(f.searchValue());
+            String name = parts.length == 2 ? parts[1] : f.name();
+            String code = effectiveCondition(c, f, parts[0].isEmpty() ? condition : parts[0]);
+            if (isNullCheck(code) && !c.compatible()) {
+                out.add(name + "Empty");
+            } else if (isRange(code)) {
+                out.add(name + "From");
+                out.add(name + "To");
+            } else if (f.isList() && isEquality(code)) {
+                out.add(name + "Item");
+            } else {
+                out.add(name);
+            }
+        }
+        return out;
     }
 
     /** The @Schema line, whose description says what the condition means. */

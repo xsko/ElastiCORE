@@ -130,7 +130,7 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
 - **One row + to-one relations**: every relation that has a key (`@ManyToOne` and so on) is read in one statement with a LEFT JOIN (one level). There is no
   lazy loading, so N+1 does not occur - a paged search is two statements, a count and the body. A joined row's relations come as keys only.
 - **Search**: one `<if>` line per condition (`@search`) of the search DTO. It applies only when there is a value, and an empty string is not a condition (same as JPA).
-  It uses `eq`, `like` (case-insensitive, partial match), `between` (From/To), `>`, `>=`, `<`, `<=`, `!=`, `isnull`, `_%` (prefix match) and `%_` (suffix match).
+  It uses `eq`, `like` (case-insensitive, partial match), `between` (From/To), `>`, `>=`, `<`, `<=`, `!=`, `isnull`, `_%` (prefix match) and `%_` (suffix match), and the `@searchFlag` conditions (`IS NULL`, a boolean compare, `NOT EXISTS` for a collection).
   `in` on a single-valued field is an equality comparison, as in JPA.
 - **Sort**: only entity properties work (`amount`, `customer.name`). Any other value gives 400 - the characters of the request never enter the SQL.
   Without a sort, the order is the key order.
@@ -338,7 +338,7 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 | `decimal` | `Decimal128`, so it compares and sorts as a number |
 | `long @sequence` | a number from the `elasticore_sequences` collection (`MongoSequences`, `$inc`), starting at 1 - members too |
 
-Search conditions: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, text (`like`, prefix, suffix, ignoring case) as
+Search conditions: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, `@searchFlag` (`isNull` also finds a missing field, `isEmpty` a missing array), text (`like`, prefix, suffix, ignoring case) as
 a regular expression with the value's own characters escaped. A search path is a value of the document, of an embedded
 value, or a reference's id (`customer.customerId`); one further (`customer.name`) stops the build.
 

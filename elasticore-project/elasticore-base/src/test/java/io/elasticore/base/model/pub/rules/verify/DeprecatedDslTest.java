@@ -136,7 +136,7 @@ public class DeprecatedDslTest {
         String report = report(project);
         assertTrue(report.contains("**Passed.**"), report);
         assertTrue(report.contains("DSL warnings: 0 (fail with -Pstrict)."), report);
-        assertTrue(report.contains("## Deprecated DSL - still generated, removed in 3.1"), report);
+        assertTrue(report.contains("## Deprecated DSL - still generated (not a failure"), report);
         assertTrue(report.contains("- [shop] domainService Pricing is deprecated"), report);
         assertTrue(report.contains("- [shop] processManager Loyalty is deprecated"), report);
         assertTrue(report.contains("- [shop] Order @specification(highValue) is deprecated"), report);

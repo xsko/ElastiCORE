@@ -558,6 +558,10 @@ public final class RulesGenRunner {
         // What an earlier run in this JVM found is not this run's to report.
         io.elasticore.base.model.pub.rules.ModelCheck.reset();
         io.elasticore.base.model.pub.rules.SourceCode.resetWarnings();
+        // A notice a rule stored outside a run (SourceCode.dslNoticeOnce) is not this run's either. clearKey adds
+        // what it clears to the key's accumulated count, which nothing reads for the notices: -Pstrict and the
+        // summary count DSL_WARN only.
+        io.elasticore.base.util.ConsoleLog.clearKey(DeprecatedDsl.NOTICE);
         SpecFactory.applicationSignIns(-1, null);
         io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.forgetOutboxes();
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.aggregateBoundaries(null);
@@ -1764,6 +1768,7 @@ public final class RulesGenRunner {
             warnWithoutControl(model);
 
             generateDtos(domainDirName, model);
+            if (!typescript) warnFlagsWithoutSearch(model, specs);
             // env.yml config: enumInputByName - a value it does not take is said here, where every domain's run
             // passes, a domain of no enumeration too.
             if ((v3 || kotlin) && !typescript) warnEnumInputByName(model);
@@ -3889,6 +3894,17 @@ public final class RulesGenRunner {
             withoutControl.add(spec.getName());
         }
         return pkg;
+    }
+
+    /** A @searchFlag of an entity no search DTO searches - no @expose, no @searchable DTO of it - is said. */
+    private static void warnFlagsWithoutSearch(ECoreModel model, List<EntitySpec> specs) {
+        ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
+        for (EntitySpec spec : specs) {
+            Entity entity = entities.findByName(spec.getName());
+            if (entity != null && SpecFactory.searchDtoOf(entity, model) == null) {
+                io.elasticore.base.model.pub.rules.base.SearchFlags.sayNoSearchDto(spec);
+            }
+        }
     }
 
     /** One warning per domain for the @expose entities that got no controller (controlPackage). */
@@ -6141,8 +6157,7 @@ public final class RulesGenRunner {
             b.append('\n');
         }
         if (!deprecated.isEmpty()) {
-            b.append(
-                    "## Deprecated DSL - still generated, removed in 3.1 (not a failure; -Pstrict does not count it)\n\n");
+            b.append("## Deprecated DSL - still generated (not a failure; -Pstrict does not count it)\n\n");
             for (String d : deprecated)
                 b.append("- ").append(d.replace("\n", " ")).append('\n');
             b.append('\n');

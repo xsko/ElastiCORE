@@ -1065,7 +1065,7 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
 | `!=` (`ne`, `neq`) | `notEqual` | No | 같지 않음 (v3 번들 전용) |
 | `in` | `.in()` / `Join.in()` | No | 다중 값 포함 |
 | `between`, `~` | `between` | No | 범위 검색 |
-| `isnull` | `isNull` / `isNotNull` | No | 비어 있는지 검색. 검색 속성 `<필드>Empty: Boolean` (3.4.1, v3 번들 전용) |
+| `isnull` | `isNull` / `isNotNull` | No | **폐기 예정** - 같은 검색 속성 `<필드>Empty: Boolean` 을 만드는 `@searchFlag(<필드>Empty, isNull)` (3.4.2) 을 씀 (3.4.1, v3 번들 전용) |
 | `auto`, (기본값 - 조건 없는 `@search`) | Runtime 결정 | No | String 전용, %포함시 like 아니면 eq |
 
 - v3 모드에서 대소문자를 무시하는 조건(`like`, `%__%`, `%__`, `__%`)은 값의 앞뒤 공백을 지우고(`like` 처럼),
@@ -1079,7 +1079,7 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
 **비교 키워드와 `!=`:**
 - v3 모드(플러그인의 기본값인 레이어드 Java, 헥사고날·DDD, 모든 Kotlin 빌드)에서는 키워드가 기호와 같습니다: `gt` = `>`, `gte`·`ge` = `>=`,
   `lt` = `<`, `lte`·`le` = `<=`, `ne`·`neq` = `!=` (대소문자 무관). 생성 코드도 기호로 쓴 것과 같습니다 (3.0.261027-rc2 부터).
-  `!=` 는 SQL 의 `<>` 라 컬럼이 비어 있는(NULL) 행은 결과에 없습니다 - 빈 값도 찾으려면 `isnull` 필드를 함께 둡니다.
+  `!=` 는 SQL 의 `<>` 라 컬럼이 비어 있는(NULL) 행은 결과에 없습니다 - 빈 값도 찾으려면 필드에 `@searchFlag(<이름>, isNull)` 을 더합니다 (3.4.2).
 - 레이어드 Java(2.x 호환)와 2.x 에서는 키워드와 `!=` 가 **정확 일치**로 동작합니다 (오류도 경고도 없음). 이 모드에서는
   기호 `>`, `>=`, `<`, `<=` 를 쓰고, 같지 않음 검색은 없습니다.
 - `ilike` 는 없습니다 - 대소문자 무시 포함 검색은 `%__%` (v3 모드의 문자열 `like` 도 같음). 모르는 조건은 정확 일치가 되며,
@@ -1124,8 +1124,10 @@ registDate: localDate @search(between)
 # -> LocalDate이므로 To+1일 자동 적용
 ```
 
-### 3.4.1 isnull - 비어 있는지 검색
+### 3.4.1 isnull - 비어 있는지 검색 (폐기 예정: @searchFlag 사용)
 > **동작:** v3, Kotlin, TypeScript client · **안 됨:** 2.x-compatible output (output = 'v2'), 2.x generator - 필드의 같은 값 비교 (생성 안 됨)
+
+**폐기 예정.** 대신 `@searchFlag(<필드>Empty, isNull)` (3.4.2) 을 씁니다: 같은 `<필드>Empty` 속성을 만들고 같은 방식으로 찾습니다. 두 가지가 달라집니다. 필드가 플래그로 바뀌지 않으므로 필드는 자기 검색을 가집니다 - `@expose` 에서는 타입이 정하는 검색(3.3): 날짜는 `<필드>From`/`<필드>To`, 문자열은 자기 속성 - 그래서 검색 DTO 에 그 속성이 늘어납니다. 또 플래그는 필드가 있던 자리가 아니라 그 속성들 뒤(또는 마지막 필드 뒤)에 놓입니다. `@search(isnull)` 은 지금도 같은 코드를 만들고, v3 빌드는 `Deprecated DSL` 아래에 쓸 플래그와 DTO 에 늘어나는 속성을 알리는 안내를 냅니다 - `-Pstrict` 가 세지 않습니다: `... - write @searchFlag(closedAtEmpty, isNull): the same closedAtEmpty property, searched the same way, placed after closedAtFrom and closedAtTo - under @expose the field then searches by its type as well, so the search DTO gains closedAtFrom and closedAtTo.` 플래그가 거절될 필드 - `!` 필드, 키, 상대 테이블이 키를 갖는 관계 - 에서는 플래그를 권하지 않고 이유를 알립니다 (`... is deprecated, and @searchFlag(titleEmpty, isNull) cannot take its place - title is required (!), so it is never empty.`).
 
 "아직 반납하지 않은 대출", "아직 입고된 적 없는 상품"처럼 **값이 비어 있는지**로 찾을 때 씁니다.
 검색 DTO 에는 필드 값 대신 `<필드>Empty` 라는 `Boolean` 속성 하나가 생기고, 그 값이 조건을 정합니다.
@@ -1196,6 +1198,100 @@ endDateEmpty?: boolean;                              // ProjectSrchDTO.ts
   `ts-model`)에서 동작합니다. 2.x 생성기(`elcore`)와 2.x 호환 번들(`jpa-springboot`)은 `isnull` 을 모르는 값으로 보고
   예전처럼 필드 타입 그대로의 같은 값 비교(`c.equal`)를 만듭니다 - 2.x 출력은 바뀌지 않습니다.
 
+### 3.4.2 @searchFlag - 예/아니오 검색 조건
+> **동작:** v3 (layered, DDD, hexagonal), Java, Kotlin, TypeScript client, JPA, MyBatis (mode: mybatis), MongoDB (mode: mongo) · **안 됨:** 2.x-compatible output (output = 'v2'), 2.x generator - 빠짐, DSL 경고
+
+`@searchFlag(<속성>, <조건>)` 은 엔티티의 검색 DTO 에 **`Boolean` 속성 하나**를 더합니다. 요청이 그 값으로 정합니다:
+
+| 요청의 `<속성>` | 조건 |
+|---|---|
+| 보내지 않음 또는 `null` | 조건 없음 (모두) |
+| `true` | 적은 조건 |
+| `false` | 그 짝 (반대) |
+
+| 조건 | `true` 일 때 | `false` 일 때 | 필드 |
+|---|---|---|---|
+| `isNull` | 필드가 비어 있음 | 필드에 값이 있음 | `!`·키·상대 테이블이 키를 갖는 관계가 아닌 필드 |
+| `isNotNull` | 필드에 값이 있음 | 필드가 비어 있음 | 위와 같음 |
+| `isTrue` | 필드가 `true` | 필드가 `false` | `boolean` 필드 |
+| `isFalse` | 필드가 `false` | 필드가 `true` | `boolean` 필드 |
+| `isEmpty` | 컬렉션에 항목이 없음 | 항목이 있음 | to-many 관계 (`List<Entity>`) |
+| `isNotEmpty` | 컬렉션에 항목이 있음 | 항목이 없음 | to-many 관계 |
+
+```yaml
+entity:
+  Loan:
+    meta: entity @expose(20)
+    fields:
+      loanId: long @id @sequence
+      returnedDate: date @search(between) @searchFlag(notReturned, isNull) -- returned on
+      memo: string(200) @searchFlag(hasMemo, isNotNull)
+      overdue: boolean @searchFlag(onlyOverdue, isTrue)
+      items: List<LoanItem> @OneToMany(mappedBy="loan") @searchFlag(noItems, isEmpty)
+```
+
+생성되는 `LoanSrchDTO` (플래그는 제 필드 바로 뒤 - 여기서는 `returnedDateTo` 뒤 - 에, 컬렉션의 플래그는 마지막 필드 뒤에 옵니다):
+```java
+/*
+  returned on
+*/
+@Schema(description = "returned on Field is empty (true) or set (false). field:returnedDate"  )
+private Boolean notReturned;
+
+@Schema(description = "Field is set (true) or empty (false). field:memo"  )
+private Boolean hasMemo;
+```
+
+생성되는 Mapper `toSpec` (JPA, Java):
+```java
+Boolean notReturned = searchDTO.getNotReturned();
+if(hasValue(notReturned)){
+    if(notReturned){
+        sp = sp.and((r,q,c) -> c.isNull(r.get("returnedDate")));
+    }else{
+        sp = sp.and((r,q,c) -> c.isNotNull(r.get("returnedDate")));
+    }
+}
+Boolean noItems = searchDTO.getNoItems();
+if(hasValue(noItems)){
+    if(noItems){
+        sp = sp.and((r,q,c) -> c.isEmpty(r.get("items")));
+    }else{
+        sp = sp.and((r,q,c) -> c.isNotEmpty(r.get("items")));
+    }
+}
+```
+
+MyBatis (`mode: mybatis`) 는 WHERE 절에 씁니다. boolean 은 바인딩한 값과 비교하므로 H2·PostgreSQL·Oracle·SQL Server 가 똑같이 읽습니다:
+```xml
+<if test="s.notReturned != null"><choose><when test="s.notReturned">AND t.returned_date IS NULL</when><otherwise>AND t.returned_date IS NOT NULL</otherwise></choose></if>
+<if test="s.onlyOverdue != null">AND t.overdue = #{s.onlyOverdue,jdbcType=BOOLEAN}</if>
+<if test="s.noItems != null"><choose><when test="s.noItems">AND NOT EXISTS (SELECT 1 FROM loan_item sf WHERE sf.loan_loan_id = t.loan_id)</when><otherwise>AND EXISTS (SELECT 1 FROM loan_item sf WHERE sf.loan_loan_id = t.loan_id)</otherwise></choose></if>
+```
+
+MongoDB (`mode: mongo`) 는 문서에 묻습니다. `isNull` 은 필드가 없는 문서도, `isEmpty` 는 배열이 없는 문서도 찾습니다:
+```java
+if (s.getNotReturned() != null) and.add(Boolean.TRUE.equals(s.getNotReturned()) ? Criteria.where("returnedDate").is(null) : Criteria.where("returnedDate").ne(null));
+if (s.getNoItems() != null) and.add(Boolean.TRUE.equals(s.getNoItems()) ? new Criteria().orOperator(Criteria.where("items").is(null), Criteria.where("items").size(0)) : Criteria.where("items").ne(null).not().size(0));
+```
+
+Kotlin 은 `var notReturned: Boolean? = null` 과 같은 `toSpec` (`c.isEmpty(r.get<Collection<*>>("items"))`), TypeScript client 는 `notReturned?: boolean;` 을 받습니다.
+
+호출:
+- `POST /api/v1/library/loan/search {"notReturned":true}` -> 아직 반납하지 않은 대출
+- `{"notReturned":false,"returnedDateFrom":"2026-01-01"}` -> 1월 1일 이후 반납된 대출 (다른 조건과 AND)
+- `{"noItems":true}` -> 항목이 없는 대출, `{}` -> 모든 대출
+
+- **필드 하나에 플래그 여럿:** 어노테이션을 한 번 더 씁니다 - `items: List<LoanItem> ... @searchFlag(noItems, isEmpty) @searchFlag(withItems, isNotEmpty)`.
+- **`@search` 와 함께:** 필드는 제 조건(위의 `returnedDateFrom`/`To`)을 그대로 갖고, `@expose` 에서 `@search` 없는 필드는 자동 조건(3.3)을 그대로 갖습니다. `@search(isnull)` 은 필드의 조건을 바꿨고, `@searchFlag` 는 더합니다.
+- **검색 DTO 둘 다:** `@expose` 가 만드는 것과 `@searchable(entity=Loan)` 으로 선언한 것이 같은 플래그를 받습니다.
+- **이름:** 속성 이름은 적은 그대로입니다 - 영문자·숫자·`_`, 소문자로 시작. 받지 않는 이름: 검색 DTO 에 이미 있는 이름(`memo`, `returnedDateFrom`, `pageSize`), Java·Kotlin 예약어(`class`, `is`, `object`), MyBatis XML 이 읽는 연산자(`and`, `or`, `lt`), 생성된 검색 코드가 쓰는 이름(`searchDTO`, `sp`, `r`, `q`, `c`, `s`).
+- **잘못 쓰면 경고만 하고 만들지 않음:** 이름이나 조건이 없는 플래그, 모르는 조건, `!` 필드·키·값 목록·상대 테이블이 키를 갖는 관계(`@OneToOne(mappedBy=...)` - 키를 가진 상대 쪽에 플래그를 둠)의 `isNull`/`isNotNull`, boolean 이 아닌 필드의 `isTrue`/`isFalse`, to-many 관계가 아닌 필드의 `isEmpty`/`isNotEmpty`, 받지 않는 이름, 검색 DTO 가 없는 엔티티(`@expose` 도 `@searchable(entity=...)` DTO 도 없음)의 플래그 - 빌드는 DSL 경고(`... @searchFlag(noTitle, isNull) is left out - title is required (!), so it is never empty.`)를 내고 그 플래그 없이 계속합니다.
+- **관계:** 이 테이블이 키를 갖는 관계(`@ManyToOne`, 키를 가진 `@OneToOne`)의 `isNull`/`isNotNull` 은 그 키 컬럼에 묻습니다 - `holder: Person @OneToOne @searchFlag(unheld, isNull)` -> JPA `c.isNull(r.get("holder"))`, MyBatis `t.holder_person_id IS NULL`.
+- **MyBatis:** `isEmpty`/`isNotEmpty` 는 상대가 키로 갖는 컬렉션(`@OneToMany(mappedBy=...)`)이고 키가 컬럼 하나인 엔티티여야 합니다. 그 밖은 DSL 경고(`... is left out under mode: mybatis - ...`)와 함께 빠집니다.
+- **MongoDB:** 문서의 값, 임베디드 값의 값, 참조 - 펼친 id(`productCode: string(12) @ref(product.productCode)`)로도, `@search(isnull)` 처럼. `isEmpty`/`isNotEmpty` 는 문서 안에 둔 멤버 배열. 그 밖은 DSL 경고와 함께 빠집니다.
+- **2.x:** 2.x 생성기(`elcore`)와 2.x 호환 출력(`output = 'v2'`)은 플래그를 빼고 DSL 경고로 알립니다 - `elcore3` (v3) 로 생성합니다.
+
 ### 3.5 List 필드 + eq = Join 생성
 
 `List<Entity>` 타입 필드에 `@search(eq)` 적용시:
@@ -1251,7 +1347,7 @@ entity:
       email: string @search(%__%)
       status: string @search(in)
       registDate: localDate @search(between)
-      closeDate: localDate @search(isnull)
+      closeDate: localDate @searchFlag(closeDateEmpty, isNull)
       score: int @search(>=)
       drivers: List<RentDriver> @search(eq)
 ```
@@ -1262,7 +1358,7 @@ entity:
 - `email: String` (%__% 대소문자 무시)
 - `status: String` (in)
 - `registDateFrom: LocalDate`, `registDateTo: LocalDate` (between)
-- `closeDateEmpty: Boolean` (isnull - `true` 영업 중, `false` 폐업, 생략 모두. v3 번들 전용)
+- `closeDateFrom`, `closeDateTo: LocalDate` (`@expose` 가 날짜에 주는 `between`, 3.3) 와 `closeDateEmpty: Boolean` (@searchFlag - `true` 영업 중, `false` 폐업, 생략 모두. v3 번들 전용)
 - `score: Integer` (>=)
 - `driversItem: RentDriver` (Join eq)
 - `sortCode: String`, `pageNumber: int`, `pageSize: int` (자동 생성)
@@ -1816,7 +1912,7 @@ Section 3.2 의 연산자 외에는 **사용 불가**합니다. 비교 키워드
 | `gt`, `gte`/`ge`, `lt`, `lte`/`le` | `>`, `>=`, `<`, `<=` 와 같음 (3.0.261027-rc2 부터) | **정확 일치** - 경고 없음 |
 | `!=`, `ne`, `neq` | 같지 않음 (`notEqual`) | **정확 일치** - 경고 없음 |
 
-비어 있는지(IS NULL / IS NOT NULL) 검색은 `@search(isnull)` 하나로 합니다 (3.4.1).
+비어 있는지(IS NULL / IS NOT NULL) 검색은 `@searchFlag(<이름>, isNull)` 로 합니다 (3.4.2). `@search(isnull)` 은 폐기 예정입니다 (3.4.1).
 
 ```yaml
 fields:

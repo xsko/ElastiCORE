@@ -18,8 +18,10 @@ entity:
       description: text
       sortOrder: int @default(0) @min(0) @max(999)
       active: boolean @default(true)
-      parentCategory: Category @ManyToOne
-      subCategories: List<Category> @OneToMany(mappedBy="parentCategory") @dtype(List<CategoryDTO>)
+      # @searchFlag: topLevel=true finds the categories without a parent, false the ones with one
+      parentCategory: Category @ManyToOne @searchFlag(topLevel, isNull)
+      # @searchFlag: childless=true finds the categories without sub-categories, false the ones with some
+      subCategories: List<Category> @OneToMany(mappedBy="parentCategory") @dtype(List<CategoryDTO>) @searchFlag(childless, isEmpty)
 
   # A root that promises something about a number rather than a collection.
   Product:

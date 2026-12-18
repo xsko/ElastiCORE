@@ -13,6 +13,9 @@ import java.util.Set;
  * The DSL that still generates as before and is removed in 3.1 (issue 370):
  * domainService:, processManager: and @specification. Each is said once per
  * declaration, with the domain, the name and the code to write instead.
+ * {@code @search(isnull)} is deprecated the same way, for @searchFlag: the
+ * search DTO rule says it (SourceCode.dslNoticeOnce) under the same key and
+ * heading, once per field, and advises the flag only where the flag is taken.
  *
  * A notice, not a DSL warning. A warning (DSL_WARN) is counted by
  * elcoreValidate -Pstrict, so a project that builds today would fail its CI
@@ -26,8 +29,7 @@ final class DeprecatedDsl {
     static final String NOTICE = "DSL_NOTICE";
 
     /** The heading the notices are printed under. */
-    static final String HEADER =
-            "[elcore3] Deprecated DSL - still generated, removed in 3.1 (a notice: -Pstrict does not count it):";
+    static final String HEADER = "[elcore3] Deprecated DSL - still generated (a notice: -Pstrict does not count it):";
 
     private DeprecatedDsl() {}
 

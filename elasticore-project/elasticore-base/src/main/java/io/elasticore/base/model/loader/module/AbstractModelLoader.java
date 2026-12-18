@@ -376,6 +376,17 @@ public class AbstractModelLoader implements ConstantParam {
                             entityName, fieldNm));
         }
 
+        // @searchFlag is a search property of the 3.0 code only; the 2.x generator would leave it out of the
+        // search DTO without a word, so it says so (and fails the build on it, as on any DSL warning).
+        if (!io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes() && f.hasAnnotation("searchflag")) {
+            ConsoleLog.storeLog(
+                    "DSL_WARN",
+                    String.format(
+                            "%s.%s: @searchFlag is written by the 3.0 code only (elcore3); the 2.x generator"
+                                    + " leaves it out of the search DTO. Generate it with elcore3.",
+                            entityName, fieldNm));
+        }
+
         // Check for relationship annotations used with primitive types
         if (f.getTypeInfo() != null && f.getTypeInfo().isBaseType()) {
             String[] relationAnnotations = {"onetomany", "manytoone", "onetoone", "manytomany"};

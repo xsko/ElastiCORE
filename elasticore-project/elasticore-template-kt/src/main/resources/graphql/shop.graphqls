@@ -221,6 +221,8 @@ input CategorySrchInput {
   lastModifiedBy: String
   lastModifiedDateFrom: DateTime
   lastModifiedDateTo: DateTime
+  topLevel: Boolean
+  childless: Boolean
   sortCode: String
   pageNumber: Int
   pageSize: Int
@@ -396,6 +398,7 @@ input TicketSrchInput {
   closedAt: Instant
   total: BigDecimal
   agentId: Long
+  noEntries: Boolean
   sortCode: String
   pageNumber: Int
   pageSize: Int
