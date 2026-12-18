@@ -444,6 +444,34 @@ public class MapperSpecRules implements CodeRules {
          .line(BLOCK, "%s}", I2);
     }
 
+    /**
+     * {@code @searchFlag(<property>, <condition>)}: the Boolean the search DTO declares (SearchFlags) - absent
+     * searches by nothing, true asks the condition, false its pair. CriteriaBuilder names every one of them:
+     * isNull, isNotNull, isTrue, isFalse, isEmpty, isNotEmpty. After the field conditions, before the shell
+     * closes toSpec. Not in the 2.x-compatible output (the search DTO says so).
+     */
+    @Rule(value = "mapper-spec-flag", target = "mapper", order = 115, phase = Rule.Phase.TAIL)
+    void flags(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (c.compatible()) return;
+        Syntax syntax = c.syntax();
+        for (SearchFlags.Flag flag : SearchFlags.of(e)) {
+            String[] at = SearchFlags.entityPath(e, flag.field);
+            String child = at[1] == null ? "" : String.format(".get(%s)", RuleText.quote(at[1]));
+            String type = flag.asksTruth() ? "Boolean" : flag.asksEmpty() ? "Collection<*>" : flag.field.typeName();
+            String path = path(syntax, at[0], child, type);
+            String nm = flag.property;
+            c.line(BLOCK, "%s%s", I2, syntax.localVar("Boolean", nm, syntax.getter("searchDTO", nm)))
+                    .line(BLOCK, "%sif(hasValue(%s)){", I2, nm)
+                    .line(BLOCK, "%sif(%s){", I3, nn(syntax, nm))
+                    .line(BLOCK, "%s    %s", I3, and(syntax, e.getName(), "c.%s(%s)", flag.condition, path))
+                    .line(BLOCK, "%s}else{", I3)
+                    .line(BLOCK, "%s    %s", I3, and(syntax, e.getName(), "c.%s(%s)", flag.pair(), path))
+                    .line(BLOCK, "%s}", I3)
+                    .line(BLOCK, "%s}", I2);
+        }
+    }
+
     /** From/To pair with three branches; LocalDate shifts the upper bound a day. */
     private void emitBetween(SourceCode c, String entityName, String entityFieldNm,
                              String childField, String fieldNm, String type) {

@@ -57,6 +57,7 @@ entities:
       grade: Integer @Column(name = "grade")
       joinedAt: Date @Column(name = "joined_at")
       changedAt: Date @Column(name = "changed_at")
+      orders: List<PurchaseOrder> @relation(mappedBy="customer") -- List<PurchaseOrder> entity relationship
 
   Gadget:
     meta: entity @java(io.elasticore.sample.ktmybatis.shop.domain.model.Gadget) -- every column type

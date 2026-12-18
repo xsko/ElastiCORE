@@ -272,7 +272,7 @@ YAML 이 다르게 읽기 때문입니다. 자세한 이유는 annotation guide 
 | `@GeneratedValue` | JPA 자동 생성값 |
 | `@length(n)` | 문자열 최대 길이 |
 | `@default(value)` | 기본값 |
-| `@search(like\|eq\|between\|in\|isnull)` | 검색 조건 (annotation-guide 참조). `isnull` 은 비어 있는지 검색 - 검색 속성 `<필드>Empty: Boolean` (v3 번들). `words:a, b.c` (콜론 뒤 공백 없이) - 여러 필드를 찾는 검색창 하나 (annotation-guide 4.2.2) |
+| `@search(like\|eq\|between\|in)` | 검색 조건 (annotation-guide 참조). `@searchFlag(<이름>, isNull)` 은 예/아니오 검색 속성 `<이름>: Boolean` 을 더함 - `isNotNull`, `isTrue`, `isFalse`, `isEmpty`, `isNotEmpty` 도 (v3 번들, annotation-guide 3.4.2. `@search(isnull)` 은 폐기 예정). `words:a, b.c` (콜론 뒤 공백 없이) - 여러 필드를 찾는 검색창 하나 (annotation-guide 4.2.2) |
 | `@updatable(false)` | 수정 불가 필드 |
 | `@readonly` / `@noinput` | 서버가 정하는 필드: 응답에는 나가고 요청으로는 받지 않음. v3 번들은 매퍼도 DTO -> 엔티티로 쓰지 않고 DTO 의 `@NotNull`·`@NotBlank` 를 뺌 (annotation-guide §2.2) |
 | `@ref(path)` | 연관 엔티티의 필드 참조. 경로는 엔티티 이름이 아니라 이 엔티티의 연관 필드로 시작함(`model.id`, `customer.name`). 3.0 코드는 `@ref(Customer.name)` 을 `customer` 로 읽고, 엔티티에 `modelId` 가 있으면 `modelId @ref(Model.id)` 를 그 컬럼 그대로 복사하며, 각각 경고로 알림. 2.x 코드는 그런 필드를 매퍼에서 뺌. 연관 없이 다른 엔티티의 키를 담는 컬럼은 `@fk(Model.id)` |

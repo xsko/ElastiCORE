@@ -6,6 +6,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.base.SearchFlags;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 import io.elasticore.base.model.pub.rules.base.SoftDelete;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules;
@@ -384,6 +385,7 @@ public class MongoRepositoryRules implements CodeRules {
     @SuppressWarnings("StringSplitter")
     static Condition resolve(EntitySpec e, String[] cond) {
         if (MyBatisSearchRules.WORDS.equals(cond[0])) return words(e, cond);
+        if (MyBatisSearchRules.isFlag(cond[0])) return resolveFlag(e, cond);
         String[] seg = DOTS.split(cond[1]);
         FieldSpec f = field(e, seg[0]);
         Condition out = null;
@@ -539,6 +541,74 @@ public class MongoRepositoryRules implements CodeRules {
         return stored.toString();
     }
 
+    /**
+     * Where a @searchFlag asks in the document, or null - said, the build going on - when it is not stored there:
+     * a value of the document or of an embedded value, a reference or its id (null when it points at nothing), one
+     * member the document holds or its key, and for isEmpty and isNotEmpty an array of the members it holds. A
+     * collection of another collection's documents is not in the document.
+     */
+    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
+    @SuppressWarnings("StringSplitter")
+    static Condition resolveFlag(EntitySpec e, String[] cond) {
+        String flag = MyBatisSearchRules.flagCondition(cond[0]);
+        String[] seg = DOTS.split(cond[1]);
+        FieldSpec f = field(e, seg[0]);
+        String path = null;
+        if (f != null && !MongoDocs.isTransient(e, f) && flag != null) {
+            boolean collection = SearchFlags.IS_EMPTY.equals(flag) || SearchFlags.IS_NOT_EMPTY.equals(flag);
+            if (collection) {
+                if (seg.length == 1 && f.isList() && MongoDocs.isEmbeddedMember(e, f)) path = f.name();
+            } else if (seg.length == 1 && (MyBatisSql.isValue(e, f) || MongoDocs.isReference(e, f))) {
+                path = f.name();
+            } else if (seg.length == 2 && MyBatisSql.isEmbedded(e, f)) {
+                for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
+                    if (p.field.name().equals(seg[1])) path = f.name() + "." + seg[1];
+                }
+            } else if (seg.length == 2 && MongoDocs.isReference(e, f)) {
+                // A reference's id, flattened (productId: long @ref(product.productId)): empty when the reference is.
+                EntitySpec t = e.related(f.coreItemType());
+                if (t != null && t.pkField() != null && t.pkField().name().equals(seg[1])) path = f.name();
+            } else if (!f.isList() && MongoDocs.isEmbeddedMember(e, f)) {
+                // One member the document holds (an aggregate's VIP profile), or its key stored inside it.
+                EntitySpec t = e.related(f.coreItemType());
+                if (seg.length == 1) {
+                    path = f.name();
+                } else if (seg.length == 2
+                        && t != null
+                        && t.pkField() != null
+                        && t.pkField().name().equals(seg[1])) {
+                    path = f.name() + "." + seg[1];
+                }
+            }
+        }
+        if (path == null) {
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s.%s: @searchFlag(%s, %s) is left out under mode: mongo - %s is not stored in the %s document"
+                            + " as a value, a reference or an array of members.",
+                    e.domainClassName(), e.getName(), cond[1], cond[2], flag, cond[1], e.getName()));
+            return null;
+        }
+        return new Condition(cond, path, false, null);
+    }
+
+    /**
+     * The Criteria of one {@code @searchFlag} condition, in Java or Kotlin: null matches a missing value as well,
+     * as {@code @search(isnull)} does; an array is empty when it is missing, null or [].
+     */
+    static String flagCriteria(String flag, String path, boolean kotlin) {
+        String where = "Criteria.where(\"" + path + "\")";
+        String is = kotlin ? ".`is`(" : ".is(";
+        if (SearchFlags.IS_NULL.equals(flag)) return where + is + "null)";
+        if (SearchFlags.IS_NOT_NULL.equals(flag)) return where + ".ne(null)";
+        if (SearchFlags.IS_TRUE.equals(flag)) return where + is + "true)";
+        if (SearchFlags.IS_FALSE.equals(flag)) return where + is + "false)";
+        if (SearchFlags.IS_EMPTY.equals(flag)) {
+            return (kotlin ? "Criteria()" : "new Criteria()") + ".orOperator(" + where + is + "null), " + where
+                    + ".size(0))";
+        }
+        return where + ".ne(null).not().size(0)";
+    }
+
     /** One condition of the search: the operator, the stored path, how the value is written. */
     static final class Condition {
         final String op;
@@ -614,6 +684,8 @@ public class MongoRepositoryRules implements CodeRules {
             } else if (isWords()) {
                 // A text of white space alone has no word: it narrows nothing.
                 out.add("!" + TEXT + ".words(" + getter("") + ").isEmpty()");
+            } else if (MyBatisSearchRules.isFlag(op)) {
+                out.add(getter("") + " != null");
             } else {
                 out.add(hasValue(getter("")));
             }
@@ -657,6 +729,21 @@ public class MongoRepositoryRules implements CodeRules {
                 return;
             }
             String where = "Criteria.where(\"" + path + "\")";
+            if (MyBatisSearchRules.isFlag(op)) {
+                String flag = MyBatisSearchRules.flagCondition(op);
+                String v = getter("");
+                b.append(indent)
+                        .append("if (")
+                        .append(v)
+                        .append(" != null) and.add(Boolean.TRUE.equals(")
+                        .append(v)
+                        .append(") ? ")
+                        .append(flagCriteria(flag, path, false))
+                        .append(" : ")
+                        .append(flagCriteria(SearchFlags.pairOf(flag), path, false))
+                        .append(");\n");
+                return;
+            }
             if ("between".equals(op)) {
                 String from = getter("From"), to = getter("To");
                 b.append(indent)

@@ -184,6 +184,8 @@ input CategorySrchInput {
   lastModifiedBy: String
   lastModifiedDateFrom: DateTime
   lastModifiedDateTo: DateTime
+  topLevel: Boolean
+  childless: Boolean
   sortCode: String
   pageNumber: Int
   pageSize: Int

@@ -297,6 +297,7 @@ public class ValidateTest {
             "edited",
             "notChecked",
             "removedDsl",
+            "deprecatedDsl",
             "notes",
             "notCounted"
         }) {

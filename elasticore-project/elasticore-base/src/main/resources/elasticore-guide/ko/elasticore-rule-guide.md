@@ -2262,8 +2262,8 @@ spring:
   "generationFailed" : false,
   "reasons" : [ "1 DSL warning(s) (-Pstrict)" ],
   "counts" : { "modelCheckFailures" : 0, "stale" : 0, "noLongerProduced" : 0, "migrations" : 0, "conflicts" : 0,
-               "dslWarnings" : 1, "edited" : 0, "notChecked" : 0, "removedDsl" : 0, "notes" : 0,
-               "upToDate" : 175, "notCounted" : 0 },
+               "dslWarnings" : 1, "edited" : 0, "notChecked" : 0, "removedDsl" : 0, "deprecatedDsl" : 0,
+               "notes" : 0, "upToDate" : 175, "notCounted" : 0 },
   "findings" : [
     { "kind" : "dslWarning", "message" : "[Petstore] UserRole.USER cannot be named in @access: ...",
       "fails" : true, "strictFails" : true }
@@ -2286,6 +2286,7 @@ spring:
 | `edited` - 직접 고쳤고 그대로 두는 파일 | `file` | 실패 아님 |
 | `notChecked` - 헤더도 기준도 없는 파일 | `file` | 실패 아님 |
 | `removedDsl` - 3.1 부터 읽지 않는 DSL | `message` | 실패 아님 |
+| `deprecatedDsl` - 그대로 만들어지지만 더 나은 쓰는 법이 있는 DSL (`@search(isnull)`) | `message` | 실패 아님 |
 | `note` - 실행 메모 | `message` | 실패 아님 |
 
 - `counts` 에는 예시의 이름으로 종류마다 개수가 있고, 이어서 `upToDate` 와 `notCounted`(생성 소스를 트리에 두지 않는

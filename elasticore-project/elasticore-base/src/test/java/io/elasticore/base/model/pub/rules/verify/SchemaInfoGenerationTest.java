@@ -140,6 +140,87 @@ public class SchemaInfoGenerationTest {
         }
     }
 
+    /**
+     * A {@code @searchFlag} property is part of the search too: its own name, the field it asks about and the condition
+     * true asks - in every mode, the ones main added included (MyBatis in Kotlin, MongoDB under ddd and hexagonal).
+     */
+    @Test
+    public void theSearchListsEachFlagInEveryMode() throws Exception {
+        String[][] runs = {
+            {"jpa", "hexagonal", "java"},
+            {"jpa", "ddd", "kotlin"},
+            {"mybatis", "layered", "kotlin"},
+            {"mybatis", "hexagonal", "java"},
+            {"mongo", "hexagonal", "java"},
+            {"mongo", "ddd", "kotlin"},
+        };
+        String flagged = SEARCH_MODEL.replace(
+                "      note:     string(20)\n",
+                "      note:     string(20)\n      memo:     string(20)" + " @searchFlag(hasMemo, isNotNull)\n");
+        for (String[] run : runs) {
+            String what = String.join("/", run);
+            String model = run[0].equals("mongo") ? flagged.replace("long @id @sequence", "string @id") : flagged;
+            File project = Files.createTempDirectory("elcore-schema-flag").toFile();
+            try {
+                String log = generate(project, model, run[0], run[1], run[2], SETTING, false);
+                String json = read(find(project, "desk-schema.json"));
+                String item = json.substring(
+                        json.indexOf("\"Item\": {"),
+                        json.indexOf("\"Hidden\"") < 0 ? json.length() : json.indexOf("\"Hidden\""));
+                assertTrue(item.contains(property("hasMemo", "\"memo\"", "\"isNotNull\"", "")), what + "\n" + item);
+                assertTrue(item.contains(property("noteEmpty", "\"note\"", "\"isnull\"", "")), what + "\n" + item);
+                assertFalse(log.contains("@searchFlag(hasMemo"), what + "\n" + log);
+            } finally {
+                delete(project);
+            }
+        }
+    }
+
+    /**
+     * A flag the mode's query cannot ask - MyBatis: an embedded value, which has no one column (a collection without
+     * mappedBy never gets this far: the model check refuses the entity); MongoDB: a collection of another
+     * collection's documents - is said, and the schema file names its field with op null: the query asks nothing.
+     */
+    @Test
+    public void aFlagTheQueryCannotAskSaysOpNull() throws Exception {
+        String[][] runs = {
+            {"mybatis", "address", "Address @Embedded", "noAddress, isNull"},
+            {"mongo", "items", "List<Item> @OneToMany(mappedBy=\"product\")", "noItems, isEmpty"},
+        };
+        String address = String.join(
+                "\n",
+                "  Address:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      street: string(100)",
+                "      city:   string(50)",
+                "enumeration:");
+        for (String[] run : runs) {
+            String model = MODEL.replace(
+                            "      name:      string(30)! @search(like)\n",
+                            "      name:      string(30)! @search(like)\n      " + run[1] + ": " + run[2]
+                                    + " @searchFlag(" + run[3] + ")\n")
+                    .replace("enumeration:", address);
+            if (run[0].equals("mongo")) model = model.replace("long @id @sequence", "string @id");
+            String property = run[3].substring(0, run[3].indexOf(','));
+            File project = Files.createTempDirectory("elcore-schema-flag").toFile();
+            try {
+                String log = generate(project, model, run[0], "layered", "java", SETTING, false);
+                assertTrue(
+                        log.contains("Product." + run[1] + ": @searchFlag(" + run[3] + ") is left out under mode: "
+                                + run[0]),
+                        log);
+                String json = read(find(project, "desk-schema.json"));
+                String product = json.substring(json.indexOf("\"Product\": {"), json.indexOf("\"Item\": {"));
+                assertTrue(
+                        product.contains(property(property, "\"" + run[1] + "\"", "null", "")),
+                        run[0] + "\n" + product);
+            } finally {
+                delete(project);
+            }
+        }
+    }
+
     /** MongoDB matches text only on a text value: a like, or an auto, on a number or an enumeration is an equality. */
     @Test
     public void mongoMatchesTextOnlyOnText() throws Exception {

@@ -555,6 +555,52 @@ abstract class DomainOnDatabase {
         }
     }
 
+    /**
+     * {@code @searchFlag} over MyBatis, in Kotlin: the category's topLevel (isNull on its parent, whose key the row
+     * holds) and childless (isEmpty on its sub-categories, NOT EXISTS over the rows that name it) - true asks the
+     * condition, false its pair, absent nothing; two flags together by AND.
+     */
+    @Test
+    @DisplayName("a search flag: true asks the condition, false its pair, absent nothing")
+    void aSearchFlagAsksTrueFalseOrNothing() throws Exception {
+        String tag = "Flag" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        List<Long> made = new java.util.ArrayList<>();
+        try {
+            long root = category("{\"name\":\"" + tag + " root\"}");
+            made.add(root);
+            long mid = category("{\"name\":\"" + tag + " mid\",\"parentCategoryCatId\":" + root + "}");
+            made.add(0, mid);
+            made.add(0, category("{\"name\":\"" + tag + " leaf\",\"parentCategoryCatId\":" + mid + "}"));
+            made.add(0, category("{\"name\":\"" + tag + " alone\"}"));
+
+            assertThat(flagged(tag, "")).containsExactlyInAnyOrder(
+                    tag + " root", tag + " mid", tag + " leaf", tag + " alone");
+            assertThat(flagged(tag, ",\"topLevel\":true")).containsExactlyInAnyOrder(tag + " root", tag + " alone");
+            assertThat(flagged(tag, ",\"topLevel\":false")).containsExactlyInAnyOrder(tag + " mid", tag + " leaf");
+            assertThat(flagged(tag, ",\"childless\":true")).containsExactlyInAnyOrder(tag + " leaf", tag + " alone");
+            assertThat(flagged(tag, ",\"childless\":false")).containsExactlyInAnyOrder(tag + " root", tag + " mid");
+            assertThat(flagged(tag, ",\"topLevel\":true,\"childless\":true")).containsExactly(tag + " alone");
+            assertThat(flagged(tag, ",\"topLevel\":false,\"childless\":false")).containsExactly(tag + " mid");
+        } finally {
+            for (Long id : made) {
+                mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
+                        "/api/v1/shop/category/" + id));
+            }
+        }
+    }
+
+    /** The names of the categories a search by the tag, and the flags given, finds. */
+    private List<String> flagged(String tag, String flags) throws Exception {
+        String found = mvc.perform(post("/api/v1/shop/category/search").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"keyword\":\"" + tag + "\",\"pageSize\":30" + flags + "}"))
+                .andReturn().getResponse().getContentAsString();
+        List<String> names = new java.util.ArrayList<>();
+        JsonNode content = json.readTree(found).path("content");
+        assertThat(content.isArray()).as(found).isTrue();
+        for (JsonNode c : content) names.add(c.path("name").asText());
+        return names;
+    }
+
     private long category(String body) throws Exception {
         String created = mvc.perform(post("/api/v1/shop/category").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andReturn().getResponse().getContentAsString();

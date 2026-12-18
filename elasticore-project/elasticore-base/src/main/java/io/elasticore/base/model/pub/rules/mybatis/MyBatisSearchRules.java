@@ -7,6 +7,7 @@ import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
 import io.elasticore.base.model.pub.rules.base.SearchDtoBaseRules;
+import io.elasticore.base.model.pub.rules.base.SearchFlags;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -24,7 +25,8 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * Operators: eq, ne, gt, ge, lt, le; like (contains), ilike (contains,
  * ignoring case), ieq (equal ignoring case); prefix, iprefix, suffix,
  * isuffix; in; between (a From/To pair); isnull (an xEmpty yes or no); auto
- * (like when the value carries a %, equal otherwise); words (WORDS).
+ * (like when the value carries a %, equal otherwise); words (WORDS); flag-isnull, flag-isnotempty ... (a
+ * {@code @searchFlag}, FLAG).
  */
 public class MyBatisSearchRules implements CodeRules {
 
@@ -212,5 +214,39 @@ public class MyBatisSearchRules implements CodeRules {
         if (condition.length() > 1 && condition.startsWith("%")) return condition.endsWith("__") ? "isuffix" : "suffix";
         if (condition.length() > 1 && condition.endsWith("%")) return condition.startsWith("__") ? "iprefix" : "prefix";
         return null;
+    }
+
+    /** The operator a @searchFlag condition is handed over as: flag-isnull, flag-isnotempty ... */
+    public static final String FLAG = "flag-";
+
+    /** Whether an operator is a @searchFlag's, whose property is a Boolean named as the DSL names it. */
+    public static boolean isFlag(String op) {
+        return op != null && op.startsWith(FLAG);
+    }
+
+    /** The @searchFlag condition of a flag operator, as SearchFlags names it (isNull ...). */
+    public static String flagCondition(String op) {
+        return isFlag(op) ? SearchFlags.condition(op.substring(FLAG.length())) : null;
+    }
+
+    /**
+     * {@code @searchFlag(<property>, <condition>)}: one line each, after the field conditions - the flag operator,
+     * the entity path the flag asks about, the property, Boolean. The same flags the search DTO declares
+     * (SearchFlags), so the XML and the Criteria read what a request can send.
+     */
+    @Rule(value = "mybatis-search-flag", target = TARGET, order = 10, phase = Rule.Phase.TAIL)
+    void flags(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (c.compatible()) return;
+        for (SearchFlags.Flag flag : SearchFlags.of(e)) {
+            c.line(
+                    BLOCK,
+                    "%s%s\t%s\t%s\t%s",
+                    FLAG,
+                    flag.condition.toLowerCase(java.util.Locale.ROOT),
+                    SearchFlags.dottedPath(e, flag.field),
+                    flag.property,
+                    "Boolean");
+        }
     }
 }

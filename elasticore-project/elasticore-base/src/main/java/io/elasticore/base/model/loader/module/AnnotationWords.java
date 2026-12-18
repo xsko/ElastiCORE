@@ -207,6 +207,7 @@ public final class AnnotationWords {
             "search",
             "searchable",
             "searchbypass",
+            "searchflag",
             "searchresult",
             "sensitive",
             "sequence",

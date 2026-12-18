@@ -218,6 +218,33 @@ class DomainRulesDslTest {
         assertThat(tickets.findById(id).get().entries ?: emptyList()).isEmpty()
     }
 
+    /** @searchFlag(noEntries, isEmpty): an entry taken out is kept as a deleted row, and is not counted. */
+    @Test
+    fun aTicketWhoseEntriesWereTakenOutHasNoEntries() {
+        asAgent(agent("sf-" + System.nanoTime()).agentId!!)
+        val tag = "sf" + System.nanoTime()
+        fun ticket(subject: String, entry: Boolean) = tickets.save(TicketDTO().apply {
+            this.subject = "$tag $subject"
+            if (entry) entries = listOf(io.elasticore.blueprint.domain.shop.dto.TicketEntryDTO().apply { hours = Quantity.of(2) })
+        })!!.ticketId!!
+        ticket("kept", true)
+        val emptied = ticket("emptied", true)
+        ticket("none", false)
+        tx.executeWithoutResult {
+            val t = em.find(Ticket::class.java, emptied)
+            t.removeTicketEntry(t.entries!!.first())
+        }
+        assertThat(count("SELECT COUNT(*) FROM shop_ticket_entry WHERE ticket_ticket_id = ? AND deleted_at IS NOT NULL", emptied))
+            .isEqualTo(1L)
+
+        // The search is the agent's own tickets (@owner): these three.
+        fun subjects(noEntries: Boolean?) =
+            tickets.findBySearch(TicketSrchDTO().apply { this.noEntries = noEntries }).content.map { it.subject }
+        assertThat(subjects(null)).containsExactlyInAnyOrder("$tag kept", "$tag emptied", "$tag none")
+        assertThat(subjects(true)).containsExactlyInAnyOrder("$tag emptied", "$tag none")
+        assertThat(subjects(false)).containsExactly("$tag kept")
+    }
+
     @Test
     fun aTicketIsDeletedOnlyWhenEveryLifecycleSaysSo() {
         val open = Ticket()

@@ -6,6 +6,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.base.SearchFlags;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 import io.elasticore.base.model.pub.rules.base.SoftDelete;
 
@@ -685,7 +686,9 @@ public class MyBatisMapperRules implements CodeRules {
                     x.append(words(e, joins, cond, "b" + b));
                     continue;
                 }
-                Path p = resolve(e, joins, cond[1]);
+                Path p = MyBatisSearchRules.isFlag(cond[0])
+                        ? flagPath(e, joins, cond, false)
+                        : resolve(e, joins, cond[1]);
                 x.append(condition(cond, p, "b" + (++b)));
             }
             x.append(I).append(I).append(I).append("</if>\n");
@@ -807,6 +810,11 @@ public class MyBatisMapperRules implements CodeRules {
                 if (searched != null) out.add(searched);
                 continue;
             }
+            if (MyBatisSearchRules.isFlag(cond[0])) {
+                // A flag the XML cannot ask is said and left out of the WHERE clause and of hasCondition alike.
+                if (flagPath(e, joins, cond, true) != null) out.add(cond);
+                continue;
+            }
             Path p = resolve(e, joins, cond[1]);
             if (p != null && lob(p) && !TEXT_MATCHES.contains(cond[0])) {
                 // Oracle compares no CLOB: a search by one would fail on every
@@ -830,6 +838,68 @@ public class MyBatisMapperRules implements CodeRules {
             }
         }
         return out;
+    }
+
+    /**
+     * What a @searchFlag asks about (MyBatisSearchRules hands it over): the column of a value, of a value of a
+     * joined row, or the key column of a to-one relation; for isEmpty and isNotEmpty, EXISTS over the rows of a
+     * collection - those whose key column holds this row's key, kept ones only under @deleted. Null - said when say
+     * is set - for one it cannot ask: a collection without mappedBy (a join table, a many-to-many), a row of more
+     * than one key column, a path further than a joined row.
+     */
+    static Path flagPath(EntitySpec e, List<Join> joins, String[] cond, boolean say) {
+        String condition = MyBatisSearchRules.flagCondition(cond[0]);
+        Path p = null;
+        String why;
+        if (SearchFlags.IS_EMPTY.equals(condition) || SearchFlags.IS_NOT_EMPTY.equals(condition)) {
+            FieldSpec f = cond[1].indexOf('.') < 0 ? field(e, cond[1]) : null;
+            FieldSpec back = f == null ? null : MyBatisSql.backField(e, f);
+            EntitySpec child = back == null ? null : e.related(f.coreItemType());
+            FieldSpec key = e.pkField();
+            if (child != null && key != null && e.pkCount() == 1) {
+                StringBuilder sub = new StringBuilder("EXISTS (SELECT 1 FROM ")
+                        .append(MyBatisSql.table(child))
+                        .append(" sf WHERE sf.")
+                        .append(MyBatisSql.keyColumn(child, back, e))
+                        .append(" = ")
+                        .append(MyBatisSql.ROOT)
+                        .append('.')
+                        .append(MyBatisSql.column(key));
+                if (SoftDelete.applies(child)) sub.append(" AND ").append(SoftDelete.live(child, "sf"));
+                p = new Path(sub.append(')').toString(), null, null);
+            }
+            why = "mode: mybatis asks a collection whose rows hold this row's key (@OneToMany(mappedBy=...)) - not a"
+                    + " join table, a many-to-many or a row of more than one key";
+        } else {
+            p = resolve(e, joins, cond[1]);
+            FieldSpec f = p == null && cond[1].indexOf('.') < 0 ? field(e, cond[1]) : null;
+            EntitySpec target = f == null ? null : e.related(f.coreItemType());
+            if (f != null
+                    && target != null
+                    && target.pkField() != null
+                    && MyBatisSql.holdsKey(e, f)
+                    && condition != null
+                    && !SearchFlags.IS_TRUE.equals(condition)
+                    && !SearchFlags.IS_FALSE.equals(condition)) {
+                // A to-one relation is empty when the row holds no key of it.
+                p = new Path(MyBatisSql.ROOT + "." + MyBatisSql.keyColumn(e, f, target), null, null);
+            }
+            why = "mode: mybatis asks a column of the row or of a row it joins, and " + cond[1] + " is neither";
+        }
+        if (p == null && say) {
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s.%s: @searchFlag(%s, %s) is left out under mode: mybatis - %s.",
+                    e.domainClassName(), e.getName(), cond[1], cond[2], condition, why));
+        }
+        return p;
+    }
+
+    /** The SQL of one @searchFlag condition over what flagPath found. */
+    private static String flagSql(String condition, String column) {
+        if (SearchFlags.IS_NULL.equals(condition)) return column + " IS NULL";
+        if (SearchFlags.IS_NOT_NULL.equals(condition)) return column + " IS NOT NULL";
+        if (SearchFlags.IS_EMPTY.equals(condition)) return "NOT " + column;
+        return column;
     }
 
     /** The conditions a large value can be searched by: LIKE, and whether it is empty. */
@@ -1057,6 +1127,31 @@ public class MyBatisMapperRules implements CodeRules {
             sb.append(I4).append("<if test=\"").append(to).append(" != null\">AND ").append(column).append(" &lt;= ")
               .append(searchParam(path, cond[3], to)).append("</if>\n");
             return sb.toString();
+        }
+        if (MyBatisSearchRules.isFlag(op)) {
+            // @searchFlag: absent asks nothing, true the condition, false its pair. A boolean column is compared
+            // with a bound Boolean, which every database reads: Oracle and SQL Server have no TRUE.
+            String flag = MyBatisSearchRules.flagCondition(op);
+            sb.append(I4).append("<if test=\"").append(prop).append(" != null\">");
+            if (SearchFlags.IS_TRUE.equals(flag)) {
+                sb.append("AND ").append(column).append(" = #{").append(prop).append(",jdbcType=BOOLEAN}");
+            } else if (SearchFlags.IS_FALSE.equals(flag)) {
+                sb.append(bindLike(bind, "!" + prop))
+                        .append("AND ")
+                        .append(column)
+                        .append(" = #{")
+                        .append(bind)
+                        .append(",jdbcType=BOOLEAN}");
+            } else {
+                sb.append("<choose><when test=\"")
+                        .append(prop)
+                        .append("\">AND ")
+                        .append(flagSql(flag, column))
+                        .append("</when><otherwise>AND ")
+                        .append(flagSql(SearchFlags.pairOf(flag), column))
+                        .append("</otherwise></choose>");
+            }
+            return sb.append("</if>\n").toString();
         }
         if ("isnull".equals(op)) {
             String empty = prop + "Empty";

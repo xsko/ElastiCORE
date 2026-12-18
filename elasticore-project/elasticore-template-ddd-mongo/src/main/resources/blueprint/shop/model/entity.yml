@@ -66,7 +66,8 @@ entity:
       loyaltyPoints: long @default(0) @min(0)
       customerType: CustomerType @search(eq)
       billingAddress: Address @Embedded @editable
-      vipProfile: VipProfile @OneToOne @cascade(ALL) @dtype(VipProfileDTO)
+      # @searchFlag: noVip=true finds the customers without a VIP profile in their document, false the ones with one
+      vipProfile: VipProfile @OneToOne @cascade(ALL) @dtype(VipProfileDTO) @searchFlag(noVip, isNull)
 
   # A member: reached through the root that owns it, never on its own.
   VipProfile:
@@ -93,7 +94,8 @@ entity:
       items: List<OrderItem> @OneToMany(mappedBy="order") @dtype(List<OrderItemDTO>) @editable
       shippingAddress: Address @Embedded
       notes: text @editable
-      trackingNumber: string(50)
+      # @searchFlag: awaitingShipment=true finds the orders not shipped yet (no tracking number), false the shipped ones
+      trackingNumber: string(50) @searchFlag(awaitingShipment, isNull)
       version: long @jpa:Version
     commands:
       ship:

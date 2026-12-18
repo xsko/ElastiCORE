@@ -2262,8 +2262,8 @@ prose. A run that stops before it reports (both `-Pv2` and `-Pv3`, say) leaves n
   "generationFailed" : false,
   "reasons" : [ "1 DSL warning(s) (-Pstrict)" ],
   "counts" : { "modelCheckFailures" : 0, "stale" : 0, "noLongerProduced" : 0, "migrations" : 0, "conflicts" : 0,
-               "dslWarnings" : 1, "edited" : 0, "notChecked" : 0, "removedDsl" : 0, "notes" : 0,
-               "upToDate" : 175, "notCounted" : 0 },
+               "dslWarnings" : 1, "edited" : 0, "notChecked" : 0, "removedDsl" : 0, "deprecatedDsl" : 0,
+               "notes" : 0, "upToDate" : 175, "notCounted" : 0 },
   "findings" : [
     { "kind" : "dslWarning", "message" : "[Petstore] UserRole.USER cannot be named in @access: ...",
       "fails" : true, "strictFails" : true }
@@ -2286,6 +2286,7 @@ prose. A run that stops before it reports (both `-Pv2` and `-Pv3`, say) leaves n
 | `edited` - yours, left as it is | `file` | Never |
 | `notChecked` - no header and no base | `file` | Never |
 | `removedDsl` - DSL no longer read since 3.1 | `message` | Never |
+| `deprecatedDsl` - DSL still generated, with a better way to write it (`@search(isnull)`) | `message` | Never |
 | `note` - a note of the run | `message` | Never |
 
 - `counts` has one count per kind, named as in the example, then `upToDate` and `notCounted`: the files a project

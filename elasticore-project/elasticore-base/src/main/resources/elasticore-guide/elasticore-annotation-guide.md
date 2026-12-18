@@ -1100,7 +1100,7 @@ customName: string @search(like,comName)   # like search on the comName field
 | `!=` (`ne`, `neq`) | `notEqual` | No | not equal (v3 bundles only) |
 | `in` | `.in()` / `Join.in()` | No | contains any of several values |
 | `between`, `~` | `between` | No | range search |
-| `isnull` | `isNull` / `isNotNull` | No | checks whether the value is empty. Search property `<field>Empty: Boolean` (3.4.1, v3 bundles only) |
+| `isnull` | `isNull` / `isNotNull` | No | **deprecated** - write `@searchFlag(<field>Empty, isNull)` (3.4.2), which declares the same search property `<field>Empty: Boolean` (3.4.1, v3 bundles only) |
 | `auto`, (default - `@search` without a condition) | decided at runtime | No | String only; like if it contains %, otherwise eq |
 
 - In v3 mode, the case-insensitive conditions (`like`, `%__%`, `%__`, `__%`) trim the leading and trailing spaces of the value (as `like` does)
@@ -1114,7 +1114,7 @@ customName: string @search(like,comName)   # like search on the comName field
 **Comparison keywords and `!=`:**
 - In v3 mode (layered Java, the plugin default; hexagonal and DDD; all Kotlin builds) the keywords are the same as the symbols: `gt` = `>`, `gte`/`ge` = `>=`,
   `lt` = `<`, `lte`/`le` = `<=`, `ne`/`neq` = `!=` (case-insensitive). The generated code is the same as when you write the symbol (from 3.0.261027-rc2).
-  `!=` is SQL `<>`, so rows where the column is empty (NULL) are not in the result - to find empty values too, add an `isnull` field.
+  `!=` is SQL `<>`, so rows where the column is empty (NULL) are not in the result - to find empty values too, add `@searchFlag(<name>, isNull)` to the field (3.4.2).
 - In layered Java (2.x compatible) and in 2.x, the keywords and `!=` work as an **exact match** (no error and no warning). In this mode,
   use the symbols `>`, `>=`, `<`, `<=`; there is no not-equal search.
 - There is no `ilike` - for a case-insensitive contains search use `%__%` (string `like` in v3 mode does the same). An unknown condition becomes an exact match,
@@ -1159,8 +1159,10 @@ registDate: localDate @search(between)
 # -> it is a LocalDate, so To+1 day is applied automatically
 ```
 
-### 3.4.1 isnull - search by empty value
+### 3.4.1 isnull - search by empty value (deprecated: use @searchFlag)
 > **Works in:** v3, Kotlin, TypeScript client · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator - an exact match on the field (not generated)
+
+**Deprecated.** Write `@searchFlag(<field>Empty, isNull)` (3.4.2) instead: it declares the same `<field>Empty` property and searches the same way. Two things differ. The field is no longer replaced by the flag, so it keeps a search of its own - under `@expose` the one its type gives (3.3): a date gains `<field>From`/`<field>To`, a string its own property - and the search DTO gains those properties. And the flag stands after them (or after the last field), not where the field stood. `@search(isnull)` still generates what it did, and the v3 build prints a notice under `Deprecated DSL` - which `-Pstrict` does not count - with the flag to write and what the DTO gains: `... - write @searchFlag(closedAtEmpty, isNull): the same closedAtEmpty property, searched the same way, placed after closedAtFrom and closedAtTo - under @expose the field then searches by its type as well, so the search DTO gains closedAtFrom and closedAtTo.` Where the flag would be refused - a `!` field, the key, a relation whose key the other table holds - the notice says why instead (`... is deprecated, and @searchFlag(titleEmpty, isNull) cannot take its place - title is required (!), so it is never empty.`).
 
 Use it to search by **whether a value is empty**, as in "loans not yet returned" or "products never received into stock".
 The search DTO gets one `Boolean` property named `<field>Empty` instead of a field value, and that value decides the condition.
@@ -1231,6 +1233,101 @@ endDateEmpty?: boolean;                              // ProjectSrchDTO.ts
   `ts-model`). The 2.x generator (`elcore`) and the 2.x compatible bundle (`jpa-springboot`) treat `isnull` as an unknown value
   and produce the same-value comparison (`c.equal`) on the field type as before - 2.x output does not change.
 
+### 3.4.2 @searchFlag - a yes-or-no search condition
+> **Works in:** v3 (layered, DDD, hexagonal), Java, Kotlin, TypeScript client, JPA, MyBatis (mode: mybatis - Java and Kotlin, every architecture), MongoDB (mode: mongo - Java and Kotlin, every architecture) · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator - left out, with a DSL warning
+
+`@searchFlag(<property>, <condition>)` adds **one `Boolean` property** to the entity's search DTO. The request decides with it:
+
+| `<property>` in the request | Condition |
+|---|---|
+| not sent or `null` | no condition (all) |
+| `true` | the named condition |
+| `false` | its pair (the opposite) |
+
+| Condition | `true` asks | `false` asks | Field |
+|---|---|---|---|
+| `isNull` | the field is empty | the field is set | a field that is not `!`, not the key, not a relation whose key the other table holds |
+| `isNotNull` | the field is set | the field is empty | the same |
+| `isTrue` | the field is `true` | the field is `false` | a `boolean` field |
+| `isFalse` | the field is `false` | the field is `true` | a `boolean` field |
+| `isEmpty` | the collection has no items | it has some | a to-many relation (`List<Entity>`) |
+| `isNotEmpty` | the collection has items | it has none | a to-many relation |
+
+```yaml
+entity:
+  Loan:
+    meta: entity @expose(20)
+    fields:
+      loanId: long @id @sequence
+      returnedDate: date @search(between) @searchFlag(notReturned, isNull) -- returned on
+      memo: string(200) @searchFlag(hasMemo, isNotNull)
+      overdue: boolean @searchFlag(onlyOverdue, isTrue)
+      items: List<LoanItem> @OneToMany(mappedBy="loan") @searchFlag(noItems, isEmpty)
+```
+
+The generated `LoanSrchDTO` (the flag comes right after its field - here after `returnedDateTo` - and a collection's flag after the last field):
+```java
+/*
+  returned on
+*/
+@Schema(description = "returned on Field is empty (true) or set (false). field:returnedDate"  )
+private Boolean notReturned;
+
+@Schema(description = "Field is set (true) or empty (false). field:memo"  )
+private Boolean hasMemo;
+```
+
+The generated Mapper `toSpec` (JPA, Java):
+```java
+Boolean notReturned = searchDTO.getNotReturned();
+if(hasValue(notReturned)){
+    if(notReturned){
+        sp = sp.and((r,q,c) -> c.isNull(r.get("returnedDate")));
+    }else{
+        sp = sp.and((r,q,c) -> c.isNotNull(r.get("returnedDate")));
+    }
+}
+Boolean noItems = searchDTO.getNoItems();
+if(hasValue(noItems)){
+    if(noItems){
+        sp = sp.and((r,q,c) -> c.isEmpty(r.get("items")));
+    }else{
+        sp = sp.and((r,q,c) -> c.isNotEmpty(r.get("items")));
+    }
+}
+```
+
+MyBatis (`mode: mybatis`) writes it into the WHERE clause; a boolean is compared as a bound value, so H2, PostgreSQL, Oracle and SQL Server read it alike:
+```xml
+<if test="s.notReturned != null"><choose><when test="s.notReturned">AND t.returned_date IS NULL</when><otherwise>AND t.returned_date IS NOT NULL</otherwise></choose></if>
+<if test="s.onlyOverdue != null">AND t.overdue = #{s.onlyOverdue,jdbcType=BOOLEAN}</if>
+<if test="s.noItems != null"><choose><when test="s.noItems">AND NOT EXISTS (SELECT 1 FROM loan_item sf WHERE sf.loan_loan_id = t.loan_id)</when><otherwise>AND EXISTS (SELECT 1 FROM loan_item sf WHERE sf.loan_loan_id = t.loan_id)</otherwise></choose></if>
+```
+
+MongoDB (`mode: mongo`) asks the document; `isNull` also finds a document without the field, `isEmpty` one without the array:
+```java
+if (s.getNotReturned() != null) and.add(Boolean.TRUE.equals(s.getNotReturned()) ? Criteria.where("returnedDate").is(null) : Criteria.where("returnedDate").ne(null));
+if (s.getNoItems() != null) and.add(Boolean.TRUE.equals(s.getNoItems()) ? new Criteria().orOperator(Criteria.where("items").is(null), Criteria.where("items").size(0)) : Criteria.where("items").ne(null).not().size(0));
+```
+
+Kotlin gets `var notReturned: Boolean? = null` and the same `toSpec` (`c.isEmpty(r.get<Collection<*>>("items"))`); the TypeScript client, `notReturned?: boolean;`.
+
+Calls:
+- `POST /api/v1/library/loan/search {"notReturned":true}` -> loans not yet returned
+- `{"notReturned":false,"returnedDateFrom":"2026-01-01"}` -> returned since January 1 (combined with the other conditions by AND)
+- `{"noItems":true}` -> loans with no items; `{}` -> all loans
+
+- **Several flags on one field:** write the annotation again - `items: List<LoanItem> ... @searchFlag(noItems, isEmpty) @searchFlag(withItems, isNotEmpty)`.
+- **With `@search`:** the field keeps its own condition (`returnedDateFrom`/`To` above), and under `@expose` a field without `@search` keeps its automatic one (3.3). `@search(isnull)` replaced the field's condition; `@searchFlag` adds to it.
+- **Both search DTOs:** the one `@expose` derives and the one you declare with `@searchable(entity=Loan)` get the same flags.
+- **Names:** the property is the name you give - letters, digits and `_`, starting with a small letter. Refused: a name the search DTO already has (`memo`, `returnedDateFrom`, `pageSize`), a Java or Kotlin keyword (`class`, `is`, `object`), an operator the MyBatis XML reads (`and`, `or`, `lt`) and a name the generated search code uses (`searchDTO`, `sp`, `r`, `q`, `c`, `s`).
+- **Misuse is said, not built:** a flag without a name or a condition, an unknown condition, `isNull`/`isNotNull` on a `!` field, the key, a list of values or a relation whose key the other table holds (`@OneToOne(mappedBy=...)` - put the flag on the other side, which holds the key), `isTrue`/`isFalse` on a field that is not a boolean, `isEmpty`/`isNotEmpty` on a field that is not a to-many relation, a refused name, or a flag on an entity no search DTO searches (no `@expose`, no `@searchable(entity=...)` DTO) - the build prints a DSL warning (`... @searchFlag(noTitle, isNull) is left out - title is required (!), so it is never empty.`) and goes on without that flag.
+- **Relations:** `isNull`/`isNotNull` on a relation whose key this table holds (`@ManyToOne`, an owning `@OneToOne`) asks that key column - `holder: Person @OneToOne @searchFlag(unheld, isNull)` -> JPA `c.isNull(r.get("holder"))`, MyBatis `t.holder_person_id IS NULL`.
+- **MyBatis:** `isEmpty`/`isNotEmpty` need a collection the other side holds by its key (`@OneToMany(mappedBy=...)`) on an entity with a one-column key. Anything else is left out with a DSL warning (`... is left out under mode: mybatis - ...`).
+- **MongoDB:** a value of the document, of an embedded value, or a reference - also through its flattened id (`productCode: string(12) @ref(product.productCode)`), as `@search(isnull)` does; one member the document holds (ddd, hexagonal: `vipProfile: VipProfile @OneToOne @searchFlag(noVip, isNull)` -> `Criteria.where("vipProfile").is(null)`); `isEmpty`/`isNotEmpty` on an array of members kept in the document. Anything else is left out with a DSL warning.
+- **GET /schema/info** (env.yml `config: schemaInfo: model`) lists each flag under `search.fields`, by its own name, with the field it asks about and the condition `true` asks: `"notReturned": {"field": "returnedDate", "op": "isNull"}`. A flag the MyBatis or MongoDB query left out says `"op": null`.
+- **2.x:** the 2.x generator (`elcore`) and the 2.x-compatible output (`output = 'v2'`) leave the flag out and say so with a DSL warning - generate with `elcore3` (v3).
+
 ### 3.5 List field + eq = Join generation
 
 When you apply `@search(eq)` to a `List<Entity>` type field:
@@ -1286,7 +1383,7 @@ entity:
       email: string @search(%__%)
       status: string @search(in)
       registDate: localDate @search(between)
-      closeDate: localDate @search(isnull)
+      closeDate: localDate @searchFlag(closeDateEmpty, isNull)
       score: int @search(>=)
       drivers: List<RentDriver> @search(eq)
 ```
@@ -1297,7 +1394,7 @@ Generated SearchDTO fields:
 - `email: String` (%__% case-insensitive)
 - `status: String` (in)
 - `registDateFrom: LocalDate`, `registDateTo: LocalDate` (between)
-- `closeDateEmpty: Boolean` (isnull - `true` in business, `false` closed, omitted all. v3 bundles only)
+- `closeDateFrom`, `closeDateTo: LocalDate` (`@expose` gives a date `between`, 3.3) and `closeDateEmpty: Boolean` (@searchFlag - `true` in business, `false` closed, omitted all. v3 bundles only)
 - `score: Integer` (>=)
 - `driversItem: RentDriver` (Join eq)
 - `sortCode: String`, `pageNumber: int`, `pageSize: int` (generated automatically)
@@ -1853,7 +1950,7 @@ fields:
 | `gt`, `gte`/`ge`, `lt`, `lte`/`le` | Same as `>`, `>=`, `<`, `<=` (from 3.0.261027-rc2) | **Exact match** - no warning |
 | `!=`, `ne`, `neq` | Not equal (`notEqual`) | **Exact match** - no warning |
 
-To search for empty values (IS NULL / IS NOT NULL), use `@search(isnull)` alone (3.4.1).
+To search for empty values (IS NULL / IS NOT NULL), use `@searchFlag(<name>, isNull)` (3.4.2); `@search(isnull)` is deprecated (3.4.1).
 
 ```yaml
 fields:

@@ -41,6 +41,44 @@ public final class SourceCode {
         return this;
     }
 
+    /** Properties a rule declares beyond the model's fields, by the field they follow. */
+    private final Map<String, java.util.List<FieldCode>> addedProperties =
+            new LinkedHashMap<String, java.util.List<FieldCode>>();
+
+    /**
+     * Declares a property the model has no field for - a search DTO's yes-or-no flag (SearchFlags) - written
+     * right after the field it belongs to, or at the end when the file does not write a field of that name. It is
+     * never required, and no field rule sees it: the rule that adds it decorates it.
+     */
+    public FieldCode addProperty(String afterField, String name, String type) {
+        io.elasticore.base.model.entity.Field field = io.elasticore.base.model.entity.Field.builder()
+                .name(name)
+                .type(type)
+                .annotationMap(new java.util.HashMap<String, io.elasticore.base.model.core.Annotation>())
+                .build();
+        FieldCode fc = new FieldCode(new FieldSpec(field, entity)).optional();
+        addedProperties
+                .computeIfAbsent(afterField, k -> new java.util.ArrayList<FieldCode>())
+                .add(fc);
+        return fc;
+    }
+
+    /** The fields written and the properties added, in the order the file declares them. */
+    private java.util.List<FieldCode> writtenFieldCodes() {
+        java.util.List<FieldCode> out = new java.util.ArrayList<FieldCode>();
+        for (FieldCode fc : fieldCodes.values()) {
+            if (fc.isRemoved()) continue;
+            out.add(fc);
+            java.util.List<FieldCode> added = addedProperties.get(fc.spec().name());
+            if (added != null) out.addAll(added);
+        }
+        for (Map.Entry<String, java.util.List<FieldCode>> en : addedProperties.entrySet()) {
+            FieldCode written = fieldCodes.get(en.getKey());
+            if (written == null || written.isRemoved()) out.addAll(en.getValue());
+        }
+        return out;
+    }
+
     /** Skips generation of this artifact altogether. */
     public SourceCode dontMake() {
         this.make = false;
@@ -120,8 +158,7 @@ public final class SourceCode {
         // of the whole artifact, not of the field being written.
         AnnoCode.NameStyle style = nameStyle();
         StringBuilder sb = new StringBuilder();
-        for (FieldCode fc : fieldCodes.values()) {
-            if (fc.isRemoved()) continue;
+        for (FieldCode fc : writtenFieldCodes()) {
             for (String line : fc.renderLines(style, templateSet.syntax())) {
                 sb.append(line).append('\n');
             }
@@ -944,6 +981,20 @@ public final class SourceCode {
         if (DSL_WARNED.add(message)) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", message);
     }
 
+    /**
+     * The ConsoleLog key of the deprecated-DSL notices (dslNoticeOnce) - not DSL_NOTICE, the DSL 3.1 no longer reads,
+     * which is printed under a heading of its own.
+     */
+    public static final String DSL_DEPRECATED = "DSL_DEPRECATED";
+
+    /**
+     * A notice said once per run: DSL that still generates as before but has a better way to be written. Printed
+     * with the deprecated DSL (DSL_DEPRECATED), never counted by -Pstrict, so a build that passes keeps passing.
+     */
+    public static void dslNoticeOnce(String message) {
+        if (DSL_WARNED.add(message)) io.elasticore.base.util.ConsoleLog.storeLog(DSL_DEPRECATED, message);
+    }
+
     // ---- method-level annotations (project rules) --------------------------
 
     private final java.util.Map<String, java.util.List<AnnoCode>> methodAnnotations =
@@ -1148,13 +1199,11 @@ public final class SourceCode {
     private java.util.Set<String> referencedTypes() {
         java.util.TreeSet<String> types = new java.util.TreeSet<String>(extraImports);
         java.util.List<AnnoCode> all = new java.util.ArrayList<AnnoCode>(classAnnotations);
-        for (FieldCode fc : fieldCodes.values()) {
-            if (fc.isRemoved()) continue;
+        for (FieldCode fc : writtenFieldCodes()) {
             all.addAll(fc.annotations());
         }
         if (templateSet == TemplateSet.V3) {
-            for (FieldCode fc : fieldCodes.values()) {
-                if (fc.isRemoved()) continue;
+            for (FieldCode fc : writtenFieldCodes()) {
                 types.addAll(FieldCode.declaredTypes(fc.declaredTypeName()));
             }
         }
@@ -1265,8 +1314,7 @@ public final class SourceCode {
         java.util.Set<String> out = new java.util.HashSet<String>();
         java.util.Set<String> names = entity.modelTypeNames();
         java.util.List<AnnoCode> all = new java.util.ArrayList<AnnoCode>(classAnnotations);
-        for (FieldCode fc : fieldCodes.values()) {
-            if (fc.isRemoved()) continue;
+        for (FieldCode fc : writtenFieldCodes()) {
             all.addAll(fc.annotations());
         }
         java.util.Set<String> types = new java.util.HashSet<String>();

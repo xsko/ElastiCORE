@@ -299,6 +299,49 @@ public abstract class DddMongoApi {
         assertTrue(page.get("totalElements").asLong() >= 1, page.toString());
     }
 
+    // ---- search -------------------------------------------------------------------------------
+
+    /**
+     * {@code @searchFlag} over MongoDB under the hexagon: noVip (isNull on the member the customer's document holds)
+     * and awaitingShipment (isNull on a value of the order's document) - true asks the condition, false its pair,
+     * absent nothing.
+     */
+    @Test
+    public void aSearchFlagAsksTheDocumentWithoutAValue() throws Exception {
+        String last = "Flag" + unique();
+        long plain = create("customer", "{\"firstName\":\"Lee\",\"lastName\":\"" + last + "\",\"email\":\"" + unique()
+                + "@a.com\"}").get("customerId").asLong();
+        long vip = create("customer", "{\"firstName\":\"Kim\",\"lastName\":\"" + last + "\",\"email\":\"" + unique()
+                + "@a.com\",\"vipProfile\":{\"tier\":\"GOLD\",\"discountRate\":5}}").get("customerId").asLong();
+        String byName = "\"lastName\":\"" + last + "\"";
+        assertEquals(2, total("customer", "{" + byName + "}"));
+        assertEquals(List.of(plain), ids("customer", "{" + byName + ",\"noVip\":true}", "customerId"));
+        assertEquals(List.of(vip), ids("customer", "{" + byName + ",\"noVip\":false}", "customerId"));
+
+        String productId = product("Flagged", "3.00");
+        String waiting = order(vip, productId, 1);
+        String shipped = order(vip, productId, 1);
+        send("POST", SHOP + "/order/" + shipped + "/ship", "{\"trackingNumber\":\"TRK-F\"}", 200);
+        String mine = "\"customerId\":" + vip;
+        assertEquals(2, total("order", "{" + mine + "}"));
+        assertEquals(List.of(waiting), ids("order", "{" + mine + ",\"awaitingShipment\":true}", "orderId"));
+        assertEquals(List.of(shipped), ids("order", "{" + mine + ",\"awaitingShipment\":false}", "orderId"));
+    }
+
+    private long total(String entity, String search) throws Exception {
+        return body(send("POST", SHOP + "/" + entity + "/search", search), 200).get("totalElements").asLong();
+    }
+
+    /** The keys a search finds, as numbers when they are numbers. */
+    private List<Object> ids(String entity, String search, String key) throws Exception {
+        List<Object> out = new ArrayList<Object>();
+        for (JsonNode row : body(send("POST", SHOP + "/" + entity + "/search", search), 200).get("content")) {
+            JsonNode id = row.get(key);
+            out.add(id.isNumber() ? (Object) id.asLong() : id.asText());
+        }
+        return out;
+    }
+
     // ---- helpers -------------------------------------------------------------------------------
 
     private static String unique() {

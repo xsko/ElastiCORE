@@ -48,10 +48,10 @@ entity:
       total: decimal(12.2)
       orderedAt: datetime @search(between)
       customer: Customer! @ManyToOne @search(eq)
-      product: Product @ManyToOne
+      product: Product @ManyToOne @searchFlag(noProduct, isNull)   # the reference stored in the document
       memo: string(200) @search(like)
-      deliveredAt: datetime @search(isnull)
-      lines: List<OrderLine> @OneToMany(mappedBy="order") @dtype(List<OrderLineDTO>)
+      deliveredAt: datetime @searchFlag(deliveredAtEmpty, isNull)
+      lines: List<OrderLine> @OneToMany(mappedBy="order") @dtype(List<OrderLineDTO>) @searchFlag(noLines, isEmpty)
       version: long @jpa:Version
 
   # A member of its order: no service of its own, kept inside the order's document.

@@ -13,8 +13,8 @@ import java.util.Map;
 /**
  * The search part of GET /schema/info from the model (env.yml {@code config: schemaInfo: model}, issue 373): what
  * POST .../search takes, as the generated search applies it - the page size, what a sort may name, and each
- * property of the search DTO, named as the search DTO names it (xFrom/xTo, an alias, xEmpty, xItem, words), with
- * the entity field it searches and its operator in the DSL's words.
+ * property of the search DTO, named as the search DTO names it (xFrom/xTo, an alias, xEmpty, xItem, words, a
+ * {@code @searchFlag}'s own name), with the entity field it searches and its operator in the DSL's words.
  *
  * The properties are the search DTO's own decision (SearchDtoBaseRules.properties), recorded as it was written.
  * JPA's mapper (toSpec) applies that decision as it is. Under MyBatis and MongoDB the query is written from the
@@ -34,6 +34,7 @@ public final class SchemaSearch {
         final List<SearchProperty> properties;
         final Integer pageSize;
         final List<String> sortable;
+        final List<Flag> flags;
 
         /**
          * @param properties the properties it declares, in order (SearchDtoBaseRules.properties)
@@ -41,9 +42,31 @@ public final class SchemaSearch {
          * @param sortable   what its sort may name (SearchSortList.listed); null when its sort is not checked
          */
         public Dto(List<SearchProperty> properties, Integer pageSize, List<String> sortable) {
+            this(properties, pageSize, sortable, java.util.Collections.<Flag>emptyList());
+        }
+
+        /** @param flags its {@code @searchFlag} properties (SearchFlags.of), after the others */
+        public Dto(List<SearchProperty> properties, Integer pageSize, List<String> sortable, List<Flag> flags) {
             this.properties = properties;
             this.pageSize = pageSize;
             this.sortable = sortable;
+            this.flags = flags;
+        }
+    }
+
+    /**
+     * A {@code @searchFlag} property of a search DTO: its name, the entity path it asks about (SearchFlags.dottedPath)
+     * and the condition true asks, as the DSL writes it (isNull, isNotEmpty ...).
+     */
+    public static final class Flag {
+        final String property;
+        final String field;
+        final String condition;
+
+        public Flag(String property, String field, String condition) {
+            this.property = property;
+            this.field = field;
+            this.condition = condition;
         }
     }
 
@@ -74,7 +97,20 @@ public final class SchemaSearch {
         Map<String, String[]> applied = query == null ? null : byProperty(query.conditions);
         Map<String, Object> fields = new LinkedHashMap<String, Object>();
         for (SearchProperty p : dto.properties) fields.put(p.name(), property(p, applied));
+        for (Flag f : dto.flags) fields.put(f.property, flag(f, applied));
         out.put("fields", fields);
+        return out;
+    }
+
+    /**
+     * One {@code @searchFlag} property: {@code {field, op}}, op the condition true asks (false asks its pair). Under
+     * MyBatis and MongoDB a flag the query cannot ask (the build says why) says op null. applied null: JPA.
+     */
+    static Map<String, Object> flag(Flag f, Map<String, String[]> applied) {
+        String[] cond = applied == null ? null : applied.get(f.property);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("field", cond == null ? f.field : cond[1]);
+        out.put("op", applied == null || cond != null ? f.condition : null);
         return out;
     }
 

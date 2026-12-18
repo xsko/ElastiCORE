@@ -126,7 +126,7 @@ public abstract class ShopApi {
         assertEquals(2, total("purchaseOrder", "{\"customerCustomerId\":" + customer + ",\"amountFrom\":1500,\"amountTo\":3000}"));
         // like on a string: any part, ignoring case.
         assertEquals(2, total("purchaseOrder", "{\"customerCustomerId\":" + customer + ",\"memo\":\"gift\"}"));
-        // isnull: a yes or no on whether the column is empty.
+        // @searchFlag(deliveredAtEmpty, isNull): a yes or no on whether the column is empty.
         assertEquals(1, total("purchaseOrder", "{\"customerCustomerId\":" + customer + ",\"deliveredAtEmpty\":false}"));
         assertEquals(2, total("purchaseOrder", "{\"customerCustomerId\":" + customer + ",\"deliveredAtEmpty\":true}"));
         // An empty text searches by nothing, as the JPA search does.
@@ -137,6 +137,41 @@ public abstract class ShopApi {
         // in on a single value: an equality, as JPA's in() over one value is.
         String orderNo = jdbc.queryForObject("SELECT order_no FROM purchase_order WHERE order_id = ?", String.class, first);
         assertEquals(1, total("purchaseOrder", "{\"orderNo\":\"" + orderNo + "\"}"));
+
+        // @searchFlag(hasMemo, isNotNull): true finds the orders with a memo, false the ones without; absent, all.
+        long noMemo = id(create("purchaseOrder", order(customer, null, "P", 4000, tag + " none")), "orderId");
+        jdbc.update("UPDATE purchase_order SET memo = NULL WHERE order_id = ?", noMemo);
+        assertEquals(3, total("purchaseOrder", "{\"customerCustomerId\":" + customer + ",\"hasMemo\":true}"));
+        assertEquals(1, total("purchaseOrder", "{\"customerCustomerId\":" + customer + ",\"hasMemo\":false}"));
+        assertEquals(4, total("purchaseOrder", "{\"customerCustomerId\":" + customer + "}"));
+        // Two flags at once: no memo and not delivered.
+        assertEquals(1, total("purchaseOrder",
+                "{\"customerCustomerId\":" + customer + ",\"hasMemo\":false,\"deliveredAtEmpty\":true}"));
+        assertEquals(0, total("purchaseOrder",
+                "{\"customerCustomerId\":" + customer + ",\"hasMemo\":false,\"deliveredAtEmpty\":false}"));
+
+        // @searchFlag(noOrders, isEmpty) on a collection the orders hold by their key: NOT EXISTS / EXISTS.
+        String who = "Flag " + unique();
+        long without = id(create("customer", "{\"name\":\"" + who + " none\",\"email\":\"" + unique() + "@a.com\"}"),
+                "customerId");
+        long with = id(create("customer", "{\"name\":\"" + who + " some\",\"email\":\"" + unique() + "@a.com\"}"),
+                "customerId");
+        create("purchaseOrder", order(with, null, "N", 10, tag + " one"));
+        assertEquals(1, total("customer", "{\"name\":\"" + who + "\",\"noOrders\":true}"));
+        assertEquals(without, id(first("customer", "{\"name\":\"" + who + "\",\"noOrders\":true}"), "customerId"));
+        assertEquals(1, total("customer", "{\"name\":\"" + who + "\",\"noOrders\":false}"));
+        assertEquals(with, id(first("customer", "{\"name\":\"" + who + "\",\"noOrders\":false}"), "customerId"));
+        assertEquals(2, total("customer", "{\"name\":\"" + who + "\"}"));
+
+        // @searchFlag(inactive, isFalse) on a boolean: true asks = false, false asks = true; an empty one is neither.
+        String kind = "Switch " + unique().substring(0, 10);
+        create("gadget", "{\"name\":\"" + kind + " on\",\"active\":true}");
+        long off = id(create("gadget", "{\"name\":\"" + kind + " off\",\"active\":false}"), "gadgetId");
+        create("gadget", "{\"name\":\"" + kind + " unset\"}");
+        assertEquals(1, total("gadget", "{\"name\":\"" + kind + "\",\"inactive\":true}"));
+        assertEquals(off, id(first("gadget", "{\"name\":\"" + kind + "\",\"inactive\":true}"), "gadgetId"));
+        assertEquals(1, total("gadget", "{\"name\":\"" + kind + "\",\"inactive\":false}"));
+        assertEquals(3, total("gadget", "{\"name\":\"" + kind + "\"}"));
 
         // _% matches the start; < compares.
         String slug = unique().substring(0, 8);
@@ -583,6 +618,14 @@ public abstract class ShopApi {
     private long total(String entity, String search) throws Exception {
         return body(perform(post(API + "/" + entity + "/search").contentType(MediaType.APPLICATION_JSON)
                 .content(search), 200)).get("totalElements").asLong();
+    }
+
+    /** The first row of a search's page. */
+    private JsonNode first(String entity, String search) throws Exception {
+        JsonNode content = body(perform(post(API + "/" + entity + "/search").contentType(MediaType.APPLICATION_JSON)
+                .content(search), 200)).get("content");
+        assertNotNull(content, search);
+        return content.get(0);
     }
 
     private static long id(JsonNode node, String field) {
