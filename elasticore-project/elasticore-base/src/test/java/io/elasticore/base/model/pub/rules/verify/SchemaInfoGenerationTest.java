@@ -179,10 +179,11 @@ public class SchemaInfoGenerationTest {
     /**
      * A flag the mode's query cannot ask - MyBatis: an embedded value, which has no one column (a collection without
      * mappedBy never gets this far: the model check refuses the entity); MongoDB: a collection of another
-     * collection's documents - is said, and the schema file names its field with op null: the query asks nothing.
+     * collection's documents - is said and left out of the schema file, as it is of the search DTO: no request can
+     * send it.
      */
     @Test
-    public void aFlagTheQueryCannotAskSaysOpNull() throws Exception {
+    public void aFlagTheQueryCannotAskIsNotListed() throws Exception {
         String[][] runs = {
             {"mybatis", "address", "Address @Embedded", "noAddress, isNull"},
             {"mongo", "items", "List<Item> @OneToMany(mappedBy=\"product\")", "noItems, isEmpty"},
@@ -212,9 +213,8 @@ public class SchemaInfoGenerationTest {
                         log);
                 String json = read(find(project, "desk-schema.json"));
                 String product = json.substring(json.indexOf("\"Product\": {"), json.indexOf("\"Item\": {"));
-                assertTrue(
-                        product.contains(property(property, "\"" + run[1] + "\"", "null", "")),
-                        run[0] + "\n" + product);
+                assertTrue(product.contains("\"search\": {"), run[0] + "\n" + product);
+                assertFalse(product.contains("\"" + property + "\""), run[0] + "\n" + product);
             } finally {
                 delete(project);
             }

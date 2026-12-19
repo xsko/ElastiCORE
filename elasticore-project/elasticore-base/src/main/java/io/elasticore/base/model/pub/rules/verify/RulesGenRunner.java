@@ -1880,7 +1880,7 @@ public final class RulesGenRunner {
             }
             warnWithoutControl(model);
 
-            generateDtos(domainDirName, model);
+            generateDtos(domainDirName, model, specs);
             if (!typescript) warnUnenforced(model);
             if (!typescript) warnFlagsWithoutSearch(model, specs);
             // env.yml config: maxPageSize bounds the 3.0 code's search DTOs, a domain of no entity's too: a value that
@@ -1997,7 +1997,7 @@ public final class RulesGenRunner {
     /** How many DTOs of each entity the domain has produced sections for. */
     private final Map<String, Integer> mapperOrdinals = new java.util.HashMap<String, Integer>();
 
-    private void generateDtos(String domainDirName, ECoreModel model) {
+    private void generateDtos(String domainDirName, ECoreModel model, List<EntitySpec> entitySpecs) {
         if (model.getDataTransferModels() == null) return;
 
         ModelComponentItems<io.elasticore.base.model.dto.DataTransfer> dtos =
@@ -2014,6 +2014,7 @@ public final class RulesGenRunner {
             // section for it cannot stand where a rule declined to write it.
             boolean searchDtoWritten = false;
             if (searchable) {
+                relateSearched(spec, entitySpecs);
                 searchDtoWritten = emit(spec, "srchdto", out, "jpa-searchdto",
                         typescript ? "jpa-dto-file-ts"
                                 : kotlin ? "jpa-searchdto-file-kt"
@@ -2174,6 +2175,22 @@ public final class RulesGenRunner {
                 || r instanceof io.elasticore.base.model.pub.rules.lang.java.MapperFileRules
                 || r instanceof io.elasticore.base.model.pub.rules.lang.kotlin.KotlinMapperAssembleRules
                 || r instanceof io.elasticore.base.model.pub.rules.lang.kotlin.KotlinMapperSpecShellRules;
+    }
+
+    /**
+     * Under MyBatis and MongoDB, a search DTO with a @searchFlag is handed the entity it searches, related as the
+     * mapper XML or the repository reads it (relateMyBatis, which those run again): a flag their query cannot ask is
+     * then left out of the search DTO too, not only of the query (SearchFlags). Other search DTOs are not touched.
+     */
+    private void relateSearched(EntitySpec dto, List<EntitySpec> entitySpecs) {
+        if (persistence() != RulesConfig.Persistence.MYBATIS && persistence() != RulesConfig.Persistence.MONGO) return;
+        if (entitySpecs == null || !io.elasticore.base.model.pub.rules.base.SearchFlags.declared(dto)) return;
+        for (EntitySpec entity : entitySpecs) {
+            if (!entity.getName().equals(dto.getName())) continue;
+            relateMyBatis(entity, entitySpecs);
+            dto.searchedEntity(entity);
+            return;
+        }
     }
 
     private void collectMapperSection(EntitySpec spec,

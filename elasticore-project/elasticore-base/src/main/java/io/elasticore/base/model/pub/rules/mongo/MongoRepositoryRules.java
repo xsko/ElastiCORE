@@ -592,6 +592,17 @@ public class MongoRepositoryRules implements CodeRules {
     }
 
     /**
+     * Whether the Criteria can ask a @searchFlag of this condition on this entity path - said, once, when it cannot.
+     * SearchFlags asks it, so that a flag the Criteria leave out is left out of the search DTO as well.
+     */
+    public static boolean asksFlag(EntitySpec e, String condition, String path, String property) {
+        String[] cond = {
+            MyBatisSearchRules.FLAG + condition.toLowerCase(java.util.Locale.ROOT), path, property, "Boolean"
+        };
+        return resolveFlag(e, cond) != null;
+    }
+
+    /**
      * The Criteria of one {@code @searchFlag} condition, in Java or Kotlin: null matches a missing value as well,
      * as {@code @search(isnull)} does; an array is empty when it is missing, null or [].
      */

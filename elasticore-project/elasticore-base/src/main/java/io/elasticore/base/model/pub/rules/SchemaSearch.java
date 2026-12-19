@@ -103,8 +103,9 @@ public final class SchemaSearch {
     }
 
     /**
-     * One {@code @searchFlag} property: {@code {field, op}}, op the condition true asks (false asks its pair). Under
-     * MyBatis and MongoDB a flag the query cannot ask (the build says why) says op null. applied null: JPA.
+     * One {@code @searchFlag} property: {@code {field, op}}, op the condition true asks (false asks its pair). A flag
+     * the MyBatis or MongoDB query cannot ask is not in the search DTO (SearchFlags); should one the query did not
+     * take be listed anyway, it says op null rather than a condition nothing asks. applied null: JPA.
      */
     static Map<String, Object> flag(Flag f, Map<String, String[]> applied) {
         String[] cond = applied == null ? null : applied.get(f.property);

@@ -231,8 +231,8 @@ public final class SearchFlags {
     }
 
     /**
-     * The flags of a search DTO, in field order, each one a request can send: what cannot be asked of its field
-     * is said as a DSL warning (once a run) and left out. Every reader calls this with the same spec, so the search
+     * The flags of a search DTO, in field order, each one a request can send: what cannot be asked of its field,
+     * or by the mode's query (askedByTheQuery), is said as a DSL warning (once a run) and left out. Every reader calls this with the same spec, so the search
      * DTO declares exactly the properties the mapper, the XML and the Criteria read.
      */
     public static List<Flag> of(EntitySpec e) {
@@ -245,7 +245,7 @@ public final class SearchFlags {
             if (first == null) continue;
             for (Annotation a : first.getSiblings()) {
                 Flag flag = parse(e, f, a);
-                if (flag == null) continue;
+                if (flag == null || !askedByTheQuery(e, flag)) continue;
                 if (!taken.add(flag.property)) {
                     warn(
                             e,
@@ -260,6 +260,28 @@ public final class SearchFlags {
             }
         }
         return out;
+    }
+
+    /**
+     * Whether the mode's query can ask the flag: under MyBatis the mapper XML, under MongoDB the repository's
+     * Criteria - each says why when it cannot. One it cannot ask is left out of the search DTO, the TypeScript client
+     * and GET /schema/info too: declared there, a request that sends it would search, update or delete by fewer
+     * conditions than it named. Asked of the entity the runner hands the search DTO's spec (searchedEntity); JPA's
+     * toSpec asks every flag the parse took, and a spec without that entity keeps them all.
+     */
+    private static boolean askedByTheQuery(EntitySpec e, Flag flag) {
+        EntitySpec entity = e.searchedEntity();
+        if (entity == null) return true;
+        String path = dottedPath(e, flag.field);
+        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(entity)) {
+            return io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.asksFlag(
+                    entity, flag.condition, path, flag.property);
+        }
+        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(entity)) {
+            return io.elasticore.base.model.pub.rules.mongo.MongoRepositoryRules.asksFlag(
+                    entity, flag.condition, path, flag.property);
+        }
+        return true;
     }
 
     /**

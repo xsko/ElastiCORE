@@ -894,6 +894,18 @@ public class MyBatisMapperRules implements CodeRules {
         return p;
     }
 
+    /**
+     * Whether the XML can ask a @searchFlag of this condition on this entity path - said, once, when it cannot.
+     * SearchFlags asks it, so that a flag the XML leaves out is left out of the search DTO as well: a request that
+     * sends it would otherwise search, update or delete by fewer conditions than it named.
+     */
+    public static boolean asksFlag(EntitySpec e, String condition, String path, String property) {
+        String[] cond = {
+            MyBatisSearchRules.FLAG + condition.toLowerCase(java.util.Locale.ROOT), path, property, "Boolean"
+        };
+        return flagPath(e, joins(e), cond, true) != null;
+    }
+
     /** The SQL of one @searchFlag condition over what flagPath found. */
     private static String flagSql(String condition, String column) {
         if (SearchFlags.IS_NULL.equals(condition)) return column + " IS NULL";
