@@ -106,6 +106,54 @@ class BoardEncryptTest {
         assertThat(none.path("content").size()).isZero();
     }
 
+    /**
+     * Issue 378: the phone is shown, but its column holds ciphertext with a random IV, whose order is not the phone's.
+     * A sort by it - or by its blind index - is refused as a sort by a property Subscriber does not have is: 400, code
+     * no-such-property, the same detail but for the name. A sort by the nickname answers, in the nickname's order.
+     */
+    @Test
+    @DisplayName("a sort by an encrypted field or its blind index is refused as an unknown one is")
+    void aSortByAnEncryptedFieldIsRefused() throws Exception {
+        create("sortz b", "010-7777-0001", null);
+        create("sortz a", "010-7777-0002", null);
+
+        JsonNode unknown = refusedSort(json.createObjectNode().put("sortCode", "nosuch+"));
+        String detail = unknown.path("detail").asText();
+        assertThat(detail).startsWith("The search cannot be sorted by 'nosuch'; sort by one of [");
+        for (ObjectNode body : new ObjectNode[] {
+            json.createObjectNode().put("sortCode", "phone+"),
+            json.createObjectNode().put("sortCode", "nickname+,phone-"),
+            json.createObjectNode().put("sortColumn", "phone").put("sortAscending", false),
+            json.createObjectNode().put("sortCode", "phoneBidx+")
+        }) {
+            String named = body.has("sortColumn") ? "phone"
+                    : body.path("sortCode").asText().contains("Bidx") ? "phoneBidx" : "phone";
+            JsonNode refused = refusedSort(body);
+            assertThat(refused.path("code").asText()).as(body.toString()).isEqualTo(unknown.path("code").asText());
+            assertThat(refused.path("detail").asText()).as(body.toString())
+                    .isEqualTo(detail.replace("'nosuch'", "'" + named + "'"));
+        }
+        assertThat(detail).doesNotContain("phone").contains("nickname");
+
+        for (String sort : new String[] {"nickname+", "nickname-"}) {
+            JsonNode found = send(post(SUBSCRIBERS + "/search"),
+                    json.createObjectNode().put("nickname", "sortz").put("sortCode", sort));
+            assertThat(found.path("content").findValuesAsText("nickname")).as(sort)
+                    .containsExactly(sort.endsWith("+") ? new String[] {"sortz a", "sortz b"}
+                            : new String[] {"sortz b", "sortz a"});
+        }
+    }
+
+    private JsonNode refusedSort(ObjectNode body) throws Exception {
+        MockHttpServletResponse res = mvc.perform(post(SUBSCRIBERS + "/search").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(body)))
+                .andReturn().getResponse();
+        assertThat(res.getStatus()).as(body + " " + res.getContentAsString()).isEqualTo(400);
+        JsonNode refused = json.readTree(res.getContentAsString());
+        assertThat(refused.path("code").asText()).as(res.getContentAsString()).isEqualTo("no-such-property");
+        return refused;
+    }
+
     @Autowired private io.elasticore.sample.ddd.board.application.SubscriberService subscribers;
 
     /**
