@@ -1,3 +1,138 @@
+## 3.0.261220
+
+3.0.261217 was tagged (`v3.0.261217`) but never published on Maven Central. 3.0.261220 is the first release on Central
+after 3.0.261207, and it carries the changes of the 3.0.261217 section below as well as this one's.
+
+### Bug Fixes (search - `@searchFlag`)
+
+#### A `@searchFlag` the MyBatis or MongoDB query cannot ask is left out of the search DTO too
+- Why: under `mode: mybatis` and `mode: mongo` a flag the query cannot ask (an embedded value as a whole under
+  MyBatis, a path not stored in the document under MongoDB) was warned about and left out of the query only. The
+  search DTO and the TypeScript client still declared it, so a request that sent it beside another condition was
+  searched - or updated or deleted by condition - by that other condition alone.
+- After: the flag is left out everywhere - the Java and Kotlin search DTO, the TypeScript client, the query and its
+  condition check; the warning is said once, as before. The runner hands the search DTO's spec the entity it
+  searches, related as the query reads it (`EntitySpec.searchedEntity`), and `SearchFlags` asks the mapper
+  (`MyBatisMapperRules.asksFlag`) or the repository (`MongoRepositoryRules.asksFlag`) before it declares a flag. JPA
+  asks every flag and is not touched; a flag the query can ask is generated as before.
+- Checked: `SearchFlagGenerationTest.aFlagTheQueryCannotAskIsLeftOutOfTheSearchDtoToo` (an embedded value under
+  MyBatis, a collection of another collection's documents under MongoDB Java and Kotlin: kept by JPA, left out of
+  the search DTO, the TypeScript client and the query; an enumeration's flag kept) fails without the fix.
+  `elasticore-template-mybatis` 20 tests pass; `elasticore-template-mongo`/`-kt-mongo` compiled (tests need Docker,
+  CI); the three templates generate the same sources with and without the fix. `elcoreRulesCheck -Pstrict` 158
+  MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `EntitySpec`, `SearchFlags`, `MyBatisMapperRules`, `MongoRepositoryRules`, `RulesGenRunner`; test
+  `SearchFlagGenerationTest`; annotation guide 3.4.2, en and ko.
+
+### New Features (search - `@searchFlag`)
+
+#### `@searchFlag(<property>, <condition>)` - a yes-or-no search condition: one `Boolean` the request sends
+- Why: "loans not yet returned", "orders without a memo", "only overdue loans", "loans with no items" are checkboxes
+  on a search screen. `@search(isnull)` covered only the first, took the field's own condition away and named the
+  property itself; a boolean or a collection was written by hand in the service with `Q`/`Op`.
+- Now: `@searchFlag(notReturned, isNull)` adds `Boolean notReturned` to the entity's search DTO (the `@expose` one
+  and a declared `@searchable(entity=X)` one alike): absent - no condition, `true` - the condition, `false` - its
+  pair. Conditions, any case: `isNull`/`isNotNull`, `isTrue`/`isFalse` (a boolean), `isEmpty`/`isNotEmpty` (a to-many
+  relation). The field keeps its own search; the annotation repeats; the flag follows its field in the DTO, or the
+  last field when the DTO does not hold its field (a relation, a collection).
+- Generated: JPA `toSpec`, Java and Kotlin, every architecture (`c.isNull(r.get("returnedDate"))` and the five
+  others; a relation whose key the row holds by that key, `c.isNull(r.get("holder"))`); the TypeScript client
+  (`notReturned?: boolean`); MyBatis `IS NULL`/`IS NOT NULL`, a boolean bound as `jdbcType=BOOLEAN`, a collection as
+  `NOT EXISTS (SELECT 1 FROM loan_item sf WHERE sf.loan_loan_id = t.loan_id)` without `@deleted` members; MongoDB,
+  Java and Kotlin, `is(null)` (a missing field too), `ne(null)`, `is(true)`, and for an array of members `is(null)` or
+  `size(0)` - on a value, an embedded value, a reference or its flattened id (`@ref(product.productCode)`).
+- Misuse is a DSL warning and the flag is left out, the build goes on (`[Library] Book.title: @searchFlag(noTitle,
+  isNull) is left out - title is required (!), so it is never empty.`): no name or condition, an unknown condition,
+  a name that is taken, starts with a capital, or is a Java/Kotlin keyword, an OGNL operator (`and`, `or`) or a name
+  of the generated search code (`searchDTO`, `sp`, `r`, `q`, `c`, `s`); `isNull`/`isNotNull` on the key, a `!` field,
+  a list or a relation whose key the other table holds (`@OneToOne(mappedBy="holder")` - put it on the other side);
+  `isTrue`/`isFalse` off a boolean; `isEmpty`/`isNotEmpty` off a to-many relation; a flag of an entity no search DTO
+  searches; under `mode: mybatis` a collection without `mappedBy` or of a many-column key, under `mode: mongo` a path
+  not stored in the document.
+- 2.x: the 2.x generator and the 2.x-compatible output (`output = 'v2'`) write no flag and say so with a DSL warning.
+  A model without `@searchFlag` generates what it did.
+- `@search(isnull)` is deprecated - still generated, with a notice under the deprecated DSL that `-Pstrict` does not
+  count (its heading, on the console and in `validate.md`, is now `[elcore3] Deprecated DSL - still generated (a
+  notice: -Pstrict does not count it):`). The notice advises `@searchFlag(<field>Empty, isNull)` only where the flag
+  is taken, and says what the DTO gains: `... placed after returnedDateFrom and returnedDateTo - under @expose the
+  field then searches by its type as well, so the search DTO gains returnedDateFrom and returnedDateTo.` Where the
+  flag would be refused it says why instead (`... cannot take its place - title is required (!), so it is never
+  empty.`). The MyBatis and MongoDB templates' `deliveredAt @search(isnull)` became `@searchFlag(deliveredAtEmpty,
+  isNull)`; their search DTO gains `deliveredAtFrom`/`To`.
+- Checked: `SearchFlagGenerationTest` (14 tests) generates projects through `RulesGenRunner`: the DTOs, every
+  condition and its pair in JPA Java/Kotlin, TypeScript, MyBatis layered/hexagonal and MongoDB Java/Kotlin, a
+  reference's flattened id under MongoDB, every misuse, the inverse one-to-one in every mode, the 2.x-compatible
+  output, the notice with and without its advice, and the replacement against `@search(isnull)` - the same condition
+  in every mode, the whole DTO equal but for the two range properties. Over HTTP: `elasticore-template-ddd` and
+  `elasticore-template-kt` (`SearchFlagApiTest`: `topLevel` on a many-to-one, `childless` on a collection; true,
+  false, absent, both), `elasticore-template-kt` a ticket whose only entry was taken out (kept as `@deleted`) has no
+  entries (`noEntries`), `elasticore-template-mybatis` on H2 (`deliveredAtEmpty`, `hasMemo`, `noOrders` on a
+  collection, `inactive` isFalse on a boolean). `elasticore-template-mongo`/`-kt-mongo` (`noProduct` on a reference,
+  `noLines` on the array) generated and compiled; their tests need Docker (CI). `elcoreRulesCheck -Pstrict` 158 MATCH
+  / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `SearchFlags` (new), `SourceCode`, `SearchDtoBaseRules`, `MapperSpecRules`, `MyBatisSearchRules`,
+  `MyBatisMapperRules`, `MongoRepositoryRules`, `MongoKotlinRepository`, `AbstractModelLoader`, `DeprecatedDsl`,
+  `RulesGenRunner`; tests `SearchFlagGenerationTest`, `SearchFlagAnnotationTest` (new), `DeprecatedDslTest`; the
+  ddd, kt, mybatis, mongo and kt-mongo templates' models and tests; annotation guide (3.2, 3.4.1, 3.4.2 new, 3.8, 8),
+  DSL, dev and env guides - en and ko.
+
+### Bug Fixes (2.x-compatible output - what 2.x writes, issue 475)
+
+#### An `@extend` or `@rollup` child without a key of its own gets its repository and is served by the inherited key
+- Why: `Supplier: entity @expose @extend(Company)`, where `Company` has the key `companyId`, has no key of its own.
+  2.x finds the inherited one (`Entity.getPkField`): it writes `SupplierRepository` and a controller whose by-id
+  endpoints take `companyId`. The 2.x-compatible output looked at the entity's own fields only: it wrote no
+  `SupplierRepository`, while the repository helper injected one, and its controller mapped `@GetMapping("")` to
+  `findById()` and called `findById()` and `deleteById()` without an argument, which the service does not have.
+  It did not compile. A keyless `@rollup(entity=X)` child (`PaymentCard: entity @rollup(entity=PaymentBase,
+  type=CARD) @dto @expose`) the same, and a child of a composite-key entity (issue 509) too: its service names the
+  parent's `PairIdentity` since #511, and the helper injected a `PairChildRepository` nothing wrote.
+- After: `EntitySpec.pkFieldsOrInherited()` is the entity's own key fields or, without any, the ones it inherits.
+  The 2.x-compatible run writes a repository for every entity it finds a key for this way, as 2.x does;
+  `ControllerBaseRules` (the by-id path, parameters and arguments) and `RepositoryBaseRules` (the repository's
+  identity) read the key through it, and the repository helper uses it in place of its own lookup. A composite key
+  inherited is identified by the parent's class (`EntitySpec.identityClassName()`):
+  `PairChildRepository extends JpaRepository<PairChild,PairIdentity>`, the id type Hibernate gives the child; 2.x
+  names an empty `PairChildIdentity` that does not compile. The 2.x-compatible `SupplierRepository`,
+  `SupplierController`, `SupplierCoreService` and `CrmRepositoryHelper` are the 2.x generator's.
+- Not changed: the 3.0 code still writes no repository, service or controller for such a child; it decides by the
+  entity's own key, as before. An entity with a key of its own generates what it did, in every output.
+- Checked: `InheritedKeyTest.theCompatibleOutputWritesWhat2xWrites` (the four files against the 2.x generator's; no
+  `SupplierRepository.java` before), `InheritedKeyTest.aChildOfACompositeKeyIsIdentifiedByItsParentsKeyClass`,
+  `ControllerVariableTest.extendChild_isAddressedByTheKeyItInherits` and
+  `RepositoryHelperTest.anExtendChildsRepository_isIdentifiedByTheKeyItInherits` (`Rule 'repo-vars' failed: null`)
+  fail without the fix; `InheritedKeyTest.the30CodeStillWritesNothingForIt` and
+  `RepositoryHelperTest.anExtendChildThatInheritsAKey_isInjectedInThe2xCompatibleHelperOnly` pass before and after.
+  Issue 475's model and the keyless `@rollup` child, generated by the 2.x generator and the 2.x-compatible run: the
+  children's repositories and controllers are now the 2.x generator's. `elcoreRulesCheck -Pstrict` 158 MATCH /
+  0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra. The same change is on `main` (#492).
+- Files: `EntitySpec.java`, `ControllerBaseRules.java`, `RepositoryBaseRules.java`, `RepositoryHelperBaseRules.java`,
+  `RulesGenRunner.java`, `ControllerVariableTest`, `RepositoryHelperTest`, `InheritedKeyTest` (new).
+
+### Bug Fixes (2.x-compatible output - what 2.x writes, issue 475)
+
+#### A search DTO field with `@dtype` keeps the model's type in the 2.x-compatible output
+- Why: the `srchdto-type` rule (`SearchDtoBaseRules`) declared a search DTO field with its `@dtype` in the
+  2.x-compatible output too. 2.x declares every search property with the model's type (`SearchDtoSrcFilePublisher`).
+  A field an `@extend` child inherits from `bizInfo: BusinessInfo @Embedded @dtype(BusinessInfoDTO)` was
+  `private BusinessInfoDTO bizInfo;` in the child's search DTO, with an `import ...dto.*;` 2.x does not write; in 2.x
+  it is `private BusinessInfo bizInfo;`. A 2.x project moving to `elcore3` with `output = 'v2'` saw the type of the
+  property change.
+- After: in the 2.x-compatible output the rule leaves the model's type, and the search DTO's import list takes the
+  packages of the model types, as 2.x's does (`SpecFactory.collectShadowImports`; only the 2.x-compatible file rules
+  read that list). The file is the one 2.x writes. So is a `@dtype` of another base type:
+  `code: string(20) @dtype(Integer)` is `private String code;` where it was `Integer`, as 2.x writes it.
+- Not changed: the 3.0 Java and Kotlin search DTOs.
+- Checked: `SearchDtoTest.dtoType_compatibleOutputKeepsTheModelType` (a field a search DTO declares itself,
+  `bizInfo: BusinessInfo @dtype(BusinessInfoDTO) @search(eq)`, is `private BusinessInfo bizInfo;` in the
+  2.x-compatible output and `private BusinessInfoDTO bizInfo;` in the 3.0 one) fails without the fix, and so does
+  `BaseTypeDtypeTest.jpaSearchesByTheModelTypeButABareSearchKeepsItsText`, which now asserts the 2.x-compatible
+  `String code` (the 2.x generator writes `private String code;`). The issue's `SupplierSrchDTO` is the 2.x
+  generator's file (`InheritedKeyTest.theIssuesModelWritesWhat2xWrites`, with the mapper change). `elcoreRulesCheck
+  -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra. The same change is on
+  `main` (#492).
+- Files: `SearchDtoBaseRules.java`, `SpecFactory.java`, `SearchDtoTest`, `BaseTypeDtypeTest`.
+
 ## 3.0.261217
 
 ### Bug Fixes (v3 DTO - fields with `@dtype`, and what an `@extend` or `@rollup` child inherits)
