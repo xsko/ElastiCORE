@@ -21,13 +21,8 @@
   of the generated search code (`searchDTO`, `sp`, `r`, `q`, `c`, `s`); `isNull`/`isNotNull` on the key, a `!` field,
   a list or a relation whose key the other table holds (`@OneToOne(mappedBy="holder")` - put it on the other side);
   `isTrue`/`isFalse` off a boolean; `isEmpty`/`isNotEmpty` off a to-many relation; a flag of an entity no search DTO
-  searches; under `mode: mybatis` what the XML has no column for (an embedded value as a whole, a collection without
-  `mappedBy` or of a many-column key), under `mode: mongo` a path not stored in the document.
-- A flag the MyBatis XML or the MongoDB Criteria cannot ask is left out of the search DTO and the TypeScript client
-  too, not only of the query: declared, a request that sent it beside another condition was searched - or updated
-  or deleted by condition - by that other condition alone. The runner hands the search DTO's spec the entity it
-  searches, related as the query reads it (`EntitySpec.searchedEntity`), and `SearchFlags` asks the mapper
-  (`MyBatisMapperRules.asksFlag`) or the repository (`MongoRepositoryRules.asksFlag`).
+  searches; under `mode: mybatis` a collection without `mappedBy` or of a many-column key, under `mode: mongo` a path
+  not stored in the document.
 - 2.x: the 2.x generator and the 2.x-compatible output (`output = 'v2'`) write no flag and say so with a DSL warning.
   A model without `@searchFlag` generates what it did.
 - `@search(isnull)` is deprecated - still generated, with a notice under the deprecated DSL that `-Pstrict` does not
@@ -38,22 +33,19 @@
   flag would be refused it says why instead (`... cannot take its place - title is required (!), so it is never
   empty.`). The MyBatis and MongoDB templates' `deliveredAt @search(isnull)` became `@searchFlag(deliveredAtEmpty,
   isNull)`; their search DTO gains `deliveredAtFrom`/`To`.
-- Checked: `SearchFlagGenerationTest` (15 tests) generates projects through `RulesGenRunner`: the DTOs, every
+- Checked: `SearchFlagGenerationTest` (14 tests) generates projects through `RulesGenRunner`: the DTOs, every
   condition and its pair in JPA Java/Kotlin, TypeScript, MyBatis layered/hexagonal and MongoDB Java/Kotlin, a
-  reference's flattened id under MongoDB, every misuse, the inverse one-to-one in every mode, a flag the query cannot
-  ask (an embedded value under MyBatis, a collection of another collection's documents under MongoDB: kept by JPA,
-  left out of the Java and Kotlin search DTO, the TypeScript client and the query; an enumeration's flag kept), the
-  2.x-compatible output, the notice with and without its advice, and the replacement against `@search(isnull)` - the
-  same condition in every mode, the whole DTO equal but for the two range properties. Over HTTP:
-  `elasticore-template-ddd` and `elasticore-template-kt` (`SearchFlagApiTest`: `topLevel` on a many-to-one,
-  `childless` on a collection; true, false, absent, both), `elasticore-template-kt` a ticket whose only entry was
-  taken out (kept as `@deleted`) has no entries (`noEntries`), `elasticore-template-mybatis` on H2
-  (`deliveredAtEmpty`, `hasMemo`, `noOrders` on a collection, `inactive` isFalse on a boolean).
-  `elasticore-template-mongo`/`-kt-mongo` (`noProduct` on a reference, `noLines` on the array) generated and
-  compiled; their tests need Docker (CI). `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED,
-  `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+  reference's flattened id under MongoDB, every misuse, the inverse one-to-one in every mode, the 2.x-compatible
+  output, the notice with and without its advice, and the replacement against `@search(isnull)` - the same condition
+  in every mode, the whole DTO equal but for the two range properties. Over HTTP: `elasticore-template-ddd` and
+  `elasticore-template-kt` (`SearchFlagApiTest`: `topLevel` on a many-to-one, `childless` on a collection; true,
+  false, absent, both), `elasticore-template-kt` a ticket whose only entry was taken out (kept as `@deleted`) has no
+  entries (`noEntries`), `elasticore-template-mybatis` on H2 (`deliveredAtEmpty`, `hasMemo`, `noOrders` on a
+  collection, `inactive` isFalse on a boolean). `elasticore-template-mongo`/`-kt-mongo` (`noProduct` on a reference,
+  `noLines` on the array) generated and compiled; their tests need Docker (CI). `elcoreRulesCheck -Pstrict` 158 MATCH
+  / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
 - Files: `SearchFlags` (new), `SourceCode`, `SearchDtoBaseRules`, `MapperSpecRules`, `MyBatisSearchRules`,
-  `MyBatisMapperRules`, `MongoRepositoryRules`, `MongoKotlinRepository`, `AbstractModelLoader`, `EntitySpec`,
-  `DeprecatedDsl`, `RulesGenRunner`; tests `SearchFlagGenerationTest`, `SearchFlagAnnotationTest` (new),
-  `DeprecatedDslTest`; the ddd, kt, mybatis, mongo and kt-mongo templates' models and tests; annotation guide (3.2,
-  3.4.1, 3.4.2 new, 3.8, 8), DSL, dev and env guides - en and ko.
+  `MyBatisMapperRules`, `MongoRepositoryRules`, `MongoKotlinRepository`, `AbstractModelLoader`, `DeprecatedDsl`,
+  `RulesGenRunner`; tests `SearchFlagGenerationTest`, `SearchFlagAnnotationTest` (new), `DeprecatedDslTest`; the
+  ddd, kt, mybatis, mongo and kt-mongo templates' models and tests; annotation guide (3.2, 3.4.1, 3.4.2 new, 3.8, 8),
+  DSL, dev and env guides - en and ko.
