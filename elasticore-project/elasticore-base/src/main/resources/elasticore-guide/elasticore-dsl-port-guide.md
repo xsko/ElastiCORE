@@ -1001,6 +1001,50 @@ port:
 - The server stub (`...Provider`) takes and returns the messages. The 3.0 client took and returned the messages for every
   type (elasticore-migration-guide.md, "3.0 → 3.1").
 
+### Server streaming
+
+A `return:` written as a `.proto` writes it - `stream` before the type - sends that message many times. One unary message
+carries up to gRPC's default 4 MB, so a file goes back in chunks.
+
+```yaml
+port:
+  FileServeGrpcService:
+    meta: proto @server @client
+    methods:
+      fetch:
+        meta: method -- sends the file in chunks
+        params:
+          input: FileFetchReq
+        return: stream FileChunk
+```
+
+```proto
+rpc fetch (FileFetchReq) returns (stream FileChunk);
+```
+
+```java
+// client
+public Iterator<FileChunk> fetch(FileFetchReq request) {
+    Iterator<FileChunk> response = stub().fetch(request);
+    return response;
+}
+
+// server stub
+@Override
+public void fetch(FileFetchReq request, StreamObserver<FileChunk> responseObserver) {
+    // TODO: implement for gRPC service - onNext for each message, then onCompleted
+}
+```
+
+- The `stream` is on the rpc, not on the type: the message collected is `FileChunk` itself.
+- The client returns the stub's own `Iterator`, read one message at a time - **not** the `dto:` class, even for a plain
+  DTO: converting every message of a stream copies each one, which is what streaming was there to avoid. Declaring a
+  plain `dto:` type as a streaming return says so with a warning; mark it `@proto` to say it in the model.
+- The server stub keeps its signature - the observer already takes many messages - and calls `onNext` for each one
+  before `onCompleted`.
+- Client streaming and bidirectional streaming are not read: `stream` is taken on the return type only.
+- `stream` on a port that is not a `proto` port is a warning, and the type is left as written.
+
 ### Build setup for gRPC
 
 The generated server and client name the classes `protoc` generates from the `.proto` (`UserGrpcServiceGrpc`, the messages),

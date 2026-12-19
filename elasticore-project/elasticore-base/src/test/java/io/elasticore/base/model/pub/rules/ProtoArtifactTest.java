@@ -115,6 +115,31 @@ public class ProtoArtifactTest {
         assertEquals(expected, out);
     }
 
+    /**
+     * A service whose rpc sends its output message many times - the file
+     * transfer a unary call cannot carry, gRPC's default message limit being
+     * 4 MB (issue 462).
+     */
+    private ProtoServiceSpec fileServeService() {
+        EntitySpec input = new EntitySpec("FileFetchReq").addField(loader.parse("storedFileName", "string"));
+        EntitySpec chunk = new EntitySpec("FileChunk").addField(loader.parse("data", "byte[]"));
+
+        return new ProtoServiceSpec("FileServePortService", "io.elasticore.blueprint.proto")
+                .rpc("fetch", "FileFetchReq", "FileChunk", null, true, null, null, true)
+                .message(input)
+                .message(chunk);
+    }
+
+    @Test
+    public void serverStreamingRpc_returnsStreamOfItsOutputMessage() {
+        String out = render(fileServeService(), engine());
+
+        assertTrue(out.contains("  rpc fetch (FileFetchReq) returns (stream FileChunk);\n"), out);
+        // The stream is on the rpc, not on the type: the message collected is FileChunk.
+        assertTrue(out.contains("message FileChunk {"), out);
+        assertFalse(out.contains("message stream"), out);
+    }
+
     @Test
     public void noTrailingWhitespaceOnAnyLine() {
         String out = render(carInfoService(), engine());

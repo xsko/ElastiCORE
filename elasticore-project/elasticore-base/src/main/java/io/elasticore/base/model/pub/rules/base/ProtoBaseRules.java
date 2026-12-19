@@ -48,7 +48,9 @@ public class ProtoBaseRules implements CodeRules {
                     c.line(FUNCS, "// %s", dl);
                 }
             }
-            c.line(FUNCS, "rpc %s (%s) returns (%s);", r.name(), r.inputType(), r.outputType());
+            // A server-streaming rpc returns its message many times: "returns (stream X)".
+            String output = r.serverStreaming() ? String.format("stream %s", r.outputType()) : r.outputType();
+            c.line(FUNCS, "rpc %s (%s) returns (%s);", r.name(), r.inputType(), output);
         }
     }
 

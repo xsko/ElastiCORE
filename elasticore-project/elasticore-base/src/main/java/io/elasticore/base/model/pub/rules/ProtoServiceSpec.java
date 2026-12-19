@@ -28,6 +28,7 @@ public final class ProtoServiceSpec {
         private final boolean parameter;
         private final String inputDto;
         private final String outputDto;
+        private final boolean serverStreaming;
 
         Rpc(
                 String name,
@@ -37,6 +38,18 @@ public final class ProtoServiceSpec {
                 boolean parameter,
                 String inputDto,
                 String outputDto) {
+            this(name, inputType, outputType, description, parameter, inputDto, outputDto, false);
+        }
+
+        Rpc(
+                String name,
+                String inputType,
+                String outputType,
+                String description,
+                boolean parameter,
+                String inputDto,
+                String outputDto,
+                boolean serverStreaming) {
             this.name = name;
             this.inputType = inputType;
             this.outputType = outputType;
@@ -44,6 +57,7 @@ public final class ProtoServiceSpec {
             this.parameter = parameter;
             this.inputDto = inputDto;
             this.outputDto = outputDto;
+            this.serverStreaming = serverStreaming;
         }
 
         public String name() { return name; }
@@ -68,6 +82,16 @@ public final class ProtoServiceSpec {
         /** The DTO class (full name) the client's method returns instead of the output message; null as inputDto. */
         public String outputDto() {
             return outputDto;
+        }
+
+        /**
+         * Whether the DSL declared the return type as {@code stream X}: the
+         * rpc sends the output message many times, as a .proto writes
+         * {@code returns (stream X)}. The output type is X itself, so the
+         * messages a service collects do not change.
+         */
+        public boolean serverStreaming() {
+            return serverStreaming;
         }
     }
 
@@ -108,7 +132,20 @@ public final class ProtoServiceSpec {
             boolean parameter,
             String inputDto,
             String outputDto) {
-        rpcs.add(new Rpc(name, inputType, outputType, description, parameter, inputDto, outputDto));
+        return rpc(name, inputType, outputType, description, parameter, inputDto, outputDto, false);
+    }
+
+    /** An rpc as above, which sends its output message many times when serverStreaming. */
+    public ProtoServiceSpec rpc(
+            String name,
+            String inputType,
+            String outputType,
+            String description,
+            boolean parameter,
+            String inputDto,
+            String outputDto,
+            boolean serverStreaming) {
+        rpcs.add(new Rpc(name, inputType, outputType, description, parameter, inputDto, outputDto, serverStreaming));
         return this;
     }
 

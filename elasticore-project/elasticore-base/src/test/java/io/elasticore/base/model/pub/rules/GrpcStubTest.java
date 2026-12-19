@@ -168,6 +168,64 @@ public class GrpcStubTest {
         assertFalse(out.contains("Mapper.of("), out);
     }
 
+    // ---- server streaming (issue 462) ----------------------------------
+
+    /**
+     * An rpc that sends its output message many times: the file a unary call
+     * cannot carry, gRPC's default message limit being 4 MB.
+     */
+    private ProtoServiceSpec streaming() {
+        return new ProtoServiceSpec("FileServeGrpcService", "kr.co.acme.grpc")
+                .rpc("fetch", "FileFetchReq", "FileChunk", "sends the file in chunks", true, null, null, true)
+                .server(true)
+                .client(true, null);
+    }
+
+    /** The provider's signature is unchanged - the observer already takes many messages. */
+    @Test
+    public void javaProvider_ofAStreamingRpcSendsEachMessage() {
+        String out = render(streaming(), "grpc_svc_provider", SourceCode.TemplateSet.COMPATIBLE);
+
+        assertTrue(
+                out.contains(
+                        "public void fetch(FileFetchReq request," + " StreamObserver<FileChunk> responseObserver) {"),
+                out);
+        assertTrue(
+                out.contains("// TODO: implement for gRPC service - onNext for each message, then onCompleted"), out);
+    }
+
+    /** The client hands back the stub's own Iterator: one message read at a time. */
+    @Test
+    public void javaClient_ofAStreamingRpcReturnsAnIterator() {
+        String out = render(streaming(), "grpc_svc_client", SourceCode.TemplateSet.COMPATIBLE);
+
+        assertTrue(
+                out.contains(String.join(
+                        "\n",
+                        "    public Iterator<FileChunk> fetch(FileFetchReq request) {",
+                        "        Iterator<FileChunk> response = blockingStub.fetch(request);",
+                        "        return response;",
+                        "    }")),
+                out);
+        assertTrue(out.contains("import java.util.Iterator;"), out);
+        assertFalse(out.contains("Mapper.of("), out);
+    }
+
+    @Test
+    public void kotlinClient_ofAStreamingRpcReturnsAnIterator() {
+        String out = render(streaming(), "grpc_svc_client", SourceCode.TemplateSet.KOTLIN);
+
+        assertTrue(
+                out.contains(String.join(
+                        "\n",
+                        "    fun fetch(request: FileFetchReq): Iterator<FileChunk> {",
+                        "        val response = stub().fetch(request)",
+                        "        return response",
+                        "    }")),
+                out);
+        assertFalse(out.contains("Mapper.of("), out);
+    }
+
     /** An rpc with no parameter takes none; the client sends the empty message itself. */
     @Test
     public void javaClient_takesNothingForAnRpcWithoutParameter() {
