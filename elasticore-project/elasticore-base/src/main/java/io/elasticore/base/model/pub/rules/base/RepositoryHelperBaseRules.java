@@ -76,7 +76,7 @@ public class RepositoryHelperBaseRules implements CodeRules {
             }
             // An entity that inherits its key still has one: 2.x asks the
             // entity for its pk field, which resolves through the parent.
-            if (e.pkField() == null && !hasInheritedKey(e)) continue;
+            if (e.pkFieldsOrInherited().isEmpty()) continue;
             if (e.hasMeta("embeddable")) continue;
             // The v3 and Kotlin runs write a repository only for an entity
             // with a service, or @repository, and a key of its own
@@ -99,14 +99,6 @@ public class RepositoryHelperBaseRules implements CodeRules {
 
         // With nothing to inject there is no helper worth writing.
         if (!c.hasVarLines("repositoryList")) c.dontMake();
-    }
-
-    /** Whether a key reaches the entity through what it extends. */
-    private boolean hasInheritedKey(EntitySpec e) {
-        for (io.elasticore.base.model.pub.rules.FieldSpec f : e.allFields()) {
-            if (f.hasDsl("id") || f.hasDsl("pk")) return true;
-        }
-        return false;
     }
 
     /** A declaration followed by the blank separator 2.x writes after each. */

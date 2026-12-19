@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules;
 
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.module.AbstractModelLoader;
+import io.elasticore.base.model.pub.rules.base.RepositoryBaseRules;
 import io.elasticore.base.model.pub.rules.base.RepositoryHelperBaseRules;
 import org.junit.jupiter.api.Test;
 
@@ -123,6 +124,58 @@ public class RepositoryHelperTest {
         String out = render(d);
         assertFalse(out.contains("AddressRepository"), out);
         assertTrue(out.contains("private final OrderRepository order;"), out);
+    }
+
+    /** Supplier @extend(Company): no key of its own, Company's companyId inherited. */
+    private EntitySpec extendChild() {
+        Field grade = loader.parse("grade", "string(10)");
+        return new EntitySpec("Supplier")
+                .meta("expose", "20")
+                .pkg("repository", "p.repository")
+                .pkg("entity", "p.entity")
+                .addField(grade)
+                .addAllField(grade)
+                .addAllField(loader.parse("companyId", "string(15) @id"));
+    }
+
+    private DomainSpec withExtendChild() {
+        return new DomainSpec("crm", "Crm")
+                .pkg("repository", "p.repository")
+                .pkg("entity", "p.entity")
+                .entity(keyed("Company").meta("expose", "20"))
+                .entity(extendChild());
+    }
+
+    /**
+     * An @extend child of an entity with a key has a repository in 2.x, the key it inherits its identity, and the
+     * 2.x-compatible helper injects it. The 3.0 run writes no repository for such a child, and its helper does not
+     * name one (issue 475).
+     */
+    @Test
+    public void anExtendChildThatInheritsAKey_isInjectedInThe2xCompatibleHelperOnly() {
+        String compatible = render(withExtendChild());
+        assertTrue(compatible.contains("private final SupplierRepository supplier;"), compatible);
+        String v3 = new RuleEngine()
+                .templateSet(SourceCode.TemplateSet.V3)
+                .register(new RepositoryHelperBaseRules())
+                .run(withExtendChild(), "repositoryHelper")
+                .render();
+        assertTrue(v3.contains("private final CompanyRepository company;"), v3);
+        assertFalse(v3.contains("SupplierRepository"), v3);
+    }
+
+    /** The repository the 2.x-compatible helper injects is written with the key the child inherits. */
+    @Test
+    public void anExtendChildsRepository_isIdentifiedByTheKeyItInherits() {
+        String out = new RuleEngine()
+                .register(new RepositoryBaseRules())
+                .run(extendChild(), "repository")
+                .render();
+
+        assertTrue(
+                out.contains("public interface SupplierRepository extends JpaRepository<Supplier,String>,"
+                        + " JpaSpecificationExecutor<Supplier> {"),
+                out);
     }
 
     /** An entity of another domain is injected and imported by name. */

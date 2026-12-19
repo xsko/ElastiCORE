@@ -4,6 +4,7 @@ import io.elasticore.base.model.core.Items;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.SourceCode;
@@ -26,10 +27,15 @@ public class RepositoryBaseRules implements CodeRules {
 
     @Rule(value = "repo-vars", target = "repository", order = 10)
     void vars(EntitySpec e) {
-        // Composite keys (@IdClass) use the generated <Entity>Identity class.
-        String identity = e.pkCount() > 1
-                ? String.format("%sIdentity", e.getName())
-                : ctx(e).syntax().typeName(e.pkField().typeName());
+        // Composite keys (@IdClass) use the generated <Entity>Identity class. An
+        // @extend child without a key of its own is identified by the one it
+        // inherits, as 2.x does (issue 475), and a composite one by its parent's
+        // Identity class, the one written (issue 509); only the 2.x-compatible
+        // run writes a repository for such a child.
+        List<FieldSpec> keys = e.pkFieldsOrInherited();
+        String identity = keys.size() > 1
+                ? e.identityClassName()
+                : ctx(e).syntax().typeName(keys.get(0).typeName());
 
         ctx(e).var("packageName", e.pkg("repository"))
               .var("entityPackageName", e.pkg("entity"))

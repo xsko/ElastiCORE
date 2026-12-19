@@ -119,7 +119,10 @@ public class ControllerBaseRules implements CodeRules {
     /**
      * Path, parameter list and argument list of the by-id endpoints. Every
      * primary key field takes part, so a composite key produces
-     * "/{a}/{b}" and a two-argument signature.
+     * "/{a}/{b}" and a two-argument signature. An @extend child without a
+     * key of its own is addressed by the one it inherits, as 2.x does and as
+     * its service is (issue 475); only the 2.x-compatible run writes a
+     * controller for such a child.
      */
     private void primaryKeyVars(SourceCode c, EntitySpec e) {
         StringBuilder path = new StringBuilder();
@@ -131,8 +134,7 @@ public class ControllerBaseRules implements CodeRules {
         String singlePrimitivePkType = "";
         int pkCount = 0;
 
-        for (FieldSpec f : e.fields()) {
-            if (!f.hasDsl("id") && !f.hasDsl("pk")) continue;
+        for (FieldSpec f : e.pkFieldsOrInherited()) {
             pkCount++;
 
             if (path.length() > 0) {
@@ -151,8 +153,9 @@ public class ControllerBaseRules implements CodeRules {
             isSinglePrimitivePk = true;
             singlePrimitivePkType = pkType;
         } else if (pkCount > 1) {
-            // A composite key is addressed through its generated identity class.
-            pkType = String.format("%sIdentity", e.getName());
+            // A composite key is addressed through its generated identity class: an
+            // inheriting child's is its parent's (issue 509).
+            pkType = e.identityClassName();
         }
 
         c.var("pkPathInfo", path.toString())

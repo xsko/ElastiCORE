@@ -136,4 +136,29 @@ public class ControllerVariableTest {
                 "@PathVariable(\"empId\") String empId ,@PathVariable(\"projectCode\") String projectCode"), out);
         assertTrue(out.contains("findById(empId ,projectCode)"), out);
     }
+
+    /**
+     * An @extend child of an entity with a key has none of its own: it is addressed by the key it inherits, as
+     * 2.x addresses it (Entity.getPkField), and as its service already is (issue 475). Without it the by-id
+     * endpoints took no argument and called findById() and deleteById(), which the service does not have.
+     */
+    @Test
+    public void extendChild_isAddressedByTheKeyItInherits() {
+        Field grade = loader.parse("grade", "string(10)");
+        EntitySpec e = base("Supplier")
+                .meta("expose", "20")
+                .pageable(true)
+                .addField(grade)
+                .addAllField(grade)
+                .addAllField(loader.parse("companyId", "string(15) @id"));
+
+        String out = render(e);
+        assertTrue(out.contains("@GetMapping(\"/{companyId}\")"), out);
+        assertTrue(out.contains("findById(@PathVariable(\"companyId\") String companyId)"), out);
+        assertTrue(out.contains("supplierService.findById(companyId)"), out);
+        assertTrue(out.contains("@DeleteMapping(\"/{companyId}\")"), out);
+        assertTrue(out.contains("delete(@PathVariable(\"companyId\") String companyId)"), out);
+        assertTrue(out.contains("supplierService.deleteById(companyId)"), out);
+        assertFalse(out.contains("findById()"), out);
+    }
 }

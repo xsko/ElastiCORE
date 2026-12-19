@@ -4188,7 +4188,11 @@ public final class RulesGenRunner {
 
         // Every entity with a key has a repository in 2.x: the loader gives
         // each one a repository model whether repository.yml names it or not.
-        if (hasPk) {
+        // 2.x finds the key of a child without one of its own in its parent
+        // (Entity.getPkField) - an @extend child, or a @rollup child of its
+        // target - and writes such a child a repository and serves it by that
+        // key (issue 475). The 3.0 code above writes none for it.
+        if (!spec.pkFieldsOrInherited().isEmpty()) {
             emit(spec, "repository",
                     ArtifactTarget.java(model.getNamespace("repository"),
                             String.format("%sRepository", name)),

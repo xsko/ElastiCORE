@@ -681,6 +681,21 @@ public final class EntitySpec {
     }
 
     /**
+     * The key 2.x finds for the entity (Entity.getPkField): its own primary key
+     * fields or, when it declares none, those it inherits through @extend, so
+     * that a child of an entity with a key is addressed by that key.
+     */
+    public List<FieldSpec> pkFieldsOrInherited() {
+        List<FieldSpec> own = pkFields();
+        if (!own.isEmpty()) return own;
+        List<FieldSpec> inherited = new ArrayList<FieldSpec>();
+        for (FieldSpec f : allFields()) {
+            if (f.hasDsl("id") || f.hasDsl("pk")) inherited.add(f);
+        }
+        return inherited;
+    }
+
+    /**
      * The class a composite key is written as: the entity's own &lt;Entity&gt;Identity, or, for an entity without a key
      * of its own (an @extend or @rollup child), that of the model that declared every key field it inherits -
      * Hibernate gives a child its root's id type, and only the root's class is written. 2.x named a
