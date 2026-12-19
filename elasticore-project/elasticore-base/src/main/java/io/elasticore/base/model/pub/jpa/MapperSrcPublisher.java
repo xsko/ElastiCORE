@@ -1196,7 +1196,11 @@ public class MapperSrcPublisher extends SrcFilePublisher {
             entity = this.publisher.getECoreModelContext().findModelComponent(fromClassNm, Entity.class);
         }
         if(entity!=null) {
-            if(entity.getMetaInfo().hasMetaAnnotation(EntityAnnotation.META_EMBEDDABLE))
+            // An @embeddable has none - unless a field holds its DTO as a list, which maps
+            // through to<X>DTOList: without them the mapper did not compile (issue 475).
+            String dtoClassNm = isEntityTarget ? fromClassNm : toClassNm;
+            if (entity.getMetaInfo().hasMetaAnnotation(EntityAnnotation.META_EMBEDDABLE)
+                    && !ListMappedDtos.of(this.publisher.getECoreModelContext()).contains(dtoClassNm))
                 isEnableList = false;
         }
 

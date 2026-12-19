@@ -2262,6 +2262,10 @@ public final class RulesGenRunner {
                 String text = specCode.isMake() ? specCode.renderBlock("spec") : "";
                 if (!text.isEmpty()) mapperSpecSections.add(text);
             } else {
+                // Whether a field holds an embeddable's DTO as a list, which keeps its list methods.
+                if (spec.isEmbeddableType(entityName)) {
+                    spec.knownListMappedDtos(io.elasticore.base.model.pub.jpa.ListMappedDtos.of(runModels));
+                }
                 SourceCode code = sectionEngine("jpa-mapper",
                         kotlin ? "jpa-mapper-assemble-kt" : "jpa-mapper-assemble")
                         .run(spec, "mapper");

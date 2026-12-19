@@ -81,9 +81,10 @@ public class MapperAssembleRules implements CodeRules {
                 .line(fwd, "        return to;")
                 .line(fwd, "    }");
         // 2.x writes no list methods for an @embeddable (MapperSrcPublisher), and the
-        // 2.x-compatible mapper neither (issue 475). The 3.0 ones keep them: a
-        // List<X> @dtype(List<XDTO>) field maps through toXDTOList.
-        boolean lists = !(code.compatible() && e.isEmbeddableType(en));
+        // 2.x-compatible mapper neither (issue 475) - unless a field holds its DTO as a
+        // list: List<X> @dtype(List<XDTO>) maps through toXDTOList, and without it the
+        // mapper did not compile. The 3.0 ones always keep them.
+        boolean lists = !(code.compatible() && e.isEmbeddableType(en)) || e.isListMappedDto(dto);
         if (lists) {
             code.line(fwd, SEP)
                     .line(fwd, SEP)

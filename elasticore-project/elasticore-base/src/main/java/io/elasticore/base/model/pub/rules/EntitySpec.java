@@ -1937,6 +1937,20 @@ public final class EntitySpec {
         return embeddables.containsKey(typeName);
     }
 
+    /** The DTOs some DTO field holds as a list, mapped through to&lt;X&gt;List (ListMappedDtos). */
+    private final java.util.Set<String> listMappedDtos = new java.util.HashSet<String>();
+
+    /** Registers the DTOs some DTO field holds as a list. */
+    public EntitySpec knownListMappedDtos(java.util.Collection<String> dtoNames) {
+        listMappedDtos.addAll(dtoNames);
+        return this;
+    }
+
+    /** Whether some DTO field holds the DTO as a list, so the mapper converts it through to&lt;X&gt;List. */
+    public boolean isListMappedDto(String dtoName) {
+        return listMappedDtos.contains(dtoName);
+    }
+
     /** Field names of an @embeddable type, in declaration order. */
     public java.util.List<String> embeddableFieldNames(String typeName) {
         java.util.List<String> list = embeddables.get(typeName);

@@ -71,6 +71,22 @@ public class InheritedKeyTest {
             "      grade: string(10)",
             "");
 
+    /** An embeddable whose DTO a field holds as a list: the mapper converts it through toBusinessInfoDTOList. */
+    private static final String LIST_MODEL = String.join(
+            "\n",
+            "entity:",
+            "  BusinessInfo:",
+            "    meta: entity @embeddable @dto",
+            "    fields:",
+            "      bizNo: string(13)",
+            "      bizNm: string(100)",
+            "  Company:",
+            "    meta: entity @expose",
+            "    fields:",
+            "      companyId: string(15) @id",
+            "      infos: List<BusinessInfo> @ElementCollection @dtype(List<BusinessInfoDTO>)",
+            "");
+
     private static final List<File> projects = new ArrayList<File>();
 
     @AfterAll
@@ -107,6 +123,45 @@ public class InheritedKeyTest {
             files.add(() -> assertEquals(unstamped(found(legacy, file)), unstamped(found(compatible, file)), file));
         }
         org.junit.jupiter.api.Assertions.assertAll(files);
+        String mapper = found(compatible, "CrmMapper.java");
+        assertFalse(mapper.contains("toBusinessInfoDTOList"), mapper);
+        assertFalse(mapper.contains("toBusinessInfoList"), mapper);
+    }
+
+    /**
+     * An embeddable's DTO held as a list maps through toBusinessInfoDTOList. The 2.x generator wrote that call and
+     * no such method for an @embeddable, and the 2.x-compatible output followed it (#492): the mapper did not compile.
+     * Both now keep the embeddable's list methods when a field holds its DTO as a list; the 3.0 code always had them.
+     */
+    @Test
+    public void anEmbeddableHeldAsAListKeepsItsListMethods() throws Exception {
+        File legacy = project(LIST_MODEL);
+        extract(legacy);
+        File compatible = project(LIST_MODEL);
+        assertEquals(0, run(compatible, "elasticore.rules.v2"));
+        File v3 = project(LIST_MODEL);
+        assertEquals(0, run(v3, "elasticore.rules.v3"));
+
+        String call = "setVal(from.getInfos(), to::setInfos, isSkipNull, e->toBusinessInfoDTOList(e,c));";
+        String toDtos = "public static List<BusinessInfoDTO> toBusinessInfoDTOList(List<BusinessInfo> fromList,"
+                + " MappingContext c){";
+        String toValues = "public static List<BusinessInfo> toBusinessInfoList(List<BusinessInfoDTO> fromList,"
+                + " MappingContext c){";
+        List<org.junit.jupiter.api.function.Executable> checks =
+                new ArrayList<org.junit.jupiter.api.function.Executable>();
+        for (final File project : new File[] {legacy, compatible, v3}) {
+            checks.add(() -> {
+                String mapper = found(project, "CrmMapper.java");
+                assertTrue(mapper.contains(call), mapper);
+                assertTrue(mapper.contains(toDtos), mapper);
+                assertTrue(mapper.contains(toValues), mapper);
+            });
+        }
+        checks.add(() -> assertEquals(
+                unstamped(found(legacy, "CrmMapper.java")),
+                unstamped(found(compatible, "CrmMapper.java")),
+                "CrmMapper.java"));
+        org.junit.jupiter.api.Assertions.assertAll(checks);
     }
 
     @Test
