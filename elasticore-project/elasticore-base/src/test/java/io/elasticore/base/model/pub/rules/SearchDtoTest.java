@@ -144,6 +144,26 @@ public class SearchDtoTest {
         assertTrue(render(e).contains("private String statusesItem;"), render(e));
     }
 
+    // ---- the type of a property ----------------------------------------------
+
+    /**
+     * A field a search DTO declares itself with a @dtype is searched by that DTO in the 3.0 output (issue 483).
+     * 2.x declares every search property with the model's type (SearchDtoSrcFilePublisher), and so does the
+     * 2.x-compatible output (issue 475).
+     */
+    @Test
+    public void dtoType_compatibleOutputKeepsTheModelType() {
+        EntitySpec e =
+                srch("Supplier").addField(loader.parse("bizInfo", "BusinessInfo @dtype(BusinessInfoDTO) @search(eq)"));
+        e.fields().get(0).declaredInDto(true);
+
+        String compatible = render(e);
+        assertTrue(compatible.contains("private BusinessInfo bizInfo;"), compatible);
+        assertFalse(compatible.contains("BusinessInfoDTO"), compatible);
+        String clean = renderClean(e);
+        assertTrue(clean.contains("private BusinessInfoDTO bizInfo;"), clean);
+    }
+
     // ---- aliases -----------------------------------------------------------
 
     /** A second value in the condition names the property the caller sends. */

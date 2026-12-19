@@ -27,13 +27,15 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  */
 public class SearchDtoBaseRules implements CodeRules {
 
-
     /**
      * A field that names its DTO type is declared with that type: a relation
-     * appears as the counterpart's DTO, not as the entity.
+     * appears as the counterpart's DTO, not as the entity. 2.x declares every
+     * search property with the model's type (SearchDtoSrcFilePublisher), and
+     * so does the 2.x-compatible output (issue 475).
      */
     @Rule(value = "srchdto-type", target = "srchdto", order = 1)
     void dtoType(EntitySpec e, FieldSpec f) {
+        if (ctx(e).compatible()) return;
         String declared = f.dtoTypeName();
         if (inheritedKeepsTheModelType(e, f)) return;
         if (searchedByTheModelType(e, f)) return;

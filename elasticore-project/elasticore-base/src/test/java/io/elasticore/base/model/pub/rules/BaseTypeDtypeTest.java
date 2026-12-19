@@ -456,7 +456,7 @@ public class BaseTypeDtypeTest {
 
     /**
      * Over JPA too, but a bare @search whose @dtype is String keeps it: toSpec hands the value to setSpec(sp, name,
-     * String). The 2.x-compatible output keeps the @dtype.
+     * String). The 2.x-compatible output declares the model's type, as 2.x does (issue 475).
      */
     @Test
     public void jpaSearchesByTheModelTypeButABareSearchKeepsItsText() {
@@ -475,6 +475,6 @@ public class BaseTypeDtypeTest {
         assertFalse(kt.contains("Long"), kt);
 
         String old = search(SourceCode.TemplateSet.COMPATIBLE, e.config("mode", "mybatis"));
-        assertTrue(old.contains("private Integer code;"), old);
+        assertTrue(old.contains("private String code;"), old);
     }
 }

@@ -1055,7 +1055,9 @@ public final class SpecFactory {
                 }
             }
 
-            String declaredType = fs.dtoTypeName();
+            // A search DTO declares the model's type, as 2.x does (srchdto-type
+            // in the 2.x-compatible output, the only one that reads this list).
+            String declaredType = searchable ? null : fs.dtoTypeName();
             if (declaredType != null && !declaredType.isEmpty()) {
                 String pkg = componentPackage(declaredType);
                 if (pkg != null) shadow.add(pkg + ".*");
