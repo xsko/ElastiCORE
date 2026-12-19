@@ -1488,8 +1488,12 @@ entity:
   DTO 가 담는 것은 그런 행뿐입니다); 엔티티의 키; `@sort` 기본 정렬(정렬을 적지 않은 검색은 이미 그 순서로 답합니다.
   응답이 보여 주지 않는 값이면 DSL 경고).
 - 보여 주지 않으므로 정렬하지 않는 것: `@password`, `@writeonly` / `@nooutput`, `@jsonignore`(또는 네이티브 `@dto:` 의 `JsonIgnore` /
-  `WRITE_ONLY`), 가려서 쓰는 값(`@Mask`), 읽기 뷰가 없는 `@view`(jsonview 를 켰을 때), 비밀번호를 읽는 `@ref`, 응답이 담지 않는 조인 행의 모든 값. 목록(List)으로는 정렬하지 않습니다. `@sensitive`,
-  `@encrypt` 값은 응답에 보이므로 정렬됩니다(암호화한 컬럼은 암호문 순서).
+  `WRITE_ONLY`), 가려서 쓰는 값(`@Mask`), 읽기 뷰가 없는 `@view`(jsonview 를 켰을 때), 비밀번호를 읽는 `@ref`, 응답이 담지 않는 조인 행의 모든 값. 목록(List)으로는 정렬하지 않습니다. `@sensitive`
+  값은 응답에 보이므로 정렬됩니다.
+- 응답에 보여도 정렬하지 않는 것: `@encrypt` 값(행 자신의 값, 조인 행의 값, 그 값을 읽는 `@ref`)과 그 블라인드 인덱스
+  (`phoneBidx`). 컬럼에는 IV 가 매번 다른 암호문이 들어 있어 순서가 값의 순서가 아니므로, 같은 400 `no-such-property`
+  (`The search cannot be sorted by 'phone'; ...`)로 거절합니다. 암호화 값으로 정한 `@sort` 기본 정렬은 그대로 두고
+  (정렬을 적지 않은 검색은 이미 그 순서로 답합니다) DSL 경고를 냅니다.
 - 엔티티에 없는 속성도 같은 답을 받으므로, 거절만으로는 숨긴 속성과 없는 속성을 구별할 수 없습니다. JPA 는 전에도 그 경우
   `no-such-property` 로 답했고, MyBatis 와 MongoDB 는 `bad-request` 와 `X cannot be sorted by ...` 로 답했습니다.
 - 응답이 보여 주지 않는 조인 값으로 정렬하려면 보여 주십시오: DTO 에 `customerEmail: string @ref(customer.email)` 를 두면
@@ -2926,7 +2930,10 @@ Customer:
   애그리거트 멤버의 검색되는 암호화 필드; Kotlin 에서 클래스와 그 부모 양쪽에 둔 검색되는 암호화 필드
   (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); 암호화 필드를 같음 외로 찾거나
   엔티티의 `@search(eq)` 없이 찾는 선언한 검색 DTO; MongoDB; 값을 보낸 그대로 저장할 2.x 호환 출력과
-  2.x 생성기. 암호화 컬럼으로 정렬하면 암호문 순서로 정렬됩니다.
+  2.x 생성기.
+- **정렬하지 않음:** 검색의 `sortCode` / `sortColumn` 이 암호화 필드나 그 블라인드 인덱스를 가리키면 엔티티에 없는 속성처럼
+  400 `no-such-property` 로 답합니다. 컬럼의 순서는 값이 아니라 암호문의 순서입니다
+  ("검색이 정렬할 수 있는 것", 4.2.1).
 - **이미 있는 행** 은 평문을 담고 있고, 평문은 읽히지 않습니다 (`a stored value without a key version`). 새 코드가 요청을 받기
   전에 한 번 암호화합니다: (1) 컬럼을 넓히고 (`alter table customer alter column phone varchar(147)`) 인덱스와 함께
   `phone_bidx varchar(22)` 를 더합니다 - DDL / Flyway 출력에 둘 다 있습니다; (2) 애플리케이션의 키로, 각 행의 평문을

@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -215,6 +216,47 @@ public class EncryptFieldTest {
             assertTrue(ddl.contains("phone VARCHAR(147)"), ddl);
             assertTrue(ddl.contains("phone_bidx VARCHAR(22)"), ddl);
         }
+    }
+
+    /**
+     * Issue 378: a sort by an encrypted value is refused as one by a property the entity does not have (400
+     * no-such-property) - its column sorts by the ciphertext, not by the value. The search DTO's sortable list leaves
+     * out the encrypted fields and their blind indexes, Java and Kotlin, JPA and MyBatis, every architecture.
+     */
+    @Test
+    public void aSortByAnEncryptedValueIsNotListed() throws Exception {
+        String model = MODEL.substring(0, MODEL.indexOf("    states:"));
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+                    String at = mode + "-" + language + "-" + architecture;
+                    File project =
+                            run("elcore-enc-sort-" + at, architecture, language, mode, model, false, 0, new String[1]);
+                    String srch = found(project, "EnMemberSrchDTO." + ("kotlin".equals(language) ? "kt" : "java"));
+                    List<String> listed = sortable(srch);
+                    java.util.Collections.sort(listed);
+                    assertEquals(Arrays.asList("memberId", "name", "status"), listed, at + "\n" + srch);
+                }
+            }
+        }
+    }
+
+    /** The properties a generated search DTO lists as sortable, Java or Kotlin. */
+    private static List<String> sortable(String srch) {
+        int from = srch.indexOf("SORTABLE_PROPERTIES =");
+        String end = ")));";
+        if (from < 0) {
+            from = srch.indexOf("fun sortableProperties(): Set<String> = setOf(");
+            end = ")";
+            if (from >= 0) from = srch.indexOf('(', srch.indexOf("setOf", from)) + 1;
+        }
+        assertTrue(from >= 0, "no sortable list\n" + srch);
+        String list = srch.substring(from, srch.indexOf(end, from));
+        List<String> out = new ArrayList<String>();
+        java.util.regex.Matcher m =
+                java.util.regex.Pattern.compile("\"([^\"]+)\"").matcher(list);
+        while (m.find()) out.add(m.group(1));
+        return out;
     }
 
     @Test

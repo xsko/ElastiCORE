@@ -41,8 +41,11 @@ import java.util.Set;
  * </ul>
  * A value is not shown when it is write-only ({@code @writeonly}, {@code @nooutput}, {@code @password}),
  * left out of the JSON ({@code @jsonignore}), written masked (the runtime's {@code @Mask}), or kept out
- * of the read view ({@code @view} without r). A list is never sorted by. {@code @sensitive} and
- * {@code @encrypt} values are shown, so they sort (an encrypted column sorts by its ciphertext).
+ * of the read view ({@code @view} without r). A list is never sorted by. An {@code @encrypt} value is
+ * shown but never sorted by, nor is its blind index: its column holds ciphertext with a random IV, whose
+ * order is not the value's, and a cipher of the application's own could give the value's order away
+ * (issue 378) - a sort on it is refused as an unknown property is. {@code @sensitive} values are shown
+ * and stored as they are, so they sort.
  */
 final class SortablePaths {
 
@@ -88,8 +91,18 @@ final class SortablePaths {
                     t = t.substring(0, t.length() - 1).trim();
                 if (t.isEmpty()) continue;
                 // Every search without a sort answers in this order already, so a sort may name it;
-                // on a value no response shows, that order is said - with a warning.
-                if (!out.contains(t) && own != null && own.get(t) != null && hidden(own.get(t), "on")) {
+                // on a value no response shows, or an encrypted one, that order is said - with a warning.
+                Field named = own == null ? null : own.get(t);
+                if (!out.contains(t) && named != null && encrypted(named)) {
+                    io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                            "[%s] @sort(%s) of %s orders by %s, which is kept encrypted: every search without a"
+                                    + " sort answers in the order of its ciphertext, not of its value, and a sort may"
+                                    + " name it. Order by a value that is not encrypted.",
+                            entity.getIdentity().getDomainId(),
+                            defaultSort,
+                            entity.getIdentity().getName(),
+                            t));
+                } else if (!out.contains(t) && named != null && hidden(named, "on")) {
                     io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
                             "[%s] @sort(%s) of %s orders by %s, which no response shows: every search without a"
                                     + " sort answers in its order, and a sort may name it. Order by a shown value.",
@@ -123,7 +136,7 @@ final class SortablePaths {
         String mode = viewMode(dto, model);
         ListMap<String, Field> entityFields = entity == null ? null : entity.getAllFieldListMap();
         for (Field d : fields.getList()) {
-            if (d.hasAnnotation(EncryptRules.INDEX_OF) || d.getTypeInfo().isList() || hidden(d, mode)) continue;
+            if (encrypted(d) || d.getTypeInfo().isList() || hidden(d, mode)) continue;
             if (d.hasAnnotation(EntityAnnotation.META_DEFERRED) && deferred(d, entity, model, prefix, depth, out))
                 continue;
             String ref = d.getAnnotationValue("ref");
@@ -132,12 +145,13 @@ final class SortablePaths {
             boolean outside = ref != null && startsOutside(d, ref.trim(), entityFields);
             boolean ownColumn = outside && entityFields.get(d.getName()) != null;
             if (ref != null && !ref.trim().isEmpty() && !ownColumn) {
-                // A @ref that reads a @password is left out of the DTO (access-dto-ref-password).
-                if (!readsAPassword(entity, ref.trim(), model) && !outside) out.add(prefix + ref.trim());
+                // A @ref that reads a @password is left out of the DTO (access-dto-ref-password); one that
+                // reads an encrypted value is shown, decrypted, but its column sorts by the ciphertext.
+                if (!readsUnsortable(entity, ref.trim(), model) && !outside) out.add(prefix + ref.trim());
                 continue;
             }
             Field stored = entityFields == null ? null : entityFields.get(d.getName());
-            if (stored == null || stored.getTypeInfo().isList() || hidden(stored, mode)) continue;
+            if (stored == null || stored.getTypeInfo().isList() || hidden(stored, mode) || encrypted(stored)) continue;
             Entity target = entityNamed(stored.getTypeInfo().getDefaultTypeName(), model);
             if (target == null) {
                 out.add(prefix + d.getName());
@@ -147,7 +161,7 @@ final class SortablePaths {
                 ListMap<String, Field> parts = target.getAllFieldListMap();
                 if (parts == null) continue;
                 for (Field p : parts.getList()) {
-                    if (!p.getTypeInfo().isList() && !hidden(p, mode))
+                    if (!p.getTypeInfo().isList() && !hidden(p, mode) && !encrypted(p))
                         out.add(prefix + d.getName() + "." + p.getName());
                 }
             } else if (depth < DEPTH && carried(entity, target, model)) {
@@ -237,17 +251,17 @@ final class SortablePaths {
         return ServiceAccessRules.readLevel(text);
     }
 
-    /** Whether a @ref path, followed through the entity's relations, ends at a @password. */
-    // An empty segment finds no field, and the path reads no password: split as it is.
+    /** Whether a @ref path, followed through the entity's relations, ends at a @password or an encrypted value. */
+    // An empty segment finds no field, and the path reads no such value: split as it is.
     @SuppressWarnings("StringSplitter")
-    private static boolean readsAPassword(Entity entity, String ref, ECoreModel model) {
+    private static boolean readsUnsortable(Entity entity, String ref, ECoreModel model) {
         String[] path = DOTS.split(ref);
         Entity at = entity;
         for (int i = 0; i < path.length && at != null; i++) {
             ListMap<String, Field> fields = at.getAllFieldListMap();
             Field f = fields == null ? null : fields.get(path[i].trim());
             if (f == null) return false;
-            if (i == path.length - 1) return f.hasAnnotation("password");
+            if (i == path.length - 1) return f.hasAnnotation("password") || encrypted(f);
             at = entityNamed(
                     f.getTypeInfo().isList()
                             ? f.getTypeInfo().getCoreItemType()
@@ -275,6 +289,14 @@ final class SortablePaths {
         }
         String view = f.getAnnotationValue("view");
         return view != null && !view.trim().isEmpty() && !"false".equals(viewMode) && !readView(view);
+    }
+
+    /**
+     * Whether the value is kept encrypted ({@code @encrypt}) or is the blind index of one: shown or not, a sort
+     * on it is refused - the column's order is the ciphertext's, or the index's, never the value's.
+     */
+    private static boolean encrypted(Field f) {
+        return f.hasAnnotation(EncryptRules.ENCRYPT) || f.hasAnnotation(EncryptRules.INDEX_OF);
     }
 
     /** Whether a @view value names the read view: @view(cr), @view(create,read). */
