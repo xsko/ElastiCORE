@@ -1636,6 +1636,21 @@ public final class EntitySpec {
         return this;
     }
 
+    /**
+     * A search DTO's spec under MyBatis or MongoDB: the entity it searches, related as the mapper XML or the
+     * repository reads it - SearchFlags asks it whether that query can ask each @searchFlag. Null elsewhere.
+     */
+    private EntitySpec searchedEntity;
+
+    public EntitySpec searchedEntity(EntitySpec entity) {
+        this.searchedEntity = entity;
+        return this;
+    }
+
+    public EntitySpec searchedEntity() {
+        return searchedEntity;
+    }
+
     /** The entity a relation of this one points at, or null when it was not registered. */
     private final java.util.Map<String, String> softDeleteColumns = new java.util.HashMap<String, String>();
 

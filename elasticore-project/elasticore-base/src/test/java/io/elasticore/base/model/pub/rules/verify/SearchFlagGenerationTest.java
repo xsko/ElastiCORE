@@ -437,6 +437,91 @@ public class SearchFlagGenerationTest {
         assertTrue(xml.contains("<when test=\"s.hasIssuer\">AND t.issuer_person_id IS NOT NULL</when>"), xml);
     }
 
+    /** An embedded value, and a collection of another collection's documents: JPA asks both. */
+    static final String QUERY_REFUSED = String.join(
+            "\n",
+            "entity:",
+            "  Shelf:",
+            "    meta: entity @root @expose(20) @access(*=public)",
+            "    fields:",
+            "      shelfId: long @id @sequence",
+            "      label: string(20)",
+            "      kind: ShelfKind @searchFlag(noKind, isNull)",
+            "      address: Address @Embedded @searchFlag(noAddress, isNull)",
+            "      books: List<Book> @OneToMany(mappedBy=\"shelf\") @searchFlag(noBooks, isEmpty)",
+            "  Book:",
+            "    meta: entity @root @expose(20) @access(*=public)",
+            "    fields:",
+            "      bookId: long @id @sequence",
+            "      title: string(40)",
+            "      shelf: Shelf @ManyToOne",
+            "  Address:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      street: string(100)",
+            "      city: string(50)",
+            "enumeration:",
+            "  ShelfKind:",
+            "    meta: enum",
+            "    fields:",
+            "      code: string(2) @code",
+            "    enum:",
+            "      WALL: WA",
+            "      FREE: FR",
+            "");
+
+    /**
+     * A flag the mode's query cannot ask is left out everywhere - the search DTO, the TypeScript client, the query
+     * and its hasCondition - not only from the query: declared, a request that sends it beside another condition
+     * would search, update or delete by that other condition alone. MyBatis has no one column for an embedded value;
+     * MongoDB stores neither the embedded value as a value nor the books in the shelf's document.
+     */
+    @Test
+    public void aFlagTheQueryCannotAskIsLeftOutOfTheSearchDtoToo() throws Exception {
+        File jpa = generate(QUERY_REFUSED, "jpa", "layered", "java", false, false);
+        String jpaDto = found(jpa, "ShelfSrchDTO.java");
+        assertTrue(jpaDto.contains("private Boolean noAddress;"), jpaDto);
+        assertTrue(jpaDto.contains("private Boolean noBooks;"), jpaDto);
+
+        String[] log = new String[1];
+        File mb = generate(QUERY_REFUSED, "mybatis", "layered", "java", false, false, log);
+        assertTrue(
+                log[0].contains("Shelf.address: @searchFlag(noAddress, isNull) is left out under mode: mybatis"),
+                log[0]);
+        String mbDto = found(mb, "ShelfSrchDTO.java");
+        assertFalse(mbDto.contains("noAddress"), mbDto);
+        assertTrue(mbDto.contains("private Boolean noBooks;"), mbDto);
+        assertTrue(mbDto.contains("private Boolean noKind;"), mbDto);
+        assertFalse(found(mb, "ShelfRepository.java").contains("NoAddress"));
+        assertFalse(foundResource(mb, "ShelfRepository.xml").contains("noAddress"));
+
+        File mbTs = generate(QUERY_REFUSED, "mybatis", "layered", "java", true, false);
+        String ts = found(mbTs, "ShelfSrchDTO.ts");
+        assertFalse(ts.contains("noAddress"), ts);
+        assertTrue(ts.contains("noBooks?: boolean;"), ts);
+        assertTrue(ts.contains("noKind?: boolean;"), ts);
+
+        String[] mongoLog = new String[1];
+        File mongo = generate(QUERY_REFUSED, "mongo", "layered", "java", false, false, mongoLog);
+        for (String said : new String[] {
+            "Shelf.address: @searchFlag(noAddress, isNull) is left out under mode: mongo",
+            "Shelf.books: @searchFlag(noBooks, isEmpty) is left out under mode: mongo"
+        }) {
+            assertTrue(mongoLog[0].contains(said), said + "\n" + mongoLog[0]);
+        }
+        String mongoDto = found(mongo, "ShelfSrchDTO.java");
+        assertFalse(mongoDto.contains("noAddress"), mongoDto);
+        assertFalse(mongoDto.contains("noBooks"), mongoDto);
+        assertTrue(mongoDto.contains("private Boolean noKind;"), mongoDto);
+        assertFalse(found(mongo, "ShelfRepository.java").contains("NoBooks"));
+
+        File mongoKt = generate(QUERY_REFUSED, "mongo", "layered", "kotlin", false, false);
+        String mongoKtDto = found(mongoKt, "ShelfSrchDTO.kt");
+        assertFalse(mongoKtDto.contains("noAddress"), mongoKtDto);
+        assertFalse(mongoKtDto.contains("noBooks"), mongoKtDto);
+        assertTrue(mongoKtDto.contains("noKind"), mongoKtDto);
+    }
+
     // ---- 2.x and @search(isnull) ----------------------------------------------------------------
 
     @Test

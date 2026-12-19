@@ -1288,8 +1288,8 @@ Kotlin 은 `var notReturned: Boolean? = null` 과 같은 `toSpec` (`c.isEmpty(r.
 - **이름:** 속성 이름은 적은 그대로입니다 - 영문자·숫자·`_`, 소문자로 시작. 받지 않는 이름: 검색 DTO 에 이미 있는 이름(`memo`, `returnedDateFrom`, `pageSize`), Java·Kotlin 예약어(`class`, `is`, `object`), MyBatis XML 이 읽는 연산자(`and`, `or`, `lt`), 생성된 검색 코드가 쓰는 이름(`searchDTO`, `sp`, `r`, `q`, `c`, `s`).
 - **잘못 쓰면 경고만 하고 만들지 않음:** 이름이나 조건이 없는 플래그, 모르는 조건, `!` 필드·키·값 목록·상대 테이블이 키를 갖는 관계(`@OneToOne(mappedBy=...)` - 키를 가진 상대 쪽에 플래그를 둠)의 `isNull`/`isNotNull`, boolean 이 아닌 필드의 `isTrue`/`isFalse`, to-many 관계가 아닌 필드의 `isEmpty`/`isNotEmpty`, 받지 않는 이름, 검색 DTO 가 없는 엔티티(`@expose` 도 `@searchable(entity=...)` DTO 도 없음)의 플래그 - 빌드는 DSL 경고(`... @searchFlag(noTitle, isNull) is left out - title is required (!), so it is never empty.`)를 내고 그 플래그 없이 계속합니다.
 - **관계:** 이 테이블이 키를 갖는 관계(`@ManyToOne`, 키를 가진 `@OneToOne`)의 `isNull`/`isNotNull` 은 그 키 컬럼에 묻습니다 - `holder: Person @OneToOne @searchFlag(unheld, isNull)` -> JPA `c.isNull(r.get("holder"))`, MyBatis `t.holder_person_id IS NULL`.
-- **MyBatis:** `isEmpty`/`isNotEmpty` 는 상대가 키로 갖는 컬렉션(`@OneToMany(mappedBy=...)`)이고 키가 컬럼 하나인 엔티티여야 합니다. 그 밖은 DSL 경고(`... is left out under mode: mybatis - ...`)와 함께 빠집니다.
-- **MongoDB:** 문서의 값, 임베디드 값의 값, 참조 - 펼친 id(`productCode: string(12) @ref(product.productCode)`)로도, `@search(isnull)` 처럼. `isEmpty`/`isNotEmpty` 는 문서 안에 둔 멤버 배열. 그 밖은 DSL 경고와 함께 빠집니다.
+- **MyBatis:** `isEmpty`/`isNotEmpty` 는 상대가 키로 갖는 컬렉션(`@OneToMany(mappedBy=...)`)이고 키가 컬럼 하나인 엔티티여야 합니다. 그 밖은 DSL 경고(`... is left out under mode: mybatis - ...`)와 함께 빠집니다 - 검색 DTO, TypeScript client 에서도 빠지므로, 쿼리가 묻지 않는 조건을 요청이 보낼 수 없습니다(나머지 조건만으로 검색·수정·삭제되는 일 방지).
+- **MongoDB:** 문서의 값, 임베디드 값의 값, 참조 - 펼친 id(`productCode: string(12) @ref(product.productCode)`)로도, `@search(isnull)` 처럼. `isEmpty`/`isNotEmpty` 는 문서 안에 둔 멤버 배열. 그 밖은 MyBatis 처럼 DSL 경고와 함께 검색 DTO 에서도 빠집니다.
 - **2.x:** 2.x 생성기(`elcore`)와 2.x 호환 출력(`output = 'v2'`)은 플래그를 빼고 DSL 경고로 알립니다 - `elcore3` (v3) 로 생성합니다.
 
 ### 3.5 List 필드 + eq = Join 생성
