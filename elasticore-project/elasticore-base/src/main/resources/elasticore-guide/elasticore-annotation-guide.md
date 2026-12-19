@@ -1489,7 +1489,11 @@ with **400**, code `no-such-property`, before the query is built:
   (every search without a sort answers in it already; on a value no response shows it gets a DSL warning).
 - Not shown, so never sorted by: `@password`, `@writeonly` / `@nooutput`, `@jsonignore` (or a native `@dto:` `JsonIgnore` /
   `WRITE_ONLY`), a value written masked (`@Mask`), a `@view` without the read view (with jsonview on), a `@ref` to a password, and every value of a joined row the response does not carry. A list is
-  never sorted by. A `@sensitive` or `@encrypt` value is shown, so it sorts (an encrypted column by its ciphertext).
+  never sorted by. A `@sensitive` value is shown, so it sorts.
+- Shown but never sorted by: an `@encrypt` value - the row's own, a joined row's, a `@ref` to one - and its blind index
+  (`phoneBidx`). Its column holds ciphertext with a random IV, whose order is not the value's, so a sort by it is refused
+  with the same 400 `no-such-property` (`The search cannot be sorted by 'phone'; ...`). A `@sort` default order by an
+  encrypted value stays (every search without a sort answers in it already) and gets a DSL warning.
 - A property the entity does not have gets the same answer, so the refusal does not tell a hidden property from a missing one.
   JPA answered `no-such-property` for it before; MyBatis and MongoDB answered `bad-request` with `X cannot be sorted by ...`.
 - To sort by a joined value the response does not show, show it: `customerEmail: string @ref(customer.email)` in the DTO - then
@@ -2926,7 +2930,10 @@ Customer:
   than `digits`; a searched encrypted field on a member of an aggregate; in Kotlin, searched encrypted fields both in a class and in
   its parent (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); a declared search DTO that searches an encrypted field other
   than by equality, or one without the entity's `@search(eq)`; MongoDB; the 2.x-compatible output and the 2.x generator, which
-  would store the value as sent. Sorting by an encrypted column sorts its ciphertext.
+  would store the value as sent.
+- **Not sorted by:** a search's `sortCode` / `sortColumn` naming an encrypted field or its blind index answers 400
+  `no-such-property`, as a property the entity does not have does - the column's order is the ciphertext's, not the
+  value's ("What a search may sort by", 4.2.1).
 - **Rows that are already there** hold the plain value, which is not read (`a stored value without a key version`). Encrypt them once,
   before the new code serves requests: (1) widen the column (`alter table customer alter column phone varchar(147)`) and add
   `phone_bidx varchar(22)` with its index - the DDL / Flyway output has both; (2) with the application's keys, run a one-off job that

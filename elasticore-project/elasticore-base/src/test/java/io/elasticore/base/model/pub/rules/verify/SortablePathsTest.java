@@ -48,6 +48,7 @@ public class SortablePathsTest {
             "    fields:",
             "      city: string(40)",
             "      gateCode: string(10) @writeonly",
+            "      doorCode: string(10) @encrypt",
             "",
             "  SpBase:",
             "    meta: entity",
@@ -72,6 +73,7 @@ public class SortablePathsTest {
             "      openId: long @id @sequence",
             "      title: string(20)",
             "      secret: string(255) @password",
+            "      memo: string(40) @encrypt",
             "      guarded: SpGuarded @ManyToOne",
             "",
             "  SpPublic:",
@@ -92,6 +94,8 @@ public class SortablePathsTest {
             "      phone: string(20) @env:maskphone",
             "      hiddenRef: string(20) @env:hideref",
             "      writeOnly: string(20) @env:wonly",
+            "      mobile: string(20) @encrypt(digits) @s(eq)",
+            "      mobileBidx: string(22) @bidxof(mobile)",
             "      note: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty(\"note\")",
             "      guarded: SpGuarded @ManyToOne",
             "      open: SpOpen @ManyToOne",
@@ -124,6 +128,7 @@ public class SortablePathsTest {
             "      memberId: long @id @sequence",
             "      login: string(20)",
             "      secret: string(255) @password",
+            "      phone: string(20) @encrypt",
             "",
             "  SbE:",
             "    meta: entity",
@@ -165,6 +170,7 @@ public class SortablePathsTest {
             "      total: int",
             "      internal: string(20) @view(c)",
             "      visible: string(20) @view(cr)",
+            "      serialNo: string(30) @encrypt",
             "      member: SbMember @ManyToOne",
             "      members: List<SbMember> @OneToMany",
             "      address: SbAddress @Embedded",
@@ -178,6 +184,8 @@ public class SortablePathsTest {
             "      memberLogin: string @ref(member.login)",
             "      memberSecret: string @ref(member.secret)",
             "      membersSecret: string @ref(members.secret)",
+            "      memberPhone: string @ref(member.phone)",
+            "      serialNo: string",
             "      address: string",
             "      b: SbBView",
             "      guarded: SbGuardedView",
@@ -284,6 +292,8 @@ public class SortablePathsTest {
     /**
      * Hidden: @writeonly, @nooutput, @password, @jsonignore, the runtime's @Mask, a native JsonIgnore, a native
      * WRITE_ONLY, a list; a row only users may read shows its key alone; an embedded value the DTO does not carry.
+     * Shown but not sorted by: an @encrypt value, the row's own (mobile) and a joined row's (open.memo, brief.memo),
+     * and a blind index (mobileBidx).
      */
     @Test
     public void theEntitysOwnDtoShowsItsValuesAndItsRelationsKeys() {
@@ -292,7 +302,10 @@ public class SortablePathsTest {
         assertSame(AUTO_SHOWN, paths);
     }
 
-    /** Where the run puts value objects in DTOs, a part of the embedded value sorts - not a @writeonly one. */
+    /**
+     * Where the run puts value objects in DTOs, a part of the embedded value sorts - not a @writeonly one, nor an
+     * encrypted one (the build refuses @encrypt on a value object; the list leaves it out all the same).
+     */
     @Test
     public void anEmbeddedValueTheDtoCarriesSortsByItsShownParts() {
         SpecFactory.valueObjectsInDto(true);
@@ -315,6 +328,22 @@ public class SortablePathsTest {
                 warned.toString());
     }
 
+    /**
+     * A default order by an encrypted value: every search without a sort answers in the ciphertext's order already,
+     * so it stays sortable - and the run says so.
+     */
+    @Test
+    public void aDefaultOrderByAnEncryptedValueIsSaid() {
+        List<String> expected = new ArrayList<String>(AUTO_SHOWN);
+        expected.add("mobile");
+        assertSame(expected, SortablePaths.of(entity(auto, "SpOrder"), auto, "mobile-"));
+        List<String> warned = warnings();
+        assertEquals(1, warned.size(), warned.toString());
+        assertTrue(
+                warned.get(0).contains("@sort(mobile-) of SpOrder orders by mobile, which is kept encrypted"),
+                warned.toString());
+    }
+
     /** A row's own search: its key, its shown values and its relation's key. */
     @Test
     public void aRowsOwnSearchSortsByWhatItsDtoShows() {
@@ -326,7 +355,8 @@ public class SortablePathsTest {
     // ---- DTOs written by hand -----------------------------------------------------------------
 
     /**
-     * A @ref path sorts unless it ends at a @password (through a relation or a list); a DTO nested by type or by
+     * A @ref path sorts unless it ends at a @password (through a relation or a list) or an @encrypt value
+     * (member.phone); a value of the entity's own that is encrypted (serialNo) does not; a DTO nested by type or by
      * @dtype sorts by what it shows, three relations deep and no deeper; a row only users may read is not followed;
      * a value object the DTO carries as something else is not taken apart; a @view without r is hidden.
      */
