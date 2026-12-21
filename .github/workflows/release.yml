@@ -3,9 +3,10 @@ name: Release
 # Pushing a tag v{version} - the version in gradle.properties - builds and checks
 # the tagged commit, signs every published artifact, uploads them to Maven
 # Central and makes the GitHub release, with the artifacts' SBOMs attached and
-# all the signed artifacts as a Maven repository in a zip. With the release
-# environment's variable CENTRAL_PUBLISHING_TYPE set to NONE, nothing goes to
-# Maven Central: the GitHub release and its zip are the release.
+# all the signed artifacts as a Maven repository in a zip. A release commit that
+# leaves elasticoreReleasedVersion at the last version on Central releases on
+# GitHub only: nothing goes to Maven Central, and the GitHub release and its zip
+# are the release.
 # RELEASING.md has the steps around it.
 on:
   push:
@@ -37,8 +38,6 @@ jobs:
 
       - name: The tag, the version and the history agree
         id: version
-        env:
-          PUBLISHING_TYPE: ${{ vars.CENTRAL_PUBLISHING_TYPE || 'USER_MANAGED' }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
@@ -53,24 +52,21 @@ jobs:
             echo "::error::A release tag is $form, optionally -alpha{n}, -beta{n} or -rc{n}; $tag is not"
             exit 1
           fi
-          case "$PUBLISHING_TYPE" in
-            USER_MANAGED|AUTOMATIC|NONE) ;;
-            *) echo "::error::CENTRAL_PUBLISHING_TYPE is USER_MANAGED, AUTOMATIC or NONE, not $PUBLISHING_TYPE"; exit 1 ;;
-          esac
           declared=$(sed -n "s/^elasticoreVersion=//p" gradle.properties | tr -d '\r')
           if [ "$declared" != "$version" ]; then
             echo "::error::elasticoreVersion in gradle.properties is $declared, the tag says $version"; exit 1
           fi
           # elasticoreReleasedVersion is the version the README tells people to
-          # install from Maven Central: this one, unless it is not going there.
+          # install from Maven Central. The release commit sets it to this version
+          # for a release to Central; left at the last version on Central, it makes
+          # this a release on GitHub only.
           released=$(sed -n "s/^elasticoreReleasedVersion=//p" gradle.properties | tr -d '\r')
-          if [ "$PUBLISHING_TYPE" = NONE ] && [ "$released" = "$version" ]; then
-            echo "::error::CENTRAL_PUBLISHING_TYPE is NONE, so $version is released on GitHub only - elasticoreReleasedVersion in gradle.properties must stay the last version on Maven Central, not $version"
-            exit 1
-          fi
-          if [ "$PUBLISHING_TYPE" != NONE ] && [ "$released" != "$version" ]; then
-            echo "::error::elasticoreReleasedVersion in gradle.properties is $released, the tag says $version (a release on GitHub only needs the release environment's CENTRAL_PUBLISHING_TYPE set to NONE)"
-            exit 1
+          if [ "$released" = "$version" ]; then
+            echo "central=yes" >> "$GITHUB_OUTPUT"
+            echo "Release $version to Maven Central and GitHub"
+          else
+            echo "central=no" >> "$GITHUB_OUTPUT"
+            echo "::notice title=GitHub only::elasticoreReleasedVersion is $released, not $version: $version is released on GitHub only, not on Maven Central"
           fi
           history=elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md
           if ! grep -qxF "## $version" "$history"; then
@@ -208,8 +204,8 @@ jobs:
 
       # USER_MANAGED (the default): Central validates the upload and it waits there
       # for Publish on central.sonatype.com. The environment variable
-      # CENTRAL_PUBLISHING_TYPE=AUTOMATIC publishes it as soon as it is valid, and
-      # NONE uploads nothing: the release is on GitHub only.
+      # CENTRAL_PUBLISHING_TYPE=AUTOMATIC publishes it as soon as it is valid.
+      # A release on GitHub only (see the version step) uploads nothing.
       - name: Upload to Maven Central and wait for it
         id: central
         env:
@@ -217,13 +213,18 @@ jobs:
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
           PUBLISHING_TYPE: ${{ vars.CENTRAL_PUBLISHING_TYPE || 'USER_MANAGED' }}
           VERSION: ${{ steps.version.outputs.version }}
+          CENTRAL: ${{ steps.version.outputs.central }}
         run: |
           set -euo pipefail
-          if [ "$PUBLISHING_TYPE" = NONE ]; then
-            echo "CENTRAL_PUBLISHING_TYPE is NONE: nothing is uploaded to Maven Central"
-            echo "state=NONE" >> "$GITHUB_OUTPUT"
+          if [ "$CENTRAL" != yes ]; then
+            echo "$VERSION is released on GitHub only: nothing is uploaded to Maven Central"
+            echo "state=GITHUB_ONLY" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          case "$PUBLISHING_TYPE" in
+            USER_MANAGED|AUTOMATIC) ;;
+            *) echo "::error::CENTRAL_PUBLISHING_TYPE is USER_MANAGED or AUTOMATIC, not $PUBLISHING_TYPE"; exit 1 ;;
+          esac
           # The header goes to curl on stdin, so the token is in no command line.
           token=$(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)
           echo "::add-mask::$token"
@@ -330,7 +331,7 @@ jobs:
             echo
             echo "Every change with its reason and the files it touched: [the history](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md) (in Korean)."
             echo
-            if [ "$STATE" = NONE ]; then
+            if [ "$STATE" = GITHUB_ONLY ]; then
               echo "**Not on Maven Central.** This version is released on GitHub only. \`$repository\`, attached here, holds"
               echo "every signed artifact - the libraries, the Gradle plugin and its marker - as a Maven repository. Unzip it into"
               echo "\`elasticore-repo\` next to \`settings.gradle\`, and add it before the other repositories:"
@@ -372,7 +373,7 @@ jobs:
           # -alpha1, -beta2, -rc1: marked as a pre-release
           kind=()
           if [[ "$VERSION" == *-* ]]; then kind=(--prerelease); fi
-          if [ "$STATE" = PUBLISHED ] || [ "$STATE" = NONE ]; then
+          if [ "$STATE" = PUBLISHED ] || [ "$STATE" = GITHUB_ONLY ]; then
             gh release create "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag "${kind[@]}" \
               --title "ElastiCORE $VERSION" --notes-file "$notes"
           else
