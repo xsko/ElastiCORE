@@ -975,7 +975,7 @@ DSL 이 선언한 것을 프로젝트 자신의 API 로 확인하는 테스트. 
 | `@past`, `@future` | date, datetime, timestamp 에서: 1년 전(후)은 통과, 반대쪽으로 지금을 넘은 값은 거부 - date 는 이틀(요청 중 자정이 지나도 넘은 채로), datetime·timestamp 는 하루: 400 `Past` / `Future` (`PastOrPresent`, `FutureOrPresent`) - 테스트가 실행될 때의 시계로 |
 | `@minsize(n)` | 멤버 n 개는 통과, n - 1 개는 거부: 400 `Size` |
 | `@invariant` | `price > 0`, `items.size > 0`, `notNull`, `notEmpty`: 경계는 통과, 하나 넘으면 거부: 422 `invariant.<Entity>.<rule>` |
-| `@access` | API 가 제공하는 각 작업 - read, search, create, update, delete, 각 명령 - 을 그 항목, 없으면 `*`, 없으면 `admin` 수준으로: 각 항(term)이 들이는 호출자는 통과(2xx; 검색은 그 행을 찾음); 방문자는 401 `not-signed-in`, 어떤 항도 들이지 않는 역할의 호출자는 403 `forbidden`, `owner` 가 있는 곳에서는 남의 행에 대한 호출자가 404 `not-found` (검색은 그 행을 찾지 못함). `REP&owner` 는 자기 행이라도 다른 역할을, 남의 행이면 REP 도 거부; `owner\|MANAGER` 는 둘 중 하나면 들인다. 소유자로 키를 정하는 행(`@owner` 가 요청이 정하는 키)의 방문자 create 는 서비스가 하듯 401 로 거부 |
+| `@access` | API 가 제공하는 각 작업 - read, search, create, update, delete, 각 명령 - 을 그 항목, 없으면 `*`, 없으면 `admin` 수준으로: 각 항(term)이 들이는 호출자는 통과(2xx; 검색은 그 행을 찾음); 방문자는 401 `not-signed-in`, 어떤 항도 들이지 않는 역할의 호출자는 403 `forbidden`, `owner` 가 있는 곳에서는 남의 행에 대한 호출자가 404 `not-found` (검색은 그 행을 찾지 못함). `REP&owner` 는 자기 행이라도 다른 역할을, 남의 행이면 REP 도 거부; `owner\|MANAGER` 는 둘 중 하나면 들인다. 소유자로 키를 정하는 행(`@owner` 가 요청이 정하는 키)의 방문자 create 는 서비스가 하듯 401 로 거부. 있는 행에 대한 거부된 update·delete·명령은 되읽는다: 요청 전에 애플리케이션 자신으로서 읽은 행(API 의 read, 없으면 행의 키로 좁힌 검색)과 거부 뒤에 읽은 행의 응답이 같다 - 접근 검사가 어떤 쓰기보다 먼저다; 거부되는 update 는 만들 수 있는 곳에서는 키를 채운 모델의 행을, 아니면 키만 보낸다; 숫자·enum 필드에는 행을 만들 때의 값을 그대로 보내므로, 잘못 통과한 update 는 텍스트나 유일 값 필드로만 드러난다 |
 | `@Mask` (env.yml 의 `@dto:` 애노테이션) | 마스크 모양의 값을 보낸다 - 세 묶음의 전화번호, 주소, 충분한 숫자: 읽기와 검색은 필드의 `MaskType` 이 그 값으로 만드는 것(생성된 수정이 비교하는 것과 같은 그 `apply`)을 보여 준다. 수정(`PUT`)이 돌려보낸 가린 글자는 저장된 값을 지키고, 새 값은 바꾼다(issue 270) - 애플리케이션을 거치지 않고 읽거나(`JdbcTemplate`, `MongoTemplate`), 아니면 `@encrypt @search(eq)` 검색으로 찾는다. 옵션이나 `using` 이 있으면 기대값은 `Masks.of(TheDTO.class, "field").apply(sent)` 이고, `scope = MaskScope.LIST` 면 읽기는 보낸 값을, 검색과 내보내기(`@expose(methods)` 에 있을 때)는 가린 값을 보여 준다 |
 | `@encrypt` | 컬럼에는 평문이 없고 보낸 값으로 복호화된다; API 는 값을 답한다. `@search(eq)` 면: 그 값으로 검색하면 행을 찾고, 다른 값으로는 찾지 못한다 |
 | `@expose(methods)` 의 `export` | 테스트 자신의 행 둘 - 검색이 찾는 텍스트를 함께 가진다(검색이 그런 텍스트를 받지 않으면 호출자가 볼 수 있는 모든 행): `POST .../export` 의 파일(CSV)은 같은 본문으로 검색이 답하는 행을 담는다 - 검색이 맞추는 만큼, 검색의 순서로, 모든 응답이 보여 주는 키로 정렬해(`sortCode` `<key>-`). `elasticore.export.max-rows` 가 그 행 수면 쓰이고, 하나 적으면 아무것도 쓰기 전에 400 `export.too-many-rows` 로 거부된다 - 파일이 아닌 problem |
@@ -1000,6 +1000,11 @@ DSL 이 선언한 것을 프로젝트 자신의 API 로 확인하는 테스트. 
   `signIn(role)` 을 고친다.
   병합이 이 멤버 없이 남긴 프로젝트의 support 클래스에는 `@access` 의 테스트를 쓰지 않는다(빌드는 깨지지
   않는다): 요약이 빠진 멤버를 말하고, 생성된 버전은 `build/elasticore/contract/` 에 있다.
+  `readAsTheSystem` 과 `assertUnchanged` 만 없는 support 클래스는 `@access` 의 테스트를 거부된 쓰기의 되읽기 없이 그대로 두고,
+  요약이 더할 것을 말한다. 되읽기는 항목이 누가 읽을 수 있다고 하든 애플리케이션 자신이 한다(`asSystem`: 세션 없이, 모든 검사를
+  통과). JPA 와 MyBatis 에서 support 클래스는 `@Transactional` 이라 거부된 요청과 되읽기가 한 트랜잭션을 나누고 끝에 롤백되므로,
+  되읽기는 운영이라면 거부와 함께 롤백됐을 쓰기도 본다 - 테스트가 주장하는 것은 접근 검사가 어떤 쓰기보다 먼저라는 것이다.
+  MongoDB 에는 그런 트랜잭션이 없다.
 - 프로젝트의 가입이 만드는 호출자: support 클래스에 `newSignInRow(role)` 을 쓴다 - Java `protected Map<String, Object>
   newSignInRow(String role) throws Exception`, Kotlin `protected fun newSignInRow(role: String?): Map<String, Any?>`, 클래스의 맨
   끝에. 그 역할의 호출자 행을 프로젝트의 방식으로(가입이 만드는 대로, 프로젝트의 서비스로) 만들고 그 로그인, 평문 비밀번호, 키를
@@ -1038,7 +1043,8 @@ DSL 이 선언한 것을 프로젝트 자신의 API 로 확인하는 테스트. 
 - `@access` 에서 테스트하지 않는 것 - 요약이 세고 support 클래스의 주석에 나열한다: 로그인시킬 principal 이 없음, 역할 필드가
   담을 수 없는 역할, 역할이 둘인 항(`REP&MANAGER` - 세션은 역할 하나를 담는다), `@owner` 가 필드를 가리키지 않는데 `owner` 를 쓴
   곳, 읽을 수 없는 항목(`read=owners`), 어떤 명령 순서로도 새 행이 닿지 못하는 delete 나 명령, 만들 수 없는 호출자의 행, 키를
-  받지 않는 검색, 복합 키(create 만), 방문자의 create 가 필수 `@owner` 를 비우는 경우.
+  받지 않는 검색, 복합 키(create 만), 방문자의 create 가 필수 `@owner` 를 비우는 경우, read 도 키로 하는 검색도 제공하지 않는 엔티티의
+  거부된 쓰기(되읽기 없이 전처럼 쓴다).
 - `@Mask` 와 `@encrypt`: support 클래스는 행을 다시 읽고(`read`), 검색하고(`search`), 수정하고(`put`), 저장된 것을 애플리케이션을
   거치지 않고 읽어(`stored`: `JdbcTemplate` - JPA 는 트랜잭션을 먼저 내보낸 뒤; `MongoTemplate`) 복호화한다(`decrypted`, 애플리케이션의
   키로 - 테스트에는 테스트만의 키를 준다, 샘플의 `TestCryptoKeys` 처럼 실행마다 만들어).

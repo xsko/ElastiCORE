@@ -1184,12 +1184,14 @@ public class ContractTestsTest {
                         "@DisplayName(\"update=REP&owner: a USER is refused on a row of theirs (403 forbidden)\")"),
                 role);
         assertTrue(
-                role.contains("assertDenied(sentBy(caller, updating(DEAL, obj(\"dealId\", id))), 403, \"forbidden\");"),
+                role.contains("assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 403,"
+                        + " \"forbidden\");\n        assertUnchanged(before, reading(DEAL, id));"),
                 role);
         assertTrue(
                 method(t, "updateRefusesARepOnAnothersRow")
                         .contains("Caller caller = signIn(\"R\");\n"
-                                + "        assertDenied(sentBy(caller, updating(DEAL, obj(\"dealId\", id))), 404,"
+                                + "        String before = readAsTheSystem(reading(DEAL, id));\n"
+                                + "        assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 404,"
                                 + " \"not-found\");"),
                 t);
         // delete=MANAGER&owner: the API reads the row first - a MANAGER reads any, and still deletes only their own.
@@ -1254,7 +1256,10 @@ public class ContractTestsTest {
                         + "    fun updateRefusesAUserOnTheirRow() {\n"
                         + "        val caller = signIn(\"U\")\n"
                         + "        val id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\")\n"
-                        + "        assertDenied(sentBy(caller, updating(DEAL, obj(\"dealId\", id))), 403, \"forbidden\")\n"
+                        + "        val before = readAsTheSystem(reading(DEAL, id))\n"
+                        + "        assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 403,"
+                        + " \"forbidden\")\n"
+                        + "        assertUnchanged(before, reading(DEAL, id))\n"
                         + "    }\n",
                 method(t, "updateRefusesAUserOnTheirRow"));
         assertTrue(
@@ -1640,6 +1645,289 @@ public class ContractTestsTest {
         assertFalse(s.contains("@access sign in"), s);
         assertFalse(read(project, "src/test/java/com/acme/shop/ShipmentContractTest.java")
                 .contains("Who @access"));
+    }
+
+    // ---- a refused write is read back ----------------------------------------------------
+
+    /** LAYERED_MOVES, and a delete nobody may make (none): the administrator is refused too. */
+    private static final String REFUSED_WRITES = LAYERED_MOVES.replace("delete=MANAGER&owner,", "delete=none,");
+
+    /**
+     * A refused update, delete or command reads the row before and after, as the application itself, and the
+     * answer is the same: a check made after the write would still answer 403 or 404. The refused update sends
+     * a new value. The cases that let the caller in, the refused creates and the reads are as they were.
+     */
+    @Test
+    public void aRefusedWriteIsReadBackAndTheRowIsAsItWas() throws Exception {
+        File project = project(REFUSED_WRITES, "contract");
+        run(project, "layered", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        // update=REP&owner: a USER on a row of theirs (403), a visitor (401), a REP on another's row (404).
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"update=REP&owner: a USER is refused on a row of theirs (403 forbidden)\")\n"
+                        + "    void updateRefusesAUserOnTheirRow() throws Exception {\n"
+                        + "        Caller caller = signIn(\"U\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\");\n"
+                        + "        String before = readAsTheSystem(reading(DEAL, id));\n"
+                        + "        assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 403,"
+                        + " \"forbidden\");\n"
+                        + "        assertUnchanged(before, reading(DEAL, id));\n"
+                        + "    }\n",
+                method(t, "updateRefusesAUserOnTheirRow"));
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"update=REP&owner: a visitor is refused (401 not-signed-in)\")\n"
+                        + "    void updateRefusesAVisitor() throws Exception {\n"
+                        + "        Object id = createdId(DEAL, newDeal(), \"dealId\");\n"
+                        + "        String before = readAsTheSystem(reading(DEAL, id));\n"
+                        + "        assertDenied(sentBy(null, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 401,"
+                        + " \"not-signed-in\");\n"
+                        + "        assertUnchanged(before, reading(DEAL, id));\n"
+                        + "    }\n",
+                method(t, "updateRefusesAVisitor"));
+        String another = method(t, "updateRefusesARepOnAnothersRow");
+        assertTrue(
+                another.contains("        Caller caller = signIn(\"R\");\n"
+                        + "        String before = readAsTheSystem(reading(DEAL, id));\n"
+                        + "        assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 404,"
+                        + " \"not-found\");\n"
+                        + "        assertUnchanged(before, reading(DEAL, id));\n"),
+                another);
+        // delete: a USER on their row (403), and nobody (none): the administrator is refused too.
+        assertTrue(
+                method(t, "deleteRefusesAUserOnTheirRow")
+                        .contains("        assertDenied(sentBy(caller, deleting(DEAL, id)), 403, \"forbidden\");\n"
+                                + "        assertUnchanged(before, reading(DEAL, id));\n"),
+                t);
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"delete=none: the administrator is refused (403 forbidden)\")\n"
+                        + "    void deleteRefusesTheAdministrator() throws Exception {\n"
+                        + "        Object id = createdId(DEAL, newDeal(), \"dealId\");\n"
+                        + "        Caller caller = signIn(\"A\");\n"
+                        + "        String before = readAsTheSystem(reading(DEAL, id));\n"
+                        + "        assertDenied(sentBy(caller, deleting(DEAL, id)), 403, \"forbidden\");\n"
+                        + "        assertUnchanged(before, reading(DEAL, id));\n"
+                        + "    }\n",
+                method(t, "deleteRefusesTheAdministrator"));
+        // A layered lifecycle move, and the owner's refusal on a row of the caller's own.
+        assertTrue(
+                method(t, "shipRefusesAUser")
+                        .contains("        String before = readAsTheSystem(reading(DEAL, id));\n"
+                                + "        assertDenied(sentBy(caller, commanding(DEAL, id, \"ship\", null)), 403, \"forbidden\");\n"
+                                + "        assertUnchanged(before, reading(DEAL, id));\n"),
+                t);
+        assertTrue(method(t, "cancelRefusesAVisitor").contains("assertUnchanged(before, reading(DEAL, id));"), t);
+        // The cases that let the caller in, the reads and the refused creates are as they were.
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"update=REP&owner: a REP is let in on a row of theirs\")\n"
+                        + "    void updateLetsInARepOnTheirRow() throws Exception {\n"
+                        + "        Caller caller = signIn(\"R\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\");\n"
+                        + "        assertAllowed(sentBy(caller, updating(DEAL, obj(\"dealId\", id))));\n"
+                        + "    }\n",
+                method(t, "updateLetsInARepOnTheirRow"));
+        assertFalse(method(t, "readRefusesAVisitor").contains("assertUnchanged"), t);
+        assertFalse(method(t, "createRefusesAVisitor").contains("assertUnchanged"), t);
+        assertFalse(method(t, "searchHidesAnothersRowFromAUser").contains("assertUnchanged"), t);
+        // The support class: the read-back, as the application itself, and what it claims.
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                s.contains(
+                        "    protected String readAsTheSystem(MockHttpServletRequestBuilder builder) throws Exception {\n"),
+                s);
+        assertTrue(
+                s.contains(
+                        "    protected void assertUnchanged(String before, MockHttpServletRequestBuilder again) throws Exception {\n"),
+                s);
+        assertTrue(s.contains("access check comes before any write"), s);
+        assertTrue(s.contains("@Transactional"), s);
+        assertTrue(s.contains("rolled back"), s);
+    }
+
+    /** The same in Kotlin. */
+    @Test
+    public void aRefusedWriteIsReadBackInKotlin() throws Exception {
+        File project = project(REFUSED_WRITES, "contract");
+        run(project, "layered", "kotlin");
+        String t = read(project, "src/test/kotlin/com/acme/shop/DealContractTest.kt");
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"update=REP&owner: a USER is refused on a row of theirs (403 forbidden)\")\n"
+                        + "    fun updateRefusesAUserOnTheirRow() {\n"
+                        + "        val caller = signIn(\"U\")\n"
+                        + "        val id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\")\n"
+                        + "        val before = readAsTheSystem(reading(DEAL, id))\n"
+                        + "        assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 403,"
+                        + " \"forbidden\")\n"
+                        + "        assertUnchanged(before, reading(DEAL, id))\n"
+                        + "    }\n",
+                method(t, "updateRefusesAUserOnTheirRow"));
+        assertTrue(
+                method(t, "deleteRefusesTheAdministrator")
+                        .contains("        assertDenied(sentBy(caller, deleting(DEAL, id)), 403, \"forbidden\")\n"
+                                + "        assertUnchanged(before, reading(DEAL, id))\n"),
+                t);
+        assertTrue(method(t, "shipRefusesAVisitor").contains("assertUnchanged(before, reading(DEAL, id))"), t);
+        assertFalse(method(t, "updateLetsInARepOnTheirRow").contains("assertUnchanged"), t);
+        String s = read(project, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(s.contains("    protected fun readAsTheSystem(builder: MockHttpServletRequestBuilder): String"), s);
+        assertTrue(
+                s.contains("    protected fun assertUnchanged(before: String, again: MockHttpServletRequestBuilder)"),
+                s);
+        assertTrue(s.contains("access check comes before any write"), s);
+    }
+
+    /** Over MyBatis and MongoDB: the same tests; the support class says what its transaction is, and where there is none. */
+    @Test
+    public void aRefusedWriteIsReadBackOverMyBatisAndMongoDb() throws Exception {
+        File mybatis = project(REFUSED_WRITES, "contract", "mybatis");
+        run(mybatis, "ddd", "java");
+        String t = read(mybatis, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(t, "updateRefusesAUserOnTheirRow")
+                        .contains(
+                                "        assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 403,"
+                                        + " \"forbidden\");\n"
+                                        + "        assertUnchanged(before, reading(DEAL, id));\n"),
+                t);
+        String s = read(mybatis, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(s.contains("rolled back"), s);
+        File mongo = project(REFUSED_WRITES.replace("long @id @sequence", "string(24) @id"), "contract", "mongo");
+        run(mongo, "layered", "java");
+        String m = read(mongo, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(m, "deleteRefusesAUserOnTheirRow").contains("assertUnchanged(before, reading(DEAL, id));"), m);
+        String ms = read(mongo, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(ms.contains("protected String readAsTheSystem("), ms);
+        assertTrue(ms.contains("access check comes before any write"), ms);
+        assertFalse(ms.contains("rolled back"), ms);
+        assertFalse(ms.contains("@Transactional"), ms);
+    }
+
+    /** Where no administrator signs in, the read-back is the application's all the same. */
+    @Test
+    public void aRefusedWriteIsReadBackWhereNoAdministratorSignsIn() throws Exception {
+        String model = ACCESS.replace("      role:    StaffRole @default(StaffRole.USER) @access(admin)\n", "");
+        File project = project(model, "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(t, "updateRefusesAVisitor")
+                        .contains("        Object id = asTheSystem(() -> createdId(DEAL, newDeal(), \"dealId\"));\n"
+                                + "        String before = readAsTheSystem(reading(DEAL, id));\n"),
+                t);
+        assertTrue(read(project, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains("protected String readAsTheSystem("));
+    }
+
+    /**
+     * Where the API serves no read the search narrowed to the row's key reads it back; where it serves neither,
+     * the refusal is tested as before and the summary and the support class say it is not read back.
+     */
+    @Test
+    public void aRefusedWriteIsReadBackBySearchWhereTheApiServesNoRead() throws Exception {
+        String noRead = ACCESS.replace(
+                "@expose(20) @owner(staffId) @access(read=owner|MANAGER",
+                "@expose(pageSize=20, methods=\"create,search,update,delete\") @owner(staffId) @access(read=owner|MANAGER");
+        File project = project(noRead, "contract");
+        String log = run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(t, "updateRefusesAVisitor")
+                        .contains("        String before = readAsTheSystem(searching(DEAL, obj(\"dealId\", id)));\n"
+                                + "        assertDenied(sentBy(null, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 401,"
+                                + " \"not-signed-in\");\n"
+                                + "        assertUnchanged(before, searching(DEAL, obj(\"dealId\", id)));\n"),
+                t);
+        assertFalse(log.contains("is not read back"), log);
+        // A search that holds no row reads back nothing - two empty pages are the same: the row must be there.
+        assertTrue(
+                method(t, "updateRefusesAVisitor")
+                        .contains("        String before = readAsTheSystem(searching(DEAL, obj(\"dealId\", id)));\n"),
+                t);
+        assertTrue(
+                method(t, "updateRefusesAVisitor")
+                        .contains(
+                                "        assertFinds(asSystem(searching(DEAL, obj(\"dealId\", id))), \"dealId\", id);\n"
+                                        + "        String before"),
+                t);
+
+        String neither = ACCESS.replace(
+                "@expose(20) @owner(staffId) @access(read=owner|MANAGER",
+                "@expose(pageSize=20, methods=\"create,update,delete\") @owner(staffId) @access(read=owner|MANAGER");
+        File bare = project(neither, "contract");
+        String bareLog = run(bare, "hexagonal", "java");
+        String b = read(bare, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(b, "updateRefusesAVisitor")
+                        .contains(
+                                "        assertDenied(sentBy(null, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 401,"
+                                        + " \"not-signed-in\");\n    }\n"),
+                b);
+        assertFalse(b.contains("assertUnchanged"), b);
+        String said = "Deal @access: a refused write is not read back - its API serves no read, and no search by its"
+                + " key";
+        assertTrue(bareLog.contains(said), bareLog);
+        assertTrue(read(bare, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains(" *   - " + said + "\n"));
+    }
+
+    /**
+     * A support class of the project's kept without the members of the read-back keeps the tests of @access
+     * it had, without the read-back; the summary says what to add. Its tests still pass the old way.
+     */
+    @Test
+    public void aSupportClassKeptWithoutTheReadBackMembersKeepsTheAccessTests() throws Exception {
+        File project = project(REFUSED_WRITES, "contract");
+        run(project, "layered", "java");
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String generated = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String full = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        String kept = generated
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected String readAsTheSystem\\(.*?\\n    }\\n\\n",
+                        "")
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected void assertUnchanged\\(.*?\\n    }\\n\\n",
+                        "");
+        assertFalse(kept.contains("readAsTheSystem"), kept);
+        assertFalse(kept.contains("assertUnchanged"), kept);
+        assertTrue(kept.contains("assertDenied("), kept);
+        Files.write(support.toPath(), kept.getBytes(StandardCharsets.UTF_8));
+        String log = run(project, "layered", "java");
+        assertEquals(kept, read(project, "src/test/java/com/acme/shop/ShopContractSupport.java"));
+        assertTrue(
+                log.contains("Shop: ShopContractSupport has no readAsTheSystem(...) - add the members from"
+                        + " build/elasticore/contract/ShopContractSupport.java, the version this run generated; the"
+                        + " read-backs of the refused writes of @access are not written"),
+                log);
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        // Every test is there, the refused ones without the read-back: status and code only.
+        assertEquals(full.split("    @Test\n", -1).length, t.split("    @Test\n", -1).length, t);
+        assertFalse(t.contains("readAsTheSystem"), t);
+        assertFalse(t.contains("assertUnchanged"), t);
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"update=REP&owner: a USER is refused on a row of theirs (403 forbidden)\")\n"
+                        + "    void updateRefusesAUserOnTheirRow() throws Exception {\n"
+                        + "        Caller caller = signIn(\"U\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\");\n"
+                        + "        assertDenied(sentBy(caller, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 403,"
+                        + " \"forbidden\");\n"
+                        + "    }\n",
+                method(t, "updateRefusesAUserOnTheirRow"));
+        assertTrue(log.contains("contract tests: " + tests(project, "src/test/java/com/acme/shop") + " written"), log);
+        // What the summary says is left out.
+        assertEquals(
+                "the read-backs of the refused writes of @access",
+                ContractTestSource.Groups.omitted(ContractTestSource.Groups.READ_BACK));
+        assertEquals(
+                "the tests of the export and the read-backs of the refused writes of @access",
+                ContractTestSource.Groups.omitted(
+                        ContractTestSource.Groups.EXPORT | ContractTestSource.Groups.READ_BACK));
     }
 
     @Test
@@ -3277,8 +3565,10 @@ public class ContractTestsTest {
                 method(l, "updateRefusesTheAdministrator")
                         .contains("        Object id = logRow();\n"
                                 + "        Caller caller = signIn(\"A\");\n"
-                                + "        assertDenied(sentBy(caller, updating(LOG, obj(\"logId\", id))), 403,"
-                                + " \"forbidden\");\n"),
+                                + "        String before = readAsTheSystem(reading(LOG, id));\n"
+                                + "        assertDenied(sentBy(caller, updating(LOG, withValue(newLog(), \"logId\", id))), 403,"
+                                + " \"forbidden\");\n"
+                                + "        assertUnchanged(before, reading(LOG, id));\n"),
                 l);
         assertTrue(method(l, "deleteRefusesTheAdministrator").contains("403, \"forbidden\");"), l);
         assertTrue(method(l, "readLetsInAManager").contains("Object id = logRow();"), l);

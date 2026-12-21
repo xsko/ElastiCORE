@@ -187,7 +187,7 @@ abstract class ShopContractSupport {
     protected fun creating(path: String, body: Any?): MockHttpServletRequestBuilder =
         MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json(body))
 
-    /** An update of the row by its key alone: nothing changes, and who may change it is asked all the same. */
+    /** An update of the row the body names by its key: a let-in case sends the key alone, a refused one the model's row where it has one. */
     protected fun updating(path: String, body: Any?): MockHttpServletRequestBuilder =
         MockMvcRequestBuilders.put(path).contentType(MediaType.APPLICATION_JSON).content(json(body))
 
@@ -255,6 +255,24 @@ abstract class ShopContractSupport {
             }
         }
         return (rows as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map { it[key].toString() }
+    }
+
+    /**
+     * The row as the application itself reads it - no session, every check passes - as its status and body.
+     * A refused write is read back to claim that the access check comes before any write. This class is
+     * Being @Transactional, this class makes the refused request and the read share the test's
+     * transaction, rolled back at the end: the read also sees a write that production would roll
+     * back with the refusal.
+     */
+    protected fun readAsTheSystem(builder: MockHttpServletRequestBuilder): String {
+        val result = asSystem(builder)
+        return "${result.response.status} ${body(result)}"
+    }
+
+    /** The request was refused, and the row reads as it did before (readAsTheSystem): a row there to read, the same. */
+    protected fun assertUnchanged(before: String, again: MockHttpServletRequestBuilder) {
+        Assertions.assertTrue(before.startsWith("2")) { "the row could not be read before the request: " + before }
+        Assertions.assertEquals(before, readAsTheSystem(again), "the write was refused, but the row is not as it was")
     }
 
     // ---- the tests of @Mask and @encrypt
