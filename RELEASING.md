@@ -43,7 +43,7 @@ as a pre-release. What is published:
    git push origin v3.0.261020
    ```
 4. The workflow waits for approval when the `release` environment asks for one. It stops unless the tag and both
-   versions in `gradle.properties` agree (for a release on GitHub only, see below), the history has the section, no fragment is left in `changes/`, `docs/releases/{version}.md` exists, and the commit is on `main` or a `release/*`
+   versions in `gradle.properties` agree (unless the release is on GitHub only, below), the history has the section, no fragment is left in `changes/`, `docs/releases/{version}.md` exists, and the commit is on `main` or a `release/*`
    branch.
 5. Central validates the upload. By default the deployment then waits at
    [central.sonatype.com/publishing/deployments](https://central.sonatype.com/publishing/deployments): check it, then
@@ -69,16 +69,16 @@ SBOM. A build that cannot reach Maven Central takes it from there.
 ## A release on GitHub only
 
 Maven Central limits how many files an organization publishes in a month, and one release is about 250 files. When the
-month's limit is reached, or a fix cannot wait for Central, release on GitHub only:
+month's limit is reached, or a fix cannot wait for Central, release on GitHub only. The release commit decides it:
 
-1. Set the `release` environment's variable `CENTRAL_PUBLISHING_TYPE` to `NONE` (Settings → Environments → release →
-   Environment variables).
-2. Cut the release as above, with one difference: `elasticoreReleasedVersion` stays the last version on Maven Central,
-   so the README never names a version Central does not have. The workflow refuses a `NONE` release whose
-   `elasticoreReleasedVersion` is the tag's version, and a Central release whose is not.
-3. The workflow builds, checks and signs as always, uploads nothing to Central, and publishes the GitHub release at once.
-   Its notes say the version is not on Maven Central and show how to use the attached repository zip.
-4. Set `CENTRAL_PUBLISHING_TYPE` back (delete it for `USER_MANAGED`) once Central takes releases again.
+- `elasticoreReleasedVersion` set to the release version: Maven Central and GitHub, as above.
+- `elasticoreReleasedVersion` left at the last version on Maven Central: GitHub only. The README and the guides keep
+  naming that version, so they never name one Central does not have. Everything else in the release commit is the
+  same.
+
+A release on GitHub only is built, checked and signed as always; the workflow uploads nothing to Central and publishes
+the GitHub release at once. Its notes say the version is not on Maven Central and show how to use the attached
+repository zip. No setting changes.
 
 A version released on GitHub only is never published to Maven Central later under the same number - its date has
 passed. The next Central release is a new version, and it carries the same changes.
