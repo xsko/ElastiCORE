@@ -53,6 +53,8 @@ public class ElastiCorePluginTest {
         assertTrue(output.contains("elcoreMigrationCheck - Reports what the first 3.0 build"), output);
         // And the check for CI.
         assertTrue(output.contains("elcoreValidate - Checks the DSL"), output);
+        // A step the build runs by itself is not listed as a command.
+        assertTrue(!output.contains("elcoreGraphQl"), output);
     }
 
     @Test

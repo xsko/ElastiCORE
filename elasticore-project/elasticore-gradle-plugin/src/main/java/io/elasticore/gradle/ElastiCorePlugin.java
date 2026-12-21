@@ -135,8 +135,9 @@ public class ElastiCorePlugin implements Plugin<Project> {
         // classes they take and answer - so after compiling, before the
         // resources are copied. Wired only where a domain's env.yml names
         // graphql, or a schema it wrote is still there to be removed.
+        // A step of the build, not a command: no group, so `gradle tasks`
+        // does not list it among the ones a developer runs.
         TaskProvider<JavaExec> elcoreGraphQl = project.getTasks().register("elcoreGraphQl", JavaExec.class, task -> {
-            task.setGroup(GROUP);
             task.setDescription("Writes and checks the GraphQL schema (src/main/resources/graphql) of the generated"
                     + " GraphQL controllers, from the compiled classes");
             task.getMainClass().set(GRAPHQL_WRITER);
