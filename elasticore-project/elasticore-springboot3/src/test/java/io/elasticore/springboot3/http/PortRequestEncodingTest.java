@@ -276,6 +276,7 @@ public class PortRequestEncodingTest {
     /** A list on its own has no name to go under: refused as before, now with what to do. */
     @Test
     public void aGetRefusesAListWithoutAName() {
+        ok(); // answered at once if it is ever sent, so the test fails instead of waiting
         IllegalArgumentException refused =
                 assertThrows(IllegalArgumentException.class, () -> echo.findAll(Arrays.asList("1", "2")));
         assertTrue(refused.getMessage().contains("Put it in a DTO"), refused.getMessage());
@@ -284,6 +285,7 @@ public class PortRequestEncodingTest {
     /** An object inside the object has no query form: refused by name before anything is sent. */
     @Test
     public void aGetRefusesAnObjectInsideItsObject() {
+        ok(); // as above
         SearchForm form = new SearchForm();
         form.token = new TokenForm();
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> echo.searchBy(form));
