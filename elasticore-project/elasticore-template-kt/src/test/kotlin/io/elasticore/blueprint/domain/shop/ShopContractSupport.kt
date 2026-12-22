@@ -193,6 +193,14 @@ abstract class ShopContractSupport {
 
     protected fun deleting(path: String, id: Any?): MockHttpServletRequestBuilder = MockMvcRequestBuilders.delete("$path/$id")
 
+    /** PUT path/batch: a list of the rows to update, each named by its key. */
+    protected fun batchUpdating(path: String, body: Any?): MockHttpServletRequestBuilder =
+        MockMvcRequestBuilders.put("$path/batch").contentType(MediaType.APPLICATION_JSON).content(json(body))
+
+    /** POST path/delete: a list of the keys of the rows to delete, each as an object. */
+    protected fun batchDeleting(path: String, body: Any?): MockHttpServletRequestBuilder =
+        MockMvcRequestBuilders.post("$path/delete").contentType(MediaType.APPLICATION_JSON).content(json(body))
+
     protected fun commanding(path: String, id: Any?, command: String, body: Any?): MockHttpServletRequestBuilder {
         val builder = MockMvcRequestBuilders.post("$path/$id/$command")
         if (body != null) builder.contentType(MediaType.APPLICATION_JSON).content(json(body))
@@ -387,6 +395,24 @@ abstract class ShopContractSupport {
     /** The search's rows as a file: POST path/export with this body - search, sortCode, columns, headers. */
     protected fun exportOf(path: String, body: Any?): MvcResult =
         perform(MockMvcRequestBuilders.post("$path/export").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+
+    /** The export as a request to send as a caller (sentBy): POST path/export with this body. */
+    protected fun exporting(path: String, body: Any?): MockHttpServletRequestBuilder =
+        MockMvcRequestBuilders.post("$path/export").contentType(MediaType.APPLICATION_JSON).content(json(body))
+
+    /** The export let the caller in, and its file holds the row of this key. */
+    protected fun assertExported(result: MvcResult, id: Any?) {
+        assertAllowed(result)
+        val keys = exportedKeys(result)
+        Assertions.assertTrue(keys.contains(id.toString())) { "the export does not hold $id: $keys" }
+    }
+
+    /** The export let the caller in, and its file does not hold the row of this key. */
+    protected fun assertNotExported(result: MvcResult, id: Any?) {
+        assertAllowed(result)
+        val keys = exportedKeys(result)
+        Assertions.assertFalse(keys.contains(id.toString())) { "the export holds $id: $keys" }
+    }
 
     /**
      * The export with elasticore.export.max-rows at this many rows, for this request only: the export

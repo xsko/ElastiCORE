@@ -3381,6 +3381,11 @@ public final class RulesGenRunner {
     /** The entities whose controller this run wrote with POST /export: what the contract tests of the export call. */
     private final java.util.Set<String> contractExported = new java.util.HashSet<String>();
 
+    /** The entities whose controller this run wrote with PUT /batch, and with POST /delete: the batch's contract tests. */
+    private final java.util.Set<String> contractBatchUpdated = new java.util.HashSet<String>();
+
+    private final java.util.Set<String> contractBatchDeleted = new java.util.HashSet<String>();
+
     /** The contract tests of the run (testCode: contract), and the summary they leave; null until a domain asks. */
     private ContractTestSource contract;
 
@@ -3411,7 +3416,9 @@ public final class RulesGenRunner {
         }
         String pkg = ArchitectureTestSource.basePackage(model);
         if (pkg == null) return;
-        if (contract == null) contract = new ContractTestSource(runModels, contractServed, contractExported);
+        if (contract == null)
+            contract = new ContractTestSource(
+                    runModels, contractServed, contractExported, contractBatchUpdated, contractBatchDeleted);
         ContractTestSource.Settings s = new ContractTestSource.Settings();
         s.kotlin = kotlin;
         s.boot4 = RulesConfig.springBootMajor() >= 4;
@@ -4860,15 +4867,18 @@ public final class RulesGenRunner {
             String text = code.render();
             write(label, out, text);
             recordSchemaInfo(spec, target, out, code, text);
-            // POST /export where the controller has it: a rule set may leave it out (isMethodExcluded), and a
-            // controller the merge keeps as the developer's is read as it is on disk.
+            // POST /export, PUT /batch and POST /delete where the controller has them: a rule set may leave them out
+            // (excludeMethod), and a controller the merge keeps as the developer's is read as it is on disk.
             if ("control".equals(target) && currentModel != null) {
                 String kept = readText(new File(rootFor(out) + "/" + out.relativePath()));
-                if ((kept != null ? kept : text)
-                        .contains("@PostMapping(\"/"
-                                + io.elasticore.base.model.pub.rules.base.ControllerBaseRules.EXPORT + "\")")) {
-                    contractExported.add(ContractTestSource.key(currentModel, spec.getName()));
+                String controller = kept != null ? kept : text;
+                String key = ContractTestSource.key(currentModel, spec.getName());
+                if (controller.contains("@PostMapping(\"/"
+                        + io.elasticore.base.model.pub.rules.base.ControllerBaseRules.EXPORT + "\")")) {
+                    contractExported.add(key);
                 }
+                if (controller.contains("@PutMapping(\"/batch\")")) contractBatchUpdated.add(key);
+                if (controller.contains("@PostMapping(\"/delete\")")) contractBatchDeleted.add(key);
             }
             return true;
         } catch (RuntimeException e) {

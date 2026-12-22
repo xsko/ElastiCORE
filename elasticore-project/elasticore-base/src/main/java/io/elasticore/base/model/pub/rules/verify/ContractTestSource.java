@@ -6,6 +6,7 @@ import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.EnumSpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.AccessExpression;
 import io.elasticore.base.model.pub.rules.base.ControllerBaseRules;
 import io.elasticore.base.model.pub.rules.base.DtoBaseRules;
@@ -209,10 +210,22 @@ final class ContractTestSource {
     /** The entities whose controller this run wrote with POST /export, as domain:Entity (key). */
     private final Set<String> exported;
 
-    ContractTestSource(List<ECoreModel> models, Set<String> served, Set<String> exported) {
+    /** The entities whose controller this run wrote with PUT /batch, and with POST /delete, as domain:Entity (key). */
+    private final Set<String> batchUpdated;
+
+    private final Set<String> batchDeleted;
+
+    ContractTestSource(
+            List<ECoreModel> models,
+            Set<String> served,
+            Set<String> exported,
+            Set<String> batchUpdated,
+            Set<String> batchDeleted) {
         this.models = models;
         this.served = served;
         this.exported = exported;
+        this.batchUpdated = batchUpdated;
+        this.batchDeleted = batchDeleted;
     }
 
     // ---- the domain -------------------------------------------------------------------
@@ -270,8 +283,9 @@ final class ContractTestSource {
             privacy.stored |= t.storedTests;
             privacy.decrypted |= t.decryptedTests;
             privacy.puts |= t.putTests > 0;
-            export.tests |= t.exportTests > 0;
+            export.tests |= t.exportTests > 0 || t.exportAccessTests > 0;
             export.masked |= t.maskedExportTests;
+            export.access |= t.exportAccessTests > 0;
             if (principal == null) withoutOwner(t, unowned);
             Source src =
                     new Source(t.e.getName() + "ContractTest", t.render(pkg, support, Groups.FULL), t.tests.size());
@@ -312,7 +326,8 @@ final class ContractTestSource {
 
     /**
      * The tests whose members a kept support class may lack, by group: of @access, of @Mask and @encrypt,
-     * of the export. A test class is written with the groups whose members the kept class has.
+     * of the export, and the cases of @access sent to the export and to the batch endpoints. A test class is
+     * written with the groups whose members the kept class has.
      */
     static final class Groups {
         static final int ACCESS = 1;
@@ -326,26 +341,53 @@ final class ContractTestSource {
          */
         static final int READ_BACK = 8;
 
+        /** The cases of @access sent to the export: tests inside those of @access and of the export. */
+        static final int EXPORT_ACCESS = 16;
+
+        /** The cases of @access sent to the batch endpoints: tests inside those of @access. */
+        static final int BATCH = 32;
+
         /** Everything a test class holds. */
-        static final int FULL = ALL | READ_BACK;
+        static final int FULL = ALL | READ_BACK | EXPORT_ACCESS | BATCH;
 
         /**
-         * The groups left out, tried in this order: the fewest first, so the most tests are kept. The read-back
-         * goes before any test does, and needs no saying where the tests of @access are left out.
+         * The groups left out, tried in this order: the fewest first, so the most tests are kept. The cases sent
+         * to the export and to the batch endpoints go first, then the read-back (lines of tests, not tests), then
+         * the older groups; the read-back needs no saying where the tests of @access are left out.
          */
-        static final int[] LEFT_OUT = {
-            READ_BACK,
-            PRIVACY,
-            PRIVACY | READ_BACK,
-            ACCESS,
-            EXPORT,
-            EXPORT | READ_BACK,
-            ACCESS | PRIVACY,
-            PRIVACY | EXPORT,
-            PRIVACY | EXPORT | READ_BACK,
-            ACCESS | EXPORT,
-            ALL
-        };
+        static final int[] LEFT_OUT = leftOut();
+
+        /**
+         * The sets of the tests a class may be written without, each of the older ones with every set of the two
+         * newest groups (those inside the tests of @access) added to it, the plain one first: the class is then
+         * written with as many of them as the support class has the members of.
+         */
+        private static int[] leftOut() {
+            int[] older = {
+                0,
+                READ_BACK,
+                PRIVACY,
+                PRIVACY | READ_BACK,
+                ACCESS,
+                EXPORT,
+                EXPORT | READ_BACK,
+                ACCESS | PRIVACY,
+                PRIVACY | EXPORT,
+                PRIVACY | EXPORT | READ_BACK,
+                ACCESS | EXPORT,
+                ALL
+            };
+            Set<Integer> sets = new LinkedHashSet<Integer>();
+            for (int set : older) {
+                for (int inside : new int[] {0, EXPORT_ACCESS, BATCH, EXPORT_ACCESS | BATCH}) {
+                    if ((set | inside) != 0) sets.add(set | inside);
+                }
+            }
+            int[] out = new int[sets.size()];
+            int n = 0;
+            for (int set : sets) out[n++] = set;
+            return out;
+        }
 
         private Groups() {}
 
@@ -355,15 +397,27 @@ final class ContractTestSource {
             if ((groups & ACCESS) != 0) names.add("@access");
             if ((groups & PRIVACY) != 0) names.add("@Mask and @encrypt");
             String of = String.join(", ", names);
-            String tests = null;
+            List<String> parts = new ArrayList<String>();
             if ((groups & ALL) != 0) {
-                if ((groups & EXPORT) == 0) tests = "the tests of " + of;
-                else tests = names.isEmpty() ? "the tests of the export" : "the tests of " + of + " and of the export";
+                if ((groups & EXPORT) == 0) parts.add("the tests of " + of);
+                else
+                    parts.add(
+                            names.isEmpty() ? "the tests of the export" : "the tests of " + of + " and of the export");
             }
+            // The cases of @access sent to the export or the batch endpoints go with the tests of @access, and the
+            // export's with its own.
+            if ((groups & (ACCESS | EXPORT)) == 0 && (groups & EXPORT_ACCESS) != 0) {
+                parts.add("the tests of @access on the export");
+            }
+            if ((groups & ACCESS) == 0 && (groups & BATCH) != 0)
+                parts.add("the tests of @access on the batch endpoints");
             // Where the tests of @access are left out, so is what they read back.
-            if ((groups & READ_BACK) == 0 || (groups & ACCESS) != 0) return tests;
-            String readBack = "the read-backs of the refused writes of @access";
-            return tests == null ? readBack : tests + " and " + readBack;
+            if ((groups & READ_BACK) != 0 && (groups & ACCESS) == 0) {
+                parts.add("the read-backs of the refused writes of @access");
+            }
+            if (parts.isEmpty()) return null;
+            String last = parts.remove(parts.size() - 1);
+            return parts.isEmpty() ? last : String.join(", ", parts) + " and " + last;
         }
     }
 
@@ -376,18 +430,21 @@ final class ContractTestSource {
         int present = (t.accessTests > 0 ? Groups.ACCESS : 0)
                 | (t.privacyTests > 0 ? Groups.PRIVACY : 0)
                 | (t.exportTests > 0 ? Groups.EXPORT : 0)
-                | (t.readBackTests > 0 ? Groups.READ_BACK : 0);
+                | (t.readBackTests > 0 ? Groups.READ_BACK : 0)
+                | (t.exportAccessTests > 0 ? Groups.EXPORT_ACCESS : 0)
+                | (t.batchTests > 0 ? Groups.BATCH : 0);
         if (present == 0) return;
         for (int dropped : Groups.LEFT_OUT) {
             // Only sets of the groups there are; all of them - the largest - comes last.
             if ((dropped & ~present) != 0) continue;
-            int kept = t.tests.size()
-                    - ((dropped & Groups.ACCESS) != 0 ? t.accessTests : 0)
-                    - ((dropped & Groups.PRIVACY) != 0 ? t.privacyTests : 0)
-                    - ((dropped & Groups.EXPORT) != 0 ? t.exportTests : 0);
-            // Without its tests of @access, a class has no read-back of theirs left.
-            int gone = (dropped & Groups.ACCESS) != 0 ? dropped | Groups.READ_BACK : dropped;
-            String text = gone == present && kept == 0 ? "" : t.render(pkg, support, Groups.FULL & ~dropped);
+            int kept = t.written(Groups.FULL & ~dropped).size();
+            // Without its tests of @access, a class has no read-back and no case of theirs left; without the export's,
+            // none of its.
+            int gone = dropped;
+            if ((dropped & Groups.ACCESS) != 0) gone |= Groups.READ_BACK | Groups.EXPORT_ACCESS | Groups.BATCH;
+            if ((dropped & Groups.EXPORT) != 0) gone |= Groups.EXPORT_ACCESS;
+            String text =
+                    (gone & present) == present && kept == 0 ? "" : t.render(pkg, support, Groups.FULL & ~dropped);
             src.fallbacks.add(new Fallback(text, kept, Groups.omitted(dropped)));
         }
     }
@@ -453,6 +510,9 @@ final class ContractTestSource {
         /** Some test checks a field masked in lists only (@Mask scope LIST) in the file: assertExportedMasked. */
         boolean masked;
 
+        /** Some case of @access is sent to the export: exporting, and the checks of the file as a caller sees it. */
+        boolean access;
+
         final List<String> skipped;
 
         Export(List<String> skipped) {
@@ -514,6 +574,8 @@ final class ContractTestSource {
         "creating",
         "updating",
         "deleting",
+        "batchUpdating",
+        "batchDeleting",
         "commanding",
         "createdIdBy",
         "assertAllowed",
@@ -538,6 +600,9 @@ final class ContractTestSource {
         "decrypted",
         "assertEncrypted",
         "exportOf",
+        "exporting",
+        "assertExported",
+        "assertNotExported",
         "exportAtMost",
         "searched",
         "exportedRows",
@@ -1147,6 +1212,12 @@ final class ContractTestSource {
 
         /** A test of the export: written only where the support class has what it calls. */
         boolean export;
+
+        /** A test of @access sent to the export (exporting, assertExported): inside those of @access and of the export. */
+        boolean exportAccess;
+
+        /** A test of @access sent to PUT .../batch or POST .../delete (batchUpdating, batchDeleting): inside those of @access. */
+        boolean batch;
 
         /**
          * The lines of the read-back after a refused write, which are among lines: written only where the support
@@ -2423,6 +2494,12 @@ final class ContractTestSource {
         /** How many of them read the row back after a refused write: the support class then has what they call. */
         int readBackTests;
 
+        /** How many of them are sent to the export: the support class then has exporting and what checks the file. */
+        int exportAccessTests;
+
+        /** How many of them are sent to PUT .../batch and POST .../delete: the support class then has their requests. */
+        int batchTests;
+
         /** The levels @access names, operation -> its text as AccessPolicy reads it ("*" the default). */
         private final Map<String, String> entries = new LinkedHashMap<String, String>();
 
@@ -2454,7 +2531,8 @@ final class ContractTestSource {
          * caller of a role no term lets in and, where owner is a word, a caller on
          * another's row are refused - by the status and code the generated checks
          * answer. Each test signs in principals of its own (signIn(role)) and makes its
-         * own rows. What the generator cannot test is counted, with why.
+         * own rows. The search's cases are sent to the export too, and those of update and delete to PUT .../batch
+         * and POST .../delete. What the generator cannot test is counted, with why.
          */
         void access(Principal p, String noPrincipal) {
             if (!declaresAccess()) return;
@@ -2480,11 +2558,16 @@ final class ContractTestSource {
                 accessSkip(name + " @access: a composite key - only create is tested");
             }
             boolean rows = e.pkFields().size() == 1;
-            if (rows && served("read")) accessOf("read");
-            if (rows && served("search")) accessOf("search");
-            accessOf("create");
-            if (rows && updates()) accessOf("update");
-            if (rows && deletes()) accessOf("delete");
+            if (rows && served("read")) accessOf("read", null);
+            if (rows && served("search")) accessOf("search", null);
+            // The export is the search's own call: the rows the caller's search holds, the same refusals.
+            if (rows && exportServed()) accessOf("search", EXPORT_VIA);
+            accessOf("create", null);
+            if (rows && updates()) accessOf("update", null);
+            if (rows && deletes()) accessOf("delete", null);
+            // The batch endpoints run the one-row update and delete for each row; they may be all the API writes with.
+            if (rows && batchServed("batchUpdate")) batchAccessOf("update", "PUT /batch", batchUpdated);
+            if (rows && batchServed("deleteBatch")) batchAccessOf("delete", "POST /delete", batchDeleted);
             boolean split = s.commands && DddBehaviorRules.splits(e);
             // A layered CoreService writes each move as a command too, checked as the DDD ones are (issue 409).
             boolean layered = s.lifecycles && io.elasticore.base.model.pub.rules.base.ServiceStateRules.writes(e);
@@ -2501,7 +2584,7 @@ final class ContractTestSource {
                         }
                     }
                 }
-                for (String c : done) accessOf(c);
+                for (String c : done) accessOf(c, null);
             }
             accessTests = tests.size() - before;
         }
@@ -2518,6 +2601,46 @@ final class ContractTestSource {
             if (e.hasMeta("readonly")) return false;
             if (ControllerBaseRules.exposeOmitted(e).contains("deleteById")) return false;
             return !ControllerBaseRules.restExcluded(e, true).contains("deleteById");
+        }
+
+        /** Where a case is sent to the export, or to a batch endpoint, rather than to the one-row or the search's request. */
+        private static final String EXPORT_VIA = "export";
+
+        private static final String BATCH_VIA = "batch";
+
+        /**
+         * Whether the controller serves PUT .../batch (batchUpdate) or POST .../delete (deleteBatch): neither
+         * a readonly entity, nor what the methods of @expose or @restExclude leave out, nor a root with nothing to
+         * edit leaves it out. It is served with the one-row update, and with the one-row delete, never without it:
+         * updateBatch or deleteBatch alone, in the methods of @expose, serve neither endpoint, as the controller drops
+         * a method with those it calls.
+         */
+        private boolean batchServed(String endpoint) {
+            if (e.hasMeta("readonly") || !served(endpoint)) return false;
+            return !("batchUpdate".equals(endpoint) && s.commands && DddCommandRules.nothingEditable(e));
+        }
+
+        /**
+         * The cases of a batch endpoint the model serves, where this run wrote it on the controller: a rule set may
+         * leave it out and a controller the merge keeps is the developer's, and a case sent to a missing endpoint is a 405.
+         */
+        private void batchAccessOf(String op, String endpoint, Set<String> written) {
+            if (written.contains(key(modelOf.get(e), e.getName()))) {
+                accessOf(op, BATCH_VIA);
+                return;
+            }
+            accessSkip(e.getName() + " batch " + op + ": its controller has no " + endpoint + " - a rule set leaves it"
+                    + " out, or the controller is yours without it");
+        }
+
+        /**
+         * Whether this run wrote POST .../export for the entity, and its rows are told apart by the key the search
+         * answers. The file is the rows of the search's call whether or not the API serves the search itself.
+         */
+        private boolean exportServed() {
+            return ControllerBaseRules.exports(e)
+                    && exported.contains(key(modelOf.get(e), e.getName()))
+                    && searchAnswersKey();
         }
 
         /**
@@ -2578,7 +2701,15 @@ final class ContractTestSource {
          * API reads the row before it deletes it, so a delete asks the read first.
          */
         String outcome(String op, Who w, boolean mine) {
-            if ("delete".equals(op)) {
+            return outcome(op, w, mine, true);
+        }
+
+        /**
+         * As outcome, for a delete that is asked the read first or not: DELETE /{key} reads the row before it
+         * deletes it (the controller's findById), POST .../delete calls deleteById for each key and asks the delete only.
+         */
+        private String outcome(String op, Who w, boolean mine, boolean readFirst) {
+            if ("delete".equals(op) && readFirst) {
                 String read = outcome("read", w, mine);
                 if (read != null) return read;
             }
@@ -2590,13 +2721,21 @@ final class ContractTestSource {
             return Policy.owns(x, w, mine);
         }
 
-        /** The tests of one operation. */
-        private void accessOf(String op) {
+        /**
+         * The tests of one operation - sent where via says: to the one-row request or the search's (null), to the
+         * export (EXPORT_VIA: the search's cases) or to the batch endpoint of an update or a delete (BATCH_VIA).
+         */
+        private void accessOf(String op, String via) {
             boolean search = "search".equals(op);
             boolean create = "create".equals(op);
+            boolean batch = BATCH_VIA.equals(via);
+            // Only the one-row delete is read first (the controller finds the row); the batch asks the delete alone.
+            boolean readFirst = !batch;
             String levelOp = search ? "read" : op;
             AccessExpression x = level(levelOp);
-            String said = (search ? "search, read=" : op + "=")
+            String said = (EXPORT_VIA.equals(via)
+                            ? "export, read="
+                            : batch ? "batch " + op + "=" : search ? "search, read=" : op + "=")
                     + x.text()
                     + (entries.containsKey(levelOp) ? "" : entries.containsKey("*") ? " (from *)" : " (the default)");
             String where = e.getName() + " " + said;
@@ -2604,8 +2743,8 @@ final class ContractTestSource {
                 accessSkip(where + ": " + noCreate);
                 return;
             }
-            boolean ownerWord =
-                    x.mentions("owner") || ("delete".equals(op) && level("read").mentions("owner"));
+            boolean ownerWord = x.mentions("owner")
+                    || ("delete".equals(op) && readFirst && level("read").mentions("owner"));
             if (!create && ownerWord && ownership == null) {
                 accessSkip(where + ": owner is a word of it, and " + ownershipProblem + " - so no row of a caller's"
                         + " own is made");
@@ -2649,10 +2788,10 @@ final class ContractTestSource {
                 }
                 boolean mine = term.contains("owner") && !create;
                 // A row not theirs first; theirs where the read before a delete would refuse another's.
-                if (!create && !mine && outcome(op, w, false) != null && canOwn(w)) mine = true;
-                if (outcome(op, w, mine) != null) {
+                if (!create && !mine && outcome(op, w, false, readFirst) != null && canOwn(w)) mine = true;
+                if (outcome(op, w, mine, readFirst) != null) {
                     accessSkip(where + ": " + w.label + " is let in by it, and refused "
-                            + ("delete".equals(op)
+                            + ("delete".equals(op) && readFirst
                                     ? "by read=" + level("read").text() + " first - the API reads the row before it"
                                             + " deletes it"
                                     : "on a row not theirs"));
@@ -2663,26 +2802,27 @@ final class ContractTestSource {
                     accessSkip(where + ": no sequence of commands brings a new row to a state it is given in");
                     continue;
                 }
-                caseOf(op, said, w, mine, false, null, steps, body);
+                caseOf(op, via, said, w, mine, false, null, steps, body);
             }
             // A visitor, where the entry does not let one in.
             Who visitor = callers.visitor();
-            String refusal = outcome(op, visitor, false);
-            if (refusal != null) caseOf(op, said, visitor, false, false, refusal, steps, body);
+            String refusal = outcome(op, visitor, false, readFirst);
+            if (refusal != null) caseOf(op, via, said, visitor, false, false, refusal, steps, body);
             // Nobody may (none): the administrator is refused too, as AccessPolicy answers it (403 forbidden).
             if (noneOnly(x)) {
                 Who admin = callers.admin();
                 if (admin == null) accessSkip(where + ": " + callers.problem);
-                else if (seen.add("none:" + admin.key())) caseOf(op, said, admin, false, false, "403", steps, body);
+                else if (seen.add("none:" + admin.key()))
+                    caseOf(op, via, said, admin, false, false, "403", steps, body);
             }
             // A caller of a role no term lets in - on a row of theirs, where owner is a word: the role decides.
             for (Who w : callers.candidates()) {
                 boolean byRole = Policy.require(x, w) != null
-                        || ("delete".equals(op) && Policy.require(level("read"), w) != null);
+                        || ("delete".equals(op) && readFirst && Policy.require(level("read"), w) != null);
                 if (!byRole) continue;
                 boolean mine = !create && ownerWord && canOwn(w);
-                String r = outcome(op, w, mine);
-                if (r != null && seen.add("role:" + w.key())) caseOf(op, said, w, mine, false, r, steps, body);
+                String r = outcome(op, w, mine, readFirst);
+                if (r != null && seen.add("role:" + w.key())) caseOf(op, via, said, w, mine, false, r, steps, body);
                 break;
             }
             // Where owner is a word: a caller each owner term lets in, on another's row.
@@ -2693,11 +2833,11 @@ final class ContractTestSource {
                 if (w == null || !seen.add("other:" + w.key())) continue;
                 if (search) {
                     if (Policy.require(x, w) != null || Policy.seesAll(x, w)) continue;
-                    caseOf(op, said, w, false, true, null, steps, body);
+                    caseOf(op, via, said, w, false, true, null, steps, body);
                     continue;
                 }
-                String r = outcome(op, w, false);
-                if (r != null) caseOf(op, said, w, false, true, r, steps, body);
+                String r = outcome(op, w, false, readFirst);
+                if (r != null) caseOf(op, via, said, w, false, true, r, steps, body);
             }
         }
 
@@ -2767,6 +2907,7 @@ final class ContractTestSource {
          */
         private void caseOf(
                 String op,
+                String via,
                 String said,
                 Who w,
                 boolean mine,
@@ -2776,28 +2917,35 @@ final class ContractTestSource {
                 String body) {
             boolean search = "search".equals(op);
             boolean create = "create".equals(op);
+            boolean export = EXPORT_VIA.equals(via);
+            boolean batch = BATCH_VIA.equals(via);
             String path = constant(e);
             String key = e.pkFields().size() == 1 ? json(e.pkFields().get(0)) : null;
             boolean hidden = search && anothers && refusal == null;
             String on = create || search ? "" : mine ? " on a row of theirs" : anothers ? " on another's row" : "";
+            // The name a case is given: the operation, the export's own, or the batch's (batchUpdate, batchDelete).
+            String named =
+                    export ? "export" : batch ? "batch" + Character.toUpperCase(op.charAt(0)) + op.substring(1) : op;
             String display;
             String method;
             if (hidden) {
-                display = said + ": " + w.label + " does not find another's row";
-                method = op + "HidesAnothersRowFrom" + w.method;
-            } else if (refusal == null) {
                 display = said + ": " + w.label
-                        + (search ? (mine ? " finds a row of theirs" : " finds the row") : " is let in" + on);
-                method = op + "LetsIn" + w.method + (mine ? "OnTheirRow" : "");
+                        + (export ? " does not export another's row" : " does not find another's row");
+                method = named + "HidesAnothersRowFrom" + w.method;
+            } else if (refusal == null) {
+                String found = export ? " exports " : " finds ";
+                display = said + ": " + w.label
+                        + (search ? (mine ? found + "a row of theirs" : found + "the row") : " is let in" + on);
+                method = named + "LetsIn" + w.method + (mine ? "OnTheirRow" : "");
             } else {
                 display =
                         said + ": " + w.label + " is refused" + on + " (" + refusal + " " + Policy.code(refusal) + ")";
-                method = op + "Refuses" + w.method + (mine ? "OnTheirRow" : anothers ? "OnAnothersRow" : "");
+                method = named + "Refuses" + w.method + (mine ? "OnTheirRow" : anothers ? "OnAnothersRow" : "");
             }
             if (search && refusal == null && searchKey() == null) {
                 // Not narrowed to the test's row, a search could leave it out by its page alone.
-                accessSkip(e.getName() + " " + said + ": its search takes no " + key + ", so no search is narrowed to"
-                        + " the test's row");
+                accessSkip(e.getName() + " " + said + ": its search takes no " + key + ", so no "
+                        + (export ? "export" : "search") + " is narrowed to the test's row");
                 return;
             }
             List<String> lines = new ArrayList<String>();
@@ -2826,12 +2974,24 @@ final class ContractTestSource {
             }
             if (!w.visitor && !mine) lines.add(lang.caller("caller", "signIn(" + roleArg(w) + ")"));
             String request;
-            switch (create ? "create" : search ? "search" : op) {
+            if (export) {
+                // The search's body narrowed to the row, as the search case sends it; the file's first column is the
+                // key.
+                String narrowed = searchKey() == null || id == null ? "" : "\"search\", " + searchBody(id) + ", ";
+                lines.add(lang.map(
+                        "export",
+                        "obj(" + narrowed + "\"columns\", list(" + lang.string(key) + "), \"headers\", list("
+                                + lang.string(key) + "))"));
+            }
+            switch (create ? "create" : export ? "export" : search ? "search" : op) {
                 case "create":
                     request = "creating(" + path + ", " + newRow() + ")";
                     break;
                 case "search":
                     request = "searching(" + path + ", " + searchBody(id) + ")";
+                    break;
+                case "export":
+                    request = "exporting(" + path + ", export)";
                     break;
                 case "read":
                     request = "reading(" + path + ", id)";
@@ -2841,14 +3001,19 @@ final class ContractTestSource {
                     // Not where the project makes the rows: update() validates what it is sent before it checks
                     // access, and the model's row may be one its application refuses (400, not 401, 403 or 404).
                     // Built as the application itself where no administrator signs in, as the rows are (sys).
-                    request = "updating(" + path + ", "
-                            + (refusal != null && modelRow && !projectRow
-                                    ? "withValue(" + sys(newRow()) + ", " + lang.string(key) + ", id)"
-                                    : "obj(" + lang.string(key) + ", id)")
-                            + ")";
+                    String row = refusal != null && modelRow && !projectRow
+                            ? "withValue(" + sys(newRow()) + ", " + lang.string(key) + ", id)"
+                            : "obj(" + lang.string(key) + ", id)";
+                    // The batch takes the rows as a list.
+                    request = batch
+                            ? "batchUpdating(" + path + ", list(" + row + "))"
+                            : "updating(" + path + ", " + row + ")";
                     break;
                 case "delete":
-                    request = "deleting(" + path + ", id)";
+                    // The batch takes the keys of the rows as a list of key objects.
+                    request = batch
+                            ? "batchDeleting(" + path + ", list(obj(" + lang.string(key) + ", id)))"
+                            : "deleting(" + path + ", id)";
                     break;
                 default:
                     request = "commanding(" + path + ", id, " + lang.string(DddCommandRules.kebab(op)) + ", " + body
@@ -2873,6 +3038,8 @@ final class ContractTestSource {
                     readBack.add(again);
                     lines.add(again);
                 }
+            } else if (export) {
+                lines.add(lang.stmt((anothers ? "assertNotExported(" : "assertExported(") + sent + ", id)"));
             } else if (search) {
                 lines.add(lang.stmt(
                         (anothers ? "assertMisses(" : "assertFinds(") + sent + ", " + lang.string(key) + ", id)"));
@@ -2882,16 +3049,27 @@ final class ContractTestSource {
             // Named only once it is written: a case left out takes no name a later one would then not get.
             Test t = new Test(method(method), display);
             t.access = true;
+            // The export's cases need what the tests of the export bring, the batch's the requests of their own.
+            t.export = export;
+            t.exportAccess = export;
+            t.batch = batch;
             t.lines.addAll(lines);
             t.readBack.addAll(readBack);
             if (!readBack.isEmpty()) readBackTests++;
+            if (export) exportAccessTests++;
+            if (batch) batchTests++;
             tests.add(t);
         }
 
-        /** Whether the controller serves the read or the search: neither @expose(methods) nor @restExclude leaves it out. */
+        /**
+         * Whether the controller serves the endpoint: neither @expose(methods) nor @restExclude leaves it out, nor a
+         * method it calls - the controller drops a method with those it calls (SourceCode.withCallers), so update
+         * takes PUT /batch and deleteById takes POST /delete along.
+         */
         private boolean served(String endpoint) {
-            return !ControllerBaseRules.exposeOmitted(e).contains(endpoint)
-                    && !ControllerBaseRules.restExcluded(e, true).contains(endpoint);
+            Set<String> gone = new LinkedHashSet<String>(ControllerBaseRules.exposeOmitted(e));
+            gone.addAll(ControllerBaseRules.restExcluded(e, true));
+            return !SourceCode.withCallers(gone).contains(endpoint);
         }
 
         /** What leaves the read or the search out, as a skip says it: @expose(methods) where it does, else @restExclude. */
@@ -3629,15 +3807,24 @@ final class ContractTestSource {
 
         // ---- the class
 
+        /** The tests a class with these groups holds. */
+        List<Test> written(int groups) {
+            List<Test> out = new ArrayList<Test>();
+            for (Test t : tests) {
+                if (((groups & Groups.ACCESS) != 0 || !t.access)
+                        && ((groups & Groups.PRIVACY) != 0 || !t.privacy)
+                        && ((groups & Groups.EXPORT) != 0 || !t.export)
+                        && ((groups & Groups.EXPORT_ACCESS) != 0 || !t.exportAccess)
+                        && ((groups & Groups.BATCH) != 0 || !t.batch)) out.add(t);
+            }
+            return out;
+        }
+
         String render(String pkg, String support, int groups) {
             boolean withAccess = (groups & Groups.ACCESS) != 0;
             boolean withPrivacy = (groups & Groups.PRIVACY) != 0;
-            boolean withExport = (groups & Groups.EXPORT) != 0;
             boolean withReadBack = (groups & Groups.READ_BACK) != 0;
-            List<Test> tests = new ArrayList<Test>();
-            for (Test t : this.tests) {
-                if ((withAccess || !t.access) && (withPrivacy || !t.privacy) && (withExport || !t.export)) tests.add(t);
-            }
+            List<Test> tests = written(groups);
             StringBuilder s = new StringBuilder();
             s.append(OWNED).append('\n');
             s.append("package ").append(pkg).append(lang.kotlin ? "\n\n" : ";\n\n");
@@ -3661,6 +3848,31 @@ final class ContractTestSource {
             if (withAccess && accessTests > 0) {
                 s.append(" * Who @access lets in is checked too: for each operation, a caller each of its\n")
                         .append(" * terms lets in, and those it refuses - each signed in for the test.\n");
+                boolean viaExport = false;
+                boolean viaBatch = false;
+                for (Test t : tests) {
+                    viaExport |= t.exportAccess;
+                    viaBatch |= t.batch;
+                }
+                if (viaExport || viaBatch) {
+                    String batches = "PUT .../batch and POST .../delete";
+                    String sent = viaExport && viaBatch
+                            ? "The search's cases are sent to the export too, and those of update and delete to "
+                                    + batches
+                            : viaExport
+                                    ? "The search's cases are sent to the export too"
+                                    : "The cases of update and delete are sent to " + batches + " too";
+                    StringBuilder line = new StringBuilder();
+                    for (String word : (sent + ".").split(" ", -1)) {
+                        if (line.length() > 0 && line.length() + 1 + word.length() > 84) {
+                            s.append(" * ").append(line).append('\n');
+                            line.setLength(0);
+                        }
+                        if (line.length() > 0) line.append(' ');
+                        line.append(word);
+                    }
+                    s.append(" * ").append(line).append('\n');
+                }
             }
             if (withPrivacy && privacyTests > 0) {
                 List<String> promised = new ArrayList<String>();
@@ -3691,7 +3903,8 @@ final class ContractTestSource {
             boolean exportWritten = false;
             boolean ordered = false;
             for (Test t : tests) {
-                exportWritten |= t.export;
+                // The cases of @access sent to the export say nothing of its file's rows or its limit.
+                exportWritten |= t.export && !t.exportAccess;
                 ordered |= t.export && t.method.startsWith("exportHoldsTheSearchsRows");
             }
             if (exportWritten) {
@@ -4632,6 +4845,11 @@ final class ContractTestSource {
                     .append(" * compare the file with the search (searched); elasticore.export.max-rows is set\n")
                     .append(" * for one request at a time (exportAtMost) - the export reads it at each request,\n")
                     .append(" * so tests run in parallel would see it too: run these one at a time.\n");
+            if (export.access) {
+                d.append(
+                                " * The cases of @access sent to the export ask for it as a caller (exporting) and look for the\n")
+                        .append(" * row in its file (assertExported, assertNotExported).\n");
+            }
         }
         if (!export.skipped.isEmpty()) {
             d.append(" * Not tested of the export, as the build's summary says:\n");
@@ -5105,6 +5323,7 @@ final class ContractTestSource {
         else if (privacy.puts) j.append(JAVA_PUT);
         if (export.tests) j.append(JAVA_EXPORT);
         if (export.tests && export.masked) j.append(JAVA_EXPORT_MASKED);
+        if (export.tests && export.access) j.append(JAVA_EXPORT_ACCESS);
         j.append(access.unowned.isEmpty() ? JAVA_HELPERS : javaWithoutOwner(access.unowned, lang));
         j.append("}\n");
         return j.toString();
@@ -5429,6 +5648,16 @@ final class ContractTestSource {
             + "\n"
             + "    protected MockHttpServletRequestBuilder deleting(String path, Object id) {\n"
             + "        return MockMvcRequestBuilders.delete(path + \"/\" + id);\n"
+            + "    }\n"
+            + "\n"
+            + "    /** PUT path/batch: a list of the rows to update, each named by its key. */\n"
+            + "    protected MockHttpServletRequestBuilder batchUpdating(String path, Object body) {\n"
+            + "        return MockMvcRequestBuilders.put(path + \"/batch\").contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
+            + "    }\n"
+            + "\n"
+            + "    /** POST path/delete: a list of the keys of the rows to delete, each as an object. */\n"
+            + "    protected MockHttpServletRequestBuilder batchDeleting(String path, Object body) {\n"
+            + "        return MockMvcRequestBuilders.post(path + \"/delete\").contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
             + "    }\n"
             + "\n"
             + "    protected MockHttpServletRequestBuilder commanding(String path, Object id, String command, Object body) {\n"
@@ -6115,6 +6344,49 @@ final class ContractTestSource {
             + "    }\n"
             + "\n";
 
+    /** What the cases of @access sent to the export call (Java): the request, and the checks of the file as a caller sees it. */
+    private static final String JAVA_EXPORT_ACCESS = ""
+            + "    /** The export as a request to send as a caller (sentBy): POST path/export with this body. */\n"
+            + "    protected MockHttpServletRequestBuilder exporting(String path, Object body) {\n"
+            + "        return MockMvcRequestBuilders.post(path + \"/export\").contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The export let the caller in, and its file holds the row of this key. */\n"
+            + "    protected void assertExported(MvcResult result, Object id) throws Exception {\n"
+            + "        assertAllowed(result);\n"
+            + "        List<String> keys = exportedKeys(result);\n"
+            + "        Assertions.assertTrue(keys.contains(String.valueOf(id)), () -> \"the export does not hold \" + id + \": \" + keys);\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The export let the caller in, and its file does not hold the row of this key. */\n"
+            + "    protected void assertNotExported(MvcResult result, Object id) throws Exception {\n"
+            + "        assertAllowed(result);\n"
+            + "        List<String> keys = exportedKeys(result);\n"
+            + "        Assertions.assertFalse(keys.contains(String.valueOf(id)), () -> \"the export holds \" + id + \": \" + keys);\n"
+            + "    }\n"
+            + "\n";
+
+    /** The same in Kotlin. */
+    private static final String KOTLIN_EXPORT_ACCESS = ""
+            + "    /** The export as a request to send as a caller (sentBy): POST path/export with this body. */\n"
+            + "    protected fun exporting(path: String, body: Any?): MockHttpServletRequestBuilder =\n"
+            + "        MockMvcRequestBuilders.post(\"$path/export\").contentType(MediaType.APPLICATION_JSON).content(json(body))\n"
+            + "\n"
+            + "    /** The export let the caller in, and its file holds the row of this key. */\n"
+            + "    protected fun assertExported(result: MvcResult, id: Any?) {\n"
+            + "        assertAllowed(result)\n"
+            + "        val keys = exportedKeys(result)\n"
+            + "        Assertions.assertTrue(keys.contains(id.toString())) { \"the export does not hold $id: $keys\" }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The export let the caller in, and its file does not hold the row of this key. */\n"
+            + "    protected fun assertNotExported(result: MvcResult, id: Any?) {\n"
+            + "        assertAllowed(result)\n"
+            + "        val keys = exportedKeys(result)\n"
+            + "        Assertions.assertFalse(keys.contains(id.toString())) { \"the export holds $id: $keys\" }\n"
+            + "    }\n"
+            + "\n";
+
     /** What a test of a field masked in lists only calls in the file (Java): issue 392. */
     private static final String JAVA_EXPORT_MASKED = ""
             + "    /** The file holds the row of this key, its second column - the field asked for - masked. */\n"
@@ -6778,6 +7050,7 @@ final class ContractTestSource {
         else if (privacy.puts) k.append(KOTLIN_PUT);
         if (export.tests) k.append(KOTLIN_EXPORT);
         if (export.tests && export.masked) k.append(KOTLIN_EXPORT_MASKED);
+        if (export.tests && export.access) k.append(KOTLIN_EXPORT_ACCESS);
         k.append(access.unowned.isEmpty() ? KOTLIN_HELPERS : kotlinWithoutOwner(access.unowned, lang));
         k.append("}\n");
         return k.toString();
@@ -6956,6 +7229,14 @@ final class ContractTestSource {
             + "        MockMvcRequestBuilders.put(path).contentType(MediaType.APPLICATION_JSON).content(json(body))\n"
             + "\n"
             + "    protected fun deleting(path: String, id: Any?): MockHttpServletRequestBuilder = MockMvcRequestBuilders.delete(\"$path/$id\")\n"
+            + "\n"
+            + "    /** PUT path/batch: a list of the rows to update, each named by its key. */\n"
+            + "    protected fun batchUpdating(path: String, body: Any?): MockHttpServletRequestBuilder =\n"
+            + "        MockMvcRequestBuilders.put(\"$path/batch\").contentType(MediaType.APPLICATION_JSON).content(json(body))\n"
+            + "\n"
+            + "    /** POST path/delete: a list of the keys of the rows to delete, each as an object. */\n"
+            + "    protected fun batchDeleting(path: String, body: Any?): MockHttpServletRequestBuilder =\n"
+            + "        MockMvcRequestBuilders.post(\"$path/delete\").contentType(MediaType.APPLICATION_JSON).content(json(body))\n"
             + "\n"
             + "    protected fun commanding(path: String, id: Any?, command: String, body: Any?): MockHttpServletRequestBuilder {\n"
             + "        val builder = MockMvcRequestBuilders.post(\"$path/$id/$command\")\n"

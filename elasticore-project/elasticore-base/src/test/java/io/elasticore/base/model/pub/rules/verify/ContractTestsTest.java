@@ -2230,6 +2230,61 @@ public class ContractTestsTest {
     }
 
     /**
+     * The refused batch update sends the same body as the refused one-row update does: built as the application itself
+     * where no administrator signs in, and the key alone where the project makes the entity's rows (its create is not
+     * used, so a row the application refuses would answer 400 before the access check).
+     */
+    @Test
+    public void aRefusedBatchUpdateSendsTheBodyTheRefusedUpdateDoes() throws Exception {
+        String model = ACCESS.replace("      role:    StaffRole @default(StaffRole.USER) @access(admin)\n", "")
+                        .replace(
+                                "      title:   string(40)!\n",
+                                "      title:   string(40)!\n      region:  Region! @ManyToOne\n")
+                + String.join(
+                        "\n",
+                        "  Region:",
+                        "    meta: entity @root @editable @expose(20) @access(read=public, create=admin)",
+                        "    fields:",
+                        "      regionId: long @id @sequence",
+                        "      title:    string(20)!",
+                        "");
+        File project = project(model, "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(t, "batchUpdateRefusesAVisitor")
+                        .contains(
+                                "        assertDenied(sentBy(null, batchUpdating(DEAL, list(withValue(asTheSystem(() -> newDeal()),"
+                                        + " \"dealId\", id)))), 401, \"not-signed-in\");\n"),
+                t);
+        File kotlin = project(model, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        assertTrue(
+                method(read(kotlin, "src/test/kotlin/com/acme/shop/DealContractTest.kt"), "batchUpdateRefusesAVisitor")
+                        .contains("batchUpdating(DEAL, list(withValue(asTheSystem { newDeal() }, \"dealId\", id)))"),
+                t);
+        // The project's own rows: the key alone.
+        File rows = project(ROWS, "contract");
+        run(rows, "hexagonal", "java");
+        File support = new File(rows, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        Files.write(
+                support.toPath(),
+                atTheEnd(read(rows, "src/test/java/com/acme/shop/ShopContractSupport.java"), ROWS_JAVA)
+                        .getBytes(StandardCharsets.UTF_8));
+        run(rows, "hexagonal", "java");
+        String n = read(rows, "src/test/java/com/acme/shop/NoticeContractTest.java");
+        assertTrue(
+                method(n, "batchUpdateRefusesAVisitor")
+                        .contains("        Object id = noticeRow();\n"
+                                + "        String before = readAsTheSystem(reading(NOTICE, id));\n"
+                                + "        assertDenied(sentBy(null, batchUpdating(NOTICE, list(obj(\"noticeId\", id)))), 401,"
+                                + " \"not-signed-in\");\n"
+                                + "        assertUnchanged(before, reading(NOTICE, id));\n"),
+                n);
+        assertFalse(n.contains("batchUpdating(NOTICE, list(withValue("), n);
+    }
+
+    /**
      * A support class of the project's kept without the members of the read-back keeps the tests of @access
      * it had, without the read-back; the summary says what to add. Its tests still pass the old way.
      */
@@ -2282,6 +2337,502 @@ public class ContractTestsTest {
                 "the tests of the export and the read-backs of the refused writes of @access",
                 ContractTestSource.Groups.omitted(
                         ContractTestSource.Groups.EXPORT | ContractTestSource.Groups.READ_BACK));
+    }
+
+    // ---- the export and the batch endpoints under @access ------------------------------
+
+    /** ACCESS with the export in Deal's methods: the file is the search's rows, so the search's @access (read) governs it. */
+    private static final String EXPORT_ACCESS = ACCESS.replace(
+            "@expose(20) @owner(staffId) @access(read=owner|MANAGER",
+            "@expose(pageSize=20, methods=\"create,read,search,update,delete,export\") @owner(staffId)"
+                    + " @access(read=owner|MANAGER");
+
+    /**
+     * POST .../export serves the rows of the search's service call, so the search's @access (read) decides who is let in
+     * and whose rows the file holds: each case the search is tested in is sent to the export too - a caller let in finds
+     * the row in the file, a refused one gets 401 or 403, another's row is left out of the file.
+     */
+    @Test
+    public void theExportIsTestedForWhoMayReadAndForAnothersRow() throws Exception {
+        File project = project(EXPORT_ACCESS, "contract");
+        String log = run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        String file = "        Map<String, Object> export = obj(\"search\", obj(\"dealId\", id), \"columns\","
+                + " list(\"dealId\"), \"headers\", list(\"dealId\"));\n";
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"export, read=owner|MANAGER: a USER exports a row of theirs\")\n"
+                        + "    void exportLetsInAUserOnTheirRow() throws Exception {\n"
+                        + "        Caller caller = signIn(\"U\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\");\n"
+                        + file
+                        + "        assertExported(sentBy(caller, exporting(DEAL, export)), id);\n"
+                        + "    }\n",
+                method(t, "exportLetsInAUserOnTheirRow"));
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"export, read=owner|MANAGER: a visitor is refused (401 not-signed-in)\")\n"
+                        + "    void exportRefusesAVisitor() throws Exception {\n"
+                        + "        Object id = createdId(DEAL, newDeal(), \"dealId\");\n"
+                        + file
+                        + "        assertDenied(sentBy(null, exporting(DEAL, export)), 401, \"not-signed-in\");\n"
+                        + "    }\n",
+                method(t, "exportRefusesAVisitor"));
+        // A MANAGER reads any row: the file holds a row that is not theirs.
+        String manager = method(t, "exportLetsInAManager");
+        assertTrue(manager.contains("assertExported(sentBy(caller, exporting(DEAL, export)), id);"), manager);
+        // owner is a word of read: another's row is left out of the file.
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"export, read=owner|MANAGER: a USER does not export another's row\")\n"
+                        + "    void exportHidesAnothersRowFromAUser() throws Exception {\n"
+                        + "        Caller owner = signIn(\"U\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", owner.id), \"dealId\");\n"
+                        + "        Caller caller = signIn(\"U\");\n"
+                        + file
+                        + "        assertNotExported(sentBy(caller, exporting(DEAL, export)), id);\n"
+                        + "    }\n",
+                method(t, "exportHidesAnothersRowFromAUser"));
+        // The cases of the search are as they were; an entity whose methods do not list export gets none.
+        assertTrue(method(t, "searchHidesAnothersRowFromAUser").contains("assertMisses("), t);
+        assertFalse(read(project, "src/test/java/com/acme/shop/StaffContractTest.java")
+                .contains("export"));
+        // The support class: the request, and the two checks of the file.
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                s.contains("    protected MockHttpServletRequestBuilder exporting(String path, Object body) {\n"
+                        + "        return MockMvcRequestBuilders.post(path + \"/export\")"
+                        + ".contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
+                        + "    }\n"),
+                s);
+        assertTrue(
+                s.contains("    protected void assertExported(MvcResult result, Object id) throws Exception {\n"), s);
+        assertTrue(
+                s.contains("    protected void assertNotExported(MvcResult result, Object id) throws Exception {\n"),
+                s);
+        assertTrue(log.contains("contract tests: " + tests(project, "src/test/java/com/acme/shop") + " written"), log);
+    }
+
+    /** The same in Kotlin, and over MyBatis. */
+    @Test
+    public void theExportIsTestedForWhoMayReadInKotlinAndOverMyBatis() throws Exception {
+        File project = project(EXPORT_ACCESS, "contract");
+        run(project, "layered", "kotlin");
+        String t = read(project, "src/test/kotlin/com/acme/shop/DealContractTest.kt");
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"export, read=owner|MANAGER: a USER does not export another's row\")\n"
+                        + "    fun exportHidesAnothersRowFromAUser() {\n"
+                        + "        val owner = signIn(\"U\")\n"
+                        + "        val id = createdId(DEAL, withValue(newDeal(), \"staffId\", owner.id), \"dealId\")\n"
+                        + "        val caller = signIn(\"U\")\n"
+                        + "        val export = obj(\"search\", obj(\"dealId\", id), \"columns\", list(\"dealId\"),"
+                        + " \"headers\", list(\"dealId\"))\n"
+                        + "        assertNotExported(sentBy(caller, exporting(DEAL, export)), id)\n"
+                        + "    }\n",
+                method(t, "exportHidesAnothersRowFromAUser"));
+        assertTrue(
+                method(t, "exportRefusesAVisitor")
+                        .contains("assertDenied(sentBy(null, exporting(DEAL, export)), 401, \"not-signed-in\")"),
+                t);
+        String s = read(project, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(
+                s.contains("    protected fun exporting(path: String, body: Any?): MockHttpServletRequestBuilder =\n"),
+                s);
+        assertTrue(s.contains("    protected fun assertExported(result: MvcResult, id: Any?) {\n"), s);
+        assertTrue(s.contains("    protected fun assertNotExported(result: MvcResult, id: Any?) {\n"), s);
+        File mybatis = project(EXPORT_ACCESS, "contract", "mybatis");
+        run(mybatis, "layered", "java");
+        String m = read(mybatis, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(method(m, "exportLetsInAUserOnTheirRow").contains("assertExported("), m);
+        assertTrue(method(m, "exportHidesAnothersRowFromAUser").contains("assertNotExported("), m);
+    }
+
+    /**
+     * The export is its own method: @expose(methods) lists it with or without the search, and the service call it makes
+     * is the search's, so the search's @access applies where the search is not served. A controller that has no POST
+     * /export, or a search that answers no key to tell the rows by, gets none of it, as the tests of the export say.
+     */
+    @Test
+    public void theExportIsTestedWhereTheApiServesNoSearchAndNotWhereItServesNoExport() throws Exception {
+        File project = project(
+                EXPORT_ACCESS.replace(
+                        "methods=\"create,read,search,update,delete,export\"", "methods=\"create,read,export\""),
+                "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(method(t, "exportLetsInAUserOnTheirRow").contains("assertExported("), t);
+        assertTrue(method(t, "exportHidesAnothersRowFromAUser").contains("assertNotExported("), t);
+        assertFalse(t.contains("void search"), t);
+        // Without export in the methods: none of it.
+        File without = project(EXPORT_ACCESS.replace(",export\"", "\""), "contract");
+        run(without, "hexagonal", "java");
+        String w = read(without, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(w.contains("export"), w);
+        assertFalse(read(without, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains("exporting("));
+    }
+
+    /**
+     * The build never breaks: a support class kept with the export's members of an earlier version - exportOf, the
+     * checks of the file - and without the three these cases call keeps every test it had, and the summary says
+     * which member to add.
+     */
+    @Test
+    public void aSupportClassKeptWithoutTheExportAccessMembersKeepsTheOtherTests() throws Exception {
+        File project = project(EXPORT_ACCESS, "contract");
+        run(project, "hexagonal", "java");
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String generated = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String full = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        String kept = generated
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected MockHttpServletRequestBuilder exporting\\(.*?\\n    }\\n\\n",
+                        "")
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected void assertExported\\(.*?\\n    }\\n\\n", "")
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected void assertNotExported\\(.*?\\n    }\\n\\n",
+                        "");
+        assertFalse(kept.contains("exporting("), kept);
+        assertFalse(kept.contains("assertExported("), kept);
+        assertFalse(kept.contains("assertNotExported("), kept);
+        assertTrue(kept.contains("exportOf("), kept);
+        Files.write(support.toPath(), kept.getBytes(StandardCharsets.UTF_8));
+        String log = run(project, "hexagonal", "java");
+        assertEquals(kept, read(project, "src/test/java/com/acme/shop/ShopContractSupport.java"));
+        assertTrue(
+                log.contains("Shop: ShopContractSupport has no exporting(...) - add the members from"
+                        + " build/elasticore/contract/ShopContractSupport.java, the version this run generated; the"
+                        + " tests of @access on the export are not written"),
+                log);
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(t.contains("exporting("), t);
+        assertFalse(t.contains("void exportLetsIn"), t);
+        // The tests of the export and of @access that were there stay, the read-backs too.
+        assertTrue(t.contains("void exportHoldsTheSearchsRowsInItsOrder()"), t);
+        assertTrue(t.contains("void searchHidesAnothersRowFromAUser()"), t);
+        assertTrue(t.contains("assertUnchanged(before, reading(DEAL, id));"), t);
+        int dropped = full.split("    @Test\n", -1).length - t.split("    @Test\n", -1).length;
+        assertEquals(4, dropped, t);
+        assertTrue(log.contains("contract tests: " + tests(project, "src/test/java/com/acme/shop") + " written"), log);
+        assertEquals(
+                "the tests of @access on the export",
+                ContractTestSource.Groups.omitted(ContractTestSource.Groups.EXPORT_ACCESS));
+        assertEquals(
+                "the tests of the export",
+                ContractTestSource.Groups.omitted(
+                        ContractTestSource.Groups.EXPORT | ContractTestSource.Groups.EXPORT_ACCESS));
+        assertEquals(
+                "the tests of @access on the export and the read-backs of the refused writes of @access",
+                ContractTestSource.Groups.omitted(
+                        ContractTestSource.Groups.EXPORT_ACCESS | ContractTestSource.Groups.READ_BACK));
+    }
+
+    /**
+     * PUT .../batch and POST .../delete run the one-row update and delete for each row, so each case of update and of
+     * delete is sent through them too: a caller let in is let in, a refused one is refused as the one-row request
+     * refuses them, and the row is read back as it was.
+     */
+    @Test
+    public void theBatchEndpointsAreTestedForWhoMayWrite() throws Exception {
+        File project = project(ACCESS, "contract");
+        String log = run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"batch update=REP&owner: a REP is let in on a row of theirs\")\n"
+                        + "    void batchUpdateLetsInARepOnTheirRow() throws Exception {\n"
+                        + "        Caller caller = signIn(\"R\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\");\n"
+                        + "        assertAllowed(sentBy(caller, batchUpdating(DEAL, list(obj(\"dealId\", id)))));\n"
+                        + "    }\n",
+                method(t, "batchUpdateLetsInARepOnTheirRow"));
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"batch update=REP&owner: a USER is refused on a row of theirs (403 forbidden)\")\n"
+                        + "    void batchUpdateRefusesAUserOnTheirRow() throws Exception {\n"
+                        + "        Caller caller = signIn(\"U\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\");\n"
+                        + "        String before = readAsTheSystem(reading(DEAL, id));\n"
+                        + "        assertDenied(sentBy(caller, batchUpdating(DEAL, list(withValue(newDeal(), \"dealId\", id)))),"
+                        + " 403, \"forbidden\");\n"
+                        + "        assertUnchanged(before, reading(DEAL, id));\n"
+                        + "    }\n",
+                method(t, "batchUpdateRefusesAUserOnTheirRow"));
+        String visitor = method(t, "batchUpdateRefusesAVisitor");
+        assertTrue(
+                visitor.contains(
+                        "assertDenied(sentBy(null, batchUpdating(DEAL, list(withValue(newDeal(), \"dealId\", id)))), 401,"
+                                + " \"not-signed-in\");\n        assertUnchanged(before, reading(DEAL, id));\n"),
+                visitor);
+        assertTrue(
+                method(t, "batchUpdateRefusesARepOnAnothersRow")
+                        .contains("), 404, \"not-found\");\n        assertUnchanged(before, reading(DEAL, id));\n"),
+                t);
+        // delete=MANAGER&owner: the keys of the rows, and the batch reads nothing first - the one-row delete does.
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"batch delete=MANAGER&owner: a MANAGER is let in on a row of theirs\")\n"
+                        + "    void batchDeleteLetsInAManagerOnTheirRow() throws Exception {\n"
+                        + "        Caller caller = signIn(\"M\");\n"
+                        + "        Object id = createdId(DEAL, withValue(newDeal(), \"staffId\", caller.id), \"dealId\");\n"
+                        + "        assertAllowed(sentBy(caller, batchDeleting(DEAL, list(obj(\"dealId\", id)))));\n"
+                        + "    }\n",
+                method(t, "batchDeleteLetsInAManagerOnTheirRow"));
+        assertTrue(
+                method(t, "batchDeleteRefusesAUserOnTheirRow")
+                        .contains("assertDenied(sentBy(caller, batchDeleting(DEAL, list(obj(\"dealId\", id)))), 403,"
+                                + " \"forbidden\");\n        assertUnchanged(before, reading(DEAL, id));\n"),
+                t);
+        assertTrue(method(t, "batchDeleteRefusesAManagerOnAnothersRow").contains("404, \"not-found\");"), t);
+        assertTrue(method(t, "batchDeleteRefusesAVisitor").contains("401, \"not-signed-in\");"), t);
+        // The one-row tests are as they were.
+        assertTrue(method(t, "deleteLetsInAManagerOnTheirRow").contains("deleting(DEAL, id)"), t);
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                s.contains("    protected MockHttpServletRequestBuilder batchUpdating(String path, Object body) {\n"
+                        + "        return MockMvcRequestBuilders.put(path + \"/batch\")"
+                        + ".contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
+                        + "    }\n"),
+                s);
+        assertTrue(
+                s.contains("    protected MockHttpServletRequestBuilder batchDeleting(String path, Object body) {\n"
+                        + "        return MockMvcRequestBuilders.post(path + \"/delete\")"
+                        + ".contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
+                        + "    }\n"),
+                s);
+        assertTrue(log.contains("contract tests: " + tests(project, "src/test/java/com/acme/shop") + " written"), log);
+    }
+
+    /** The same in Kotlin, over MyBatis and over MongoDB's string keys. */
+    @Test
+    public void theBatchEndpointsAreTestedInKotlinOverMyBatisAndMongoDb() throws Exception {
+        File project = project(REFUSED_WRITES, "contract");
+        run(project, "layered", "kotlin");
+        String t = read(project, "src/test/kotlin/com/acme/shop/DealContractTest.kt");
+        assertEquals(
+                "    @Test\n"
+                        + "    @DisplayName(\"batch delete=none: the administrator is refused (403 forbidden)\")\n"
+                        + "    fun batchDeleteRefusesTheAdministrator() {\n"
+                        + "        val id = createdId(DEAL, newDeal(), \"dealId\")\n"
+                        + "        val caller = signIn(\"A\")\n"
+                        + "        val before = readAsTheSystem(reading(DEAL, id))\n"
+                        + "        assertDenied(sentBy(caller, batchDeleting(DEAL, list(obj(\"dealId\", id)))), 403,"
+                        + " \"forbidden\")\n"
+                        + "        assertUnchanged(before, reading(DEAL, id))\n"
+                        + "    }\n",
+                method(t, "batchDeleteRefusesTheAdministrator"));
+        String s = read(project, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(
+                s.contains(
+                        "    protected fun batchUpdating(path: String, body: Any?): MockHttpServletRequestBuilder =\n"),
+                s);
+        assertTrue(
+                s.contains(
+                        "    protected fun batchDeleting(path: String, body: Any?): MockHttpServletRequestBuilder =\n"),
+                s);
+        File mybatis = project(REFUSED_WRITES, "contract", "mybatis");
+        run(mybatis, "layered", "java");
+        String m = read(mybatis, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(method(m, "batchUpdateRefusesAUserOnTheirRow").contains("assertUnchanged("), m);
+        File mongo = project(
+                REFUSED_WRITES
+                        .replace("dealId:  long @id @sequence", "dealId:  string(24) @id")
+                        .replace("staffId: long @id @sequence", "staffId: string(24) @id"),
+                "contract",
+                "mongo");
+        run(mongo, "layered", "java");
+        String g = read(mongo, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(method(g, "batchDeleteRefusesAUser").contains("batchDeleting("), g);
+    }
+
+    /**
+     * The batch is asked about as the one-row request is, in one place - @expose(methods), @restExclude and @readonly -
+     * and with the methods the controller drops along with it: where it has no PUT /batch or no POST /delete, the case
+     * is not written. The batch is never served alone: it goes with the one-row update and with the one-row delete.
+     */
+    @Test
+    public void aBatchTheControllerDoesNotServeIsNotTested() throws Exception {
+        String deal = "@expose(20) @owner(staffId) @access(read=owner|MANAGER";
+        File restExcluded = project(
+                ACCESS.replace(
+                        deal, "@expose(20) @restExclude(batchUpdate) @owner(staffId) @access(read=owner|MANAGER"),
+                "contract");
+        run(restExcluded, "hexagonal", "java");
+        String r = read(restExcluded, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(r.contains("void updateRefusesAUserOnTheirRow()"), r);
+        assertFalse(r.contains("batchUpdate"), r);
+        assertTrue(r.contains("void batchDeleteRefusesAUserOnTheirRow()"), r);
+        // @restExclude(deleteById) takes POST /delete with it (the list delete calls it).
+        File noDelete = project(
+                ACCESS.replace(deal, "@expose(20) @restExclude(deleteById) @owner(staffId) @access(read=owner|MANAGER"),
+                "contract");
+        run(noDelete, "hexagonal", "java");
+        String n = read(noDelete, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(n.contains("batchDelete"), n);
+        assertTrue(n.contains("void batchUpdateRefusesAUserOnTheirRow()"), n);
+        // updateBatch and deleteBatch alone: the controller drops a method with those it calls, so it serves neither
+        // the batch nor the one-row requests, and nothing is written for endpoints that are not there (a 405 would
+        // fail them).
+        File alone = project(
+                ACCESS.replace(
+                        deal,
+                        "@expose(pageSize=20, methods=\"create,read,search,updateBatch,deleteBatch\") @owner(staffId)"
+                                + " @access(read=owner|MANAGER"),
+                "contract");
+        run(alone, "hexagonal", "java");
+        String controller = read(alone, "src/main/java/com/acme/shop/adapter/in/web/DealController.java");
+        assertFalse(controller.contains("\"/batch\"") || controller.contains("\"/delete\""), controller);
+        String a = read(alone, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(a.contains("batch"), a);
+        assertFalse(a.contains("void updateRefuses"), a);
+        assertFalse(a.contains("void deleteRefuses"), a);
+        // The one-row delete alone keeps its batch update out; the one-row update alone, its batch delete.
+        File deleteOne = project(
+                ACCESS.replace(
+                        deal,
+                        "@expose(pageSize=20, methods=\"create,read,search,update,deleteOne\") @owner(staffId)"
+                                + " @access(read=owner|MANAGER"),
+                "contract");
+        run(deleteOne, "hexagonal", "java");
+        String d1 = read(deleteOne, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(d1.contains("void batchUpdateRefusesAUserOnTheirRow()"), d1);
+        assertTrue(d1.contains("void deleteRefusesAUserOnTheirRow()"), d1);
+        assertFalse(d1.contains("batchDelete"), d1);
+        // The one-row update alone: no batch.
+        File one = project(
+                ACCESS.replace(
+                        deal,
+                        "@expose(pageSize=20, methods=\"create,read,search,updateOne,deleteOne\") @owner(staffId)"
+                                + " @access(read=owner|MANAGER"),
+                "contract");
+        run(one, "hexagonal", "java");
+        String o = read(one, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(o.contains("void updateRefusesAUserOnTheirRow()"), o);
+        assertFalse(o.contains("batch"), o);
+        // @readonly serves no write at all.
+        File readonly = project(
+                ACCESS.replace(deal, "@expose(20) @readonly @owner(staffId) @access(read=owner|MANAGER"), "contract");
+        run(readonly, "hexagonal", "java");
+        File readonlyTest = new File(readonly, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(readonlyTest.isFile()
+                && read(readonly, "src/test/java/com/acme/shop/DealContractTest.java")
+                        .contains("batch"));
+    }
+
+    /**
+     * The batch cases follow the controller as it is: a controller the developer keeps without PUT /batch or without
+     * POST /delete, and one a rule set takes them off (excludeMethod), get no batch case for the endpoint left out - a
+     * 405 would fail it - and the summary says so. The one-row cases and the endpoint still there keep theirs.
+     */
+    @Test
+    public void aControllerKeptWithoutTheBatchEndpointsGetsNoBatchTests() throws Exception {
+        File project = project(ACCESS, "contract");
+        run(project, "hexagonal", "java");
+        String path = "src/main/java/com/acme/shop/adapter/in/web/DealController.java";
+        String generated = read(project, path);
+        assertTrue(generated.contains("@PutMapping(\"/batch\")"), generated);
+        assertTrue(generated.contains("@PostMapping(\"/delete\")"), generated);
+        // The developer's own: no generated header, and the batch update moved elsewhere.
+        String kept = generated
+                .substring(generated.indexOf('\n') + 1)
+                .replace("@PutMapping(\"/batch\")", "@PutMapping(\"/bulk\")");
+        Files.write(new File(project, path).toPath(), kept.getBytes(StandardCharsets.UTF_8));
+        String log = run(project, "hexagonal", "java");
+        assertTrue(
+                log.contains("Deal batch update: its controller has no PUT /batch - a rule set leaves it out, or the"
+                        + " controller is yours without it"),
+                log);
+        assertFalse(log.contains("Deal batch delete: its controller has no"), log);
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(t.contains("batchUpdat"), t);
+        assertTrue(t.contains("void updateRefusesAUserOnTheirRow()"), t);
+        assertTrue(t.contains("void batchDeleteRefusesAUserOnTheirRow()"), t);
+        // Without the delete's POST as well.
+        String neither = kept.replace("@PostMapping(\"/delete\")", "@PostMapping(\"/remove\")");
+        Files.write(new File(project, path).toPath(), neither.getBytes(StandardCharsets.UTF_8));
+        log = run(project, "hexagonal", "java");
+        assertTrue(
+                log.contains("Deal batch delete: its controller has no POST /delete - a rule set leaves it out, or the"
+                        + " controller is yours without it"),
+                log);
+        t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(t.contains("batch"), t);
+        assertTrue(t.contains("void deleteRefusesAUserOnTheirRow()"), t);
+    }
+
+    @Test
+    public void aRuleSetThatTakesTheBatchEndpointsOffTheControllerGetsNoBatchTests() throws Exception {
+        System.setProperty("elasticore.publisher.rules.add", "com.acme.probe.NoBatchRules");
+        File project = project(ACCESS, "contract");
+        String log = run(project, "hexagonal", "java");
+        String controller = read(project, "src/main/java/com/acme/shop/adapter/in/web/DealController.java");
+        assertFalse(controller.contains("\"/batch\"") || controller.contains("\"/delete\""), controller);
+        assertTrue(controller.contains("@PutMapping\n"), controller);
+        assertTrue(
+                log.contains("Deal batch update: its controller has no PUT /batch - a rule set leaves it out, or the"
+                        + " controller is yours without it"),
+                log);
+        assertTrue(
+                log.contains("Deal batch delete: its controller has no POST /delete - a rule set leaves it out, or the"
+                        + " controller is yours without it"),
+                log);
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(t.contains("batch"), t);
+        assertTrue(t.contains("void updateRefusesAUserOnTheirRow()"), t);
+        assertTrue(t.contains("void deleteRefusesAUserOnTheirRow()"), t);
+    }
+
+    /**
+     * A support class kept without the two members of the batch keeps every other test, the read-backs and the export's
+     * tests too, and the summary says which member to add.
+     */
+    @Test
+    public void aSupportClassKeptWithoutTheBatchMembersKeepsTheOtherTests() throws Exception {
+        File project = project(REFUSED_WRITES, "contract");
+        run(project, "layered", "java");
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String generated = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String full = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        String kept = generated
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected MockHttpServletRequestBuilder batchUpdating\\(.*?\\n    }\\n\\n",
+                        "")
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected MockHttpServletRequestBuilder batchDeleting\\(.*?\\n    }\\n\\n",
+                        "");
+        assertFalse(kept.contains("batchUpdating("), kept);
+        assertFalse(kept.contains("batchDeleting("), kept);
+        Files.write(support.toPath(), kept.getBytes(StandardCharsets.UTF_8));
+        String log = run(project, "layered", "java");
+        assertTrue(
+                log.contains("Shop: ShopContractSupport has no batchUpdating(...) - add the members from"
+                        + " build/elasticore/contract/ShopContractSupport.java, the version this run generated; the"
+                        + " tests of @access on the batch endpoints are not written"),
+                log);
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(t.contains("batch"), t);
+        assertTrue(t.contains("void updateRefusesAUserOnTheirRow()"), t);
+        assertTrue(t.contains("assertUnchanged(before, reading(DEAL, id));"), t);
+        assertTrue(full.split("    @Test\n", -1).length > t.split("    @Test\n", -1).length, t);
+        assertTrue(log.contains("contract tests: " + tests(project, "src/test/java/com/acme/shop") + " written"), log);
+        assertEquals(
+                "the tests of @access on the batch endpoints",
+                ContractTestSource.Groups.omitted(ContractTestSource.Groups.BATCH));
+        // Kept without the read-back as well: only the new tests and the lines of the read-back go.
+        String noReadBack = kept.replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected String readAsTheSystem\\(.*?\\n    }\\n\\n",
+                        "")
+                .replaceAll(
+                        "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected void assertUnchanged\\(.*?\\n    }\\n\\n",
+                        "");
+        Files.write(support.toPath(), noReadBack.getBytes(StandardCharsets.UTF_8));
+        run(project, "layered", "java");
+        String u = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertFalse(u.contains("batch"), u);
+        assertFalse(u.contains("readAsTheSystem"), u);
+        assertTrue(u.contains("void updateRefusesAUserOnTheirRow()"), u);
     }
 
     @Test

@@ -220,6 +220,16 @@ public abstract class ForumContractSupport {
         return MockMvcRequestBuilders.delete(path + "/" + id);
     }
 
+    /** PUT path/batch: a list of the rows to update, each named by its key. */
+    protected MockHttpServletRequestBuilder batchUpdating(String path, Object body) {
+        return MockMvcRequestBuilders.put(path + "/batch").contentType(MediaType.APPLICATION_JSON).content(json(body));
+    }
+
+    /** POST path/delete: a list of the keys of the rows to delete, each as an object. */
+    protected MockHttpServletRequestBuilder batchDeleting(String path, Object body) {
+        return MockMvcRequestBuilders.post(path + "/delete").contentType(MediaType.APPLICATION_JSON).content(json(body));
+    }
+
     protected MockHttpServletRequestBuilder commanding(String path, Object id, String command, Object body) {
         MockHttpServletRequestBuilder builder = MockMvcRequestBuilders.post(path + "/" + id + "/" + command);
         if (body != null) builder.contentType(MediaType.APPLICATION_JSON).content(json(body));
