@@ -1,3 +1,151 @@
+## 3.1.0-rc5
+
+### New Features (DDL - the tables as ChartDB diagrams)
+
+#### `elcoreDdl --erd` writes the tables the DDL is written for as ChartDB diagrams, one for each database
+- Why (issue 357): a model is easier to review as an ERD. The first converter (`feature/chartdb`) read the model a
+  second time and worked out names, types and keys itself, so its diagram was not the database ElastiCORE generates:
+  a table prefix before `@table` left out, no parent table of a JOINED hierarchy, no join, audit or outbox table,
+  PostgreSQL enum and composite types the database does not have, and relationships against ChartDB's direction.
+- Now: `./gradlew elcoreDdl --erd`, run on demand after `elcore3`, takes `elcoreDdl`'s path and, instead of the
+  DDL, writes `build/elasticore/erd/{group}/{db}.json` for each database of each group (the project's by its name, a
+  domain's with `ddl.separate: true` by the domain's) from the same `Schema` each `schema-{db}.sql` is written from
+  (`ChartDbErd`, in `elasticore-base`), in that database's types (`Database.type`). The model is not read again: the
+  tables, columns, keys and foreign keys are the DDL's. It follows `ddl {}` and each domain's `ddl` in env.yml with no
+  setting of its own; a project that names no database gets one PostgreSQL diagram. Each domain is an area; a
+  relationship's source is the table referenced and its target the table that holds the key, one relationship for
+  each column of a key of several; a key that is its table's key or unique is one-to-one. No custom type is written.
+  The same schema gives the same file.
+- Placement: the tables of each domain are set out in columns inside its area, and a table of no domain (Envers'
+  revision table) under the areas. Keeping a layout arranged in ChartDB is left to a later change.
+- Unchanged: a build that does not run it writes no diagram and passes nothing of it to the generator; the
+  domains of the tables are worked out only for a diagram -
+  `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck` are as they were, and no generated source changes. `--erd`
+  writes no DDL and no migration. No DSL word is added, and there is no diagram-to-model import, no sidecar file and
+  no verify task: the diagram is an output.
+- No code of ChartDB's (AGPL-3.0) is used: the colours and the type ids are data tables (`ChartDbLayout`,
+  `ChartDbTypes`), taken from the first converter's lists. The numbering of the elements, the key order of the JSON
+  and the automatic placement follow that converter's `ChartDbIo.diagram`, `Json.write` and `Layout`, by the author of
+  issue 357.
+- Checked: `ChartDbErdTest` writes hand-built schemas (columns and types for the four databases, indexes,
+  cardinality, numbering, placement, the JSON). `DdlErdTest` runs the option's path: nothing without it; a diagram per
+  database of each group and no DDL, with JPA and MyBatis domains, a domain left out and one with a database of its
+  own; PostgreSQL when no database is named; the directory and name.
+  `SampleErdTest` draws each sample with a committed `schema-postgresql.sql` - the pet store, elasticore-template (its
+  committed 2.x code), elasticore-template-ddd and elasticore-template-kt: a diagram for each of the four databases,
+  with the tables of each committed `schema-{db}.sql`, and the PostgreSQL one with its columns in order and its
+  foreign keys, each from the table referenced to the table that holds the key - and the MyBatis pet store, with the
+  tables and columns of its migrations' `schema-state.json`. `ElastiCorePluginTest` checks the option's settings and
+  that a run without it gets none of them.
+- Files: `ChartDbErd`, `ChartDbLayout`, `ChartDbTypes`, `ChartDbJson` (new), `DdlConfig`, `DdlRun`, `RulesGenRunner`,
+  `ElcoreDdlTask` (new), `ElastiCorePlugin`, the env guide's section 9-1 (en, ko), `SampleErdTest`, `ChartDbErdTest`, `DdlErdTest`,
+  `ElastiCorePluginTest`.
+
+### New Features (DDL - one migration for a working session)
+
+#### `elcoreDdl --squash` makes the Flyway migrations not committed yet into one for each database
+- Why (raised on issue 327): with `ddl { migration = 'flyway' }` every build that finds a table changed writes a
+  migration, and `./gradlew -t classes` builds on every save. A session of trying things out left a file for each step,
+  and a column added and renamed on the way went to production as a column nobody uses. Cleaning up was by hand: delete
+  the files, restore `schema-state.json`, build again.
+- Writing none during a continuous build, as the issue proposes, was tried and left: an application that keeps its
+  development database with Flyway and `ddl-auto: validate` then does not start after a table change
+  (`Schema validation: missing column`). So a build writes what it wrote, and the squash is a command of its own.
+- Now: `./gradlew elcoreDdl --squash`, before the commit. For each database it replaces the migrations git's HEAD does
+  not have with one, from HEAD's `schema-state.json` to the one on disk; the state stays as it is. A session that ends
+  where it began leaves none; a history not committed at all becomes its `init`; a second run finds nothing to do. No
+  table is read, so it is the same for JPA and MyBatis, Java and Kotlin, `output = 'v2'`, and a domain with
+  `ddl.separate: true` has its own.
+- Refused, with nothing changed in any history and the file and what to do named: a migration edited since ElastiCORE
+  wrote it, or the developer's own; a last commit whose state and migrations are of different builds (`git commit -a`
+  takes the state and leaves the new file out - its column would be in no migration); a committed migration later than
+  an open one; a project outside git, or one whose migrations git ignores; a state started with `-PddlBaseline` and not
+  committed. A committed migration is never touched. The replaced files are copied to
+  `build/elasticore/ddl/squashed/{version}/`, and put back when a file cannot be replaced. A development database that
+  ran them has to be made again.
+- `build/elasticore/ddl/migrations.txt`, which a build that writes a migration adds to, has each one's hash and the
+  states it goes from and to. After `clean` a file has no record and is named, with the way by hand: delete the
+  migrations not committed, restore the state from git, build.
+- Unchanged: the migrations, the state and the schema a build writes, byte for byte. `--erd` and `--squash` are options
+  of `elcoreDdl`, passed only when given.
+- The rule guide's `gradle -t` section says which schema setting to develop with, from a run of 3.1.0-rc4:
+  `ddl-auto: update` on a kept database refuses an enum constant added later (the old `CHECK`) and cannot add a required
+  field to a table with rows, where the Flyway migrations do both; with `create-drop` a sign-in ends where its account is
+  made again.
+- Checked: `MigrationSquashTest` (JPA in Java and Kotlin, MyBatis; four databases): the squashed file is, byte for byte,
+  the one the same change writes in one step in a project of its own, the state does not move and the next build writes
+  nothing; the first migration, a database added in the session, a change taken back, a committed step, a separate
+  domain, line endings, a file held open, and each refusal with nothing changed. `ElastiCorePluginTest`: the options pass their properties
+  when given and none otherwise.
+- Files: `MigrationSquash`, `ElcoreDdlTask` (new), `DdlRun`, `DdlConfig`, `RulesGenRunner`, `ElastiCorePlugin`; env guide
+  9-1 and rule guide (en, ko); `MigrationSquashTest` (new), `ElastiCorePluginTest`.
+
+### Bug Fixes (HTTP ports - a GET with an object)
+
+#### A GET whose object holds a list or a date is sent, where the call threw `IllegalArgumentException`
+- Why: the port runtime read the object into a map of texts, and Jackson refused a list (`Cannot deserialize value of
+  type String from Array value`) and every `java.time` value (`Java 8 date/time type ... not supported by default`).
+  A search port with `tags: list<string>` or `from: date` failed before anything was sent. Under `httpPort: spring` a
+  list worked and a date failed the same way.
+- Now: both ways write the query from the JSON of the object: a list is one parameter for each element
+  (`tags=a&tags=b`), a date is the text the DTO's JSON has, in its `@format`, and an enum is its `@json` value.
+- Unchanged: numbers, booleans and texts; a null field and a `@writeonly` field are left out. An object inside the object
+  is still refused by the port runtime, now naming the field, and still left out under `httpPort: spring`. A hand-written
+  class with a `java.util.Date` sends it as ISO text, where it was epoch milliseconds; the DSL writes no such field.
+- Checked: `PortRequestEncodingTest`, over HTTP against a mock server, on Spring Boot 3 and 4: the list and date tests
+  failed before the fix.
+- Files: `HttpCodecs` (Jackson 2 and 3), `HttpApiClient`, `HttpQuery`, the port guide (en, ko).
+
+### Changes (Gradle plugin - the commands it lists)
+
+#### `elcoreGraphQl` and `elcoreReloadTrigger` are steps of the build, no longer listed as commands
+- Why: the build runs `elcoreGraphQl` by itself, after compiling and before `processResources`, wherever a domain
+  turns GraphQL on; a developer never types it. It was in the `elasticore` group, so `gradle tasks` listed it beside
+  `elcore3`, `elcoreDdl` and `elcoreValidate`, as one more command to learn.
+  `elcoreReloadTrigger`, which follows `classes`, is the same (3.1 only).
+- Now: they have no group, so `gradle tasks` (and `--group=elasticore`) leaves them out. Each is still registered under
+  the same name, with its description, and wired as before: `gradle tasks --all` shows it, and a build that names it
+  (`tasks.named('elcoreGraphQl')`) still finds it. CONTRIBUTING.md has a new section, "Adding a Gradle task": a new
+  task only for a new time to run, an option of an existing task for a new output of what it already has, and no
+  group for a step the build runs by itself.
+- Checked: `ElastiCorePluginTest.theTasksAppear` - the `elasticore` group lists the commands and neither step;
+  `ElastiCorePluginTest` passes, including the test that reads `elcoreGraphQl`'s main class.
+- Files: `ElastiCorePlugin`, `ElastiCorePluginTest`, `CONTRIBUTING.md`
+
+### Changes (release - the GitHub release's notes)
+
+#### A GitHub release says first where to get the version
+- Why: the Maven Central coordinates were written after the notes. On 3.1.0-rc4 that was line 357 of 361, so the page
+  looked as if the version were not on Maven Central.
+- Now: the notes begin with it - the plugin's line and each library with its Maven Central page, or, for a release on
+  GitHub only, that it is there only and how to use the attached repository is at the end. The history is linked without
+  "(in Korean)": its later entries are in English.
+- Checked: the step's script run in bash for both kinds of release, and the text it writes read.
+- Files: `.github/workflows/release.yml`
+
+### Bug Fixes (3.0 code - moving from 2.x)
+
+#### The 2.x services, controllers and repositories of a domain the 3.0 code writes none for are looked at
+- Why (issue 536): 2.x writes a repository for every entity with a key, and a service and a controller for one with a
+  DTO; the 3.0 code writes them for `@expose`, `@service` and `@repository` only. A 2.x file the 3.0 code no longer
+  writes was looked for only in the packages the run wrote a file into. In a domain where no entity has one of the
+  three it writes nothing into `service`, `control` and `repository`, so the 2.x files there were never looked at:
+  the build printed nothing, `elcoreMigrationCheck` said `removed or no longer written and used by your code: 0`, and
+  `compileJava` then failed on them (`PaymentCardCoreService`: `cannot find symbol - method toSpec(...)`).
+- After: the packages `namespace.service`, `namespace.control` and `namespace.repository` name are looked at whether
+  or not the run writes into them, as the ports' properties and the MyBatis XML already are. The build and the check
+  say what they say in any other domain: `... is no longer generated, but ... still uses it - kept` for a file still
+  used, `REMOVED(the DSL no longer produces it)` for an unedited one nothing uses, and the check's report lists the
+  files the 2.2 generator stamped, which the build leaves as they are.
+- What stays: the generated text. `output = 'v2'` and `merge = false` do not look into these packages, since they do
+  not ask what still uses a file before they remove it. A project with no 2.x file there is told nothing more.
+- Checked: `ServicelessDomainMoveTest` - `v2` then `v3` over an `entity @dto` with none of the three: the build and
+  the check name the kept `MemoCoreService`, the check writes nothing and lists the files stamped 2.2, the files go
+  once nothing uses them, `merge = false` removes none, and a project with only the developer's own classes in those
+  packages hears nothing. Four of the six tests fail without the fix. `elcoreRulesCheck -Pstrict` and
+  `elcoreTreeCheck` as before.
+- Files: `RulesGenRunner`; test `ServicelessDomainMoveTest`.
+
 ## 3.1.0-rc4
 
 3.1.0-rc3 was tagged (`v3.1.0-rc3`) but never published on Maven Central. 3.1.0-rc4 is the first 3.1 pre-release on
@@ -2533,6 +2681,30 @@ Central after 3.1.0-rc2, and it carries the changes of the 3.1.0-rc3 section bel
 - Files: `UpgradeNotes.java`, `UpgradeSection.java` (new), `RulesGenRunner.java`, `MigrationPreview.java`,
   `ServiceAccessRules.java`, `HtmlRules.java`, `ServiceStateRules.java`, `MyBatisSearchRules.java`, `ElastiCorePlugin.java` (task description);
   `UpgradeSectionTest.java` (new), `MigrationCheckTest.java`; `elasticore-migration-guide.md` (en, ko).
+
+## 3.0.261221
+
+3.0.261221 is released on GitHub only - Maven Central's monthly file limit was reached - as
+`elasticore-3.0.261221-repository.zip` on its GitHub release. 3.0.261217 and 3.0.261220 were tagged but never
+published; 3.0.261221 carries the changes of the 3.0.261220 and 3.0.261217 sections below as well as this one's. The
+last 3.0 on Maven Central is still 3.0.261207.
+
+### Release (GitHub release - the repository zip and a release on GitHub only)
+
+#### Every GitHub release carries the signed artifacts as a Maven repository; a release can be on GitHub only
+- Why: Maven Central limits the files an organization publishes in a month, and one release is about 250 files.
+  In November and December 2026 the limit was reached and finished releases could not be published, with no
+  other place to download them from.
+- Before: the GitHub release carried the release notes and the SBOMs; the artifacts were on Maven Central only.
+- After: the GitHub release also carries `elasticore-{version}-repository.zip`, the signed bundle the workflow
+  builds for Central - a Maven repository of the three libraries, the Gradle plugin and its marker. The release
+  commit decides where a release goes: with `elasticoreReleasedVersion` set to the release version it goes to
+  Maven Central and GitHub, as before; left at the last version on Central, it goes to GitHub only - the workflow
+  builds, checks and signs as always, uploads nothing to Central and publishes the GitHub release at once, with
+  notes that say the version is not on Maven Central and show the `settings.gradle` and `build.gradle` lines that
+  use the zip. The README and the guides keep naming the last version on Central. No setting changes.
+- Checked: the workflow's YAML parses and every `run` script passes `bash -n`.
+- Files: `.github/workflows/release.yml`, `RELEASING.md`
 
 ## 3.0.261220
 
