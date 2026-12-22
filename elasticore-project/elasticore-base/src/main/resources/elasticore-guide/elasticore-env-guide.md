@@ -1722,7 +1722,17 @@ elasticore {
 
 **The Oracle version** (`oracleVersion = 23`): from Oracle 23 a boolean is a `BOOLEAN` column there, as Hibernate's `OracleDialect` maps it from that version; with `NUMBER(1)` on 23, `ddl-auto=validate` fails (`found [number (Types#NUMERIC)], but expecting [boolean (Types#BOOLEAN)]`). Below 23, and when it is not set - the default - a boolean stays `NUMBER(1)`, so nothing changes for a project that does not say it. Set it to the Oracle the tables run on: below 23 there is no `BOOLEAN` type. It changes only the boolean and only Oracle's DDL, once for the project (a domain's env.yml does not change it), and the schema file then says `for Oracle 23 or later`. The migration state records it, so setting it over Oracle tables already there is a migration of Oracle's alone, for **review**: Oracle changes a column's type only while the column is empty (ORA-01439), so each boolean column is added again as `BOOLEAN`, its values copied (1 is TRUE, 0 FALSE, an empty one stays empty), the old column dropped and the new one given its name; its `NOT NULL`, the indexes it is in and its comment are made again. It runs on the rows already there: check them, then uncomment it. A MyBatis domain binds a boolean as `jdbcType=BOOLEAN`, which the Oracle driver (ojdbc11 23) writes and reads with either column.
 
-**An ERD of the tables** (`./gradlew elcoreErd`): the task writes the tables the DDL is written for as [ChartDB](https://chartdb.io) diagrams, one for each database of `databases` - `build/elasticore/erd/{project}/{db}.json`, and `build/elasticore/erd/{domain}/{db}.json` for a domain with `ddl.separate: true` - which ChartDB opens with its JSON import. Each is written from the schema that database's DDL is written from, in that database's types, so its tables, columns, keys and foreign keys are the DDL's - join, audit, outbox and blind-index tables, table prefixes, the parent of a JOINED hierarchy and the columns of an embedded value included - and it follows `ddl {}` and each domain's `ddl` in env.yml with no setting of its own; a project that names no database gets one PostgreSQL diagram. No enum or composite type is drawn, as the DDL has none. Each domain is an area, and a relationship goes as ChartDB's do: from the table referenced to the table that holds the key. Run it after the code is generated (`elcore3`): like `elcoreDdl`, it reads the JPA tables off the entity sources. It writes no DDL and no migration, and a build that does not run it writes no diagram. The diagram is an output - the model is not read from it - and it is in the build directory, so there is nothing to commit. Since: 3.1
+**An ERD of the tables** (`./gradlew elcoreDdl --erd`): writes the tables the DDL is written for as [ChartDB](https://chartdb.io)
+diagrams, which ChartDB opens with its JSON import. Run it after the code is generated (`elcore3`). Since: 3.1
+
+- **Where**: `build/elasticore/erd/{project}/{db}.json`, one for each database of `databases`, and
+  `build/elasticore/erd/{domain}/{db}.json` for a domain with `ddl.separate: true`. A project that names no database gets
+  one PostgreSQL diagram. It is an output in the build directory: there is nothing to commit, and the model is not read from it.
+- **What**: the DDL's tables, in that database's types - join, audit, outbox and blind-index tables, table prefixes, the
+  parent of a JOINED hierarchy and the columns of an embedded value included. It follows `ddl {}` and each domain's `ddl`
+  in env.yml with no setting of its own. No enum or composite type is drawn, as the DDL has none.
+- **How it is drawn**: each domain is an area, and a relationship goes from the table referenced to the table that holds the key.
+- With `--erd` the task writes no DDL and no migration.
 
 **What is produced** (`src/main/resources/`)
 
@@ -1764,6 +1774,27 @@ Dependencies: `spring-boot-starter-flyway` (Boot 4; for Boot 3 it is `org.flyway
 | `oracleVersion` set to 23 or later (or unset again) over Oracle tables | Oracle only, **review**: each boolean column copied into a new one of the other type, which takes its place (above) |
 
 A change that needs review also appears in the build log as `REVIEW`. Uncomment it (or add SQL that moves the data) and commit.
+
+**One migration for a working session** (`./gradlew elcoreDdl --squash`): every build that finds a table changed writes a
+migration, so a session of trying things out - a continuous build (`-t`) above all - leaves one for each step. Before you
+commit, this makes the ones not committed yet into one for each DB. Since: 3.1
+
+```text
+V..181416__add_order_memo.sql                      not committed: memo added,
+V..181459__add_order_remark_and_change_order.sql   then renamed to remark
+        ./gradlew elcoreDdl --squash
+V..183010__add_order_remark.sql                    one, and no memo in it
+```
+
+- It compares the `schema-state.json` of the last commit with the one on disk. A column added and taken out again on the way is
+  in neither, so it is in no migration; a session that ends where it began leaves no file.
+- **Only what git's last commit does not have.** A committed migration may have run on another database, and Flyway refuses a
+  history whose files changed. So run it before you commit: a step committed on the way stays a file of its own.
+- **Your edits are safe.** An uncommitted migration you edited, or wrote yourself, stops it: it is named, with what to do, and
+  nothing is changed. The replaced files are copied to `build/elasticore/ddl/squashed/`.
+- **A development DB that Flyway migrated has to be made again**, since it ran the replaced files (`Detected applied
+  migration not resolved locally`). With `ddl-auto: create-drop` there is nothing to do.
+- It needs a git repository, and works the same for JPA and MyBatis, Java and Kotlin, and with `output = 'v2'`.
 
 **A build that would break the history fails** - it does not write that history's migration and state file, and it states the reason (`db/schema-*.sql` is regenerated as usual).
 

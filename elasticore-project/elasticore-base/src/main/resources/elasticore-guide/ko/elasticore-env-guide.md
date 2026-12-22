@@ -1722,7 +1722,17 @@ elasticore {
 
 **Oracle 버전** (`oracleVersion = 23`): Oracle 23 부터 boolean 은 그곳에서 `BOOLEAN` 컬럼입니다 - Hibernate 의 `OracleDialect` 가 그 버전부터 그렇게 매핑합니다. 23 에서 `NUMBER(1)` 이면 `ddl-auto=validate` 가 실패합니다(`found [number (Types#NUMERIC)], but expecting [boolean (Types#BOOLEAN)]`). 23 미만과, 설정하지 않았을 때(기본) boolean 은 `NUMBER(1)` 그대로라, 말하지 않는 프로젝트는 아무것도 바뀌지 않습니다. 테이블이 실제로 도는 Oracle 의 버전을 적습니다: 23 미만에는 `BOOLEAN` 타입이 없습니다. 바뀌는 것은 boolean 하나, Oracle 의 DDL 뿐이고, 프로젝트에 한 값입니다(도메인의 env.yml 은 바꾸지 않습니다). 스키마 파일은 그때 `for Oracle 23 or later` 라고 씁니다. 마이그레이션 상태가 이 값을 기록하므로, Oracle 테이블이 이미 있는 데서 켜면 Oracle 만의 **검토** 마이그레이션이 됩니다: Oracle 은 컬럼이 비어 있을 때만 타입을 바꾸므로(ORA-01439) boolean 컬럼마다 `BOOLEAN` 으로 새로 더하고, 값을 옮기고(1 은 TRUE, 0 은 FALSE, 빈 값은 빈 채로), 옛 컬럼을 지운 뒤 새 컬럼에 그 이름을 줍니다. 그 `NOT NULL`, 그 컬럼이 든 인덱스, 주석도 다시 만듭니다. 이미 있는 행 위에서 실행됩니다: 행을 확인하고 주석을 푸세요. MyBatis 도메인은 boolean 을 `jdbcType=BOOLEAN` 으로 묶고, Oracle 드라이버(ojdbc11 23)는 두 컬럼 어느 쪽에도 그대로 쓰고 읽습니다.
 
-**테이블의 ERD** (`./gradlew elcoreErd`): DDL 을 쓰는 테이블을 [ChartDB](https://chartdb.io) 다이어그램으로 씁니다. `databases` 의 DB 마다 하나씩 - `build/elasticore/erd/{프로젝트}/{db}.json`, `ddl.separate: true` 인 도메인은 `build/elasticore/erd/{도메인}/{db}.json` - ChartDB 의 JSON 가져오기로 엽니다. 각 파일은 그 DB 의 DDL 을 쓰는 스키마에서 그 DB 의 타입으로 쓰므로 테이블·컬럼·키·외래 키가 DDL 과 같고(조인·감사·outbox·블라인드 인덱스 테이블, 테이블 접두어, JOINED 상속의 부모, 임베디드 값의 컬럼 포함), `ddl {}` 와 각 도메인 env.yml 의 `ddl` 을 따르며 자기 설정은 없습니다. DB 를 지정하지 않은 프로젝트는 PostgreSQL 다이어그램 하나를 받습니다. DDL 에 없으므로 enum·composite 타입은 그리지 않습니다. 도메인마다 영역(area) 하나이고, 관계는 ChartDB 의 방향 그대로입니다: 참조되는 테이블에서 키를 가진 테이블로. 코드를 생성한 뒤(`elcore3`) 실행합니다: `elcoreDdl` 처럼 JPA 테이블을 엔티티 소스에서 읽습니다. DDL 과 마이그레이션은 쓰지 않으며, 이 태스크를 실행하지 않는 빌드는 다이어그램을 쓰지 않습니다. 다이어그램은 출력입니다 - 모델을 거기서 읽지 않습니다 - 빌드 디렉터리에 있으므로 커밋할 것이 없습니다. Since: 3.1
+**테이블의 ERD** (`./gradlew elcoreDdl --erd`): DDL 을 쓰는 테이블을 [ChartDB](https://chartdb.io) 다이어그램으로 씁니다. ChartDB 의 JSON
+가져오기로 엽니다. 코드를 생성한 뒤(`elcore3`)에 실행하세요. Since: 3.1
+
+- **위치**: `databases` 의 DB 마다 `build/elasticore/erd/{project}/{db}.json`, `ddl.separate: true` 인 도메인은
+  `build/elasticore/erd/{domain}/{db}.json`. DB 를 정하지 않은 프로젝트는 PostgreSQL 다이어그램 하나를 받습니다. 빌드 디렉터리에 쓰는
+  출력이므로 커밋할 것이 없고, 다이어그램에서 모델을 읽어 들이지 않습니다.
+- **내용**: DDL 의 테이블을 그 DB 의 타입으로 그립니다. 조인·감사·아웃박스·블라인드 인덱스 테이블, 테이블 접두사, JOINED 상속의 부모
+  테이블, embedded 값의 컬럼이 모두 들어갑니다. `ddl {}` 와 도메인별 env.yml 의 `ddl` 을 따르며 따로 설정할 것은 없습니다. DDL 에 enum 이나
+  복합 타입이 없으므로 다이어그램에도 없습니다.
+- **그리는 방법**: 도메인마다 영역 하나이고, 관계선은 참조되는 테이블에서 키를 가진 테이블로 갑니다.
+- `--erd` 를 붙이면 DDL 과 마이그레이션은 쓰지 않습니다.
 
 **만들어지는 것** (`src/main/resources/`)
 
@@ -1764,6 +1774,27 @@ spring:
 | Oracle 테이블이 있는 데서 `oracleVersion` 을 23 이상으로 (또는 다시 해제) | Oracle 만, **검토**: boolean 컬럼마다 다른 타입의 새 컬럼으로 옮겨, 그 컬럼이 자리를 잇습니다 (위) |
 
 검토가 필요한 변경은 빌드 로그에 `REVIEW` 로도 나옵니다. 주석을 풀고(또는 데이터를 옮기는 SQL 을 더해) 커밋하세요.
+
+**작업 한 번에 마이그레이션 하나** (`./gradlew elcoreDdl --squash`): 빌드는 테이블이 바뀔 때마다 마이그레이션을 씁니다. 그래서 이것저것
+바꿔 보며 작업하면, 특히 연속 빌드(`-t`)에서는 단계마다 파일이 하나씩 남습니다. 커밋하기 전에 이 명령을 실행하면 아직 커밋하지 않은 것을
+DB 마다 하나로 만듭니다. Since: 3.1
+
+```text
+V..181416__add_order_memo.sql                      커밋 전: memo 를 넣고
+V..181459__add_order_remark_and_change_order.sql   remark 로 이름을 바꿈
+        ./gradlew elcoreDdl --squash
+V..183010__add_order_remark.sql                    하나이고, memo 는 없음
+```
+
+- 마지막 커밋의 `schema-state.json` 과 디스크의 것을 비교합니다. 도중에 넣었다 뺀 컬럼은 어느 쪽에도 없으므로 마이그레이션에도 없습니다.
+  처음 상태로 돌아왔다면 파일이 남지 않습니다.
+- **git 의 마지막 커밋에 없는 것만** 합칩니다. 커밋한 마이그레이션은 다른 DB 에서 이미 실행됐을 수 있고, 파일이 바뀐 이력을 Flyway 는
+  거절합니다. 그래서 커밋하기 전에 실행하세요. 도중에 커밋한 단계는 그대로 따로 남습니다.
+- **고친 내용은 지워지지 않습니다.** 커밋 전의 마이그레이션 가운데 손으로 고친 것이나 직접 쓴 것이 있으면 멈추고, 그 파일과 할 일을
+  알려 줍니다. 이때 바뀌는 파일은 없습니다. 교체한 파일은 `build/elasticore/ddl/squashed/` 에 복사해 둡니다.
+- **Flyway 로 올린 개발 DB 는 다시 만들어야 합니다.** 교체된 파일을 이미 실행했기 때문입니다(`Detected applied migration not resolved
+  locally`). `ddl-auto: create-drop` 이면 할 일이 없습니다.
+- git 저장소가 필요합니다. JPA 와 MyBatis, Java 와 Kotlin, `output = 'v2'` 에서 똑같이 동작합니다.
 
 **이력을 깨는 빌드는 실패합니다** - 그 이력의 마이그레이션과 상태 파일은 쓰지 않고 이유를 말합니다(`db/schema-*.sql` 은 그대로 다시 생성).
 

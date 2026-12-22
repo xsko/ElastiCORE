@@ -1146,8 +1146,14 @@ public final class RulesGenRunner {
 
         // The DDL alone (elcoreDdl): for a project whose code another task
         // wrote - the 2.x generator - the tables are read off that code. The
-        // diagrams (elcoreErd) take the same path, and write no DDL.
+        // diagrams (--erd) take the same path, and write no DDL; --squash reads
+        // no table, only which domains write migrations and where.
         boolean erd = Boolean.getBoolean(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD);
+        boolean squash = Boolean.getBoolean(io.elasticore.base.model.pub.rules.schema.DdlConfig.SQUASH);
+        if (erd && squash) {
+            io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] elcoreDdl takes --erd or --squash, one at a time");
+            return 1;
+        }
         if (Boolean.getBoolean("elasticore.ddl.only") || erd) {
             for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
                 String domainDirName = loader.domainDirNameOf(en.getKey());
@@ -1161,7 +1167,9 @@ public final class RulesGenRunner {
                         continue;
                     }
                     // A MyBatis domain's tables come from its generated model, which elcore3 builds and writes itself.
-                    if (RulesConfig.mybatis(m.getConfig("mode")) && runner.ddlOf(m).enabled()) {
+                    if (!squash
+                            && RulesConfig.mybatis(m.getConfig("mode"))
+                            && runner.ddlOf(m).enabled()) {
                         io.elasticore.base.model.pub.rules.ModelCheck.fail("[elcore3] ddl: domain " + domainDirName
                                 + " is mode: mybatis - its DDL is written by elcore3, not elcoreDdl");
                         continue;
@@ -1858,17 +1866,7 @@ public final class RulesGenRunner {
             ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
             while (entities.hasNext()) {
                 Entity entity = entities.next();
-                EntitySpec spec = SpecFactory.fromEntity(entity, model, domainDirName);
-                for (ECoreModel m : allModels) {
-                    SpecFactory.registerEnums(spec, m);
-                }
-                SpecFactory.registerAllEmbeddables(spec, allModels);
-                // A value type of another domain embedded here optionally, or one
-                // of this domain embedded optionally there: the columns are on
-                // the value type's class, whichever domain writes it.
-                if (optionalEmbeddables == null) optionalEmbeddables = SpecFactory.optionalEmbeddables(allModels);
-                SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
-                SpecFactory.registerParentReferencing(spec, model, allModels);
+                EntitySpec spec = entitySpec(entity, domainDirName, model, allModels);
                 SpecFactory.collectEntityImports(spec, entity, model);
                 specs.add(spec);
                 generateEntityArtifacts(entity, spec, model);
@@ -2913,7 +2911,7 @@ public final class RulesGenRunner {
 
     /**
      * A MyBatis domain's entities as elcore3 builds them for its tables (MyBatisTables), with nothing
-     * generated: what elcoreErd draws them from.
+     * generated: what elcoreDdl --erd draws them from.
      */
     private List<EntitySpec> tableSpecs(String domainDirName, ECoreModel model, List<ECoreModel> allModels) {
         currentModel = model;
@@ -2921,17 +2919,25 @@ public final class RulesGenRunner {
         List<EntitySpec> specs = new ArrayList<EntitySpec>();
         ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
         for (int i = 0; i < entities.size(); i++) {
-            EntitySpec spec = SpecFactory.fromEntity(entities.get(i), model, domainDirName);
-            for (ECoreModel m : allModels) SpecFactory.registerEnums(spec, m);
-            SpecFactory.registerAllEmbeddables(spec, allModels);
-            if (optionalEmbeddables == null) optionalEmbeddables = SpecFactory.optionalEmbeddables(allModels);
-            SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
-            SpecFactory.registerParentReferencing(spec, model, allModels);
-            specs.add(spec);
+            specs.add(entitySpec(entities.get(i), domainDirName, model, allModels));
         }
         // The entities its relations point at, as the mappers are written with.
         for (EntitySpec spec : specs) relateMyBatis(spec, specs);
         return specs;
+    }
+
+    /** An entity as the model has it, with what it takes from the other domains' models. */
+    private EntitySpec entitySpec(Entity entity, String domainDirName, ECoreModel model, List<ECoreModel> allModels) {
+        EntitySpec spec = SpecFactory.fromEntity(entity, model, domainDirName);
+        for (ECoreModel m : allModels) SpecFactory.registerEnums(spec, m);
+        SpecFactory.registerAllEmbeddables(spec, allModels);
+        // A value type of another domain embedded here optionally, or one
+        // of this domain embedded optionally there: the columns are on
+        // the value type's class, whichever domain writes it.
+        if (optionalEmbeddables == null) optionalEmbeddables = SpecFactory.optionalEmbeddables(allModels);
+        SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
+        SpecFactory.registerParentReferencing(spec, model, allModels);
+        return spec;
     }
 
     /** Remembers the domain for the DDL written once every domain is generated. */
@@ -2971,9 +2977,10 @@ public final class RulesGenRunner {
             any |= p.config.enabled();
             indexed |= p.indexed;
         }
-        // The tables as diagrams instead (elcoreErd): drawn from the schema the DDL is written from.
+        // The tables as diagrams instead (elcoreDdl --erd): drawn from the schema the DDL is written from.
         boolean erd = Boolean.getBoolean(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD);
-        if (!any && !indexed) return;
+        boolean squash = Boolean.getBoolean(io.elasticore.base.model.pub.rules.schema.DdlConfig.SQUASH);
+        if (!any && !indexed && !squash) return;
         java.util.Set<String> sources = new java.util.LinkedHashSet<String>();
         sources.add(projectRoot);
         if (moduleRoots != null) sources.addAll(moduleRoots.values());
@@ -3023,8 +3030,9 @@ public final class RulesGenRunner {
         }
         try {
             // The DDL first: it reads the sources for the databases it is written for, and the check reuses them.
-            if (any) run.run(projectDdl());
-            if (indexed && !erd) run.checkIndexes();
+            if (squash) run.squash(projectDdl());
+            else if (any) run.run(projectDdl());
+            if (indexed && !erd && !squash) run.checkIndexes();
         } catch (IOException e) {
             io.elasticore.base.model.pub.rules.ModelCheck.fail("[elcore3] ddl: " + e.getMessage());
         } finally {
@@ -7684,6 +7692,7 @@ public final class RulesGenRunner {
             "elasticore.ddl.migration",
             "elasticore.ddl.only",
             io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD,
+            io.elasticore.base.model.pub.rules.schema.DdlConfig.SQUASH,
             "elasticore.rules.ts",
             "elasticore.rules.kt",
             "elasticore.rules.list",

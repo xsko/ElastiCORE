@@ -2215,8 +2215,14 @@ spring:
 - A mistake in the DSL: the build shows the DSL warning and then fails; the application keeps serving the last good
   version. The next save that builds restarts it.
 - Hand-written code saved in the IDE is compiled by the same continuous build and restarts the application the same way.
-- A table change follows the application's own schema setting: with `ddl-auto: create-drop` the development database
-  is created again on each restart.
+- A table change follows the application's own schema setting:
+
+| Setting | On each change |
+|---|---|
+| `ddl-auto: create-drop` | The development database is created again: every change is served, and the rows are gone. A sign-in ends too where the account is made again (`@signin(refresh=password)`: its password is no longer the one signed in with) |
+| Flyway migrations (`ddl { migration = 'flyway' }`, env guide 9-1) | The build writes the migration and the restart runs it: the rows and the sign-in stay. Before you commit, `./gradlew elcoreDdl --squash` makes the session's migrations into one |
+| `ddl-auto: update` | **Not for a database you keep.** Hibernate adds a column, but does not change a table that is there: a constant added to an enum is refused by the old `CHECK` (400), and a required field (`!`) is not added to a table with rows, so every read of it fails (500) |
+
 - Measured on the pet store of this repository (16 entities, about 175 generated files): about 12 seconds from save to
   the new field served, of which 3 to 4 seconds is the context restart (a cold start took 18 to 23 seconds). A smaller
   project takes less.

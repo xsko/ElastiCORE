@@ -34,12 +34,17 @@ public final class DdlConfig {
     public static final String COMMENTS = "elasticore.ddl.comments";
     public static final String ORACLE_VERSION = "elasticore.ddl.oracleVersion";
     /**
-     * Set by elcoreErd: the run writes each schema the DDL is written from as a ChartDB diagram, one for
+     * Set by elcoreDdl --erd: the run writes each schema the DDL is written from as a ChartDB diagram, one for
      * each database, and writes no DDL.
      */
     public static final String ERD = "elasticore.erd";
     /** The directory the diagrams are written to (the build's elasticore/erd). */
     public static final String ERD_DIR = "elasticore.erd.dir";
+    /**
+     * Set by elcoreDdl --squash: the run makes the migrations not committed yet into one for each database,
+     * and writes nothing else.
+     */
+    public static final String SQUASH = "elasticore.ddl.squash";
     /** The name of the project's diagrams: the project's. */
     public static final String ERD_NAME = "elasticore.erd.name";
 
@@ -140,7 +145,7 @@ public final class DdlConfig {
     }
 
     /**
-     * The project's settings for its diagrams (elcoreErd): its DDL's, or - where the build names no
+     * The project's settings for its diagrams (elcoreDdl --erd): its DDL's, or - where the build names no
      * database - PostgreSQL's, so a project without ddl {} gets one diagram.
      */
     public static DdlConfig forErd() {

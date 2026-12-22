@@ -298,30 +298,41 @@ public class ElastiCorePluginTest {
     }
 
     @Test
-    @DisplayName("elcoreErd writes the diagrams into the build directory, by the project's name; no other task does")
-    public void elcoreErdIsTheDiagramsTask() throws IOException {
-        String erd = "tasks.register('reportErd') {\n"
-                + "    doLast {\n"
-                + "        def t = tasks.getByName('elcoreErd')\n"
-                + "        println '<<<' + t.systemProperties.collect { k, v -> k + '=' + v }.join(';') + '>>>'\n"
-                + "        ['elcore', 'elcore3', 'elcoreDdl'].each { n ->\n"
-                + "            println '<<' + n + ':' + tasks.getByName(n).systemProperties.keySet().any { it.startsWith('elasticore.erd') } + '>>'\n"
-                + "        }\n"
+    @DisplayName("elcoreDdl passes an option's properties when it is given, and nothing of it otherwise")
+    public void theTablesOtherOutputsAreOptionsOfElcoreDdl() throws IOException {
+        // Said by the task itself once the command line has been read: an option is set after the build script ran.
+        // Nothing is launched: no classpath to fetch, and the action replaced.
+        String report = "['elcoreDdl', 'elcore3'].each { name ->\n"
+                + "    tasks.named(name) {\n"
+                + "        classpath = files()\n"
+                + "        actions.clear()\n"
+                + "        doLast { println '<<<' + systemProperties.collect { k, v -> k + '=' + v }.join(';') + '>>>' }\n"
                 + "    }\n"
                 + "}";
         writeSettings("single");
         writeBuild(
-                "plugins { id 'io.elasticore' }", "elasticore { ddl { databases = ['postgresql', 'oracle'] } }", erd);
-        BuildResult result = run("reportErd");
-        String reported = reportOf(result).replace('\\', '/');
-        assertTrue(reported.contains("elasticore.erd=true"), reported);
-        assertTrue(reported.contains("elasticore.erd.name=single"), reported);
-        assertTrue(reported.contains("/build/elasticore/erd"), reported);
-        assertTrue(reported.contains("elasticore.ddl.databases=postgresql,oracle"), reported);
-        // Only elcoreErd draws: a build is as it was.
-        for (String task : new String[] {"elcore", "elcore3", "elcoreDdl"}) {
-            assertTrue(result.getOutput().contains("<<" + task + ":false>>"), task + ": " + result.getOutput());
+                "plugins { id 'io.elasticore' }",
+                "elasticore { ddl { databases = ['postgresql', 'oracle'] } }",
+                report);
+        for (String task : new String[] {"elcoreDdl", "elcore3"}) {
+            String reported = reportOf(run(task));
+            assertTrue(!reported.contains("elasticore.erd"), task + ": " + reported);
+            assertTrue(!reported.contains("elasticore.ddl.squash"), task + ": " + reported);
         }
+
+        String erd = reportOf(run("elcoreDdl", "--erd")).replace('\\', '/');
+        assertTrue(erd.contains("elasticore.erd=true"), erd);
+        assertTrue(erd.contains("elasticore.erd.name=single"), erd);
+        assertTrue(erd.contains("/build/elasticore/erd"), erd);
+        assertTrue(erd.contains("elasticore.ddl.databases=postgresql,oracle"), erd);
+        assertTrue(!erd.contains("elasticore.ddl.squash"), erd);
+
+        String squash = reportOf(run("elcoreDdl", "--squash"));
+        assertTrue(squash.contains("elasticore.ddl.squash=true"), squash);
+        assertTrue(!squash.contains("elasticore.erd"), squash);
+
+        String help = run("help", "--task", "elcoreDdl").getOutput();
+        assertTrue(help.contains("--erd") && help.contains("--squash"), help);
     }
 
     @Test

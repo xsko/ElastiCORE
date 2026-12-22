@@ -29,7 +29,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * elcoreErd on the samples: a diagram for each database of the sample's DDL, with the tables of that
+ * elcoreDdl --erd on the samples: a diagram for each database of the sample's DDL, with the tables of that
  * database's DDL - the JPA samples' read off their code, the MyBatis pet store's off its model. For each
  * sample with a committed schema-postgresql.sql the PostgreSQL diagram has its tables, columns and foreign keys,
  * each relationship from the table referenced to the table that holds the key.
@@ -115,7 +115,7 @@ public class SampleErdTest {
 
     /**
      * The sample as its build would draw it: the code generated first where the build generates it, then
-     * elcoreErd. A diagram for each database of its DDL with the tables of that database's committed DDL, and the
+     * elcoreDdl --erd. A diagram for each database of its DDL with the tables of that database's committed DDL, and the
      * PostgreSQL one with the DDL's columns, in order, and foreign keys.
      */
     private static void sampleIsItsDdl(String sample, Map<String, String> settings, boolean generate) throws Exception {
@@ -126,7 +126,7 @@ public class SampleErdTest {
         delete(new File(project, "src/main/resources/db"));
         settings.put(DdlConfig.ERD, "true");
         run(project, settings);
-        assertFalse(new File(project, "src/main/resources/db").exists(), "elcoreErd writes no DDL");
+        assertFalse(new File(project, "src/main/resources/db").exists(), "elcoreDdl --erd writes no DDL");
 
         File dir = new File(project, "build/elasticore/erd/" + project.getName());
         assertEquals(DATABASES.length, dir.list().length, String.join(",", dir.list()));
