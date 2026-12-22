@@ -129,6 +129,9 @@ port:
 - `@body` - 요청 본문으로 전송
 - 경로 변수: URL에 `{paramName}`이 있으면 자동 치환
 - 그 외: 쿼리 파라미터로 전송
+- GET 의 객체 파라미터는 필드마다 JSON 이름의 쿼리 파라미터로 보냅니다. 리스트는 원소마다 파라미터 하나로 보내고
+  (`tags=a&tags=b`), 날짜는 DTO 의 JSON 에 쓰이는 문자열로 보냅니다 (`2026-12-12`). null 인 필드는 빼고, `@writeonly`
+  필드도 주소가 로그에 남기 때문에 뺍니다. 객체 안의 객체는 쿼리로 나타낼 수 없으니 `@post` 로 보내세요
 - `contentType="application/x-www-form-urlencoded"` 이면 객체 파라미터를 form 으로 보냅니다. 이름과 값은 같은 객체의
   JSON 을 따릅니다:
   - 필드는 JSON 이름으로 나갑니다: `grantType: string @json("grant_type")` 은 `grant_type` 으로 보냅니다;
