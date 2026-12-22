@@ -764,7 +764,7 @@ public class ElastiCorePlugin implements Plugin<Project> {
             return out;
         };
         TaskProvider<org.gradle.api.Task> touch = project.getTasks().register("elcoreReloadTrigger", task -> {
-            task.setGroup(GROUP);
+            // A step of the build, not a command: no group (as elcoreGraphQl).
             task.setDescription("Touches build/elasticore/reload/" + RELOAD_TRIGGER
                     + " when the classes or resources changed (Spring Boot DevTools trigger-file)");
             task.getInputs()

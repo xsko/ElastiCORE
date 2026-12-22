@@ -56,6 +56,7 @@ public class ElastiCorePluginTest {
         assertTrue(output.contains("elcoreValidate - Checks the DSL"), output);
         // A step the build runs by itself is not listed as a command.
         assertTrue(!output.contains("elcoreGraphQl"), output);
+        assertTrue(!output.contains("elcoreReloadTrigger"), output);
     }
 
     @Test

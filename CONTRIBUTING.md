@@ -194,7 +194,7 @@ A developer remembers the plugin's commands, so each new one is a cost. The comm
    already has in hand is an option of that task (a `-P` property or a task option), not a task: a second output of the
    DDL's schema belongs to `elcoreDdl`.
 2. **A step the build runs by itself is not a command.** Wire it into the build (`dependsOn`, `mustRunAfter`) and give
-   it no group, so `gradle tasks` does not list it (`elcoreGraphQl`). A developer never types it.
+   it no group, so `gradle tasks` does not list it (`elcoreGraphQl`, `elcoreReloadTrigger`). A developer never types it.
 3. **No setting where an option will do.** A switch in `elasticore {}` or `env.yml` is for something a project always
    wants; something asked for now and then is an option on the command line.
 
