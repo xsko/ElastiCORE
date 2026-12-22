@@ -1928,6 +1928,8 @@ public final class RulesGenRunner {
                 continue;
             }
 
+            lookForServices(model);
+
             // The rest still write Java from their own rules - EnumBaseRules
             // builds converter bodies, RepositoryBaseRules builds signatures -
             // so a Kotlin run emits only what the kt bundle covers rather than
@@ -1951,6 +1953,22 @@ public final class RulesGenRunner {
             generateDomainArtifacts(domainDirName, model, specs);
             // After the mappers and repositories: a MyBatis or MongoDB search is what they resolve.
             writeSchemaInfo(model);
+        }
+    }
+
+    /**
+     * Where a domain's services, controllers and repositories would be, looked at by removeStale and findLeftBehind
+     * whether or not this run writes one: 2.x wrote them for an entity the 3.0 code writes none for, and in a domain
+     * with no other such entity nobody said they were still there (issue 536). Only a merging run asks what still
+     * uses a file before it removes it (removeUnused), so only that one looks.
+     */
+    private void lookForServices(ECoreModel model) {
+        if (cache == null) return;
+        for (String key : new String[] {"service", "control", "repository"}) {
+            String pkg = model.getNamespace(key);
+            if (pkg == null) continue;
+            ArtifactTarget where = target(pkg, "x");
+            generatedDirs.add(new File(rootFor(where) + "/" + where.relativePath()).getParentFile());
         }
     }
 
