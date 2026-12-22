@@ -2817,9 +2817,12 @@ final class ContractTestSource {
                     break;
                 case "update":
                     // A refused update sends a new value: let through by mistake, it would change what is read back.
+                    // Not where the project makes the rows: update() validates what it is sent before it checks
+                    // access, and the model's row may be one its application refuses (400, not 401, 403 or 404).
+                    // Built as the application itself where no administrator signs in, as the rows are (sys).
                     request = "updating(" + path + ", "
-                            + (refusal != null && modelRow
-                                    ? "withValue(" + newRow() + ", " + lang.string(key) + ", id)"
+                            + (refusal != null && modelRow && !projectRow
+                                    ? "withValue(" + sys(newRow()) + ", " + lang.string(key) + ", id)"
                                     : "obj(" + lang.string(key) + ", id)")
                             + ")";
                     break;
@@ -2864,15 +2867,19 @@ final class ContractTestSource {
             tests.add(t);
         }
 
+        /** Whether the controller serves the read or the search: neither @expose(methods) nor @restExclude leaves it out. */
+        private boolean served(String endpoint) {
+            return !ControllerBaseRules.exposeOmitted(e).contains(endpoint)
+                    && !ControllerBaseRules.restExcluded(e, true).contains(endpoint);
+        }
+
         /**
          * The request that reads the row of key id back, as the application itself: the API's read, else the
          * search narrowed to the key where it takes it; null, and said, where the API serves neither.
          */
         private String readBackRequest(String path) {
-            Set<String> omitted = ControllerBaseRules.exposeOmitted(e);
-            if (!omitted.contains("read")) return "reading(" + path + ", id)";
-            if (!omitted.contains("search") && searchKey() != null)
-                return "searching(" + path + ", " + searchBody("id") + ")";
+            if (served("read")) return "reading(" + path + ", id)";
+            if (served("search") && searchKey() != null) return "searching(" + path + ", " + searchBody("id") + ")";
             accessSkip(e.getName() + " @access: a refused write is not read back - its API serves no read, and no"
                     + " search by its key");
             return null;
@@ -5378,7 +5385,7 @@ final class ContractTestSource {
             + "        return MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
             + "    }\n"
             + "\n"
-            + "    /** An update of the row the body names by its key: a let-in case sends the key alone, a refused one the model's row where it has one. */\n"
+            + "    /** An update of the row the body names by its key: a let-in case sends the key alone, a refused one the model's row where the model makes the rows. */\n"
             + "    protected MockHttpServletRequestBuilder updating(String path, Object body) {\n"
             + "        return MockMvcRequestBuilders.put(path).contentType(MediaType.APPLICATION_JSON).content(json(body));\n"
             + "    }\n"
@@ -5465,14 +5472,21 @@ final class ContractTestSource {
      * What the read-back of a refused write says of itself: the test claims that the access check comes before
      * any write. Under JPA and MyBatis the support class is @Transactional, so the refused request and the read
      * share one transaction, rolled back at the end - the read also sees a write that production would roll back
-     * with the refusal. Over MongoDB there is no such transaction.
+     * with the refusal. Under JPA the read shares the persistence context too: it sees a change made before the
+     * refusal, flushed or not, except one made inside the generated try of an update or a command and not yet
+     * flushed - the service's catch reads that row again (RefusedWrite.discard) first, the case it exists for.
+     * Over MongoDB there is no such transaction.
      */
     private static String readBackDoc(boolean tx) {
         return tx
-                ? "     * A refused write is read back to claim that the access check comes before any write. This class is\n"
-                        + "     * Being @Transactional, this class makes the refused request and the read share the test's\n"
-                        + "     * transaction, rolled back at the end: the read also sees a write that production would roll\n"
-                        + "     * back with the refusal.\n"
+                ? "     * A refused write is read back to claim that the access check comes before any write. Being @Transactional,\n"
+                        + "     * this class makes the refused request and the read share the test's transaction, rolled back at the end:\n"
+                        + "     * the read also sees a write that production would roll back with the refusal. Under JPA it shares the\n"
+                        + "     * persistence context too, so it sees a change made before the refusal, flushed or not - except one made\n"
+                        + "     * inside the generated try of an update or a command and not yet flushed: the service's catch reads that\n"
+                        + "     * row again (RefusedWrite.discard) before the read, the case it exists for, and the test passes. A change\n"
+                        + "     * made outside that try (a delete, the mapping moved before it), a flushed JPA update or a MyBatis\n"
+                        + "     * statement is seen; production rolls the transaction back with the refusal either way.\n"
                 : "     * A refused write is read back to claim that the access check comes before any write. These tests run\n"
                         + "     * in no transaction: a write made before the refusal stays, and the read sees it.\n";
     }
@@ -6900,7 +6914,7 @@ final class ContractTestSource {
             + "    protected fun creating(path: String, body: Any?): MockHttpServletRequestBuilder =\n"
             + "        MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json(body))\n"
             + "\n"
-            + "    /** An update of the row the body names by its key: a let-in case sends the key alone, a refused one the model's row where it has one. */\n"
+            + "    /** An update of the row the body names by its key: a let-in case sends the key alone, a refused one the model's row where the model makes the rows. */\n"
             + "    protected fun updating(path: String, body: Any?): MockHttpServletRequestBuilder =\n"
             + "        MockMvcRequestBuilders.put(path).contentType(MediaType.APPLICATION_JSON).content(json(body))\n"
             + "\n"

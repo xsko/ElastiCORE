@@ -187,7 +187,7 @@ abstract class ShopContractSupport {
     protected fun creating(path: String, body: Any?): MockHttpServletRequestBuilder =
         MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json(body))
 
-    /** An update of the row the body names by its key: a let-in case sends the key alone, a refused one the model's row where it has one. */
+    /** An update of the row the body names by its key: a let-in case sends the key alone, a refused one the model's row where the model makes the rows. */
     protected fun updating(path: String, body: Any?): MockHttpServletRequestBuilder =
         MockMvcRequestBuilders.put(path).contentType(MediaType.APPLICATION_JSON).content(json(body))
 
@@ -259,10 +259,14 @@ abstract class ShopContractSupport {
 
     /**
      * The row as the application itself reads it - no session, every check passes - as its status and body.
-     * A refused write is read back to claim that the access check comes before any write. This class is
-     * Being @Transactional, this class makes the refused request and the read share the test's
-     * transaction, rolled back at the end: the read also sees a write that production would roll
-     * back with the refusal.
+     * A refused write is read back to claim that the access check comes before any write. Being @Transactional,
+     * this class makes the refused request and the read share the test's transaction, rolled back at the end:
+     * the read also sees a write that production would roll back with the refusal. Under JPA it shares the
+     * persistence context too, so it sees a change made before the refusal, flushed or not - except one made
+     * inside the generated try of an update or a command and not yet flushed: the service's catch reads that
+     * row again (RefusedWrite.discard) before the read, the case it exists for, and the test passes. A change
+     * made outside that try (a delete, the mapping moved before it), a flushed JPA update or a MyBatis
+     * statement is seen; production rolls the transaction back with the refusal either way.
      */
     protected fun readAsTheSystem(builder: MockHttpServletRequestBuilder): String {
         val result = asSystem(builder)

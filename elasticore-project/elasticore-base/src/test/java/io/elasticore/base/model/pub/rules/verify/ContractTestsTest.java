@@ -1795,6 +1795,15 @@ public class ContractTestsTest {
                 t);
         String s = read(mybatis, "src/test/java/com/acme/shop/ShopContractSupport.java");
         assertTrue(s.contains("rolled back"), s);
+        // One sentence, not two run together; and what the read-back catches of a write made and then refused.
+        assertTrue(
+                s.contains(
+                        "comes before any write. Being @Transactional,\n     * this class makes the refused request"),
+                s);
+        assertFalse(s.contains("This class is\n"), s);
+        assertTrue(s.contains("it sees a change made before the refusal, flushed or not - except one made"), s);
+        assertTrue(s.contains("row again (RefusedWrite.discard) before the read, the case it exists for"), s);
+        assertTrue(s.contains("production rolls the transaction back with the refusal either way"), s);
         File mongo = project(REFUSED_WRITES.replace("long @id @sequence", "string(24) @id"), "contract", "mongo");
         run(mongo, "layered", "java");
         String m = read(mongo, "src/test/java/com/acme/shop/DealContractTest.java");
@@ -1804,6 +1813,7 @@ public class ContractTestsTest {
         assertTrue(ms.contains("protected String readAsTheSystem("), ms);
         assertTrue(ms.contains("access check comes before any write"), ms);
         assertFalse(ms.contains("rolled back"), ms);
+        assertFalse(ms.contains("RefusedWrite"), ms);
         assertFalse(ms.contains("@Transactional"), ms);
     }
 
@@ -1873,6 +1883,118 @@ public class ContractTestsTest {
         assertTrue(bareLog.contains(said), bareLog);
         assertTrue(read(bare, "src/test/java/com/acme/shop/ShopContractSupport.java")
                 .contains(" *   - " + said + "\n"));
+    }
+
+    /**
+     * A read the controller does not serve is not asked for by the read-back, however it is left out: @restExclude
+     * names it as @expose(methods) does. The search narrowed to the key reads the row back; where the search is
+     * left out too, the refusal is tested as before and the summary says it is not read back.
+     */
+    @Test
+    public void aRefusedWriteIsNotReadBackByAReadThatRestExcludeLeavesOut() throws Exception {
+        String noRead = ACCESS.replace(
+                "@expose(20) @owner(staffId) @access(read=owner|MANAGER",
+                "@expose(20) @restExclude(read) @owner(staffId) @access(read=owner|MANAGER");
+        File project = project(noRead, "contract");
+        String log = run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(t, "updateRefusesAVisitor")
+                        .contains(
+                                "        assertFinds(asSystem(searching(DEAL, obj(\"dealId\", id))), \"dealId\", id);\n"
+                                        + "        String before = readAsTheSystem(searching(DEAL, obj(\"dealId\", id)));\n"
+                                        + "        assertDenied(sentBy(null, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 401,"
+                                        + " \"not-signed-in\");\n"
+                                        + "        assertUnchanged(before, searching(DEAL, obj(\"dealId\", id)));\n"),
+                t);
+        assertFalse(method(t, "updateRefusesAVisitor").contains("reading(DEAL, id)"), t);
+        assertFalse(log.contains("is not read back"), log);
+        File kotlin = project(noRead, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = read(kotlin, "src/test/kotlin/com/acme/shop/DealContractTest.kt");
+        assertTrue(
+                method(k, "updateRefusesAVisitor")
+                        .contains(
+                                "        assertFinds(asSystem(searching(DEAL, obj(\"dealId\", id))), \"dealId\", id)\n"
+                                        + "        val before = readAsTheSystem(searching(DEAL, obj(\"dealId\", id)))\n"),
+                k);
+        assertFalse(method(k, "updateRefusesAVisitor").contains("reading(DEAL, id)"), k);
+
+        String neither = ACCESS.replace(
+                "@expose(20) @owner(staffId) @access(read=owner|MANAGER",
+                "@expose(20) @restExclude(read, search) @owner(staffId) @access(read=owner|MANAGER");
+        File bare = project(neither, "contract");
+        String bareLog = run(bare, "hexagonal", "java");
+        String b = read(bare, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(b, "updateRefusesAVisitor")
+                        .contains(
+                                "        assertDenied(sentBy(null, updating(DEAL, withValue(newDeal(), \"dealId\", id))), 401,"
+                                        + " \"not-signed-in\");\n    }\n"),
+                b);
+        assertFalse(b.contains("assertUnchanged(before"), b);
+        String said = "Deal @access: a refused write is not read back - its API serves no read, and no search by its"
+                + " key";
+        assertTrue(bareLog.contains(said), bareLog);
+        File bareKotlin = project(neither, "contract");
+        String bareKotlinLog = run(bareKotlin, "hexagonal", "kotlin");
+        assertTrue(bareKotlinLog.contains(said), bareKotlinLog);
+        assertFalse(read(bareKotlin, "src/test/kotlin/com/acme/shop/DealContractTest.kt")
+                .contains("assertUnchanged(before"));
+
+        // The search alone left out: the read is what reads back, as before.
+        String noSearch = ACCESS.replace(
+                "@expose(20) @owner(staffId) @access(read=owner|MANAGER",
+                "@expose(20) @restExclude(search) @owner(staffId) @access(read=owner|MANAGER");
+        File readOnly = project(noSearch, "contract");
+        run(readOnly, "hexagonal", "java");
+        assertTrue(method(read(readOnly, "src/test/java/com/acme/shop/DealContractTest.java"), "updateRefusesAVisitor")
+                .contains("readAsTheSystem(reading(DEAL, id))"));
+    }
+
+    /**
+     * Where no administrator signs in, a row that needs a related row whose create is the administrator's is
+     * made as the application itself: the body of a refused update is built so too, or its related row would be
+     * posted as the signed-in caller, refused, and the test aborted before it asked what it is there for.
+     */
+    @Test
+    public void aRefusedUpdateBodyIsBuiltAsTheSystemWhereNoAdministratorSignsIn() throws Exception {
+        String model = ACCESS.replace("      role:    StaffRole @default(StaffRole.USER) @access(admin)\n", "")
+                        .replace(
+                                "      title:   string(40)!\n",
+                                "      title:   string(40)!\n      region:  Region! @ManyToOne\n")
+                + String.join(
+                        "\n",
+                        "  Region:",
+                        "    meta: entity @root @editable @expose(20) @access(read=public, create=admin)",
+                        "    fields:",
+                        "      regionId: long @id @sequence",
+                        "      title:    string(20)!",
+                        "");
+        File project = project(model, "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(
+                method(t, "updateRefusesAVisitor")
+                        .contains(
+                                "        assertDenied(sentBy(null, updating(DEAL, withValue(asTheSystem(() -> newDeal()), \"dealId\", id))),"
+                                        + " 401, \"not-signed-in\");\n"),
+                t);
+        File kotlin = project(model, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = read(kotlin, "src/test/kotlin/com/acme/shop/DealContractTest.kt");
+        assertTrue(
+                method(k, "updateRefusesAVisitor")
+                        .contains(
+                                "        assertDenied(sentBy(null, updating(DEAL, withValue(asTheSystem { newDeal() }, \"dealId\", id))),"
+                                        + " 401, \"not-signed-in\")\n"),
+                k);
+        // Where an administrator signs in the body is as it was.
+        File withAdmin = project(ACCESS, "contract");
+        run(withAdmin, "hexagonal", "java");
+        String d = read(withAdmin, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(d.contains("updating(DEAL, withValue(newDeal(), \"dealId\", id))"), d);
+        assertFalse(d.contains("withValue(asTheSystem"), d);
     }
 
     /**
@@ -3566,7 +3688,7 @@ public class ContractTestsTest {
                         .contains("        Object id = logRow();\n"
                                 + "        Caller caller = signIn(\"A\");\n"
                                 + "        String before = readAsTheSystem(reading(LOG, id));\n"
-                                + "        assertDenied(sentBy(caller, updating(LOG, withValue(newLog(), \"logId\", id))), 403,"
+                                + "        assertDenied(sentBy(caller, updating(LOG, obj(\"logId\", id))), 403,"
                                 + " \"forbidden\");\n"
                                 + "        assertUnchanged(before, reading(LOG, id));\n"),
                 l);
@@ -3637,6 +3759,60 @@ public class ContractTestsTest {
         assertTrue(method(n, "titleLength").contains("val id = noticeRow()"), n);
         assertTrue(read(project, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt")
                 .contains("    protected fun put(path: String, body: Any?): MvcResult =\n"));
+    }
+
+    /**
+     * Where the project makes the entity's rows (new&lt;Entity&gt;Row()), the refused update sends the key alone,
+     * though a row of the model's could be built: update() validates what it is sent before it checks access,
+     * so a row the application refuses would answer 400 where the test expects 401, 403 or 404. The row is
+     * still read back, and an entity whose rows are the model's sends the row with the key set.
+     */
+    @Test
+    public void aRefusedUpdateOfARowTheProjectMakesSendsTheKeyAlone() throws Exception {
+        File project = project(ROWS, "contract");
+        run(project, "hexagonal", "java");
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        Files.write(
+                support.toPath(),
+                atTheEnd(read(project, "src/test/java/com/acme/shop/ShopContractSupport.java"), ROWS_JAVA)
+                        .getBytes(StandardCharsets.UTF_8));
+        run(project, "hexagonal", "java");
+        String n = read(project, "src/test/java/com/acme/shop/NoticeContractTest.java");
+        assertTrue(
+                method(n, "updateRefusesAVisitor")
+                        .contains("        Object id = noticeRow();\n"
+                                + "        String before = readAsTheSystem(reading(NOTICE, id));\n"
+                                + "        assertDenied(sentBy(null, updating(NOTICE, obj(\"noticeId\", id))), 401,"
+                                + " \"not-signed-in\");\n"
+                                + "        assertUnchanged(before, reading(NOTICE, id));\n"),
+                n);
+        assertFalse(n.contains("withValue(newNotice()"), n);
+        String l = read(project, "src/test/java/com/acme/shop/LogContractTest.java");
+        assertFalse(l.contains("withValue(newLog()"), l);
+        // Rows of the model's: the refused update sends the row with the key set.
+        String d = read(project, "src/test/java/com/acme/shop/DealContractTest.java");
+        assertTrue(d.contains("updating(DEAL, withValue(newDeal(), \"dealId\", id))"), d);
+
+        File kotlin = project(ROWS, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        File ktSupport = new File(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        Files.write(
+                ktSupport.toPath(),
+                atTheEnd(
+                                read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt"),
+                                "\n    protected fun newNoticeRow(): Map<String, Any?> = obj(\"noticeId\", 1L)\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        run(kotlin, "hexagonal", "kotlin");
+        String k = read(kotlin, "src/test/kotlin/com/acme/shop/NoticeContractTest.kt");
+        assertTrue(
+                method(k, "updateRefusesAVisitor")
+                        .contains("        val id = noticeRow()\n"
+                                + "        val before = readAsTheSystem(reading(NOTICE, id))\n"
+                                + "        assertDenied(sentBy(null, updating(NOTICE, obj(\"noticeId\", id))), 401,"
+                                + " \"not-signed-in\")\n"
+                                + "        assertUnchanged(before, reading(NOTICE, id))\n"),
+                k);
+        assertFalse(k.contains("withValue(newNotice()"), k);
     }
 
     /** What is read as new&lt;Entity&gt;Row(): the declaration the generated tests call, not another shape or a comment. */
