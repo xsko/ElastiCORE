@@ -846,11 +846,7 @@ public class HttpApiClient {
     private static <V> MultiValueMap<String, String> getQueryParamConvert(V sendObj) {
         MultiValueMap<String, String> multiValueMap = new LinkedMultiValueMap<>();
         if (sendObj != null) {
-            Map<String, String> paramMap = OBJECT_MAPPER.convertValue(sendObj, new TypeReference<Map<String, String>>() {
-            });
-            paramMap.entrySet().stream()
-                    .filter(entry -> entry.getValue() != null)
-                    .forEach(entry -> multiValueMap.add(entry.getKey(), entry.getValue()));
+            HttpCodecs.addQueryParams(multiValueMap, sendObj, false);
         }
         return multiValueMap;
     }
