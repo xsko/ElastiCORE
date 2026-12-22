@@ -13,13 +13,16 @@
   where it began leaves none; a history not committed at all becomes its `init`; a second run finds nothing to do. No
   table is read, so it is the same for JPA and MyBatis, Java and Kotlin, `output = 'v2'`, and a domain with
   `ddl.separate: true` has its own.
-- Not touched, and said: a committed migration; one edited since ElastiCORE wrote it, or the developer's own (nothing is
-  changed, the file is named with what to do); a project outside git, or one whose migrations git ignores; a state
-  started with `-PddlBaseline` and not committed. The replaced files are copied to
-  `build/elasticore/ddl/squashed/{version}/`. A development database that ran them has to be made again.
-- An edited file is told by `build/elasticore/ddl/migrations.txt`, the hash of each migration as it was written; the
-  build writes it beside its reports. After `clean` a file has no record and is named as not known: delete it and run
-  again, the new migration has its change.
+- Refused, with nothing changed in any history and the file and what to do named: a migration edited since ElastiCORE
+  wrote it, or the developer's own; a last commit whose state and migrations are of different builds (`git commit -a`
+  takes the state and leaves the new file out - its column would be in no migration); a committed migration later than
+  an open one; a project outside git, or one whose migrations git ignores; a state started with `-PddlBaseline` and not
+  committed. A committed migration is never touched. The replaced files are copied to
+  `build/elasticore/ddl/squashed/{version}/`, and put back when a file cannot be replaced. A development database that
+  ran them has to be made again.
+- `build/elasticore/ddl/migrations.txt`, which a build that writes a migration adds to, has each one's hash and the
+  states it goes from and to. After `clean` a file has no record and is named, with the way by hand: delete the
+  migrations not committed, restore the state from git, build.
 - Unchanged: the migrations, the state and the schema a build writes, byte for byte. `--erd` and `--squash` are options
   of `elcoreDdl`, passed only when given.
 - The rule guide's `gradle -t` section says which schema setting to develop with, from a run of 3.1.0-rc4:
@@ -29,7 +32,7 @@
 - Checked: `MigrationSquashTest` (JPA in Java and Kotlin, MyBatis; four databases): the squashed file is, byte for byte,
   the one the same change writes in one step in a project of its own, the state does not move and the next build writes
   nothing; the first migration, a database added in the session, a change taken back, a committed step, a separate
-  domain, line endings, and each refusal with nothing changed. `ElastiCorePluginTest`: the options pass their properties
+  domain, line endings, a file held open, and each refusal with nothing changed. `ElastiCorePluginTest`: the options pass their properties
   when given and none otherwise.
 - Files: `MigrationSquash`, `ElcoreDdlTask` (new), `DdlRun`, `DdlConfig`, `RulesGenRunner`, `ElastiCorePlugin`; env guide
   9-1 and rule guide (en, ko); `MigrationSquashTest` (new), `ElastiCorePluginTest`.

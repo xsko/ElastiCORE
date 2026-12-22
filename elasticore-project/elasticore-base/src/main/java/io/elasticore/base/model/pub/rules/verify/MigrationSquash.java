@@ -3,11 +3,11 @@ package io.elasticore.base.model.pub.rules.verify;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.SchemaDiff;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -37,12 +37,20 @@ import java.util.TreeSet;
  *
  * A committed migration is never touched: another database may have run it, and
  * Flyway refuses a history whose files changed. Nor is one ElastiCORE did not
- * write as it is now - edited since, or the developer's own - which stops the
- * squash and is named. What is replaced is copied into the build directory.
+ * write as it is now - edited since, or the developer's own. And the state of
+ * the last commit has to be the one the migrations of the last commit build:
+ * committed apart from them, the difference is not what the open ones do. Each
+ * of these stops the squash with nothing changed. The histories - the
+ * project's, and each domain's with a database of its own - are planned first
+ * and changed together, or not at all.
  */
 final class MigrationSquash {
 
-    /** The migrations ElastiCORE wrote, each with the hash of what it wrote: how an edited one is told. */
+    /**
+     * What each run did to a history, a line each: the hash of the file it wrote (- for the state alone), the
+     * hashes of the state before and after, and the path. How an edited migration is told, and which state each
+     * goes from.
+     */
     private static final String RECORD = "build/elasticore/ddl/migrations.txt";
 
     /** Where the migrations a squash replaced are kept, under the version of the one that took their place. */
@@ -50,14 +58,26 @@ final class MigrationSquash {
 
     private static final String STATE = "schema-state.json";
 
+    /** The state before a history's first migration. */
+    private static final String NONE = "-";
+
     private final File projectRoot;
     private final String version;
+    private final List<Written> record;
     private final List<String> problems = new ArrayList<String>();
     private final List<String> messages = new ArrayList<String>();
 
-    MigrationSquash(File projectRoot, String version) {
+    private final Map<File, String> planned = new LinkedHashMap<File, String>();
+    private final Set<File> replaced = new LinkedHashSet<File>();
+    /** Said, and recorded, once the files are changed. */
+    private final List<Runnable> said = new ArrayList<Runnable>();
+
+    private final List<Written> toRecord = new ArrayList<Written>();
+
+    MigrationSquash(File projectRoot, String version) throws IOException {
         this.projectRoot = projectRoot.getAbsoluteFile();
         this.version = version;
+        this.record = readRecord(this.projectRoot);
     }
 
     /** Why nothing was changed; empty when it was, or when there was nothing to do. */
@@ -71,11 +91,11 @@ final class MigrationSquash {
     }
 
     /**
-     * One history: the migrations under {@code dir} ({db}/V..., beside the state).
+     * Plans one history: the migrations under {@code dir} ({db}/V..., beside the state). Changes nothing.
      *
      * @param name whose tables they are, as a migration's first line says it
      */
-    void run(File dir, String name) throws IOException {
+    void plan(File dir, String name) throws IOException {
         File stateFile = new File(dir, STATE);
         if (!stateFile.isFile()) {
             say(String.format(
@@ -96,24 +116,27 @@ final class MigrationSquash {
                     + " that is not committed yet");
             return;
         }
-        Schema now;
+        Set<String> besideState = git.committed(dir);
+        String was = besideState.contains(STATE) ? git.show(STATE) : null;
         Schema base = new Schema();
-        boolean committed = git.committed(dir).contains(STATE);
+        Schema now;
         try {
             now = Schema.fromJson(read(stateFile));
-            if (committed) base = Schema.fromJson(git.show(STATE));
+            if (was != null) base = Schema.fromJson(was);
         } catch (RuntimeException e) {
             refuse(String.format("%s cannot be read (%s)", relative(stateFile), e.getMessage()));
             return;
         }
-        if (!committed && (DdlRun.hasOwnHistory(dir) || !now.takenOver().isEmpty())) {
+        if (was == null && (DdlRun.hasOwnHistory(dir) || !now.takenOver().isEmpty())) {
             refuseBaseline(stateFile);
             return;
         }
+        String from = was == null ? NONE : hash(was);
+        String to = stateHash(stateFile);
 
         List<SchemaDiff.Change> changes = SchemaDiff.between(base, now);
-        Map<File, String> planned = new LinkedHashMap<File, String>();
-        List<File> replaced = new ArrayList<File>();
+        Map<File, String> mine = new LinkedHashMap<File, String>();
+        List<File> old = new ArrayList<File>();
         Set<Database> changed = new LinkedHashSet<Database>();
         for (Database db : Database.values()) {
             if (!now.databases().contains(db.id)) continue;
@@ -121,7 +144,9 @@ final class MigrationSquash {
             Set<String> inHead = vendorDir.isDirectory() ? git.committed(vendorDir) : new TreeSet<String>();
             List<File> open = new ArrayList<File>();
             for (File f : migrations(vendorDir)) if (!inHead.contains(f.getName())) open.add(f);
-            for (File f : open) if (!asWritten(f)) return;
+            for (File f : open) if (!asWritten(f, stateFile)) return;
+            if (!follows(from, to, vendorDir, stateFile, inHead, open)) return;
+            if (!lastOfItsHistory(open, inHead, besideState, dir)) return;
 
             File target;
             String text;
@@ -134,99 +159,263 @@ final class MigrationSquash {
                 target = new File(vendorDir, DdlRun.initName(version));
                 text = DdlRun.initText(name, now, db);
             } else {
-                List<SchemaDiff.Change> mine = SchemaDiff.on(changes, db);
-                target = new File(vendorDir, DdlRun.changeName(version, mine));
-                text = mine.isEmpty() ? null : DdlRun.changeText(name, mine, now, db);
+                List<SchemaDiff.Change> its = SchemaDiff.on(changes, db);
+                target = new File(vendorDir, DdlRun.changeName(version, its));
+                text = its.isEmpty() ? null : DdlRun.changeText(name, its, now, db);
             }
             // One that says it all already stays as it is.
             if (text != null && open.size() == 1 && plain(text).equals(plain(read(open.get(0))))) continue;
             if (text != null) {
-                planned.put(target, text);
+                for (File f : migrations(vendorDir)) {
+                    if (open.contains(f) || !f.getName().startsWith("V" + version + "__")) continue;
+                    refuse(relative(f) + " has this run's version already - run it again");
+                    return;
+                }
+                mine.put(target, text);
                 changed.add(db);
             }
-            replaced.addAll(open);
+            old.addAll(open);
         }
-        if (planned.isEmpty() && replaced.isEmpty()) {
+        if (mine.isEmpty() && old.isEmpty()) {
             say(relative(dir) + ": nothing to squash");
             return;
         }
-        for (File target : planned.keySet()) {
-            for (File f : migrations(target.getParentFile())) {
-                if (replaced.contains(f) || !f.getName().startsWith("V" + version + "__")) continue;
-                refuse(relative(f) + " has this run's version already - run it again");
-                return;
-            }
+        planned.putAll(mine);
+        replaced.addAll(old);
+        for (Map.Entry<File, String> en : mine.entrySet()) {
+            toRecord.add(new Written(hash(en.getValue()), from, to, relative(en.getKey())));
         }
-        replace(planned, replaced);
-        messages.addAll(DdlRun.reviews(changes, changed, relative(dir), version));
-        say(String.format(
-                "%s: %d not committed -> %d. A database that already ran the replaced ones has to be made"
-                        + " again (Flyway: applied migration not resolved locally); they are kept in %s",
-                relative(dir), replaced.size(), planned.size(), REPLACED + version));
+        said.add(() -> {
+            messages.addAll(DdlRun.reviews(changes, changed, relative(dir), version));
+            say(String.format(
+                    "%s: %d not committed -> %d. A database that already ran the replaced ones has to be made"
+                            + " again (Flyway: applied migration not resolved locally); they are kept in %s",
+                    relative(dir), old.size(), mine.size(), REPLACED + version));
+        });
     }
 
-    /** The new ones written, then the old ones taken out - each copied first, so nothing is lost on the way. */
-    private void replace(Map<File, String> planned, List<File> replaced) throws IOException {
+    /** Makes the change of every history planned - all of it, or none: when one was refused, or a file cannot be. */
+    void apply() throws IOException {
+        if (!problems.isEmpty() || (planned.isEmpty() && replaced.isEmpty())) return;
+        Map<File, File> kept = new LinkedHashMap<File, File>();
         for (File f : replaced) {
-            File kept = new File(projectRoot, REPLACED + version + "/" + relative(f));
-            Files.createDirectories(kept.getParentFile().toPath());
-            Files.copy(f.toPath(), kept.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            // A module outside the project keeps its whole path, without the drive's colon.
+            File copy =
+                    new File(projectRoot, REPLACED + version + "/" + relative(f).replace(":", ""));
+            Files.createDirectories(copy.getParentFile().toPath());
+            Files.copy(f.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            kept.put(f, copy);
         }
-        List<File> written = new ArrayList<File>();
         try {
             for (Map.Entry<File, String> en : planned.entrySet()) {
-                if (!replaced.contains(en.getKey())) written.add(en.getKey());
                 Files.write(en.getKey().toPath(), en.getValue().getBytes(StandardCharsets.UTF_8));
             }
+            for (File f : replaced) if (!planned.containsKey(f)) Files.delete(f.toPath());
         } catch (IOException e) {
-            for (File f : written) Files.deleteIfExists(f.toPath());
-            throw e;
+            for (File f : planned.keySet()) if (!replaced.contains(f)) Files.deleteIfExists(f.toPath());
+            for (Map.Entry<File, File> en : kept.entrySet()) {
+                // One that could not be deleted is there as it was.
+                if (en.getKey().isFile() && !planned.containsKey(en.getKey())) continue;
+                Files.copy(en.getValue().toPath(), en.getKey().toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            throw new IOException("the migrations could not be replaced and are as they were - " + e, e);
         }
+        write(projectRoot, toRecord);
         for (File f : replaced) {
-            if (planned.containsKey(f)) continue;
-            Files.delete(f.toPath());
-            System.out.println("    migration    " + relative(f) + "  REPLACED");
+            if (!planned.containsKey(f)) System.out.println("    migration    " + relative(f) + "  REPLACED");
         }
-        for (Map.Entry<File, String> en : planned.entrySet()) {
-            record(projectRoot, en.getKey(), en.getValue());
-            System.out.println("    migration    " + relative(en.getKey()) + "  WROTE");
-        }
+        for (File f : planned.keySet()) System.out.println("    migration    " + relative(f) + "  WROTE");
+        for (Runnable r : said) r.run();
     }
 
-    /** Whether a migration is what ElastiCORE wrote, by the record of it; one that is not stops the squash. */
-    private boolean asWritten(File f) throws IOException {
-        String was = null;
-        File record = new File(projectRoot, RECORD);
-        if (record.isFile()) {
-            for (String line : Files.readAllLines(record.toPath(), StandardCharsets.UTF_8)) {
-                int space = line.indexOf(' ');
-                // The last one said: a file written again by a later run.
-                if (space > 0 && line.substring(space + 1).equals(relative(f))) was = line.substring(0, space);
-            }
-        }
-        if (was != null && was.equals(hash(read(f)))) return true;
+    // ---- what a squash may replace -------------------------------------------------
+
+    /** Whether a migration is what ElastiCORE wrote, by the record of it. */
+    private boolean asWritten(File f, File stateFile) throws IOException {
+        Written w = writtenOf(f);
+        if (w != null && w.file.equals(hash(read(f)))) return true;
         refuse(
-                was != null
-                        ? relative(f)
-                                + " was edited after ElastiCORE wrote it. Keep your part, delete the file and run it"
-                                + " again - the new migration has the file's change of the model - then put your part in"
+                w != null
+                        ? relative(f) + " was edited after ElastiCORE wrote it. Keep your part, delete the file and run"
+                                + " it again - the new migration has the file's change of the model - then put your part in"
                         : relative(f) + " is not known to be ElastiCORE's (" + RECORD
-                                + " has no record of it: it is your own,"
-                                + " or the build directory was cleaned since). Commit it if it is your own; delete it if"
-                                + " ElastiCORE wrote it - the new migration has its change of the model - and run it again");
+                                + " has no record of it). If it is"
+                                + " your own, take it out, run it again, and put it back under a version after the new"
+                                + " one's. If ElastiCORE wrote it and the build directory was cleaned since: delete the"
+                                + " migrations not committed, restore " + relative(stateFile)
+                                + " from git, and build - that writes the one");
         return false;
     }
 
-    /** Remembers a migration as ElastiCORE wrote it: what a later squash may replace. */
-    static void record(File projectRoot, File migration, String text) throws IOException {
-        File record = new File(projectRoot, RECORD);
-        Files.createDirectories(record.getParentFile().toPath());
-        String line = hash(text) + " " + relative(projectRoot, migration) + "\n";
+    /**
+     * Whether the open migrations go on from the last commit's state: each from a state the record leads to from
+     * there, and to the one on disk. Not where the state was committed without its migration (git commit -a
+     * leaves a new file out) or a migration without its state - what the two states differ by is not what the
+     * open migrations do then, and one would be lost or made twice.
+     */
+    private boolean follows(
+            String from, String to, File vendorDir, File stateFile, Set<String> inHead, List<File> open) {
+        List<Written> steps = new ArrayList<Written>();
+        for (Written w : record) {
+            // A step whose migration for this database is committed is behind the commit's state, not after it.
+            if (!w.path.equals(relative(stateFile)) || committed(w, vendorDir, inHead)) continue;
+            steps.add(w);
+        }
+        Set<String> reached = new LinkedHashSet<String>();
+        reached.add(from);
+        for (boolean more = true; more; ) {
+            more = false;
+            for (Written w : steps) if (reached.contains(w.before)) more |= reached.add(w.after);
+        }
+        boolean all = reached.contains(to) && !behind(from, stateFile, vendorDir, inHead);
+        for (File f : open) {
+            Written w = writtenOf(f);
+            all &= w != null && reached.contains(w.before);
+        }
+        if (all) return true;
+        refuse("the last commit has " + relative(stateFile) + " and the migrations in " + relative(vendorDir)
+                + " of different builds - one was committed without the other. Commit them together (git add "
+                + relative(stateFile.getParentFile()) + ") first");
+        return false;
+    }
+
+    /** Whether the last committed migration built a state the committed one is not, nor comes after. */
+    private boolean behind(String from, File stateFile, File vendorDir, Set<String> inHead) {
+        String last = null;
+        for (String n : inHead) {
+            if (isMigration(n) && (last == null || compareVersions(n, last) > 0)) last = n;
+        }
+        Written w = last == null ? null : writtenOf(new File(vendorDir, last));
+        if (w == null) return false;
+        Set<String> reached = new LinkedHashSet<String>();
+        reached.add(w.after);
+        for (boolean more = true; more; ) {
+            more = false;
+            for (Written step : record) {
+                if (step.path.equals(relative(stateFile)) && reached.contains(step.before)) {
+                    more |= reached.add(step.after);
+                }
+            }
+        }
+        return !reached.contains(from);
+    }
+
+    private boolean committed(Written step, File vendorDir, Set<String> inHead) {
+        for (Written w : record) {
+            if (!w.before.equals(step.before) || !w.after.equals(step.after)) continue;
+            for (String n : inHead) if (w.path.equals(relative(new File(vendorDir, n)))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether no committed migration comes after an open one: the new migration takes a later version, so what
+     * was between them would run before the change it may need.
+     */
+    private boolean lastOfItsHistory(List<File> open, Set<String> inHead, Set<String> besideState, File dir) {
+        for (File f : open) {
+            for (Set<String> names : Arrays.asList(inHead, besideState)) {
+                for (String n : names) {
+                    if (!isMigration(n) || compareVersions(n, f.getName()) <= 0) continue;
+                    refuse(n + " is committed and comes after " + relative(f) + ", which is not - in one with a later"
+                            + " version, the change would run after it. Commit the migrations in " + relative(dir)
+                            + " as they are");
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** As Flyway orders them: V1.2__x before V1.10__x before V20260101000000__x. */
+    static int compareVersions(String a, String b) {
+        String[] x = versionOf(a);
+        String[] y = versionOf(b);
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            BigInteger p = i < x.length ? new BigInteger(x[i]) : BigInteger.ZERO;
+            BigInteger q = i < y.length ? new BigInteger(y[i]) : BigInteger.ZERO;
+            int c = p.compareTo(q);
+            if (c != 0) return c;
+        }
+        return 0;
+    }
+
+    private static String[] versionOf(String name) {
+        int end = name.indexOf("__");
+        String v = name.substring(1, end < 0 ? name.length() : end);
+        return v.matches("\\d+([._]\\d+)*") ? v.split("[._]", -1) : new String[] {"0"};
+    }
+
+    // ---- the record ----------------------------------------------------------------
+
+    /** One line of the record. */
+    private static final class Written {
+        final String file;
+        final String before;
+        final String after;
+        final String path;
+
+        Written(String file, String before, String after, String path) {
+            this.file = file;
+            this.before = before;
+            this.after = after;
+            this.path = path;
+        }
+    }
+
+    /** The last one said of a file: one written again by a later run. */
+    private Written writtenOf(File f) {
+        Written last = null;
+        for (Written w : record) if (w.path.equals(relative(f))) last = w;
+        return last;
+    }
+
+    /**
+     * Remembers what a build did to a history: the step of its state, and each migration of that step as it was
+     * written.
+     *
+     * @param before the state's {@link #stateHash} as the build found it
+     */
+    static void record(File projectRoot, File stateFile, String before, Map<File, String> migrations)
+            throws IOException {
+        File root = projectRoot.getAbsoluteFile();
+        String after = stateHash(stateFile);
+        List<Written> lines = new ArrayList<Written>();
+        lines.add(new Written(NONE, before, after, relative(root, stateFile)));
+        for (Map.Entry<File, String> en : migrations.entrySet()) {
+            lines.add(new Written(hash(en.getValue()), before, after, relative(root, en.getKey())));
+        }
+        write(root, lines);
+    }
+
+    /** The state on disk, by its text; that of a history not begun when there is none. */
+    static String stateHash(File stateFile) throws IOException {
+        return stateFile.isFile() ? hash(read(stateFile)) : NONE;
+    }
+
+    private static void write(File root, List<Written> lines) throws IOException {
+        File file = new File(root, RECORD);
+        Files.createDirectories(file.getParentFile().toPath());
+        StringBuilder sb = new StringBuilder();
+        for (Written w : lines) {
+            sb.append(String.join(" ", w.file, w.before, w.after, w.path)).append('\n');
+        }
         Files.write(
-                record.toPath(),
-                line.getBytes(StandardCharsets.UTF_8),
+                file.toPath(),
+                sb.toString().getBytes(StandardCharsets.UTF_8),
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND);
+    }
+
+    private static List<Written> readRecord(File root) throws IOException {
+        List<Written> out = new ArrayList<Written>();
+        File file = new File(root, RECORD);
+        if (!file.isFile()) return out;
+        for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+            String[] p = line.split(" ", 4);
+            if (p.length == 4) out.add(new Written(p[0], p[1], p[2], p[3]));
+        }
+        return out;
     }
 
     private static String hash(String text) {
@@ -240,6 +429,8 @@ final class MigrationSquash {
             throw new IllegalStateException(e);
         }
     }
+
+    // ---- files and words -----------------------------------------------------------
 
     /** Line endings aside: an editor's or git's are not an edit. */
     private static String plain(String text) {
@@ -312,7 +503,7 @@ final class MigrationSquash {
             if (run(in, "rev-parse", "--verify", "-q", "HEAD") == null) return out;
             String names = run(in, "ls-tree", "--name-only", "-z", "HEAD");
             if (names == null) throw new IOException("git ls-tree failed in " + in);
-            for (String n : names.split("\0")) if (!n.isEmpty()) out.add(n);
+            for (String n : names.split("\0", -1)) if (!n.isEmpty()) out.add(n);
             return out;
         }
 
@@ -338,9 +529,9 @@ final class MigrationSquash {
             }
             p.getOutputStream().close();
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (InputStream in2 = p.getInputStream()) {
+            try (InputStream printed = p.getInputStream()) {
                 byte[] buffer = new byte[8192];
-                for (int n = in2.read(buffer); n >= 0; n = in2.read(buffer)) bytes.write(buffer, 0, n);
+                for (int n = printed.read(buffer); n >= 0; n = printed.read(buffer)) bytes.write(buffer, 0, n);
             }
             try {
                 return p.waitFor() == 0 ? new String(bytes.toByteArray(), StandardCharsets.UTF_8) : null;

@@ -44,7 +44,7 @@ public abstract class ElcoreDdlTask extends JavaExec {
     @Option(
             option = "squash",
             description = "Makes the Flyway migrations not committed to git yet into one for each"
-                    + " database, from the last commit's schema to the model's.")
+                    + " database, from the last commit's schema to the one they build. Run it after the build.")
     public void setSquash(boolean on) {
         if (on) systemProperty("elasticore.ddl.squash", "true");
     }

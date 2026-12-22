@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -21,6 +22,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -227,6 +230,145 @@ public class MigrationSquashTest {
     }
 
     @Test
+    public void aStateCommittedApartFromItsMigrationIsRefused() throws Exception {
+        // git commit -a: the state, which git knows, and not the new file.
+        File project = committed("jpa", model());
+        build(project, model("a: int"), "20260102000001");
+        git(project, "add", "-u");
+        commitStaged(project);
+        String log = squash(project, "20260102000002", 1);
+        assertTrue(log.contains("one was committed without the other"), log);
+        assertEquals(2, names(project, "h2").length, "the only migration of the column was taken away");
+
+        // With a step more on top: the first one would be lost all the same.
+        build(project, model("a: int", "b: int"), "20260102000003");
+        squash(project, "20260102000004", 1);
+        assertEquals(3, names(project, "h2").length);
+
+        // Committed together, as it says, it goes on.
+        commit(project);
+        build(project, model("a: int", "c: int"), "20260102000005");
+        build(project, model("a: int", "d: int"), "20260102000006");
+        squash(project, "20260102000007", 0);
+        assertEquals(4, names(project, "h2").length);
+    }
+
+    @Test
+    public void aMigrationCommittedApartFromItsStateIsRefused() throws Exception {
+        File project = committed("jpa", model());
+        build(project, model("a: int"), "20260102000001");
+        git(project, "add", MIGRATION + "/h2");
+        commitStaged(project);
+        String log = squash(project, "20260102000002", 1);
+        assertTrue(log.contains("migrations in " + MIGRATION + "/h2 of different builds"), log);
+        assertEquals(2, names(project, "h2").length);
+        commit(project);
+
+        // The one a squash wrote, too.
+        build(project, model("a: int", "b: int"), "20260103000001");
+        build(project, model("a: int", "c: int"), "20260103000002");
+        squash(project, "20260103000003", 0);
+        git(
+                project,
+                "add",
+                MIGRATION + "/h2",
+                MIGRATION + "/oracle",
+                MIGRATION + "/postgresql",
+                MIGRATION + "/sqlserver");
+        commitStaged(project);
+        assertTrue(squash(project, "20260103000004", 1).contains("of different builds"));
+        assertEquals(3, names(project, "h2").length);
+    }
+
+    @Test
+    public void anOpenMigrationBeforeACommittedOneStays() throws Exception {
+        // The developer's own, committed, fills the column an open one adds: a later version would run after it.
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        File project = committed("jpa", model());
+        build(project, model("a: int"), "20260102000001");
+        File mine = new File(project, MIGRATION + "/h2/V20260102000002__mine.sql");
+        Files.write(mine.toPath(), "UPDATE customer SET a = 1;\n".getBytes(StandardCharsets.UTF_8));
+        git(project, "add", MIGRATION + "/h2/" + mine.getName());
+        commitStaged(project);
+        build(project, model("a: int", "b: int"), "20260102000003");
+
+        String log = squash(project, "20260102000004", 1);
+
+        assertTrue(log.contains("V20260102000002__mine.sql is committed and comes after"), log);
+        assertEquals(4, names(project, "h2").length);
+    }
+
+    @Test
+    public void versionsAreComparedAsFlywayOrdersThem() {
+        assertTrue(MigrationSquash.compareVersions("V1.2__a.sql", "V1.10__b.sql") < 0);
+        assertTrue(MigrationSquash.compareVersions("V9__a.sql", "V20260102000001__b.sql") < 0);
+        assertTrue(MigrationSquash.compareVersions("V2__a.sql", "V1_9__b.sql") > 0);
+        assertEquals(0, MigrationSquash.compareVersions("V1__a.sql", "V1.0__b.sql"));
+        assertEquals(0, MigrationSquash.compareVersions("Vx__a.sql", "V0__b.sql"));
+    }
+
+    @Test
+    public void oneHistoryRefusedLeavesTheOthersToo() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        File project = project("jpa", model());
+        File billing = new File(project, "src/main/resources/blueprint/billing");
+        assertTrue(new File(billing, "model").mkdirs());
+        Files.write(
+                new File(billing, "env.yml").toPath(),
+                read(new File(project, "src/main/resources/blueprint/shop/env.yml"))
+                        .replace("shop", "billing")
+                        .replace(
+                                "    j2ee: jakarta\n",
+                                "    j2ee: jakarta\n    ddl:\n      separate: true\n      databases: [oracle]\n"
+                                        + "      migration: flyway\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        File invoice = new File(billing, "model/model.yml");
+        Files.write(invoice.toPath(), model().replace("ustomer", "harge").getBytes(StandardCharsets.UTF_8));
+        git(project, "init", "-q");
+        build(project, model(), "20260101000000");
+        commit(project);
+        for (String step : new String[] {"a: int", "b: int"}) {
+            Files.write(
+                    invoice.toPath(), model(step).replace("ustomer", "harge").getBytes(StandardCharsets.UTF_8));
+            build(project, model(step), step.startsWith("a") ? "20260102000001" : "20260102000002");
+        }
+        File oracle = new File(project, "src/main/resources/db/billing/migration/oracle");
+        File edited = null;
+        for (File f : oracle.listFiles()) if (f.getName().startsWith("V20260102000001__")) edited = f;
+        String was = read(edited);
+        Files.write(edited.toPath(), (was + "-- mine\n").getBytes(StandardCharsets.UTF_8));
+
+        String log = squash(project, "20260102000003", 1);
+        assertTrue(log.contains("was edited after ElastiCORE wrote it"), log);
+        assertEquals(3, names(project, "h2").length, "the project's history was changed beside a refused one");
+        assertEquals(3, oracle.list().length);
+
+        Files.write(edited.toPath(), was.getBytes(StandardCharsets.UTF_8));
+        squash(project, "20260102000004", 0);
+        assertEquals(2, names(project, "h2").length);
+        assertEquals(2, oracle.list().length);
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS) // another system deletes a file that is open
+    public void aFileThatCannotBeReplacedLeavesAllAsTheyWere() throws Exception {
+        File project = committed("jpa", model());
+        build(project, model("a: int"), "20260102000001");
+        build(project, model("b: int"), "20260102000002");
+        String[] before = names(project, "h2");
+        File held = new File(project, MIGRATION + "/sqlserver/" + names(project, "sqlserver")[2]);
+        try (FileInputStream open = new FileInputStream(held)) {
+            assertTrue(open.read() >= 0);
+            String log = squash(project, "20260102000003", 1);
+            assertTrue(log.contains("are as they were"), log);
+        }
+        assertArrayEquals(before, names(project, "h2"));
+        assertEquals(3, names(project, "sqlserver").length);
+        squash(project, "20260102000004", 0);
+        for (String db : ALL) assertEquals(2, names(project, db).length, db);
+    }
+
+    @Test
     public void aMigrationOfTheDevelopersOwnStopsIt() throws Exception {
         File project = committed("jpa", model());
         build(project, model("a: int"), "20260102000001");
@@ -393,6 +535,10 @@ public class MigrationSquashTest {
 
     private static void commit(File project) throws Exception {
         git(project, "add", "-A");
+        commitStaged(project);
+    }
+
+    private static void commitStaged(File project) throws Exception {
         git(
                 project,
                 "-c",

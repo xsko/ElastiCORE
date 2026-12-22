@@ -1789,7 +1789,10 @@ V..183010__add_order_remark.sql                    one, and no memo in it
 - It compares the `schema-state.json` of the last commit with the one on disk. A column added and taken out again on the way is
   in neither, so it is in no migration; a session that ends where it began leaves no file.
 - **Only what git's last commit does not have.** A committed migration may have run on another database, and Flyway refuses a
-  history whose files changed. So run it before you commit: a step committed on the way stays a file of its own.
+  history whose files changed. So run it before you commit, after a build: a step committed on the way stays a file of its own.
+- Commit the migrations and `schema-state.json` together. Where only one of them is in the last commit (`git commit -a`
+  leaves a new file out), or a committed migration comes after an open one, it stops and says so. Files already staged are
+  staged again after it (`git add`).
 - **Your edits are safe.** An uncommitted migration you edited, or wrote yourself, stops it: it is named, with what to do, and
   nothing is changed. The replaced files are copied to `build/elasticore/ddl/squashed/`.
 - **A development DB that Flyway migrated has to be made again**, since it ran the replaced files (`Detected applied

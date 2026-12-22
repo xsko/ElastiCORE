@@ -144,12 +144,13 @@ final class DdlRun {
         for (Group g : groups(project).values()) {
             if (!g.migration) continue;
             any = true;
-            squash.run(migrationDir(g), g.name);
+            squash.plan(migrationDir(g), g.name);
         }
         if (!any) {
             problems.add("[elcore3] ddl: no migration is written for this project (elasticore { ddl { migration ="
                     + " 'flyway' } }) - there is nothing to squash");
         }
+        squash.apply();
         problems.addAll(squash.problems());
         messages.addAll(squash.messages());
     }
@@ -673,6 +674,7 @@ final class DdlRun {
                 }
             }
         }
+        String before = MigrationSquash.stateHash(stateFile);
         // Every migration, then the state: a run that stops between leaves no migration the state does not follow.
         List<File> written = new ArrayList<File>();
         if (dry != null) {
@@ -698,10 +700,8 @@ final class DdlRun {
             for (File f : written) Files.deleteIfExists(f.toPath());
             throw e;
         }
-        // What was written, for elcoreDdl --squash to tell an edited one by.
-        for (Map.Entry<File, String> en : planned.entrySet()) {
-            MigrationSquash.record(new File(projectRoot), en.getKey(), en.getValue());
-        }
+        // What was written, and from which state: elcoreDdl --squash tells by it what it may replace.
+        MigrationSquash.record(new File(projectRoot), stateFile, before, planned);
         if (!planned.isEmpty()) messages.addAll(reviews(changes, g.databases, relative(dir), version));
     }
 
@@ -792,7 +792,12 @@ final class DdlRun {
     private void startFromTheModel(File stateFile, Schema schema, Group g) throws IOException {
         // From these databases' histories: one added later starts from the model, by its names.
         schema.takeOverKeysAndIndexes(idSet(g.databases));
+        String before = MigrationSquash.stateHash(stateFile);
         writeState(stateFile, schema, g);
+        if (dry == null) {
+            MigrationSquash.record(
+                    new File(projectRoot), stateFile, before, java.util.Collections.<File, String>emptyMap());
+        }
     }
 
     /**
