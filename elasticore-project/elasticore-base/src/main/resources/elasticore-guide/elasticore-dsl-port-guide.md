@@ -129,6 +129,9 @@ port:
 - `@body` - sent as the request body
 - Path variable: if the URL has `{paramName}`, it is substituted automatically
 - Anything else: sent as a query parameter
+- The object of a GET is sent as query parameters, each under its JSON name: a list is one parameter for each element
+  (`tags=a&tags=b`), and a date is the text the DTO's JSON has (`2026-12-12`). A null field is left out, and so is a
+  `@writeonly` field, because addresses are logged. An object inside the object has no query form: send it with `@post`
 - With `contentType="application/x-www-form-urlencoded"` an object parameter is sent as a form. Its names and values
   follow the JSON of the same object:
   - a field goes under its JSON name: `grantType: string @json("grant_type")` is sent as `grant_type`;
