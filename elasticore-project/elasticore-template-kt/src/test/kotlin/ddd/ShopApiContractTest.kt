@@ -99,6 +99,47 @@ class ShopApiContractTest {
         assertThat(send("""{"orderId":"no-such-order","notes":"x"}""")).isEqualTo(404)
     }
 
+    private fun sent(request: org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder, body: String): JsonNode {
+        val response = mvc.perform(request.contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().response
+        assertThat(response.status).describedAs(response.contentAsString).isEqualTo(200)
+        return json.readTree(response.contentAsString)
+    }
+
+    @Test
+    @DisplayName("a default is a new row's: an update that leaves the field out keeps the stored value")
+    fun anUpdateKeepsWhatItDoesNotSend() {
+        val categories = "/api/v1/shop/category"
+        // An optional one, a required one, and one only the DTO has.
+        val made = sent(post(categories), """{"name":"kotlin"}""")
+        assertThat(made.path("active").asBoolean()).isTrue()
+        assertThat(made.path("sortOrder").asInt(-1)).isZero()
+        assertThat(made.path("description").asText()).isEqualTo("no description yet")
+
+        val key = made.path("catId").asLong()
+        sent(put(categories), """{"catId":$key,"active":false,"sortOrder":7,"description":"described"}""")
+        val renamed = sent(put(categories), """{"catId":$key,"name":"renamed"}""")
+        assertThat(renamed.path("name").asText()).isEqualTo("renamed")
+        assertThat(renamed.path("active").asBoolean(true)).isFalse()
+        assertThat(renamed.path("sortOrder").asInt()).isEqualTo(7)
+        assertThat(renamed.path("description").asText()).isEqualTo("described")
+    }
+
+    @Test
+    @DisplayName("a date range answers its first day to its last, and not the day after")
+    fun aDateRangeEndsOnItsLastDay() {
+        val customers = "/api/v1/shop/customer"
+        for (day in listOf("1901-01-01", "1901-01-31", "1901-02-01")) {
+            sent(post(customers), """{"firstName":"Range","lastName":"R","email":"$day@example.com","dateOfBirth":"$day"}""")
+        }
+        fun born(range: String) =
+            sent(post("$customers/search"), """{"lastName":"R","pageSize":50,$range}""").path("content")
+                .map { it.path("dateOfBirth").asText() }
+        assertThat(born(""""dateOfBirthFrom":"1901-01-01","dateOfBirthTo":"1901-01-31""""))
+            .containsExactlyInAnyOrder("1901-01-01", "1901-01-31")
+        assertThat(born(""""dateOfBirthTo":"1901-01-31"""")).containsExactlyInAnyOrder("1901-01-01", "1901-01-31")
+        assertThat(born(""""dateOfBirthFrom":"1901-02-01"""")).contains("1901-02-01").doesNotContain("1901-01-31")
+    }
+
     @Test
     @DisplayName("an order without a line is refused by the domain: 422")
     fun brokenInvariantIsUnprocessable() {

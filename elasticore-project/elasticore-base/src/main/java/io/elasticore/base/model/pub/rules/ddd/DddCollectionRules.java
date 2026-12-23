@@ -112,6 +112,35 @@ public class DddCollectionRules implements CodeRules {
         }
     }
 
+    /**
+     * One member of the aggregate is saved with the row that holds it, as the lists are: a relation the model wrote
+     * without a cascade - address: OrderAddress - left the new row unsaved, and the save failed on it. Not removed
+     * with its holder, which a cascade the model writes itself says.
+     */
+    @Rule(value = "ddd-single-member", target = "entity", order = 85, phase = Rule.Phase.TAIL)
+    void saveOneMemberWithItsHolder(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (e.hasMeta("embeddable")) return;
+        for (FieldSpec f : e.fields()) {
+            if (f.isList() || !f.isEntityRef()) continue;
+            String member = f.coreItemType();
+            if (!e.knowsAggregateOf(member) || !e.sameAggregate(member)) continue;
+            // Said in the annotation already: @OneToOne @cascade, or a native one.
+            if (f.hasDsl("onetoone") && f.hasDsl("cascade")) continue;
+            if (!f.hasDsl("cascade") && io.elasticore.base.model.pub.rules.base.ServiceAccessRules.cascades(f))
+                continue;
+            if (!DddMapperRules.owns(e, f.name(), member)) continue;
+            c.addImport(JPA, "CascadeType");
+            c.field(f)
+                    .merge(AnnoCode.of(JPA, f.hasDsl("onetoone") ? "OneToOne" : "ManyToOne")
+                            .valRaw(
+                                    "cascade",
+                                    c.syntax() == Syntax.KOTLIN
+                                            ? "[CascadeType.PERSIST, CascadeType.MERGE]"
+                                            : "{CascadeType.PERSIST, CascadeType.MERGE}"));
+        }
+    }
+
     /** What is offered in the setter's place. */
     @Rule(value = "ddd-collection-methods", target = "entity", order = 95, phase = Rule.Phase.TAIL)
     void memberMethods(EntitySpec e) {
@@ -130,6 +159,40 @@ public class DddCollectionRules implements CodeRules {
             add(c, f);
             remove(c, f);
             replace(c, f);
+        }
+    }
+
+    /**
+     * New members whose keys the request gives are inserted before the root is saved.
+     *
+     * The mapper hands the root a new member for each entry that names none of its own (MembersByKey). Spring Data's
+     * save merges a root that is not new, and a merge looks for the row that has the member's key - another root's -
+     * and writes the request onto it. Persisted first, the member is an INSERT, which the database refuses where the
+     * key is taken (409). A key the database or @genid makes never comes from the request, so there a merge finds no
+     * row and the service stays as it was. After the service's variables (10) and ports (15).
+     */
+    @Rule(value = "ddd-collection-insert", target = "service", order = 41)
+    void insertMembersWithGivenKeys(EntitySpec e) {
+        // A MyBatis row is written by its own statement, and a document holds its members: neither merges.
+        if (!e.rootHasGivenMemberKeys(e.getName())
+                || io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return;
+        insertFirst(ctx(e));
+    }
+
+    /** The statement before each save of the service: the new rows a save would cascade to are inserted. */
+    public static void insertFirst(SourceCode c) {
+        String insert = c.syntax()
+                .statement(String.format(
+                        "io.elasticore.springboot3.entity.NewMembers.insert(%s, entity)", c.varValue("emRef")));
+        String[] slots = {"insertMembers", "insertMembersUpdate", "insertMembersEach"};
+        String indent = "\n        ";
+        for (String slot : slots) {
+            c.var(
+                    slot,
+                    indent + "// A new member is inserted, never merged onto a row that has its key already (409)."
+                            + indent + insert);
+            indent += "    ";
         }
     }
 

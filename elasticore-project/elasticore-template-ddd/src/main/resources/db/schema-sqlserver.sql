@@ -25,6 +25,67 @@ CREATE TABLE brd_comment (
     PRIMARY KEY (comment_id)
 );
 
+CREATE TABLE brd_cover (
+    cover_id BIGINT IDENTITY(1,1) NOT NULL,
+    title NVARCHAR(50),
+    code NVARCHAR(20),
+    approved_by NVARCHAR(50),
+    PRIMARY KEY (cover_id)
+);
+
+CREATE TABLE brd_folder (
+    folder_id BIGINT IDENTITY(1,1) NOT NULL,
+    name NVARCHAR(50),
+    cover_cover_id BIGINT,
+    PRIMARY KEY (folder_id)
+);
+
+CREATE TABLE brd_invite (
+    invite_id BIGINT IDENTITY(1,1) NOT NULL,
+    code NVARCHAR(20) NOT NULL,
+    inviter NVARCHAR(50),
+    reply NVARCHAR(100) NOT NULL,
+    opened INT,
+    note NVARCHAR(100),
+    name NVARCHAR(50),
+    phone NVARCHAR(20),
+    status NVARCHAR(3),
+    PRIMARY KEY (invite_id)
+);
+
+CREATE TABLE brd_invite_topic (
+    topic_id BIGINT IDENTITY(1,1) NOT NULL,
+    invite_invite_id BIGINT,
+    title NVARCHAR(100),
+    weight INT,
+    PRIMARY KEY (topic_id)
+);
+
+CREATE TABLE brd_meetup (
+    meetup_id BIGINT IDENTITY(1,1) NOT NULL,
+    place NVARCHAR(100),
+    host_guest_id BIGINT,
+    PRIMARY KEY (meetup_id)
+);
+
+CREATE TABLE brd_meetup_guest (
+    guest_id BIGINT IDENTITY(1,1) NOT NULL,
+    meetup_meetup_id BIGINT,
+    subscriber_subscriber_id BIGINT NOT NULL,
+    nickname NVARCHAR(50),
+    seats INT NOT NULL,
+    email NVARCHAR(100),
+    came_at DATETIME2(6),
+    PRIMARY KEY (guest_id)
+);
+
+CREATE TABLE brd_meetup_table (
+    table_no NVARCHAR(10) NOT NULL,
+    meetup_meetup_id BIGINT,
+    spot NVARCHAR(50),
+    PRIMARY KEY (table_no)
+);
+
 CREATE TABLE brd_post (
     post_id BIGINT IDENTITY(1,1) NOT NULL,
     title NVARCHAR(100) NOT NULL,
@@ -60,6 +121,27 @@ CREATE TABLE brd_subscriber (
     status NVARCHAR(3),
     phone_bidx NVARCHAR(22),
     PRIMARY KEY (subscriber_id)
+);
+
+CREATE TABLE brd_survey (
+    survey_id BIGINT IDENTITY(1,1) NOT NULL,
+    title NVARCHAR(100) NOT NULL,
+    PRIMARY KEY (survey_id)
+);
+
+CREATE TABLE brd_survey_option (
+    option_id BIGINT IDENTITY(1,1) NOT NULL,
+    question_question_id BIGINT,
+    text NVARCHAR(100) NOT NULL,
+    votes BIGINT,
+    PRIMARY KEY (option_id)
+);
+
+CREATE TABLE brd_survey_question (
+    question_id BIGINT IDENTITY(1,1) NOT NULL,
+    survey_survey_id BIGINT,
+    text NVARCHAR(200) NOT NULL,
+    PRIMARY KEY (question_id)
 );
 
 CREATE TABLE cat_author (
@@ -209,7 +291,7 @@ CREATE TABLE shop_category (
     cat_id BIGINT IDENTITY(1,1) NOT NULL,
     name NVARCHAR(100) NOT NULL,
     description NVARCHAR(1000),
-    sort_order INT,
+    sort_order INT NOT NULL,
     active BIT,
     parent_category_cat_id BIGINT,
     PRIMARY KEY (cat_id)
@@ -390,10 +472,18 @@ CREATE TABLE shop_outbox (
 ALTER TABLE brd_bookmark ADD CONSTRAINT fk_brd_bookmark_post FOREIGN KEY (post_post_id) REFERENCES brd_post (post_id);
 ALTER TABLE brd_comment ADD CONSTRAINT fk_brd_comment_post FOREIGN KEY (post_post_id) REFERENCES brd_post (post_id);
 ALTER TABLE brd_comment ADD CONSTRAINT fk_brd_comment_parent FOREIGN KEY (parent_comment_id) REFERENCES brd_comment (comment_id);
+ALTER TABLE brd_folder ADD CONSTRAINT fk_brd_folder_cover FOREIGN KEY (cover_cover_id) REFERENCES brd_cover (cover_id);
+ALTER TABLE brd_invite_topic ADD CONSTRAINT fk_brd_invite_topic_invite FOREIGN KEY (invite_invite_id) REFERENCES brd_invite (invite_id);
+ALTER TABLE brd_meetup ADD CONSTRAINT fk_brd_meetup_host FOREIGN KEY (host_guest_id) REFERENCES brd_meetup_guest (guest_id);
+ALTER TABLE brd_meetup_guest ADD CONSTRAINT fk_brd_meetup_guest_meetup FOREIGN KEY (meetup_meetup_id) REFERENCES brd_meetup (meetup_id);
+ALTER TABLE brd_meetup_guest ADD CONSTRAINT fk_brd_meetup_guest_subscriber FOREIGN KEY (subscriber_subscriber_id) REFERENCES brd_subscriber (subscriber_id);
+ALTER TABLE brd_meetup_table ADD CONSTRAINT fk_brd_meetup_table_meetup FOREIGN KEY (meetup_meetup_id) REFERENCES brd_meetup (meetup_id);
 ALTER TABLE brd_post ADD CONSTRAINT fk_brd_post_quoted FOREIGN KEY (quoted_post_id) REFERENCES brd_post (post_id);
 ALTER TABLE brd_post_like ADD CONSTRAINT fk_brd_post_like_post FOREIGN KEY (post_post_id) REFERENCES brd_post (post_id);
 ALTER TABLE brd_report ADD CONSTRAINT fk_brd_report_post FOREIGN KEY (post_post_id) REFERENCES brd_post (post_id);
 ALTER TABLE brd_report ADD CONSTRAINT fk_brd_report_comment FOREIGN KEY (comment_comment_id) REFERENCES brd_comment (comment_id);
+ALTER TABLE brd_survey_option ADD CONSTRAINT fk_brd_survey_option_question FOREIGN KEY (question_question_id) REFERENCES brd_survey_question (question_id);
+ALTER TABLE brd_survey_question ADD CONSTRAINT fk_brd_survey_question_survey FOREIGN KEY (survey_survey_id) REFERENCES brd_survey (survey_id);
 ALTER TABLE cat_book ADD CONSTRAINT fk_cat_book_author FOREIGN KEY (author_author_id) REFERENCES cat_author (author_id);
 ALTER TABLE frm_award ADD CONSTRAINT fk_frm_award_badge FOREIGN KEY (badge_badge_code) REFERENCES frm_badge (badge_code);
 ALTER TABLE frm_discussion ADD CONSTRAINT fk_frm_discussion_member FOREIGN KEY (member_member_id) REFERENCES frm_member (member_id);
@@ -409,6 +499,7 @@ ALTER TABLE shop_order_aud ADD CONSTRAINT fk_shop_order_aud_rev FOREIGN KEY (rev
 ALTER TABLE shop_order_item ADD CONSTRAINT fk_shop_order_item_order FOREIGN KEY (order_order_id) REFERENCES shop_order (order_id);
 ALTER TABLE shop_order_item ADD CONSTRAINT fk_shop_order_item_product FOREIGN KEY (product_product_id) REFERENCES shop_products (product_id);
 
+CREATE UNIQUE INDEX uk_brd_folder_cover_cover_id ON brd_folder (cover_cover_id) WHERE cover_cover_id IS NOT NULL;
 CREATE INDEX ix_brd_subscriber_phone_bidx ON brd_subscriber (phone_bidx);
 CREATE UNIQUE INDEX uk_frm_member_email ON frm_member (email);
 CREATE INDEX idx_shop_cat_name ON shop_category (name);

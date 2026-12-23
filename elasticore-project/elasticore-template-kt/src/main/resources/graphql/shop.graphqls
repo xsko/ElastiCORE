@@ -5,14 +5,20 @@ extend type Query {
   agents(search: AgentSrchInput!): AgentPage
   categories(search: CategorySrchInput!): CategoryPage
   category(catId: Long!): Category
+  checklist(checklistId: Long!): Checklist
+  checklists(search: ChecklistSrchInput!): ChecklistPage
   customer(customerId: Long!): Customer
   customers(search: CustomerSrchInput!): CustomerPage
   order(orderId: String!): Order
   orders(search: OrderSrchInput!): OrderPage
   product(productId: String!): Product
   products(search: ProductSrchInput!): ProductPage
+  quote(quoteId: Long!): Quote
+  quotes(search: QuoteSrchInput!): QuotePage
   ticket(ticketId: String!): Ticket
   tickets(search: TicketSrchInput!): TicketPage
+  visitor(visitorId: Long!): Visitor
+  visitors(search: VisitorSrchInput!): VisitorPage
 }
 
 extend type Mutation {
@@ -22,22 +28,31 @@ extend type Mutation {
   closeTicket(ticketId: String!): Ticket
   createAgent(input: AgentInput!): Agent
   createCategory(input: CategoryInput!): Category
+  createChecklist(input: ChecklistInput!): Checklist
   createCustomer(input: CustomerInput!): Customer
   createOrder(input: OrderInput!): Order
   createProduct(input: ProductInput!): Product
+  createQuote(input: QuoteInput!): Quote
   createTicket(input: TicketInput!): Ticket
+  createVisitor(input: VisitorInput!): Visitor
   deleteAgent(agentId: Long!): Boolean
   deleteCategory(catId: Long!): Boolean
+  deleteChecklist(checklistId: Long!): Boolean
   deleteCustomer(customerId: Long!): Boolean
   deleteOrder(orderId: String!): Boolean
   deleteProduct(productId: String!): Boolean
+  deleteQuote(quoteId: Long!): Boolean
   deleteTicket(ticketId: String!): Boolean
+  deleteVisitor(visitorId: Long!): Boolean
   shipOrder(orderId: String!, command: OrderShipCommandInput!): Order
   updateAgent(input: AgentInput!): Agent
   updateCategory(input: CategoryInput!): Category
+  updateChecklist(input: ChecklistInput!): Checklist
   updateCustomer(input: CustomerInput!): Customer
   updateOrder(input: OrderInput!): Order
   updateProduct(input: ProductInput!): Product
+  updateQuote(input: QuoteInput!): Quote
+  updateVisitor(input: VisitorInput!): Visitor
 }
 
 type Address {
@@ -57,10 +72,10 @@ type Agent {
 }
 
 type Category {
+  description: String
   subCategories: [Category]
   catId: Long
   name: String
-  description: String
   sortOrder: Int
   active: Boolean
   parentCategoryCatId: Long
@@ -68,6 +83,28 @@ type Category {
   createDate: DateTime
   lastModifiedBy: String
   lastModifiedDate: DateTime
+}
+
+type Checklist {
+  groups: [ChecklistGroup]
+  checklistId: Long
+  title: String
+}
+
+type ChecklistGroup {
+  checklist: Checklist
+  steps: [ChecklistStep]
+  checklistChecklistId: Long
+  groupId: Long
+  name: String
+}
+
+type ChecklistStep {
+  group: ChecklistGroup
+  groupGroupId: Long
+  stepId: Long
+  name: String
+  doneBy: String
 }
 
 type Customer {
@@ -146,6 +183,34 @@ type Product {
   lastModifiedBy: String
 }
 
+type Quote {
+  lines: [QuoteLine]
+  labels: [QuoteLabel]
+  mainLine: QuoteLine
+  mainLineLineId: Long
+  quoteId: Long
+  title: String
+}
+
+type QuoteLabel {
+  quote: Quote
+  quoteQuoteId: Long
+  labelNo: String
+  text: String
+}
+
+type QuoteLine {
+  quote: Quote
+  product: Product
+  quoteQuoteId: Long
+  lineId: Long
+  price: BigDecimal
+  quantity: Int
+  phone: String
+  checkedAt: DateTime
+  productId: String
+}
+
 type Ticket {
   status: TicketStatus
   billing: BillingStatus
@@ -166,6 +231,18 @@ type TicketEntry {
   amount: BigDecimal
   deletedAt: Instant
   productId: String
+}
+
+type Visitor {
+  contact: VisitorContact
+  visitorId: Long
+  name: String
+  desk: String
+}
+
+type VisitorContact {
+  phone: String
+  mail: String
 }
 
 input AddressInput {
@@ -199,10 +276,10 @@ input AgentSrchInput {
 }
 
 input CategoryInput {
+  description: String
   subCategories: [CategoryInput]
   catId: Long
   name: String
-  description: String
   sortOrder: Int
   active: Boolean
   parentCategoryCatId: Long
@@ -232,6 +309,37 @@ input CategorySrchInput {
   pageSize: Int
   sortColumn: String
   sortAscending: Boolean
+}
+
+input ChecklistGroupInput {
+  checklist: ChecklistInput
+  steps: [ChecklistStepInput]
+  checklistChecklistId: Long
+  groupId: Long
+  name: String
+}
+
+input ChecklistInput {
+  groups: [ChecklistGroupInput]
+  checklistId: Long
+  title: String
+}
+
+input ChecklistSrchInput {
+  checklistId: Long
+  title: String
+  sortCode: String
+  pageNumber: Int
+  pageSize: Int
+  sortColumn: String
+  sortAscending: Boolean
+}
+
+input ChecklistStepInput {
+  group: ChecklistGroupInput
+  groupGroupId: Long
+  stepId: Long
+  name: String
 }
 
 input CustomerInput {
@@ -379,6 +487,43 @@ input ProductSrchInput {
   sortAscending: Boolean
 }
 
+input QuoteInput {
+  lines: [QuoteLineInput]
+  labels: [QuoteLabelInput]
+  mainLine: QuoteLineInput
+  mainLineLineId: Long
+  quoteId: Long
+  title: String
+}
+
+input QuoteLabelInput {
+  quote: QuoteInput
+  quoteQuoteId: Long
+  labelNo: String
+  text: String
+}
+
+input QuoteLineInput {
+  quote: QuoteInput
+  product: ProductInput
+  quoteQuoteId: Long
+  lineId: Long
+  quantity: Int
+  phone: String
+  productId: String
+}
+
+input QuoteSrchInput {
+  mainLineLineId: Long
+  quoteId: Long
+  title: String
+  sortCode: String
+  pageNumber: Int
+  pageSize: Int
+  sortColumn: String
+  sortAscending: Boolean
+}
+
 input TicketEntryInput {
   entryId: String
   hours: Quantity
@@ -405,6 +550,31 @@ input TicketSrchInput {
   total: BigDecimal
   agentId: Long
   noEntries: Boolean
+  sortCode: String
+  pageNumber: Int
+  pageSize: Int
+  sortColumn: String
+  sortAscending: Boolean
+}
+
+input VisitorContactInput {
+  phone: String
+  mail: String
+}
+
+input VisitorInput {
+  contact: VisitorContactInput
+  visitorId: Long
+  name: String
+  pin: String
+  desk: String
+}
+
+input VisitorSrchInput {
+  visitorId: Long
+  name: String
+  pin: String
+  desk: String
   sortCode: String
   pageNumber: Int
   pageSize: Int
@@ -463,6 +633,14 @@ type CategoryPage {
   size: Int
 }
 
+type ChecklistPage {
+  content: [Checklist]
+  totalElements: Long
+  totalPages: Int
+  number: Int
+  size: Int
+}
+
 type CustomerPage {
   content: [Customer]
   totalElements: Long
@@ -487,8 +665,24 @@ type ProductPage {
   size: Int
 }
 
+type QuotePage {
+  content: [Quote]
+  totalElements: Long
+  totalPages: Int
+  number: Int
+  size: Int
+}
+
 type TicketPage {
   content: [Ticket]
+  totalElements: Long
+  totalPages: Int
+  number: Int
+  size: Int
+}
+
+type VisitorPage {
+  content: [Visitor]
   totalElements: Long
   totalPages: Int
   number: Int

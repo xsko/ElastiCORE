@@ -243,7 +243,9 @@ public class MyBatisGenerationTest {
         assertTrue(service.contains("helper.getBasketLine().insert(m);"), service);
         assertFalse(service.contains("helper.getTag().insert("), service);
         assertTrue(service.contains("if (m.getCreatedAt() == null) m.setCreatedAt(java.time.LocalDateTime.now());"), service);
-        assertTrue(service.contains("if (before != null) helper.getBasketLine().deleteAllByBasket(entity.getBasketId());"), service);
+        // Against the rows the basket had: a line it no longer holds goes, one it still holds is updated where it is.
+        assertTrue(service.contains(" key : gone) helper.getBasketLine().deleteById(key);"), service);
+        assertTrue(service.contains("if (helper.getBasketLine().update(m) == 0)"), service);
         // Deleted: the members first.
         assertTrue(service.replace("\r\n", "\n").contains(
                 "helper.getBasketLine().deleteAllByBasket(basketId);\n        helper.getBasket().deleteById(basketId);"), service);
@@ -1525,8 +1527,9 @@ public class MyBatisGenerationTest {
         assertTrue(
                 service.contains("protected open fun writeMembers(entity: Basket, before: Array<Any?>?) {"), service);
         assertTrue(service.contains("if (before == null || entity.lines !== before[0]) {"), service);
-        assertTrue(
-                service.contains("if (before != null) helper.basketLine.deleteAllByBasket(entity.basketId)"), service);
+        // Against the rows the basket had: a line it no longer holds goes, one it still holds is updated where it is.
+        assertTrue(service.contains("for (key in gone) helper.basketLine.deleteById(key)"), service);
+        assertTrue(service.contains("if (helper.basketLine.update(m) == 0)"), service);
         assertTrue(service.contains("helper.basketLine.insert(m)"), service);
         assertFalse(service.contains("helper.tag.insert("), service);
         assertTrue(service.contains("if (m.createdAt == null) m.createdAt = java.time.LocalDateTime.now()"), service);

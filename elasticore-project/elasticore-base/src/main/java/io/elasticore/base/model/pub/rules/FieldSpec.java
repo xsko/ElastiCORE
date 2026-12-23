@@ -198,6 +198,19 @@ public final class FieldSpec {
         return derivedSearch;
     }
 
+    private boolean hiddenInAnswers;
+
+    /** Says of a search DTO's field that no answer shows its value in full (SortablePaths.unshown). */
+    public FieldSpec hiddenInAnswers(boolean hidden) {
+        this.hiddenInAnswers = hidden;
+        return this;
+    }
+
+    /** Whether no answer shows the field's value in full: masked, left out of the JSON, or without the read view. */
+    public boolean hiddenInAnswers() {
+        return hiddenInAnswers;
+    }
+
     /** Aliases of the DTO type override: @dtotype / @dtype / @dto. */
     private static final String[] DTO_TYPE = {"dtotype", "dtype", "dto"};
 

@@ -377,6 +377,15 @@ public class SearchDtoBaseRules implements CodeRules {
         }
     }
 
+    /**
+     * A list is searchable when its items are values - a base type, or an enum of the model - and a list of
+     * entities is a relation the other side owns: the search DTO has no property for it, so neither may the
+     * mapper's toSpec read one (MapperSpecRules).
+     */
+    static boolean listOfRows(EntitySpec e, FieldSpec f) {
+        return f.isList() && !f.isBaseItemType() && !e.isKnownEnum(f.coreItemType());
+    }
+
     /** Decides one field's properties. Writes nothing: the rule writes what it decides. */
     private static Decision decide(SourceCode c, EntitySpec e, FieldSpec f) {
         if (searchedByItsFlattenedId(f)) return new Decision(null);
@@ -387,14 +396,8 @@ public class SearchDtoBaseRules implements CodeRules {
         // writes @idof, so the 2.x output never reaches this.
         if (flattensAReferenceById(e, f)) return new Decision(null);
 
-        // Nor is a collection of them. A list is searchable when its items
-        // are values - a base type, or an enum of the model - and a list of
-        // entities is a relation the other side owns.
-        if (f.isList()
-                && !f.isBaseItemType()
-                && !e.isKnownEnum(f.coreItemType())) {
-            return new Decision(null);
-        }
+        // Nor is a collection of them.
+        if (listOfRows(e, f)) return new Decision(null);
 
         String declared = declaredCondition(f);
         String derived = declared == null ? derivedCondition(e, f, c.compatible()) : null;
@@ -752,6 +755,11 @@ public class SearchDtoBaseRules implements CodeRules {
         return "eq";
     }
 
+    /** Whether the field's condition is one the generator chose: derivedCondition, or the loader for an entity's @dto. */
+    private static boolean derived(FieldSpec f) {
+        return !f.hasSearch() || f.hasDsl(EntityAnnotation.AUTOSEARCH);
+    }
+
     /**
      * The fields {@code @search(words: title, body, author.nickname)} looks for each word in, or null when
      * the field searches some other way (issue 182). Shared by the search DTO, the mapper and MyBatis's
@@ -782,9 +790,14 @@ public class SearchDtoBaseRules implements CodeRules {
      * like is contains-ignoring-case, what %__% means: "search by part of
      * the name" found nothing for "gold" on H2, PostgreSQL and Oracle,
      * whose LIKE keeps case. %_% and %% keep case; 2.x keeps its like.
+     *
+     * A pattern nobody asked for is not derived for a value no answer shows in full: masked, @jsonignore, a view
+     * without read. Searched by "010-1%", "010-12%" ... it told the masked digits one by one, as a sort by it told
+     * their order (SortablePaths). An equality stays, under the same property; what @search says wins.
      */
     public static String effectiveCondition(SourceCode c, FieldSpec f, String condition) {
         if (c.compatible()) return condition;
+        if ("auto".equals(condition) && f.hiddenInAnswers() && derived(f)) return "eq";
         if (f.isStringType() && "like".equals(condition)) return "%__%";
         return symbolOf(condition);
     }

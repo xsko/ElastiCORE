@@ -1,0 +1,42 @@
+entity:
+  Crew:
+    meta: entity @root @expose(20) @invariant(hands.size > 0, 'a crew has a hand') @invariant(hands.size < 4, 'a crew has three hands at most') -- members with fields no request writes
+    fields:
+      crewId: long @id @sequence
+      name:   string(50) @editable
+      hands:  List<Hand> @OneToMany(mappedBy="crew") @dtype(List<HandDTO>) @editable
+      # The crew's own reference to one of them, said by a field.
+      leadNo: string(20) @editable
+      lead:   Hand @ManyToOne @joinBy(leadNo)
+
+  Hand:
+    meta: entity @aggregate(Crew) @dto
+    fields:
+      handId: string(20) @id @genid @readonly
+      crew:   Crew @ManyToOne
+      name:   string(50)!
+      mate:   Hand @ManyToOne
+      # Said by a field of the hand's own, and by nobody but the server.
+      buddyNo: string(20)
+      buddy:  Hand @ManyToOne @joinBy(buddyNo)
+      origin: Hand @ManyToOne @readonly
+      pin:    string(255) @password
+      grade:  string(20) @access(admin)
+      badge:  string(20) @readonly @default("new")
+
+dto:
+  # MongoDB searches no value of the hand a field names: the derived search would ask for one.
+  CrewSrchDTO:
+    meta: dto @searchable(entity=Crew,pageSize=20)
+    fields:
+      name: string(50) @search(like)
+
+  # Two DTOs of the crew without its hands, who refer to each other.
+  CrewBrief:
+    meta: dto @template(Crew[crewId, name])
+    fields:
+      remark: string(50)
+  CrewPlain:
+    meta: dto @template(Crew)
+    fields:
+      hands: --

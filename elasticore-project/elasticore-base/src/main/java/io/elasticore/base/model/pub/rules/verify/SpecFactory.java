@@ -248,6 +248,7 @@ public final class SpecFactory {
                     && !entity.getMetaInfo().hasMetaAnnotation("abstract")
                     && (holder == null || holder.equals(entityName))) {
                 spec.rootWithInvariants(entityName);
+                if (limitsMembers(entity)) spec.rootLimitingMembers(entityName);
             }
             String owner = ownersOf(model).get(entityName);
             if (owner != null) spec.knownOwnerField(entityName, owner);
@@ -268,14 +269,137 @@ public final class SpecFactory {
 
             io.elasticore.base.model.core.ListMap<String, Field> fields = entity.getAllFieldListMap();
             if (fields != null) {
+                java.util.List<Field> key = new java.util.ArrayList<Field>();
                 for (Field f : fields.getList()) {
-                    if (f.hasAnnotation("id") || f.hasAnnotation("pk")) {
-                        spec.knownEntityKey(entity.getIdentity().getName(), f.getName());
-                        break;
-                    }
+                    if (f.hasAnnotation("id") || f.hasAnnotation("pk")) key.add(f);
+                }
+                if (!key.isEmpty()) spec.knownEntityKey(entityName, key.get(0).getName());
+                teachMemberRelations(spec, entity, holder == null ? entityName : holder, fields, model);
+                for (Field f : fields.getList()) {
+                    if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType() || !f.hasAnnotation("onetoone"))
+                        continue;
+                    if (io.elasticore.base.model.pub.rules.base.MembersByKey.savedThrough(spec.specOf(f)))
+                        spec.rowHeldByACascade(f.getTypeInfo().getDefaultTypeName());
+                }
+                if (holder != null && !holder.equals(entityName) && spec.givenKey(key)) {
+                    spec.rootWithGivenMemberKeys(holder);
                 }
             }
         }
+        for (String row : rowsHeldElsewhere(model)) spec.rowHeldByACascade(row);
+    }
+
+    /** The rows the saves of other domains go on to, by model, with what the other domains were when it was asked. */
+    private static final java.util.Map<ECoreModel, java.util.Map.Entry<Integer, java.util.Set<String>>> HELD_ELSEWHERE =
+            java.util.Collections.synchronizedMap(
+                    new java.util.WeakHashMap<ECoreModel, java.util.Map.Entry<Integer, java.util.Set<String>>>());
+
+    /** Every row a @OneToOne of another domain cascades to: this domain's mapper writes it (person: Person @cascade(ALL)). */
+    private static java.util.Set<String> rowsHeldElsewhere(ECoreModel model) {
+        java.util.List<ECoreModel> others = new java.util.ArrayList<ECoreModel>();
+        io.elasticore.base.ECoreModelContext context = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        if (context != null && context.getAllDomainNames() != null) {
+            for (String domain : context.getAllDomainNames()) {
+                io.elasticore.base.ModelDomain d = context.getDomain(domain);
+                ECoreModel other = d == null ? null : d.getModel();
+                if (other != null && !other.equals(model) && other.getEntityModels() != null) others.add(other);
+            }
+        }
+        int state = 0;
+        for (ECoreModel other : others) state = 31 * state + System.identityHashCode(other);
+        java.util.Map.Entry<Integer, java.util.Set<String>> known = HELD_ELSEWHERE.get(model);
+        if (known != null && known.getKey() == state) return known.getValue();
+        java.util.Set<String> rows = new java.util.TreeSet<String>();
+        for (ECoreModel other : others) {
+            ModelComponentItems<Entity> all = other.getEntityModels().getItems();
+            for (int i = 0; i < all.size(); i++) {
+                io.elasticore.base.model.core.ListMap<String, Field> fields =
+                        all.get(i).getAllFieldListMap();
+                if (fields == null) continue;
+                EntitySpec reader = new EntitySpec(all.get(i).getIdentity().getName());
+                for (Field f : fields.getList()) {
+                    if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType() || !f.hasAnnotation("onetoone"))
+                        continue;
+                    if (io.elasticore.base.model.pub.rules.base.MembersByKey.savedThrough(reader.specOf(f)))
+                        rows.add(f.getTypeInfo().getDefaultTypeName());
+                }
+            }
+        }
+        HELD_ELSEWHERE.put(
+                model, new java.util.AbstractMap.SimpleImmutableEntry<Integer, java.util.Set<String>>(state, rows));
+        return rows;
+    }
+
+    /** The relations of an entity to others of its aggregate, its root not among them. */
+    private static void teachMemberRelations(
+            EntitySpec spec,
+            Entity entity,
+            String root,
+            io.elasticore.base.model.core.ListMap<String, Field> fields,
+            ECoreModel model) {
+        for (Field f : fields.getList()) {
+            if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) continue;
+            boolean list = f.getTypeInfo().isList();
+            String named =
+                    list ? f.getTypeInfo().getCoreItemType() : f.getTypeInfo().getDefaultTypeName();
+            if (named == null || named.equals(root) || !root.equals(aggregateOf(named, model))) continue;
+            io.elasticore.base.model.pub.rules.FieldSpec relation = spec.specOf(f);
+            if (list) {
+                String mappedBy = relation.dslProperty("onetomany", "mappedBy");
+                spec.memberList(
+                        entity.getIdentity().getName(),
+                        f.getName(),
+                        named,
+                        mappedBy == null || mappedBy.trim().isEmpty() ? null : mappedBy.trim());
+            } else {
+                // Joined on a field of the member's own (@joinBy), that field says which row it is.
+                Field joined = joinField(f, fields);
+                boolean cascades =
+                        joined == null && io.elasticore.base.model.pub.rules.base.ServiceAccessRules.cascades(relation);
+                boolean readOnly = (joined == null ? f : joined).hasAnnotation("readonly", "noinput");
+                spec.memberReference(
+                        entity.getIdentity().getName(),
+                        f.getName(),
+                        named,
+                        cascades ? "cascade" : readOnly ? "readonly" : null,
+                        joined == null ? null : joined.getName(),
+                        relation.hasDsl("onetoone"));
+            }
+        }
+    }
+
+    /** The field of the entity whose column a relation is joined on read-only (@joinBy), or null. */
+    static Field joinField(Field relation, io.elasticore.base.model.core.ListMap<String, Field> fields) {
+        for (String word : new String[] {"joinby", "joinfield"}) {
+            String name = relation.getAnnotationValue(word);
+            Field f = name == null || name.trim().isEmpty() ? null : fields.get(name.trim());
+            if (f != null && f.getTypeInfo() != null && f.getTypeInfo().isBaseType()) return f;
+        }
+        return null;
+    }
+
+    /** A promise about a list's size that one more member can break: lines.size < 10, lines.size == 2, @maxsize. */
+    private static final java.util.regex.Pattern SIZE_LIMIT =
+            java.util.regex.Pattern.compile("^\\s*\\w+\\.size\\s+(<=?|==|!=)\\s");
+
+    /** Whether an entity limits how many members one of its lists holds. */
+    private static boolean limitsMembers(Entity entity) {
+        io.elasticore.base.model.core.Annotation invariant =
+                entity.getMetaInfo().getMetaAnnotationMap() == null
+                        ? null
+                        : entity.getMetaInfo().getMetaAnnotationMap().get("invariant");
+        if (invariant != null) {
+            for (io.elasticore.base.model.core.Annotation each : invariant.getSiblings()) {
+                if (each.getValue() != null
+                        && SIZE_LIMIT.matcher(each.getValue()).find()) return true;
+            }
+        }
+        io.elasticore.base.model.core.ListMap<String, Field> fields = entity.getAllFieldListMap();
+        if (fields == null) return false;
+        for (Field f : fields.getList()) {
+            if (f.getTypeInfo() != null && f.getTypeInfo().isList() && f.hasAnnotation("maxsize")) return true;
+        }
+        return false;
     }
 
     /**
@@ -580,6 +704,16 @@ public final class SpecFactory {
             if (viewFields != null) {
                 for (Field f : viewFields.getList()) spec.addDtoField(f);
             }
+            io.elasticore.base.model.core.ListMap<String, Field> stored = entity.getAllFieldListMap();
+            java.util.List<Field> asked = new java.util.ArrayList<Field>();
+            if (stored != null) asked.addAll(stored.getList());
+            // One the DTO alone declares may be no property of it either (other: Product, a row and not its DTO).
+            if (viewFields != null) asked.addAll(viewFields.getList());
+            for (Field f : asked) {
+                if (!carries(view, f.getName(), model, new java.util.HashSet<String>()))
+                    spec.knownLeftOutOfDto(f.getName());
+            }
+            guardedRelations(spec, entity, view, model);
         }
 
         spec.apiPath(model.getConfig("apiPath", "/api"));
@@ -879,6 +1013,12 @@ public final class SpecFactory {
                 }
             }
         }
+        if (searchable && entity != null) {
+            java.util.Set<String> unshown = SortablePaths.unshown(entity, model);
+            for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.fields()) {
+                fs.hiddenInAnswers(unshown.contains(fs.name()));
+            }
+        }
 
         java.util.Map<String, io.elasticore.base.model.core.Annotation> metaMap =
                 dto.getMetaInfo().getMetaAnnotationMap();
@@ -925,6 +1065,10 @@ public final class SpecFactory {
         }
         spec.domain(domainDirName, domainClassNameOf(model, domainDirName));
         spec.jsonViewConfig(model.getConfig("jsonview", "false"));
+        spec.viewed(
+                io.elasticore.base.model.pub.rules.base.JsonViews.mode(dto, model),
+                io.elasticore.base.model.pub.rules.base.JsonViews.modeSaid(dto, model),
+                io.elasticore.base.model.pub.rules.base.JsonViews.entityFields(dto, model));
         spec.pageableInterface(model.getConfig("interface.pageable"));
         spec.sortableInterface(model.getConfig("interface.sortable"));
 
@@ -1873,11 +2017,24 @@ public final class SpecFactory {
         // 2.x walks the repository models, which carry those too.
         collectExternalRepositories(spec, model, entitySpecs);
 
+        spec.jsonViewDeclared(dtoDeclaresViews(model));
         spec.jsonViewConfig(model.getConfig("jsonview", "false"))
             .customPageableInterface(model.getConfig("interface.pageable"))
             .customSortableInterface(model.getConfig("interface.sortable"));
 
         return spec;
+    }
+
+    /** Whether a DTO of the domain names the views: its own @jsonview is enough, with none on an entity. */
+    private static boolean dtoDeclaresViews(ECoreModel model) {
+        if (model.getDataTransferModels() == null) return false;
+        ModelComponentItems<io.elasticore.base.model.dto.DataTransfer> dtos =
+                model.getDataTransferModels().getItems();
+        for (int i = 0; i < dtos.size(); i++) {
+            if (!"false".equals(io.elasticore.base.model.pub.rules.base.JsonViews.mode(dtos.get(i), model)))
+                return true;
+        }
+        return false;
     }
 
     /**
@@ -1921,6 +2078,7 @@ public final class SpecFactory {
                 }
                 io.elasticore.base.model.core.Annotation label = f.getAnnotation("label");
                 if (label != null) put(anno, label);
+                keepWriteOnly(f, anno);
                 // The response carries the relation; the request sets it through
                 // the flattened id, so the schema documents it as read-only.
                 put(anno, io.elasticore.base.model.core.Annotation.create(
@@ -1934,7 +2092,24 @@ public final class SpecFactory {
                         .build());
             }
 
-            flattenIdentity(dto, entity, f.getName(), model, searchedRelation(f));
+            flattenIdentity(dto, entity, f, model, searchedRelation(f));
+        }
+    }
+
+    /**
+     * A relation marked @writeonly is sent and never answered, one marked @readonly answered and never taken: neither the
+     * row nor its key. The fields written into the DTO for it carry the mark, in the 3.0 output (whose references are
+     * required by their key); 2.x drops it. Joined on a field (@joinBy), that field says itself what is taken.
+     */
+    private static void keepWriteOnly(
+            Field relation, java.util.Map<String, io.elasticore.base.model.core.Annotation> anno) {
+        if (referenceRequiredByKey && relation.hasAnnotation("writeonly", "nooutput")) {
+            put(anno, io.elasticore.base.model.core.Annotation.create("writeonly"));
+        }
+        if (referenceRequiredByKey
+                && relation.hasAnnotation("readonly", "noinput")
+                && !relation.hasAnnotation("joinby", "joinfield")) {
+            put(anno, io.elasticore.base.model.core.Annotation.create("readonly"));
         }
     }
 
@@ -1953,6 +2128,79 @@ public final class SpecFactory {
             if (relation.hasAnnotation(alias)) return true;
         }
         return false;
+    }
+
+    /**
+     * Whether the DTO's class has a property of that name. One that extends another DTO is written with its own fields
+     * alone and inherits the other's, also one it takes out itself ("--").
+     */
+    private static boolean carries(
+            io.elasticore.base.model.dto.DataTransfer dto, String name, ECoreModel model, java.util.Set<String> seen) {
+        String extended = dto.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_EXTEND);
+        if (extended == null || extended.trim().isEmpty()) {
+            io.elasticore.base.model.core.ListMap<String, Field> all = dto.getAllFieldListMap();
+            Field f = all == null ? null : all.get(name);
+            return f != null && isProperty(f, model);
+        }
+        Field own = dto.getItems().findByName(name);
+        if (own != null && isProperty(own, model)) return true;
+        io.elasticore.base.model.dto.DataTransfer parent =
+                seen.add(extended.trim()) ? SortablePaths.dtoNamed(extended.trim(), model) : null;
+        return parent != null && carries(parent, name, model, seen);
+    }
+
+    /**
+     * Whether fromDto writes a property for a field of a DTO. A relation is one as the DTO of its row: where @dtype names
+     * it, or the loader deferred it (resolveDeferredFields) and the row has a DTO. One inherited from a parent is neither.
+     */
+    private static boolean isProperty(Field f, ECoreModel model) {
+        if (f.hasAnnotation("disable")) return false;
+        if (!namesAnEntity(f, model)) return enabledInDto(f) || (valueListsInDto && valueListItem(f) != null);
+        if (f.getTypeInfo().isList()) return false;
+        String type = f.getTypeInfo().getDefaultTypeName();
+        // A value object as it is, or as its embeddable's DTO where the DTOs hold none (embeddedAsDto).
+        if (isEmbeddable(type, model)) {
+            return valueObjectsInDto
+                    || (embeddedDtos == EmbeddedDtos.BOTH_WAYS && SortablePaths.dtoNamed(type + "DTO", model) != null);
+        }
+        return f.hasAnnotation(EntityAnnotation.META_DEFERRED) && SortablePaths.dtoNamed(type + "DTO", model) != null;
+    }
+
+    /**
+     * The DTO's properties that say which row a relation of @access(admin) points at: its flattened key (teamTeamId), or a
+     * field of the DTO's own that names it (@ref(team.teamId)). None where the entity holds the relation by an identity
+     * field, which has the mark itself (IdReferences).
+     */
+    private static void guardedRelations(
+            EntitySpec spec, Entity entity, io.elasticore.base.model.dto.DataTransfer view, ECoreModel model) {
+        io.elasticore.base.model.core.ListMap<String, Field> stored = entity.getAllFieldListMap();
+        io.elasticore.base.model.core.ListMap<String, Field> shown = view.getAllFieldListMap();
+        if (stored == null || shown == null) return;
+        for (Field relation : stored.getList()) {
+            if (!GuardMarks.adminOnly(relation) || relation.getTypeInfo().isBaseType()) continue;
+            if (relation.getTypeInfo().isList()) continue;
+            Entity target = SortablePaths.entityNamed(relation.getTypeInfo().getDefaultTypeName(), model);
+            if (target == null || target.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
+            String name = relation.getName();
+            boolean byIdentity = false;
+            for (Field f : stored.getList()) byIdentity |= name.equals(f.getAnnotationValue("idof"));
+            if (byIdentity) continue;
+            Field row = shown.get(name);
+            for (String key : SortablePaths.keysOf(target, model, 0)) {
+                for (Field f : shown.getList()) {
+                    String ref = f.getAnnotationValue("ref");
+                    // A capital first letter names the relation once lower-cased, as the mapper reads it (issue 479).
+                    if (ref == null || ref.trim().isEmpty() || f.hasAnnotation("disable")) continue;
+                    String path = ref.trim();
+                    if (path.equals(name + "." + key)
+                            || (Character.toLowerCase(path.charAt(0)) + path.substring(1)).equals(name + "." + key))
+                        spec.knownRelationKey(name, f.getName(), key);
+                }
+                String flattened = name + io.elasticore.base.util.StringUtils.capitalize(key);
+                if (row != null && row.hasAnnotation(EntityAnnotation.META_DEFERRED) && shown.get(flattened) == null)
+                    spec.knownRelationKey(name, flattened, key);
+            }
+        }
     }
 
     /**
@@ -1992,6 +2240,9 @@ public final class SpecFactory {
             String text = a.getValue() != null ? a.getValue() : keyValues(a);
             spec.knownReadLevel(candidate.getIdentity().getName(),
                     io.elasticore.base.model.pub.rules.base.ServiceAccessRules.readLevel(text));
+            if (candidate.getMetaInfo().hasMetaAnnotation("expose", "service")) {
+                spec.knownGuardedWithApi(candidate.getIdentity().getName());
+            }
         }
     }
 
@@ -2994,7 +3245,7 @@ public final class SpecFactory {
     }
 
     /** An annotation's key=value pairs as written, joined: "read=public, ship=admin"; null when it has none. */
-    static String keyValues(io.elasticore.base.model.core.Annotation a) {
+    public static String keyValues(io.elasticore.base.model.core.Annotation a) {
         java.util.Properties p = a.getProperties();
         if (p == null || p.isEmpty()) return null;
         StringBuilder out = new StringBuilder();
@@ -3640,14 +3891,15 @@ public final class SpecFactory {
     private static void flattenIdentity(
             io.elasticore.base.model.dto.DataTransfer dto,
             Entity entity,
-            String baseFieldNm,
+            Field relation,
             ECoreModel model,
             boolean relationSearched) {
+        String baseFieldNm = relation.getName();
         String parentNm = extendOf(entity);
         if (parentNm != null) {
             Entity parent = model.getEntityModels().findByName(parentNm);
             if (parent == null) parent = globalEntity(parentNm);
-            if (parent != null) flattenIdentity(dto, parent, baseFieldNm, model, relationSearched);
+            if (parent != null) flattenIdentity(dto, parent, relation, model, relationSearched);
         }
 
         ModelComponentItems<Field> fields = entity.getItems();
@@ -3666,6 +3918,7 @@ public final class SpecFactory {
                     "ref", baseFieldNm + "." + entityField.getName()));
             put(anno, io.elasticore.base.model.core.Annotation.create(
                     io.elasticore.base.model.dto.DataTransferAnnotation.META_SEARCHABLE, "eq"));
+            keepWriteOnly(relation, anno);
 
             Field flattened = Field.builder()
                     .name(newFieldNm)

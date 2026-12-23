@@ -33,3 +33,18 @@ include('elasticore-project:elasticore-sample-petstore')
 include('elasticore-project:elasticore-sample-petstore-mybatis')
 // Part of the merge gates, not of the product (gradle/quality.gradle).
 include('elasticore-project:elasticore-quality-tools')
+// One model and one set of requests, run over every store, language and architecture (elasticore-behavior/README.md).
+[
+	'jpa-java-layered',
+	'jpa-java-hexagonal',
+	'jpa-kotlin-layered',
+	'jpa-kotlin-hexagonal',
+	'mybatis-java-layered',
+	'mybatis-java-hexagonal',
+	'mybatis-kotlin-layered',
+	'mybatis-kotlin-hexagonal',
+	'mongo-java-layered',
+	'mongo-java-hexagonal',
+	'mongo-kotlin-layered',
+	'mongo-kotlin-hexagonal',
+].each { include("elasticore-project:elasticore-behavior:$it") }

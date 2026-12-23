@@ -6,7 +6,12 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.base.DtoDefaults;
+import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.base.MapperBaseRules;
+import io.elasticore.base.model.pub.rules.base.MembersByKey;
+import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -40,8 +45,11 @@ public class DddMapperRules implements CodeRules {
         // A single member is written by membersArriveWithTheirRoot instead:
         // the base mapper would build a new one on every update and leave the
         // row it replaced behind.
+        // One the root only points at - a line of its own list it names once more - is pointed at by its key: written
+        // through the reference, a request could first point it at another root's member and then change that one.
         for (FieldSpec f : e.fields()) {
-            if (singleMember(e, f) != null) c.systemManaged(f.name());
+            String[] member = memberNamed(e, f);
+            if (member != null && (owns(e, f.name(), member[1]) || heldByRoot(e, member[1]))) c.systemManaged(f.name());
         }
 
         for (FieldSpec f : e.dtoFields()) {
@@ -51,10 +59,24 @@ public class DddMapperRules implements CodeRules {
             // The relation as the mapper reads it - a capital first letter names the field it does once
             // lower-cased (issue 479); a path through no field of the entity writes nothing back.
             String relation = MapperBaseRules.refRelation(e, f, false);
-            if (relation != null && leavesAggregate(e, relation)) {
+            if (relation != null && (leavesAggregate(e, relation) || pointsWithinAggregate(e, relation))) {
                 c.refReadOnly(f.name());
             }
         }
+    }
+
+    /**
+     * Whether the relation points at an entity of the aggregate it does not hold: a member's way back to its root or
+     * holder, a second reference to a member of a list. A line's DTO that shows the order's memo is no way to write
+     * it - least of all beside the order's id, which would choose whose.
+     */
+    public static boolean pointsWithinAggregate(EntitySpec e, String relation) {
+        for (FieldSpec f : e.allFields()) {
+            if (!f.name().equals(relation) || f.isList() || f.isBaseType()) continue;
+            String type = f.coreItemType();
+            return e.isKnownEntity(type) && e.sameAggregate(type) && !owns(e, relation, type);
+        }
+        return false;
     }
 
     /**
@@ -91,17 +113,129 @@ public class DddMapperRules implements CodeRules {
         for (FieldSpec f : e.fields()) {
             if (!f.isList() || !written.add(f.name())) continue;
             String[] member = listMember(e, f);
-            if (member == null) continue;
+            // One the DTO leaves out for its own @access (access-dto-nested) is not there to read.
+            if (member == null || !ServiceAccessRules.nestedIsVisible(e, f)) continue;
             writeMembers(c, f, member[0], member[1], MapperBaseRules.REV_BODY, false);
             writeMembers(c, f, member[0], member[1], MapperBaseRules.REV_BODY_EM, true);
+            // A list given when the root is made is written by no update.
+            if ("to".equals(c.mapperTarget(f.name()))) MembersByKey.sayUnmatched(e, f, member[0], member[1]);
         }
 
         for (FieldSpec f : e.fields()) {
-            String memberEntity = singleMember(e, f);
-            if (memberEntity == null || !written.add(f.name())) continue;
-            writeMember(c, f, memberEntity, MapperBaseRules.REV_BODY, false);
-            writeMember(c, f, memberEntity, MapperBaseRules.REV_BODY_EM, true);
+            String[] member = singleMember(e, f);
+            if (member == null || !written.add(f.name())) continue;
+            if (!ServiceAccessRules.nestedIsVisible(e, f)) continue;
+            writeMember(c, f, member[0], member[1], MapperBaseRules.REV_BODY, false);
+            writeMember(c, f, member[0], member[1], MapperBaseRules.REV_BODY_EM, true);
         }
+    }
+
+    /** The field a reference inside the aggregate is joined on, where nobody can say whether the row is this root's. */
+    @Rule(value = "ddd-mapper-member-join-fields", target = "mapper", order = 12)
+    void joinFieldsNobodyCanAsk(EntitySpec e) {
+        MembersByKey.keysNobodyCanAsk(ctx(e), e, heldAsOne(e));
+    }
+
+    /**
+     * A second reference to a member of one of the root's lists - the answer a question accepts - names one of that
+     * list's by its key. Any other key is a row that is not there (404), another root's member among them. Before
+     * the mapper's own rules (20), which would point at whatever the key says, and after the lists are written (30).
+     */
+    @Rule(value = "ddd-mapper-member-pointed-marks", target = "mapper", order = 6)
+    void markWhatTheRootPointsAt(EntitySpec e) {
+        for (FieldSpec f : e.dtoFields()) {
+            String relation = pointedAt(e, f);
+            if (relation != null) ctx(e).writtenByRoot(relation);
+        }
+    }
+
+    @Rule(value = "ddd-mapper-member-pointed", target = "mapper", order = 32)
+    void theRootPointsAtItsOwnMembers(EntitySpec e) {
+        SourceCode c = ctx(e);
+        Syntax s = c.syntax();
+        if (s != Syntax.JAVA && s != Syntax.KOTLIN) return;
+        for (String[] reference : e.memberReferences()) {
+            // Joined on a field of the root's own (bestNo), that field is what a request sends.
+            if (reference[4] == null || memberPointedAt(e, reference[1]) == null) continue;
+            MembersByKey.ownReferenceOfTheRoot(
+                    c, e, heldAsOne(e), reference, MapperBaseRules.REV_TAIL, MapperBaseRules.REV_TAIL_EM);
+        }
+        for (FieldSpec f : e.dtoFields()) {
+            String relation = pointedAt(e, f);
+            if (relation == null) continue;
+            String member = memberPointedAt(e, relation);
+            // The server's to set (@readonly), as what a member refers to.
+            if (serverSet(e, relation)) continue;
+            String sent = s.getter("from", f.name());
+            String target = c.mapperTarget(relation);
+            String own = String.format(
+                    "io.elasticore.springboot3.entity.MemberMatch.own(%s, %s, %s, %s, %s)",
+                    MembersByKey.heldBy(c, e, heldAsOne(e), member),
+                    s.lambda("m", s.getter("m", e.keyFieldOf(member))),
+                    sent,
+                    RuleText.quote(DddReferenceRules.missingCode(e, relation)),
+                    RuleText.quote(member));
+            DddReferenceRules.recordMissing(e, relation, member);
+            for (String block : new String[] {MapperBaseRules.REV_TAIL, MapperBaseRules.REV_TAIL_EM}) {
+                c.line(block, "        if(hasValue(%s))", sent)
+                        .line(block, "            %s", s.statement(s.setter(target, relation, own)));
+                if (MapperBaseRules.forced(e, f)) {
+                    c.line(block, "        else if(!isSkipNull)")
+                            .line(block, "            %s", s.statement(s.setter(target, relation, "null")));
+                }
+            }
+        }
+    }
+
+    private static boolean serverSet(EntitySpec e, String relation) {
+        for (FieldSpec f : e.allFields()) {
+            if (f.name().equals(relation)) return io.elasticore.base.model.pub.rules.base.WriteGuardRules.serverSet(f);
+        }
+        return false;
+    }
+
+    /** The relation a DTO's key field points at one of the root's listed members through, or null for any other. */
+    private static String pointedAt(EntitySpec e, FieldSpec f) {
+        String relation = MapperBaseRules.refRelation(e, f, false);
+        String member = memberPointedAt(e, relation);
+        if (member == null) return null;
+        String key = e.keyFieldOf(member);
+        return key != null && f.dslValue("ref").endsWith("." + key) ? relation : null;
+    }
+
+    /** The listed member a to-one relation of the root names once more - the best of its lines - or null for any other. */
+    static String memberPointedAt(EntitySpec e, String relation) {
+        if (relation == null || !pointsWithinAggregate(e, relation)) return null;
+        for (FieldSpec f : e.allFields()) {
+            if (!f.name().equals(relation)) continue;
+            String member = f.coreItemType();
+            return heldByRoot(e, member) && e.isListedMember(member) ? member : null;
+        }
+        return null;
+    }
+
+    /** What the members refer to within the aggregate, after the lists (30) and the root's own references (32). */
+    @Rule(value = "ddd-mapper-member-references", target = "mapper", order = 33)
+    void membersPointAtTheRootsOwnMembers(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (!e.aggregateRoot() || (c.syntax() != Syntax.JAVA && c.syntax() != Syntax.KOTLIN)) return;
+        MembersByKey.ownReferences(c, e, heldAsOne(e), MapperBaseRules.REV_TAIL, MapperBaseRules.REV_TAIL_EM);
+    }
+
+    /** The to-one relations of an aggregate (holder.relation) whose member is written with the row that holds it (owns). */
+    private static java.util.Set<String> heldAsOne(EntitySpec e) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        boolean rootsAlone = io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e);
+        for (String[] one : e.memberReferences()) {
+            boolean root = one[0].equals(e.ownAggregate());
+            boolean held = "cascade".equals(one[3])
+                    || (root && one[5] != null)
+                    || ((root || (!rootsAlone && (one[5] != null || !rootHoldsOne(e, one[2]))))
+                            && !e.isListedMember(one[2])
+                            && !e.holdsMember(one[2], one[0]));
+            if (held) out.add(one[0] + "." + one[1]);
+        }
+        return out;
     }
 
     /**
@@ -128,6 +262,27 @@ public class DddMapperRules implements CodeRules {
         if (!e.knowsAggregateOf(memberEntity) || !e.sameAggregate(memberEntity)) return;
         if (!e.getName().equals(e.aggregateOf(memberEntity))) return;
         ctx(e).field(f).ensure(io.elasticore.base.model.pub.rules.AnnoCode.of("jakarta.validation.Valid"));
+    }
+
+    /** Before the DTO's fields are written (10): the key of a member is one a request sends. */
+    @Rule(value = "ddd-dto-member-key", target = "dto", order = 2)
+    void aMembersKeyIsSent(EntitySpec e) {
+        ctx(e).matchesMembers();
+    }
+
+    /**
+     * The lists whose entries an update matches with the members by their key, a member's own list too: such an entry
+     * is checked for what it sends. Not a list the root takes only when it is made.
+     */
+    @Rule(value = "ddd-dto-members-by-key", target = "dto", order = 23)
+    void entriesAreCheckedForWhatTheySend(EntitySpec e, FieldSpec f) {
+        SourceCode c = ctx(e);
+        if (c.syntax() != Syntax.JAVA && c.syntax() != Syntax.KOTLIN) return;
+        if (!f.isList() || listMember(e, f) == null) return;
+        for (FieldSpec own : e.allFields()) {
+            if (own.name().equals(f.name()) && DddBehaviorRules.sealed(e, own)) return;
+        }
+        MembersByKey.mark(c, f);
     }
 
     /**
@@ -166,16 +321,43 @@ public class DddMapperRules implements CodeRules {
     }
 
     /**
+     * {its DTO, the entity} of a DTO's field that carries one entity-backed row; null for any other field. As in a
+     * collection, a field the DTO takes from its template entity names the entity, and @dtype says which DTO it is.
+     */
+    public static String[] carriedEntity(EntitySpec e, FieldSpec f) {
+        if (f.isList() || f.isBaseType()) return null;
+        String dto = f.coreItemType();
+        String entity = e.dtoTemplateEntity(dto);
+        if ((entity == null || entity.isEmpty()) && e.isKnownEntity(dto)) {
+            String dtype = f.dslValue("dtype");
+            // Without one the DTO does not carry the row.
+            if (dtype == null || dtype.trim().isEmpty()) return null;
+            entity = dto;
+            dto = dtype.trim();
+        }
+        return entity == null || entity.isEmpty() ? null : new String[] {dto, entity};
+    }
+
+    /**
      * Says which relations the root writes its members through, before the
      * rules at 10 ask: a member is changed through its root by design, and
      * a rule that keeps another entity's row out of the mapping
      * (access-mapper-nested) leaves these to the root.
+     *
+     * A single member is marked by the entity's relation, whether or not the
+     * DTO carries it: the key the DTO sends beside it (sheetSheetId) would
+     * hand the root another root's member, so the mapper leaves it alone
+     * (MapperBaseRules.reverseRefPass).
      */
     @Rule(value = "ddd-mapper-member-marks", target = "mapper", order = 5)
     void markWhatTheRootWrites(EntitySpec e) {
         SourceCode c = ctx(e);
         for (FieldSpec f : e.fields()) {
-            if ((f.isList() && listMember(e, f) != null) || singleMember(e, f) != null) {
+            if (f.isList() && listMember(e, f) != null) c.writtenByRoot(f.name());
+        }
+        for (FieldSpec f : e.allFields()) {
+            String member = f.isList() || f.isBaseType() ? null : f.coreItemType();
+            if (member != null && e.isKnownEntity(member) && e.sameAggregate(member) && owns(e, f.name(), member)) {
                 c.writtenByRoot(f.name());
             }
         }
@@ -192,37 +374,137 @@ public class DddMapperRules implements CodeRules {
     @Rule(value = "ddd-mapper-member-guards", target = "mapper", order = 10)
     void membersKeepWhatOnlyTheirServiceMayWrite(EntitySpec e) {
         if (e.aggregateRoot()) return;
-        SourceCode c = ctx(e);
+        keepGuarded(ctx(e), e, e.ownAggregate());
+    }
+
+    /** The same for a member of a layered root whose service writes it (MyBatisMapperMemberRules). */
+    public static void keepGuarded(SourceCode c, EntitySpec e, String root) {
+        // Which row a relation points at: neither the row nor its key beside it is written.
+        for (FieldSpec f : e.allFields()) {
+            if (!f.isBaseType() && adminOnly(f)) {
+                c.systemManaged(f.name());
+                c.writtenByRoot(f.name());
+            }
+        }
         for (FieldSpec f : e.fields()) {
-            boolean password = f.hasDsl("password");
-            String access = f.dslValue("access");
-            boolean admin = access != null && "admin".equalsIgnoreCase(access.trim());
+            FieldSpec own = f;
+            for (FieldSpec declared : e.allFields()) {
+                // The mark is the entity's: a DTO that declares the field again does not take it away.
+                if (declared.name().equals(f.name())) own = declared;
+            }
+            boolean password = f.hasDsl("password") || own.hasDsl("password");
+            boolean admin = adminOnly(f) || adminOnly(own);
             if (!password && !admin) continue;
             c.systemManaged(f.name());
             SourceCode.dslWarnOnce(String.format(
                     "[%s] %s.%s is not written from a DTO: %s is a member of %s's aggregate and arrives with it,"
                             + " and the root's service %s only its own fields. Declare it on %s.",
-                    e.domainClassName(), e.getName(), f.name(), e.getName(), e.ownAggregate(),
-                    password ? "hashes a @password of" : "checks @access(admin) on", e.ownAggregate()));
+                    e.domainClassName(),
+                    e.getName(),
+                    f.name(),
+                    e.getName(),
+                    root,
+                    password ? "hashes a @password of" : "checks @access(admin) on",
+                    root));
         }
     }
 
+    private static boolean adminOnly(FieldSpec f) {
+        String access = f.dslValue("access");
+        return access != null && "admin".equalsIgnoreCase(access.trim());
+    }
+
     /**
-     * The entity a DTO field holds when it is one member of this aggregate -
+     * A member that stays is changed where it stands (MembersByKey), so its own mapping keeps what an entry cannot
+     * mean to change: a masked text that comes back as it was shown. And it notices when the entry points the member
+     * to another row, whose values its @snapshot fields take. Before the mapper's fields (20) and after them.
+     */
+    @Rule(value = "ddd-mapper-member-kept", target = "mapper", order = 15)
+    void membersKeepWhatWasShown(EntitySpec e) {
+        if (e.aggregateRoot()) return;
+        MembersByKey.keepShown(ctx(e), e);
+        MembersByKey.noteSnapshotSources(ctx(e), e);
+    }
+
+    @Rule(value = "ddd-mapper-member-snapshot", target = "mapper", order = 25)
+    void membersTakeTheSnapshotOfAnotherRow(EntitySpec e) {
+        if (e.aggregateRoot()) return;
+        MembersByKey.retakeSnapshots(ctx(e), e, DddBehaviorRules.splits(e));
+    }
+
+    /** How the lists of this member find the one an entry writes. After the lists (30), which may hold their own kind. */
+    @Rule(value = "ddd-mapper-member-match", target = "mapper", order = 35)
+    void membersAreMatchedByTheirKey(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (e.aggregateRoot() || (c.syntax() != Syntax.JAVA && c.syntax() != Syntax.KOTLIN)) return;
+        MembersByKey.methods(c, e);
+    }
+
+    /**
+     * {member DTO, member entity} of a DTO field that holds one member of this aggregate -
      * a to-one inside the boundary, like a customer's VIP profile - or null.
      */
-    private String singleMember(EntitySpec e, FieldSpec f) {
-        if (f.isList() || f.isBaseType()) return null;
-        String memberDto = f.coreItemType();
-        if (memberDto == null || !memberDto.endsWith("DTO")) return null;
-        String memberEntity = e.dtoTemplateEntity(memberDto);
-        if (memberEntity == null || memberEntity.isEmpty()) return null;
-        if (!e.knowsAggregateOf(memberEntity) || !e.sameAggregate(memberEntity)) return null;
-        // From the root to its member only. The member's reference back to
-        // its root is the same aggregate too, and writing through it would
-        // let a request edit the root by way of one of its parts.
-        if (!e.getName().equals(e.aggregateOf(memberEntity))) return null;
-        return memberEntity;
+    private static String[] singleMember(EntitySpec e, FieldSpec f) {
+        String[] member = memberNamed(e, f);
+        return member != null && owns(e, f.name(), member[1]) ? member : null;
+    }
+
+    /** The same for a member the DTO's single field carries, in whichever way the entity holds it. */
+    private static String[] memberNamed(EntitySpec e, FieldSpec f) {
+        String[] carried = carriedEntity(e, f);
+        return carried != null && e.knowsAggregateOf(carried[1]) && e.sameAggregate(carried[1]) ? carried : null;
+    }
+
+    private static boolean heldByRoot(EntitySpec e, String member) {
+        return e.getName().equals(e.aggregateOf(member));
+    }
+
+    /**
+     * Whether a to-one relation holds a member of the aggregate as its own, saved with the row that holds it: a
+     * cascade, the root's one-to-one, and any relation to a member no list of the aggregate holds - an order's
+     * address, which nothing else could be. Never the way back to the root or to a member's holder - writing through
+     * it would let a request edit the root by way of one of its parts.
+     *
+     * <p>Over MyBatis the last is the root's alone: the adapter stores what a member holds as one by its key, not its
+     * row. And what a member says of a row the root holds as one is that row (rootHoldsOne), not one of its own.
+     */
+    static boolean owns(EntitySpec e, String relation, String member) {
+        if (member.equals(e.ownAggregate())) return false;
+        for (FieldSpec own : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+            if (!own.name().equals(relation)) continue;
+            return ServiceAccessRules.cascades(own)
+                    || (heldByRoot(e, member) && own.hasDsl("onetoone"))
+                    || (e.knowsAggregateOf(member)
+                            && e.sameAggregate(member)
+                            && (e.getName().equals(e.ownAggregate())
+                                    || (!io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                                            && (own.hasDsl("onetoone") || !rootHoldsOne(e, member))))
+                            && !e.isListedMember(member)
+                            && !e.holdsMember(member, e.getName()));
+        }
+        return false;
+    }
+
+    /**
+     * Whether the root holds a row of the entity as one - an order's billing address: a line's address then names that
+     * one, as it would name a line. Not in a document, where a member of another kind is a copy inside what refers to it.
+     */
+    private static boolean rootHoldsOne(EntitySpec e, String member) {
+        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return false;
+        for (String[] one : e.memberReferences()) {
+            if (one[0].equals(e.ownAggregate()) && one[2].equals(member) && one[4] == null) return true;
+        }
+        return false;
+    }
+
+    /** The member's field that says whose it is: the root's, or the one a member's one-to-one is mapped by; or null. */
+    private static String ownerField(EntitySpec e, FieldSpec f, String member) {
+        if (heldByRoot(e, member)) return e.ownerFieldOf(member);
+        for (FieldSpec own : e.allFields()) {
+            String mappedBy = own.name().equals(f.name()) ? own.dslProperty("onetoone", "mappedBy") : null;
+            if (mappedBy != null && !mappedBy.trim().isEmpty()) return mappedBy.trim();
+        }
+        return null;
     }
 
     /**
@@ -233,27 +515,38 @@ public class DddMapperRules implements CodeRules {
      * member that is replaced wholesale on every request is a new row each
      * time and an abandoned one behind it.
      */
-    private void writeMember(SourceCode c, FieldSpec f, String item, String block, boolean withEntityManager) {
+    public static void writeMember(
+            SourceCode c, FieldSpec f, String memberDto, String item, String block, boolean withEntityManager) {
         io.elasticore.base.model.pub.rules.Syntax syntax = c.syntax();
         String read = syntax.getter("from", f.name());
         String current = syntax.getter("to", f.name());
         String call = withEntityManager ? "mapping(d, m, isSkipNull, c, em)" : "mapping(d, m, isSkipNull, c)";
-        String memberDto = f.coreItemType();
         // The member's identity is its own, never the request's: a different
         // id would alter the key of a loaded row, and an echoed one on a
-        // create would persist a detached instance.
+        // create would persist a detached instance. Only where the request is
+        // what gives a key does a new member take the one sent - and is
+        // inserted, so one a row has already is refused (NewMembers).
         String pk = c.getEntity().keyFieldOf(item);
+        boolean given = MembersByKey.given(MembersByKey.keyOf(c.getEntity(), item));
+        // A DTO without the key sends none.
+        if (pk != null && !MembersByKey.carries(memberDto, pk)) pk = null;
+        // One the root did not have is read as a create reads it (RequestView), and checked as one.
+        String newMember = JsonViews.newMember(memberDto, "d");
 
         if (syntax == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
             c.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()))
              .line(block, "        if(hasValue(%s)){", read)
              .line(block, "            val d = %s!!", read)
              .line(block, "            var m = %s", current);
-            if (pk != null) c.line(block, "            d.%s = m?.%s", pk, pk);
+            if (pk != null)
+                c.line(block, given ? "            if (m != null) d.%s = m.%s" : "            d.%s = m?.%s", pk, pk);
+            if (newMember != null) c.line(block, "            if (m == null) %s", newMember);
+            if (DtoDefaults.hasCreateDefaults(memberDto, item))
+                c.line(block, "            if (m == null) createDefaults(d)");
             c.line(block, "            if (m == null) m = %s()", item)
              .line(block, "            " + call)
              .line(block, "            %s.%s = m", c.mapperTarget(f.name()), f.name());
-            String ktOwner = c.getEntity().ownerFieldOf(item);
+            String ktOwner = ownerField(c.getEntity(), f, item);
             if (ktOwner != null) c.line(block, "            m.%s = to", ktOwner);
             c.line(block, "        }");
             return;
@@ -263,16 +556,21 @@ public class DddMapperRules implements CodeRules {
          .line(block, "        if(hasValue(%s)){", read)
          .line(block, "            %s d = %s;", memberDto, read)
          .line(block, "            %s m = %s;", item, current);
-        if (pk != null) {
+        if (pk != null && given) {
+            c.line(block, "            if(m != null) %s;", syntax.setter("d", pk, syntax.getter("m", pk)));
+        } else if (pk != null) {
             c.line(block, "            %s;", syntax.setter("d", pk,
                     String.format("m != null ? %s : null", syntax.getter("m", pk))));
         }
+        if (newMember != null) c.line(block, "            if (m == null) %s;", newMember);
+        if (DtoDefaults.hasCreateDefaults(memberDto, item))
+            c.line(block, "            if (m == null) createDefaults(d);");
         c.line(block, "            if (m == null) m = new %s();", item)
          .line(block, "            " + call + ";")
          .line(block, "            %s;", syntax.setter(c.mapperTarget(f.name()), f.name(), "m"));
         // And the member says whose it is: a new member written through its
         // root would otherwise have no owner on its side of the relation.
-        String owner = c.getEntity().ownerFieldOf(item);
+        String owner = ownerField(c.getEntity(), f, item);
         if (owner != null) c.line(block, "            %s;", syntax.setter("m", owner, "to"));
         c.line(block, "        }");
     }
@@ -288,33 +586,23 @@ public class DddMapperRules implements CodeRules {
     private void writeMembers(SourceCode c, FieldSpec f, String memberDto,
                               String item, String block, boolean withEntityManager) {
         String read = c.syntax().getter("from", f.name());
-        String call = withEntityManager ? "mapping(d, m, isSkipNull, c, em)"
-                                        : "mapping(d, m, isSkipNull, c)";
+        String member = MembersByKey.memberOf(c, memberDto, withEntityManager);
 
-        if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
-            c.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()))
-             .line(block, "        if(hasValue(%s)){", read)
-             .line(block, "            val members = java.util.ArrayList<%s>()", item)
-             .line(block, "            for(d in %s!!){", read)
-             .line(block, "                val m = %s()", item)
-             .line(block, "                %s", call)
-             .line(block, "                members.add(m)")
-             .line(block, "            }")
-             .line(block, "            %s.replace%s(members)", c.mapperTarget(f.name()), f.capitalName())
-             .line(block, "        }");
+        // Not hasValue(), which an empty list fails: [] lets every member go, as far as the root allows it.
+        c.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()))
+                .line(block, "        if(%s){", MembersByKey.says(c, f))
+                .line(block, "            %s", MembersByKey.held(c, f, item));
+        if (c.syntax() == Syntax.KOTLIN) {
+            c.line(block, "            val members = java.util.ArrayList<%s>()", item)
+                    .line(block, "            for(d in %s!!) members.add(%s)", read, member)
+                    .line(block, "            %s.replace%s(members)", c.mapperTarget(f.name()), f.capitalName())
+                    .line(block, "        }");
             return;
         }
-
-        c.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()))
-         .line(block, "        if(hasValue(%s)){", read)
-         .line(block, "            java.util.List<%s> members = new java.util.ArrayList<%s>();", item, item)
-         .line(block, "            for(%s d : %s){", memberDto, read)
-         .line(block, "                %s m = new %s();", item, item)
-         .line(block, "                %s;", call)
-         .line(block, "                members.add(m);")
-         .line(block, "            }")
-         .line(block, "            %s.replace%s(members);", c.mapperTarget(f.name()), f.capitalName())
-         .line(block, "        }");
+        c.line(block, "            java.util.List<%s> members = new java.util.ArrayList<%s>();", item, item)
+                .line(block, "            for(%s d : %s) members.add(%s);", memberDto, read, member)
+                .line(block, "            %s.replace%s(members);", c.mapperTarget(f.name()), f.capitalName())
+                .line(block, "        }");
     }
 
     /**

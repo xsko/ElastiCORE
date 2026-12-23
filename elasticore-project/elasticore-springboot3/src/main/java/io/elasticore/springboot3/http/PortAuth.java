@@ -4,6 +4,7 @@ import io.elasticore.runtime.port.HttpAuthProvider;
 import org.springframework.beans.BeansException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
@@ -13,6 +14,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A port's request settings for a port generated as a Spring HTTP service
@@ -40,6 +43,7 @@ public final class PortAuth {
     public static ClientHttpRequestInterceptor interceptor(Environment env, ApplicationContext context,
                                                            String id, String declaredKey) {
         return (request, body, execution) -> {
+            requirePathValues(id, request);
             Map<String, String> header = new HashMap<String, String>();
             String apiKey = env.getProperty(id + ".apiKey");
             String authKey = env.getProperty(id + ".authKey", declaredKey == null ? "" : declaredKey);
@@ -63,6 +67,39 @@ public final class PortAuth {
             }
             return execution.execute(request, body);
         };
+    }
+
+    /** Where RestClient keeps the address of a request as it was before the values were put in. */
+    private static final String URI_TEMPLATE = RestClient.class.getName() + ".uriTemplate";
+
+    private static final Pattern NAME = Pattern.compile("\\{([^/}]+)}");
+
+    /**
+     * Refuses a path value that changes the path although Spring encodes it, as the port runtime does: an
+     * empty one, whose segment is gone, and "." or "..", read as the path above it. (Null is refused by
+     * Spring.) The message does not repeat the value, which may come from a request.
+     */
+    private static void requirePathValues(String id, HttpRequest request) {
+        Object template = request.getAttributes().get(URI_TEMPLATE);
+        if (template == null) return;
+        // The values hold no '/', so the two have the same segments.
+        String[] segments = beforeQuery(template.toString()).split("/", -1);
+        String[] sent = beforeQuery(request.getURI().toString()).split("/", -1);
+        for (int i = 0; i < Math.min(segments.length, sent.length); i++) {
+            Matcher name = NAME.matcher(segments[i]);
+            if (!name.find()) continue;
+            if (sent[i].equals(".") || sent[i].equals("..") || sent[i].equals(name.replaceAll(""))) {
+                throw new IllegalArgumentException(String.format(
+                        "%s: a value of %s is empty, \".\" or \"..\", which is no segment of the path of %s %s."
+                                + " Nothing was sent.",
+                        id, segments[i], request.getMethod(), template));
+            }
+        }
+    }
+
+    private static String beforeQuery(String address) {
+        int query = address.indexOf('?');
+        return query < 0 ? address : address.substring(0, query);
     }
 
     /**

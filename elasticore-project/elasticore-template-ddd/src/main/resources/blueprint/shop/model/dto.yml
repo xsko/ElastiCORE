@@ -31,6 +31,7 @@ dto:
     # template. Another instance of the same root is another aggregate, so
     # this crosses a boundary like any other.
     fields:
+      description: text @default("no description yet")   # the DTO's own: given to a new category, not on an update
       subCategories: List<CategoryDTO>
 
   OrderDTO:

@@ -577,6 +577,121 @@ public class ElastiCorePluginTest {
         assertTrue(elcore.contains(":elcoreDdl SKIPPED"), "elcore still writes the DDL: " + elcore);
     }
 
+    /** What a run of elcore runs, in order, and what elcore itself would: the task's main class. */
+    private String elcoreRuns(String... arguments) {
+        String[] dryRun = new String[arguments.length + 2];
+        dryRun[0] = "elcore";
+        System.arraycopy(arguments, 0, dryRun, 1, arguments.length);
+        dryRun[arguments.length + 1] = "--dry-run";
+        StringBuilder tasks = new StringBuilder();
+        for (String line : run(dryRun).getOutput().split("\r?\n")) {
+            if (line.matches(":elcore\\S* SKIPPED"))
+                tasks.append(line.substring(1, line.indexOf(' '))).append(' ');
+        }
+        String[] report = new String[arguments.length + 1];
+        report[0] = "reportElcoreTask";
+        System.arraycopy(arguments, 0, report, 1, arguments.length);
+        return tasks + reportOf(run(report));
+    }
+
+    private static final String ELCORE_TASK = "tasks.register('reportElcoreTask') {\n"
+            + "    doLast { def t = tasks.getByName('elcore')\n"
+            + "        println '<<<' + (t.enabled ? t.mainClass.get().tokenize('.').last() : 'nothing') + '>>>' }\n"
+            + "}";
+
+    private static final String BY_ELCORE3 = "elcore3 elcore nothing";
+    private static final String BY_THE_EXTRACTOR = "elcore ModelExtractor";
+
+    /**
+     * elcore was the 2.x generator in every project, and wrote 2.x's code over a project's 3.0 code - the edits
+     * with it. It generates what the build does now.
+     */
+    @Test
+    @DisplayName("elcore generates what the project is set to")
+    public void elcoreFollowsTheProject() throws IOException {
+        writeSettings("single");
+        write("src/main/resources/blueprint/shop/env.yml", "elasticore:\n");
+        String plugins = "plugins { id 'java'; id 'io.elasticore' }";
+
+        for (String block : new String[] {
+            "",
+            "elasticore { output = 'v3' }",
+            "elasticore { architecture = 'hexagonal' }",
+            "elasticore { language = 'kotlin' }",
+            "elasticore { rules = ['com.acme.rules.AcmeRules'] }"
+        }) {
+            writeBuild(plugins, block, ELCORE_TASK);
+            assertEquals(BY_ELCORE3, elcoreRuns(), block);
+        }
+        writeBuild(plugins, "", ELCORE_TASK);
+        assertEquals(BY_ELCORE3, elcoreRuns("-Pdomain=shop", "-PddlBaseline"));
+        assertEquals("elcoreValidate elcore nothing", elcoreRuns("-Pmode=valid"));
+        // Deletes the files 2.x stamped, and writes none.
+        assertEquals(BY_THE_EXTRACTOR, elcoreRuns("-Pmode=clean"));
+        // 2.x's code for this run - and the pair the rule engine refuses goes to it.
+        assertEquals(BY_THE_EXTRACTOR, elcoreRuns("-Pv2"));
+        writeBuild(plugins, "elasticore { architecture = 'hexagonal' }", ELCORE_TASK);
+        assertEquals(BY_ELCORE3, elcoreRuns("-Pv2"));
+
+        writeBuild(plugins, "elasticore { output = 'v2' }", ELCORE_TASK);
+        assertEquals(BY_THE_EXTRACTOR, elcoreRuns());
+        assertEquals(BY_THE_EXTRACTOR, elcoreRuns("-Pmode=valid"));
+
+        // The client the build writes with its server comes with elcore too.
+        writeBuild(plugins, "elasticore { typescriptClient = true }", ELCORE_TASK);
+        assertEquals("elcore3 elcore3ts elcore nothing", elcoreRuns());
+    }
+
+    @Test
+    @DisplayName("elcore in a project without a domain asks for one, whatever the project is set to")
+    public void elcoreStartsAnEmptyProject() throws IOException {
+        writeSettings("multi", "core-domain", "app");
+        String[] blocks = {"", "elasticore { architecture = 'hexagonal' }", "elasticore { output = 'v2' }"};
+        for (String block : blocks) {
+            writeBuild("plugins { id 'java'; id 'io.elasticore' }", block, ELCORE_TASK);
+            assertEquals(BY_THE_EXTRACTOR, elcoreRuns(), block);
+        }
+        // A folder without an env.yml is no domain.
+        write("src/main/resources/blueprint/notes/readme.txt", "x");
+        // The configuration cache keeps the generator's classpath, so there is one to resolve.
+        writeBuild(
+                "plugins { id 'java'; id 'io.elasticore' }",
+                "dependencies { elasticore files('elasticore-base.jar') }");
+        String empty = run("elcore", "--dry-run", "--configuration-cache").getOutput();
+        assertTrue(empty.contains(":elcore SKIPPED") && !empty.contains(":elcore3"), empty);
+        // The domain the questions wrote, seen by the next run of a build whose configuration was kept.
+        write("src/main/resources/blueprint/shop/env.yml", "elasticore:\n");
+        String started = run("elcore", "--dry-run", "--configuration-cache").getOutput();
+        assertTrue(started.contains(":elcore3 SKIPPED"), started);
+    }
+
+    @Test
+    @DisplayName("in a multi-module build the modules' domains count")
+    public void elcoreFollowsTheModules() throws IOException {
+        writeSettings("multi", "core-domain", "app");
+        write("core-domain/src/main/resources/blueprint/shop/env.yml", "elasticore:\n");
+        blueprintIn("app");
+        moduleBuild("core-domain");
+        moduleBuild("app");
+        writeBuild("plugins { id 'java'; id 'io.elasticore' }", ELCORE_TASK);
+        assertEquals(BY_ELCORE3, elcoreRuns());
+        // The 2.x generator reads no clean across modules: it generated, and does so with the project's own generator.
+        assertEquals(BY_ELCORE3, elcoreRuns("-Pmode=clean"));
+    }
+
+    @Test
+    @DisplayName("-Pmode=<property>:<value> reaches the rule engine as the property")
+    public void aModeThatIsAPropertyIsPassed() throws IOException {
+        writeSettings("single");
+        writeBuild(
+                "plugins { id 'io.elasticore' }",
+                "tasks.register('reportElcore3') {\n"
+                        + "    doLast { println '<<<' + tasks.getByName('elcore3')"
+                        + ".systemProperties['elasticore.domain'] + '>>>' }\n"
+                        + "}");
+        assertEquals("hr", reportOf(run("reportElcore3", "-Pmode=elasticore.domain:hr")));
+    }
+
     @Test
     @DisplayName("output = 'v3' is passed as the choice it is")
     public void outputV3IsPassed() throws IOException {

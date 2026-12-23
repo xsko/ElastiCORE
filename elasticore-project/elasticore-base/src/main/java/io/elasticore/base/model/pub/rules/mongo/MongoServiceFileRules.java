@@ -74,7 +74,7 @@ public class MongoServiceFileRules implements CodeRules {
                 .var("pkName", pk.name())
                 .var(
                         "validateUpdate",
-                        isSkipNull ? "BeanValidation.validatePresent(dto)" : "BeanValidation.validate(dto)");
+                        io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull));
 
         String type = syntax.nullableType(pk.typeName());
         boolean kotlin = syntax == Syntax.KOTLIN;
@@ -155,49 +155,9 @@ public class MongoServiceFileRules implements CodeRules {
 
         // The members the document embeds: a key and the times, as their own documents would get them.
         StringBuilder members = new StringBuilder();
-        boolean auditor = MyBatisSql.recordsAuditor(e);
-        for (FieldSpec f : MongoDocs.memberLists(e)) {
-            EntitySpec target = e.related(f.coreItemType());
-            if (target == null) continue;
-            String n2 = nl + "    ";
-            StringBuilder each = new StringBuilder();
-            FieldSpec mpk = target.pkField();
-            String mNext = mpk == null ? null : MongoDocs.nextKey(mpk, MongoDocs.collection(target), "mongo");
-            if (mNext != null) {
-                each.append(n2)
-                        .append(String.format(
-                                "if (%s == null) %s",
-                                syntax.getter("m", mpk.name()),
-                                syntax.statement(syntax.setter("m", mpk.name(), mNext))));
-            }
-            String mGen = MyBatisSql.genIdExpression(mpk);
-            if (mGen != null) {
-                each.append(n2)
-                        .append(String.format(
-                                "if (%s == null) %s",
-                                syntax.getter("m", mpk.name()),
-                                syntax.statement(syntax.setter("m", mpk.name(), mGen))));
-            }
-            StringBuilder mCreate = new StringBuilder();
-            MyBatisServiceFileRules.stamps(syntax, target, "m", n2, mCreate, new StringBuilder());
-            each.append(mCreate);
-            for (FieldSpec mf : MyBatisSql.fields(target)) {
-                if (MyBatisSql.isValue(target, mf) && (MyBatisSql.createdBy(mf) || MyBatisSql.lastModifiedBy(mf))) {
-                    auditor = true;
-                }
-            }
-            if (each.length() == 0) continue;
-            String list = syntax.getter("entity", f.name());
-            String member = target.pkg("entity") + "." + target.getName();
-            members.append(nl)
-                    .append(
-                            syntax == Syntax.KOTLIN
-                                    ? String.format("for (m in %s ?: emptyList<%s>()) {", list, member)
-                                    : String.format("if (%s != null) for (%s m : %s) {", list, member, list))
-                    .append(each)
-                    .append(nl)
-                    .append("}");
-        }
+        java.util.List<String> path = new java.util.ArrayList<String>();
+        path.add(e.getName());
+        boolean auditor = prepareMembers(syntax, e, "entity", nl, path, members) || MyBatisSql.recordsAuditor(e);
         c.var("membersPrepare", members.toString());
         c.var(
                 "auditorMembers",
@@ -206,6 +166,78 @@ public class MongoServiceFileRules implements CodeRules {
                         : syntax == Syntax.KOTLIN
                                 ? MyBatisServiceFileRules.AUDITOR_MEMBERS_KT
                                 : MyBatisServiceFileRules.AUDITOR_MEMBERS);
+    }
+
+    /**
+     * What each member of a holder's lists needs before the document is written, and the members it holds in turn
+     * (a list below one it is in already ends there). Whether one of them records who wrote it.
+     */
+    private static boolean prepareMembers(
+            Syntax syntax,
+            EntitySpec holder,
+            String ref,
+            String nl,
+            java.util.List<String> path,
+            StringBuilder members) {
+        boolean auditor = false;
+        for (FieldSpec f : MyBatisSql.fields(holder)) {
+            if (!MongoDocs.isEmbeddedMember(holder, f)) continue;
+            EntitySpec target = holder.related(f.coreItemType());
+            if (target == null || path.contains(target.getName())) continue;
+            String m = path.size() == 1 ? "m" : "m" + path.size();
+            String n2 = nl + "    ";
+            StringBuilder each = new StringBuilder();
+            FieldSpec mpk = target.pkField();
+            String mNext = mpk == null ? null : MongoDocs.nextKey(mpk, MongoDocs.collection(target), "mongo");
+            if (mNext != null) {
+                each.append(n2)
+                        .append(String.format(
+                                "if (%s == null) %s",
+                                syntax.getter(m, mpk.name()), syntax.statement(syntax.setter(m, mpk.name(), mNext))));
+            }
+            String mGen = MyBatisSql.genIdExpression(mpk);
+            if (mGen != null) {
+                each.append(n2)
+                        .append(String.format(
+                                "if (%s == null) %s",
+                                syntax.getter(m, mpk.name()), syntax.statement(syntax.setter(m, mpk.name(), mGen))));
+            }
+            StringBuilder mCreate = new StringBuilder();
+            MyBatisServiceFileRules.stamps(syntax, target, m, n2, mCreate, new StringBuilder());
+            each.append(mCreate);
+            for (FieldSpec mf : MyBatisSql.fields(target)) {
+                if (MyBatisSql.isValue(target, mf) && (MyBatisSql.createdBy(mf) || MyBatisSql.lastModifiedBy(mf))) {
+                    auditor = true;
+                }
+            }
+            path.add(target.getName());
+            auditor |= prepareMembers(syntax, target, m, n2, path, each);
+            path.remove(path.size() - 1);
+            if (each.length() == 0) continue;
+            String list = syntax.getter(ref, f.name());
+            String member = target.pkg("entity") + "." + target.getName();
+            if (!f.isList()) {
+                members.append(nl)
+                        .append(
+                                syntax == Syntax.KOTLIN
+                                        ? String.format("%s?.let { %s ->", list, m)
+                                        : String.format("if (%s != null) {", list))
+                        .append(syntax == Syntax.KOTLIN ? "" : n2 + member + " " + m + " = " + list + ";")
+                        .append(each)
+                        .append(nl)
+                        .append("}");
+                continue;
+            }
+            members.append(nl)
+                    .append(
+                            syntax == Syntax.KOTLIN
+                                    ? String.format("for (%s in %s ?: emptyList<%s>()) {", m, list, member)
+                                    : String.format("if (%s != null) for (%s %s : %s) {", list, member, m, list))
+                    .append(each)
+                    .append(nl)
+                    .append("}");
+        }
+        return auditor;
     }
 
     /**

@@ -1,0 +1,30 @@
+entity:
+  # What a person signs in with, inherited by whoever does.
+  Login:
+    meta: entity @abstract -- a sign-in
+    fields:
+      password: string(255)! @password
+      role:     string(20) @access(admin)
+
+  Member:
+    meta: entity @root @editable @expose(20) @owner(memberId) @access(read=owner, create=public, update=owner)
+    fields:
+      memberId: long @id @sequence
+      name:     string(50)!
+      secret:   string(255) @password
+      cardNo:   string(30) @writeonly
+      email:    string(100)
+
+  Clerk:
+    meta: entity @root @editable @expose(20) @extend(Login) @access(read=user, create=public, update=user)
+    fields:
+      clerkId: long @id @sequence
+      name:    string(50)!
+
+dto:
+  # The two hidden fields written again, for a check of their own.
+  MemberDTO:
+    meta: dto @template(Member)
+    fields:
+      secret: string(100) @length(min=4)
+      cardNo: string(30) @length(min=4)

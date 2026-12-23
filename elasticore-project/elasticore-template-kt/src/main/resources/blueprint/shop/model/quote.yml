@@ -1,0 +1,55 @@
+# A quote and its lines, sent and changed together (QuoteMembersTest). In an update an entry with the key of a line the
+# quote has changes that line where it stands, any other is a new line, and one no entry names leaves. The Java side of
+# the same is the board's Meetup (elasticore-template-ddd).
+entity:
+  Quote:
+    meta: entity @root @expose(20) @invariant(lines.size > 0, 'a quote has a line') @invariant(lines.size < 5, 'a quote takes four lines at most')
+    fields:
+      quoteId: long @id @sequence
+      title: string(100) @editable
+      lines: List<QuoteLine> @OneToMany(mappedBy="quote") @dtype(List<QuoteLineDTO>) @editable
+      labels: List<QuoteLabel> @OneToMany(mappedBy="quote") @dtype(List<QuoteLabelDTO>) @editable
+      mainLine: QuoteLine @ManyToOne @editable           # one of its lines, named by the key (mainLineLineId)
+
+  QuoteLine:
+    meta: entity @aggregate(Quote) @dto
+    fields:
+      lineId: long @id @sequence
+      quote: Quote @ManyToOne
+      product: Product! @ManyToOne
+      price: bigdecimal(12.2) @snapshot(product.price)   # as it was when the line was quoted
+      quantity: int! @min(1)
+      phone: string(20) @env:maskphone                   # shown masked; sent back as shown, it is kept
+      checkedAt: datetime @readonly                      # written by the shop, by no request
+
+  # A member whose key the request gives: one another quote has is refused (409).
+  QuoteLabel:
+    meta: entity @aggregate(Quote) @dto
+    fields:
+      labelNo: string(20) @id
+      quote: Quote @ManyToOne
+      text: string(50)
+
+  # Members of a member: a group's steps go by the same rules, and keep who did them.
+  Checklist:
+    meta: entity @root @expose(20)
+    fields:
+      checklistId: long @id @sequence
+      title: string(100)! @editable
+      groups: List<ChecklistGroup> @OneToMany(mappedBy="checklist") @dtype(List<ChecklistGroupDTO>) @editable
+
+  ChecklistGroup:
+    meta: entity @aggregate(Checklist) @dto
+    fields:
+      groupId: long @id @sequence
+      checklist: Checklist @ManyToOne
+      name: string(50)!
+      steps: List<ChecklistStep> @OneToMany(mappedBy="group") @dtype(List<ChecklistStepDTO>)
+
+  ChecklistStep:
+    meta: entity @aggregate(Checklist) @dto
+    fields:
+      stepId: long @id @sequence
+      group: ChecklistGroup @ManyToOne @col(group_id)
+      name: string(50)!
+      doneBy: string(50) @readonly

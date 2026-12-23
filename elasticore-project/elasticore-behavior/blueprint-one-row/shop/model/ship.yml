@@ -1,0 +1,25 @@
+entity:
+  Ship:
+    meta: entity @root @expose(20) -- one row held by a to-one relation
+    fields:
+      shipId: long @id @sequence
+      name:   string(50) @editable
+      cabin:  Cabin @OneToOne @cascade(ALL) @dtype(CabinDTO) @editable
+      berth:  Berth @editable
+
+  Cabin:
+    meta: entity @aggregate(Ship) @dto
+    fields:
+      cabinId: long @id @sequence
+      label:   string(50)
+      tel:     string(20) @env:maskphone
+      seen:    string(20) @readonly @default("no")
+
+  # A member no list holds, on a relation written without an annotation.
+  Berth:
+    meta: entity @aggregate(Ship) @dto
+    fields:
+      berthId: long @id @sequence
+      label:   string(50)
+      tel:     string(20) @env:maskphone
+      seen:    string(20) @readonly @default("no")

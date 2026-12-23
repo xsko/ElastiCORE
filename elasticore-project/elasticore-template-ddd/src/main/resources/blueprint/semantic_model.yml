@@ -169,6 +169,122 @@ datasets:
     nonportable_extensions:
       - vendor_name: ELASTICORE
         data: {"entity": "Subscriber", "domain": "board", "states": {"status": {"initial": "ACTIVE", "move": "ACTIVE -> MOVED"}}, "omitted_columns": ["phone", "email", "phone_bidx"]}
+  - name: Invite
+    source: brd_invite
+    primary_key: [invite_id]
+    fields:
+      - name: invite_id
+        expression:
+          sql: "invite_id"
+        datatype: Integer
+      - name: code
+        expression:
+          sql: "code"
+        datatype: String
+      - name: inviter
+        expression:
+          sql: "inviter"
+        datatype: String
+      - name: reply
+        expression:
+          sql: "reply"
+        datatype: String
+      - name: opened
+        expression:
+          sql: "opened"
+        datatype: Integer
+      - name: note
+        expression:
+          sql: "note"
+        datatype: String
+      - name: name
+        expression:
+          sql: "name"
+        datatype: String
+        description: "guest.name"
+      - name: phone
+        expression:
+          sql: "phone"
+        datatype: String
+        description: "guest.phone"
+      - name: status
+        expression:
+          sql: "status"
+        datatype: String
+        ai_context: "Codes: SNT = Sent, ACC = Accepted"
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"lifecycle": true, "enumeration": "InviteStatus", "codes": {"SNT": "Sent", "ACC": "Accepted"}}
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Invite", "domain": "board", "states": {"status": {"initial": "SENT", "accept": "SENT -> ACCEPTED"}}}
+  - name: InviteTopic
+    source: brd_invite_topic
+    primary_key: [topic_id]
+    fields:
+      - name: topic_id
+        expression:
+          sql: "topic_id"
+        datatype: Integer
+      - name: invite_invite_id
+        expression:
+          sql: "invite_invite_id"
+        datatype: Integer
+        description: "invite -> Invite"
+      - name: title
+        expression:
+          sql: "title"
+        datatype: String
+      - name: weight
+        expression:
+          sql: "weight"
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "InviteTopic", "domain": "board"}
+  - name: Folder
+    source: brd_folder
+    primary_key: [folder_id]
+    fields:
+      - name: folder_id
+        expression:
+          sql: "folder_id"
+        datatype: Integer
+      - name: name
+        expression:
+          sql: "name"
+        datatype: String
+      - name: cover_cover_id
+        expression:
+          sql: "cover_cover_id"
+        datatype: Integer
+        description: "cover -> Cover"
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Folder", "domain": "board"}
+  - name: Cover
+    source: brd_cover
+    primary_key: [cover_id]
+    fields:
+      - name: cover_id
+        expression:
+          sql: "cover_id"
+        datatype: Integer
+      - name: title
+        expression:
+          sql: "title"
+        datatype: String
+      - name: code
+        expression:
+          sql: "code"
+        datatype: String
+      - name: approved_by
+        expression:
+          sql: "approved_by"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Cover", "domain": "board"}
   - name: Bookmark
     source: brd_bookmark
     primary_key: [bookmark_id]
@@ -188,6 +304,144 @@ datasets:
     nonportable_extensions:
       - vendor_name: ELASTICORE
         data: {"entity": "Bookmark", "domain": "board"}
+  - name: Meetup
+    source: brd_meetup
+    primary_key: [meetup_id]
+    fields:
+      - name: meetup_id
+        expression:
+          sql: "meetup_id"
+        datatype: Integer
+      - name: place
+        expression:
+          sql: "place"
+        datatype: String
+      - name: host_guest_id
+        expression:
+          sql: "host_guest_id"
+        datatype: Integer
+        description: "host -> MeetupGuest"
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Meetup", "domain": "board"}
+  - name: MeetupGuest
+    source: brd_meetup_guest
+    primary_key: [guest_id]
+    fields:
+      - name: guest_id
+        expression:
+          sql: "guest_id"
+        datatype: Integer
+      - name: meetup_meetup_id
+        expression:
+          sql: "meetup_meetup_id"
+        datatype: Integer
+        description: "meetup -> Meetup"
+      - name: nickname
+        expression:
+          sql: "nickname"
+        datatype: String
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"snapshot": "subscriber.nickname"}
+      - name: seats
+        expression:
+          sql: "seats"
+        datatype: Integer
+      - name: email
+        expression:
+          sql: "email"
+        datatype: String
+      - name: came_at
+        expression:
+          sql: "came_at"
+        datatype: DateTime
+      - name: subscriber_subscriber_id
+        expression:
+          sql: "subscriber_subscriber_id"
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "MeetupGuest", "domain": "board"}
+  - name: MeetupTable
+    source: brd_meetup_table
+    primary_key: [table_no]
+    fields:
+      - name: table_no
+        expression:
+          sql: "table_no"
+        datatype: String
+      - name: meetup_meetup_id
+        expression:
+          sql: "meetup_meetup_id"
+        datatype: Integer
+        description: "meetup -> Meetup"
+      - name: spot
+        expression:
+          sql: "spot"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "MeetupTable", "domain": "board"}
+  - name: Survey
+    source: brd_survey
+    primary_key: [survey_id]
+    fields:
+      - name: survey_id
+        expression:
+          sql: "survey_id"
+        datatype: Integer
+      - name: title
+        expression:
+          sql: "title"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Survey", "domain": "board"}
+  - name: SurveyQuestion
+    source: brd_survey_question
+    primary_key: [question_id]
+    fields:
+      - name: question_id
+        expression:
+          sql: "question_id"
+        datatype: Integer
+      - name: survey_survey_id
+        expression:
+          sql: "survey_survey_id"
+        datatype: Integer
+        description: "survey -> Survey"
+      - name: text
+        expression:
+          sql: "text"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "SurveyQuestion", "domain": "board"}
+  - name: SurveyOption
+    source: brd_survey_option
+    primary_key: [option_id]
+    fields:
+      - name: option_id
+        expression:
+          sql: "option_id"
+        datatype: Integer
+      - name: question_question_id
+        expression:
+          sql: "question_question_id"
+        datatype: Integer
+        description: "question -> SurveyQuestion"
+      - name: text
+        expression:
+          sql: "text"
+        datatype: String
+      - name: votes
+        expression:
+          sql: "votes"
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "SurveyOption", "domain": "board"}
   - name: StatusCode
     source: cat_status_code
     primary_key: [code]
@@ -1104,11 +1358,51 @@ relationships:
     to: Comment
     from_columns: [comment_comment_id]
     to_columns: [comment_id]
+  - name: InviteTopic_invite
+    from: InviteTopic
+    to: Invite
+    from_columns: [invite_invite_id]
+    to_columns: [invite_id]
+  - name: Folder_cover
+    from: Folder
+    to: Cover
+    from_columns: [cover_cover_id]
+    to_columns: [cover_id]
   - name: Bookmark_post
     from: Bookmark
     to: Post
     from_columns: [post_post_id]
     to_columns: [post_id]
+  - name: Meetup_host
+    from: Meetup
+    to: MeetupGuest
+    from_columns: [host_guest_id]
+    to_columns: [guest_id]
+  - name: MeetupGuest_meetup
+    from: MeetupGuest
+    to: Meetup
+    from_columns: [meetup_meetup_id]
+    to_columns: [meetup_id]
+  - name: MeetupGuest_subscriber
+    from: MeetupGuest
+    to: Subscriber
+    from_columns: [subscriber_subscriber_id]
+    to_columns: [subscriber_id]
+  - name: MeetupTable_meetup
+    from: MeetupTable
+    to: Meetup
+    from_columns: [meetup_meetup_id]
+    to_columns: [meetup_id]
+  - name: SurveyQuestion_survey
+    from: SurveyQuestion
+    to: Survey
+    from_columns: [survey_survey_id]
+    to_columns: [survey_id]
+  - name: SurveyOption_question
+    from: SurveyOption
+    to: SurveyQuestion
+    from_columns: [question_question_id]
+    to_columns: [question_id]
   - name: Book_author
     from: Book
     to: Author

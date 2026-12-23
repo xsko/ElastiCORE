@@ -46,6 +46,16 @@ entities:
       grade: string(1) @Column(name = "grade", length = 1) -- 후보값()
       price: io.elasticore.springboot3.domain.Money @Column(name = "price")
 
+  LineGift:
+    meta: entity @java(io.elasticore.sample.ktmongo.shop.domain.model.LineGift) -- gift packed with a line
+    table: line_gift
+    java: io.elasticore.sample.ktmongo.shop.domain.model.LineGift
+    fields:
+      giftId: Long @Column(name = "gift_id") @Id @GeneratedValue
+      line: OrderLine @foreignKey(line_line_id) -- OrderLine entity relationship
+      text: string(50) @Column(name = "text", length = 50)
+      packedBy: string(20) @Column(name = "packed_by", length = 20)
+
   Member:
     meta: entity @java(io.elasticore.sample.ktmongo.club.domain.model.Member) -- member
     table: member
@@ -88,6 +98,9 @@ entities:
       sku: string(20) @Column(name = "sku", length = 20)
       qty: Integer @Column(name = "qty")
       note: string @Column(name = "note")
+      packedBy: string(20) @Column(name = "packed_by", length = 20)
+      contact: string(100) @Column(name = "contact", length = 100)
+      gifts: List<LineGift> @relation(mappedBy="line") -- List<LineGift> entity relationship
 
   Product:
     meta: entity @java(io.elasticore.sample.ktmongo.shop.domain.model.Product) -- product

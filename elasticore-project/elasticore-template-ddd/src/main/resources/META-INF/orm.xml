@@ -205,7 +205,7 @@
                 <column name="description" length="1000"/>
             </basic>
             <basic name="sortOrder">
-                <column name="sort_order"/>
+                <column name="sort_order" nullable="false"/>
             </basic>
             <basic name="active">
                 <column name="active"/>

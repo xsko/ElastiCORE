@@ -430,6 +430,34 @@ public class ModelExtractor {
         return fallback;
     }
 
+    /** Refused: the project's sources are the 3.0 code (refuseOverV3Code). */
+    private static final class V3CodeHeld extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        V3CodeHeld(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * The code 2.x generates is not written over a project's 3.0 code. A 3.0 source has no stamp, so this generator
+     * takes it for one nobody edited: it wrote over every file, the developer's changes with them, and said nothing.
+     * The plugin's elcore runs the rule engine there; what comes here is a task written by hand, and @ElastiCore on
+     * a class. elasticore.rules.v2 - what output = 'v2' and -Pv2 pass - is the choice to go back.
+     */
+    private static void refuseOverV3Code(java.util.Collection<String> roots) {
+        if (Boolean.getBoolean("elasticore.rules.v2")) return;
+        for (String root : roots) {
+            if (!io.elasticore.base.model.pub.rules.verify.RulesGenRunner.holdsV3Code(root)) continue;
+            throw new V3CodeHeld("This project holds the 3.0 code (" + new File(root, ".elasticore").getPath()
+                    + "), and this is the 2.x generator, which would write over it, your edits included. No source was"
+                    + " written. Generate it with ./gradlew elcore of the io.elasticore plugin (or elcore3), and take"
+                    + " @ElastiCore off the application class if it is there. To go back to the 2.x code:"
+                    + " elasticore { output = 'v2' }, or -Delasticore.rules.v2=true in a task of your own - see \"How to"
+                    + " roll back\" in elasticore-migration-guide.md.");
+        }
+    }
+
     public void deleteGenSource(String baseDir) throws FileNotFoundException {
         String rootDir = getRootDir();
 
@@ -480,6 +508,10 @@ public class ModelExtractor {
      */
     public void extractMultiModule(String modulePaths) throws FileNotFoundException {
         String[] modules = modulePaths.split(",");
+        List<String> roots = new ArrayList<>();
+        roots.add(getRootDir());
+        for (String module : modules) roots.add(module.trim());
+        refuseOverV3Code(roots);
 
         CodePublishManager codePublishManager = CodePublishManager.getInstance();
         SchemaCodePublisher schemaPublisher = new SchemaCodePublisher();
@@ -643,7 +675,8 @@ public class ModelExtractor {
                 
                 if (initialized) {
                     ConsoleLog.printInfo("Domain initialization completed successfully!");
-                    ConsoleLog.printInfo("Please run './gradlew elcore' again to start model generation.");
+                    ConsoleLog.printInfo(
+                            "With the io.elasticore plugin applied as above, './gradlew elcore' now generates the code.");
                     return; // Exit after successful initialization
                 } else {
                     return; // User cancelled initialization or non-interactive mode
@@ -653,6 +686,7 @@ public class ModelExtractor {
             }
         }
 
+        refuseOverV3Code(java.util.Arrays.asList(rootDir, moduleRootDir));
 
         if (sourceFileAccessFactory == null) {
             sourceFileAccessFactory = new FileBasedSourceFileAccessFactory(rootDir + "/" + ConstantParam.PROPERTY_JAVA_SRC_HOME);
@@ -917,7 +951,10 @@ public class ModelExtractor {
             long executionTime = endTime - startTime;
             log("ModelExtractor extract completed successfully (Execution time: " + executionTime + "ms)");
 
-
+        } catch (V3CodeHeld held) {
+            ConsoleLog.printWarn("[ERROR] " + held.getMessage());
+            ConsoleLog.clear();
+            System.exit(1);
         } catch (Throwable e) {
             // A generation that failed fails the build that asked for it, with its cause:
             // the JVM used to end 0 here, and an exception without a message threw a

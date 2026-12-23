@@ -263,11 +263,22 @@ public class DddInvariantRules implements CodeRules,
 
         c.addImport(JPA, "PreRemove");
         c.varLine("bodyList", "/**")
-         .varLine("bodyList", " * A %s leaving is a change to its %s: what the %s promises is", member, root, root)
-         .varLine("bodyList", " * checked on what it still holds, when the row is deleted - after a")
-         .varLine("bodyList", " * replace has refilled it, so swapping every member at once is allowed.")
-         .varLine("bodyList", " */")
-         .varLine("bodyList", "@PreRemove");
+                .varLine(
+                        "bodyList",
+                        " * A %s leaving is a change to its %s: what the %s promises is",
+                        member,
+                        root,
+                        root)
+                .varLine("bodyList", " * checked on what it still holds, when the row is deleted - after a")
+                .varLine("bodyList", " * replace has refilled it, so swapping every member at once is allowed.");
+        // A root whose row does not change is not asked by its own listener, whichever way its list changes.
+        boolean limited = e.rootLimitsMembers(root);
+        if (limited) {
+            c.addImport(JPA, "PrePersist");
+            c.varLine("bodyList", " * One arriving is asked the same: the %s says how many it holds at most.", root);
+        }
+        c.varLine("bodyList", " */").varLine("bodyList", "@PreRemove");
+        if (limited) c.varLine("bodyList", "@PrePersist");
         // The root may be a lazy proxy whose own fields are empty - Kotlin's
         // final property getters are not intercepted - so it is unproxied
         // before its promises are read.

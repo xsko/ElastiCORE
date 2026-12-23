@@ -65,7 +65,8 @@ public class ElastiCorePlugin implements Plugin<Project> {
 
         TaskProvider<JavaExec> elcore = project.getTasks().register("elcore", JavaExec.class, task -> {
             task.setGroup(GROUP);
-            task.setDescription("Generates sources from the blueprint DSL");
+            task.setDescription("Generates the code the project is set to: the 3.0 code, or 2.x's with output = 'v2'"
+                    + " (-Pv2 for one run); in a project without a domain, asks for one and writes it");
             task.setClasspath(tools);
             task.getMainClass().set(EXTRACTOR);
 
@@ -210,6 +211,17 @@ public class ElastiCorePlugin implements Plugin<Project> {
                 }
             });
 
+            // elcore is the command a developer types, and it generates what the build does: where that is the
+            // 3.0 code it is the build's own task under another name. It used to be the 2.x generator in every
+            // project, which wrote 2.x's code over the 3.0 code - the developer's edits with it - without a word.
+            if (!runsTheExtractor(evaluated, extension)) {
+                TaskProvider<JavaExec> meant = "valid".equals(modeOf(evaluated)) ? elcoreValidate : elcore3;
+                elcore.configure(task -> {
+                    task.dependsOn(meant);
+                    task.setEnabled(false);
+                });
+            }
+
             boolean ddl = !extension
                     .getDdl()
                     .getDatabases()
@@ -320,10 +332,7 @@ public class ElastiCorePlugin implements Plugin<Project> {
         }
         String architecture = extension.getArchitecture().getOrElse("layered").trim();
         String language = extension.getLanguage().getOrElse("java").trim();
-        boolean rules = false;
-        for (String rule : extension.getRules().getOrElse(new ArrayList<>())) {
-            if (!OSSIE_EXPORT.equals(rule.trim())) rules = true;
-        }
+        boolean rules = addsRules(extension);
         if (!"layered".equals(architecture) || !"java".equals(language) || rules) {
             throw new org.gradle.api.GradleException(
                     "elasticore { output = 'v2' } keeps the code 2.x generates, which is layered Java with no rule sets"
@@ -331,6 +340,55 @@ public class ElastiCorePlugin implements Plugin<Project> {
                             + "', language = '" + language + "'" + (rules ? " and rules" : ""));
         }
         return true;
+    }
+
+    /** Whether the build adds rule sets of its own - any but the one that writes no code. */
+    private static boolean addsRules(ElastiCoreExtension extension) {
+        for (String rule : extension.getRules().getOrElse(new ArrayList<>())) {
+            if (!OSSIE_EXPORT.equals(rule.trim())) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether elcore runs the 2.x generator's entry point (ModelExtractor) itself: for the code 2.x generates,
+     * kept by the build or asked for by this run (-Pv2), and for the two things only it does and that write no
+     * code - the questions a project without a domain is asked, and -Pmode=clean, which deletes the files 2.x
+     * stamped. A -Pv2 beside what only the 3.0 code carries goes to the rule engine, which refuses the pair.
+     */
+    private boolean runsTheExtractor(Project project, ElastiCoreExtension extension) {
+        if (keepsTwoX(extension)) return true;
+        boolean chose = extension.getOutput().isPresent()
+                || !"layered"
+                        .equals(extension.getArchitecture().getOrElse("layered").trim())
+                || !"java".equals(extension.getLanguage().getOrElse("java").trim())
+                || addsRules(extension)
+                || project.hasProperty("v3")
+                || project.hasProperty("kt")
+                || project.hasProperty("ts");
+        if (project.hasProperty("v2") && !chose) return true;
+        List<String> modules = modulesOf(project, extension);
+        if ("clean".equals(modeOf(project)) && modules.isEmpty()) return true;
+        if (modules.isEmpty()) return !hasDomain(project.getProjectDir());
+        for (String module : modules) {
+            if (hasDomain(new File(module))) return false;
+        }
+        return true;
+    }
+
+    /** Whether a module's blueprint holds a domain: a folder with an env.yml, as the generator looks for one. */
+    private static boolean hasDomain(File module) {
+        File[] domains = new File(module, BLUEPRINT).listFiles(File::isDirectory);
+        if (domains == null) return false;
+        for (File domain : domains) {
+            if (new File(domain, "env.yml").isFile()) return true;
+        }
+        return false;
+    }
+
+    /** -Pmode, or null. */
+    private static String modeOf(Project project) {
+        return project.hasProperty("mode") ? String.valueOf(project.property("mode")) : null;
     }
 
     /** The system property the generator reads runtimePackages from (RuntimePackages.PROPERTY). */
@@ -426,6 +484,10 @@ public class ElastiCorePlugin implements Plugin<Project> {
         if (runtime != null && !keepsTwoX(extension)) {
             task.systemProperty(RUNTIME_PACKAGES, runtime);
         }
+        // -Pmode=<property>:<value>: the 2.x generator takes it apart itself, the rule engine reads no mode.
+        String mode = modeOf(project);
+        int colon = mode == null ? -1 : mode.indexOf(':');
+        if (colon > 0) task.systemProperty(mode.substring(0, colon), mode.substring(colon + 1));
     }
 
     /**

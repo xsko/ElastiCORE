@@ -163,7 +163,15 @@ public final class AggregateLifecycle {
         String imports = c.varValue("importList");
         if (imports != null) c.var("importList", withoutPersistence(imports, store));
 
-        if (!root) return;
+        // A member with a behaviour class keeps what it was made with once it is stored, as over JPA: the adapter
+        // says when it has read or written one. Its other moments are its root's.
+        boolean member =
+                !root && !e.aggregateRoot() && io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(e);
+        if (!root && !member) return;
+        if (member) {
+            hooks.keySet().retainAll(java.util.Arrays.asList("afterLoad", "afterInsert"));
+            listeners = null;
+        }
         String name = e.getName();
         if (listeners != null && !listeners.isEmpty()) {
             for (String listener : COMMA.split(listeners)) {
@@ -184,7 +192,7 @@ public final class AggregateLifecycle {
                 }
             }
         }
-        if (!EncryptRules.indexes(e).isEmpty()) {
+        if (!member && !EncryptRules.indexes(e).isEmpty()) {
             // The blind indexes, written just before the row is (EncryptRules), as JPA's listener does.
             String index = kotlin ? "indexEncrypted()" : "indexEncrypted();";
             hooks.computeIfAbsent("beforeInsert", k -> new ArrayList<String>()).add(index);

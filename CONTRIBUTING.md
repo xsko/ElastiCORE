@@ -185,7 +185,7 @@ A developer remembers the plugin's commands, so each new one is a cost. The comm
 
 | Kind | Tasks |
 |---|---|
-| Generate (the build runs them) | `elcore` (2.x), `elcore3`, `elcore3ts` |
+| Generate (the build runs them) | `elcore` (what the project is set to: `elcore3`, or the 2.x generator), `elcore3`, `elcore3ts` |
 | Check | `elcoreValidate`, `elcoreMigrationCheck` |
 | Write an output on demand | `elcoreDdl` |
 

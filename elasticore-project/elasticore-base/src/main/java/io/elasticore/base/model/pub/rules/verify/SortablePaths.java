@@ -10,13 +10,13 @@ import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.base.AccessExpression;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
+import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.base.MaskedFields;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -133,10 +133,12 @@ final class SortablePaths {
             DataTransfer dto, Entity entity, ECoreModel model, String prefix, int depth, Set<String> out) {
         ListMap<String, Field> fields = dto.getAllFieldListMap();
         if (fields == null) return;
-        String mode = viewMode(dto, model);
+        String mode = JsonViews.mode(dto, model);
         ListMap<String, Field> entityFields = entity == null ? null : entity.getAllFieldListMap();
         for (Field d : fields.getList()) {
             if (encrypted(d) || d.getTypeInfo().isList() || hidden(d, mode)) continue;
+            // What the entity's field says of the views counts for a DTO field that says none: declared again, a key.
+            if (outOfRead(JsonViews.of(mode, d, entityFields))) continue;
             if (d.hasAnnotation(EntityAnnotation.META_DEFERRED) && deferred(d, entity, model, prefix, depth, out))
                 continue;
             String ref = d.getAnnotationValue("ref");
@@ -151,7 +153,9 @@ final class SortablePaths {
                 continue;
             }
             Field stored = entityFields == null ? null : entityFields.get(d.getName());
-            if (stored == null || stored.getTypeInfo().isList() || hidden(stored, mode) || encrypted(stored)) continue;
+            // Its @view counted already, where the DTO's field says none of its own.
+            if (stored == null || stored.getTypeInfo().isList() || hidden(stored, "false") || encrypted(stored))
+                continue;
             Entity target = entityNamed(stored.getTypeInfo().getDefaultTypeName(), model);
             if (target == null) {
                 out.add(prefix + d.getName());
@@ -160,8 +164,9 @@ final class SortablePaths {
                 if (!SpecFactory.valueObjectsInDto() || !sameType(d, stored)) continue;
                 ListMap<String, Field> parts = target.getAllFieldListMap();
                 if (parts == null) continue;
+                String partMode = JsonViews.mode(target, model);
                 for (Field p : parts.getList()) {
-                    if (!p.getTypeInfo().isList() && !hidden(p, mode) && !encrypted(p))
+                    if (!p.getTypeInfo().isList() && !hidden(p, partMode) && !encrypted(p))
                         out.add(prefix + d.getName() + "." + p.getName());
                 }
             } else if (depth < DEPTH && carried(entity, target, model)) {
@@ -212,7 +217,7 @@ final class SortablePaths {
     }
 
     /** The key fields of an entity, its @extend parents' first, as flattenIdentity finds them. */
-    private static List<String> keysOf(Entity entity, ECoreModel model, int depth) {
+    static List<String> keysOf(Entity entity, ECoreModel model, int depth) {
         List<String> out = new ArrayList<String>();
         String parent = entity.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_EXTEND);
         if (parent != null && depth < DEPTH) {
@@ -233,22 +238,13 @@ final class SortablePaths {
      * holder may read the target too - or, under config: nestedRows: public, anyone may read it.
      */
     private static boolean carried(Entity holder, Entity target, ECoreModel model) {
-        String referenced = readLevelOf(target);
+        String referenced = ServiceAccessRules.readLevelOf(target);
         if (referenced == null) return true;
         if (!ServiceAccessRules.readersCarry(model.getConfig(ServiceAccessRules.NESTED_ROWS))) {
             AccessExpression read = AccessExpression.parse(referenced);
             return read != null && read.isPublic();
         }
-        return ServiceAccessRules.readImplies(holder == null ? null : readLevelOf(holder), referenced);
-    }
-
-    /** The level the entity is read at, or null when it says no @access. */
-    private static String readLevelOf(Entity entity) {
-        Map<String, Annotation> meta = entity.getMetaInfo().getMetaAnnotationMap();
-        Annotation access = meta == null ? null : meta.get("access");
-        if (access == null) return null;
-        String text = access.getValue() != null ? access.getValue() : SpecFactory.keyValues(access);
-        return ServiceAccessRules.readLevel(text);
+        return ServiceAccessRules.readImplies(ServiceAccessRules.readLevelOf(holder), referenced);
     }
 
     /** Whether a @ref path, followed through the entity's relations, ends at a @password or an encrypted value. */
@@ -272,6 +268,37 @@ final class SortablePaths {
     }
 
     /**
+     * The String fields of the entity that no answer shows in full: neither the search's DTO nor the entity's own
+     * has the field with its value as it is. What a search must not derive a pattern for - each request would tell
+     * whether the value starts with one character more.
+     */
+    static Set<String> unshown(Entity entity, ECoreModel model) {
+        List<DataTransfer> answers = new ArrayList<DataTransfer>();
+        DataTransfer result = resultDto(entity, model);
+        if (result != null) answers.add(result);
+        DataTransfer own = dtoNamed(entity.getIdentity().getName() + "DTO", model);
+        if (own != null) answers.add(own);
+        Set<String> out = new LinkedHashSet<String>();
+        ListMap<String, Field> fields = entity.getAllFieldListMap();
+        if (fields == null || answers.isEmpty()) return out;
+        for (Field f : fields.getList()) {
+            if (!f.getTypeInfo().isStringType()) continue;
+            boolean shown = false;
+            for (DataTransfer dto : answers) {
+                ListMap<String, Field> carried = dto.getAllFieldListMap();
+                Field d = carried == null ? null : carried.get(f.getName());
+                String mode = JsonViews.mode(dto, model);
+                shown |= d != null
+                        && !d.hasAnnotation("disable")
+                        && !hidden(d, mode)
+                        && !outOfRead(JsonViews.of(mode, d, fields));
+            }
+            if (!shown) out.add(f.getName());
+        }
+        return out;
+    }
+
+    /**
      * Whether a response leaves the value out or writes it masked: write-only, ignored by JSON, the
      * runtime's mask, or a @view without the read view.
      */
@@ -287,8 +314,7 @@ final class SortablePaths {
                     return true;
             }
         }
-        String view = f.getAnnotationValue("view");
-        return view != null && !view.trim().isEmpty() && !"false".equals(viewMode) && !readView(view);
+        return outOfRead(JsonViews.of(viewMode, f, null));
     }
 
     /**
@@ -299,29 +325,9 @@ final class SortablePaths {
         return f.hasAnnotation(EncryptRules.ENCRYPT) || f.hasAnnotation(EncryptRules.INDEX_OF);
     }
 
-    /** Whether a @view value names the read view: @view(cr), @view(create,read). */
-    // An empty name is no view: split as it is.
-    @SuppressWarnings("StringSplitter")
-    private static boolean readView(String view) {
-        String v = view.trim().toLowerCase(Locale.ROOT);
-        if (v.indexOf(',') >= 0) {
-            for (String name : COMMAS.split(v)) {
-                String n = name.trim();
-                if ("read".equals(n) || "r".equals(n)) return true;
-            }
-            return false;
-        }
-        return v.indexOf('r') >= 0;
-    }
-
-    /** The DTO's JsonView mode, as EntitySpec.jsonViewMode reads it: its own @jsonview, else env.yml's. */
-    private static String viewMode(DataTransfer dto, ECoreModel model) {
-        if (dto.getMetaInfo().hasMetaAnnotation("jsonview")) {
-            String v = dto.getMetaInfo().getMetaAnnotationValue("jsonview");
-            return v != null && "false".equalsIgnoreCase(v.trim()) ? "false" : "on";
-        }
-        String config = model.getConfig("jsonview", "false");
-        return config == null || "false".equalsIgnoreCase(config.trim()) ? "false" : "on";
+    /** Whether the views leave the value out of every answer (null: it is in every view). */
+    private static boolean outOfRead(Set<String> views) {
+        return views != null && !views.contains(JsonViews.READ);
     }
 
     /** The DTO type a field is declared with: its @dtype, else its type. */
@@ -339,13 +345,13 @@ final class SortablePaths {
         return a != null && a.equals(stored.getTypeInfo().getDefaultTypeName());
     }
 
-    private static Entity entityNamed(String name, ECoreModel model) {
+    static Entity entityNamed(String name, ECoreModel model) {
         if (name == null || name.isEmpty()) return null;
         Entity e = model.getEntityModels().findByName(name);
         return e != null ? e : SpecFactory.globalEntity(name);
     }
 
-    private static DataTransfer dtoNamed(String name, ECoreModel model) {
+    static DataTransfer dtoNamed(String name, ECoreModel model) {
         if (name == null || name.isEmpty() || model.getDataTransferModels() == null) return null;
         return model.getDataTransferModels().getItems().findByName(name);
     }

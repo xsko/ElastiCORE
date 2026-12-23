@@ -119,6 +119,18 @@ public final class AccessExpression {
      * Whether this expression implies the target expression.
      */
     public boolean implies(AccessExpression target) {
+        return implies(target, false);
+    }
+
+    /**
+     * The same of a row that is part of this one - a member of its aggregate, read through it: whose the one is, the
+     * other is, so owner implies owner.
+     */
+    public boolean impliesOfAPart(AccessExpression target) {
+        return implies(target, true);
+    }
+
+    private boolean implies(AccessExpression target, boolean oneOwner) {
         if (target == null) return false;
 
         for (List<String> sourceTerm : any) {
@@ -131,7 +143,7 @@ public final class AccessExpression {
                     boolean wordMatched = false;
 
                     for (String sourceWord : sourceTerm) {
-                        if (satisfies(sourceWord, targetWord)) {
+                        if (satisfies(sourceWord, targetWord) || (oneOwner && sourceWord.equals(targetWord))) {
                             wordMatched = true;
                             break;
                         }

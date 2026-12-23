@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Source generation through the 3.0 rule pipeline. Driven by the elcore3
- * gradle task, alongside - never replacing - the existing elcore task.
+ * gradle task, which elcore runs too where the project is set to the 3.0 code.
  *
  *   ./gradlew elcore3 [-Pdomain=content] [-Pv3|-Pv2] [-Pforce]
  *
@@ -760,13 +760,13 @@ public final class RulesGenRunner {
                                 + "' is mode: " + String.join(",", modes)
                                 + ". The rule engine writes JPA, MyBatis and MongoDB"
                                 + " code; this mode comes from the 2.x generator -"
-                                + " elasticore { output = 'v2' }, whose build runs it, or ./gradlew elcore. No source was written.");
+                                + " elasticore { output = 'v2' }, whose build runs it, or ./gradlew elcore -Pv2. No source was written.");
                 return 1;
             }
             if (persistence == RulesConfig.Persistence.MONGO) {
                 String refusal = v2Asked
                         ? "the code 2.x generates (-Pv2 / output = 'v2') for mode: mongo is the 2.x generator's"
-                                + " (./gradlew elcore)"
+                                + " (./gradlew elcore -Pv2)"
                         : RulesConfig.mongoRefusal(
                                 declaredArchitecture,
                                 typescript
@@ -921,7 +921,8 @@ public final class RulesGenRunner {
                                                 && RulesConfig.persistenceNamed(m)
                                                         .generated()
                                         ? "A domain is generated for one persistence."
-                                        : "The 2.x generator (./gradlew elcore) writes the " + m + " output."));
+                                        : "Only a build that keeps the code 2.x generates (output = 'v2') writes the "
+                                                + m + " output."));
             }
         }
 
@@ -1011,7 +1012,7 @@ public final class RulesGenRunner {
                     + " which elcore3 writes as 3.0 code, but "
                     + (why != null ? why : "the project keeps the code 2.x" + " generates")
                     + " - set elasticore { output = 'v3' } to move the project, or run the 2.x"
-                    + " generator (./gradlew elcore) for it. No source was written.");
+                    + " generator (./gradlew elcore -Pv2) for it. No source was written.");
             return 1;
         }
         if (!kotlin) {
@@ -1407,6 +1408,23 @@ public final class RulesGenRunner {
         return readText(clientStamp(root));
     }
 
+    /**
+     * Whether a project's sources are the 3.0 code: the base of the merge holds one, which only a run that merges
+     * leaves - 2.x's code has its stamps instead. The TypeScript client alone does not say so, since a project
+     * keeping 2.x's server may have one. A base that is there and cannot be read says so too: ModelExtractor asks
+     * before it writes the code 2.x generates over what is there.
+     */
+    public static boolean holdsV3Code(String projectRoot) {
+        try {
+            for (String path : GeneratedCache.load(new File(projectRoot)).paths()) {
+                if (path.endsWith(".java") || path.endsWith(".kt")) return true;
+            }
+            return false;
+        } catch (IOException unreadable) {
+            return true;
+        }
+    }
+
     /** Where a server run records whether it rendered the clean or the 2.x-compatible skeletons. */
     static File serverMode(String root) {
         return new File(root, "build/elasticore/server.mode");
@@ -1704,6 +1722,8 @@ public final class RulesGenRunner {
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);
                 SpecFactory.prepareEncrypt(model);
+                // A client of a 2.x server describes what 2.x answers.
+                if (!typescript || serverIsClean()) GuardMarks.settle(model, dtoCarriesValueObjects(model));
             }
         } finally {
             currentModel = saved;
@@ -1986,6 +2006,11 @@ public final class RulesGenRunner {
     private final List<String[]> mapperForwardSections = new ArrayList<String[]>();
     private final List<String> mapperReverseSections = new ArrayList<String>();
     private final List<String> mapperSpecSections = new ArrayList<String>();
+
+    /** How an entry of a member list finds its member, by member DTO, and the DTOs some list holds (MembersByKey). */
+    private final Map<String, String> mapperMemberSections = new java.util.LinkedHashMap<String, String>();
+
+    private final java.util.Set<String> mapperMembersUsed = new java.util.HashSet<String>();
 
     /** A MyBatis domain's search conditions, by search DTO name (MyBatisSearchRules). */
     private final Map<String, String> mybatisSearch = new java.util.HashMap<String, String>();
@@ -2284,6 +2309,10 @@ public final class RulesGenRunner {
                 String rev = code.renderBlock("reverse");
                 if (!fwd.isEmpty()) mapperForwardSections.add(new String[]{entityName, fwd});
                 if (!rev.isEmpty()) mapperReverseSections.add(rev);
+                String member = code.renderBlock(io.elasticore.base.model.pub.rules.base.MembersByKey.METHODS);
+                if (!member.isEmpty())
+                    mapperMemberSections.put(dto.getIdentity().getName(), member);
+                mapperMembersUsed.addAll(code.blockLines(io.elasticore.base.model.pub.rules.base.MembersByKey.USED));
                 // A migration check's, on a first 3.0 build: never this section's failure.
                 if (preview != null && upgradeBases != null && Boolean.getBoolean(PROP_MIGRATION_CHECK)) {
                     try {
@@ -3500,6 +3529,9 @@ public final class RulesGenRunner {
             }
         }
         ordered.addAll(mapperReverseSections);
+        for (Map.Entry<String, String> member : mapperMemberSections.entrySet()) {
+            if (mapperMembersUsed.contains(member.getKey())) ordered.add(member.getValue());
+        }
         ordered.addAll(mapperSpecSections);
         for (int i = 0; i < ordered.size(); i++) {
             String lead = i == 0 ? "    \n" : "    \n    \n";
@@ -3513,6 +3545,8 @@ public final class RulesGenRunner {
         mapperOrdinals.clear();
         mapperForwardSections.clear();
         mapperReverseSections.clear();
+        mapperMemberSections.clear();
+        mapperMembersUsed.clear();
         mapperSpecSections.clear();
         emitDomain(domain, "mapper",
                 target(model.getNamespace("dto"),

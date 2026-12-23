@@ -230,6 +230,14 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 
 ### Smaller changes
 
+- A field with `@default` (also in the 3.0 releases after 3.0.261221): the DTO of an entity starts empty, and the default is
+  given where a row is made. An update that leaves the field out keeps what is stored, where it wrote the default over it - look
+  at the rows partial updates went over. `new ItemDTO().getStock()` is `null`, and in Kotlin a required one is declared `Int?`:
+  code of yours that reads the default from a new DTO reads it from the entity ("@default" in `elasticore-annotation-guide.md`).
+- A `date` searched with both ends, over JPA (the same releases): the rows of the day after `To` are no longer in the answer. A
+  caller that sent an earlier `To` to make up for them stops doing that.
+- `./gradlew elcore` (the same releases) generates the code the build does, where it was the 2.x generator in every project. An
+  `elcore` task written by hand stops at a project's 3.0 code and says so: use the plugin's.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.
@@ -307,9 +315,9 @@ domains at once (with `-Pdomain` it writes nothing and stops) - commit the
 controllers) belong to the developer, so if a 3.0 change overlaps your edited lines, the generator leaves the file as it is, with no conflict marker, and warns you to move the change by hand.
 Generated files that 3.0 no longer produces are deleted, but a file that the remaining sources still use is kept, and the generator reports which file uses it
 (`... is no longer generated, but ... still uses it - kept`) - see "Services and repositories" in the table below.
-A project that generated with `@ElastiCore` on the application class removes it when it moves (and elasticore-base in `annotationProcessor` too) - if you leave it, every compile
-makes the 2.x generator write 2.x code again, which mixes with the 3.0 code, and the merge takes that
-as a developer edit.
+A project that generated with `@ElastiCore` on the application class removes it when it moves (and elasticore-base in `annotationProcessor` too) - it runs the 2.x generator on every compile.
+Over the 3.0 code that is refused and the compile fails, saying so (up to 3.0.261221 it wrote 2.x code again,
+which the merge took as a developer edit). An `elcore` task written by hand is refused the same way: use the plugin's.
 The v3 bundle of layered Java (`jpa-springboot-v3`) uses more rules than the 2.x bundle - `@access`/`@owner` access checks
 (`jpa-service-access`), refusal responses with an error code (`spring-api-errors`), and write protection for fields the server decides
 (`jpa-write-guard`). In search, `like` ignores case, and keywords such as `gt` and `gte` become the same as the symbols. `@fetchjoin` associations are fetched with the root in a page
@@ -465,6 +473,8 @@ show up at compile or test time. They are what actually came up when moving a pr
 | `withJoinFetches()` in CoreService | In every CoreService - an empty Specification that adds no condition when there is no association to fetch | Only in entities that have an association to fetch (`@fetchjoin`, `table.autoJoin`) | An extension service of an entity without such an association fails to compile if it calls it. The call did nothing in 2.x either, so remove `.and(withJoinFetches())` |
 | `@writeonly`, `@nooutput` values | Copied entity -> DTO (dropped only from the JSON response) | Not copied | If server code needs the value, read it from the entity |
 | `@readonly`, `@noinput` values your code sets on a DTO before `save` / `update` | Copied DTO -> entity, and stored | Not copied: the server sets them, and a value put on the DTO is dropped without an error | Set it on the entity in the extension service's `beforeSave(entity, request)` (below). `elcoreMigrationCheck` lists the lines of yours that call such a setter on a DTO |
+| `@default` on a field of an entity's DTO | The DTO starts with it: `new OrderDTO().getQty()` is the default, and an update that leaves the field out sets the stored value back to it | The DTO starts empty: a create stores the default, an update keeps what is stored | Where your code reads the default from a new DTO, read it from the entity ("@default" in `elasticore-annotation-guide.md`) |
+| A `date` searched with both ends (`@search(between)`, and every `date` under `@expose`) | Answers the rows of the day after `To` as well | Answers the days `From` to `To` | If a caller sends an earlier `To` to make up for it, take that out |
 | CoreService `save(dto)` | If the key already exists, overwrites that row | Bean Validation first (`ConstraintViolationException`); if the key already exists, `DuplicateKeyException` | Change calls for existing rows to `update(dto)` |
 | CoreService `update(dto)` | No validation | Bean Validation first (by default only the values sent) - a validation error comes before a missing-key error | |
 | CoreService `delete(searchDTO)` | Deletes by condition in one statement (bulk DELETE) | Deletes the found rows one by one - entity listeners and cascade work | |
@@ -491,7 +501,7 @@ The v3 CoreService calls other methods (`deleteById` is `findById` then `delete`
 Delete the `publisher.rules` line. For a layered Java project that uses the plugin and wants to go back to 2.x code, write
 `elasticore { output = 'v2' }`. There is nothing else to roll back - but with merge on, which is the default, the generated files of 3.0 code have no first line `//ecd:`,
 so the 2.x generator overwrites those files (controllers and extension services too) with 2.x code. Move the
-edits you made in them back from git.
+edits you made in them back from git. A task of your own that runs the 2.x generator says the choice with `-Delasticore.rules.v2=true`.
 
 ---
 

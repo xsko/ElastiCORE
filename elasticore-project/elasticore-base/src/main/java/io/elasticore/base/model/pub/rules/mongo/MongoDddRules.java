@@ -200,6 +200,13 @@ public class MongoDddRules implements CodeRules, io.elasticore.base.model.pub.ru
         String annotation = "@Transactional(\"" + transactionManagerName(e) + "\")";
         c.var("transactional", tx ? annotation + "\n    " : "");
         c.var(DddCommandRules.TRANSACTIONAL, tx ? annotation : "");
+        // The adapter draws the key of a new document itself, where it has none: here one the client sent for a
+        // @sequence is cleared, and nothing is drawn.
+        FieldSpec pk = e.pkField();
+        boolean cleared = MongoDocs.sequenced(pk) && !pk.hasDslAny("primitive", "prim");
+        c.var(
+                "createIdReset",
+                cleared ? "\n        " + c.syntax().statement(c.syntax().setter("entity", pk.name(), "null")) : "");
         String root = e.getName();
         c.var("readBackOpen", "readBack(").var("readBackClose", ")");
         String id = c.syntax().getter("saved", e.pkField().name());

@@ -391,8 +391,8 @@ Item:                             # master data - a root where editing field by 
   (Kotlin: `order.creation().orderNo = "SO-1"`). On the domain side, a factory on the concrete class is
   better: `Invoice.issueFor(orderId, orderNo, amount)`.
 - **Null on a new root**: if the request does not send a value (null), the entity's default (`@default`) is not overwritten.
-  The DTO of a locked field and of a `@behavior` field does not carry a default - if it did, a partial
-  PUT would send the default along (for example total 0) and become a request to change a locked value.
+  The DTO does not carry a default (annotation guide, "@default") - if it did, a partial PUT would send
+  the default along (for example total 0) and become a request to change a locked value.
   For the same reason **`creation().setX(null)` does nothing on a new root** (`if (!settled && value == null) return;`).
   It is not a way to erase a client-sent value in the service's `beforeSave`. A field you do not want to accept from the request
   is declared `@readonly` (the server decides it) or `@behavior` (only the root's methods change it), and the mapper does not write it from the start;
@@ -939,7 +939,7 @@ left `build/elasticore/server.mode` saying 2.x-compatible.
 - **The version comparison** reads the `version` property of the DTO by name (`VersionCheck`). If the DTO has no version
   or the request does not send it, nothing is checked.
 - **Partial-update validation** (`BeanValidation.validatePresent`) looks only at the constraints of properties that have a value.
-  The skip-null merge does not touch missing fields, so it does not require `@NotNull`.
+  The skip-null merge does not touch missing fields, so it does not require `@NotNull` - nor of an entry that changes a member.
   An `@dynamicupdate(false)` entity gets full validation.
 - **The core service is no longer a `@Service` bean.** Only the extension service is a bean, so there is one
   instance per type.
@@ -1251,11 +1251,33 @@ A Kotlin app that uses Spring needs `org.jetbrains.kotlin:kotlin-reflect`.
   against the remaining state. Deleting the last order item is now refused. A replacement
   (`replaceItems`) is allowed because it is already filled at flush time. For this,
   `removeX()` does not clear the member's reference to the root (the row is deleted in the same flush).
-- A **1:1 member** (`@OneToOne` + the same aggregate) travels in the root DTO, and on update it
+- A **1:1 member** (`@OneToOne` + the same aggregate, or `address: OrderAddress` that no list holds) travels in the root DTO, and on update it
   **updates the existing member in place** (it does not replace it with a new row). A member has no endpoint of its own, so
-  if you remove it from the root DTO with `--`, there is no way to reach it.
+  if you remove it from the root DTO with `--`, there is no way to reach it. Its key is never the request's.
 - `occurredOn` of a **domain event** is the time `raiseX()` was called. The event object is
   created after the identifier exists (at publish), but the time is fixed at raise.
+
+#### The members in a request - which one an entry changes
+
+A root is sent with its members (`"lines": [{"lineId": 7, "quantity": 2}, ...]`). Each entry finds its member by the key it sends, among
+the members **this root** has - on `PUT`, `POST` and an update by condition, in ddd and hexagonal on every store and in layered MyBatis
+and MongoDB, for a member's own list too:
+
+| An entry with | What it does |
+|---|---|
+| the key of a member the root has | changes that member where it stands, by the same rule as the root's own fields: what the entry leaves out stays. So does what no request carries: `@readonly`, the creation time, the version, `@password` and `@access(admin)` of a member, a masked text sent back as shown, and in ddd and hexagonal `@snapshot` (layered does not enforce it: the request writes the field) |
+| another key or none, where the key is generated (`@sequence`, `@genid`) | adds a new member with a key of its own. The key it sent is not used: a row that has it - another root's - is not touched |
+| another key, where the request gives it (`code: string(20) @id`) | adds a new member with that key. If a row has it already, or two entries send it, the request is refused with 409 and nothing is written |
+
+- A member no entry names is deleted. `"lines": []` deletes every one, as far as the root's promises allow it (`@invariant(lines.size > 0)`: 422);
+  without `lines`, or with `null`, they stay.
+- Keep the member's key in its DTO. Without it (`lineId: --`) no entry names a member, so an update writes each as a new one - the build warns.
+  A key marked `@readonly` is sent like any other: it says which member the entry is, and no request sets it.
+- An entry that changes a member needs only what it changes; one that adds a member needs its required values (400).
+- A second reference to a member of the list (`mainLine: QuoteLine @ManyToOne`) is given by its key (`mainLineLineId`) and is one of the root's own: any other
+  key is 404, and `mainLine` itself writes nothing. So is what a member refers to inside the aggregate (`bundle: QuoteLine @ManyToOne` on a line, or the field of its `@joinBy`), unless it is `@readonly`: that one the server sets, and a request's key for it is not taken.
+- A list is changed by a request only with `@editable`. Otherwise it is given when the root is made, and an update that sends one is refused (422).
+- A member with a behaviour class (`@behavior`) takes its values when it is made, as a root does: an entry that changes one that is not `@editable` is refused (422).
 
 ### A wrong combination fails
 
@@ -1728,7 +1750,7 @@ elasticore {
 }
 ```
 
-The `elcore` and `elcore3` tasks appear, and `compileJava` waits for generation.
+`./gradlew elcore` generates the code this block names - the 3.0 code through `elcore3`, the task `compileJava` waits for. In a project without a domain it asks for one and writes its `env.yml`.
 
 **If you do not use the `elasticore { }` block, nothing changes.** No rule
 property is passed at all, and the generator takes the path it always took.
@@ -1774,7 +1796,7 @@ elasticore {
 | `output = 'v2'` / `-Pv2` | 2.x code. Only layered Java works - it refuses when combined with hexagonal, DDD, Kotlin or project rules, or when the domain `env.yml` lists rules that exist only in v3 (`jpa-springboot-v3`, `ddd-...` and so on). `rules = ['ossie-export']` can be combined - it writes no code, and the 2.x generator also exports the semantic model |
 | `publisher.rules: [jpa-springboot]` in the domain `env.yml` | 2.x code (the value the setup wizard before 3.0.261028-rc3 wrote for layered Java) |
 
-`-Pv2` and `-Pv3` decide that one run only. If you forget to write them every time, different code is generated, so write the project's choice
+`-Pv2` and `-Pv3` decide that one run only (`./gradlew elcore -Pv2` runs the 2.x generator, over 3.0 code too). If you forget to write them every time, different code is generated, so write the project's choice
 as `output`. The behaviors that change when you move to 3.0 code are in `elasticore-migration-guide.md`.
 
 #### TypeScript client (`elcore3ts`, `typescriptClient`)
@@ -2231,7 +2253,7 @@ spring:
 
 `./gradlew elcoreValidate` runs the build as configured with **nothing written** but its report,
 `build/elasticore/validate.md` for a person and `build/elasticore/validate.json` for a tool (see below)
-(the 3.0 rule engine's counterpart of 2.x's `elcore -Pmode=valid`). Put it in CI before `build`:
+(`./gradlew elcore -Pmode=valid` runs the same check). Put it in CI before `build`:
 
 ```bash
 ./gradlew elcoreValidate          # fails (exit 1) on the cases below

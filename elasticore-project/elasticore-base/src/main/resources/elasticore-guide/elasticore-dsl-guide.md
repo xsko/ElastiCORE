@@ -924,7 +924,7 @@ Ossie has only 10 DataTypes: `String`, `Integer`, `Decimal`, `Float`, `Boolean`,
   (`TypeRoundTripTest`; `html`, which a write cleans, and `text` - its `contentText` - by `board`'s `BoardHtmlTest`:
   the module lists Oracle, which has no TEXT, so `reading.yml` holds no `text` field). In earlier versions, `timestamp`, `clob`, `json`, `blob` and `decimal` (without a size) were
   written into the entity as the DSL word itself (`private timestamp at;`) and did not compile - fixed in 3.0.260925.
-- The table is based on the 3.0 rule engine (`elcore3`). The output of the 2.x generator (`elcore`) has not changed
+- The table is based on the 3.0 rule engine (`elcore3`). The output of the 2.x generator has not changed
   (`timestamp` is `Instant` in 2.x too). `clob` / `blob` are text / bytea on PostgreSQL, clob / blob on Oracle - in the row, not a `@Lob` (before 3.0.261116-rc16; PostgreSQL kept only its number).
 
 ### Value types (Value) - 3.0
@@ -957,7 +957,7 @@ stock.setOnHand(stock.getOnHand().minus(qty));   // 422 if it runs short
   as a service loader (no extra setting). On a DDD root, the check at save time is the same.
 - `@default(0)` becomes `Money.of("0")` / `Quantity.of(0)`.
 - A signed change (+ for receiving, - for shipping out) is not a quantity, so keep it as `int`.
-- It is only for the 3.0 rule engine (elcore3). The 2.x generator (elcore) does not attach the converters.
+- It is only for the 3.0 rule engine (elcore3). The 2.x generator does not attach the converters.
 
 ### Collection/array types
 > **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for a collection of values (`List<String>`, `int[]`, `string[]`), `Map` and `HashMap` - only an entity collection with `mappedBy` (stops the build)
@@ -1019,7 +1019,7 @@ dto:
 | Annotation | Description |
 |-----------|------|
 | `@ref(field.path)` | References a field of a nested entity |
-| `@view(cru)` | Sets JsonView field visibility (c=create, u=update, r=read) |
+| `@view(cru)`, `@view(create,read)` | The operations a field is part of (c=create, u=update, r=read); without read it is in no answer. In force with `@jsonview` |
 | `--` (value) | Excludes the field from the template |
 
 ### DTO example
@@ -1094,7 +1094,7 @@ enumeration:
       SUSPENDED: S,Suspended
 ```
 
-> **A value must fit its field.** `CANCELLED: CXL,Cancelled` with `code: string(2)` stops the build. `elcore` (2.x code) says
+> **A value must fit its field.** `CANCELLED: CXL,Cancelled` with `code: string(2)` stops the build. The 2.x generator says
 > `[shop] enum OrderStatus.CANCELLED: field 'code' value 'CXL' (length 3) exceeds max length 2`; `elcore3` (3.0 code; up to 3.0.261119 only a warning)
 > says the same with `Make field 'code' at least 3 characters long or shorten the value.` after it. A value the line leaves out is filled with the constant's name, and said so: `field 'code' has no value on the line, so the constant's name 'CANCELLED' (length 9) stands in ...`.
 

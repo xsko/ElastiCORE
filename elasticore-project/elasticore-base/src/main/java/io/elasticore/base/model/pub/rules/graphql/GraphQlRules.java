@@ -9,6 +9,7 @@ import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.base.ControllerBaseRules;
+import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 
 import java.util.ArrayList;
@@ -171,11 +172,11 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
         boolean anyMutation = false;
         if (!c.isMethodExcluded("create")) {
             anyMutation = true;
-            methods.add(write(kotlin, "create" + name, dto, "save"));
+            methods.add(write(kotlin, "create" + name, dto, "save", viewed(c, e, dto, JsonViews.CREATE)));
         }
         if (!c.isMethodExcluded("update")) {
             anyMutation = true;
-            methods.add(write(kotlin, "update" + name, dto, "update"));
+            methods.add(write(kotlin, "update" + name, dto, "update", viewed(c, e, dto, JsonViews.UPDATE)));
         }
         if (!c.isMethodExcluded("deleteById")) {
             anyMutation = true;
@@ -218,16 +219,28 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
                 .var("importList", RuleText.stripTrailing(c.renderImports()));
     }
 
+    /**
+     * The input as the operation reads it (JsonViews): a mutation writes what the REST API's create or update of the
+     * same DTO writes, whichever way that one is told its views - GraphQL knows none.
+     */
+    private static String viewed(SourceCode c, EntitySpec e, String dto, String view) {
+        String views = JsonViews.narrowedBy(dto, view);
+        if (views == null) return "input";
+        c.addImport("io.elasticore.springboot3.view.RequestView");
+        if (views.equals(e.pkg("dto"))) c.addImport("%s.Views", views);
+        return "RequestView.of(input, " + ControllerBaseRules.viewLiteral(c, e, views, view) + ")";
+    }
+
     /** create and update: the DTO, validated as the REST API validates its body. */
-    private static String write(boolean kotlin, String op, String dto, String call) {
+    private static String write(boolean kotlin, String op, String dto, String call, String input) {
         return kotlin
                 ? String.format(
-                        "    @MutationMapping(\"%s\")%n    fun %s(@Argument(\"input\") @Valid @NotNull input: %s): %s? = service.%s(input)",
-                        op, op, dto, dto, call)
+                        "    @MutationMapping(\"%s\")%n    fun %s(@Argument(\"input\") @Valid @NotNull input: %s): %s? = service.%s(%s)",
+                        op, op, dto, dto, call, input)
                 : String.format(
                         "    @MutationMapping(\"%s\")%n    public %s %s(@Argument(\"input\") @Valid @NotNull %s input) {%n"
-                                + "        return service.%s(input);%n    }",
-                        op, dto, op, dto, call);
+                                + "        return service.%s(%s);%n    }",
+                        op, dto, op, dto, call, input);
     }
 
     /** The key as arguments, every @id field in order - a composite key is several. */

@@ -3,9 +3,9 @@
 ## 1. Code generation pipeline
 
 ```bash
-./gradlew elcore                # generate code (default)
-./gradlew elcore -Pmode=valid   # validation mode (shows the diff without writing files)
-./gradlew elcore -Pmode=clean   # delete generated code
+./gradlew elcore                # generate code: the 3.0 code, or 2.x's with output = 'v2' (-Pv2 for one run)
+./gradlew elcore -Pmode=valid   # check without writing files (3.0 code: the same as elcoreValidate)
+./gradlew elcore -Pmode=clean   # delete the files 2.x generated (2.x code only)
 ```
 
 - The `@ElastiCore` annotation processor loads the YAML model files under `src/main/resources/blueprint/{domain}/`
@@ -26,7 +26,7 @@ Checks that the generated code is consistent before the build. It writes no file
 
 - Skips downloading remote (HTTP) resources and uses the local cache only
 - In a CI/CD pipeline, you can use `./gradlew elcore -Pmode=valid` as a step before the build
-- A project on the 3.0 rule engine (`elcore3`, the default): `./gradlew elcoreValidate` (`elasticore-rule-guide.md`, "Check in CI")
+- The table is 2.x's. In a project on the 3.0 code (the default) the same command runs `elcoreValidate` (`elasticore-rule-guide.md`, "Check in CI")
 
 ### Multi-module generation
 
@@ -60,6 +60,7 @@ task elcore(type: JavaExec) {
 - When `elasticore.modules` is set, the generator runs in multi-module mode
 - It loads the models of all modules first, then generates code into each module's `src/main/java`
 - For cross-module entity references, the imports are generated correctly
+- This task is the 2.x generator. In a project whose sources are the 3.0 code (`.elasticore/generated-base.zip`) it stops and writes nothing (up to 3.0.261221 it wrote 2.x code over them): use the plugin's `elcore` there
 - The `-Pmode=valid` validation mode also works in multi-module projects
 
 ---
@@ -156,7 +157,7 @@ CoreService calls a hook right before it saves, after the request has written to
 | Hook | When to use it |
 |---|---|
 | `beforeSave(entity)` | Work that needs only the entity: recompute a total, stamp a status |
-| `beforeSave(entity, request)` | Work that needs to know **what the request carried**: hash a password |
+| `beforeSave(entity, request)` | Work that needs to know **what the request carried**: hash a password that is not `@password` |
 
 ```java
 // hash the password only when the request has one - no need to override each of the four paths
@@ -165,6 +166,8 @@ protected void beforeSave(Customer customer, CustomerDTO request) {
     if (request.getPassword() != null) customer.setPassword(passwords.encode(request.getPassword()));
 }
 ```
+- Not for a `@password` field, an inherited one included: the service has hashed it before `beforeSave` runs, and a hash of the hash
+  signs nobody in.
 - The default `beforeSave(entity, request)` calls `beforeSave(entity)`, so you can override either one.
 - For work that must happen "only when first saved", such as the price and total of a new order, tell the cases apart by state: `if (order.getStatus() == null) order.place(...)`.
 - **Refusing is safe.** Throw from `beforeSave` (or let a check the write makes throw - a reference to a row that does not
@@ -782,4 +785,4 @@ entity:
   A stopped run does not delete generated files that the DSL no longer produces - the DTOs, mappers and so on of an entity declared by the file that could not be read
   stay in place (`generated files the DSL no longer produces are kept until the model check passes`), and the next run after you fix the YAML
   cleans them up. A file that holds only comments (`#`) or blank lines (a model file you turned off by commenting it out) is skipped as `* EMPTY:`, like an empty file.
-  The 2.x generator (`elcore`) only warns, as before.
+  The 2.x generator only warns, as before.

@@ -5,6 +5,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.base.MembersByKey;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisServiceFileRules;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
@@ -325,7 +326,8 @@ final class DddMyBatisPorts {
         FieldSpec version = MyBatisSql.version(e);
         boolean objectVersion = version != null && !version.hasDslAny("primitive", "prim");
         b.add("        life.beforeInsert();");
-        if (!singles.isEmpty()) b.add("        writeMemberReferences(%s);", var);
+        if (!singles.isEmpty())
+            b.add("        writeMemberReferences(%s%s);", var, givesAKey(e, singles) ? ", membersBefore" : "");
         stamps(b, syntax, e, var, true);
         b.add("        %s.insert(%s);", mapper, var);
         if (objectVersion) {
@@ -336,7 +338,8 @@ final class DddMyBatisPorts {
          .add("        life.afterInsert();")
          .add("    } else {")
          .add("        life.beforeUpdate();");
-        if (!singles.isEmpty()) b.add("        writeMemberReferences(%s);", var);
+        if (!singles.isEmpty())
+            b.add("        writeMemberReferences(%s%s);", var, givesAKey(e, singles) ? ", membersBefore" : "");
         stamps(b, syntax, e, var, false);
         if (MyBatisSql.hasColumnsToUpdate(e)) {
             b.add("        if (%s.update(%s) == 0)", mapper, var)
@@ -686,6 +689,7 @@ final class DddMyBatisPorts {
             }
             b.add("                %s.insert(m);", mm);
             insertedVersion(b, syntax, "m", mVersion, "                ");
+            if (e.isSplitForBehavior(item)) b.add("                Lifecycle.of(m).afterInsert();");
             b.add("            }")
              .add("        }")
              .add("    }");
@@ -693,37 +697,64 @@ final class DddMyBatisPorts {
         b.add("}");
     }
 
-    /** The to-one relations of the root to members of its aggregate, written with it. */
-    private static List<FieldSpec> memberReferences(EntitySpec e) {
+    /**
+     * The to-one relations of the root to members of its aggregate, written with it. Not one that names a member of a
+     * list once more: that member is written and deleted by the list, whichever one the relation names.
+     */
+    static List<FieldSpec> memberReferences(EntitySpec e) {
         List<FieldSpec> out = new ArrayList<FieldSpec>();
         for (FieldSpec f : MyBatisSql.fields(e)) {
+            if (DddMapperRules.memberPointedAt(e, f.name()) != null) continue;
             EntitySpec target = e.related(f.coreItemType());
             if (MyBatisSql.isMemberReference(e, f) && target != null && target.pkField() != null) out.add(f);
         }
         return out;
     }
 
+    /** Whether the request gives the key of one of these members: then only the row the root held is updated. */
+    static boolean givesAKey(EntitySpec e, List<FieldSpec> singles) {
+        for (FieldSpec f : singles) {
+            if (givesTheKey(e, f)) return true;
+        }
+        return false;
+    }
+
+    static boolean givesTheKey(EntitySpec e, FieldSpec single) {
+        return MembersByKey.given(MembersByKey.keyOf(e, single.coreItemType()));
+    }
+
     /**
      * A member the root holds by a to-one relation: written before the root,
      * which then holds its key - inserted when it is new, updated in place
-     * otherwise - and deleted once the root lets it go.
+     * otherwise - and deleted once the root lets it go. Where the request gives
+     * the key, a row that has it is the root's only if the root held it: any
+     * other is inserted, and refused by the database.
      */
     private static void memberReferences(Lines b, SourceCode c, EntitySpec e, String var, List<FieldSpec> singles) {
         Syntax syntax = c.syntax();
         String root = e.getName();
         b.add("")
-         .add("/** The members the root holds by a to-one relation, before the root is written: it holds their keys. */")
-         .add("private void writeMemberReferences(%s %s) {", root, var);
-        for (FieldSpec f : singles) {
+                .add(
+                        "/** The members the root holds by a to-one relation, before the root is written: it holds their keys. */")
+                .add(
+                        "private void writeMemberReferences(%s %s%s) {",
+                        root, var, givesAKey(e, singles) ? ", Object[] before" : "");
+        for (int i = 0; i < singles.size(); i++) {
+            FieldSpec f = singles.get(i);
             EntitySpec target = e.related(f.coreItemType());
             FieldSpec mpk = target.pkField();
             String item = target.getName();
             String mm = "helper.get" + item + "()";
             String getKey = syntax.getter("m", mpk.name());
             b.add("    {")
-             .add("        %s m = %s;", item, syntax.getter(var, f.name()))
-             .add("        if (m != null) {")
-             .add("            if (%s != null && %s.existsById(%s)) {", getKey, mm, getKey);
+                    .add("        %s m = %s;", item, syntax.getter(var, f.name()))
+                    .add("        if (m != null) {");
+            if (givesTheKey(e, f)) {
+                // The key this relation held, not any of the root's: a permit's number is no licence of the root.
+                b.add("            if (%s != null && before != null && %s.equals(before[%d])) {", getKey, getKey, i);
+            } else {
+                b.add("            if (%s != null && %s.existsById(%s)) {", getKey, mm, getKey);
+            }
             StringBuilder created = new StringBuilder();
             StringBuilder updated = new StringBuilder();
             MyBatisServiceFileRules.stamps(syntax, target, "m", "\n", created, updated);
@@ -824,6 +855,9 @@ final class DddMyBatisPorts {
                          : syntax.getter(syntax.getter("m", back.name()), pk.name()))
                  .add("                if (row == null) continue;");
                 if (backId == null) b.add("                Rows.set(m, \"%s\", row);", back.name());
+                if (root.equals(e.aggregateOf(item)) && e.isSplitForBehavior(item)) {
+                    b.add("                Lifecycle.of(m).afterLoad();");
+                }
                 b.add("                found.get(%s).add(m);", syntax.getter("row", pk.name()))
                  .add("            }")
                  .add("        }")

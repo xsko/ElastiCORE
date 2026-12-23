@@ -1,0 +1,9 @@
+# A remark is its writer's. No request names one - the field is @readonly - so
+# the service records whoever is signed in when the remark is made (@owner).
+entity:
+  Remark:
+    meta: entity @root @editable @expose(20) @owner(writerId) @access(read=owner, create=user, update=owner, delete=owner) -- remark
+    fields:
+      remarkId: long @id @sequence
+      writerId: long @readonly
+      text:     string(200)!

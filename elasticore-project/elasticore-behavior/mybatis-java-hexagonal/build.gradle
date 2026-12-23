@@ -1,0 +1,13 @@
+plugins {
+	id 'java'
+	id 'io.spring.dependency-management' version '1.1.6'
+	id 'io.elasticore'
+}
+
+elasticore {
+	architecture = 'hexagonal'
+	language = 'java'
+}
+
+ext.store = 'mybatis'
+apply from: '../behavior.gradle'

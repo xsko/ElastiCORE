@@ -20,6 +20,9 @@ import java.lang.reflect.*;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -298,6 +301,43 @@ public class HttpServiceProxyFactory {
             }
         }
 
+        /** A {name} in the URL of a port method. */
+        private static final Pattern URL_NAME = Pattern.compile("\\{([^/}]+)}");
+
+        /** The text with each {name} replaced by what the function gives for it. */
+        private static String replaceNames(String text, Function<String, String> replacement) {
+            return URL_NAME.matcher(text)
+                    .replaceAll(name -> Matcher.quoteReplacement(replacement.apply(name.group(1))));
+        }
+
+        private static String textOf(Object value) {
+            return value == null ? "" : value.toString();
+        }
+
+        /**
+         * Refuses a value that changes the path although it is encoded: without a value (null, "") its
+         * segment is gone, and "." or ".." is read as the path above it, so another resource would answer.
+         * The message does not repeat the value, which may come from a request.
+         *
+         * @throws IllegalArgumentException naming the port method and the parameter, before anything is sent
+         */
+        private void requirePathValues(Method method, String path, Map<String, Object> values) {
+            for (String segment : path.split("/", -1)) {
+                String filled = replaceNames(segment, name -> textOf(values.get(name)));
+                boolean dots = filled.equals(".") || filled.equals("..");
+                Matcher names = URL_NAME.matcher(segment);
+                while (names.find()) {
+                    String name = names.group(1);
+                    if (values.containsKey(name)
+                            && (dots || textOf(values.get(name)).isEmpty())) {
+                        throw new IllegalArgumentException(String.format(
+                                "%s.%s: '%s' is null, empty, \".\" or \"..\", which is no segment of the path %s."
+                                        + " Nothing was sent.",
+                                externalService.id(), method.getName(), name, path));
+                    }
+                }
+            }
+        }
 
         /**
          * Processes method invocations on the proxy object.
@@ -379,6 +419,9 @@ public class HttpServiceProxyFactory {
                         } else {
                             queryParams.put(paramName, value);
                         }
+                    } else if (arg == null && callUrl.contains("{" + paramName + "}")) {
+                        // A value the URL names, not an object that was left out.
+                        pathParams.put(paramName, null);
                     } else {
                         // Non-primitive parameter handling
                         if (isMultipartWithContentTypes) {
@@ -394,8 +437,9 @@ public class HttpServiceProxyFactory {
                                     logger.debug("[MULTIPART-ARGS] Added contentType for {}: {}", paramName, mct.value());
                                 }
                             }
-                        } else {
-                            // EXISTING: Single body object behavior (unchanged)
+                        } else if (arg != null) {
+                            // The last object is the one sent. A null argument is none: it leaves the
+                            // object beside it where it is, and a simple value that is null stays out.
                             mainReqObject = arg;
                         }
                     }
@@ -421,13 +465,14 @@ public class HttpServiceProxyFactory {
                 }
             }
 
-
-
-            for (Map.Entry<String, Object> entry : pathParams.entrySet()) {
-                callUrl = callUrl.replace("{" + entry.getKey() + "}", entry.getValue() != null ? entry.getValue().toString() : "");
-            }
-
-            callUrl = callUrl.replaceAll("\\{[^/]+}", "");
+            // The path keeps its {name}s: the client puts each value in as one path segment, encoded as a
+            // Spring HTTP service client encodes a @PathVariable. In a query written in the URL the values
+            // are encoded here, like the query parameters below. A {name} that is no parameter's is left out.
+            int query = callUrl.indexOf('?');
+            String path = query < 0 ? callUrl : callUrl.substring(0, query);
+            requirePathValues(method, path, pathParams);
+            callUrl = replaceNames(path, name -> pathParams.containsKey(name) ? "{" + name + "}" : "")
+                    + replaceNames(callUrl.substring(path.length()), name -> encode(textOf(pathParams.get(name))));
 
             if (!queryParams.isEmpty()) {
                 String queryString = queryParams.entrySet().stream()
@@ -491,8 +536,7 @@ public class HttpServiceProxyFactory {
                 // Check if this is a MultipartRequest - use RestTemplate for proper Content-Length handling
                 if (mainReqObject instanceof MultipartRequest) {
                     MultipartRequest multipartRequest = (MultipartRequest) mainReqObject;
-                    String fullUrl = svrUrl + callUrl;
-                    logger.debug("[MULTIPART] Using RestTemplate for MultipartRequest: {}", fullUrl);
+                    logger.debug("[MULTIPART] Using RestTemplate for MultipartRequest: {}{}", svrUrl, callUrl);
 
                     // Apply auth provider if present
                     if (authProvider != null) {
@@ -514,8 +558,17 @@ public class HttpServiceProxyFactory {
                     }
 
                     Object body = HttpApiClient.sendMultipartWithRestTemplate(
-                        httpMethod, fullUrl, multipartRequest, header, responseClass, ignoreSSL,
-                        proxyHost, proxyPort, timeout);
+                            httpMethod,
+                            svrUrl,
+                            callUrl,
+                            pathParams,
+                            multipartRequest,
+                            header,
+                            responseClass,
+                            ignoreSSL,
+                            proxyHost,
+                            proxyPort,
+                            timeout);
 
                     if (httpTransformer != null) {
                         ArrayList responseHeaders = new ArrayList<>();
@@ -527,16 +580,24 @@ public class HttpServiceProxyFactory {
                 }
 
                 // Standard WebClient path for non-multipart requests
-                ResponseEntity<?> responseEntity = HttpApiClient.exchangeResponseEntity(httpMethod, svrUrl, callUrl,
-                                mainReqObject, responseType, header, authProvider, contentType,
-                                ignoreSSL, proxyHost, proxyPort, timeout)
+                ResponseEntity<?> responseEntity = HttpApiClient.exchangeResponseEntity(
+                                httpMethod,
+                                svrUrl,
+                                callUrl,
+                                pathParams,
+                                mainReqObject,
+                                responseType,
+                                header,
+                                authProvider,
+                                contentType,
+                                ignoreSSL,
+                                proxyHost,
+                                proxyPort,
+                                timeout)
                         .onErrorMap(WebClientResponseException.class, ex -> {
                             String errorDetail = String.format(
                                     "HTTP Error [%s %s] - Status: %s, Body: %s",
-                                    httpMethod, svrUrl,
-                                    ex.getStatusCode(),
-                                    ex.getResponseBodyAsString()
-                            );
+                                    httpMethod, svrUrl, ex.getStatusCode(), ex.getResponseBodyAsString());
                             return new IllegalStateException(errorDetail, ex);
                         })
                         .block();

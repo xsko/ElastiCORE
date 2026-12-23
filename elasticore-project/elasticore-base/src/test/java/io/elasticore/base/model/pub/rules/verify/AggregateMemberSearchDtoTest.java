@@ -54,6 +54,13 @@ public class AggregateMemberSearchDtoTest {
             "      lineId: string(15) @id",
             "      qty: int",
             "      order: Order @ManyToOne",
+            "      parts: List<LinePart> @OneToMany(mappedBy=\"line\") @dtype(List<LinePartDTO>)",
+            // A member of a member.
+            "  LinePart:",
+            "    meta: entity @dto @aggregate(Order)",
+            "    fields:",
+            "      partId: string(15) @id",
+            "      line: OrderLine @ManyToOne",
             // A member by @aggregate(X).
             "  Note:",
             "    meta: entity @dto @aggregate(Customer)",
@@ -123,6 +130,15 @@ public class AggregateMemberSearchDtoTest {
                             String.format("fun toSpec(searchDTO: %s): Specification<%s> {", pair[1], pair[0])),
                     pair[1]);
         }
+    }
+
+    /** Its own list is no property of its search DTO, so its toSpec reads none: it did, and the code did not compile. */
+    @Test
+    public void aMembersOwnListIsNotSearched() throws Exception {
+        assertFalse(found(javaRun, "OrderLineSrchDTO.java").contains("parts"));
+        assertFalse(found(kotlinRun, "OrderLineSrchDTO.kt").contains("parts"));
+        assertFalse(found(javaRun, "CrmMapper.java").contains("searchDTO.getPartsItem()"));
+        assertFalse(found(kotlinRun, "CrmMapper.kt").contains("searchDTO.partsItem"));
     }
 
     /** What ddd-search-dto declined before still is: a member's search DTO named by @template or entity=X. */

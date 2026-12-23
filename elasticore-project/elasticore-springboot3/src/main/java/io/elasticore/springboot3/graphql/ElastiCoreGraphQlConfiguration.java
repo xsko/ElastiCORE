@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.graphql;
 
+import graphql.execution.instrumentation.Instrumentation;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,7 +13,8 @@ import java.lang.reflect.Method;
 /**
  * What the generated GraphQL controllers need from the running application:
  * the scalars the schema files declare, the errors the services' refusals
- * become, and arguments bound the way the REST API binds a body.
+ * become, the masks of the answers, and arguments bound the way the REST API
+ * binds a body.
  *
  * Every generated controller imports it, so it is there exactly when one is,
  * and once however many domains turn GraphQL on. The endpoint path the
@@ -32,6 +34,12 @@ public class ElastiCoreGraphQlConfiguration {
     @Bean
     public DataFetcherExceptionResolver elastiCoreGraphQlErrors() {
         return new GraphQlErrors();
+    }
+
+    /** A field with @Mask is answered masked, as the REST API writes it. */
+    @Bean
+    public Instrumentation elastiCoreGraphQlMasks() {
+        return new GraphQlMasks();
     }
 
     /**

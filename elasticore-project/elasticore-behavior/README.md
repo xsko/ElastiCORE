@@ -1,0 +1,36 @@
+# Behaviour tests: one model, one set of requests, every combination
+
+What the DSL promises does not depend on where it is generated: an `@owner` row is its owner's over JPA, MyBatis and
+MongoDB, in Java and Kotlin, layered and hexagonal. The other samples each have a model and tests of their own, so a
+promise kept in one and broken in another went unseen. Here every combination runs the same tests.
+
+```
+blueprint/          the model, with @mode@ for the store
+blueprint-one-row/  one row held by a to-one relation, which layered MyBatis refuses: not in that combination
+tests/java/         the tests: requests, answers, and what is stored
+tests/sql, mongo/   how "what is stored" is read
+behavior.gradle     what the combinations share
+<store>-<language>-<architecture>/build.gradle     the combination: three words
+```
+
+```bash
+./gradlew :elasticore-project:elasticore-behavior:jpa-java-hexagonal:test
+./gradlew :elasticore-project:elasticore-behavior:mybatis-java-layered:test --tests '*MembersTest*'
+```
+
+MongoDB runs against the server `ELASTICORE_IT_MONGODB_URI` names (`mongodb://localhost:27017`), or on a container on CI;
+without either its tests are skipped. Everything under a combination's `src/` is generated and not committed.
+
+## Adding a test
+
+- Say the promise, not the code: send a request, look at the answer and at `stored`. No test names a generated class, so the
+  same test runs in Kotlin.
+- Send what a client should not: another row's key, a field left out, `null`, an empty list, the same key twice.
+- Add to the model before adding a model. A field or an entity here is generated in every combination, which is the point.
+- Where the guides state that a combination does something else, ask for the capability by name (`membersAreWritten()`), with the
+  sentence of the guide. A difference the guides do not state is a defect, not a capability.
+- A defect fixed anywhere in the generator gets its test here if a request can show it.
+
+## Adding a combination
+
+A directory with a `build.gradle` like the others, and its name in `settings.gradle`.

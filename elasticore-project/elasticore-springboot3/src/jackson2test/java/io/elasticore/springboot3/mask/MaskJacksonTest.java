@@ -168,4 +168,62 @@ class MaskJacksonTest {
             assertEquals("010-1234-5678", later.get(0).get("tel").asText());
         });
     }
+
+    /** As the domain rules write a value object: getters, no setters. */
+    public static class Address {
+        private String city = "Seoul";
+        private String tel = "010-3333-4444";
+
+        public String getCity() {
+            return city;
+        }
+
+        public String getTel() {
+            return tel;
+        }
+    }
+
+    public static class PlaceDTO {
+        @Mask(value = MaskType.PHONE, part = "tel")
+        private Address home = new Address();
+
+        @Mask(value = MaskType.PHONE, part = "tel", scope = MaskScope.LIST)
+        @Mask(value = MaskType.PARTS, part = "city")
+        private Address office = new Address();
+
+        private Address plain = new Address();
+
+        public Address getHome() {
+            return home;
+        }
+
+        public Address getOffice() {
+            return office;
+        }
+
+        public Address getPlain() {
+            return plain;
+        }
+    }
+
+    /** The masked parts of a value object are masked where a DTO says so; the same class elsewhere is written whole. */
+    @Test
+    void theMaskedPartsOfAValueObjectAreMaskedInTheDtoThatSaysSo() {
+        runner.run(context -> {
+            ObjectMapper mapper = context.getBean(ObjectMapper.class);
+            PlaceDTO place = new PlaceDTO();
+            String one = "{\"home\":{\"city\":\"Seoul\",\"tel\":\"010-****-4444\"},"
+                    + "\"office\":{\"city\":\"*****\",\"tel\":\"010-3333-4444\"},"
+                    + "\"plain\":{\"city\":\"Seoul\",\"tel\":\"010-3333-4444\"}}";
+            assertEquals(one, mapper.writeValueAsString(place));
+            // scope = LIST: a part is masked too where it is written inside a list, and in an export.
+            String listed = one.replace("\"*****\",\"tel\":\"010-3333-4444\"", "\"*****\",\"tel\":\"010-****-4444\"");
+            assertEquals("[" + listed + "]", mapper.writeValueAsString(List.of(place)));
+            assertEquals(
+                    listed,
+                    mapper.writer().withAttribute(Masks.LIST, Boolean.TRUE).writeValueAsString(place));
+            assertEquals("010-3333-4444", place.getHome().getTel());
+            assertEquals("{\"city\":\"Seoul\",\"tel\":\"010-3333-4444\"}", mapper.writeValueAsString(place.getHome()));
+        });
+    }
 }

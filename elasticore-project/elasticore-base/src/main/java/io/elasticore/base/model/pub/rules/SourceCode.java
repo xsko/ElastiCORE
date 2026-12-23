@@ -886,6 +886,34 @@ public final class SourceCode {
         return systemManaged.contains(entityFieldName);
     }
 
+    private boolean membersAreMatched;
+
+    /** States that the domain's services write members with their root, each found by the key its entry sends. */
+    public SourceCode matchesMembers() {
+        this.membersAreMatched = true;
+        return this;
+    }
+
+    public boolean membersAreMatched() {
+        return membersAreMatched;
+    }
+
+    private final java.util.Map<String, String> writeConditions = new java.util.HashMap<String, String>();
+
+    /**
+     * States that the mapper writes this entity field from a DTO only where the condition holds - a masked text of a
+     * member that comes back as it was shown is not written (MembersByKey).
+     */
+    public SourceCode writtenOnlyIf(String entityFieldName, String condition) {
+        writeConditions.put(entityFieldName, condition);
+        return this;
+    }
+
+    /** The condition a rule put on the reverse write of this field, or null. */
+    public String writeCondition(String entityFieldName) {
+        return writeConditions.get(entityFieldName);
+    }
+
     private final java.util.Set<String> writtenAtCreation = new java.util.HashSet<String>();
 
     /**

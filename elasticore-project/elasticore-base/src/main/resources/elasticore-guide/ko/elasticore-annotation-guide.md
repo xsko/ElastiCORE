@@ -261,6 +261,9 @@ DTO 와 embeddable 자신의 DTO 도 그렇게 담습니다. `@dto` 가 없으�
 v3 매퍼는 `@writeonly` 값을 엔티티 -> DTO 로 복사하지 않습니다(`@password` 와 같음). 서버 코드가
 `findById` 한 DTO 를 `update` 에 다시 넘겨도 저장된 해시가 "새 비밀번호"로 들어가지 않습니다.
 
+DTO 에 실리는 값 객체에서 접근이나 값을 제한하는 엔티티(`@access`, `@owner`, `@password`, `@writeonly`)를 참조하면 안 됩니다. 응답에 그 엔티티의 DTO 대신
+엔티티 자체가 실리기 때문입니다. 이때는 빌드가 멈추므로, 참조는 값 객체를 가진 엔티티에 두세요.
+
 ### @table(name) / @tbl(name)
 테이블명 명시적 지정. 미지정시 엔티티명을 snake_case 변환.
 ```yaml
@@ -394,6 +397,15 @@ processType: ProcessType @default(ProcessType.HANG)
 createdAt: datetime @default(now)        # LocalDateTime.now() - date, time, timestamp(Instant) 도 now
 ```
 
+**새 행에만 들어가고, 수정에는 들어가지 않습니다** (3.0 코드). 엔티티가 그 값으로 시작하므로, 필드를 보내지 않은 생성은 기본값을 저장하고
+응답에도 보여 줍니다. 필수 필드도 같습니다(`stock: int! @default(0)` 은 보내지 않아도 됩니다). DTO 는 빈 채로 시작하므로, 필드를 보내지 않은
+수정은 저장된 값을 그대로 둡니다. (3.0.261221 까지는 DTO 가 기본값을 갖고 있어서 수정할 때마다 기본값으로 되돌렸습니다.)
+- DTO 필드에만 있고 엔티티 필드에는 없는 기본값은 매퍼가 새 행에 넣습니다. 이것도 수정에는 들어가지 않습니다.
+- 수정이 모르고 저장할 일이 없는 곳에서는 DTO 가 기본값을 그대로 가집니다: 엔티티가 없는 DTO(포트의 DTO), 엔티티에 없는 필드, 키. 그리고 값 없이 온 필드도
+  쓰는 `@forceupdate` 필드.
+- 생성 요청의 `null` 은 보내지 않은 것과 같습니다. 코드에서 `new ItemDTO().getStock()` 은 기본값이 아니라 `null` 입니다.
+- 쓰지 않고 DSL 경고로 알리는 것: DTO 에만 적은 `@password` 의 기본값, 다른 행의 값을 가리키는 `@ref` 의 기본값.
+
 **서버가 정하는 생성 시각**은 `@readonly` 와 함께 씁니다 - 손으로 `beforeSave` 를 쓰지 않아도 됩니다:
 
 ```yaml
@@ -480,7 +492,7 @@ v3 에서 `string(10)! @readonly` 필드에 클라이언트가 값을 보낸 POS
   하던 코드는 값이 저장되지 않습니다. 엔티티에 넣으세요 (`beforeSave`, 루트의 메서드).
 - `@id` 에 붙은 `@readonly` (`@id @genid @readonly`) 는 JSON 입력만 막습니다. 매퍼는 식별자를 계속 씁니다.
 - 엔티티 필드에 붙이면 그 엔티티의 모든 DTO 에 적용됩니다. `dto.yml` 의 DTO 가 템플릿 필드를 다시 적으며
-  `@readonly` 를 붙이면 **그 DTO 의 매핑만** 이 필드를 쓰지 않습니다.
+  `@readonly` 를 붙이면 **그 DTO 의 매핑만** 이 필드를 쓰지 않습니다. 관계(`approver: Member @ManyToOne @readonly`)에 붙이면 키에도 적용됩니다. `approverMemberId`(ddd 와 hexagonal 에서는 `approverId`)는 응답에만 나오고 요청에서는 받지 않습니다.
 - `@jpa:CreatedDate`·`@jpa:Version` 같은 영속성 필드는 `@readonly` 없이도 v3 매퍼가 쓰지 않습니다 (§2.8).
 - springdoc 은 `@JsonProperty(access=READ_ONLY)` 만으로도 OpenAPI 에 `readOnly: true` 를 냅니다. v3 의
   `@Schema(accessMode = READ_ONLY)` 는 같은 사실을 `@Schema` 만 읽는 도구에도 적어 둡니다.
@@ -790,7 +802,9 @@ cascade 타입: `ALL`, `PERSIST`, `MERGE`, `REMOVE`
 
 cascade 가 붙은 관계를 DTO 로 통째로 담으면(`member: QmMember @OneToOne @cascade(merge) @dtype(QmMemberDTO)`, 다른 도메인
 엔티티의 `List<...> @OneToMany @cascade`), 수정(DTO -> 엔티티) 때 요청이 보낸 행이 관계에 붙고 저장이 cascade 로 그 행까지
-씁니다. 3.0 규칙 엔진의 v3 번들(`jpa-service-access` 가 든 `jpa-springboot-v3`·`jpa-springboot-kt`·DDD·헥사고날)에서는
+씁니다. 3.0 코드의 `@OneToOne` 은 한 행에만 이어집니다: 관계가 지금 가진 행을 그 자리에서 바꾸거나 새 행을 만들고, 안쪽 DTO 의 키로 다른 행을 고르지 않습니다.
+이미 있는 행을 가리키려면 그 옆의 키(`memberMemberId`)를 보냅니다: 그때 안쪽 DTO 의 값은 쓰지 않습니다. (직접 쓴 DTO 에서 관계 옆에 둔 키는 보여 주기만 합니다.)
+3.0 규칙 엔진의 v3 번들(`jpa-service-access` 가 든 `jpa-springboot-v3`·`jpa-springboot-kt`·DDD·헥사고날)에서는
 **누가 쓸 수 있는지 정한 엔티티**(`@access`·`@owner`·`@password`·필드의 `@access(admin)` 이 있는 엔티티, `@signin` 엔티티 포함)로
 가는 cascade 관계를 DTO 에서 쓰지 않습니다 - 프로필을 고칠 수 있는 사람이 회원의 로그인이나 비밀번호(해시를 직접 만들어)를
 바꿀 수 있었기 때문입니다. 그 행은 자기 서비스(자기 API)로 고치고, DTO 가 함께 보내는 키(`memberMemberId`)는 전처럼 관계를
@@ -802,7 +816,7 @@ cascade would save the row past those checks. ...`. 생성(`POST`)도 같아서,
 
 DDD·헥사고날 번들에서 **같은 애그리거트의 멤버**는 루트와 함께 오는 것이 설계라 위 규칙에서 빠지고 루트를 통해 쓰입니다.
 다만 멤버에는 자기 서비스가 없어 루트의 서비스가 해시·검사하지 못하므로, 멤버의 `@password` 와 `@access(admin)` 필드는
-DTO 에서 쓰지 않고 빌드가 알려 줍니다(`QdAccount.secret is not written from a DTO: QdAccount is a member of QdCustomer's
+DTO 에서 쓰지 않고 - 루트가 멤버를 함께 쓰는 layered MyBatis·MongoDB 도 같습니다 - 빌드가 알려 줍니다(`QdAccount.secret is not written from a DTO: QdAccount is a member of QdCustomer's
 aggregate and arrives with it, and the root's service hashes a @password of only its own fields. Declare it on QdCustomer.`).
 그런 필드는 루트에 둡니다.
 
@@ -886,6 +900,7 @@ private String batchBatchId;         // 저장/수정 입력용 (FK id)
 - **FK id 필드(`batchBatchId`)**: 저장/수정 시 관계를 지정하는 입력 필드입니다
   (`필드명 + 참조엔티티 @id 필드명` 네이밍, 내부적으로 `em.getReference()`로 연결).
   참조 엔티티의 키가 `id`이면 `batchId`가 됩니다.
+- `@writeonly`를 붙인 관계는 받기만 하고 응답에 싣지 않습니다. 중첩 DTO도 FK id 필드도 응답에 나오지 않습니다.
 - 중첩 DTO 자체를 생성에서 제외하려면 `dto.yml`에 `@template`로 DTO를 직접 선언하세요
   (관계 필드는 자동 제외되며, 필요한 필드만 `@ref(관계필드.대상필드)`로 평탄화 선언 —
   blueprint `hr/model/dto.yml`의 `EmployeeDTO` 참고).
@@ -924,7 +939,7 @@ postPostId: number;
 
 - 저장 요청(`POST`, `@Valid @RequestBody`)은 `{"postPostId": 1, ...}`처럼 **FK id 필드를 보냅니다**.
   `postPostId`가 없으면 `@Valid` 검증에서 거절됩니다. 중첩 `post`는 보내지 않아도 됩니다.
-- 2.x(`build`/`elcore`)와 `jpa-springboot` 호환 출력은 이전과 같습니다: 중첩 `post`에 `@NotNull`과
+- 2.x 생성기와 `jpa-springboot` 호환 출력은 이전과 같습니다: 중첩 `post`에 `@NotNull`과
   `requiredMode=REQUIRED`가 붙고 `postPostId`에는 붙지 않습니다. 이 출력에서는 검증을 통과하는 데 `post`가,
   관계를 저장하는 데 `postPostId`가 필요하므로 요청은 둘 다 보내야 합니다.
 - **3.0.261022-rc1 이전 v3 출력에서 바뀐 점**: 이전에는 v3도 2.x처럼 중첩 `post`를 요구했습니다. 이제 `postPostId`만
@@ -1127,6 +1142,9 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
 
 `@expose` 엔티티에서 개별 필드에 `@search` 미지정시 타입 기반 자동 할당:
 - **String** -> `auto` (런타임에 값에 `%` 포함시 like, 아니면 eq)
+- **어느 응답도 온전히 보여 주지 않는 String** -> `eq`: 가려서 쓰는 값(`@Mask`), `@jsonignore`, 읽기 뷰가 없는 `@view`(jsonview 를 켰을 때), DTO 에서 뺀 필드
+  (`--`). 패턴으로 검색하면 값을 한 글자씩 알아낼 수 있기 때문입니다. `@search(...)` 를 직접 쓰면 그것을 따릅니다 (3.0 코드. 2.x 호환 출력은 `auto` 그대로).
+  일치 검색으로도 추측한 값이 맞는지는 확인할 수 있습니다. 짧거나 추측하기 쉬운 값은 `@searchBypass`(4.3)로 검색에서 빼세요.
 - **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`
 - **기타 타입** -> `eq`
 
@@ -1139,14 +1157,14 @@ else
 ```
 
 ### 3.4 between 특수 동작
-> **동작:** JPA · **안 됨:** MyBatis (mode: mybatis) - `col >= from AND col <= to`, LocalDate 의 To+1 일 없음 (생성 안 됨)
+> **동작:** 모든 모드 - MyBatis 와 MongoDB 는 `from <= col <= to` 로 비교하고, 찾는 행은 같습니다. 2.x 코드만 To 다음 날의 행도 답합니다
 
 SearchDTO에 `fieldNameFrom`, `fieldNameTo` 2개 필드 자동 생성.
 
 **LocalDate 특수 처리:**
-- From + To 모두 있으면: To에 **+1일** 적용 후 `between(from, to+1)` - 하루 끝까지 포함
+- From + To 모두 있으면: `greaterThanOrEqualTo(from)` 그리고 `lessThan(to+1)` - 첫날부터 마지막 날까지
 - From만 있으면: `greaterThanOrEqualTo(from)`
-- To만 있으면: To에 **+1일** 적용 후 `lessThan(to+1)` - 하루 끝 포함
+- To만 있으면: `lessThan(to+1)` - 마지막 날까지
 
 **LocalDate 외 타입:**
 - From + To 모두 있으면: `between(from, to)`
@@ -1156,7 +1174,7 @@ SearchDTO에 `fieldNameFrom`, `fieldNameTo` 2개 필드 자동 생성.
 ```yaml
 registDate: localDate @search(between)
 # -> SearchDTO: registDateFrom, registDateTo 필드 생성
-# -> LocalDate이므로 To+1일 자동 적용
+# -> 양 끝 날짜가 모두 범위에 들어감: from <= registDate <= to
 ```
 
 ### 3.4.1 isnull - 비어 있는지 검색 (폐기 예정: @searchFlag 사용)
@@ -1230,7 +1248,7 @@ endDateEmpty?: boolean;                              // ProjectSrchDTO.ts
   속성 `returnedDateEmpty`, 조건 `r.get("returnedDate")`.
 - `!` / `@notnull` 필드에는 의미가 없습니다 (`true` 는 늘 빈 결과). 경고는 아직 없습니다.
 - 3.0 규칙 엔진(`elcore3`)의 v3 번들(`jpa-springboot-v3`, `ddd-springboot`, `hexagonal-springboot`, Kotlin 판,
-  `ts-model`)에서 동작합니다. 2.x 생성기(`elcore`)와 2.x 호환 번들(`jpa-springboot`)은 `isnull` 을 모르는 값으로 보고
+  `ts-model`)에서 동작합니다. 2.x 생성기와 2.x 호환 번들(`jpa-springboot`)은 `isnull` 을 모르는 값으로 보고
   예전처럼 필드 타입 그대로의 같은 값 비교(`c.equal`)를 만듭니다 - 2.x 출력은 바뀌지 않습니다.
 
 ### 3.4.2 @searchFlag - 예/아니오 검색 조건
@@ -1326,7 +1344,7 @@ Kotlin 은 `var notReturned: Boolean? = null` 과 같은 `toSpec` (`c.isEmpty(r.
 - **MyBatis:** `isEmpty`/`isNotEmpty` 는 상대가 키로 갖는 컬렉션(`@OneToMany(mappedBy=...)`)이고 키가 컬럼 하나인 엔티티여야 합니다. 그 밖은 DSL 경고(`... is left out under mode: mybatis - ...`)와 함께 빠집니다 - 검색 DTO, TypeScript client, GET /schema/info 에서도 빠지므로, 쿼리가 묻지 않는 조건을 요청이 보낼 수 없습니다(나머지 조건만으로 검색·수정·삭제되는 일 방지).
 - **MongoDB:** 문서의 값, 임베디드 값의 값, 참조 - 펼친 id(`productCode: string(12) @ref(product.productCode)`)로도, `@search(isnull)` 처럼. 문서 안에 둔 멤버 하나(ddd, hexagonal: `vipProfile: VipProfile @OneToOne @searchFlag(noVip, isNull)` -> `Criteria.where("vipProfile").is(null)`). `isEmpty`/`isNotEmpty` 는 문서 안에 둔 멤버 배열. 그 밖은 MyBatis 처럼 DSL 경고와 함께 검색 DTO 에서도 빠집니다.
 - **GET /schema/info** (env.yml `config: schemaInfo: model`)는 `search.fields` 에 플래그마다 제 이름으로, 묻는 필드와 `true` 가 묻는 조건을 적습니다: `"notReturned": {"field": "returnedDate", "op": "isNull"}`. MyBatis·MongoDB 쿼리가 묻지 못하는 플래그는 검색 DTO 에 없으므로 여기에도 없습니다.
-- **2.x:** 2.x 생성기(`elcore`)와 2.x 호환 출력(`output = 'v2'`)은 플래그를 빼고 DSL 경고로 알립니다 - `elcore3` (v3) 로 생성합니다.
+- **2.x:** 2.x 생성기와 2.x 호환 출력(`output = 'v2'`)은 플래그를 빼고 DSL 경고로 알립니다 - `elcore3` (v3) 로 생성합니다.
 
 ### 3.5 List 필드 + eq = Join 생성
 
@@ -1421,6 +1439,9 @@ dto:
 
 `@template` 사용시 Entity의 `string(n)` 길이가 DTO에 자동 `@Size(max=n)` 반영.
 
+`--` 로 뺀 필드는 응답에 나오지 않고 요청으로 쓸 수도 없습니다. 생성할 때는 엔티티의 초깃값, 수정할 때는 저장된 값이 그대로 남습니다. 그래서 `@password` 나 `@access(admin)` 필드를 빼면 서비스가 검사할 것이 없습니다.
+`@owner` 필드는 빼도 생성할 때 로그인한 사용자가 소유자가 됩니다. `@signin` 엔티티의 역할 필드는 DTO 에 남겨 두세요. 로그인이 거기서 역할을 읽으므로, 빼면 세션에 역할이 없습니다(DSL 경고).
+
 **`@template(Order[...])` - 받을 필드.** 나머지를 `--` 로 하나씩 지우는 대신, 모델 이름 바로 뒤에 DTO 가 받을 필드를 적습니다:
 ```yaml
 dto:
@@ -1467,7 +1488,7 @@ entity:
 요청이 `sortCode` 를 보내면 그것이 이깁니다. Pet Store 상품 검색이 이름순으로 나오는 것을 `ShopFlowTest` 가 확인합니다.
 - 엔티티에 없는 속성을 적으면 DSL 경고(`@sort(...): x is not a field of Product`) 후 그 속성만 빠집니다 (정렬 400 방지).
 - `@sort` 가 없으면 예전처럼 정렬 없이 조회합니다.
-- 3.0 규칙 엔진(`elcore3`) 기능입니다. 2.x 생성기(`elcore`)는 `@sort` 를 읽지 않습니다.
+- 3.0 규칙 엔진(`elcore3`) 기능입니다. 2.x 생성기는 `@sort` 를 읽지 않습니다.
 
 #### 검색이 정렬할 수 있는 것 - 응답이 보여 주는 것만
 > **동작:** v3, Kotlin; JPA, MyBatis (mode: mybatis), MongoDB (mode: mongo); layered, ddd, hexagonal · **안 됨:** 2.x-compatible output (output = 'v2') 와 2.x generator - 예전처럼 어떤 속성으로든 정렬; env.yml 의 `interface.sortable` 이 런타임 것이 아닌 자신만의 인터페이스인 도메인 - 검사 안 함 (경고)
@@ -1585,8 +1606,8 @@ address: AddressDTO                             # DTO 타입 -> @Valid 자동 �
 > **Since: 2.1**
 
 ### 개요
-Jackson `@JsonView`를 활용하여 REST API 작업별(Create/Update/Read) DTO 필드 가시성을 제어합니다.
-하나의 DTO 클래스로 Create, Update, Read 작업에서 서로 다른 필드를 Swagger에 노출할 수 있습니다.
+DTO 클래스 하나로 생성, 수정, 모든 응답을 처리하고, 필드가 그중 어디에 쓰이는지는 `@view`로 적습니다.
+읽기 뷰가 없는 필드는 어떤 응답에도 나오지 않고, 작업이 읽지 않는 필드는 그 작업으로 저장되지 않습니다.
 
 ### DTO 메타 어노테이션: @jsonview
 
@@ -1602,7 +1623,7 @@ dto:
     meta: dto @template(Product) @jsonview(auto)
 ```
 
-Entity에서 자동 생성되는 DTO에도 적용 가능:
+Entity에 쓰면 그 Entity의 모든 DTO - 자동 생성된 것, 직접 선언한 것, `@searchResult` - 에 적용됩니다. DTO에 `@jsonview`를 따로 쓰면 그것을 따릅니다:
 ```yaml
 entity:
   Product:
@@ -1637,8 +1658,15 @@ fields:
 | `r` | `read` | 조회 응답에서 표시 | `@GetMapping`, 모든 응답 |
 
 **규칙**:
-- `@view` 없는 필드: 모든 View에서 표시 (기본 동작)
-- `@jsonview` 없는 DTO: 기존과 100% 동일한 코드 생성
+- `@view` 없는 필드: 셋 모두에 쓰임 (기본 동작)
+- `@jsonview` 없는 DTO: 기존과 100% 동일한 코드 생성. 여기에 쓴 `@view`는 효과가 없고 빌드가 이를 알림 (`@jsonview(false)`라고 쓰면 일부러 끈 것으로 봄)
+- `read`가 없으면 어떤 응답에도 나오지 않음 - 조회, 검색, 생성·수정·커맨드의 응답, `/me`, `/signin`, 내보내기, GraphQL
+- `create`나 `update`가 없으면 그 작업은 요청에 그 필드가 없는 것처럼 읽음(REST, GraphQL). 요청에 함께 담긴 멤버(주문의 라인)의 필드도 같고, 수정이 새로 추가하는 멤버는 생성처럼 읽음. 수정이 읽지 않는 필드는 `@primitive`, `@forceupdate`여도 저장된 값을 유지함. 생성이 읽지 않는 필수 필드 때문에 생성이 거절되지는 않으므로, `@default`를 주거나 서비스에서 채움
+- 뷰 이름이 아닌 값(`@view(admin)`)은 빌드를 멈춤. 누가 저장할 수 있는지는 `@access(admin)`으로 씀
+- Entity 필드를 다시 선언한 DTO 필드, 관계의 중첩 DTO와 그 키(`teamTeamId`)는 따로 쓰지 않으면 Entity 필드의 `@view`를 따름
+- 키와 버전(`@jpa:Version`)은 `@view`와 상관없이 수정이 읽음. 수정할 행을 찾고 확인하는 값이기 때문이며, 둘 다 `@view(read)`로 쓰면 됨
+- `@jsonview`를 쓴 값 객체(`@embeddable`)를 DTO가 그대로 담는 곳(ddd, hexagonal, MyBatis, MongoDB)에서는 그 필드의 `read`만 의미가 있음(값 객체는 통째로 보내므로). 값 객체의 DTO(레이어드 JPA의 `AddressDTO`, 또는 `@dtype`으로 지정한 것)는 셋 모두를 따름. 응답에 나오지 않는 필드를 수정 요청이 빠뜨리면 저장된 값을 유지하고, 그런 DTO에서 수정이 읽지 않는 필드도 같음
+- TypeScript 클라이언트와 `GET /schema/info`(`schemaInfo: model`)도 같게 알려 줌: 어떤 요청도 읽지 않는 필드는 `readOnly`이고, 생성이 읽지 않는 필드는 `required`가 아님
 
 ### 자동 추론 규칙 (@jsonview(auto))
 
@@ -1650,7 +1678,7 @@ fields:
 | `@updatable(false)` | ✅ | ❌ | ✅ | 수정 불가 필드 |
 | `@jpa:CreatedDate` | ❌ | ❌ | ✅ | 자동 주입 필드 |
 | `@jpa:LastModifiedDate` | ❌ | ❌ | ✅ | 자동 주입 필드 |
-| `@jpa:Version` | ❌ | ❌ | ✅ | 낙관적 잠금 |
+| `@jpa:Version` | ❌ | ✅ | ✅ | 낙관적 잠금: 수정은 읽은 버전을 다시 보냄 (2.x: 읽기만) |
 | `@formula(...)` | ❌ | ❌ | ✅ | 계산 필드 |
 | `@readonly` / `@noinput` | ❌ | ❌ | ✅ | 서버가 정하는 필드 (§2.2) |
 | `@writeonly` | ✅ | ✅ | ❌ | 쓰기 전용 |
@@ -1669,6 +1697,7 @@ elasticore:
 - `false`: 기본값. 개별 entity/dto에 `@jsonview` 설정하기 전까지 비활성화
 - `true`: 수동 모드. `@view` 지정 필요
 - `auto`: 전체 auto 모드. 모든 DTO에 자동 추론 적용
+- `true`와 `auto`는 컨트롤러 메서드에도 뷰를 쓰므로 Jackson 설정이 필요함(아래 주의사항). 메타 라인의 `@jsonview`는 설정이 필요 없음
 
 ### 생성 코드 예시
 
@@ -1678,19 +1707,24 @@ dto:
   ProductDTO:
     meta: dto @template(Product) @jsonview(auto)
     fields:
-      id: long @id @view(r)
+      id: long @id @sequence @view(r)
       name: string(100) @view(cru)
+      pin: string(6) @view(create)
       status: string(20) @view(ur)
       createdAt: datetime @view(r)
 ```
 
 **생성 결과 (DTO)**:
 ```java
-@JsonView(Views.Read.class)
+@JsonView({Views.Update.class, Views.Read.class})   // 수정할 행을 찾는 값
 private Long id;
 
-@JsonView({Views.Create.class, Views.Update.class, Views.Read.class})
+@JsonView({Views.Create.class, Views.Read.class, Views.Update.class})
 private String name;
+
+@JsonProperty(access=JsonProperty.Access.WRITE_ONLY)   // 읽기 뷰가 없음: 어떤 응답에도 나오지 않음
+@JsonView(Views.Create.class)
+private String pin;
 
 @JsonView({Views.Update.class, Views.Read.class})
 private String status;
@@ -1698,40 +1732,40 @@ private String status;
 @JsonView(Views.Read.class)
 private LocalDateTime createdAt;
 
-// @view 없는 필드는 @JsonView 미생성 → 모든 View에서 표시
+// @view 없는 필드는 @JsonView 미생성 → 모든 View에 쓰임
 private BigDecimal price;
 ```
 
 **생성 결과 (Controller)**:
 ```java
-@JsonView(Views.Read.class)
 @PostMapping
-public ProductDTO create(@JsonView(Views.Create.class) @Valid @RequestBody ProductDTO inputDto) { ... }
+public ProductDTO create(@Valid @RequestBody ProductDTO inputDto) {
+    return productService.save(RequestView.of(inputDto, Views.Create.class));
+}
 
-@JsonView(Views.Read.class)
 @PutMapping
-public ResponseEntity<ProductDTO> update(@JsonView(Views.Update.class) @RequestBody ProductDTO updateDto) { ... }
-
-@JsonView(Views.Read.class)
-@GetMapping("/{id}")
-public ResponseEntity<ProductDTO> findById(@PathVariable Long id) { ... }
+public ResponseEntity<ProductDTO> update(@RequestBody ProductDTO updateDto) {
+    return ResponseEntity.ok(productService.update(RequestView.of(updateDto, Views.Update.class)));
+}
 ```
 
 ### 주의사항
 - **ElastiCORE 2.1 이상** 필요 (`@jsonview`, `@view`, env.yml `jsonview` 설정 모두 해당)
-- **`spring.jackson.mapper.default-view-inclusion=true`를 application.yml에 반드시 명시 설정해야 함**
-  - ⚠️ Spring Boot의 기본값은 **false**입니다 (Spring의 `Jackson2ObjectMapperBuilder`가
-    `MapperFeature.DEFAULT_VIEW_INCLUSION`을 비활성화)
-  - false 상태에서 컨트롤러에 `@JsonView`가 적용되면 `@JsonView`가 없는 모든 필드가
-    요청/응답에서 **통째로 제외**되므로, jsonview 기능 사용 시 이 설정은 필수입니다
+- **메타 라인의 `@jsonview`는 Jackson 설정이 필요 없음**: 숨길 필드는 DTO가 스스로 숨기고, 컨트롤러에는 뷰를 쓰지 않음
+- **`config: jsonview: true` 또는 `auto`를 쓰면 application.yml에 `spring.jackson.mapper.default-view-inclusion=true`를 반드시 설정해야 함**
+  - 이때는 컨트롤러 메서드에 뷰가 붙고(`@JsonView(Views.Read.class)`), Swagger에 뷰마다 스키마가 따로 나옴(`ProductDTO_Create`)
+  - ⚠️ Spring Boot의 기본값은 **false**이고, 그대로 두면 뷰를 쓰지 않은 모든 필드가 **통째로 빠짐**: 페이지 응답은 `{}`, 중첩 DTO는 빈 객체가 되고,
+    생성 요청은 보낸 필드를 잃음
   ```yaml
-  # application.yml (jsonview 기능 사용 시 필수)
+  # application.yml (config: jsonview 사용 시 필수)
   spring:
     jackson:
       mapper:
         default-view-inclusion: true
   ```
 - `@view`와 기존 `@readonly`/`@writeonly`는 독립적으로 동작
+- `@writeonly`와 마찬가지로, DTO를 `ObjectMapper`로 JSON으로 바꾸는 Java 코드(요청 본문을 만드는 테스트 등)에서도 읽기 뷰가 없는 필드는 빠짐: JSON이나 맵을 직접 작성할 것
+- 2.x 생성기는 메타 라인의 `@jsonview`에도 컨트롤러에 뷰를 붙이므로 설정이 필요하고, 2.x 호환 출력(`output = 'v2'`)은 `config: jsonview`일 때만 붙임. 둘 다 전체 이름 하나만 쓰면 글자 단위로 읽음(`create`에는 `r`이 있음) - 그쪽에서는 글자로 쓸 것
 - springdoc-openapi v2.0+ (Spring Boot 3) 또는 v1.7+ (Spring Boot 2) 필요
 
 ---
@@ -1799,7 +1833,7 @@ port:
 ### 검색 조건 선택
 - **정확한 코드/ID 검색**: `eq` 또는 `=` (기본값)
 - **텍스트 부분 검색**: `like` (v3 모드는 대소문자 무시, 레이어드 Java 는 구분), `%_%` (항상 구분), `%__%` (항상 무시)
-- **날짜 범위**: `between` (LocalDate는 자동 +1일 포함)
+- **날짜 범위**: `between` (양 끝이 모두 범위에 들어감)
 - **다중 선택 필터**: `in`
 - **숫자 비교**: `>=`, `<=`, `>`, `<` (v3 모드에서는 `gte`, `lte`, `gt`, `lt` 도 같음. 2.x 호환 모드는 기호만)
 - **같지 않음**: `!=` 또는 `ne` (v3 모드 전용)
@@ -1853,7 +1887,7 @@ fields:
 |-----------|--------|-----|
 | UUID 키 | `string @id @genid` | `uuid` 는 타입이 아닙니다. 길이를 주면(`string(36)`) UUID 가 아니라 ElastiCORE ID 가 만들어집니다 (위 `@genid` 절) |
 | JSON 문서 | `json` | `String` + `columnDefinition = "json"` |
-| 큰 문자열 | `clob` | `String`, 행 안의 긴 문자열: PostgreSQL text, Oracle clob, SQL Server varchar(max) - 한글은 UTF-8 collation 으로 (3.0 규칙 엔진). 2.x(`build`/`elcore`)는 매핑하지 않으므로 `text` 를 씁니다 |
+| 큰 문자열 | `clob` | `String`, 행 안의 긴 문자열: PostgreSQL text, Oracle clob, SQL Server varchar(max) - 한글은 UTF-8 collation 으로 (3.0 규칙 엔진). 2.x 생성기는 매핑하지 않으므로 `text` 를 씁니다 |
 | 바이너리 | `blob` | `byte[]`, 행 안의 긴 바이트: PostgreSQL bytea, Oracle blob. JSON 에서는 base64 (3.0 규칙 엔진 전용) |
 
 `json`·`blob`·`clob` 은 3.0.260925 부터 지원하는 타입입니다. 그 이전 버전에서는 `private json metadata;` 처럼
@@ -1966,36 +2000,36 @@ fields:
 
 어느 모드에서도 같은 결과를 원하면 기호를 쓰세요.
 
-### 8.6 between 검색과 LocalDate +1일 동작
-> **동작:** JPA · **안 됨:** MyBatis (mode: mybatis) - `col >= from AND col <= to`, LocalDate 의 To+1 일 없음 (생성 안 됨)
+### 8.6 날짜와 시각의 between 검색
+> **동작:** 모든 모드. 2.x 코드(`output = 'v2'`)만 To 다음 날의 행도 답합니다
 
-`@search(between)`에서 **LocalDate 타입만** 특수 처리됩니다. To 값에 자동으로 +1일을 적용하여 하루 끝까지 포함합니다.
+`@search(between)` 은 양 끝을 모두 포함합니다. 날짜라면 마지막 날 전체이고, 시각이라면 그 순간까지이므로 하루의 끝 시각을 보내야 합니다.
 
 ```yaml
 entity:
   Order:
     fields:
-      orderDate: date @search(between)       # LocalDate - automatic +1 day to 'To'
-      createDateTime: datetime @search(between)  # LocalDateTime - no +1 day
+      orderDate: date @search(between)       # LocalDate - From to To, both days included
+      createDateTime: datetime @search(between)  # LocalDateTime - From to To, to the second
 ```
 
 생성되는 Specification 로직:
 ```java
-// LocalDate: To+1 applied
+// LocalDate: before the day after To
 if(orderDateFrom != null && orderDateTo != null) {
-    LocalDate adjustedTo = orderDateTo.plusDays(1);  // +1 day
-    return sp.and((r,q,c) -> c.between(r.get("orderDate"), orderDateFrom, adjustedTo));
+    LocalDate dayAfter = orderDateTo.plusDays(1);
+    return sp.and((r,q,c) -> c.greaterThanOrEqualTo(r.get("orderDate"), orderDateFrom)).and((r,q,c) -> c.lessThan(r.get("orderDate"), dayAfter));
 }
 
-// LocalDateTime: No adjustment
+// LocalDateTime: the values as given
 if(createDateTimeFrom != null && createDateTimeTo != null) {
     return sp.and((r,q,c) -> c.between(r.get("createDateTime"), createDateTimeFrom, createDateTimeTo));
 }
 ```
 
 #### 주의사항
-- **LocalDate 타입**: 2024-01-01 ~ 2024-01-31 검색시 자동으로 2024-02-01 00:00:00까지 포함
-- **LocalDateTime 타입**: 입력값 그대로 사용, +1일 적용 안됨
+- **LocalDate 타입**: 2024-01-01 ~ 2024-01-31 검색은 그 31일을 답함 (3.0.261221 까지의 JPA 코드는 2024-02-01 도 답함)
+- **LocalDateTime 타입**: 입력값 그대로 사용. 마지막 날 전체라면 `2024-01-31 23:59:59`
 - **숫자/기타 타입**: 입력값 그대로 사용
 
 ### 8.7 권장사항 요약
@@ -2004,7 +2038,7 @@ if(createDateTimeFrom != null && createDateTimeTo != null) {
 2. **DSL 타입**: DSL 가이드 값 타입 표에 있는 타입만. `uuid` 는 타입이 아님 (UUID 키는 `string @id @genid`)
 3. **필드명**: SQL 예약어로 된 테이블·컬럼 이름은 3.0 코드가 생성할 때 알림 - `@table` / `@column` 으로 다른 이름을 줌 (8.3)
 4. **검색 연산자**: 3.2 의 연산자만 사용. 비교는 기호(`>`, `<=`)가 모든 모드에서 같음 (키워드·`!=` 는 v3 모드만, 8.5)
-5. **between + LocalDate**: +1일 자동 적용 이해 필요
+5. **between**: 양 끝이 모두 범위에 들어감. datetime 으로 하루 전체를 찾으려면 그날의 끝 시각을 보냄
 6. **@audited**: 생성 후 관계 필드 `@NotAudited` 검증 필수
 7. **코드 생성 후 검증**: 항상 컴파일 후 오류 확인
 
@@ -2130,7 +2164,7 @@ SalesOrder:
 사용 사례:
 - **기준정보(마스터 데이터)**: 품목·거래처·코드 - meta `@editable`
 - **업무 루트의 메모·연락처** 같은 부가 정보 - 필드 `@editable`
-- **초안 편집**: 확정 전까지 요청으로 바꾸는 품목 줄 - 컬렉션 `@editable` (+ 서비스에서 상태 검사)
+- **초안 편집**: 확정 전까지 요청으로 바꾸는 품목 줄 - 컬렉션 `@editable` (+ 서비스에서 상태 검사). 보낸 줄이 어느 줄을 바꾸는지는 규칙 가이드 "요청에 실린 멤버"
 
 ```yaml
 SalesOrder:
@@ -2225,7 +2259,7 @@ public class OrderInvariants {
 `OrderItemRemovalCheck` 리스너가 멤버 행이 지워질 때(flush) 루트의 불변식을 남은 상태로 검사합니다 -
 마지막 품목을 지우는 저장은 거절됩니다. `replaceItems` 로 전부 바꾸는 것은 flush 때 이미 채워져 있으므로
 허용되고, 루트 자체를 지우는 것도 허용됩니다. 멤버에 루트를 가리키는 필드가 없으면(단방향 관계) 이 검사를
-만들 수 없어 빌드가 DSL 경고를 냅니다 - 관계를 양방향(`mappedBy`)으로 매핑하세요.
+만들 수 없어 빌드가 DSL 경고를 냅니다 - 관계를 양방향(`mappedBy`)으로 매핑하세요. 개수 상한(`items.size < 10`, `@maxsize`)은 멤버가 들어올 때도 검사합니다.
 
 `ts-model` 번들을 쓰면 브라우저에도 `OrderInvariants.ts` 가 생깁니다 - `violations(order)` 와 `isValid(order)`, 강제가 아니라 폼의 사전 확인입니다.
 
@@ -2335,6 +2369,15 @@ PurchaseOrder:
 
 연산 이름: `read`(조회·검색), `create`, `update`, `delete`, 그리고 명령 이름(`ship`, `cancel`...).
 **적지 않은 연산은 `admin`** 입니다 (`*=user` 로 기본값 지정). `@access` 가 없으면 아무것도 검사하지 않습니다.
+연산을 하나도 적지 않은 `@access` 는 `@access(*=admin)` 이고, DSL 경고가 납니다. 엔티티마다 한 번만 쓰세요. 한 줄에 두 번 쓰면 빌드가 멈춥니다.
+
+검색과 export 는 `read` 를 따르고, 일괄 수정과 일괄 삭제는 `update` 와 `delete` 를 따릅니다. `search`, `export`, `updateBatch` 처럼
+`@expose(methods=...)` 에만 있는 이름은 여기서 연산이 아니며, `@access` 에 쓰면 빌드가 멈춥니다. 연산도 엔티티의 명령도 아닌 다른 이름은
+DSL 경고를 받고, 비슷한 이름이 있으면 함께 알려 줍니다 (`delte`: `Did you mean delete?`). 그런 항목은 직접 쓴 코드가 물어볼 때만 효력이 있습니다.
+
+**`@extend` 로 상속할 때.** 상속한 *필드*의 규칙은 자식의 서비스에서도 자기 필드와 똑같이 적용됩니다. `@password` 는 해시로 저장하고,
+`@access(admin)` 필드는 관리자만 바꾸며, 자식의 `@owner` 가 상속한 필드를 가리켜도 됩니다. 부모의 *meta 줄*은 상속되지 않습니다. `@access` 와
+`@owner` 는 자식에도 적으세요. `@access` 가 있는 부모 아래에서 `@access` 없는 자식은 DSL 경고를 받습니다.
 
 **역할 이름, `|` 와 `&`.** 수준 자리에 세션의 역할 - `@signin` 엔티티 역할 필드의 상수(아래 "세션에는 행의 키와 역할이" 참고) - 도
 적을 수 있고, 단어를 `|`(어느 하나) 와 `&`(둘 다) 로 묶습니다. `&` 가 `|` 보다 먼저 묶이고, 괄호는 없으며,
@@ -2387,8 +2430,9 @@ Ticket:
 CurrentUser.runAsSystem(() -> customers.save(admin));
 ```
 
-다른 엔티티의 **행 전체**(중첩 DTO)는 보유 엔티티를 읽을 수 있는 모든 사람이 그 엔티티도 읽을 수 있을 때 실립니다: `read=user` 는 `read=user` 를, 역할이나 `owner` 는 `user` 를, `read=MANAGER` 는 `read=MANAGER` 를 담고, 어떤 수준도 `owner` 를 담지 못합니다.
-그렇지 않으면 빌드가 그 필드를 빼고 경고합니다: `read=user` 인 주문이 `read=owner` 인 고객을 담으면 식별자 `customerId` 만 남습니다.
+다른 엔티티의 **행 전체**(중첩 DTO)는 보유 엔티티를 읽을 수 있는 모든 사람이 그 엔티티도 읽을 수 있을 때 실립니다: `read=user` 는 `read=user` 를, 역할이나 `owner` 는 `user` 를, `read=MANAGER` 는 `read=MANAGER` 를 담고, 어떤 수준도 `owner` 를 담지 못합니다. 한 행이든 목록(`List<ReportDTO>`)이든, 같은 도메인이든 다른 도메인이든 같습니다.
+그렇지 않으면 빌드가 그 필드를 빼고 경고합니다: `read=user` 인 주문이 `read=owner` 인 고객을 담으면 식별자 `customerId` 만 남습니다 (목록에는 식별자가 없음).
+보유 엔티티와 같은 애그리거트의 멤버는 자기 `@access` 가 없으면 함께 실립니다. API 가 없는 멤버에는 `@access` 를 쓰지 마세요. 썼더라도 보유 엔티티를 읽을 수 있는 모든 사람이 그 수준을 통과하면 멤버 목록은 그대로 실리고 저장됩니다(주문 `read=owner`, 주문 항목 `read=owner`). 더 엄격한 수준이면 목록이 빠집니다. DTO 에만 선언하고 직접 채우는 목록은 그대로 둡니다.
 3.1 부터의 기본 동작입니다 (`config: nestedRows: readers`, 3.0 의 선택 설정). env.yml 에 `config: nestedRows: public` 을 쓰면 도메인 전체가 3.0 의 기본 동작 - 읽기 수준이 `public` 인 엔티티의 행만 실음 - 을 유지하고, 그 때문에 빠지는 행의 경고가 이 설정을 알려 줍니다 (env 가이드 6-5).
 모두가 읽을 수는 없는 엔티티의 행은 읽기 응답(단건 조회, 검색, export)에만 실리고, 생성·수정·커맨드·`me()`·로그인 응답에서는 `null` 입니다 - 이들은 다른 수준을 검사하기 때문입니다. `Coverage @access(read=MANAGER, create=user)` 와 `Product @access(read=MANAGER)` 에서 일반 사용자가 coverage 를 생성하면 응답에 product 가 없습니다. 식별자는 남습니다.
 중첩 DTO 는 들어오는 방향으로는 쓰이지 않습니다: 생성이나 수정 요청에 실린 행은 cascade 가 있어도 참조 행을 바꾸지 않으며, 식별자는 여전히 관계를 가리킵니다.
@@ -2396,15 +2440,18 @@ CurrentUser.runAsSystem(() -> customers.save(admin));
 `@access` 문법 오류(`read=owners`, `read=owner|`, 엔티티에 `@access(admin)`)는 빌드 경고로 알려 줍니다 - 그대로 두면
 애플리케이션이 시작하지 않습니다 (대문자로 시작하는 단어는 역할 이름이라 위처럼 검사함: `read=MANGER`). 규칙 엔진(`elcore3`)에서 `jpa-service-access` 가 없는 번들(2.x 호환 번들 등)로
 `@access`·`@owner`·`@password` 를 쓰면 아무것도 검사·해시되지 않으므로 빌드 경고가 납니다.
-**2.x 생성기(`elcore`, 어노테이션 프로세서)는 이 어노테이션들을 처리하지 않습니다** - 3.0 규칙 엔진을 쓰세요.
+**2.x 생성기(`output = 'v2'`, 어노테이션 프로세서)는 이 어노테이션들을 처리하지 않습니다** - 3.0 규칙 엔진을 쓰세요.
 
 생성되는 서비스 테스트(`testCode: true`, Kotlin - v3 Java 는 쓰지 않음)는 접근 규칙이 있는 엔티티에 `RunAsSystemExtension` 을 붙여
 애플리케이션 자신으로 실행합니다. 권한 자체를 시험하는 테스트는 이 확장 없이 사용자로 로그인해서 씁니다.
 `testCode: "contract"` 는 그런 테스트를 API 로 씁니다: 각 항목이 들이는 호출자와 거부하는 호출자 (env 가이드 6.2.1).
 
 필드에 `@access(admin)` 을 붙이면 **관리자만 쓰는 필드** 입니다. 다른 사람이 보낸 값은 생성 시 엔티티
-기본값(`@default`)으로, 수정 시 행의 현재 값으로 바뀝니다. 이 필드는 DTO 에 기본값을 두지 않아, 관리자가
+기본값(`@default`)으로, 수정 시 행의 현재 값으로 바뀝니다. 다른 `@default` 처럼 DTO 는 기본값을 갖지 않아, 관리자가
 다른 필드만 고칠 때 기본값이 실려 와 덮어쓰지 않습니다. 소유자 필드도 수정으로 바꿀 수 없습니다.
+필드에 쓸 수 있는 수준은 이것뿐입니다. 필드에 `@access(none)`, `@access(MANAGER)`, `@access(update=admin)` 을 쓰면 빌드가 멈춥니다.
+관계에 쓰면 어느 행을 가리킬지를 관리자만 정합니다(`team: Team @ManyToOne @access(admin)`). 다른 사람이 보낸 행과 키(`teamTeamId`, ddd 와 hexagonal 에서는 `teamId`)는 받지 않고, 수정할 때는 저장된 키가 그대로 남습니다. `@joinBy(teamNo)` 를 쓰면 `teamNo` 필드도 따로 표시하지 않아도 관리자만 정합니다.
+엔티티 자신의 필드에 쓰세요. 검사는 엔티티의 서비스가 하므로, 값 객체(`@embeddable`)의 필드나 엔티티 필드에는 없는데 DTO 필드에만 쓴 경우에도 빌드가 멈춥니다.
 
 ```yaml
 Customer:
@@ -2766,7 +2813,13 @@ password: string(255)! @password      # 해시 길이를 담을 만큼 (PBKDF2 �
 ```
 
 - 요청으로 받은 비밀번호는 **모든 쓰기 경로에서 해시로만** 저장 (기본 PBKDF2-SHA256, `PasswordHasher` 빈으로 교체).
+- 엔티티 자신의 필드에 쓰세요. 값 객체(`@embeddable`)의 필드나 엔티티 필드에는 없는데 DTO 필드에만 쓴 경우에는 해시할 서비스가 없어서 빌드가
+  멈춥니다. 직접 쓴 코드로 해시한다면 DTO 필드에는 `@writeonly` 를 쓰세요.
 - 응답·검색·DTO 복사에 나오지 않음 (`@writeonly` 와 같음), TypeScript 에서 optional.
+- 두 표시는 그 엔티티 필드를 나타내는 모든 DTO 필드에 적용됩니다. 요청을 검사하려고 DTO 에 다시 선언한 필드(`password: string(100)! @length(min=8)`)도,
+  관계를 거쳐 `@writeonly` 값을 읽는 필드(`card: string @ref(member.cardNo)`)도 같습니다. 표시를 다시 쓸 필요는 없습니다.
+- `@jsonignore` 는 요청에서도 필드를 빼므로 이어받지 않습니다. 그런 필드를 DTO 에 다시 선언하면 응답에 나오고 DSL 경고가 납니다.
+  받기만 하고 보여 주지 않으려면 DTO 필드에 `@writeonly` 를, 요청과 응답 모두에서 빼려면 `@jsonignore` 를 쓰세요.
 - `@login` 과 `@password` 가 함께 있으면 CoreService·유스케이스에 `authenticate(login, password)` 생성 - 행, 또는
   로그인이 없거나 두 행 이상이거나 비밀번호가 틀리면 비어 있음. 없는 로그인도 같은 해시 비용을 치러 응답 시간으로 계정
   존재를 알 수 없음.
@@ -2793,7 +2846,8 @@ PurchaseOrder:
 
 - 둘 다 요청으로 쓸 수 없는 필드입니다 (DTO 에서 읽기 전용, 매퍼가 쓰지 않음 - `@editable` 엔티티에서도).
 - `@compute` 가 다른 `@compute` 를 쓰면 그 필드를 먼저 선언하세요 (거꾸로면 빌드 경고).
-- `@snapshot` 은 값이 비었을 때만 채웁니다 - 이후 상품 가격이 바뀌어도 주문 줄은 그대로.
+- `@snapshot` 은 값이 비었을 때만 채웁니다 - 이후 상품 가격이 바뀌어도, `PUT` 으로 그 줄을 되돌려 보내도 주문 줄은 그대로.
+  줄이 가리키는 품목(`itemId`)을 바꿔 보내면 새 품목에서 다시 가져옵니다.
   참조한 행이 없으면 404 (`Item 99 does not exist`, 코드 `reference.OrderLine.item`).
 - `@compute` 는 저장할 때마다 다시 계산합니다. 피연산자 중 하나가 null 이면 결과도 null.
 - **`@formula` 와 다릅니다**: `@formula("...")` 는 DB 가 계산하는 Hibernate SQL 식입니다.
@@ -2881,7 +2935,7 @@ Post:
 - 빌드가 멈추는 경우: `@safe` 에 다른 값; `@plain` 이 없는 필드, 긴 문자열이 아닌 필드, html 필드 자신을 가리킴;
   html 이 아닌 필드의 `@safe`·`@plain`; 애그리거트의 멤버나 값 객체(`@embeddable`)의 html 필드 -
   그것은 루트의 서비스가 저장하고 거르지 않습니다; 2.x 호환 출력; 그리고 요청이 보낸 것을 그대로 저장할
-  2.x 생성기(`elcore`).
+  2.x 생성기.
 - 서비스가 행을 거른 뒤에 넣은 값(`beforeSave` 안이나 리포지터리를 통해)은 걸러지지 않습니다: 값을 넣은 뒤에 엔티티에 쌍을
   넘깁니다, `entity.cleanContent(html -> cleanContent(entity, html), html -> plainContent(entity, html))`.
   `entity.cleanHtml()` 은 그것을 부르는 코드를 위해 남아 있습니다: 모든 html 필드에 생성된 기본값(`@safe`, `@plain`)을 적용하고,
@@ -3009,7 +3063,7 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 - unique 컬럼은 지운 행의 값을 그대로 가지므로 새 행이 그 값을 쓸 수 없습니다.
 - 복합 키, `@rollup` 엔티티, 단일 테이블 상속(`@discriminator`), `@abstract(entity)` 의 하위 클래스에만 둔 `@deleted`, 테이블을 가진 부모(`@abstract(entity)` 루트 말고)에서 물려받은 `@deleted` 는
   빌드가 멈춥니다. JPA 에서 요청이 키를 주는 엔티티는 버전(`@jpa:Version`)이 있어야 합니다 - 없으면 빌드가 멈춥니다.
-- layered MyBatis 서비스는 수정할 때 컬렉션을 갈아 끼웁니다: 이때 `@deleted` 멤버의 예전 살아 있는 행은 아예 지워집니다.
+- 수정 요청이 더는 보내지 않는 멤버도 같은 방식으로 지웁니다: `@deleted` 면 행에 시각을 남깁니다 - layered MyBatis 도 같습니다.
 
 | 쓰임 | YAML |
 |---|---|

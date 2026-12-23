@@ -557,6 +557,119 @@ datasets:
     nonportable_extensions:
       - vendor_name: ELASTICORE
         data: {"entity": "OrderItem", "domain": "shop"}
+  - name: Offer
+    source: shop_offer
+    primary_key: [offer_id]
+    fields:
+      - name: offer_id
+        expression:
+          sql: "offer_id"
+        datatype: Integer
+      - name: name
+        expression:
+          sql: "name"
+        datatype: String
+      - name: price
+        expression:
+          sql: "price"
+        datatype: Decimal
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Offer", "domain": "shop"}
+  - name: Quote
+    source: shop_quote
+    primary_key: [quote_id]
+    fields:
+      - name: quote_id
+        expression:
+          sql: "quote_id"
+        datatype: Integer
+      - name: title
+        expression:
+          sql: "title"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Quote", "domain": "shop"}
+  - name: QuoteLine
+    source: shop_quote_line
+    primary_key: [line_id]
+    fields:
+      - name: line_id
+        expression:
+          sql: "line_id"
+        datatype: Integer
+      - name: quote_quote_id
+        expression:
+          sql: "quote_quote_id"
+        datatype: Integer
+        description: "quote -> Quote"
+      - name: price
+        expression:
+          sql: "price"
+        datatype: Decimal
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"snapshot": "offer.price"}
+      - name: quantity
+        expression:
+          sql: "quantity"
+        datatype: Integer
+      - name: phone
+        expression:
+          sql: "phone"
+        datatype: String
+      - name: checked_by
+        expression:
+          sql: "checked_by"
+        datatype: String
+      - name: offer_offer_id
+        expression:
+          sql: "offer_offer_id"
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "QuoteLine", "domain": "shop"}
+  - name: QuoteLabel
+    source: shop_quote_label
+    primary_key: [label_no]
+    fields:
+      - name: label_no
+        expression:
+          sql: "label_no"
+        datatype: String
+      - name: quote_quote_id
+        expression:
+          sql: "quote_quote_id"
+        datatype: Integer
+        description: "quote -> Quote"
+      - name: text
+        expression:
+          sql: "text"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "QuoteLabel", "domain": "shop"}
+  - name: Remark
+    source: shop_remark
+    primary_key: [remark_id]
+    description: "remark"
+    fields:
+      - name: remark_id
+        expression:
+          sql: "remark_id"
+        datatype: Integer
+      - name: writer_id
+        expression:
+          sql: "writer_id"
+        datatype: Integer
+      - name: text
+        expression:
+          sql: "text"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Remark", "domain": "shop", "owner": "writerId", "access": {"*": "admin", "create": "user", "delete": "owner", "read": "owner", "update": "owner"}}
   - name: Shipment
     source: shop_shipment
     primary_key: [shipment_id]
@@ -650,6 +763,21 @@ relationships:
     to: Product
     from_columns: [product_product_id]
     to_columns: [product_id]
+  - name: QuoteLine_quote
+    from: QuoteLine
+    to: Quote
+    from_columns: [quote_quote_id]
+    to_columns: [quote_id]
+  - name: QuoteLine_offer
+    from: QuoteLine
+    to: Offer
+    from_columns: [offer_offer_id]
+    to_columns: [offer_id]
+  - name: QuoteLabel_quote
+    from: QuoteLabel
+    to: Quote
+    from_columns: [quote_quote_id]
+    to_columns: [quote_id]
 nonportable_extensions:
   - vendor_name: ELASTICORE
     data: {"generator": "ElastiCORE", "domains": ["billing", "catalog", "shop"]}

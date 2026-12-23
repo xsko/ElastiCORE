@@ -17,9 +17,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * The Jackson 2 module (Spring Boot 3) that writes a {@link Mask} field masked. elasticore-springboot4 has the same
- * class on Jackson 3. Spring Boot registers a Module bean with the application's ObjectMapper; a field without
- * {@link Mask}, or one that already names its own serializer, is written as before.
+ * The Jackson 2 module (Spring Boot 3) that writes a {@link Mask} field masked, and the masked parts of a value object.
+ * elasticore-springboot4 has the same class on Jackson 3. Spring Boot registers a Module bean with the application's
+ * ObjectMapper; a field without {@link Mask}, or one that already names its own serializer, is written as before.
  */
 @Configuration(proxyBeanMethods = false)
 public class MaskJackson {
@@ -37,10 +37,11 @@ public class MaskJackson {
             public List<BeanPropertyWriter> changeProperties(
                     SerializationConfig config, BeanDescription beanDesc, List<BeanPropertyWriter> properties) {
                 for (BeanPropertyWriter property : properties) {
-                    Mask mask = property.getAnnotation(Mask.class);
-                    if (mask != null && !property.hasSerializer()) {
-                        property.assignSerializer(new MaskSerializer(mask));
-                    }
+                    List<Mask> masks = MaskedParts.masks(
+                            property.getAnnotation(Mask.class), property.getAnnotation(Mask.List.class));
+                    if (masks.isEmpty() || property.hasSerializer()) continue;
+                    Mask whole = MaskedParts.whole(masks);
+                    property.assignSerializer(whole != null ? new MaskSerializer(whole) : new PartsSerializer(masks));
                 }
                 return properties;
             }
@@ -77,6 +78,23 @@ public class MaskJackson {
                 if (c.inArray()) return true;
             }
             return false;
+        }
+    }
+
+    /** A value object written as ever, but for its masked parts ({@link Mask#part()}). */
+    static final class PartsSerializer extends StdSerializer<Object> {
+
+        private final transient List<Mask> masks;
+
+        PartsSerializer(List<Mask> masks) {
+            super(Object.class);
+            this.masks = masks;
+        }
+
+        @Override
+        public void serialize(Object value, JsonGenerator gen, SerializerProvider provider) throws IOException {
+            Object shown = MaskedParts.shown(value, masks, MaskSerializer.inList(gen, provider));
+            provider.defaultSerializeValue(shown, gen);
         }
     }
 }

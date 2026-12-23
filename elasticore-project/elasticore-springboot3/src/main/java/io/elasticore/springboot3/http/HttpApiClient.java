@@ -25,6 +25,7 @@ import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.web.util.DefaultUriBuilderFactory;
 import org.springframework.web.util.UriBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -330,7 +331,7 @@ public class HttpApiClient {
             // A GET carries the object in its query only: no body (issue 517).
             return configureRequest(
                             requestSpec.uri(uriBuilder -> {
-                                URI uri = withQuery(uriBuilder, pathOnly, mergedParams);
+                                URI uri = withQuery(uriBuilder, pathOnly, Collections.emptyMap(), mergedParams);
                                 log.debug("HTTP[GET] URI: {}", uri);
                                 return uri;
                             }),
@@ -347,7 +348,8 @@ public class HttpApiClient {
             MultiValueMap<String, String> query = pathQuery(pathParts.length > 1 ? pathParts[1] : null);
 
             return configureRequest(
-                            requestSpec.uri(uriBuilder -> withQuery(uriBuilder, basePath, query)),
+                            requestSpec.uri(
+                                    uriBuilder -> withQuery(uriBuilder, basePath, Collections.emptyMap(), query)),
                             sendObj,
                             headerMapList,
                             mediaType)
@@ -406,10 +408,14 @@ public class HttpApiClient {
      * strictly - '+' as %2B, '{' as %7B, '%' once - as a Spring HTTP service client encodes
      * it (issue 517). Put into the URI template itself, as before, '+' stayed and the server
      * read it as a space, and "{x}" was read as a variable.
+     *
+     * @param pathValues the value of each {name} the path holds, encoded the same way: '/' is
+     *                   %2F and '?' is %3F, so a value stays one segment of the path
      */
-    static URI withQuery(UriBuilder uriBuilder, String path, MultiValueMap<String, String> query) {
+    static URI withQuery(
+            UriBuilder uriBuilder, String path, Map<String, ?> pathValues, MultiValueMap<String, String> query) {
         uriBuilder.path(path);
-        Map<String, Object> values = new HashMap<>();
+        Map<String, Object> values = new HashMap<>(pathValues);
         for (Map.Entry<String, List<String>> entry : query.entrySet()) {
             for (String value : entry.getValue()) {
                 if (value == null) {
@@ -524,6 +530,37 @@ public class HttpApiClient {
     public static <V, T> Mono<ResponseEntity<T>> exchangeResponseEntity(HttpMethod httpMethod, String url, String path, V sendObj, ParameterizedTypeReference<T> responseType,
                                                                         List<Map<String, String>> headerMapList, HttpAuthProvider provider, String contentType,
                                                                         boolean ignoreSSL, String proxyHost, int proxyPort, HttpTimeoutConfig timeout) {
+        return exchangeResponseEntity(
+                httpMethod,
+                url,
+                path,
+                Collections.emptyMap(),
+                sendObj,
+                responseType,
+                headerMapList,
+                provider,
+                contentType,
+                ignoreSSL,
+                proxyHost,
+                proxyPort,
+                timeout);
+    }
+
+    /** The call of a port method: its path holds {name}s, whose values are encoded as {@link #withQuery} does. */
+    static <V, T> Mono<ResponseEntity<T>> exchangeResponseEntity(
+            HttpMethod httpMethod,
+            String url,
+            String path,
+            Map<String, ?> pathValues,
+            V sendObj,
+            ParameterizedTypeReference<T> responseType,
+            List<Map<String, String>> headerMapList,
+            HttpAuthProvider provider,
+            String contentType,
+            boolean ignoreSSL,
+            String proxyHost,
+            int proxyPort,
+            HttpTimeoutConfig timeout) {
         Object inputObject = sendObj;
         if (provider != null) {
             if (headerMapList == null) {
@@ -538,7 +575,15 @@ public class HttpApiClient {
         if (contentType != null) {
             mediaType = MediaType.parseMediaType(contentType);
         }
-        return exchangeResponseEntity(httpMethod, createWebClient(url, ignoreSSL, proxyHost, proxyPort, timeout), path, inputObject, responseType, headerMapList, mediaType);
+        return exchangeResponseEntity(
+                httpMethod,
+                createWebClient(url, ignoreSSL, proxyHost, proxyPort, timeout),
+                path,
+                pathValues,
+                inputObject,
+                responseType,
+                headerMapList,
+                mediaType);
     }
 
     /**
@@ -559,19 +604,33 @@ public class HttpApiClient {
     public static <V, T> Mono<ResponseEntity<T>> exchangeResponseEntity(
             HttpMethod httpMethod, WebClient webClient, String path, V sendObj,
             ParameterizedTypeReference<T> responseType, List<Map<String, String>> headerMapList, MediaType mediaType) {
+        return exchangeResponseEntity(
+                httpMethod, webClient, path, Collections.emptyMap(), sendObj, responseType, headerMapList, mediaType);
+    }
+
+    private static <V, T> Mono<ResponseEntity<T>> exchangeResponseEntity(
+            HttpMethod httpMethod,
+            WebClient webClient,
+            String path,
+            Map<String, ?> pathValues,
+            V sendObj,
+            ParameterizedTypeReference<T> responseType,
+            List<Map<String, String>> headerMapList,
+            MediaType mediaType) {
 
         WebClient.RequestBodyUriSpec requestSpec = webClient.method(httpMethod);
 
         if (httpMethod == HttpMethod.GET) {
-            // Parse path to separate base path and query parameters (same logic as exchange method)
-            URI inputUri = URI.create(path);
+            // Parse path to separate base path and query parameters (same logic as exchange method).
+            // The braces of a {name} are no URI text: written encoded, getPath() gives them back.
+            URI inputUri = URI.create(path.replace("{", "%7B").replace("}", "%7D"));
             String pathOnly = inputUri.getPath();
             MultiValueMap<String, String> mergedParams = getQueryParams(sendObj, inputUri);
 
             // A GET carries the object in its query only: no body (issue 517).
             return configureRequest(
                             requestSpec.uri(uriBuilder -> {
-                                URI uri = withQuery(uriBuilder, pathOnly, mergedParams);
+                                URI uri = withQuery(uriBuilder, pathOnly, pathValues, mergedParams);
                                 log.debug("HTTP[GET] ResponseEntity URI: {}", uri);
                                 return uri;
                             }),
@@ -591,7 +650,7 @@ public class HttpApiClient {
             MultiValueMap<String, String> query = pathQuery(pathParts.length > 1 ? pathParts[1] : null);
 
             return configureRequest(
-                            requestSpec.uri(uriBuilder -> withQuery(uriBuilder, basePath, query)),
+                            requestSpec.uri(uriBuilder -> withQuery(uriBuilder, basePath, pathValues, query)),
                             sendObj,
                             headerMapList,
                             mediaType)
@@ -1001,6 +1060,45 @@ public class HttpApiClient {
             String proxyHost, int proxyPort, HttpTimeoutConfig timeout) {
 
         RestTemplate restTemplate = createRestTemplateForMultipart(ignoreSSL, proxyHost, proxyPort, timeout);
+        URI uri = restTemplate.getUriTemplateHandler().expand(url);
+        return sendMultipart(restTemplate, httpMethod, uri, multipartRequest, headerMapList, responseType);
+    }
+
+    /**
+     * The multipart call of a port method, its address encoded as the other calls' is: the path's {name}s
+     * and the query's values by {@link #withQuery}. RestTemplate, given the address as text, encodes a '%'
+     * that is an encoding already.
+     */
+    static <T> T sendMultipartWithRestTemplate(
+            HttpMethod httpMethod,
+            String url,
+            String path,
+            Map<String, ?> pathValues,
+            MultipartRequest multipartRequest,
+            List<Map<String, String>> headerMapList,
+            Class<T> responseType,
+            boolean ignoreSSL,
+            String proxyHost,
+            int proxyPort,
+            HttpTimeoutConfig timeout) {
+
+        RestTemplate restTemplate = createRestTemplateForMultipart(ignoreSSL, proxyHost, proxyPort, timeout);
+        String[] pathParts = path.split("\\?", 2);
+        URI uri = withQuery(
+                new DefaultUriBuilderFactory(url).builder(),
+                pathParts[0],
+                pathValues,
+                pathQuery(pathParts.length > 1 ? pathParts[1] : null));
+        return sendMultipart(restTemplate, httpMethod, uri, multipartRequest, headerMapList, responseType);
+    }
+
+    private static <T> T sendMultipart(
+            RestTemplate restTemplate,
+            HttpMethod httpMethod,
+            URI url,
+            MultipartRequest multipartRequest,
+            List<Map<String, String>> headerMapList,
+            Class<T> responseType) {
 
         // Build multipart body
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();

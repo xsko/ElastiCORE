@@ -191,7 +191,7 @@ config:
 > **3.0 규칙 엔진(`elcore3` - 플러그인의 기본값)은 `jpa`, `mybatis`, `mongo` 코드를 씁니다**(`mongo` 는 레이어드
 > Java 만 - 2.4 절). 셋 다 없는 도메인(`mode: uml` 단독 등)은 `elcore3` 가 아무 소스도 쓰지 않고 거절하므로, 그런
 > 프로젝트는 `elasticore { output = 'v2' }` 로 2.x 생성기를 씁니다(빌드가 `elcore` 를 부름). 함께 적은 `uml`·`dsl` 은
-> `elcore3` 가 쓰지 않고 경고만 냅니다 - 그 산출물은 `./gradlew elcore` 로 만듭니다. 저장 방식을 여럿 적으면(`jpa,mongo`)
+> `elcore3` 가 쓰지 않고 경고만 냅니다 - 그 산출물은 2.x 코드를 유지하는 빌드가 씁니다. 저장 방식을 여럿 적으면(`jpa,mongo`)
 > jpa, mybatis, mongo 순으로 앞의 것 하나를 씁니다(한 도메인은 한 저장 방식).
 
 ### 2.3 MyBatis 모드 (3.0)
@@ -277,9 +277,9 @@ SQL Server 의 `UNIQUE` 는 NULL 을 하나만 받으므로, 값이 없어도 �
     Oracle 의 IN 한도). 주문 한 페이지와 주문줄은 세 문장입니다. 순서는 대상의 키 순서입니다.
   - **애그리거트의 멤버**(서비스·API 가 없는 `OrderLine` 처럼 `@root` 아닌 엔티티)는 루트와 함께 씁니다: 루트 DTO 가
     `@dtype(List<OrderLineDTO>)` 로 줄을 싣고(`@Valid` - 줄의 `@min(1)` 도 검사), 저장할 때 함께 insert, 수정 요청에 줄이
-    있으면 이전 줄을 지우고 새로 씀, 루트를 지우면 줄을 먼저 지웁니다(JPA 의 cascade·orphanRemoval). 멤버는 서비스 없이
-    매퍼(`OrderLineRepository`)만 생성됩니다. 줄을 바꾸는 수정은 줄을 새로 쓰므로, DB 가 만드는 줄 키는 매번 새 값입니다
-    (다른 테이블이 줄 키를 가리키면 그 수정은 409). `lines: []` 는 줄을 모두 지웁니다(검증이 허락할 때).
+    있으면 보낸 줄이 키로 가리키는 행은 update, 나머지 줄은 insert, 아무도 가리키지 않은 행은 delete, 루트를 지우면 줄을 먼저
+    지웁니다(JPA 의 cascade·orphanRemoval). 멤버는 서비스 없이 매퍼(`OrderLineRepository`)만 생성됩니다. 남는 줄은 키와 버전,
+    요청이 실을 수 없는 값을 그대로 지닙니다(규칙 가이드 "요청에 실린 멤버"). `lines: []` 는 줄을 모두 지웁니다(검증이 허락할 때).
     멤버 안의 컬렉션(줄의 하위 목록)은 거절합니다 - 루트는 한 단계까지 씁니다.
   - 다른 루트의 컬렉션(`Category.products`)은 읽기만 합니다 - 그 행은 자기 서비스로 씁니다. 애그리거트 안이라도
     자기 서비스(`@expose`·`@service`)가 있는 엔티티는 그쪽으로만 씁니다.
@@ -657,11 +657,13 @@ config:
       telNumber: string(20) @env:maskphone   # 010-1234-5678 -> 010-****-5678
       name:      string(50) @env:maskname    # 홍길동 -> 홍*동
 ```
-- `@dto:` 이므로 `@Mask` 는 DTO 필드에만 붙고, 엔티티와 DB 에는 값이 그대로 저장된다.
+- `@dto:` 이므로 `@Mask` 는 DTO 필드에만 붙고, 엔티티와 DB 에는 값이 그대로 저장된다. 엔티티 필드에 쓴 마스크는 그 엔티티의 모든 DTO 에 적용되고, 요청을 검사하려고 DTO 에 다시 선언한 필드(`telNumber: string(20)! @length(min=9)`)도 같다. DTO 필드에 마스크를 따로 쓰면 그것을 따른다.
+- `@ref` 로 읽는 필드는 값을 그대로 보여 준다(주문 DTO 의 `tel: string @ref(customer.telNumber)`). 가려야 하면 그 DTO 의 필드에 마스크를 쓴다.
+- 값 객체(`@embeddable`)의 필드에 쓰면 그 값을 담는 DTO 필드마다 `@Mask(value = MaskType.PHONE, part = "phone")` 가 붙어(`private Address home`) 모든 모드에서 그 부분을 가린다. 마스크의 옵션과 scope 도 함께 붙는다. 값 객체를 DTO 로 담는 레이어드 JPA 에서는 그 DTO(`AddressDTO`)의 필드에 붙는다. 값 클래스에는 아무것도 붙지 않으므로 이벤트, 아웃박스, 포트의 요청에는 값이 그대로 나간다. 포트로 보내기만 하는 DTO 도 가리지 않는다. 엔티티나 값 객체를 그대로 응답으로 쓰는 직접 짠 코드는 가려지지 않는다.
 - Jackson 모듈은 런타임이 스스로 등록한다(Boot 3 은 Jackson 2, Boot 4 는 Jackson 3). 생성되는 DTO 는 둘 다 같다.
-- `MaskType`: `PHONE`(가운데 묶음), `EMAIL`(로컬 부분 앞 두 글자만), `NAME`(첫 글자와 끝 글자만), `PLATE`(끝 숫자 네 개), `CARD`(앞뒤 네 자리만), `RRN`(앞 일곱 자리만).
-- 가리는 것은 응답 JSON 뿐이고 요청은 보낸 그대로 읽는다. 본인과 관리자도 가린 값을 받는다.
-- 읽은 DTO 를 그대로 다시 보내도 된다: 3.0 코드의 수정(`PUT`, `PUT /batch`; JPA, MyBatis, MongoDB, Java, Kotlin)은 가린 필드의 글자를 저장된 값을 가린 것 - `@encrypt` 면 복호화한 값 - 과 비교해 같으면 저장된 값을 그대로 둔다. 그 밖의 글자는 저장하고, 생성은 보낸 그대로 저장한다. 필드는 클래스 이름 `io.elasticore.springboot3.mask.Mask`(또는 `runtimePackages` 가 바꾼 이름)로 찾는다. 지켜지지 않는 곳: 조건 수정(`updateBySpecification`), 매퍼를 직접 부르는 직접 짠 코드. 인자가 `MaskType` 상수가 아닌 `@Mask` 는 DSL 경고(`... names no MaskType constant - an update writes the field as sent, masked text included`)를 내고, 수정은 그 필드를 보낸 그대로 저장한다.
+- `MaskType`: `PHONE`(세 묶음 중 가운데를 가림; 다르게 쓴 번호는 앞 세 자리와 끝 네 자리만 보임), `EMAIL`(로컬 부분 앞 두 글자만 보임), `NAME`(첫 글자와 끝 글자만 보임), `PLATE`(끝 숫자 네 개를 가림), `CARD`(앞뒤 네 자리만 보임), `RRN`(앞 일곱 자리만 보임). 공백이나 구분자, 전각 숫자로 써도 가려지는 자리는 같다.
+- 가리는 것은 응답 - REST, 내보내기, GraphQL - 이고 요청은 보낸 그대로 읽는다. 본인과 관리자도 가린 값을 받는다.
+- 읽은 DTO 를 그대로 다시 보내도 된다: 3.0 코드의 수정(`PUT`, `PUT /batch`; JPA, MyBatis, MongoDB, Java, Kotlin)은 가린 필드의 글자를 저장된 값을 가린 것 - `@encrypt` 면 복호화한 값 - 과 비교해 같으면 저장된 값을 그대로 둔다. 그 밖의 글자는 저장하고, 생성은 보낸 그대로 저장한다. 필드는 클래스 이름 `io.elasticore.springboot3.mask.Mask`(또는 `runtimePackages` 가 바꾼 이름)로 찾는다. 지켜지지 않는 곳: 조건 수정(`updateBySpecification`), 매퍼를 직접 부르는 직접 짠 코드. 멤버의 가린 글자(주문 줄의 전화번호)는 매퍼가 쓰는 곳 어디서든 보낸 줄이 키로 가리키는 멤버의 값과 비교한다. 인자가 `MaskType` 상수가 아닌 `@Mask` 는 DSL 경고(`... names no MaskType constant - an update writes the field as sent, masked text included`)를 내고, 수정은 그 필드를 보낸 그대로 저장한다.
 
 **옵션이 있는 모양, 직접 만든 클래스, 목록에서만 가리기** (3.1 부터; issue 355, 392 - `@Mask` 의 런타임 옵션이며 DSL 단어가 아니다; JPA, MyBatis, MongoDB; Java, Kotlin; 모든 아키텍처):
 ```yaml
@@ -703,7 +705,7 @@ config:
   }
   ```
   `서울특별시 강남구 테헤란로 123` -> `서울특별시 강남구 **** ***`; `경기도 성남시 분당구 판교역로 166` -> `경기도 성남시 분당구 **** ***`; `경기도 화성시 동탄대로 1` -> `경기도 화성시 **** *`; `세종특별자치시 한누리대로 2130` -> `세종특별자치시 ***** ****` (런타임 테스트가 이 넷을 확인한다).
-- `scope = MaskScope.LIST`: 값이 어느 깊이에서든 JSON 배열 안에 쓰일 때 - 목록·페이지 응답, 한 건 응답 안의 목록(회사 응답 안의 담당자들) - 와 내보내기(`POST .../export`, CSV, .xlsx)에서 가린다. 한 건 응답(`GET .../{id}`, 생성·수정의 응답)은 그대로 보여 준다. 기본값은 `ALWAYS` 다. `LIST` 는 보여 주는 방식일 뿐 접근 제어가 아니다: 한 건을 읽을 수 있는 사람은 값을 그대로 본다 - 누가 읽을 수 있는지는 `@access` 로 정한다. 직접 짠 코드가 먼저 트리로 바꾼 값(`valueToTree`, 한 건의 `convertValue`)은 그때 정해진다: 나중에 그 트리를 목록에 넣어도 그대로 보인다.
+- `scope = MaskScope.LIST`: 값이 어느 깊이에서든 JSON 배열 안에 쓰일 때 - 목록·페이지 응답, 한 건 응답 안의 목록(회사 응답 안의 담당자들) - 와 내보내기(`POST .../export`, CSV, .xlsx)에서 가린다. GraphQL 응답도 목록 안이면 같다. 한 건 응답(`GET .../{id}`, 생성·수정의 응답)은 그대로 보여 준다. 기본값은 `ALWAYS` 다. `LIST` 는 보여 주는 방식일 뿐 접근 제어가 아니다: 한 건을 읽을 수 있는 사람은 값을 그대로 본다 - 누가 읽을 수 있는지는 `@access` 로 정한다. 직접 짠 코드가 먼저 트리로 바꾼 값(`valueToTree`, 한 건의 `convertValue`)은 그때 정해진다: 나중에 그 트리를 목록에 넣어도 그대로 보인다.
 - 왕복: 수정은 돌려받은 값을, 응답이 쓴 것과 같은 함수 - DTO 필드의 `@Mask` 를 읽는 `Masks.of(dto.getClass(), "field")` - 로 가린 저장값과 비교한다. 목록에서 돌려보낸 행에도 가린 글자가 오므로 범위와 관계없이 비교한다. `@Mask(MaskType.X)` 만 쓰면 생성 코드는 지금처럼 `MaskType.X.apply(...)` 이므로 옵션을 쓰지 않는 프로젝트는 생성 결과가 그대로다. 응답, 내보내기, 수정은 한 함수 `Masks.of(Mask)` 로 가린다.
 - 모양이 읽지 않는 옵션(`PHONE` 의 `head`, `DIGITS` 의 `keep`, `using` 옆의 모양 옵션)이나 음수는 필드를 짚는 DSL 경고다. 빌드는 계속되고, 런타임은 음수를 0 으로 읽는다.
 
@@ -737,13 +739,14 @@ config:
   jsonview: auto  # false(기본) | true | auto
 ```
 
-- **용도**: Jackson @JsonView 기반 DTO 필드 가시성 제어
+- **용도**: 생성, 수정, 응답에 각각 어떤 DTO 필드를 쓸지 Jackson @JsonView로 제어. 엔티티나 DTO 하나에만 쓸 때는 메타 라인에 `@jsonview`를 쓸 것
 - **기본값**: `false`
 - **사용 가능 값**: `false`, `true`, `auto`
 - **설명**:
   - `false`: 비활성화 (기본). 개별 entity/dto에 `@jsonview` 지정 시에만 활성화
   - `true`: 수동 모드. DTO 필드에 `@view` 어노테이션 필요
   - `auto`: 자동 모드. 기존 어노테이션(@id, @genid, @jpa:CreatedDate 등)에서 가시성 자동 추론
+  - `true`와 `auto`는 컨트롤러에 뷰를 쓰므로 `spring.jackson.mapper.default-view-inclusion=true`가 필수. 메타 라인의 `@jsonview`는 설정이 필요 없음
 
 **사용 예시**:
 ```yaml
@@ -891,7 +894,7 @@ config:
   `@template(...)`, 엔티티의 `@extend(...)` - 직접 쓴 코드가 import 하는 클래스(다른 컨텍스트 이벤트의 리스너,
   `elasticore-dsl-guide.md` 8장)는 아닙니다. 두 도메인에 같은 이름이 있으면 어느 쪽인지 정할 수 없어 검사하지 않습니다
   (로더가 경고: 타입 이름은 모든 도메인에서 하나뿐 - 하나의 이름을 바꾸세요). 3.0 규칙 엔진(`elcore3`)이 생성 전에 검사하고, 실패하면 모든 문제를 한 번에 말한 뒤 빌드를 멈춥니다.
-  2.x 생성기(`elcore`)는 `context:` 를 읽지 않습니다.
+  2.x 생성기는 `context:` 를 읽지 않습니다.
 - **컨텍스트 지도**: 어느 도메인이든 `context:` 를 적으면 `blueprint/context-map.md` 가 생깁니다 (Mermaid 그림 —
   GitHub 에서 그대로 보임). 화살표는 쓰이는 쪽(upstream)에서 쓰는 쪽으로, 건너가는 타입·이벤트 이름이 붙습니다.
   `elasticore-template-ddd` 의 `catalog`·`shop`·`billing` 이 예시입니다 (`billing` 이 `shop:OrderPlaced` 를 받음).
@@ -926,6 +929,7 @@ config:
   `Long`·`BigDecimal`·`Date`·`DateTime`·`Money` 같은 스칼라가 모두 클래스를 따릅니다. 이어서 `graphql/` 아래의 모든 `.graphqls`를
   (직접 쓴 파일 포함) 하나의 스키마로 빌드해 보고, 빌드되지 않으면 파일과 이유를 출력하고 빌드를 멈춥니다.
   검색 입력(`members(search)`)에서는 입력 타입 이름이 다른 클래스의 것과 겹칠 속성(`Role`과 `RoleDTO`의 `RoleInput`)을 빼고 그렇다고 알립니다. REST 검색은 그 속성을 받습니다.
+- REST가 보여 주지 않는 것은 GraphQL도 보여 주지 않습니다: `@Mask` 필드(값 객체의 필드 포함)는 가린 값으로 응답하고, 읽기 뷰가 없는 필드(`@view`)는 타입에 넣지 않습니다. 직접 짠 `@SchemaMapping`으로 응답하는 필드는 그 코드에서 가려야 합니다.
 - 거부는 GraphQL 오류가 되고, `extensions`에 REST와 같은 상태와 코드를 담습니다: `NOT_FOUND` 404, `FORBIDDEN` 403, `BAD_REQUEST` 400,
   `CONFLICT` 409(중복, 오래된 버전, 커맨드를 허용하지 않는 상태), `UNPROCESSABLE` 422. 데이터베이스나 MongoDB가 거부한
   것은 종류만 말합니다 - 코드 `unique`, `referenced`, `required`, `check`, `conflict`, `stale`과 REST API와 같은 문장. SQL,
@@ -967,11 +971,11 @@ DSL 이 선언한 것을 프로젝트 자신의 API 로 확인하는 테스트. 
 | DSL 이 말하는 것 | 테스트 |
 |---|---|
 | `states:` 의 이동 | 나열한 각 상태에서 허용: 2xx, 상태가 바뀌고 들어간 상태의 `@stamp` 가 채워짐; 행이 도달할 수 있는 다른 각 상태에서 거부: 409 `state.<Entity>.<field>.<command>`. 새 행은 `initial` 에서 시작. 참조의 키를 담는 필드와 같은 이름·타입인 명령 파라미터(`board: Board` 의 `boardId`)에는 테스트가 먼저 만든 행의 키를 - 그 행이 필요한 행이 만들듯이 - 보낸다 |
-| `!` (필수) | null 로 보내면: 400, 그 필드, `NotNull` |
+| `!` (필수) | null 로 보내면: 400, 그 필드, `NotNull` - `@default` 가 있는 필드는 빼고: 생성 요청이 보내지 않아도 됩니다 |
 | `string(n)`, `@length` | n 자는 통과, n + 1 자는 거부: 400 `Size` (최소 길이가 있으면 그것도) |
 | `@min`, `@max` | 경계값은 통과, 한 단계 넘으면 거부: 400 `Min` / `Max` (소수 타입은 `DecimalMin` / `DecimalMax`) |
 | `@pattern` | 식에서 만들어 - 그 식으로 확인한 - 값은 통과, 맞지 않는 값은 거부: 400 `Pattern`. 비밀번호 규칙 - `^` 다음 lookahead `(?=.*X)`: 각 X 의 문자를 담은 값은 통과, 나머지 식에는 맞지만 하나를 빠뜨린 값은 거부 |
-| `@notblank`, `@email` | 텍스트는 통과, 공백뿐인 텍스트(`"   "`)는 거부: 400 `NotBlank`; 주소는 통과, `@` 를 뺀 그 주소는 거부: 400 `Email` |
+| `@notblank`, `@email` | 텍스트는 통과, 공백뿐인 텍스트(`"   "`)는 거부: 400 `NotBlank` (`@default` 가 있는 필드는 `Pattern`); 주소는 통과, `@` 를 뺀 그 주소는 거부: 400 `Email` |
 | `@past`, `@future` | date, datetime, timestamp 에서: 1년 전(후)은 통과, 반대쪽으로 지금을 넘은 값은 거부 - date 는 이틀(요청 중 자정이 지나도 넘은 채로), datetime·timestamp 는 하루: 400 `Past` / `Future` (`PastOrPresent`, `FutureOrPresent`) - 테스트가 실행될 때의 시계로 |
 | `@minsize(n)` | 멤버 n 개는 통과, n - 1 개는 거부: 400 `Size` |
 | `@invariant` | `price > 0`, `items.size > 0`, `notNull`, `notEmpty`: 경계는 통과, 하나 넘으면 거부: 422 `invariant.<Entity>.<rule>` |
@@ -1159,7 +1163,7 @@ config:
   nestedRows: public       # 3.0 의 기본 동작 유지: 누구나 읽을 수 있는 엔티티의 중첩 DTO 만 (3.1 부터 기본값: readers)
 ```
 
-- `readers` (3.1 부터의 기본값; 3.0 의 선택 설정, issue 321) - 다른 엔티티의 행 전체(중첩 DTO, `product: Product @dtype(ProductDTO)`)는
+- `readers` (3.1 부터의 기본값; 3.0 의 선택 설정, issue 321) - 다른 엔티티의 행 전체(중첩 DTO, `product: Product @dtype(ProductDTO)`, 또는 그 목록. 다른 도메인도 같음)는
   보유 엔티티를 읽을 수 있는 모든 사람이 그 엔티티도 읽을 수 있을 때 실립니다 (`read=MANAGER` 는 `read=MANAGER` 를, `read=user` 는 `read=user` 를 담고, `owner` 는 무엇도 담지 못함).
   읽기 응답(단건 조회, 검색, export)에 실리고 정렬도 되며, 생성·수정·커맨드·`me()`·로그인 응답에서는 `null` 입니다 (CoreService 의
   `withoutCarriedRows`). 요청에 실린 행은 참조 행을 쓰지 않습니다. 3.0 에서 `nestedRows: readers` 를 쓴 프로젝트는 그대로 동작하며, 그 줄은 지워도 됩니다.
@@ -1804,7 +1808,7 @@ V..183010__add_order_remark.sql                    하나이고, memo 는 없음
 | 상황 | 할 일 |
 |---|---|
 | `schema-state.json` 이 없는데 마이그레이션이 있다 | 버전 관리에서 상태 파일을 되살립니다 |
-| 이미 직접 쓴 Flyway 이력이 있는 프로젝트에서 처음 켠다 | DB 가 지금 모델과 같은지 확인하고 한 번 `./gradlew elcore -PddlBaseline` - 첫 마이그레이션 없이 상태만 지금 모델로 씁니다. 이력이 `db/migration/{db}/` 에 있어도, Spring Boot 기본 위치인 `db/migration` 바로 아래에 있어도 같습니다 - baseline 없이 켜면 빌드가 멈춥니다(그 아래 폴더에 쓴 첫 마이그레이션이 모든 테이블을 다시 만들 것이므로) |
+| 이미 직접 쓴 Flyway 이력이 있는 프로젝트에서 처음 켠다 | DB 가 지금 모델과 같은지 확인하고 한 번 `./gradlew build -PddlBaseline` - 첫 마이그레이션 없이 상태만 지금 모델로 씁니다. 이력이 `db/migration/{db}/` 에 있어도, Spring Boot 기본 위치인 `db/migration` 바로 아래에 있어도 같습니다 - baseline 없이 켜면 빌드가 멈춥니다(그 아래 폴더에 쓴 첫 마이그레이션이 모든 테이블을 다시 만들 것이므로) |
 | 기본 위치의 이력에 DB 가 둘 이상 | 빌드가 멈춥니다 - `classpath:db/migration` 은 아래 폴더를 모두 읽어 한 DB 에 다른 DB 의 마이그레이션까지 실행합니다. 이력을 DB 마다 `db/migration/{db}/` 로 옮기고 `locations` 를 `classpath:db/migration/{vendor}` 로 한 뒤 `-PddlBaseline` |
 | `schema-state.json` 을 읽을 수 없다 (병합 충돌 표시) | 두 브랜치가 각자 마이그레이션을 썼습니다. 마이그레이션은 둘 다 두고, 상태는 나중 것의 것을 택한 뒤 다시 빌드합니다 |
 | `databases` 에서 뺐던 DB 를 다시 넣었다 | 그 DB 폴더의 이력을 손으로 지금 모델까지 맞춘 뒤, 상태 파일의 `databases` 에 그 DB 를 더합니다 |
@@ -1820,7 +1824,7 @@ V..183010__add_order_remark.sql                    하나이고, memo 는 없음
 넘겨받은 뒤 마이그레이션이 만든 외래키·인덱스는 이름이 맞으므로 그대로 실행됩니다. baseline 뒤에 `databases` 에 더한
 DB 도 `init` 이 모델의 이름으로 만들므로 그 DB 의 마이그레이션은 그대로 실행됩니다(상태의 `takenOverOn` 이 넘겨받은 DB 를 적습니다). 이 기능 전에(3.0.261030-rc6 까지)
 `-PddlBaseline` 으로 시작한 상태에는 넘겨받은 이름이 없습니다 - DB 가 지금 모델과 같을 때 `schema-state.json` 을 지우고
-`./gradlew elcore -PddlBaseline` 을 한 번 더 돌리면 적힙니다.
+`./gradlew build -PddlBaseline` 을 한 번 더 돌리면 적힙니다.
 
 **도메인별로 다르게** - 그 도메인의 `env.yml` 에서 필요한 것만 덮어씁니다.
 
@@ -1844,7 +1848,7 @@ config:
 반영합니다. Envers(`@Audited`) 의 감사 테이블과 `revinfo` 도 쓰며(`rev` 는 Hibernate 처럼 H2·SQL Server 에서 identity 컬럼, PostgreSQL·Oracle 에서 `revinfo_seq`), `application.yml` 의
 `audit_table_suffix` 같은 설정을 읽습니다. 2.x 코드를 지키는 프로젝트(`output = 'v2'`)는 `elcoreDdl` 작업이 `elcore` 뒤에 쓰고, 빌드가 컴파일 전에 생성할 때(`generateBeforeCompile`, 기본 켬)만 `processResources` 전에도 씁니다.
 테이블을 생성된 소스에서 읽으므로, 코드를 생성하기 전에 `elcoreDdl` 을 돌리면(생성 소스를 git 에서 빼 둔 새 체크아웃) 빌드가
-멈추고 소스가 없거나 컬럼을 읽지 못한 엔티티를 알려 줍니다 - `elcore3`(또는 `elcore`)을 먼저 돌리십시오.
+멈추고 소스가 없거나 컬럼을 읽지 못한 엔티티를 알려 줍니다 - `elcore` 를 먼저 돌리십시오.
 타입이 풀리지 않는 필드(`pinnedMemo: PinnedKind` 같은 오타)는 컬럼이 없습니다. 마이그레이션 이력(`schema-state.json`)에 그 컬럼이 있으면 마이그레이션을 쓰지 않고 상태도 그대로 둡니다 - 경고가 필드를 짚어 줍니다. 그래서 지금 컬럼을 지웠다가 타입을 고친 뒤 다시 추가하는 일이 없습니다. `schema-{db}.sql` 은 읽은 모델대로 씁니다.
 
 확인: ElastiCORE 의 JPA 샘플 넷(2.x·헥사고날·Kotlin·펫스토어)이 이 DDL 로 만든 테이블에서 Hibernate
@@ -2009,7 +2013,7 @@ elasticore:
 
 ### 12.1 Gradle 설정 필수 단계
 
-사용자의 프로젝트 `build.gradle` 파일의 `elcore` 태스크에서 `-Pdomain` 옵션을 전달해야 한다.
+Gradle 플러그인은 이 옵션을 전달한다. `build.gradle` 에 손으로 쓴 `elcore` 태스크라면 `-Pdomain` 옵션을 직접 전달해야 한다.
 기존 `-Pmode` 포워딩과 동일한 패턴으로 다음 3줄을 추가한다:
 
 ```groovy
@@ -2042,7 +2046,7 @@ task elcore(type: JavaExec) {
 ```bash
 ./gradlew elcore -Pmode=valid -Pdomain=hr
 ```
-`hr` 도메인만 DSL 검증을 실행하고, 검증 오류 시 빌드 실패한다.
+`hr` 도메인만 DSL 검증을 실행하고, 검증 오류 시 빌드 실패한다. (2.x 코드만: 3.0 코드의 점검은 프로젝트 전체를 읽으므로 `-Pdomain` 을 거절한다.)
 
 ### 12.3 동작 세부
 

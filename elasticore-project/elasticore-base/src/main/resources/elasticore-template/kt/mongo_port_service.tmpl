@@ -122,7 +122,7 @@ open class ${className}(
         if (${pkPresent} && ${cmdRef}.existsById(${pkDtoInfo}))
             throw DuplicateKeyException("${entityClassName} " + ${pkDtoInfo} + " already exists; update it instead")
         // A non-null DTO maps to a non-null entity; the mapper is declared for both.
-        val entity = ${mapperName}.toEntity(dto)!!${createVersionReset}
+        val entity = ${mapperName}.toEntity(dto)!!${createVersionReset}${createIdReset}
         ${htmlCleanCreate}
         ${deriveBeforeSave}
         beforeSave(entity, dto)

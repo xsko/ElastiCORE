@@ -4,6 +4,7 @@ import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.core.LabelTranslations;
 import io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter;
 import io.elasticore.base.model.pub.rules.base.HtmlRules;
+import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
 import io.elasticore.base.model.pub.rules.ddd.DddStateRules;
 
@@ -53,6 +54,8 @@ public final class FieldFacts {
         if (f.hasDslAny("readonly", "noinput", "behavior", "statefield", "snapshot", "compute", "formula"))
             return false;
         if (f.dslValue("ref") != null || f.systemManaged()) return false;
+        // What neither a create nor an update reads: @view(read).
+        if (!JsonViews.in(JsonViews.CREATE, f) && !JsonViews.in(JsonViews.UPDATE, f)) return false;
         // The state and a stamp of a lifecycle a layered CoreService writes (issue 320).
         if (io.elasticore.base.model.pub.rules.base.ServiceStateRules.lifecycleField(f.entity(), f)) return false;
         // A stamp is the lifecycle's to write - where there is one to write it (a split root).
@@ -64,9 +67,12 @@ public final class FieldFacts {
         return !writable(f);
     }
 
-    /** Whether a request must carry the field: a writable field the DSL marks required ("!"). */
+    /**
+     * Whether a request must carry the field: a writable field the DSL marks required ("!"). Not one a create does not
+     * read (@view(update,read)): the server asks no create for it either.
+     */
     public static boolean required(FieldSpec f) {
-        return writable(f) && f.required();
+        return writable(f) && f.required() && JsonViews.in(JsonViews.CREATE, f);
     }
 
     /** The most characters a writable text may hold, or null: string(30), @length(max=30). */

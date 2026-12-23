@@ -26,6 +26,15 @@ enumeration:
       ACTIVE: ACT, Active
       MOVED:  MOV, Moved
 
+  InviteStatus:
+    meta: enum @db(code) @json(code)
+    fields:
+      code:  string(3) @code
+      label: string(20)
+    enum:
+      SENT:     SNT, Sent
+      ACCEPTED: ACC, Accepted
+
 entity:
   # Roots of their own, each pointing to the post by its id.
   Post:
@@ -108,6 +117,59 @@ entity:
       move:
         phone: string(20)
 
+  # An invitation to write for the board. @jsonview on the meta line puts @view in force: the code is sent when the
+  # invitation is made and no answer shows it again, the inviter is said once, the reply only later, and what the
+  # server counts by no request. InviteViewApiTest reads every answer there is, REST and GraphQL.
+  Invite:
+    meta: entity @root @expose(20, methods="create,read,search,update,delete,export") @jsonview
+    fields:
+      inviteId: long @id @sequence @view(read)
+      code:     string(20)! @view(create)
+      inviter:  string(50) @editable @view(create,read)
+      reply:    string(100)! @default("none") @editable @view(update,read)
+      opened:   int @editable @view(r)
+      note:     string(100) @editable
+      guest:    Guest @Embedded @editable
+      topics:   List<InviteTopic> @OneToMany(mappedBy="invite") @dtype(List<InviteTopicDTO>) @editable
+      status:   InviteStatus
+    states:
+      status:
+        initial: SENT
+        accept: SENT -> ACCEPTED
+
+  # Written with its invitation; its views are read there.
+  InviteTopic:
+    meta: entity @aggregate(Invite) @dto @jsonview
+    fields:
+      topicId: long @id @sequence
+      invite:  Invite @ManyToOne
+      title:   string(100)
+      weight:  int @view(create)
+
+  # A member held as one, written through its DTO with the folder: who approved it is read with the folder's request,
+  # though the folder says no view itself (InviteViewApiTest).
+  Folder:
+    meta: entity @root @editable @expose(20)
+    fields:
+      folderId: long @id @sequence
+      name:     string(50)
+      cover:    Cover @OneToOne @cascade(ALL)
+
+  Cover:
+    meta: entity @aggregate(Folder) @dto @jsonview
+    fields:
+      coverId:    long @id @sequence
+      title:      string(50)
+      code:       string(20) @view(create,read)
+      approvedBy: string(50) @view(read)
+
+  # A value object: its phone is masked wherever a DTO holds the guest, and stored and sent on as it is.
+  Guest:
+    meta: entity @embeddable
+    fields:
+      name:  string(50)
+      phone: string(20) @env:maskphone
+
   # A bookmark outlives its post: the reference is cleared.
   Bookmark:
     meta: entity @root @expose(20)
@@ -115,3 +177,57 @@ entity:
       bookmarkId: long @id @sequence
       label: string(50)
       post: Post @onDelete(setNull)
+
+  # A meet-up and who comes, sent and changed together (MeetupMembersTest). In an update an entry with the key of a
+  # guest the meet-up has changes that guest where it stands, any other is a new guest, and one no entry names leaves.
+  Meetup:
+    meta: entity @root @expose(20) @invariant(guests.size > 0, 'a meet-up has a guest') @invariant(guests.size < 5, 'a meet-up takes four guests at most')
+    fields:
+      meetupId: long @id @sequence
+      place: string(100) @editable @search(eq)
+      guests: List<MeetupGuest> @OneToMany(mappedBy="meetup") @dtype(List<MeetupGuestDTO>) @editable
+      host: MeetupGuest @ManyToOne @editable                # one of its guests, named by the key (hostGuestId)
+      tables: List<MeetupTable> @OneToMany(mappedBy="meetup") @dtype(List<MeetupTableDTO>) @editable
+
+  MeetupGuest:
+    meta: entity @aggregate(Meetup) @dto
+    fields:
+      guestId: long @id @sequence
+      meetup: Meetup @ManyToOne
+      subscriber: Subscriber! @ManyToOne
+      nickname: string(50) @snapshot(subscriber.nickname)   # as it was when the guest signed up
+      seats: int! @min(1)
+      email: string(100) @env:maskemail                     # shown masked; sent back as shown, it is kept
+      cameAt: datetime @readonly                            # written at the door, by no request
+
+  # A member whose key the request gives: one another meet-up has is refused (409).
+  MeetupTable:
+    meta: entity @aggregate(Meetup) @dto
+    fields:
+      tableNo: string(10) @id
+      meetup: Meetup @ManyToOne
+      spot: string(50)
+
+  # Members of a member: a question's options go by the same rules, and keep their votes.
+  Survey:
+    meta: entity @root @expose(20)
+    fields:
+      surveyId: long @id @sequence
+      title: string(100)! @editable
+      questions: List<SurveyQuestion> @OneToMany(mappedBy="survey") @dtype(List<SurveyQuestionDTO>) @editable
+
+  SurveyQuestion:
+    meta: entity @aggregate(Survey) @dto
+    fields:
+      questionId: long @id @sequence
+      survey: Survey @ManyToOne
+      text: string(200)!
+      options: List<SurveyOption> @OneToMany(mappedBy="question") @dtype(List<SurveyOptionDTO>)
+
+  SurveyOption:
+    meta: entity @aggregate(Survey) @dto
+    fields:
+      optionId: long @id @sequence
+      question: SurveyQuestion @ManyToOne
+      text: string(100)!
+      votes: long @default(0) @readonly

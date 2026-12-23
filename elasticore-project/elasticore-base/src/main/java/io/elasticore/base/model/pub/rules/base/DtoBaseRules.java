@@ -36,8 +36,26 @@ public class DtoBaseRules implements CodeRules {
     @Rule(value = "dto-primitive-type", target = "dto", order = 2)
     void primitiveType(EntitySpec e, FieldSpec f) {
         if (!f.hasDslAny("primitive", "prim")) return;
+        // A primitive cannot say it was left out: with a default given elsewhere (DtoDefaults) it would store 0.
+        if (DtoDefaults.mayBeLeftOut(e, f, ctx(e).compatible())) return;
+        // Nor that an update was read without it (@view): the 0 would be stored over the value.
+        if (!ctx(e).compatible() && !JsonViews.in(JsonViews.UPDATE, e, f)) return;
+        // Nor that the administrator's value was taken out of what someone else sent, or that no row is named.
+        if (!ctx(e).compatible() && (ServiceAccessRules.adminOnly(f) || namesAMember(ctx(e), e, f))) return;
         String init = f.initTypeName();
         if (init != null && !init.isEmpty()) ctx(e).field(f).type(init);
+    }
+
+    /** Whether a reference inside the aggregate is joined on the field (@joinBy). */
+    private static boolean namesAMember(io.elasticore.base.model.pub.rules.SourceCode c, EntitySpec e, FieldSpec f) {
+        // Where the mapper asks for it: layered JPA writes each row through a service of its own.
+        if (!c.hasRule("ddd-dto-member-key")
+                && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                && !io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return false;
+        for (String[] reference : e.memberReferences()) {
+            if (reference[0].equals(e.getName()) && f.name().equals(reference[4])) return true;
+        }
+        return false;
     }
 
     /** Annotations the DSL hands to the DTO as written. */
@@ -148,7 +166,10 @@ public class DtoBaseRules implements CodeRules {
         // 2.x renders "REQUIRED )" with a space before the closing paren:
         // the format is  "desc" <required><access> <example>)  and the empty
         // attributes leave their separators behind.
-        String req = f.schemaRequired() ? ", requiredMode=Schema.RequiredMode.REQUIRED" : "";
+        // A create may leave out what has a default, '!' or not (dto-validation).
+        String req = f.schemaRequired() && !DtoDefaults.mayBeLeftOut(e, f, ctx(e).compatible())
+                ? ", requiredMode=Schema.RequiredMode.REQUIRED"
+                : "";
 
         // The comment block above the declaration says what the field calls
         // itself; the schema attribute below reads a different alias order,
@@ -176,7 +197,9 @@ public class DtoBaseRules implements CodeRules {
         // springdoc already reads READ_ONLY off @JsonProperty; the schema
         // annotation says it too, for a reader that looks at @Schema alone.
         boolean readOnly = f.hasDsl("autoRelation")
-                || (!ctx(e).compatible() && f.hasDslAny("readonly", "noinput"));
+                || (!ctx(e).compatible()
+                        && f.hasDslAny("readonly", "noinput")
+                        && !MembersByKey.namesTheMember(ctx(e), e, f));
         String access = readOnly ? ", accessMode = Schema.AccessMode.READ_ONLY" : "";
 
         String line = String.format("@Schema(description = %s %s%s %s)",
@@ -296,14 +319,25 @@ public class DtoBaseRules implements CodeRules {
      */
     @Rule(value = "dto-validation", target = "dto", order = 20)
     void validation(EntitySpec e, FieldSpec f) {
-        if (f.required() && !f.hasDsl("dto:jakarta.validation.constraints.NotNull")) {
+        // A field whose row starts with a default may be left out of a create, '!' or not.
+        boolean mayBeLeftOut = DtoDefaults.mayBeLeftOut(e, f, ctx(e).compatible());
+        if (f.required() && !mayBeLeftOut && !f.hasDsl("dto:jakarta.validation.constraints.NotNull")) {
             ctx(e).field(f).ensure(AnnoCode.of(VALIDATION, "NotNull"));
         }
-        if (f.hasDsl("notblank")) {
+        if (f.hasDsl("notblank") && !mayBeLeftOut) {
             ctx(e).field(f).ensure(AnnoCode.of(VALIDATION, "NotBlank"));
         }
 
         pattern(e, f);
+        if (f.hasDsl("notblank") && mayBeLeftOut && !WriteGuardRules.serverSet(f)) {
+            // @NotBlank refuses a missing value too; what is left of it is that a value sent is not blank.
+            // Beside a @pattern of the field's own: @Pattern is repeatable.
+            ctx(e).field(f)
+                    .add(
+                            AnnoCode.raw(
+                                    String.format(VALIDATION, "Pattern"),
+                                    "@Pattern(regexp = \"(?s).*\\\\S.*\", message = \"{jakarta.validation.constraints.NotBlank.message}\")"));
+        }
         size(e, f);
 
         String minValue = f.dslValueAny("min", "minval", "minvalue");
@@ -473,10 +507,17 @@ public class DtoBaseRules implements CodeRules {
     @Rule(value = "dto-json", target = "dto", order = 25)
     void json(EntitySpec e, FieldSpec f) {
         String jsonName = f.dslValueAny("jsonproperty", "json");
-        boolean readOnly = f.hasDslAny("readonly", "noinput");
+        boolean readOnly = f.hasDslAny("readonly", "noinput") && !MembersByKey.namesTheMember(ctx(e), e, f);
         boolean writeOnly = f.hasDslAny("writeonly", "nooutput")
                 // A password is written and never read back - clean output only.
                 || (!ctx(e).compatible() && f.hasDsl("password"));
+        // And what @view leaves out of the answers, the field says itself (JsonViews): the answers of a controller that
+        // names no view, a command, a sign-in, the export and GraphQL read it here.
+        java.util.Set<String> views = ctx(e).compatible() ? null : JsonViews.of(e, f);
+        if (views != null && !views.contains(JsonViews.READ)) {
+            writeOnly = true;
+            readOnly = false;
+        }
 
         if (jsonName != null || readOnly || writeOnly) {
             String line;
@@ -534,6 +575,20 @@ public class DtoBaseRules implements CodeRules {
         // literals has nothing to name. Asked as a capability, not as "which
         // language is this" - the seam answers, the rule does not choose.
         if (!ctx(e).syntax().supportsAnnotations()) return;
+        if (!ctx(e).compatible()) {
+            java.util.Set<String> views = JsonViews.of(e, f);
+            if (views == null) return;
+            emitViews(e, f, new java.util.ArrayList<String>(views));
+            // What a create does not read, it cannot be refused for leaving out (as v3-dto-system-managed says of
+            // @readonly): the column stays NOT NULL, and a default or the service fills it.
+            if (!views.contains(JsonViews.CREATE)) {
+                ctx(e).field(f)
+                        .removeAnnotation("jakarta.validation.constraints.NotNull")
+                        .removeAnnotation("jakarta.validation.constraints.NotBlank");
+            }
+            if (!views.contains(JsonViews.READ)) JsonViews.leftOutOfPorts(e, f);
+            return;
+        }
         String mode = e.jsonViewMode();
         if ("false".equals(mode)) return;
 
@@ -695,10 +750,14 @@ public class DtoBaseRules implements CodeRules {
 
     private static final String JSON_VIEW = "com.fasterxml.jackson.annotation.JsonView";
 
-    /** @default(x) becomes @Builder.Default plus a field initializer. */
+    /**
+     * A field's default becomes a field initializer with @Builder.Default. In the
+     * 3.0 code only where no update stores it: the DTO of an entity would send it
+     * back on every update that left the field out (DtoDefaults).
+     */
     @Rule(value = "dto-builder-default", target = "dto", order = 30)
     void builderDefault(EntitySpec e, FieldSpec f) {
-        if (!f.hasDsl("default")) return;
+        if (!f.hasDsl("default") || !DtoDefaults.dtoStartsWithIt(e, f, ctx(e).compatible())) return;
         String val = f.dslValue("default");
         if (val == null) return;
         // The DTO's own conversion: temporal defaults are dropped, and only

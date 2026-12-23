@@ -15,7 +15,7 @@ entity:
       catId: long @id @sequence
       name: string(100)! @search(like)
       description: string(1000)
-      sortOrder: int @default(0) @min(0) @max(999)
+      sortOrder: int! @default(0) @min(0) @max(999)
       active: boolean @default(true)
       # @searchFlag: topLevel=true finds the categories without a parent, false the ones with one
       parentCategory: Category @ManyToOne @searchFlag(topLevel, isNull)

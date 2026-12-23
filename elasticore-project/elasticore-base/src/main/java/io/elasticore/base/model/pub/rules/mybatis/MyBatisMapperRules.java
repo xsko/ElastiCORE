@@ -133,14 +133,6 @@ public class MyBatisMapperRules implements CodeRules {
              .varLine("inboundFinders", "/** Deletes the rows of one %s: its collection, replaced or deleted with it. */",
                      root.getName())
              .varLine("inboundFinders", "int deleteAllBy%s(@Param(\"key\") %s key);", by, rootKey);
-            if (SoftDelete.applies(e)) {
-                c.varLine("inboundFinders", "")
-                        .varLine(
-                                "inboundFinders",
-                                "/** Removes the live rows of one %s outright: its collection, replaced by an update. */",
-                                root.getName())
-                        .varLine("inboundFinders", "int purgeAllBy%s(@Param(\"key\") %s key);", by, rootKey);
-            }
         }
         if (deletesVersioned(e)) {
             FieldSpec version = MyBatisSql.version(e);
@@ -250,14 +242,6 @@ public class MyBatisMapperRules implements CodeRules {
                             "/** Deletes the rows of one %s: its collection, replaced or deleted with it. */",
                             root.getName())
                     .varLine("inboundFinders", "fun deleteAllBy%s(@Param(\"key\") key: %s?): Int", by, rootKey);
-            if (SoftDelete.applies(e)) {
-                c.varLine("inboundFinders", "")
-                        .varLine(
-                                "inboundFinders",
-                                "/** Removes the live rows of one %s outright: its collection, replaced by an update. */",
-                                root.getName())
-                        .varLine("inboundFinders", "fun purgeAllBy%s(@Param(\"key\") key: %s?): Int", by, rootKey);
-            }
         }
         if (deletesVersioned(e)) {
             FieldSpec version = MyBatisSql.version(e);
@@ -575,12 +559,6 @@ public class MyBatisMapperRules implements CodeRules {
             String byKey = fk + " = #{key,jdbcType=" + keyJdbc + "}";
             if (kept) {
                 statement(x, "update", "deleteAllBy" + by, "", SoftDelete.update(e, byKey));
-                statement(
-                        x,
-                        "delete",
-                        "purgeAllBy" + by,
-                        "",
-                        "DELETE FROM " + table + " WHERE " + byKey + " AND " + SoftDelete.live(e, null));
             } else {
                 statement(x, "delete", "deleteAllBy" + by, "", "DELETE FROM " + table + " WHERE " + byKey);
             }

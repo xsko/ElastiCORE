@@ -97,3 +97,52 @@ entity:
       memo: string(200) @search(like) @searchFlag(hasMemo, isNotNull)
       deliveredAt: datetime @searchFlag(deliveredAtEmpty, isNull)
       version: long @jpa:Version
+
+  # Who fetches an order. @jsonview on the meta line puts @view in force: the code is sent when the pickup is made and no
+  # answer shows it, the shelf is said later; the phone in the value object is shown masked, the desk's in lists only, and
+  # both are kept when sent back so.
+  Pickup:
+    meta: entity @expose(20) @access(*=public) @jsonview -- pickup
+    fields:
+      pickupId: long @id @sequence @view(read)
+      name: string(40)!
+      code: string(20) @view(create)
+      shelf: string(20) @view(update,read)
+      contact: PickupContact @Embedded
+
+  PickupContact:
+    meta: entity @embeddable -- who fetches it
+    fields:
+      phone: string(20) @env:maskphone
+      desk: string(20) @env:masklisttel
+      floor: string(10)
+  # A quote and its lines, written together by the quote's service. In an update an entry with the key of a line the
+  # quote has updates that row, any other inserts one, and a line no entry names is deleted.
+  Quote:
+    meta: entity @root @expose(20) @access(*=public) -- quote
+    fields:
+      quoteId: long @id @sequence
+      title: string(100) @search(like)
+      lines: List<QuoteLine> @OneToMany(mappedBy="quote") @dtype(List<QuoteLineDTO>)
+      labels: List<QuoteLabel> @OneToMany(mappedBy="quote") @dtype(List<QuoteLabelDTO>)
+
+  QuoteLine:
+    meta: entity @aggregate(Quote) @dto -- quote line
+    fields:
+      lineId: long @id @sequence
+      quote: Quote @ManyToOne
+      product: Product @ManyToOne
+      quantity: int! @min(1)
+      card: string(30) @env:maskcard          # shown masked; sent back as shown, it is kept
+      checkedBy: string(20) @readonly         # written by the shop, by no request
+      madeAt: datetime @jpa:CreatedDate
+      changedAt: datetime @jpa:LastModifiedDate
+      version: long @jpa:Version
+
+  # A member whose key the request gives: one another quote has is refused (409).
+  QuoteLabel:
+    meta: entity @aggregate(Quote) @dto -- quote label
+    fields:
+      labelNo: string(20) @id
+      quote: Quote @ManyToOne
+      text: string(50)

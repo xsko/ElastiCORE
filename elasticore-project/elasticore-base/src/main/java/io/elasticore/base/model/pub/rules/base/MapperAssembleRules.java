@@ -166,14 +166,17 @@ public class MapperAssembleRules implements CodeRules {
         }
         // An abstract entity has no instance to make: a DTO can only update a row that is there.
         if (!code.compatible() && e.isKnownAbstractEntity(en)) return;
+        DtoDefaults.createDefaults(code, e, rev);
+        boolean defaults = DtoDefaults.hasCreateDefaults(code, e);
         code.line(rev, "    public static %s toEntity(%s from){", en, dto)
                 .line(rev, "        return toEntity(from,MappingContext.withGuard(2,null));")
                 .line(rev, "    }")
                 .line(rev, "    public static %s toEntity(%s from,MappingContext c1){", en, dto)
                 .line(rev, "        MappingContext c=c1!=null?c1.getChild():null;")
                 .line(rev, "        if(c!=null && !c.checkEnable()) return null;")
-                .line(rev, "        if(from==null) return null;")
-                .line(rev, "        %s to = new %s();", en, en)
+                .line(rev, "        if(from==null) return null;");
+        if (defaults) code.line(rev, "        createDefaults(from);");
+        code.line(rev, "        %s to = new %s();", en, en)
                 .line(rev, "        mapping(from,to,c);")
                 .line(rev, "        return to;")
                 .line(rev, "    }");
@@ -186,8 +189,9 @@ public class MapperAssembleRules implements CodeRules {
                     .line(rev, "    public static %s toEntity(%s from, MappingContext c1, EntityManager em){", en, dto)
                     .line(rev, "        MappingContext c=c1!=null?c1.getChild():null;")
                     .line(rev, "        if(c!=null && !c.checkEnable()) return null;")
-                    .line(rev, "        if(from==null) return null;")
-                    .line(rev, "        %s to = new %s();", en, en)
+                    .line(rev, "        if(from==null) return null;");
+            if (defaults) code.line(rev, "        createDefaults(from);");
+            code.line(rev, "        %s to = new %s();", en, en)
                     .line(rev, "        mapping(from,to,c,em);")
                     .line(rev, "        return to;")
                     .line(rev, "    }");

@@ -44,10 +44,10 @@ type Address {
 }
 
 type Category {
+  description: String
   subCategories: [Category]
   catId: Long
   name: String
-  description: String
   sortOrder: Int
   active: Boolean
   parentCategoryCatId: Long
@@ -158,10 +158,10 @@ input AddressInput {
 }
 
 input CategoryInput {
+  description: String
   subCategories: [CategoryInput]
   catId: Long
   name: String
-  description: String
   sortOrder: Int
   active: Boolean
   parentCategoryCatId: Long

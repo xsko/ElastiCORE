@@ -4,6 +4,7 @@ import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.base.DtoDefaults;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -121,6 +122,7 @@ public class KotlinMapperAssembleRules implements CodeRules {
 
         // An abstract entity has no instance to make: a DTO can only update a row that is there.
         if (e.isKnownAbstractEntity(en)) return;
+        DtoDefaults.createDefaults(code, e, rev);
         toOne(code, rev, "toEntity", dto, en, false);
         if (em) toOne(code, rev, "toEntity", dto, en, true);
         toList(code, rev, mapper, "toEntity", dto, en, String.format("to%sList", revList), false);
@@ -142,19 +144,23 @@ public class KotlinMapperAssembleRules implements CodeRules {
         String emArg = withEntityManager ? ", em" : "";
 
         code.line(block, "    @JvmStatic")
-            .line(block, "    fun %s(from: %s?%s): %s? {", name, from, emParam, to)
-            .line(block, "        return %s(from, MappingContext.withGuard(2, null)%s)", name, emArg)
-            .line(block, "    }")
-            .line(block, "    @JvmStatic")
-            .line(block, "    fun %s(from: %s?, c1: MappingContext?%s): %s? {", name, from, emParam, to)
-            .line(block, "        val c = c1?.getChild()")
-            .line(block, "        if (c != null && !c.checkEnable()) return null")
-            .line(block, "        if (from == null) return null")
-            .line(block, "        val to = %s()", to)
-            .line(block, "        mapping(from, to, c%s)", emArg)
-            .line(block, "        return to")
-            .line(block, "    }")
-            .line(block, SEP).line(block, SEP);
+                .line(block, "    fun %s(from: %s?%s): %s? {", name, from, emParam, to)
+                .line(block, "        return %s(from, MappingContext.withGuard(2, null)%s)", name, emArg)
+                .line(block, "    }")
+                .line(block, "    @JvmStatic")
+                .line(block, "    fun %s(from: %s?, c1: MappingContext?%s): %s? {", name, from, emParam, to)
+                .line(block, "        val c = c1?.getChild()")
+                .line(block, "        if (c != null && !c.checkEnable()) return null")
+                .line(block, "        if (from == null) return null");
+        if ("toEntity".equals(name) && DtoDefaults.hasCreateDefaults(code, code.getEntity())) {
+            code.line(block, "        createDefaults(from)");
+        }
+        code.line(block, "        val to = %s()", to)
+                .line(block, "        mapping(from, to, c%s)", emArg)
+                .line(block, "        return to")
+                .line(block, "    }")
+                .line(block, SEP)
+                .line(block, SEP);
     }
 
     /** The pair that maps a list, straight through the single-value method. */

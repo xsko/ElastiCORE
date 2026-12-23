@@ -59,6 +59,8 @@ public class MapperSpecRules implements CodeRules {
         // The search DTO dropped it; the identity field carries the condition.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
+        // A member's own list, which its entity's @dto marks for the search too: no property carries it.
+        if (!c.compatible() && SearchDtoBaseRules.listOfRows(e, f)) return;
         // A @ref path that does not start at a field of the entity as written (issue 479): the 3.0 code
         // searches through the field a capital first letter names, or by the entity's column of the
         // field's own name, as the mapper reads them, and says so. Neither, the condition stays as 2.x
@@ -472,9 +474,13 @@ public class MapperSpecRules implements CodeRules {
         }
     }
 
-    /** From/To pair with three branches; LocalDate shifts the upper bound a day. */
-    private void emitBetween(SourceCode c, String entityName, String entityFieldNm,
-                             String childField, String fieldNm, String type) {
+    /**
+     * From/To pair with three branches. A LocalDate's upper bound is "before the day after", which is the whole last day
+     * whatever the column keeps of the time. 2.x writes that day into BETWEEN, which takes its end in: a range answered
+     * the day after it as well, so only its output has it.
+     */
+    private void emitBetween(
+            SourceCode c, String entityName, String entityFieldNm, String childField, String fieldNm, String type) {
         String fromNm = String.format("%sFrom", fieldNm);
         String toNm = String.format("%sTo", fieldNm);
         boolean isLocalDate = "java.time.LocalDate".equals(type);
@@ -486,9 +492,26 @@ public class MapperSpecRules implements CodeRules {
         String path = path(syntax, entityFieldNm, childField, type);
 
         if (isLocalDate) {
-            c.line(BLOCK, "%s%s", I3, syntax.localVar(type, String.format("%s_2", toNm),
-                            String.format("%s.plusDays(1)", nn(syntax, toNm))))
-             .line(BLOCK, "%s%s", I3, and(syntax, entityName, "c.between(%s,%s,%s_2)", path, nn(syntax, fromNm), toNm));
+            c.line(
+                    BLOCK,
+                    "%s%s",
+                    I3,
+                    syntax.localVar(
+                            type, String.format("%s_2", toNm), String.format("%s.plusDays(1)", nn(syntax, toNm))));
+            if (c.compatible()) {
+                c.line(
+                        BLOCK,
+                        "%s%s",
+                        I3,
+                        and(syntax, entityName, "c.between(%s,%s,%s_2)", path, nn(syntax, fromNm), toNm));
+            } else {
+                c.line(
+                                BLOCK,
+                                "%s%s",
+                                I3,
+                                and(syntax, entityName, "c.greaterThanOrEqualTo(%s,%s)", path, nn(syntax, fromNm)))
+                        .line(BLOCK, "%s%s", I3, and(syntax, entityName, "c.lessThan(%s,%s_2)", path, toNm));
+            }
         } else {
             c.line(BLOCK, "%s%s", I3, and(syntax, entityName, "c.between(%s,%s,%s)", path, nn(syntax, fromNm), nn(syntax, toNm)));
         }

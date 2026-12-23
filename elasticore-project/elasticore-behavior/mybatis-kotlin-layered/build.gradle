@@ -1,0 +1,13 @@
+plugins {
+	id 'org.jetbrains.kotlin.jvm'
+	id 'io.spring.dependency-management' version '1.1.6'
+	id 'io.elasticore'
+}
+
+elasticore {
+	architecture = 'layered'
+	language = 'kotlin'
+}
+
+ext.store = 'mybatis'
+apply from: '../behavior.gradle'

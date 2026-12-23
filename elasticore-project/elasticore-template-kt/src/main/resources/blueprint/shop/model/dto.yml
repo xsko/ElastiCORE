@@ -28,6 +28,7 @@ dto:
   CategoryDTO:
     meta: dto @template(Category)
     fields:
+      description: text @default("no description yet")   # the DTO's own: given to a new category, not on an update
       subCategories: List<CategoryDTO>
 
   OrderDTO:

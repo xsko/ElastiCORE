@@ -131,7 +131,7 @@ public class ${className} {
         ${accessCreate}
         if (${pkPresent} && ${cmdRef}.existsById(${pkDtoInfo}))
             throw new DuplicateKeyException("${entityClassName} " + ${pkDtoInfo} + " already exists; update it instead");
-        ${entityClassName} entity = ${mapperName}.toEntity(dto);${createVersionReset}
+        ${entityClassName} entity = ${mapperName}.toEntity(dto);${createVersionReset}${createIdReset}
         ${htmlCleanCreate}
         ${deriveBeforeSave}
         beforeSave(entity, dto);

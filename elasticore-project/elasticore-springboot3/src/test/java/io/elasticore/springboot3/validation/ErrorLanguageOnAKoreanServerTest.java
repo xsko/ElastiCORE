@@ -260,8 +260,9 @@ public class ErrorLanguageOnAKoreanServerTest {
     /** A bundle's base file is not a translation, and the machine's language is not one either. */
     @Test
     public void onlyAFileOfItsOwnIsATranslation() {
-        assertTrue(ErrorMessages.hasOwnFile("i18n/sample-messages", Locale.KOREAN));
-        assertFalse(ErrorMessages.hasOwnFile("i18n/sample-messages", new Locale("sv")));
-        assertFalse(ErrorMessages.hasOwnFile("i18n/no-such-bundle", Locale.KOREAN));
+        ClassLoader loader = getClass().getClassLoader();
+        assertTrue(ErrorMessages.hasOwnFile(loader, "i18n/sample-messages", Locale.KOREAN));
+        assertFalse(ErrorMessages.hasOwnFile(loader, "i18n/sample-messages", new Locale("sv")));
+        assertFalse(ErrorMessages.hasOwnFile(loader, "i18n/no-such-bundle", Locale.KOREAN));
     }
 }

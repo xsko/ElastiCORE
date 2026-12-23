@@ -63,6 +63,26 @@ entities:
       stampedAt: java.time.Instant @Column(name = "stamped_at")
       serialNoBidx: string(22) @Column(name = "serial_no_bidx", length = 22)
 
+  Pickup:
+    meta: entity @java(io.elasticore.sample.mybatis.shop.domain.model.Pickup) -- pickup
+    table: pickup
+    java: io.elasticore.sample.mybatis.shop.domain.model.Pickup
+    fields:
+      pickupId: Long @Column(name = "pickup_id") @Id @GeneratedValue
+      name: string(40) @Column(name = "name", length = 40)
+      code: string(20) @Column(name = "code", length = 20)
+      shelf: string(20) @Column(name = "shelf", length = 20)
+      contact: PickupContact @Embedded
+
+  PickupContact:
+    meta: entity @embeddable @java(io.elasticore.sample.mybatis.shop.domain.model.PickupContact) -- who fetches it
+    table: pickup_contact
+    java: io.elasticore.sample.mybatis.shop.domain.model.PickupContact
+    fields:
+      phone: string(20) @Column(name = "phone", length = 20)
+      desk: string(20) @Column(name = "desk", length = 20)
+      floor: string(10) @Column(name = "floor", length = 10)
+
   Product:
     meta: entity @java(io.elasticore.sample.mybatis.shop.domain.model.Product) -- product
     table: product
@@ -91,6 +111,40 @@ entities:
       product: Product @foreignKey(product_product_code) -- Product entity relationship
       memo: string(200) @Column(name = "memo", length = 200)
       deliveredAt: Date @Column(name = "delivered_at")
+      version: Long @Column(name = "version")
+
+  Quote:
+    meta: entity @java(io.elasticore.sample.mybatis.shop.domain.model.Quote) -- quote
+    table: quote
+    java: io.elasticore.sample.mybatis.shop.domain.model.Quote
+    fields:
+      quoteId: Long @Column(name = "quote_id") @Id @GeneratedValue
+      title: string(100) @Column(name = "title", length = 100)
+      lines: List<QuoteLine> @relation(mappedBy="quote") -- List<QuoteLine> entity relationship
+      labels: List<QuoteLabel> @relation(mappedBy="quote") -- List<QuoteLabel> entity relationship
+
+  QuoteLabel:
+    meta: entity @dto @java(io.elasticore.sample.mybatis.shop.domain.model.QuoteLabel) -- quote label
+    table: quote_label
+    java: io.elasticore.sample.mybatis.shop.domain.model.QuoteLabel
+    fields:
+      labelNo: string(20) @Column(name = "label_no", length = 20) @Id
+      quote: Quote @foreignKey(quote_quote_id) -- Quote entity relationship
+      text: string(50) @Column(name = "text", length = 50)
+
+  QuoteLine:
+    meta: entity @dto @java(io.elasticore.sample.mybatis.shop.domain.model.QuoteLine) -- quote line
+    table: quote_line
+    java: io.elasticore.sample.mybatis.shop.domain.model.QuoteLine
+    fields:
+      lineId: Long @Column(name = "line_id") @Id @GeneratedValue
+      quote: Quote @foreignKey(quote_quote_id) -- Quote entity relationship
+      product: Product @foreignKey(product_product_code) -- Product entity relationship
+      quantity: Integer @Column(name = "quantity")
+      card: string(30) @Column(name = "card", length = 30)
+      checkedBy: string(20) @Column(name = "checked_by", length = 20)
+      madeAt: Date @Column(name = "made_at")
+      changedAt: Date @Column(name = "changed_at")
       version: Long @Column(name = "version")
 
 

@@ -247,6 +247,19 @@ public abstract class ShopApi {
 
     // ---- writes -----------------------------------------------------------------
 
+    /** A @default is a new row's: an update that leaves the field out used to send it and set the grade back to 1. */
+    @Test
+    public void anUpdateThatLeavesADefaultOutKeepsTheValue() throws Exception {
+        long made = id(create("customer", "{\"name\":\"Default\"}"), "customerId");
+        JsonNode stored = body(perform(get(API + "/customer/" + made), 200));
+        assertEquals(1, stored.get("grade").asInt(), stored.toString());
+
+        String key = "{\"customerId\":" + made;
+        update("customer", key + ",\"grade\":5}");
+        JsonNode renamed = update("customer", key + ",\"name\":\"Renamed\"}");
+        assertEquals(5, renamed.get("grade").asInt(), renamed.toString());
+    }
+
     @Test
     public void anUpdateCountsTheVersionUpAndAStaleOneIsA409() throws Exception {
         long customer = id(create("customer", "{\"name\":\"Choi\",\"email\":\"" + unique() + "@a.com\"}"), "customerId");
@@ -513,6 +526,45 @@ public abstract class ShopApi {
      * shows it - serialNo masked by @Mask(CARD) as the application's ObjectMapper masks it, a number as a number -
      * and a text a spreadsheet would run (=SUM...) written as text.
      */
+    /**
+     * Pickup says @jsonview on its meta line: no answer has the code, a create reads no shelf and an update no code. The
+     * phone in its value object is shown masked, the desk's in a list only (scope = LIST); sent back so, the update keeps
+     * the stored ones.
+     */
+    @Test
+    public void theViewsAndTheMaskedPartOfAValueObjectHoldInEveryAnswer() throws Exception {
+        String name = unique().substring(0, 12);
+        String row = "\"name\":\"" + name + "\",\"code\":\"%s\",\"shelf\":\"%s\","
+                + "\"contact\":{\"phone\":\"%s\",\"desk\":\"%s\",\"floor\":\"%s\"}}";
+        JsonNode made = create("pickup", "{" + String.format(row, "c-1", "s-1", "010-1234-5678", "02-123-4567", "3"));
+        long id = id(made, "pickupId");
+        JsonNode updated = body(perform(put(API + "/pickup").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pickupId\":" + id + ","
+                        + String.format(row, "c-2", "s-2", "010-****-5678", "02-***-4567", "4")), 200));
+        JsonNode read = body(perform(get(API + "/pickup/" + id), 200));
+        JsonNode listed = first("pickup", "{\"name\":\"" + name + "\"}");
+        for (JsonNode answer : new JsonNode[] {made, updated, read, listed}) {
+            assertFalse(answer.has("code"), answer.toString());
+            // Without a view, and nested: there in every answer.
+            assertEquals(name, answer.get("name").asText(), answer.toString());
+            assertEquals("010-****-5678", answer.get("contact").get("phone").asText(), answer.toString());
+            assertEquals(answer == listed ? "02-***-4567" : "02-123-4567",
+                    answer.get("contact").get("desk").asText(), answer.toString());
+        }
+        assertEquals("s-2", read.get("shelf").asText(), read.toString());
+        assertEquals("4", read.get("contact").get("floor").asText(), read.toString());
+        assertFalse(made.has("shelf") && !made.get("shelf").isNull(), made.toString());
+        assertEquals("c-1", jdbc.queryForObject("SELECT code FROM pickup WHERE pickup_id = ?", String.class, id));
+        assertEquals("010-1234-5678",
+                jdbc.queryForObject("SELECT phone FROM pickup WHERE pickup_id = ?", String.class, id));
+
+        perform(put(API + "/pickup").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pickupId\":" + id + ","
+                        + String.format(row, "", "s-3", "010-9999-0000", "02-999-0000", "4")), 200);
+        assertEquals("010-9999-0000",
+                jdbc.queryForObject("SELECT phone FROM pickup WHERE pickup_id = ?", String.class, id));
+    }
+
     @Test
     public void anExportWritesWhatTheSearchFindsAsTheResponseShowsIt() throws Exception {
         String tag = unique().substring(0, 10);
@@ -598,6 +650,89 @@ public abstract class ShopApi {
         assertEquals(1_100, names.size());
     }
 
+    // ---- the members of an aggregate ------------------------------------------------
+
+    private JsonNode quote(int status, String method, String body) throws Exception {
+        MockHttpServletRequestBuilder request = "PUT".equals(method) ? put(API + "/quote") : post(API + "/quote");
+        return body(perform(request.contentType(MediaType.APPLICATION_JSON).content(body), status));
+    }
+
+    private List<java.util.Map<String, Object>> lines(long quote) {
+        return jdbc.queryForList("SELECT * FROM quote_line WHERE quote_quote_id = ? ORDER BY line_id", quote);
+    }
+
+    private static List<Object> column(List<java.util.Map<String, Object>> rows, String name) {
+        List<Object> out = new ArrayList<>();
+        for (java.util.Map<String, Object> row : rows) {
+            Object value = row.get(name);
+            out.add(value instanceof Number ? (Object) ((Number) value).longValue() : value);
+        }
+        return out;
+    }
+
+    @Test
+    public void anUpdateChangesTheMembersItNamesWhereTheyStand() throws Exception {
+        String line = "{\"quantity\":%d,\"card\":\"7712-3456-3456\"}";
+        long mine = id(quote(200, "POST", "{\"title\":\"a\",\"lines\":[" + String.format(line, 1) + "," + String.format(line, 2)
+                + "]}"), "quoteId");
+        long theirs = id(quote(200, "POST", "{\"title\":\"b\",\"lines\":[" + String.format(line, 3) + "]}"), "quoteId");
+        jdbc.update("UPDATE quote_line SET checked_by = 'kim'");
+        List<java.util.Map<String, Object>> before = lines(mine);
+        List<java.util.Map<String, Object>> others = lines(theirs);
+
+        // Read, its title changed and sent back whole: nothing of a line is lost - its key, what no request carries,
+        // the card shown masked - and only what a write counts moves on.
+        com.fasterxml.jackson.databind.node.ObjectNode read =
+                (com.fasterxml.jackson.databind.node.ObjectNode) body(perform(get(API + "/quote/" + mine), 200));
+        assertEquals("7712-****-3456", read.get("lines").get(0).get("card").asText(), read.toString());
+        quote(200, "PUT", read.put("title", "changed").toString());
+        List<java.util.Map<String, Object>> after = lines(mine);
+        for (String kept : new String[] {"LINE_ID", "QUANTITY", "CARD", "CHECKED_BY", "MADE_AT"}) {
+            assertEquals(column(before, kept), column(after, kept), kept);
+        }
+        assertEquals(List.of(1L, 1L), column(after, "VERSION"));
+
+        // One line changed, one gone, and one with the other quote's key: a new line of this quote.
+        Object first = before.get(0).get("LINE_ID");
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"lines\":[{\"lineId\":" + others.get(0).get("LINE_ID")
+                + ",\"quantity\":7},{\"lineId\":" + first + ",\"card\":\"1111-2222-3333-4444\"}]}");
+        after = lines(mine);
+        assertEquals(List.of(1L, 7L), column(after, "QUANTITY"));
+        assertEquals(column(before, "LINE_ID").get(0), column(after, "LINE_ID").get(0));
+        assertEquals("1111-2222-3333-4444", after.get(0).get("CARD"));
+        assertEquals("kim", after.get(0).get("CHECKED_BY"));
+        assertEquals(others, lines(theirs));
+
+        // Two entries with one key: the second does not write over the first. A new one is checked whole.
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"lines\":[{\"lineId\":" + first + ",\"quantity\":5},{\"lineId\":" + first
+                + ",\"quantity\":6}]}");
+        assertEquals(List.of(5L, 6L), column(lines(mine), "QUANTITY"));
+        quote(400, "PUT", "{\"quoteId\":" + mine + ",\"lines\":[{\"lineId\":" + first + "},{\"card\":\"1\"}]}");
+        assertEquals(2, lines(mine).size());
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"title\":\"no lines said\"}");
+        assertEquals(2, lines(mine).size());
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"lines\":[]}");
+        assertEquals(0, lines(mine).size());
+    }
+
+    @Test
+    public void aMembersKeyTheRequestGivesIsTheQuotesOwnOrRefused() throws Exception {
+        String t = unique().substring(0, 8);
+        long mine = id(quote(200, "POST", "{\"labels\":[{\"labelNo\":\"" + t + "-1\",\"text\":\"a\"},{\"labelNo\":\"" + t
+                + "-2\",\"text\":\"b\"}]}"), "quoteId");
+        quote(200, "POST", "{\"labels\":[{\"labelNo\":\"" + t + "-9\",\"text\":\"theirs\"}]}");
+        String labels = "SELECT text FROM quote_label WHERE label_no LIKE '" + t + "%' ORDER BY label_no";
+
+        quote(409, "PUT", "{\"quoteId\":" + mine + ",\"labels\":[{\"labelNo\":\"" + t + "-1\",\"text\":\"x\"},{\"labelNo\":\"" + t
+                + "-9\",\"text\":\"x\"}]}");
+        quote(409, "PUT", "{\"quoteId\":" + mine + ",\"labels\":[{\"labelNo\":\"" + t + "-3\"},{\"labelNo\":\"" + t + "-3\"}]}");
+        assertEquals(List.of("a", "b", "theirs"), jdbc.queryForList(labels, String.class));
+
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"labels\":[{\"labelNo\":\"" + t + "-1\",\"text\":\"changed\"},{\"labelNo\":\""
+                + t + "-3\",\"text\":\"c\"}]}");
+        assertEquals(List.of("changed", "c", "theirs"), jdbc.queryForList(labels, String.class));
+    }
+
     // ---- helpers ------------------------------------------------------------------
 
     private static String order(long customer, String product, String status, int amount, String memo) {
@@ -613,6 +748,11 @@ public abstract class ShopApi {
 
     private JsonNode create(String entity, String body) throws Exception {
         return body(perform(post(API + "/" + entity).contentType(MediaType.APPLICATION_JSON).content(body), 200));
+    }
+
+    private JsonNode update(String entity, String body) throws Exception {
+        return body(perform(
+                put(API + "/" + entity).contentType(MediaType.APPLICATION_JSON).content(body), 200));
     }
 
     private long total(String entity, String search) throws Exception {
