@@ -1,5 +1,29 @@
 ## 3.1.0-rc5
 
+### Changes (access, answers and updates - what a generated service allows)
+
+#### A generated service is stricter about what a request reads and writes
+- Now, in every store, language and architecture unless a line says otherwise:
+  - **Access**: `@access` without an operation is the administrator's. An `@access` entry no service reads, and `@password` or
+    `@access(admin)` in a value object or on the DTO's field alone, stop the build with what to write. The marks of a field hold
+    whichever class of an `@extend` chain declares it. `@access(admin)` and `@readonly` on a relation hold for its key too, the field of
+    a `@joinBy` included.
+  - **Answers**: a DTO carries another entity's rows only where that entity's `@access` lets its readers read them. `@password`,
+    `@writeonly` and `@Mask` count on the entity's field and on the DTO's. A field whose `@view` has no `read` is in no answer, and
+    `@jsonview` on a meta line puts `@view` in force. GraphQL and value objects answer a masked field masked. A masked or left-out text
+    is searched by its whole value unless `@search(...)` says otherwise.
+  - **Updates**: a request writes the members of the root it names. A key it sends for a member is taken where the root can be asked
+    whose the row is, and is a 404 where the row is another's. Where nothing of the root can say it, the field is not written from a
+    request and the build says so.
+  - **Runtime**: the value of a `{name}` in an HTTP port's path is one segment of it. The language of an error answer is chosen among
+    the files the application has.
+- **What to do**: raise the version, build, and read "Upgrading" in the release notes of 3.1.0-rc5. The guides describe each rule:
+  annotation guide (`@access`, `@password`, `@Mask`, `@view`, `@readonly`), rule guide ("The members in a request"), port guide 2.2.
+- A model that uses none of these words generates what it did. The code 2.x generates (`output = 'v2'`) is unchanged.
+- Checked: the module `elasticore-behavior` (new) generates one model for JPA, MyBatis and MongoDB, Java and Kotlin, layered and
+  hexagonal, starts each application and sends it the same requests. All twelve combinations pass. `elcoreRulesCheck -Pstrict` 158 MATCH /
+  0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+
 ### New Features (DDL - the tables as ChartDB diagrams)
 
 #### `elcoreDdl --erd` writes the tables the DDL is written for as ChartDB diagrams, one for each database
@@ -145,6 +169,232 @@
   packages hears nothing. Four of the six tests fail without the fix. `elcoreRulesCheck -Pstrict` and
   `elcoreTreeCheck` as before.
 - Files: `RulesGenRunner`; test `ServicelessDomainMoveTest`.
+
+### Bug Fixes (3.0 DTO and mapper - `@default`)
+
+#### An update that leaves a field out keeps it, also a field with `@default`
+- Before: the DTO of an entity started with the entity's defaults, and an update cannot tell a value that was sent from one the
+  DTO started with. `PUT {"productId": "P1", "name": "New name"}` set the stock back to 0 and a deactivated product back to
+  active, with 200. So did a batch update, an update by condition - on every row it matched - and a GraphQL update. With
+  `@jsonview` a client could not avoid it: a field its view does not take came with its default on every request.
+  Every store, language and architecture; not the
+  locked fields of a root with a behaviour class, nor `@access(admin)` fields, which had no DTO default.
+- Now: the DTO starts empty. The default is given where a row is made: by the entity, which starts with it, or by the mapper
+  (`createDefaults`) where only the DTO's field has one. An update stores what the request names.
+- A create still stores the default for a field it leaves out, and its answer shows it - also a required one:
+  `stock: int! @default(0)` has no `@NotNull` on the DTO any more, nor `requiredMode = REQUIRED` in its `@Schema`. For the locked fields of a root, for `@access(admin)` fields and
+  for a date with `@default(now)` that is new: a create that left such a required field out was refused with 400.
+- As before: a DTO no entity stands behind (a port's), a DTO field the entity does not have, a key, and a field with
+  `@forceupdate` keep the default on the DTO. The TypeScript client, the OpenAPI document and `GET /schema/info` still call a
+  required field with a default `required`. The code 2.x generates (`output = 'v2'`) is unchanged, with this defect.
+- **What to do**: raise the version, build, and look at the rows partial updates went over: their defaulted fields may hold the
+  default where something else was meant. In code of your own:
+  - `new ItemDTO().getStock()` is `null` now, not the default. An override of `save(dto)` or `beforeSave(entity, dto)` that reads
+    a defaulted value from the DTO of a create reads it from the entity in `beforeSave`. In Kotlin a required field with a default is
+    declared nullable (`Int?`), as the other required fields are.
+  - Over JPA an answer shows what is stored: a column that is null in an old row is left out of it, where the DTO's default
+    stood in. Over MyBatis and MongoDB the entity's own default still stands in for a null, as before.
+  - `{"stock": null}` in a create is the same as leaving it out; it was a 400 where the field is required. Blank text for a
+    `@notblank` field with a default is still refused, with the code `Pattern` instead of `NotBlank`.
+  - A `@primitive` field with a default is declared boxed on the DTO (`Integer`), since a primitive cannot be missing.
+  - The contract tests (`testCode: "contract"`) no longer ask a 400 for such a field left null; an edited test class is merged.
+  - Two DSL warnings are new, for a default that only the DTO gives and nobody may use: of a `@password`, and of a `@ref` to a
+    value of another row (`@ref(team.name) @default("none")` renamed the team).
+- Which generated lines change: for a DTO field with `@default` - the initializer, `@Builder.Default`, `@NotNull` / `@NotBlank`,
+  the `requiredMode` of its `@Schema`; in the
+  mapper `createDefaults` and its call, only for a DTO with a default of its own; one line in the service of an entity whose `@password`
+  has a default, which is hashed like one a request sends. A model without `@default` generates what it did.
+- Checked: HTTP tests in the samples - Java over JPA and MyBatis behind ports (`DefaultsApiTest`), layered MyBatis (`ShopApi`),
+  Kotlin (`ShopApiContractTest`) - for a create, an update, a batch, an update by condition, a member, a required field and a
+  DTO's own default. Without the change all of them fail but the create that leaves an optional field out. `DtoDefaultsTest` reads
+  the generated DTO and mapper in the twelve combinations of layered / hexagonal, language and store, and the 2.x-compatible one.
+  The behaviour tests (`WriteAndSearchTest`) send a create, an update, a batch and a GraphQL update over MongoDB too.
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `DtoDefaults` (new), `DtoBaseRules`, `MapperAssembleRules`, `KotlinMapperAssembleRules`, `DddMapperRules`,
+  `MyBatisMapperMemberRules`, `ServiceAccessRules`, `ContractTestSource`; annotation, rule and env guides (en, ko).
+
+### Bug Fixes (Gradle plugin - `elcore`)
+
+#### `./gradlew elcore` generates the code the project is set to, and never 2.x's over the 3.0 code
+- Before: `elcore` was the 2.x generator in every project, while the build of a project on the 3.0 code runs `elcore3`. The
+  guides name `./gradlew elcore` as the command that generates. Run there, it wrote 2.x's code over the whole project and said
+  `BUILD SUCCESSFUL`: a 3.0 source has no `//ecd:` stamp, so 2.x took the ones the developer had edited - extension services,
+  controllers, DTOs - for files nobody had touched, and the edits were gone. `./gradlew elcore -PddlBaseline` did the same
+  and wrote no baseline.
+- Now: `elcore` runs the task the build runs - `elcore3`, unless `output = 'v2'` or `-Pv2`, where it is the 2.x generator as
+  before. `-Pdomain`, `-PddlBaseline`, `-Pforce` and the others go with it, and `-Pmode=valid` is `elcoreValidate`. In a project
+  without a domain `elcore` asks for one, as before.
+- And the 2.x generator itself stops in a project that holds the 3.0 code (a source in `.elasticore/generated-base.zip`), with
+  nothing written, and says what to run instead. That is for what does not come through the plugin: an `elcore` task written by
+  hand (`ModelExtractor`), and `@ElastiCore` left on the application class, whose compile now fails with that message.
+- **What to do**: nothing, in a project that uses the plugin. If `elcore` was run over your 3.0 code, take the sources and
+  `.elasticore/` back from git.
+  - A project that kept 2.x's code without saying so - no `output`, sources stamped `//ecd:..._V2.x` - and generated with
+    `./gradlew elcore` is now stopped there with the choice, as its build already was: write `output = 'v2'` once.
+  - A domain with `mode: uml` or `dsl` alone, or a 2.x `mode: mongo`, is the 2.x generator's: `output = 'v2'`, or
+    `./gradlew elcore -Pv2`.
+  - A task of your own that runs `ModelExtractor` over a project that moved to the 3.0 code and is to go back:
+    `-Delasticore.rules.v2=true`.
+- Checked: `ElastiCorePluginTest` runs Gradle builds of each setting and asks which tasks `elcore` runs and what it would run
+  itself - 3.0, hexagonal, Kotlin, `output = 'v2'`, `-Pv2`, `-Pmode=valid` / `clean`, no domain, several modules, with the
+  configuration cache. `GenerationExitTest` runs the 2.x generator in a JVM of its own over a project with the 3.0 code and an
+  edited service: exit 1, the service unchanged, in each mode; with the choice made it writes. A compile with `@ElastiCore` left
+  on a class of such a project: 52 of its 53 sources rewritten before, now none and the compile fails. A project on the published
+  plugin of the 3.0 line, before and after: 13 of 18 sources rewritten and both edits lost; now both are there.
+- Files: `ElastiCorePlugin`, `ModelExtractor`, `RulesGenRunner`; dev, env, migration and rule guides (en, ko); CONTRIBUTING.
+
+### Bug Fixes (search - a member with a list of its own)
+
+#### A member's `@dto` with a list of its own members compiles again (3.1 only)
+- Before: `lines: List<OrderLine>` on the root and `parts: List<LinePart>` on the line, both with `@dto`: the mapper's `toSpec` of the
+  line's search DTO read `getPartsItem()`, which the search DTO does not have, and the generated code did not compile, in Java
+  and Kotlin, JPA. 3.0 has no `toSpec` for a member's search DTO, so it never came up there.
+- Now: `toSpec` leaves out a list of another entity's rows, as the search DTO does.
+- **What to do**: nothing.
+- A model without such a list generates what it did, and so does the 2.x-compatible output.
+- Checked: `AggregateMemberSearchDtoTest`; the member samples, compiled and run (`MeetupMembersTest`, `QuoteMembersTest`).
+- Files: `MapperSpecRules`, `SearchDtoBaseRules`.
+
+### Bug Fixes (members - an empty list, and a limit)
+
+#### `"lines": []` removes the members, as far as the root allows it
+- Before: the ddd and hexagonal mappers left the members alone when a request sent an empty list, and answered 200. The layered
+  MyBatis and MongoDB services removed them, as their guide says.
+- Now: `[]` removes every member through the root's `replaceLines`, so its promises hold: under `@invariant(lines.size > 0)` the
+  request is refused (422) and no line is removed, and a list that is not `@editable` refuses it as it refuses any other.
+  Without `lines`, or with `null`, the members stay. `[]` for a root that has no members says nothing, so such a root can
+  still be sent back as it was read.
+- **What to do**: look at the clients that send `[]` for a list they do not mean to change; they leave it out now.
+- Every ddd and hexagonal mapper, JPA, MyBatis and MongoDB, Java and Kotlin.
+- Checked: `MeetupMembersTest`, `QuoteMembersTest`, `DomainOnDatabase`, `MemberMatchTest`; over HTTP before and after.
+- Files: `DddMapperRules`, `MembersByKey`, `MemberMatch` (runtime); rule guide (en, ko).
+
+#### A limit on a list is asked when a member arrives
+- Before: over JPA `@invariant(lines.size < 5)` and `@maxsize(5)` were checked when the root's own row was written, and when a
+  member was removed. An update that only added lines passed.
+- Now: the member's check (`OrderLineRemovalCheck`) runs when a member is inserted too, for a root that limits a list from above
+  (`<`, `<=`, `==`, `!=`, `@maxsize`). MyBatis and MongoDB check the root on every save, and did.
+- **What to do**: nothing, unless roots over the limit are stored already: adding a member to one is refused (422) until it is
+  back within it.
+- A root with only a lower limit, or none, generates the class it did.
+- Checked: `MeetupMembersTest`, `QuoteMembersTest`, `MembersByKeyTest`, and `KeptMembersTest` in every store.
+- Files: `DddInvariantRules`, `SpecFactory`, `EntitySpec`; annotation guide "@invariant" (en, ko).
+
+### Bug Fixes (members - an update keeps the ones that stay)
+
+#### A member that an update sends back keeps what the request cannot carry
+- Before: every entry of a member list became a new member, on `PUT`, `PUT /batch` and an update by condition. What the request
+  could not carry was lost with the old one: a `@snapshot` price became today's, a `@readonly` field and a `@password` were
+  emptied, the creation time was the time of the update, a masked phone number was stored masked. A line with a version could
+  not be sent back at all (409 over JPA and hexagonal MyBatis), and layered MyBatis gave each line another key on every update.
+- Now: an entry that names a member by its key changes that member where it stands, by the rule the root's own fields are
+  written by - what it leaves out stays. So do `@readonly`, `@snapshot`, the creation time, the version, the `@password` and
+  `@access(admin)` fields of a member, and a masked text (`@Mask`) that comes back as it was shown.
+  - A `@snapshot` is taken again only where the entry points the member to another row (`itemId`).
+  - Such an entry is checked for what it sends, as an update of the root is; one that adds a member is checked whole (400).
+  - Layered MyBatis writes a list the request replaced row by row - updated, inserted, deleted - instead of deleting every row
+    and writing them again. A member with `@deleted` that is no longer sent is kept with its time, as over JPA; it was removed
+    outright. MongoDB draws the keys and the times of a member's own members too, and behind the ports it stamps a new member
+    whose key the request gives.
+- A DSL warning where the DTO of a list an update writes leaves out the member's key
+  (`Order.lines: OrderLineDTO leaves out lineId, the key of OrderLine, so an update cannot tell which one an entry is`):
+  there each entry is a new member, as before.
+- **What to do**: raise the version, build, and keep the key in the member's DTO where the build warns. Values lost before are not
+  brought back: compare `@snapshot` fields with your order history if they matter.
+  - A client that relied on an entry replacing a member whole - leaving a field out to empty it - sends the entry without its
+    key, or a value for the field.
+  - A member with a behaviour class (`@behavior`) in an `@editable` list: an entry that names a member and changes a value that
+    is not `@editable` is refused now (422), as the same on a root is; it used to replace the member with a new one.
+  - Layered MyBatis: `purgeAllBy...` is gone from the mapper of a `@deleted` member. A `writeMembers` of your own that calls it
+    calls `deleteById` or `deleteAllBy...`.
+- What changes in the generated code: the domain's mapper, `@MembersByKey` on the list in the root's DTO, `writeMembers` of a
+  layered MyBatis service, `prepareMembers` of a MongoDB one, and over hexagonal MyBatis the repository adapter and the base
+  class of a `@behavior` member. A model without member lists generates what it did.
+- Checked: over HTTP before and after, comparing each column of the rows, in the applications of `members-by-key.md`. The samples'
+  tests hold the main ones; `MembersByKeyTest` the shapes, `MembersByKeyValidationTest` the validation. `SoftDeleteGenerationTest`
+  and `MyBatisGenerationTest` held the old statements of `writeMembers` and are corrected. The behaviour tests `MembersTest` and
+  `KeptMembersTest`, in every store.
+- Files: `MembersByKey` (new), `DddMapperRules`, `MapperBaseRules`, `SourceCode`, `MyBatisMapperMemberRules`,
+  `MyBatisServiceFileRules`, `MyBatisMapperRules`, `AggregateLifecycle`, `DddMyBatisPorts`, `DddMyBatisPortsKt`,
+  `MongoServiceFileRules`, `DddMongoPorts`, `DddMongoPortsKt`; `BeanValidation`, `MembersByKey` (runtime, new annotation);
+  annotation guide, env guide, rule guide (en, ko).
+
+### Bug Fixes (members - one member of a MongoDB document)
+
+#### MongoDB: one member inside the document is changed where it stands
+- Before: `invoice: Invoice @OneToOne @dtype(InvoiceDTO)`, an entity without a collection of its own: a layered service put the DTO's
+  copy in its place, so a `@readonly` value was lost and a masked text stored masked. Its generated key was the request's,
+  or none.
+- Now: it is changed in place like a member of a list, and its key and creation time are its own. A key the request gives
+  (`invoiceNo: string(20) @id`) is the new member's.
+- Layered, Java and Kotlin; behind the ports it was written so already.
+- Checked: `MembersByKeyTest`, `OneRowTest`, `DeclaredDtoTest` on a MongoDB.
+- Files: `MyBatisMapperMemberRules`, `MongoServiceFileRules`.
+
+### Bug Fixes (MyBatis and MongoDB with `architecture = 'ddd'` or `'hexagonal'` - create)
+
+#### A create claims a `@readonly` owner and drops a key sent for a generated one, behind the ports too
+- Before, in the service of a MyBatis or MongoDB domain with ports, Java and Kotlin, and only there:
+  - `@owner(writerId)` on a field marked `@readonly` or `@noinput` was never set. The row was stored without an owner, its writer was
+    answered 404 for it and did not find it in a search; only the administrator saw it.
+  - A key the client sent for `@sequence` was kept. MongoDB stored the document under it. Over MyBatis, where the entity has no
+    version, the create ran as an update of no row and was refused with 409 "was changed by someone else".
+- Now: whoever is signed in owns what they create, and the row gets its own key - as over JPA and in the layered services.
+- **What to do**: raise the version and build. Look for rows whose owner column is null in the tables or collections of such
+  entities, and give them their owner; nothing in the database says who it was. A MongoDB document stored under a key a client
+  chose keeps it; if that key is above the sequence, move its number in `elasticore_sequences` past it, or a later create meets it.
+- Why it happened: the service is kept in one template per store and language, and these had lost the slot both lines are
+  written to. `ServiceTemplateSlotsTest` compares the slots of all of them now: one that is missing somewhere has to be
+  declared there, with the reason.
+- Which generated lines change: in `save` of the `<Entity>CoreService`, the key set to null for a generated one and
+  `claimOwner(entity)` for a `@readonly` owner. A `@genid` key and one the client chooses are as they were.
+- Checked: over HTTP in `elasticore-template-ddd-mybatis` (`ServerDecidesApiTest`, a `Remark` with a `@readonly` owner), and by the
+  behaviour tests of the hexagonal combinations over MyBatis and MongoDB, in Java and Kotlin.
+- Files: `mybatis_port_service.tmpl`, `mongo_port_service.tmpl` (Java, Kotlin), `MyBatisDddRules`, `MongoDddRules`.
+
+### Bug Fixes (3.0 mapper - `@search(between)`)
+
+#### A date range ends on its last day, and no longer answers the day after it
+- Before: over JPA, a search of a `date` field with both ends - `orderDateFrom: 2026-01-01`, `orderDateTo: 2026-01-31` - compared
+  `between(from, to + 1 day)`, and BETWEEN takes its end in: the rows of February 1 came with it. A monthly export had 32 days,
+  and a row stood in two months. With only `To` the comparison was right, so naming a `From` added rows. `@expose` gives every
+  `date` field this search. The guide described it as "includes the whole last day".
+- Now: `>= from` and `< to + 1 day`, in the search, the count, the export, GraphQL and an update or delete by condition: from the
+  first day to the last. With one end nothing changes. MyBatis and MongoDB always answered these rows.
+- `datetime`, `timestamp` and `time` are as they were, in all three stores: the two values as given, both included. For a whole
+  last day send its last second.
+- **What to do**: raise the version and build. If a caller sent the day before the one it meant, to get around this, take that
+  out. The code 2.x generates (`output = 'v2'`) is unchanged and still answers the day after.
+- Which generated lines change: in the domain mapper's `toSpec`, one line for each `date` field searched by `between`.
+- Checked: rows on the first day, the last and the one after, over HTTP, in Java and Kotlin over JPA and in Java over MyBatis
+  (`DateRangeApiTest`, `ShopApiContractTest`) - JPA fails without the change. `MapperSpecTest` pinned the wrong comparison for every
+  output; it holds the 2.x-compatible one to it now, and the 3.0 one to the new.
+- Files: `MapperSpecRules`; annotation guide 3.4, 8.6 (en, ko).
+
+### Bug Fixes (members - a `@readonly` key)
+
+#### A member's `@readonly` key says which member an entry is
+- Before: `lineId: string(36) @id @genid @readonly`: the DTO's key was read-only in JSON, so it never arrived, and an update made
+  every entry a new member.
+- Now: the key of a member that a list holds is sent and read. No request sets it, as before.
+- The generated DTO of such a member loses `READ_ONLY` on its key; a root's own key is as it was.
+- Checked: `KeptMembersTest` in every store, `MembersByKeyTest`.
+- Files: `DtoBaseRules`, `MembersByKey`, `DddMapperRules`, `MyBatisMapperMemberRules`; rule guide (en, ko).
+
+### Bug Fixes (HTTP ports - a null argument)
+
+#### A null argument beside the object of a port method leaves the object in the request
+- Before: the port runtime took a null for the object. `review(form, null)` of a method with `body: ReviewForm @body` and
+  `memo: string` sent the POST without a body, and `find(form, null)` sent the GET without its filters, so the other side
+  answered everything. With the null in front of the object it worked, which hid it. A null `HttpAuthProvider` did the same.
+- Now: a null argument is a value that was not given, wherever it stands: the object is sent as the body, or as the query of a
+  GET, and a null simple value stays out of the query, as before. Of two objects, the one that is not null is sent. An object
+  that is null itself is still no body. `httpPort: spring` always did it so.
+- **What to do**: raise the version; nothing has to be generated again. If an optional value was given as `""` to get around
+  this, null works now - `""` is sent as `memo=`.
+- Checked: `PortNullArgumentTest`, on Spring Boot 3 and 4 against a local server; two of its four tests fail without the
+  change, the others pin what stays. A GET with its filter and a null in a running application, before and after.
+- Files: `HttpServiceProxyFactory`; `PortNullArgumentTest` (new); the port guide, 2.2 and 2.7 (en, ko).
 
 ## 3.1.0-rc4
 
