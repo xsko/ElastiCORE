@@ -191,6 +191,8 @@ abstract class ElasticoreMojo extends AbstractMojo {
     final int fork(
             File in, List<String> classpath, String mainClass, Map<String, String> properties, List<String> arguments)
             throws MojoExecutionException {
+        // mvn -q: warnings and errors only, as of the build itself.
+        if (!getLog().isInfoEnabled()) properties.put(BuildSettings.QUIET, "true");
         if (systemProperties != null) properties.putAll(systemProperties);
         if (getLog().isDebugEnabled()) getLog().debug(mainClass + " " + arguments + " with " + properties);
         try {

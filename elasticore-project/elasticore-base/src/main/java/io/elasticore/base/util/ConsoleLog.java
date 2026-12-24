@@ -1,6 +1,9 @@
 package io.elasticore.base.util;
 
 import io.elasticore.base.model.loader.DslLocations;
+import io.elasticore.base.plugin.BuildSettings;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,6 +23,40 @@ public class ConsoleLog {
     private static Map<String, AtomicInteger> accumulatedCounts = new HashMap<>();
 
     private static boolean validationMode = false;
+
+    /** Where warnings go in a quiet build, which hears nothing else; null in any other. */
+    private static PrintStream heard;
+
+    /** Whether a run inside this one says nothing at all, its warnings included. */
+    private static boolean muted;
+
+    /** In a build that is quiet (mvn -q, gradle -q) this run says warnings and errors only: BuildSettings.QUIET. */
+    public static void quietWhenTheBuildIs() {
+        if (!Boolean.getBoolean(BuildSettings.QUIET) || heard != null) return;
+        heard = System.out;
+        System.setOut(new PrintStream(new ByteArrayOutputStream()) {
+            @Override
+            public void write(int b) {}
+
+            @Override
+            public void write(byte[] some, int from, int count) {}
+        });
+    }
+
+    /** Says everything again: a run that asks the developer a question. */
+    public static void sayAll() {
+        if (heard != null) System.setOut(heard);
+        heard = null;
+    }
+
+    /** For a run inside this one whose output is thrown away: its warnings go with it. */
+    public static void mute(boolean on) {
+        muted = on;
+    }
+
+    private static PrintStream warned() {
+        return heard == null || muted ? System.out : heard;
+    }
 
     public static void setValidationMode(boolean mode) { validationMode = mode; }
     public static boolean isValidationMode() { return validationMode; }
@@ -185,7 +222,7 @@ public class ConsoleLog {
         }
         for (String msg : logs) {
             if (isWarn) printWarn(blankGap + msg);
-            else print(blankGap + msg);
+            else printNote(blankGap + msg);
         }
         if (header != null) {
             print("");
@@ -224,7 +261,12 @@ public class ConsoleLog {
     }
 
     public static void printWarn(Object message) {
-        System.out.println(RED + message + RESET);
+        warned().println(RED + message + RESET);
+    }
+
+    /** A line a quiet build hears too, though it is no warning by its colour: a note of the run, why it failed. */
+    public static void printNote(Object message) {
+        warned().println(message);
     }
 
     /** A warning about the DSL said at once rather than stored: with the file and line it points at. */

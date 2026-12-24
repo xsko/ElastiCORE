@@ -111,6 +111,7 @@ public class InitializationHelper {
      * Start interactive domain initialization process
      */
     public boolean startInitialization() {
+        ConsoleLog.sayAll();
         try {
             printWelcomeMessage();
             

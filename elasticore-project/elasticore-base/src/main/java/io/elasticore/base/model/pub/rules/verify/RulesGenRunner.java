@@ -574,6 +574,7 @@ public final class RulesGenRunner {
     }
 
     public static void main(String[] args) {
+        io.elasticore.base.util.ConsoleLog.quietWhenTheBuildIs();
         int status = run(args);
         if (status != 0) System.exit(status);
     }
@@ -738,8 +739,8 @@ public final class RulesGenRunner {
         // first time, and until now it was the only one that never received
         // them - both rule-engine sample modules had an empty blueprint root.
         if (!Boolean.getBoolean("elasticore.rules.list") && captured == null && !checking && !validating) {
-            io.elasticore.base.util.GuideDeployer.deployTo(
-                    basePath + "/src/main/resources/blueprint", basePath);
+            String guides = guidesRoot(basePath, modulePaths);
+            if (guides != null) io.elasticore.base.util.GuideDeployer.deployTo(guides, basePath);
         }
         if (modulePaths != null && !modulePaths.trim().isEmpty()) {
             System.out.println("[elcore3] modules   : " + modulePaths);
@@ -763,8 +764,9 @@ public final class RulesGenRunner {
             return nothingWritten(e);
         }
         if (loader.isEmpty()) {
-            System.out.println("[elcore3] no blueprint domain found - run ./gradlew elcore to create one,"
-                    + " or write src/main/resources/blueprint/<domain>/env.yml and model/ by hand");
+            io.elasticore.base.util.ConsoleLog.printNote(
+                    "[elcore3] no blueprint domain found - run ./gradlew elcore to create one,"
+                            + " or write src/main/resources/blueprint/<domain>/env.yml and model/ by hand");
             return 1;
         }
 
@@ -1263,7 +1265,7 @@ public final class RulesGenRunner {
                 io.elasticore.base.util.ConsoleLog.printWarn(f);
             }
             // A schema left with conflict marks, or one that could not be written, is the build's answer too.
-            for (String n : runner.notes) System.out.println("  " + n);
+            for (String n : runner.notes) io.elasticore.base.util.ConsoleLog.printNote("  " + n);
             return io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty() && runner.succeeded() ? 0 : 1;
         }
 
@@ -1700,6 +1702,23 @@ public final class RulesGenRunner {
         return (modulePaths != null && !modulePaths.trim().isEmpty())
                 ? modulePaths.split(",")[0].trim() + "/src/main/resources/blueprint"
                 : basePath + "/src/main/resources/blueprint";
+    }
+
+    /**
+     * The blueprint folder the guides go to: the project's own, or - in a project of several modules without one -
+     * that of the first module that has one, where schema.yml is. Null when there is none.
+     */
+    private static String guidesRoot(String basePath, String modulePaths) {
+        List<String> roots = new ArrayList<String>();
+        roots.add(basePath);
+        if (modulePaths != null) {
+            for (String module : modulePaths.split(",", -1)) if (!module.trim().isEmpty()) roots.add(module.trim());
+        }
+        for (String root : roots) {
+            String blueprint = root + "/src/main/resources/blueprint";
+            if (new File(blueprint).isDirectory()) return blueprint;
+        }
+        return null;
     }
 
     /**
@@ -7264,16 +7283,22 @@ public final class RulesGenRunner {
 
         File report = new File(basePath, BuildDir.file("validate.md"));
         String text = b.toString();
-        System.out.println("[elcore3] validate (nothing was written): " + (reasons.isEmpty() ? "PASSED" : "FAILED"));
-        for (String r : reasons) System.out.println("  - " + r);
-        for (String f : changed) System.out.println("  stale: " + f);
-        for (String f : removed) System.out.println("  no longer produced: " + f);
-        for (String f : conflicts) System.out.println("  conflict or error: " + f);
+        if (reasons.isEmpty()) {
+            System.out.println("[elcore3] validate (nothing was written): PASSED");
+        } else {
+            io.elasticore.base.util.ConsoleLog.printNote("[elcore3] validate (nothing was written): FAILED");
+        }
+        for (String r : reasons) io.elasticore.base.util.ConsoleLog.printNote("  - " + r);
+        for (String f : changed) io.elasticore.base.util.ConsoleLog.printNote("  stale: " + f);
+        for (String f : removed) io.elasticore.base.util.ConsoleLog.printNote("  no longer produced: " + f);
+        for (String f : conflicts) io.elasticore.base.util.ConsoleLog.printNote("  conflict or error: " + f);
         boolean written = MigrationPreview.write(report, text);
-        if (written) {
+        if (!written) {
+            io.elasticore.base.util.ConsoleLog.printNote(text);
+        } else if (reasons.isEmpty()) {
             System.out.println("[elcore3] the report: " + report.getPath());
         } else {
-            System.out.println(text);
+            io.elasticore.base.util.ConsoleLog.printNote("[elcore3] the report: " + report.getPath());
         }
         // The same findings for a tool, from the same lists.
         String json = new ValidateJson()
@@ -8170,12 +8195,14 @@ public final class RulesGenRunner {
             java.io.PrintStream quiet = new java.io.PrintStream(new java.io.ByteArrayOutputStream());
             System.setOut(quiet);
             System.setErr(quiet);
+            io.elasticore.base.util.ConsoleLog.mute(true);
             captured = found;
             generateAll(new String[0]);
         } catch (RuntimeException e) {
             found.clear();
         } finally {
             captured = null;
+            io.elasticore.base.util.ConsoleLog.mute(false);
             System.setOut(out);
             System.setErr(err);
             for (String k : keys) {
@@ -9165,12 +9192,12 @@ public final class RulesGenRunner {
         // testCode: contract - what was written, and what the generator knew it could not test, with why.
         if (contract != null) System.out.println("=== " + contract.summary() + " ===");
         for (String n : notes) {
-            System.out.println("  " + n);
+            io.elasticore.base.util.ConsoleLog.printNote("  " + n);
         }
         if (failed > 0) {
             System.out.println();
-            System.out.println("[elcore3] " + failed
-                    + " artifact(s) could not be generated - see the notes above.");
+            io.elasticore.base.util.ConsoleLog.printNote(
+                    "[elcore3] " + failed + " artifact(s) could not be generated - see the notes above.");
         }
     }
 

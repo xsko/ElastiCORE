@@ -143,6 +143,11 @@ public class ElastiCorePlugin implements Plugin<Project> {
             task.getMainClass().set(GRAPHQL_WRITER);
         });
 
+        for (TaskProvider<? extends JavaExec> each : java.util.Arrays.asList(
+                elcore, elcore3, elcore3ts, elcoreDdl, elcoreMigrationCheck, elcoreValidate, elcoreGraphQl)) {
+            each.configure(task -> task.getJvmArgumentProviders().add(new Quiet()));
+        }
+
         // The arguments are settled here, while the build is being configured,
         // and not inside a task action. An action that reaches for the project
         // is the one thing the configuration cache refuses, so the lazier
@@ -381,6 +386,21 @@ public class ElastiCorePlugin implements Plugin<Project> {
         settings.springBoot = springBootOf(project, extension);
         settings.generatorProperties(project.getProjectDir(), modulesOf(project, extension), commandLine(project))
                 .forEach(task::systemProperty);
+    }
+
+    /**
+     * Tells the generator that the build is quiet (gradle -q, or -w): asked when the task runs, as a build taken from
+     * the configuration cache may be run with another log level than the one that wrote it.
+     */
+    static final class Quiet implements org.gradle.process.CommandLineArgumentProvider {
+        @Override
+        public Iterable<String> asArguments() {
+            boolean quiet = !org.gradle.api.logging.Logging.getLogger(ElastiCorePlugin.class)
+                    .isLifecycleEnabled();
+            return quiet
+                    ? java.util.Collections.singletonList("-D" + BuildSettings.QUIET + "=true")
+                    : java.util.Collections.<String>emptyList();
+        }
     }
 
     /** Where the generator writes why a check failed (RulesGenRunner.PROP_FAILURE_FILE). */

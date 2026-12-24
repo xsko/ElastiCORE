@@ -12,6 +12,8 @@ import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
@@ -627,6 +629,8 @@ public final class GraphQlSchemaWriter {
      * classpath this runs on - the application's own.
      */
     public static void main(String[] args) throws IOException {
+        // A quiet build (gradle -q, mvn -q) hears what is wrong alone, which is written to System.err.
+        if (Boolean.getBoolean("elasticore.quiet")) System.setOut(new PrintStream(OutputStream.nullOutputStream()));
         int code = run(args, Thread.currentThread().getContextClassLoader());
         if (code != 0) System.exit(code);
     }

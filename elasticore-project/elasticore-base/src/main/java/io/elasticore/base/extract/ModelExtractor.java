@@ -859,6 +859,7 @@ public class ModelExtractor {
     }
 
     public static void main(String[] args) {
+        ConsoleLog.quietWhenTheBuildIs();
 
         String mode = System.getProperty("mode");
         if (mode == null) mode = "default";

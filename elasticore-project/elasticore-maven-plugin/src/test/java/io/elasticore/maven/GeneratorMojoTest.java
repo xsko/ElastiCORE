@@ -61,6 +61,40 @@ class GeneratorMojoTest {
     }
 
     @Test
+    @DisplayName("modules whose parent holds the plugin and does not list them are told of each other")
+    void theModulesGeneratedApart() throws IOException {
+        MavenProject parent = project("parent", null);
+        hold(parent);
+        MavenProject core = domain(project("core", parent), "core");
+        MavenProject app = domain(project("app", parent), "app");
+        MavenProject plain = project("plain", parent);
+        plain.setArtifactId("plain");
+        hold(plain);
+        MavenProject own = domain(project("own", null), "own");
+        List<MavenProject> all = List.of(parent, core, app, plain, own);
+
+        assertEquals(List.of("core"), GeneratorMojo.apart(app, PLUGIN, all));
+        assertEquals(List.of("app"), GeneratorMojo.apart(core, PLUGIN, all));
+        // A project that says the plugin for itself is alone on purpose.
+        assertEquals(List.of(), GeneratorMojo.apart(own, PLUGIN, all));
+
+        // Listed by that parent, one run generates for both.
+        parent.getModel().addModule("../core");
+        parent.getModel().addModule("../app");
+        assertSame(parent, GeneratorMojo.holderOf(app, PLUGIN));
+        assertEquals(List.of(), GeneratorMojo.apart(parent, PLUGIN, all));
+        assertEquals(List.of(), GeneratorMojo.apart(own, PLUGIN, all));
+    }
+
+    /** A project with a domain that has the plugin, its parent's or its own. */
+    private MavenProject domain(MavenProject project, String name) throws IOException {
+        project.setArtifactId(name);
+        hold(project);
+        write(name + "/src/main/resources/blueprint/" + name + "/env.yml", "elasticore:\n");
+        return project;
+    }
+
+    @Test
     @DisplayName("the modules at every depth, the nearest first and then by path")
     void theModules() throws Exception {
         MavenProject root = project("", null, "web", "core", "../beside");
