@@ -497,19 +497,34 @@ final class DdlRun {
     }
 
     /**
-     * A history written before the naming dictionary holds the tables under their old names. A migration from it
-     * would make every table again, empty, beside the one with the rows: none is written, and the run stops with
-     * what to rename.
+     * A history written before the naming dictionary, with other words in it, or with one the build has no more, holds
+     * the tables under other names. A migration from it would make every table again, empty, beside the one with the
+     * rows: none is written, and the run stops with what to rename.
      */
     private boolean namesKept(Schema schema, Schema state, File stateFile, Group g) {
-        List<String> renamed = names == null ? new ArrayList<String>() : names.renamed(state, schema);
-        if (renamed.isEmpty()) return true;
+        PhysicalNames.Renames r = PhysicalNames.renamed(names, state, schema);
+        if (r.renamed().isEmpty()) return true;
+        // Started again from the model, the state has what is new too: the migration of the project has to make it.
+        String more = r.added().isEmpty() && r.gone().isEmpty()
+                ? ""
+                : "; no pair was found for "
+                        + (r.gone().isEmpty() ? "" : String.join(", ", r.gone()) + " of the history")
+                        + (r.gone().isEmpty() || r.added().isEmpty() ? "" : " and ")
+                        + (r.added().isEmpty() ? "" : String.join(", ", r.added()) + " of the model")
+                        + ", which that migration has to rename or make too";
         problems.add(String.format(
-                "[elcore3] ddl: the naming dictionary renames tables and columns %s holds: %s - a migration from it"
-                        + " would make them again, empty, so none was written for %s. Rename them in a migration of your"
-                        + " own, with their sequences ({table}_seq) if they have any, delete the state file and build once"
-                        + " with -PddlBaseline",
-                relative(stateFile), String.join("; ", renamed), g.name));
+                "[elcore3] ddl: %s: %s - a migration from it would make them again, empty, so none was written for %s."
+                        + " Rename them in a migration of your own%s, with their sequences ({table}_seq) if they have any%s;"
+                        + " then delete the state file and build once with -PddlBaseline",
+                String.format(
+                        names != null
+                                ? "the naming dictionary renames tables and columns %s holds"
+                                : "the build has no naming dictionary any more, which renames tables and columns %s holds",
+                        relative(stateFile)),
+                String.join("; ", r.renamed()),
+                g.name,
+                r.crossed() ? " (a new name here is another's old one: go over a name in between)" : "",
+                more));
         return false;
     }
 
@@ -587,6 +602,7 @@ final class DdlRun {
             writer.write(g.root, g.dir, schemaName(db), "sql", body);
         }
         if (!g.migration) return;
+        if (names != null) schema.withoutNaming().putAll(names.without(schema));
 
         File dir = migrationDir(g);
         File stateFile = new File(dir, "schema-state.json");

@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -665,6 +666,135 @@ public class PhysicalNamesTest {
             }
             System.clearProperty(PhysicalNames.UNKNOWN_WORD);
             System.clearProperty(PhysicalNames.LETTER_CASE);
+        }
+    }
+
+    /** The parent's row holds a @rollup entity's columns, and TABLE_PER_CLASS copies the parent's into its own. */
+    @ParameterizedTest
+    @CsvSource({
+        "@root, @extend(Tag) @rollup, true",
+        "@abstract(entity) @jpa:Inheritance(strategy=InheritanceType.TABLE_PER_CLASS), @extend(Tag), true",
+        "@abstract(entity) @jpa:Inheritance(strategy=InheritanceType.JOINED), @extend(Tag), false"
+    })
+    @DisplayName("a name that became one of the parent's is refused where both are in one row")
+    public void aNameOfTheParentsRow(String parent, String child, boolean refused) throws Exception {
+        naming(WORDS);
+        String model = "entity:\n  Tag:\n    meta: entity @expose(20) @access(*=public) " + parent + "\n    fields:\n"
+                + "      tagId: long @id @sequence(SEQUENCE)\n      tag: string(10)\n  LineTag:\n    meta: entity @expose(20)"
+                + " @access(*=public) " + child + "\n    fields:\n      tags: string(10)\n";
+        List<String> expected = refused
+                ? Arrays.asList(
+                        at(10) + "[crm] LineTag.tags and tag of the entity it extends are both the column tag of one"
+                                + " row - name one of them with @column")
+                : Collections.<String>emptyList();
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", model)) {
+            assertEquals(expected, p.failures, p.log);
+        }
+        try (GeneratedProject p = GeneratedProject.ok(
+                "layered", "java", "jpa", "", model.replace("tags: string(10)", "tags: string(10) @column(TAGS)"))) {
+            assertTrue(p.failures.isEmpty(), p.log);
+        }
+    }
+
+    /** One table holds the columns of every entity of the hierarchy, and the one that tells them apart. */
+    @Test
+    @DisplayName("two names that became one in the one table of a hierarchy are refused, and one of its discriminator")
+    public void aNameInTheOneTableOfAHierarchy() throws Exception {
+        naming(WORDS + "  - \n".substring(4) + "");
+        String root = "entity:\n  Line:\n    meta: entity @root @expose(20) @access(*=public) %s\n    fields:\n"
+                + "      lineId: long @id @sequence(SEQUENCE)\n      %s\n";
+        String child =
+                "  %s:\n    meta: entity @expose(20) @access(*=public) @extend(Line) @rollup\n    fields:\n      %s\n";
+        String model = String.format(root, "", "memo: string(10)")
+                + String.format(child, "Tag", "tag: string(10)")
+                + String.format(child, "Role", "tags: int");
+        assertEquals(
+                Arrays.asList(
+                        at(14) + "[crm] Role.tags and Tag.tag are both the column tag of the one table of Line - name"
+                                + " one of them with @column"),
+                failures(model));
+        assertEquals(Collections.emptyList(), failures(model.replace("tags: int", "tags: int @column(TAGS)")));
+        // A field both have shares its column, as it does without a dictionary.
+        assertEquals(Collections.emptyList(), failures(model.replace("tags: int", "tag: string(10)")));
+
+        naming(WORDS.replace("  memo: MEMO", "  memo: DTYPE"));
+        String said =
+                "[crm] Line.memo: dtype is the column that tells the entities of the table apart - name the field's"
+                        + " with @column, or that one with @jpa:DiscriminatorColumn(name = \"...\") on Line";
+        model = model.replace("tags: int", "roles: int");
+        assertEquals(Collections.singletonList(at(6) + said), failures(model));
+        assertEquals(
+                Collections.emptyList(),
+                failures(model.replace(
+                        "@access(*=public) \n", "@access(*=public) @jpa:DiscriminatorColumn(name = \"kind\")\n")));
+        // The same word is a column like any other where there is no hierarchy.
+        assertEquals(Collections.emptyList(), failures(String.format(root, "", "memo: string(10)")));
+    }
+
+    private static List<String> failures(String model) throws Exception {
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", model)) {
+            assertEquals(p.failures.isEmpty() ? 0 : 1, p.code, p.log);
+            return p.failures;
+        }
+    }
+
+    @Test
+    @DisplayName("a name that is a column of the audit table is refused where the entity is audited")
+    public void aNameOfTheAuditTable() throws Exception {
+        naming(WORDS.replace("  memo: MEMO", "  memo: REV"));
+        String model = "entity:\n  Line:\n    meta: entity @root @expose(20) @access(*=public) @audited\n    fields:\n"
+                + "      lineId: long @id @sequence\n      memo: int\n";
+        assertEquals(
+                Collections.singletonList(at(6)
+                        + "[crm] Line.memo: rev is a column Envers gives the audit table of an @audited entity - name"
+                        + " the field's with @column"),
+                failures(model));
+        assertEquals(Collections.emptyList(), failures(model.replace(" @audited", "")));
+    }
+
+    /** An entity without @extend is folded into the one its @rollup names. */
+    @Test
+    @DisplayName("the parent a @rollup names is a parent like any other")
+    public void theParentARollupNames() throws Exception {
+        naming(WORDS);
+        String model = "entity:\n  Line:\n    meta: entity @root @expose(20) @access(*=public)\n    fields:\n"
+                + "      lineId: long @id @sequence(SEQUENCE)\n      tag: string(10)\n  Tag:\n    meta: entity"
+                + " @rollup(entity=Line)\n    fields:\n      tags: string(10)\n";
+        assertEquals(
+                Collections.singletonList(
+                        at(10) + "[crm] Tag.tags and tag of the entity it extends are both the column tag"
+                                + " of one row - name one of them with @column"),
+                failures(model));
+    }
+
+    @Test
+    @DisplayName("a word missing in a prefix points at the field")
+    public void anUnknownPrefix() throws Exception {
+        naming(WORDS);
+        String model =
+                "entity:\n  Address:\n    meta: entity @embeddable\n    fields:\n      city: string(50)\n  Line:\n"
+                        + "    meta: entity @root @expose(20) @access(*=public)\n    fields:\n      lineId: long @id @sequence\n"
+                        + "      home: Address @embedded(ship)\n";
+        assertEquals(
+                Collections.singletonList(at(10) + "[crm] Line.home: @embedded(ship): 'ship' is not in "
+                        + dir.resolve("words.yml").toString().replace('\\', '/') + " - add it under words:"),
+                failures(model));
+    }
+
+    @Test
+    @DisplayName("a collection of an @abstract class or a @rollup entity keeps its table's name, and the build says so")
+    public void aCollectionTheDictionaryCannotName() throws Exception {
+        naming(WORDS);
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String model = "entity:\n  Line:\n    meta: entity @abstract\n    fields:\n      roles: List<UserRole>\n"
+                + "  Tag:\n    meta: entity @root @extend(Line) @expose(20) @access(*=public)\n    fields:\n"
+                + "      tagId: long @id @sequence\n" + ENUM;
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertTrue(
+                    p.log.contains(
+                            at(5) + "[crm] Line.roles: the table of a collection of an @abstract class keeps the names"
+                                    + " JPA gives it and its columns, not the dictionary's"),
+                    p.log);
         }
     }
 

@@ -40,8 +40,8 @@
   dictionary on over a history, renames the tables by hand, takes the state up again and runs the migrations on H2. Four of the
   behaviour combinations (`elasticore-behavior`) now have their tables named by a dictionary and pass the same HTTP tests, the JPA
   ones with Hibernate's `ddl-auto=validate`.
-- Not covered: a rename migration written by the generator; an abbreviation changed after the tables exist is a new column, with
-  the old one left for review. The names of a relation to an entity with a composite key stay JPA's, with a warning.
+- Not covered: a rename migration written by the generator. The names of a relation to an entity with a composite key stay JPA's, with a
+  warning.
 - Files: `NamingDictionary`, `PhysicalNames`, `RulesGenRunner`, `DdlRun`, `MigrationSquash`, `Schema`, `Database`, `Field`, `SqlQueryInfo`,
   `EntitySpec`, `SpecFactory`, `JpaEntityBaseRules`, `MyBatisSql`, `MyBatisSchemaRules`, `OssieSemanticModelExporter`; plugin
   `NamingSpec`, `ElastiCoreExtension`, `ElastiCorePlugin`; env guide 9-3.

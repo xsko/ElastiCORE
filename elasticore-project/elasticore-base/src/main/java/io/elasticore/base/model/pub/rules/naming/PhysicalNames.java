@@ -13,6 +13,7 @@ import io.elasticore.base.model.port.Port;
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.ValuePart;
+import io.elasticore.base.model.pub.rules.base.EncryptRules;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
 import io.elasticore.base.model.pub.rules.schema.Column;
 import io.elasticore.base.model.pub.rules.schema.Database;
@@ -71,6 +72,13 @@ public final class PhysicalNames {
 
     private static final Pattern IDENTIFIER = Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}_$]*");
 
+    /** How a hierarchy is stored, and the column that tells its entities apart, in JPA's words on an entity. */
+    private static final Pattern STRATEGY =
+            Pattern.compile("\\bInheritance\\b.*?(SINGLE_TABLE|JOINED|TABLE_PER_CLASS)");
+
+    private static final Pattern DISCRIMINATOR =
+            Pattern.compile("\\bDiscriminatorColumn\\b.*?\\bname\\s*=\\s*\"([^\"]+)\"");
+
     private final NamingDictionary dictionary;
 
     /** The dictionary as the messages name it. */
@@ -93,10 +101,17 @@ public final class PhysicalNames {
     /** The prefix an @embedded relation had. */
     private final IdentityHashMap<Field, String> prefixes = new IdentityHashMap<Field, String>();
 
-    /** What the tables and columns would be without the dictionary, by the name they have; lower case. */
-    private final Map<String, Set<String>> tablesBefore = new HashMap<String, Set<String>>();
+    /** What the tables ("mbr") and columns ("mbr.mbr_id") would be without the dictionary, by their name; lower case. */
+    private final Map<String, Set<String>> beforeNames = new HashMap<String, Set<String>>();
 
-    private final Map<String, Set<String>> columnsBefore = new HashMap<String, Set<String>>();
+    /** The table of each entity that has one. */
+    private final IdentityHashMap<Entity, String> tableOf = new IdentityHashMap<Entity, String>();
+
+    /** The names of {@link #beforeNames} the DSL gives itself, which are the same without the dictionary. */
+    private final Set<String> explicitNames = new HashSet<String>();
+
+    /** The tables the dictionary named, without their schema; lower case. */
+    private final Set<String> namedTables = new HashSet<String>();
 
     private final Set<String> unknown = new TreeSet<String>();
 
@@ -289,7 +304,7 @@ public final class PhysicalNames {
         if (prefix == null) return;
         prefixes.put(f, prefix);
         List<String> name =
-                abbreviated(NamingDictionary.words(prefix), place(e, f) + ", @embedded(" + prefix + ")", null);
+                abbreviated(NamingDictionary.words(prefix), place(e, f) + ": @embedded(" + prefix + ")", null);
         String now = name == null ? prefix : String.join("_", name);
         if (name != null || upper) now = cased(now);
         f.getAnnotationMap().put("embedded", Annotation.create("embedded", now));
@@ -302,15 +317,18 @@ public final class PhysicalNames {
         if (explicit != null) {
             given.add(e);
             if (upper && meta.containsKey("table")) meta.put("table", Annotation.create("table", cased(explicit)));
+            tableOf.put(e, model.getConfig("table.prefix", "") + e.getTableName());
             return;
         }
         String today = StringUtils.camelToSnake(nameOf(e));
         String name = tableName(model, e);
         if (name == null) given.add(e);
+        else namedTables.add((model.getConfig("table.prefix", "") + name).toLowerCase(Locale.ROOT));
         meta.put("table", Annotation.create("table", cased(name == null ? today : name)));
         String prefix = model.getConfig("table.prefix", "");
-        add(tablesBefore, prefix + e.getTableName(), prefix + today);
-        add(tablesBefore, prefix + e.getTableName(), prefix + spring(nameOf(e)));
+        tableOf.put(e, prefix + e.getTableName());
+        was(tableOf.get(e), null, prefix + today);
+        was(tableOf.get(e), null, prefix + spring(nameOf(e)));
     }
 
     private String tableName(ECoreModel model, Entity e) {
@@ -346,10 +364,19 @@ public final class PhysicalNames {
      * after the keys of the two entities, or the code.
      */
     private void nameCollection(ECoreModel model, Entity e, Field f) {
-        if (f.getTypeInfo() == null || !f.getTypeInfo().isList() || unmapped(f) || !hasTable(e)) return;
+        if (f.getTypeInfo() == null || !f.getTypeInfo().isList() || unmapped(f) || embeddable(e)) return;
         Entity target = entityOf(f);
         boolean codes = enums.contains(f.getTypeInfo().getCoreItemType());
         if (target == null ? !codes : embeddable(target) || !holdsKey(f)) return;
+        if (!hasTable(e)) {
+            // An @abstract class has no name to give: its collection is a table for each entity that extends it.
+            String message = place(e, f) + ": the table of a collection of "
+                    + (frame(e) ? "an @abstract class" : "a @rollup entity")
+                    + " keeps the names JPA gives it and its columns, not the dictionary's - declare the collection on"
+                    + (frame(e) ? " the entities that extend it" : " the parent") + " where they matter";
+            if (said.add(message)) ConsoleLog.storeLog("DSL_WARN", message);
+            return;
+        }
         Field key = keyOf(e);
         Field other = target == null ? null : keyOf(target);
         String place = place(e, f);
@@ -360,7 +387,18 @@ public final class PhysicalNames {
         List<String> name = abbreviated(NamingDictionary.words(f.getName()), place, null);
         List<String> owner = abbreviated(wordsOf(e), place, null);
         List<String> held = target == null ? name : abbreviated(wordsOf(target), place, null);
-        if (name == null || owner == null || held == null) return;
+        if (name == null || owner == null || held == null) {
+            if (target != null) {
+                collectionWas(
+                        e,
+                        f,
+                        target,
+                        tableOf.get(e) + "_" + spring(f.getName()),
+                        collectionOwner(e, f, target) + "_" + columnOf(key),
+                        spring(f.getName()) + "_" + columnOf(other));
+            }
+            return;
+        }
 
         String ownerColumn = behind(owner, columnOf(key));
         String item;
@@ -379,6 +417,39 @@ public final class PhysicalNames {
         p.setProperty("owner", cased(ownerColumn));
         p.setProperty("target", cased(item));
         f.getAnnotationMap().put(Field.PHYSICAL_TABLE, Annotation.create(Field.PHYSICAL_TABLE, null, p));
+        namedTables.add(table.toLowerCase(Locale.ROOT));
+        collectionWas(e, f, target, table, ownerColumn, item);
+    }
+
+    /**
+     * What the table of a collection and its columns would be: the names of a list of codes are the generator's
+     * (JpaEntityBaseRules), those of a join table JPA's.
+     */
+    private void collectionWas(Entity e, Field f, Entity target, String table, String owner, String item) {
+        String field = spring(f.getName());
+        if (target == null) {
+            was(table, null, spring(nameOf(e)) + "_" + field);
+            was(table, owner, "map_seq");
+            was(table, item, "code");
+            return;
+        }
+        for (String of : wasOr(tableOf.get(e))) was(table, null, of + "_" + field);
+        for (String of : before.get(keyOf(e))) was(table, owner, collectionOwner(e, f, target) + "_" + of);
+        for (String of : before.get(keyOf(target))) was(table, item, field + "_" + of);
+    }
+
+    /** What JPA calls the owner's key after in a join table: the other side's list where there is one, else the entity. */
+    private static String collectionOwner(Entity e, Field f, Entity target) {
+        for (Field x : fieldsOf(target)) {
+            for (String relation : new String[] {"manytomany", "manytoone"}) {
+                Annotation a = x.getAnnotation(relation);
+                if (a != null
+                        && a.getProperties() != null
+                        && f.getName().equals(a.getProperties().getProperty("mappedBy"))
+                        && nameOf(e).equals(x.getTypeInfo().getCoreItemType())) return spring(x.getName());
+            }
+        }
+        return spring(nameOf(e));
     }
 
     /** A native query that lists no params takes them from the entity of its table, which it says by the new name. */
@@ -470,9 +541,9 @@ public final class PhysicalNames {
             for (Entity e : entitiesOf(model)) {
                 if (embeddable(e) || frame(e)) continue;
                 List<Mapped> columns = columnsOf(e);
+                columnsWere(e, columns);
                 Map<String, Mapped> byName = new HashMap<String, Mapped>();
                 for (Mapped m : columns) {
-                    for (String b : m.before) add(columnsBefore, m.name, b);
                     Mapped had = byName.put(m.name.toLowerCase(Locale.ROOT), m);
                     if (had != null && !(given.contains(had.field) && given.contains(m.field))) {
                         ModelCheck.fail(at + nameOf(e) + "." + had.path + " and " + nameOf(e) + "." + m.path
@@ -481,6 +552,16 @@ public final class PhysicalNames {
                     }
                     if (!given.contains(m.field)) fits(at + nameOf(e) + "." + m.path, m.name, "@column", model);
                 }
+                // The row of a subclass may hold its parent's columns too, whose names were checked with the parent.
+                for (Mapped m : inherited(e)) {
+                    Mapped had = byName.get(m.name.toLowerCase(Locale.ROOT));
+                    if (had == null
+                            || had.field.equals(m.field)
+                            || (given.contains(had.field) && given.contains(m.field))) continue;
+                    ModelCheck.fail(at + nameOf(e) + "." + had.path + " and " + m.path + " of the entity it extends are"
+                            + " both the column " + m.name + " of one row - name one of them with @column");
+                }
+                audited(at, e, columns);
                 index(e, columns);
                 if (!hasTable(e)) continue;
                 // A schema, and a domain with a database of its own (ddl.separate), has its own tables.
@@ -495,7 +576,87 @@ public final class PhysicalNames {
                     table(tables, space, model, f, nameOf(e) + "." + f.getName(), name);
                 }
             }
+            oneRow(at, model);
         }
+    }
+
+    /** What the columns of the entity's table were: its own, and those of the entities above it, whose key it has. */
+    private void columnsWere(Entity e, List<Mapped> own) {
+        List<Entity> above = above(e);
+        String table = tableOf.get(e);
+        for (Entity at : above) if (table == null) table = tableOf.get(at);
+        if (table == null) return;
+        List<Mapped> all = new ArrayList<Mapped>(own);
+        for (Entity at : above) all.addAll(columnsOf(at));
+        for (Mapped m : all) {
+            for (String b : m.before) was(table, m.name, b);
+            if (explicit(m.field) != null && !m.before.isEmpty() && m.name.equalsIgnoreCase(m.before.get(0))) {
+                explicitNames.add(key(table, m.name));
+            }
+        }
+    }
+
+    /** Envers gives an audit table two columns of its own. */
+    private void audited(String at, Entity e, List<Mapped> columns) {
+        if (!e.getMetaInfo().hasMetaAnnotation("audited")) return;
+        for (Mapped m : columns) {
+            if (given.contains(m.field) || !m.name.toLowerCase(Locale.ROOT).matches("rev|revtype")) continue;
+            ModelCheck.fail(
+                    at + nameOf(e) + "." + m.path + ": " + m.name + " is a column Envers gives the audit table of"
+                            + " an @audited entity - name the field's with @column");
+        }
+    }
+
+    /**
+     * The one table of a hierarchy holds the columns of every entity in it, and the discriminator. Two that extend one
+     * parent may share a column by a name both have in the DSL, as without a dictionary; what the dictionary made one
+     * name of two is refused, and so is a column by the discriminator's.
+     */
+    private void oneRow(String at, ECoreModel model) {
+        Map<Entity, List<Entity>> rows = new LinkedHashMap<Entity, List<Entity>>();
+        for (Entity e : entitiesOf(model)) {
+            List<Entity> above = embeddable(e) || frame(e) ? Collections.<Entity>emptyList() : above(e);
+            if (above.isEmpty() || !"SINGLE_TABLE".equals(strategy(e))) continue;
+            Entity root = above.get(above.size() - 1);
+            if (!rows.containsKey(root)) rows.put(root, new ArrayList<Entity>(Collections.singletonList(root)));
+            rows.get(root).add(e);
+        }
+        for (Map.Entry<Entity, List<Entity>> row : rows.entrySet()) {
+            String kind = discriminator(row.getKey());
+            Map<String, Entity> of = new HashMap<String, Entity>();
+            Map<String, Mapped> byName = new HashMap<String, Mapped>();
+            for (Entity e : row.getValue()) {
+                for (Mapped m : columnsOf(e)) {
+                    String name = m.name.toLowerCase(Locale.ROOT);
+                    if (name.equals(kind) && !given.contains(m.field)) {
+                        ModelCheck.fail(at + nameOf(e) + "." + m.path + ": " + m.name + " is the column that tells the"
+                                + " entities of the table apart - name the field's with @column, or that one with"
+                                + " @jpa:DiscriminatorColumn(name = \"...\") on " + nameOf(row.getKey()));
+                    }
+                    Mapped had = byName.get(name);
+                    Entity by = of.get(name);
+                    if (had == null) {
+                        byName.put(name, m);
+                        of.put(name, e);
+                    } else if (!had.field.equals(m.field)
+                            // A name of its parent's is refused with the parent.
+                            && !above(e).contains(by)
+                            && !(given.contains(had.field) && given.contains(m.field))
+                            && Collections.disjoint(had.before, m.before)) {
+                        ModelCheck.fail(at + nameOf(e) + "." + m.path + " and " + nameOf(by) + "." + had.path
+                                + " are both the column " + m.name + " of the one table of " + nameOf(row.getKey())
+                                + " - name one of them with @column");
+                    }
+                }
+            }
+        }
+    }
+
+    /** The column that tells the entities of a table apart; null where a field of the entity is it (@discriminator). */
+    private static String discriminator(Entity root) {
+        for (Field f : fieldsOf(root)) if (f.hasAnnotation("discriminator")) return null;
+        String named = said(root, DISCRIMINATOR);
+        return named == null ? "dtype" : named.toLowerCase(Locale.ROOT);
     }
 
     /** Two entities on one table are said where the dictionary made one of the names, and a name too long. */
@@ -537,9 +698,17 @@ public final class PhysicalNames {
         if (given.contains(f) || before.containsKey(f) || f.getAnnotation("db") == null) return;
         if (upper) f.getAnnotationMap().put("db", Annotation.create("db", cased(explicit(f))));
         String relation = f.getAnnotationValue("idof");
+        String encrypted = f.getAnnotationValue(EncryptRules.INDEX_OF);
         for (Field x : fieldsOf(e)) {
-            if (!x.getName().equals(relation)) continue;
-            before.put(f, before.get(x));
+            if (x.getName().equals(relation)) {
+                before.put(f, before.get(x));
+            } else if (x.getName().equals(encrypted) && before.get(x) != null) {
+                List<String> were = new ArrayList<String>();
+                for (String b : before.get(x)) were.add(b + "_bidx");
+                before.put(f, were);
+            } else {
+                continue;
+            }
             if (given.contains(x)) given.add(f);
         }
     }
@@ -577,14 +746,72 @@ public final class PhysicalNames {
         return new Mapped(path, p, now, Collections.singletonList(was.toString()));
     }
 
+    /**
+     * The columns the entity's row has of the entities it extends: one table holds the whole hierarchy, unless its root
+     * says otherwise, and TABLE_PER_CLASS gives a subclass's table the columns of its parents. None where each has a
+     * table of its own (JOINED).
+     */
+    private List<Mapped> inherited(Entity e) {
+        List<Mapped> out = new ArrayList<Mapped>();
+        if ("JOINED".equals(strategy(e))) return out;
+        for (Entity at : above(e)) out.addAll(columnsOf(at));
+        return out;
+    }
+
+    /** The entities the entity extends, the nearest first, the root last; an @abstract class is none. */
+    private List<Entity> above(Entity e) {
+        List<Entity> out = new ArrayList<Entity>();
+        Set<String> seen = new HashSet<String>(Collections.singleton(nameOf(e)));
+        for (Entity at = parentOf(e); at != null && seen.add(nameOf(at)); at = parentOf(at)) {
+            if (!frame(at)) out.add(at);
+        }
+        return out;
+    }
+
+    /** What the entity extends: its @extend, or else what its @rollup(entity=X) folds it into (EntitySpec.parentName). */
+    private Entity parentOf(Entity e) {
+        String parent = e.getMetaInfo().getMetaAnnotationValue("extend");
+        if (parent == null && ownKey(e) == null) {
+            parent = e.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_ROLL_UP_TARGET);
+        }
+        return parent == null ? null : entities.get(parent.trim());
+    }
+
+    private static Field ownKey(Entity e) {
+        for (Field f : fieldsOf(e)) if (f.isPrimaryKey() || f.hasAnnotation("pk")) return f;
+        return null;
+    }
+
+    /** How the hierarchy is stored, as @jpa:Inheritance of an entity of it says; JPA's one table where none does. */
+    private String strategy(Entity e) {
+        List<Entity> line = new ArrayList<Entity>(above(e));
+        line.add(e);
+        for (Entity at : line) if (said(at, STRATEGY) != null) return said(at, STRATEGY);
+        return "SINGLE_TABLE";
+    }
+
+    /** What an annotation of the entity says, in JPA's own words; null where none does. */
+    private static String said(Entity e, Pattern what) {
+        for (Annotation a : e.getMetaInfo().getMetaAnnotationMap().values()) {
+            // One without arguments has no text.
+            String text = a == null ? null : a.toString();
+            Matcher m = text == null ? null : what.matcher(text);
+            if (m != null && m.find()) return m.group(1);
+        }
+        return null;
+    }
+
+    private static boolean rollup(Entity e) {
+        return e.getMetaInfo().hasMetaAnnotation("rollup");
+    }
+
     private List<Field> inItsTable(Entity e) {
         Map<String, Field> out = new LinkedHashMap<String, Field>();
         Set<String> seen = new HashSet<String>();
         Entity at = e;
         do {
             for (Field f : fieldsOf(at)) if (!out.containsKey(f.getName())) out.put(f.getName(), f);
-            String parent = at.getMetaInfo().getMetaAnnotationValue("extend");
-            at = parent == null ? null : entities.get(parent.trim());
+            at = parentOf(at);
         } while (at != null && frame(at) && seen.add(nameOf(at)));
         return new ArrayList<Field>(out.values());
     }
@@ -611,44 +838,259 @@ public final class PhysicalNames {
         }
     }
 
+    /** What a migration history and the model differ in where a dictionary gives the names. */
+    public static final class Renames {
+
+        private final List<String> renamed = new ArrayList<String>();
+        private final List<String> added = new ArrayList<String>();
+        private final List<String> gone = new ArrayList<String>();
+        private boolean crossed;
+
+        /** What the dictionary calls otherwise, a table each: {@code policy_quote -> pl_quot (quote_id -> quot_id, ...)}. */
+        public List<String> renamed() {
+            return renamed;
+        }
+
+        /** The tables, and the columns as {@code pl_quot.memo}, the model has and the history does not. */
+        public List<String> added() {
+            return added;
+        }
+
+        /** Those the history has and the model does not. */
+        public List<String> gone() {
+            return gone;
+        }
+
+        /** Whether one of them gets a name that is another's until then. */
+        public boolean crossed() {
+            return crossed;
+        }
+    }
+
     /**
-     * What a migration history still calls by the names of before the dictionary, a table each:
-     * {@code policy_quote -> pl_quot (quote_id -> quot_id, ...)}. Empty when it has the names of the model.
+     * What a migration history calls by other names than the model because of the dictionary, and what else the two
+     * differ in. Nothing is renamed where it has the names of the model.
+     *
+     * <p>The names are compared as they are without a dictionary, which the state of a history written with one keeps
+     * ({@link Schema#withoutNaming}). So a dictionary turned on, one taken out of the build and an entry of it that
+     * changed are told from what the DSL changed: a field by another name and a reference to another entity are a new
+     * column, though it stands at the place of the old one. And a name that is in both may stand for something else,
+     * where an abbreviation went from one word to another.
+     *
+     * @param names null when the build has no dictionary
      */
-    public List<String> renamed(Schema state, Schema model) {
-        List<String> out = new ArrayList<String>();
+    public static Renames renamed(PhysicalNames names, Schema state, Schema model) {
+        Renames out = new Renames();
+        if (names == null && state.withoutNaming().isEmpty()) return out;
+        Pairs pairs = new Pairs(names, state, model);
         for (Table t : model.tables()) {
-            String schema = t.name.substring(0, t.name.lastIndexOf('.') + 1);
-            Table had = state.table(t.name);
-            for (String b : before(tablesBefore, t.name.substring(schema.length()))) {
-                if (had == null && model.table(schema + b) == null) had = state.table(schema + b);
+            Table had = pairs.tables.get(t.name);
+            if (had == null) {
+                out.added.add(t.name);
+                continue;
             }
-            if (had == null) continue;
+            Map<String, String> were = pairs.columns(had, t);
             List<String> columns = new ArrayList<String>();
             for (Column c : t.columns()) {
-                for (String b : before(columnsBefore, c.name)) {
-                    if (had.column(c.name) != null || had.column(b) == null || t.column(b) != null) continue;
-                    columns.add(b + " -> " + c.name);
-                    break;
+                String was = were.get(c.name);
+                if (was == null) out.added.add(t.name + "." + c.name);
+                if (was == null || was.equals(c.name)) continue;
+                columns.add(was + " -> " + c.name);
+                out.crossed |= had.column(c.name) != null;
+            }
+            for (Column c : had.columns()) if (!were.containsValue(c.name)) out.gone.add(had.name + "." + c.name);
+            boolean moved = !had.name.equals(t.name);
+            if (!moved && columns.isEmpty()) continue;
+            out.crossed |= moved && state.table(t.name) != null;
+            out.renamed.add((moved ? had.name + " -> " + t.name : t.name)
+                    + (columns.isEmpty() ? "" : " (" + String.join(", ", columns) + ")"));
+        }
+        for (Table each : state.tables()) if (!pairs.taken.contains(each)) out.gone.add(each.name);
+        return out;
+    }
+
+    /** The tables of a history and those of the model that are the same ones, and their columns. */
+    private static final class Pairs {
+
+        private final PhysicalNames names;
+        private final Schema state;
+        private final Schema model;
+        private final Map<String, Set<String>> then;
+        private final Map<String, Set<String>> now;
+
+        /** The history's table of each of the model's, by the model's name. */
+        final Map<String, Table> tables = new HashMap<String, Table>();
+
+        /** Those of the history that have one. */
+        final Set<Table> taken = Collections.newSetFromMap(new IdentityHashMap<Table, Boolean>());
+
+        /** The name of each table, of an audit table that of the one it is of. */
+        private final IdentityHashMap<Table, String> bases = new IdentityHashMap<Table, String>();
+
+        Pairs(PhysicalNames names, Schema state, Schema model) {
+            this.names = names;
+            this.state = state;
+            this.model = model;
+            this.then = state.withoutNaming();
+            this.now = names == null ? Collections.<String, Set<String>>emptyMap() : names.beforeNames;
+            bases(state);
+            bases(model);
+            for (By by : By.values()) {
+                for (Table t : model.tables()) {
+                    if (tables.containsKey(t.name)) continue;
+                    Table had = null;
+                    for (Table each : state.tables()) {
+                        if (taken.contains(each)
+                                || each.source.endsWith(AUDIT) != t.source.endsWith(AUDIT)
+                                || !schemaOf(each).equals(schemaOf(t))
+                                || !same(each, t, by)) continue;
+                        // Of two that could be it, the one that has the name.
+                        if (had == null || each.name.equals(t.name)) had = each;
+                    }
+                    if (had == null) continue;
+                    tables.put(t.name, had);
+                    taken.add(had);
                 }
             }
-            if (had.name.equals(t.name) && columns.isEmpty()) continue;
-            out.add((had.name.equals(t.name) ? t.name : had.name + " -> " + t.name)
-                    + (columns.isEmpty() ? "" : " (" + String.join(", ", columns) + ")"));
+        }
+
+        private void bases(Schema of) {
+            Map<String, Table> bySource = new HashMap<String, Table>();
+            for (Table t : of.tables()) if (!bySource.containsKey(t.source)) bySource.put(t.source, t);
+            for (Table t : of.tables()) {
+                Table base = t.source.endsWith(AUDIT)
+                        ? bySource.get(t.source.substring(0, t.source.length() - AUDIT.length()))
+                        : t;
+                bases.put(t, bare(base == null ? t : base));
+            }
+        }
+
+        private boolean same(Table had, Table t, By by) {
+            String is = bases.get(t);
+            if (by == By.NAME) return had.name.equals(t.name);
+            if (by != By.SOURCE) return stands(bases.get(had), is, by);
+            // The names a history of before the dictionary was given by hand: it says what it made the table of.
+            return names != null
+                    && then.isEmpty()
+                    && names.namedTables.contains(is)
+                    && !had.source.isEmpty()
+                    && inModel(had.source).equals(inModel(t.source));
+        }
+
+        /** What the history calls each column of the table, by the name it has now. */
+        Map<String, String> columns(Table had, Table t) {
+            String was = bases.get(had);
+            String is = bases.get(t);
+            Map<String, String> out = new HashMap<String, String>();
+            for (By by : new By[] {By.JPA_NAME, By.NAME, By.OTHER_NAME}) {
+                for (Column c : t.columns()) {
+                    if (out.containsKey(c.name)) continue;
+                    String found = null;
+                    for (Column each : had.columns()) {
+                        if (out.containsValue(each.name)) continue;
+                        boolean same = by == By.NAME
+                                ? each.name.equals(c.name)
+                                : stands(key(was, each.name), key(is, c.name), by)
+                                        && (by == By.JPA_NAME || each.type == c.type)
+                                        && sameTarget(had, each.name, t, c.name);
+                        if (same && (found == null || each.name.equals(c.name))) found = each.name;
+                    }
+                    if (found != null) out.put(c.name, found);
+                }
+            }
+            return out;
+        }
+
+        /** Whether two names stand for one thing. */
+        private boolean stands(String had, String name, By by) {
+            Set<String> was = then.containsKey(had) ? then.get(had) : Collections.singleton(own(had));
+            Set<String> is = now.containsKey(name) ? now.get(name) : Collections.singleton(own(name));
+            if (by == By.JPA_NAME)
+                return was.iterator().next().equals(is.iterator().next());
+            // Only where one of the two sides has no dictionary.
+            return now.isEmpty() ? was.contains(own(name)) : then.isEmpty() && is.contains(own(had));
+        }
+
+        /** A key that points at another table now is another column. */
+        private boolean sameTarget(Table had, String was, Table t, String is) {
+            String from = targetOf(had, was);
+            String to = targetOf(t, is);
+            if (from == null || to == null || state.table(from) == null || model.table(to) == null) return true;
+            Table pair = tables.get(to);
+            return pair != null && pair.name.equals(from);
+        }
+
+        private static String targetOf(Table t, String column) {
+            for (Table.ForeignKey fk : t.foreignKeys()) {
+                if (fk.columns.size() == 1 && fk.columns.get(0).equals(column)) return fk.table;
+            }
+            return null;
+        }
+    }
+
+    /** What two names are compared by, in this order. */
+    private enum By {
+        /** The one JPA gives without a dictionary, which says a relation's target too: owner_club_id. */
+        JPA_NAME,
+        /** The name they have. */
+        NAME,
+        /** Another one the column may have without a dictionary, by a setting or from an earlier release: owner_id. */
+        OTHER_NAME,
+        /** The entity or the field the history made the table of. */
+        SOURCE
+    }
+
+    /** What the tables and columns of the schema that the dictionary named would be called without it. */
+    public Map<String, Set<String>> without(Schema schema) {
+        Map<String, Set<String>> out = new LinkedHashMap<String, Set<String>>();
+        for (Table t : schema.tables()) {
+            List<String> keys = new ArrayList<String>(Collections.singletonList(bare(t)));
+            for (Column c : t.columns()) keys.add(key(bare(t), c.name));
+            for (String key : keys) {
+                Set<String> of = beforeNames.get(key);
+                if (of == null || explicitNames.contains(key) || of.equals(Collections.singleton(own(key)))) continue;
+                out.put(key, of);
+            }
         }
         return out;
     }
 
-    private static void add(Map<String, Set<String>> to, String name, String before) {
-        String now = name.toLowerCase(Locale.ROOT);
-        if (now.equals(before.toLowerCase(Locale.ROOT))) return;
-        if (!to.containsKey(now)) to.put(now, new LinkedHashSet<String>());
-        to.get(now).add(before.toLowerCase(Locale.ROOT));
+    /** How a column is noted: mbr.mbr_id. */
+    private static String key(String table, String column) {
+        return (table + "." + column).toLowerCase(Locale.ROOT);
     }
 
-    private static Set<String> before(Map<String, Set<String>> names, String name) {
-        Set<String> of = names.get(name);
-        return of == null ? Collections.<String>emptySet() : of;
+    /** The table's or the column's own name of a key. */
+    private static String own(String key) {
+        return key.substring(key.lastIndexOf('.') + 1);
+    }
+
+    private static final String AUDIT = " (audit)";
+
+    /** Member.clubs of io.acme.shop.domain.model.Member.clubs: another architecture has another package. */
+    private static String inModel(String source) {
+        return source.replaceFirst("^(?:[\\p{Ll}_][^.]*\\.)+(?=\\p{Lu})", "");
+    }
+
+    private static String bare(Table t) {
+        return t.name.substring(t.name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private static String schemaOf(Table t) {
+        return t.name.substring(0, t.name.lastIndexOf('.') + 1);
+    }
+
+    /** Notes what a table, or with a column that one of it, would be called without the dictionary; JPA's name first. */
+    private void was(String table, String column, String before) {
+        String key = column == null ? table.toLowerCase(Locale.ROOT) : key(table, column);
+        if (!beforeNames.containsKey(key)) beforeNames.put(key, new LinkedHashSet<String>());
+        beforeNames.get(key).add(before.toLowerCase(Locale.ROOT));
+    }
+
+    /** What the table would be called without the dictionary, or its name. */
+    private Set<String> wasOr(String table) {
+        Set<String> of = beforeNames.get(table.toLowerCase(Locale.ROOT));
+        return of == null ? Collections.singleton(table) : of;
     }
 
     // ---- the model --------------------------------------------------------------------
@@ -753,7 +1195,7 @@ public final class PhysicalNames {
 
     /** Whether the entity has a table: a @rollup one's rows are in its parent's. */
     private static boolean hasTable(Entity e) {
-        return !embeddable(e) && !frame(e) && !e.getMetaInfo().hasMetaAnnotation("rollup");
+        return !embeddable(e) && !frame(e) && !rollup(e);
     }
 
     private static boolean embeddable(Entity e) {
