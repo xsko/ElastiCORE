@@ -360,7 +360,8 @@ SQL Server" job of CI).
 **Queries you write yourself**: you may edit the statements of the generated XML (hints, conditions, sort ...) - your edits stay when the model changes (9-2
 generated file merge). Write a **new statement** by creating one more mapper interface and XML (`OrderQueryMapper` + `OrderQueryMapper.xml`) and using it in the extension
 service (`OrderService`) - adding statements and methods to the generated XML and mapper interface also survives the merge, but then
-every model change has to merge in the same place as the generated code, so there are more places to conflict.
+every model change has to merge in the same place as the generated code, so there are more places to conflict. A condition every
+search takes has a place of its own there: the empty `<sql id="searchCondition">` (`elasticore-dev-guide.md`, since 3.1.0).
 
 **What is still refused** (the build stops; nothing is dropped silently):
 - a collection without `mappedBy`, `@ManyToMany`, a value collection (`List<String>`, `string[]`), a collection of an entity of another domain

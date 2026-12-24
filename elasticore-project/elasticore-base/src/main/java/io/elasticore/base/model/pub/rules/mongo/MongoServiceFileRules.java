@@ -103,6 +103,8 @@ public class MongoServiceFileRules implements CodeRules {
                     .var("pkPresentAny", primitive ? "(" + read + " != 0)" : read + " != null");
         }
 
+        io.elasticore.base.model.pub.rules.base.ServiceHooks.vars(
+                c, e, searchResultDto, kotlin ? "Criteria?" : "Criteria");
         writeVars(c, e, pk);
         deleteVars(c, e, pk, repository);
     }

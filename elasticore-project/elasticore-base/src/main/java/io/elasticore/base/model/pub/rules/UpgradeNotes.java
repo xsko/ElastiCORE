@@ -23,6 +23,11 @@ public final class UpgradeNotes {
         EMBEDDED_DTO,
         /** A CoreService method an owned service may clash with (issue 217): key Entity#method, value the row type. */
         CLEAN_PAIR,
+        /**
+         * A method every CoreService has for its extension service to override (ServiceHooks), which an owned service
+         * may have already: key Entity#method, value its signature.
+         */
+        SERVICE_HOOK,
         /** An @OneToOne(mappedBy) side the v3 JPA code maps without a column (issue 407). */
         INVERSE_ONE_TO_ONE,
         /** A layered entity whose states: are written in its CoreService (issue 320). */

@@ -692,8 +692,27 @@ public class MyBatisMapperRules implements CodeRules {
             x.append(I).append(I).append(I).append("<if test=\"owner != null\">AND ").append(MyBatisSql.ROOT).append('.')
              .append(MyBatisSql.column(ownerField)).append(" = #{owner}</if>\n");
         }
+        // The application's own condition: in parentheses, so an OR it writes stays inside them.
+        x.append(I + I + I)
+                .append("<if test=\"c != null\">\n")
+                .append(I + I + I + I)
+                .append("<trim prefix=\"AND (\" prefixOverrides=\"AND |OR \" suffix=\")\">")
+                .append("<include refid=\"searchCondition\"/></trim>\n")
+                .append(I + I + I)
+                .append("</if>\n");
         x.append(I).append(I).append("</where>\n");
         x.append(I).append("</sql>\n\n");
+        x.append(I)
+                .append(
+                        "<!-- The application's own condition on every search, empty until you write it: conditions on t\n")
+                .append(I)
+                .append("     that read what ")
+                .append(entity)
+                .append("Service.searchCondition returned, as #{c.name}. Yours to edit. -->\n")
+                .append(I)
+                .append("<sql id=\"searchCondition\">\n")
+                .append(I)
+                .append("</sql>\n\n");
     }
 
     /** The result mapping of an embedded value: an association of its own columns, null when every one is. */

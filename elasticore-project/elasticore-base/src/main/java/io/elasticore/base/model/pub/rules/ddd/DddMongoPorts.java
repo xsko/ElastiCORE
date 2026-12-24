@@ -54,6 +54,7 @@ final class DddMongoPorts {
         c.addImport("org.springframework.data.domain.Page");
         c.addImport("org.springframework.data.domain.Pageable");
         c.addImport("org.springframework.data.domain.Sort");
+        c.addImport("org.springframework.data.mongodb.core.query.Criteria");
         if (!kt) c.addImport("java.util.List");
         String[][] methods = kt
                 ? new String[][] {
@@ -61,15 +62,29 @@ final class DddMongoPorts {
                     {"Every %1$s, sorted.", "fun findAll(sort: Sort?): List<%1$s>"},
                     {
                         "Those the search matches - the owner's only when owner is given - sorted.",
-                        "fun findAll(search: %2$s?, owner: Any?, sort: Sort?): List<%1$s>"
+                        "fun findAll(search: %2$s?, owner: Any?, sort: Sort?): List<%1$s> =\n"
+                                + "        findAll(search, owner, sort, null)"
                     },
                     {
                         "One page of those the search matches - the owner's only when owner is given.",
-                        "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?): Page<%1$s>"
+                        "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?): Page<%1$s> =\n"
+                                + "        findAll(search, owner, pageable, null)"
                     },
                     {
                         "How many the search matches - the owner's only when owner is given.",
-                        "fun count(search: %2$s?, owner: Any?): Long"
+                        "fun count(search: %2$s?, owner: Any?): Long = count(search, owner, null)"
+                    },
+                    {
+                        "The same list within the service's searchCondition.",
+                        "fun findAll(search: %2$s?, owner: Any?, sort: Sort?, condition: Criteria?): List<%1$s>"
+                    },
+                    {
+                        "The same page within the service's searchCondition.",
+                        "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?, condition: Criteria?): Page<%1$s>"
+                    },
+                    {
+                        "The same number within the service's searchCondition.",
+                        "fun count(search: %2$s?, owner: Any?, condition: Criteria?): Long"
                     },
                     {
                         "Whether the search names a condition at all: an update by condition needs one.",
@@ -81,26 +96,37 @@ final class DddMongoPorts {
                     {"Every %1$s, sorted.", "List<%1$s> findAll(Sort sort);"},
                     {
                         "Those the search matches - the owner's only when owner is given - sorted.",
-                        "List<%1$s> findAll(%2$s search, Object owner, Sort sort);"
+                        "default List<%1$s> findAll(%2$s search, Object owner, Sort sort) {\n"
+                                + "    return findAll(search, owner, sort, null);\n}"
                     },
                     {
                         "One page of those the search matches - the owner's only when owner is given.",
-                        "Page<%1$s> findAll(%2$s search, Object owner, Pageable pageable);"
+                        "default Page<%1$s> findAll(%2$s search, Object owner, Pageable pageable) {\n"
+                                + "    return findAll(search, owner, pageable, null);\n}"
                     },
                     {
                         "How many the search matches - the owner's only when owner is given.",
-                        "long count(%2$s search, Object owner);"
+                        "default long count(%2$s search, Object owner) {\n"
+                                + "    return count(search, owner, null);\n}"
+                    },
+                    {
+                        "The same list within the service's searchCondition.",
+                        "List<%1$s> findAll(%2$s search, Object owner, Sort sort, Criteria condition);"
+                    },
+                    {
+                        "The same page within the service's searchCondition.",
+                        "Page<%1$s> findAll(%2$s search, Object owner, Pageable pageable, Criteria condition);"
+                    },
+                    {
+                        "The same number within the service's searchCondition.",
+                        "long count(%2$s search, Object owner, Criteria condition);"
                     },
                     {
                         "Whether the search names a condition at all: an update by condition needs one.",
                         "boolean narrows(%2$s search);"
                     },
                 };
-        for (int i = 0; i < methods.length; i++) {
-            if (i > 0) c.varLine("bodyList", "");
-            c.varLine("bodyList", "/** %s */", String.format(methods[i][0], root, srch))
-                    .varLine("bodyList", methods[i][1], root, srch);
-        }
+        DddMyBatisPorts.portMethods(c, methods, root, srch);
         String login = ServiceAccessRules.loginField(e);
         if (login != null) {
             c.varLine("bodyList", "")
@@ -212,6 +238,7 @@ final class DddMongoPorts {
         c.addImport("org.springframework.data.domain.Pageable");
         c.addImport("org.springframework.data.domain.Sort");
         c.addImport("org.springframework.data.mongodb.core.MongoTemplate");
+        c.addImport("org.springframework.data.mongodb.core.query.Criteria");
         c.addImport("org.springframework.data.mongodb.core.query.Query");
         c.addImport("io.elasticore.springboot3.domain.Lifecycle");
         c.addImport("io.elasticore.springboot3.domain.Lookup");
@@ -354,12 +381,12 @@ final class DddMongoPorts {
                 .add("")
                 .add("@Override")
                 .add("public List<%s> findAll(Sort sort) {", root)
-                .add("    return findAll(null, null, sort);")
+                .add("    return findAll(null, null, sort, null);")
                 .add("}")
                 .add("")
                 .add("@Override")
-                .add("public List<%s> findAll(%s search, Object owner, Sort sort) {", root, srch)
-                .add("    Query query = Query.query(%s.criteria(search, owner));", repositoryClass)
+                .add("public List<%s> findAll(%s search, Object owner, Sort sort, Criteria condition) {", root, srch)
+                .add("    Query query = query(search, owner, condition);")
                 .add("    Sort order = %s.sort(sort);", repositoryClass)
                 .add("    if (order != null) query.with(order);")
                 .add("    return loaded(mongo.find(query, %s.class));", root)
@@ -367,18 +394,19 @@ final class DddMongoPorts {
                 .add("")
                 .add("/** A count and a page of documents: two queries, and none for a page past the last. */")
                 .add("@Override")
-                .add("public Page<%s> findAll(%s search, Object owner, Pageable pageable) {", root, srch)
-                .add("    if (pageable == null || pageable.isUnpaged()) {")
                 .add(
-                        "        List<%s> all = findAll(search, owner, pageable == null ? Sort.unsorted() : pageable.getSort());",
-                        root)
+                        "public Page<%s> findAll(%s search, Object owner, Pageable pageable, Criteria condition) {",
+                        root, srch)
+                .add("    if (pageable == null || pageable.isUnpaged()) {")
+                .add("        Sort sort = pageable == null ? Sort.unsorted() : pageable.getSort();")
+                .add("        List<%s> all = findAll(search, owner, sort, condition);", root)
                 .add(
                         "        return new PageImpl<>(all, pageable == null ? Pageable.unpaged() : pageable, all.size());")
                 .add("    }")
-                .add("    long total = count(search, owner);")
+                .add("    long total = count(search, owner, condition);")
                 .add("    List<%s> rows = Collections.emptyList();", root)
                 .add("    if (total > pageable.getOffset()) {")
-                .add("        Query query = Query.query(%s.criteria(search, owner));", repositoryClass)
+                .add("        Query query = query(search, owner, condition);")
                 .add("        Sort order = %s.sort(pageable.getSort());", repositoryClass)
                 .add("        query.with(order != null ? order : Sort.by(\"%s\"));", pk.name())
                 .add("        query.skip(pageable.getOffset()).limit(pageable.getPageSize());")
@@ -388,10 +416,15 @@ final class DddMongoPorts {
                 .add("}")
                 .add("")
                 .add("@Override")
-                .add("public long count(%s search, Object owner) {", srch)
+                .add("public long count(%s search, Object owner, Criteria condition) {", srch)
+                .add("    return mongo.count(query(search, owner, condition), %s.class);", root)
+                .add("}")
+                .add("")
+                .add("/** The search's own criteria, within the service's searchCondition where there is one. */")
+                .add("private static Query query(%s search, Object owner, Criteria condition) {", srch)
+                .add("    Criteria asked = %s.criteria(search, owner);", repositoryClass)
                 .add(
-                        "    return mongo.count(Query.query(%s.criteria(search, owner)), %s.class);",
-                        repositoryClass, root)
+                        "    return Query.query(condition == null ? asked : new Criteria().andOperator(asked, condition));")
                 .add("}")
                 .add("")
                 .add("@Override")

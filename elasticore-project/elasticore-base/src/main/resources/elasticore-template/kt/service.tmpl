@@ -39,7 +39,7 @@ open class ${className}(
     open fun findAll(): List<${dtoClassName}> {
         ${accessFindAll}
         return ${qryRef}.findAll()
-                .mapNotNull { ${mapperName}.toDTO(it) }
+                .mapNotNull { row -> ${mapperName}.toDTO(row)?.let { shownInList(row, it) } }
     }
 
     /**
@@ -48,7 +48,7 @@ open class ${className}(
     open fun findAll(sort: Sort): List<${dtoClassName}> {
         ${accessFindAll}
         return ${qryRef}.findAll(sort)
-                .mapNotNull { ${mapperName}.toDTO(it) }
+                .mapNotNull { row -> ${mapperName}.toDTO(row)?.let { shownInList(row, it) } }
     }
 
     /**
@@ -57,7 +57,8 @@ open class ${className}(
     @Transactional
     open fun delete(searchDTO: ${searchDTOClassName}): Long {
         ${accessDeleteBySearch}
-        val specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}
+        val specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO))
         // Loaded and removed one by one, so members and write-time rules go with each.
         val found = ${qryRef}.findAll(specification)${deleteFound}
         for (each in found) ${cmdRef}.delete(${deleteEachOpen}each${deleteEachClose})
@@ -69,11 +70,12 @@ open class ${className}(
      */
     open fun listBySearch(searchDTO: ${searchDTOClassName}): List<${searchResultDTOClassName}> {
         ${accessSearch}
-        val specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}
+        val specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO))
         val sort = searchDTO.getSort()
         val result = if (sort == null) ${qryRef}.findAll(specification)
         else ${qryRef}.findAll(specification, sort)
-        return result.mapNotNull { ${mapperName}.${toSearchListMappingName}(it) }
+        return result.mapNotNull { row -> ${mapperName}.${toSearchListMappingName}(row)?.let { shownInList(row, it) } }
     }
 
     /**
@@ -81,10 +83,11 @@ open class ${className}(
      */
     open fun findBySearch(searchDTO: ${searchDTOClassName}): Page<${searchResultDTOClassName}> {
         ${accessSearch}
-        val specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}${fetchSpec}
+        val specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO))${fetchSpec}
         val pageable = searchDTO.getPageable()
         return ${qryRef}.findAll(specification, pageable)
-                .map { ${mapperName}.${toSearchListMappingName}(it)${pageNonNull} }
+                .map { row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)!!) }
     }
 
     /**
@@ -100,9 +103,27 @@ open class ${className}(
      */
     open fun countBySearch(searchDTO: ${searchDTOClassName}): Long {
         ${accessSearch}
-        val specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}
+        val specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO))
         return ${qryRef}.count(specification)
     }
+
+    /**
+     * A condition of the application's own on every search of ${entityClassName}: the page, the
+     * list and the count, and what a delete or an update by a search touches. Null adds none.
+     *
+     * Empty here. Override it in the extension service. It is asked after the
+     * access check and before any query, so it may refuse (401, 403, 400), and it
+     * is only ever added with AND to what the request asks for and may see. A
+     * read by key, findAll() and a query the model declares do not ask it.
+     */
+    protected open fun searchCondition(searchDTO: ${searchDTOClassName}): Specification<${entityClassName}>? {
+        return null
+    }
+
+    /** What a search asks for and may see, within the application's own condition where there is one. */
+    private fun within(asked: Specification<${entityClassName}>, condition: Specification<${entityClassName}>?): Specification<${entityClassName}> =
+            if (condition == null) asked else asked.and(condition)
 
     /**
      * Finds a ${entityClassName} by its identifier.
@@ -110,8 +131,28 @@ open class ${className}(
     open fun findById(${pkDtoDefine}): Optional<${dtoClassName}> {
         return ${cmdRef}.findById(${pkDtoInfo2})
                 ${accessFindById}
-                .map { ${mapperName}.toDTO(it, MappingContext.withGuard(2)) }
+                .map { row -> shown(row, ${mapperName}.toDTO(row, MappingContext.withGuard(2))!!) }
     }
+
+    /**
+     * The last word on what a read shows of one ${entityClassName}: the row, and the DTO made from
+     * it, which it returns.
+     *
+     * As it is here. Override it in the extension service to take out what this
+     * caller may not see - from the DTO, never from the row. What a create, an
+     * update or a command answers does not pass it.
+     */
+    protected open fun shown(row: ${entityClassName}, dto: ${dtoClassName}): ${dtoClassName} {
+        return dto
+    }
+
+    /**
+     * The same for a row of a list - a search, an export, findAll: as shown leaves
+     * it, unless it is overridden too.
+     */
+    protected open fun shownInList(row: ${entityClassName}, dto: ${dtoClassName}): ${dtoClassName} {
+        return shown(row, dto)
+    }${shownInResult}
 
 /*-- print-elseif:${isAbstractEntity} --*/
     /**
@@ -220,7 +261,16 @@ open class ${className}(
      */
     @Transactional
     open fun updateBySpecification(dto: ${dtoClassName}, srchDTO: ${searchDTOClassName}): Int {
-        return updateBySpecification(dto, ${mapperName}.toSpec(srchDTO))
+        ${accessUpdateBySearch}
+        val condition = searchCondition(srchDTO) ?: return updateBySpecification(dto, ${mapperName}.toSpec(srchDTO))
+        // The application's condition is not the request's: where the request has none, this is none either.
+        val asked = ${mapperName}.toSpec(srchDTO, Specification<${entityClassName}> { _, _, _ -> null })
+        val both = Specification<${entityClassName}> { r, q, cb ->
+            val own = asked.toPredicate(r, q, cb)
+            val added = if (own == null) null else condition.toPredicate(r, q, cb)
+            if (added == null) own else cb.and(own, added)
+        }
+        return updateBySpecification(dto, both)
     }
 
     /**

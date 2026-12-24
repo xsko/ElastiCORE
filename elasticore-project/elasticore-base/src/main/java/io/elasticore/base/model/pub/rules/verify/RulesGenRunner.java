@@ -6810,11 +6810,14 @@ public final class RulesGenRunner {
         s.searchDtos.putAll(searchDtoChanges);
         Map<String, String> pairs = io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CLEAN_PAIR);
-        if (!pairs.isEmpty()) {
+        Map<String, String> hooks = io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.SERVICE_HOOK);
+        if (!pairs.isEmpty() || !hooks.isEmpty()) {
             Map<String, String> sources = new java.util.TreeMap<String, String>();
             for (Map.Entry<File, String> en : projectSources().entrySet())
                 sources.put(relative(en.getKey()), en.getValue());
             s.cleanClashes.addAll(UpgradeSection.cleanClashes(pairs, sources));
+            s.hookClashes.addAll(UpgradeSection.hookClashes(hooks, sources));
         }
         java.util.Set<File> blueprints = new java.util.LinkedHashSet<File>();
         blueprints.add(canonical(new File(basePath, "src/main/resources/blueprint")));

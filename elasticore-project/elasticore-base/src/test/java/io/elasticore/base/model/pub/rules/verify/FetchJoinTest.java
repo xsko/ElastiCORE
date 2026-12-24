@@ -71,7 +71,8 @@ public class FetchJoinTest {
         assertTrue(purchase.contains("protected Specification<Purchase> withJoinFetches() {"), purchase);
         assertTrue(purchase.contains("root.fetch(\"customer\", jakarta.persistence.criteria.JoinType.LEFT);"), purchase);
         assertTrue(purchase.contains("if (query != null && !Long.class.equals(query.getResultType())) {"), purchase);
-        assertTrue(purchase.contains("toSpec(searchDTO).and(withJoinFetches());"), purchase);
+        assertTrue(
+                purchase.contains("toSpec(searchDTO), searchCondition(searchDTO)).and(withJoinFetches());"), purchase);
         // Only the paged search fetches, as in 2.x.
         assertEquals(1, count(purchase, ".and(withJoinFetches())"), purchase);
 
@@ -88,7 +89,8 @@ public class FetchJoinTest {
                 purchase);
         assertTrue(purchase.contains("root.fetch<Purchase, Any>(\"customer\", jakarta.persistence.criteria.JoinType.LEFT)"),
                 purchase);
-        assertTrue(purchase.contains("toSpec(searchDTO).and(withJoinFetches())"), purchase);
+        assertTrue(
+                purchase.contains("toSpec(searchDTO), searchCondition(searchDTO)).and(withJoinFetches())"), purchase);
         assertFalse(generated(project, "CouponCoreService.kt").contains("withJoinFetches"));
     }
 

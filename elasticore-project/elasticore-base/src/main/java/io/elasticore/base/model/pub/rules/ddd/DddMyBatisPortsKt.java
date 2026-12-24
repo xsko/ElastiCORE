@@ -204,27 +204,32 @@ final class DddMyBatisPortsKt {
                         "override fun findAll(sort: Sort?): List<%s> = loaded(%s.findAll(%s.orderBy(sort)))",
                         root, mapper, mapperClass)
                 .add("")
-                .add("override fun findAll(search: %s?, owner: Any?, sort: Sort?): List<%s> =", srch, root)
-                .add("    loaded(%s.findBySearch(search, owner, %s.orderBy(sort), null, null))", mapper, mapperClass)
+                .add(
+                        "override fun findAll(search: %s?, owner: Any?, sort: Sort?, condition: Map<String, Any?>?): List<%s> =",
+                        srch, root)
+                .add(
+                        "    loaded(%s.findBySearch(search, owner, %s.orderBy(sort), null, null, condition))",
+                        mapper, mapperClass)
                 .add("")
                 .add("/** A count and a page of rows: two statements, and none for a page past the last. */")
-                .add("override fun findAll(search: %s?, owner: Any?, pageable: Pageable?): Page<%s> {", srch, root)
+                .add(
+                        "override fun findAll(search: %s?, owner: Any?, pageable: Pageable?, condition: Map<String, Any?>?): Page<%s> {",
+                        srch, root)
                 .add("    if (pageable == null || pageable.isUnpaged) {")
-                .add("        val all = findAll(search, owner, pageable?.sort ?: Sort.unsorted())")
+                .add("        val all = findAll(search, owner, pageable?.sort ?: Sort.unsorted(), condition)")
                 .add("        return PageImpl(all, pageable ?: Pageable.unpaged(), all.size.toLong())")
                 .add("    }")
-                .add("    val total = %s.countBySearch(search, owner)", mapper)
+                .add("    val total = %s.countBySearch(search, owner, condition)", mapper)
                 .add("    val rows: List<%s> = if (total <= pageable.offset) emptyList()", root)
                 .add(
                         "            else loaded(%s.findBySearch(search, owner, %s.orderBy(pageable.sort),",
                         mapper, mapperClass)
-                .add("                    pageable.offset, pageable.pageSize))")
+                .add("                    pageable.offset, pageable.pageSize, condition))")
                 .add("    return PageImpl(rows, pageable, total)")
                 .add("}")
                 .add("")
-                .add(
-                        "override fun count(search: %s?, owner: Any?): Long = %s.countBySearch(search, owner)",
-                        srch, mapper)
+                .add("override fun count(search: %s?, owner: Any?, condition: Map<String, Any?>?): Long =", srch)
+                .add("    %s.countBySearch(search, owner, condition)", mapper)
                 .add("")
                 .add("override fun narrows(search: %s?): Boolean = %s.hasCondition(search)", srch, mapperClass);
         String login = ServiceAccessRules.loginField(e);

@@ -22,7 +22,7 @@
    절에 나옵니다. 항목은 모델에서 나오므로, 이미 3.1 로 빌드한 프로젝트에도 다시
    나옵니다. 한 번 처리했으면 더 할 것은 없습니다. 점검은 Java 프로젝트를 읽습니다. Kotlin 프로젝트는
    `./gradlew elcoreValidate` 가 빌드가 바꿀 파일을 나열합니다.
-3. **빌드.** `./gradlew build`. 컴파일되지 않는 것(첫 항목)을 고치고, `CONFLICT` 를 하나씩 풀고, `KEPT` 줄이 가리키는 것을
+3. **빌드.** `./gradlew build`. 컴파일되지 않는 것(처음 두 항목)을 고치고, `CONFLICT` 를 하나씩 풀고, `KEPT` 줄이 가리키는 것을
    손으로 옮깁니다. "DSL no longer read since 3.1" 아래의 알림은 빌드를 실패시키지 않습니다.
 4. **테스트.** 테스트를 돌리고 클라이언트에서 API 를 불러 봅니다. 소스를 `.elasticore/generated-base.zip` 과 함께 커밋합니다.
 
@@ -42,6 +42,21 @@
 필드가 `html` 이 되기 전에 저장된 값은 바뀌기 전까지 다시 정리하지 않습니다. 마크업을 원하는 대로 다루려면 이 쌍을
 오버라이드합니다(애너테이션 가이드 "html / @safe / @plain"). **3.0 의 동작:** 설정은 없습니다. 이 쌍이 3.0 이 하던 일을 하고,
 바뀌지 않은 필드를 다시 정리하지 않는 것에도 설정은 없습니다.
+
+### CoreService: searchCondition·shown (CoreService: searchCondition and shown)
+
+**누구:** 서비스가 있는 모든 엔티티(#394, #178). **보이는 것:** CoreService 에 `searchCondition`, `shown`, `shownInList` 가
+생깁니다. `XxxService` 가 override 할 자리입니다(`elasticore-dev-guide.md` 의 "모든 검색에 조건을 더하기", "행마다 무엇을
+보일지"). override 하기 전에는 아무 일도 하지 않습니다: 같은 행이 나오고 같은 응답이 갑니다. MyBatis 에서는 매퍼와 그 XML 이,
+MyBatis 나 MongoDB 를 쓰는 ddd·hexagonal 에서는 쿼리 포트와 어댑터가 함께 바뀝니다.
+**할 일:** `XxxService` 에 이 이름의 메서드가 이미 있을 수 있습니다:
+- 매개변수가 같으면: 이제부터 CoreService 가 그것을 부릅니다. dev 가이드가 그 이름에 대해 말하는 일을 한다면 두고, 아니면
+  이름을 바꾸세요. Java 에서 `private` 이거나 `static` 이거나 반환 타입이 다르면 컴파일되지 않고, Kotlin 에서는 `override` 가 필요합니다;
+- 매개변수가 다르면: 오버로드라 컴파일됩니다.
+매퍼의 `findBySearch`·`countBySearch` 나, 검색 DTO 로 쿼리 포트의 `findAll`·`count` 를 부르는 코드는 전처럼 컴파일됩니다. 다만
+Java 코드가 Kotlin 매퍼를 부르면 조건도 넘겨야 합니다(없으면 `null`). 그런 포트를 직접 구현한 클래스는 새 메서드를 써야 하고,
+옛 메서드에 건 Mockito 스텁은 더 이상 서비스가 부르는 것이 아닙니다.
+**3.0 의 동작:** 하나도 override 하지 않으면 됩니다.
 
 ### gRPC 클라이언트: 다시 DTO 클래스 (gRPC client: the DTO classes again)
 

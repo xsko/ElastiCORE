@@ -52,9 +52,30 @@ public class ${className} {
         this.mongo = mongo;
     }
 
-    /** The documents a search matches, as a query: the owner's only when owner is given. */
+    /**
+     * The documents a search matches, as a query: the owner's only when owner is
+     * given, within the application's own condition where there is one. A null
+     * search is every document, whose condition is not asked.
+     */
     protected Query query(${searchDTOClassName} searchDTO, Object owner) {
-        return Query.query(${repositoryClassName}.criteria(searchDTO, owner));
+        org.springframework.data.mongodb.core.query.Criteria asked = ${repositoryClassName}.criteria(searchDTO, owner);
+        org.springframework.data.mongodb.core.query.Criteria condition = searchDTO == null ? null : searchCondition(searchDTO);
+        return Query.query(condition == null
+                ? asked
+                : new org.springframework.data.mongodb.core.query.Criteria().andOperator(asked, condition));
+    }
+
+    /**
+     * A condition of the application's own on every search of ${entityClassName}: the page, the
+     * list and the count, and what a delete or an update by a search touches. Null adds none.
+     *
+     * Empty here. Override it in the extension service. It is asked after the
+     * access check and before any query, so it may refuse (401, 403, 400), and it
+     * is only ever added with AND to what the request asks for and may see. A
+     * read by key, findAll() and a query the model declares do not ask it.
+     */
+    protected org.springframework.data.mongodb.core.query.Criteria searchCondition(${searchDTOClassName} searchDTO) {
+        return null;
     }
 
     /**
@@ -63,7 +84,7 @@ public class ${className} {
     public List<${dtoClassName}> findAll() {
         ${accessFindAll}
         return mongo.find(query(null, null), ${entityClassName}.class).stream()
-                .map(${mapperName}::toDTO)
+                .map(row -> shownInList(row, ${mapperName}.toDTO(row)))
                 .collect(Collectors.toList());
     }
 
@@ -76,7 +97,7 @@ public class ${className} {
         Sort order = ${repositoryClassName}.sort(sort);
         if (order != null) query.with(order);
         return mongo.find(query, ${entityClassName}.class).stream()
-                .map(${mapperName}::toDTO)
+                .map(row -> shownInList(row, ${mapperName}.toDTO(row)))
                 .collect(Collectors.toList());
     }
 
@@ -102,7 +123,7 @@ public class ${className} {
         Sort order = ${repositoryClassName}.sort(searchDTO.getSort());
         if (order != null) query.with(order);
         return mongo.find(query, ${entityClassName}.class).stream()
-                .map(${mapperName}::${toSearchListMappingName})
+                .map(row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)))
                 .collect(Collectors.toList());
     }
 
@@ -114,18 +135,17 @@ public class ${className} {
     public Page<${searchResultDTOClassName}> findBySearch(${searchDTOClassName} searchDTO) {
         ${accessSearch}
         Pageable pageable = searchDTO.getPageable();
-        Object owner = ${ownerArg};
-        long total = mongo.count(query(searchDTO, owner), ${entityClassName}.class);
+        Query query = query(searchDTO, ${ownerArg});
+        long total = mongo.count(query, ${entityClassName}.class);
         List<${entityClassName}> rows = Collections.emptyList();
         if (total > pageable.getOffset()) {
-            Query query = query(searchDTO, owner);
             Sort order = ${repositoryClassName}.sort(pageable.getSort());
             query.with(order != null ? order : Sort.by("${pkName}"));
             query.skip(pageable.getOffset()).limit(pageable.getPageSize());
             rows = mongo.find(query, ${entityClassName}.class);
         }
         return new PageImpl<>(rows, pageable, total)
-                .map(${mapperName}::${toSearchListMappingName});
+                .map(row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)));
     }
 
     /**
@@ -151,8 +171,28 @@ public class ${className} {
     public Optional<${dtoClassName}> findById(${pkDtoDefine}) {
         return ${cmdRef}.findById(${pkDtoInfo2})${liveFilter}
                 ${accessFindById}
-                .map(e -> ${mapperName}.toDTO(e, MappingContext.withGuard(2)));
+                .map(e -> shown(e, ${mapperName}.toDTO(e, MappingContext.withGuard(2))));
     }
+
+    /**
+     * The last word on what a read shows of one ${entityClassName}: the row, and the DTO made from
+     * it, which it returns.
+     *
+     * As it is here. Override it in the extension service to take out what this
+     * caller may not see - from the DTO, never from the row. What a create, an
+     * update or a command answers does not pass it.
+     */
+    protected ${dtoClassName} shown(${entityClassName} row, ${dtoClassName} dto) {
+        return dto;
+    }
+
+    /**
+     * The same for a row of a list - a search, an export, findAll: as shown leaves
+     * it, unless it is overridden too.
+     */
+    protected ${dtoClassName} shownInList(${entityClassName} row, ${dtoClassName} dto) {
+        return shown(row, dto);
+    }${shownInResult}
 
     /**
      * Saves a new ${entityClassName} from the given DTO.

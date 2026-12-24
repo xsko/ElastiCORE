@@ -22,7 +22,7 @@ DSL form does. They are in the order of how likely they break the build or a cli
    as removed. The items come from the model, so a project already built with 3.1
    sees them again; once done, they need nothing more. The check reads a Java project; for a Kotlin project,
    `./gradlew elcoreValidate` lists the files the build would change.
-3. **Build.** `./gradlew build`. Fix what does not compile (the first subsection), resolve each `CONFLICT`, and take over what
+3. **Build.** `./gradlew build`. Fix what does not compile (the first two subsections), resolve each `CONFLICT`, and take over what
    a `KEPT` line names. The notices under "DSL no longer read since 3.1" do not fail the build.
 4. **Test.** Run your tests and call the API from your clients. Commit the sources with `.elasticore/generated-base.zip`.
 
@@ -42,6 +42,21 @@ cleaned again. The entity keeps `cleanHtml()` for code of yours that calls it.
 A value stored before the field became `html` is not cleaned again until it changes. Override the pair to keep markup your
 way (the annotation guide, "html / @safe / @plain"). **The 3.0 behaviour:** no setting; the pair does what 3.0 did, and
 that an unchanged field is not cleaned again has no setting either.
+
+### CoreService: searchCondition and shown
+
+**Who:** every entity with a service (#394, #178). **What you see:** its CoreService gains `searchCondition`, `shown` and
+`shownInList`, for your `XxxService` to override (`elasticore-dev-guide.md`, "A condition of your own on every search" and "What
+each row shows"). They do nothing until they are overridden: the same rows are found and the same answers sent. Over MyBatis the
+mapper and its XML change with it, and under ddd and hexagonal over MyBatis or MongoDB the query port and its adapter.
+**What to do:** your `XxxService` may already have a method of one of these names:
+- the same parameters: the CoreService calls it from now on. Keep it if it does what the dev guide says of that name, otherwise
+  rename it. In Java it does not compile when it is `private`, `static` or returns another type; in Kotlin it needs `override`;
+- other parameters: an overload, which compiles.
+Code of yours that calls the mapper's `findBySearch` / `countBySearch`, or the query port's `findAll` / `count` with a search DTO,
+compiles as it did, but for Java code that calls a Kotlin mapper: it passes the condition as well (`null` for none). A class of
+yours that implements such a port has the new methods to write, and a Mockito stub of the old ones is no longer what the service
+calls. **The 3.0 behaviour:** override none of them.
 
 ### gRPC client: the DTO classes again
 

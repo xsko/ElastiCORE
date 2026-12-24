@@ -1575,6 +1575,7 @@ When a search DTO is generated, excludes the field from the search conditions.
 ```yaml
 internalId: string @searchBypass
 ```
+The search DTO does not have the field, so a request cannot send it. For a value your own condition reads, declare a field the entity does not have, without `@search`: `mine: boolean` (`searchCondition` in `elasticore-dev-guide.md`, since 3.1.0).
 
 ### 4.4 JSON annotations
 

@@ -1,0 +1,5 @@
+
+    override fun shown(row: Paper, dto: PaperDTO): PaperDTO = dto.also { it.body = "shown: " + row.body }
+
+    override fun shownInList(row: Paper, dto: PaperRowDTO): PaperRowDTO =
+            dto.also { it.title = row.title + " (" + row.body!!.length + ")" }

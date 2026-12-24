@@ -1,0 +1,12 @@
+
+    @Override
+    protected PaperDTO shown(Paper row, PaperDTO dto) {
+        dto.setBody("shown: " + row.getBody());
+        return dto;
+    }
+
+    @Override
+    protected PaperRowDTO shownInList(Paper row, PaperRowDTO dto) {
+        dto.setTitle(row.getTitle() + " (" + row.getBody().length() + ")");
+        return dto;
+    }

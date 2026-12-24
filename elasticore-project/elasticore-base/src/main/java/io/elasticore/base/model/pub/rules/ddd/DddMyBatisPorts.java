@@ -68,23 +68,42 @@ final class DddMyBatisPorts {
         c.addImport("org.springframework.data.domain.Pageable");
         c.addImport("org.springframework.data.domain.Sort");
         c.addImport("java.util.List");
+        c.addImport("java.util.Map");
         String[][] methods = {
-                {"Every %1$s.", "List<%1$s> findAll();"},
-                {"Every %1$s, sorted.", "List<%1$s> findAll(Sort sort);"},
-                {"Those the search matches - the owner's only when owner is given - sorted.",
-                        "List<%1$s> findAll(%2$s search, Object owner, Sort sort);"},
-                {"One page of those the search matches - the owner's only when owner is given.",
-                        "Page<%1$s> findAll(%2$s search, Object owner, Pageable pageable);"},
-                {"How many the search matches - the owner's only when owner is given.",
-                        "long count(%2$s search, Object owner);"},
-                {"Whether the search names a condition at all: an update by condition needs one.",
-                        "boolean narrows(%2$s search);"},
+            {"Every %1$s.", "List<%1$s> findAll();"},
+            {"Every %1$s, sorted.", "List<%1$s> findAll(Sort sort);"},
+            {
+                "Those the search matches - the owner's only when owner is given - sorted.",
+                "default List<%1$s> findAll(%2$s search, Object owner, Sort sort) {\n"
+                        + "    return findAll(search, owner, sort, null);\n}"
+            },
+            {
+                "One page of those the search matches - the owner's only when owner is given.",
+                "default Page<%1$s> findAll(%2$s search, Object owner, Pageable pageable) {\n"
+                        + "    return findAll(search, owner, pageable, null);\n}"
+            },
+            {
+                "How many the search matches - the owner's only when owner is given.",
+                "default long count(%2$s search, Object owner) {\n" + "    return count(search, owner, null);\n}"
+            },
+            {
+                "The same list within the service's searchCondition, whose values the mapper's XML reads.",
+                "List<%1$s> findAll(%2$s search, Object owner, Sort sort, Map<String, Object> condition);"
+            },
+            {
+                "The same page within the service's searchCondition.",
+                "Page<%1$s> findAll(%2$s search, Object owner, Pageable pageable, Map<String, Object> condition);"
+            },
+            {
+                "The same number within the service's searchCondition.",
+                "long count(%2$s search, Object owner, Map<String, Object> condition);"
+            },
+            {
+                "Whether the search names a condition at all: an update by condition needs one.",
+                "boolean narrows(%2$s search);"
+            },
         };
-        for (int i = 0; i < methods.length; i++) {
-            if (i > 0) c.varLine("bodyList", "");
-            c.varLine("bodyList", "/** %s */", String.format(methods[i][0], root, srch))
-             .varLine("bodyList", methods[i][1], root, srch);
-        }
+        portMethods(c, methods, root, srch);
         String login = ServiceAccessRules.loginField(e);
         if (login != null) {
             c.varLine("bodyList", "")
@@ -104,6 +123,17 @@ final class DddMyBatisPorts {
          .var("importList", RuleText.stripTrailing(c.renderImports()));
     }
 
+    /** The methods of a query port, one or more lines each, under their comments. */
+    static void portMethods(SourceCode c, String[][] methods, String root, String srch) {
+        for (int i = 0; i < methods.length; i++) {
+            if (i > 0) c.varLine("bodyList", "");
+            c.varLine("bodyList", "/** %s */", String.format(methods[i][0], root, srch));
+            for (String line : DddMongoPorts.NEWLINE.split(String.format(methods[i][1], root, srch), -1)) {
+                c.varLine("bodyList", line);
+            }
+        }
+    }
+
     /** The query port in Kotlin (issue 411): the search DTO's searches, and the declared queries it holds. */
     private static void kotlinQueryPort(SourceCode c, EntitySpec e) {
         String root = e.getName();
@@ -118,26 +148,36 @@ final class DddMyBatisPorts {
             {"Every %1$s, sorted.", "fun findAll(sort: Sort?): List<%1$s>"},
             {
                 "Those the search matches - the owner's only when owner is given - sorted.",
-                "fun findAll(search: %2$s?, owner: Any?, sort: Sort?): List<%1$s>"
+                "fun findAll(search: %2$s?, owner: Any?, sort: Sort?): List<%1$s> =\n"
+                        + "        findAll(search, owner, sort, null)"
             },
             {
                 "One page of those the search matches - the owner's only when owner is given.",
-                "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?): Page<%1$s>"
+                "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?): Page<%1$s> =\n"
+                        + "        findAll(search, owner, pageable, null)"
             },
             {
                 "How many the search matches - the owner's only when owner is given.",
-                "fun count(search: %2$s?, owner: Any?): Long"
+                "fun count(search: %2$s?, owner: Any?): Long = count(search, owner, null)"
+            },
+            {
+                "The same list within the service's searchCondition, whose values the mapper's XML reads.",
+                "fun findAll(search: %2$s?, owner: Any?, sort: Sort?, condition: Map<String, Any?>?): List<%1$s>"
+            },
+            {
+                "The same page within the service's searchCondition.",
+                "fun findAll(search: %2$s?, owner: Any?, pageable: Pageable?, condition: Map<String, Any?>?): Page<%1$s>"
+            },
+            {
+                "The same number within the service's searchCondition.",
+                "fun count(search: %2$s?, owner: Any?, condition: Map<String, Any?>?): Long"
             },
             {
                 "Whether the search names a condition at all: an update by condition needs one.",
                 "fun narrows(search: %2$s?): Boolean"
             },
         };
-        for (int i = 0; i < methods.length; i++) {
-            if (i > 0) c.varLine("bodyList", "");
-            c.varLine("bodyList", "/** %s */", String.format(methods[i][0], root, srch))
-                    .varLine("bodyList", methods[i][1], root, srch);
-        }
+        portMethods(c, methods, root, srch);
         String login = ServiceAccessRules.loginField(e);
         if (login != null) {
             c.varLine("bodyList", "")
@@ -251,6 +291,7 @@ final class DddMyBatisPorts {
         c.addImport("java.util.List");
         c.addImport("java.util.ArrayList");
         c.addImport("java.util.Collections");
+        c.addImport("java.util.Map");
         c.addImport("org.springframework.stereotype.Repository");
         c.addImport("org.springframework.context.ApplicationEventPublisher");
         c.addImport("org.springframework.dao.OptimisticLockingFailureException");
@@ -408,44 +449,54 @@ final class DddMyBatisPorts {
 
         // ---- the application's searches
         b.add("")
-         .add("@Override")
-         .add("public List<%s> findAll() {", root)
-         .add("    return loaded(%s.findAll(null));", mapper)
-         .add("}")
-         .add("")
-         .add("@Override")
-         .add("public List<%s> findAll(Sort sort) {", root)
-         .add("    return loaded(%s.findAll(%s.orderBy(sort)));", mapper, mapperClass)
-         .add("}")
-         .add("")
-         .add("@Override")
-         .add("public List<%s> findAll(%s search, Object owner, Sort sort) {", root, srch)
-         .add("    return loaded(%s.findBySearch(search, owner, %s.orderBy(sort), null, null));", mapper, mapperClass)
-         .add("}")
-         .add("")
-         .add("/** A count and a page of rows: two statements, and none for a page past the last. */")
-         .add("@Override")
-         .add("public Page<%s> findAll(%s search, Object owner, Pageable pageable) {", root, srch)
-         .add("    if (pageable == null || pageable.isUnpaged()) {")
-         .add("        List<%s> all = findAll(search, owner, pageable == null ? Sort.unsorted() : pageable.getSort());", root)
-         .add("        return new PageImpl<>(all, pageable == null ? Pageable.unpaged() : pageable, all.size());")
-         .add("    }")
-         .add("    long total = %s.countBySearch(search, owner);", mapper)
-         .add("    List<%s> rows = total <= pageable.getOffset() ? Collections.<%s>emptyList()", root, root)
-         .add("            : loaded(%s.findBySearch(search, owner, %s.orderBy(pageable.getSort()),", mapper, mapperClass)
-         .add("                    pageable.getOffset(), pageable.getPageSize()));")
-         .add("    return new PageImpl<>(rows, pageable, total);")
-         .add("}")
-         .add("")
-         .add("@Override")
-         .add("public long count(%s search, Object owner) {", srch)
-         .add("    return %s.countBySearch(search, owner);", mapper)
-         .add("}")
-         .add("")
-         .add("@Override")
-         .add("public boolean narrows(%s search) {", srch)
-         .add("    return %s.hasCondition(search);", mapperClass)
-         .add("}");
+                .add("@Override")
+                .add("public List<%s> findAll() {", root)
+                .add("    return loaded(%s.findAll(null));", mapper)
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public List<%s> findAll(Sort sort) {", root)
+                .add("    return loaded(%s.findAll(%s.orderBy(sort)));", mapper, mapperClass)
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add(
+                        "public List<%s> findAll(%s search, Object owner, Sort sort, Map<String, Object> condition) {",
+                        root, srch)
+                .add(
+                        "    return loaded(%s.findBySearch(search, owner, %s.orderBy(sort), null, null, condition));",
+                        mapper, mapperClass)
+                .add("}")
+                .add("")
+                .add("/** A count and a page of rows: two statements, and none for a page past the last. */")
+                .add("@Override")
+                .add(
+                        "public Page<%s> findAll(%s search, Object owner, Pageable pageable, Map<String, Object> condition) {",
+                        root, srch)
+                .add("    if (pageable == null || pageable.isUnpaged()) {")
+                .add("        Sort sort = pageable == null ? Sort.unsorted() : pageable.getSort();")
+                .add("        List<%s> all = findAll(search, owner, sort, condition);", root)
+                .add(
+                        "        return new PageImpl<>(all, pageable == null ? Pageable.unpaged() : pageable, all.size());")
+                .add("    }")
+                .add("    long total = %s.countBySearch(search, owner, condition);", mapper)
+                .add("    List<%s> rows = total <= pageable.getOffset() ? Collections.<%s>emptyList()", root, root)
+                .add(
+                        "            : loaded(%s.findBySearch(search, owner, %s.orderBy(pageable.getSort()),",
+                        mapper, mapperClass)
+                .add("                    pageable.getOffset(), pageable.getPageSize(), condition));")
+                .add("    return new PageImpl<>(rows, pageable, total);")
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public long count(%s search, Object owner, Map<String, Object> condition) {", srch)
+                .add("    return %s.countBySearch(search, owner, condition);", mapper)
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public boolean narrows(%s search) {", srch)
+                .add("    return %s.hasCondition(search);", mapperClass)
+                .add("}");
         String login = ServiceAccessRules.loginField(e);
         if (login != null) {
             b.add("")

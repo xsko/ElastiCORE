@@ -1,0 +1,17 @@
+
+    /** The hidden talks too, for the administrator who asks for them; anyone else who asks is refused. */
+    private fun hiddenToo(searchDTO: TalkSrchDTO): Boolean {
+        if (searchDTO.hiddenToo != true) return false
+        if (currentUser.hasRole("ADMIN")) return true
+        throw io.elasticore.springboot3.security.ForbiddenException("The hidden talks are the administrator's")
+    }
+
+    override fun shown(row: Talk, dto: TalkDTO): TalkDTO {
+        if (row.writerId != currentUser.id()) {
+            dto.writerId = null
+            dto.memo = null
+        }
+        return dto
+    }
+
+    override fun shownInList(row: Talk, dto: TalkDTO): TalkDTO = shown(row, dto).also { it.body = null }

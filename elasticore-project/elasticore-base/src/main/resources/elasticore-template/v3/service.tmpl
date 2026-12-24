@@ -45,7 +45,7 @@ public class ${className} {
     public List<${dtoClassName}> findAll() {
         ${accessFindAll}
         return ${qryRef}.findAll().stream()
-                .map(${mapperName}::toDTO)
+                .map(row -> shownInList(row, ${mapperName}.toDTO(row)))
                 .collect(Collectors.toList());
     }
 
@@ -55,7 +55,7 @@ public class ${className} {
     public List<${dtoClassName}> findAll(Sort sort) {
         ${accessFindAll}
         return ${qryRef}.findAll(sort).stream()
-                .map(${mapperName}::toDTO)
+                .map(row -> shownInList(row, ${mapperName}.toDTO(row)))
                 .collect(Collectors.toList());
     }
 
@@ -68,7 +68,8 @@ public class ${className} {
     @Transactional
     public long delete(${searchDTOClassName} searchDTO) {
         ${accessDeleteBySearch}
-        Specification<${entityClassName}> specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose};
+        Specification<${entityClassName}> specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO));
         List<${entityClassName}> found = ${qryRef}.findAll(specification);${deleteFound}
         for (${entityClassName} each : found) {
             ${cmdRef}.delete(${deleteEachOpen}each${deleteEachClose});
@@ -81,13 +82,14 @@ public class ${className} {
      */
     public List<${searchResultDTOClassName}> listBySearch(${searchDTOClassName} searchDTO) {
         ${accessSearch}
-        Specification<${entityClassName}> specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose};
+        Specification<${entityClassName}> specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO));
         Sort sort = searchDTO.getSort();
         List<${entityClassName}> result = (sort == null)
                 ? ${qryRef}.findAll(specification)
                 : ${qryRef}.findAll(specification, sort);
         return result.stream()
-                .map(${mapperName}::${toSearchListMappingName})
+                .map(row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)))
                 .collect(Collectors.toList());
     }
 
@@ -96,10 +98,11 @@ public class ${className} {
      */
     public Page<${searchResultDTOClassName}> findBySearch(${searchDTOClassName} searchDTO) {
         ${accessSearch}
-        Specification<${entityClassName}> specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}${fetchSpec};
+        Specification<${entityClassName}> specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO))${fetchSpec};
         Pageable pageable = searchDTO.getPageable();
         return ${qryRef}.findAll(specification, pageable)
-                .map(${mapperName}::${toSearchListMappingName});
+                .map(row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)));
     }
 
     /**
@@ -116,8 +119,27 @@ public class ${className} {
      */
     public long countBySearch(${searchDTOClassName} searchDTO) {
         ${accessSearch}
-        Specification<${entityClassName}> specification = ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose};
+        Specification<${entityClassName}> specification = within(
+                ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO));
         return ${qryRef}.count(specification);
+    }
+
+    /**
+     * A condition of the application's own on every search of ${entityClassName}: the page, the
+     * list and the count, and what a delete or an update by a search touches. Null adds none.
+     *
+     * Empty here. Override it in the extension service. It is asked after the
+     * access check and before any query, so it may refuse (401, 403, 400), and it
+     * is only ever added with AND to what the request asks for and may see. A
+     * read by key, findAll() and a query the model declares do not ask it.
+     */
+    protected Specification<${entityClassName}> searchCondition(${searchDTOClassName} searchDTO) {
+        return null;
+    }
+
+    /** What a search asks for and may see, within the application's own condition where there is one. */
+    private Specification<${entityClassName}> within(Specification<${entityClassName}> asked, Specification<${entityClassName}> condition) {
+        return condition == null ? asked : asked.and(condition);
     }
 
     /**
@@ -126,8 +148,28 @@ public class ${className} {
     public Optional<${dtoClassName}> findById(${pkDtoDefine}) {
         return ${cmdRef}.findById(${pkDtoInfo2})
                 ${accessFindById}
-                .map(e -> ${mapperName}.toDTO(e, MappingContext.withGuard(2)));
+                .map(e -> shown(e, ${mapperName}.toDTO(e, MappingContext.withGuard(2))));
     }
+
+    /**
+     * The last word on what a read shows of one ${entityClassName}: the row, and the DTO made from
+     * it, which it returns.
+     *
+     * As it is here. Override it in the extension service to take out what this
+     * caller may not see - from the DTO, never from the row. What a create, an
+     * update or a command answers does not pass it.
+     */
+    protected ${dtoClassName} shown(${entityClassName} row, ${dtoClassName} dto) {
+        return dto;
+    }
+
+    /**
+     * The same for a row of a list - a search, an export, findAll: as shown leaves
+     * it, unless it is overridden too.
+     */
+    protected ${dtoClassName} shownInList(${entityClassName} row, ${dtoClassName} dto) {
+        return shown(row, dto);
+    }${shownInResult}
 
     /**
      * Saves a new ${entityClassName} from the given DTO.
@@ -236,7 +278,17 @@ public class ${className} {
      */
     @Transactional
     public int updateBySpecification(${dtoClassName} dto, ${searchDTOClassName} srchDTO) {
-        return updateBySpecification(dto, ${mapperName}.toSpec(srchDTO));
+        ${accessUpdateBySearch}
+        Specification<${entityClassName}> condition = searchCondition(srchDTO);
+        if (condition == null) return updateBySpecification(dto, ${mapperName}.toSpec(srchDTO));
+        // The application's condition is not the request's: where the request has none, this is none either.
+        Specification<${entityClassName}> asked = ${mapperName}.toSpec(srchDTO, (r, q, cb) -> null);
+        Specification<${entityClassName}> both = (r, q, cb) -> {
+            Predicate own = asked.toPredicate(r, q, cb);
+            Predicate added = own == null ? null : condition.toPredicate(r, q, cb);
+            return added == null ? own : cb.and(own, added);
+        };
+        return updateBySpecification(dto, both);
     }
 
     /**

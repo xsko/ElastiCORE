@@ -97,8 +97,8 @@ public class CountTest {
                         "repository.findById(commentId).ifPresent(row -> countsOfCtComment(entityManager, row));"),
                 comment);
         assertTrue(
-                comment.contains("for (CtComment row : query.findAll(ForumMapper.toSpec(searchDTO)))"
-                        + " countsOfCtComment(entityManager, row);"),
+                comment.contains("List<CtComment> found = query.findAll(specification);\n"
+                        + "        for (CtComment row : found) countsOfCtComment(entityManager, row);\n"),
                 comment);
         int hide = comment.indexOf("public CtCommentDTO hide(");
         assertTrue(hide > 0 && comment.indexOf("countsOfCtComment(entityManager, entity);", hide) > hide, comment);
@@ -130,6 +130,10 @@ public class CountTest {
         assertTrue(comment.contains(", row) { r -> r.postId }"), comment);
         assertTrue(
                 comment.contains("repository.findById(commentId!!).ifPresent { countsOfCtComment(entityManager, it) }"),
+                comment);
+        assertTrue(
+                comment.contains("val found = query.findAll(specification)\n"
+                        + "        for (row in found) countsOfCtComment(entityManager, row)\n"),
                 comment);
         String test = found(project, "CtCommentServiceTest.kt");
         assertTrue(test.contains(".thenReturn(onDeleteQuery)"), test);

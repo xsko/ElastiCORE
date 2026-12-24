@@ -146,6 +146,14 @@ public class JpaServiceFileRules implements CodeRules {
                                         "helper",
                                         io.elasticore.base.model.pub.rules.base.RuleText.uncapital(e.getName())));
 
+        io.elasticore.base.model.pub.rules.base.ServiceHooks.vars(
+                c,
+                e,
+                searchResultDto,
+                c.syntax() == Syntax.KOTLIN
+                        ? "Specification<" + e.getName() + ">?"
+                        : "Specification<" + e.getName() + ">");
+
         String pkFromDto = pkVars(c, e);
         dependencyVars(c, e);
         joinFetchVars(c, e);

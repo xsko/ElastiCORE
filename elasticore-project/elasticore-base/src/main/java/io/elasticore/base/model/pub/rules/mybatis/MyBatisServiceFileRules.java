@@ -96,6 +96,8 @@ public class MyBatisServiceFileRules implements CodeRules {
                     .var("pkPresentAny", primitive ? "(" + read + " != 0)" : read + " != null");
         }
 
+        io.elasticore.base.model.pub.rules.base.ServiceHooks.vars(
+                c, e, searchResultDto, kotlin ? "Map<String, Any?>?" : "Map<String, Object>");
         writeVars(c, e, pk);
     }
 

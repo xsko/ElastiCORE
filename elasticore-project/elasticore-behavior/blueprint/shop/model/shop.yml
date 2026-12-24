@@ -151,7 +151,36 @@ entity:
       code:    string(20) @view(cu)
       issued:  string(20) @view(read)
 
+  Talk:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,delete,export") @owner(writerId) @access(read=owner, create=user, update=owner, delete=owner) -- its service is overridden (overrides/)
+    fields:
+      talkId:   long @id @sequence
+      writerId: long @readonly
+      title:    string(100)!
+      body:     string(200)
+      memo:     string(100)
+      hidden:   boolean @default(false)
+
+  Paper:
+    meta: entity @root @editable @expose(20) -- its search answers a DTO of its own, and its service is overridden
+    fields:
+      paperId: long @id @sequence
+      title:   string(100)
+      body:    string(200)
+
 dto:
+  TalkSrchDTO:
+    meta: dto @searchable(entity=Talk,pageSize=20)
+    fields:
+      title:     string(100) @search(like)
+      # No field of Talk and no condition of the DSL: what the overridden searchCondition reads.
+      hiddenToo: boolean
+
+  PaperRowDTO:
+    meta: dto @searchResult(Paper)
+    fields:
+      body: --
+
   # MongoDB searches no value of another document: the derived search of a relation joined on a field asks for one.
   StallSrchDTO:
     meta: dto @searchable(entity=Stall,pageSize=20)

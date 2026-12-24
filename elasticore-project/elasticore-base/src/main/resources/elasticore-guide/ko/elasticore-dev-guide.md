@@ -186,6 +186,122 @@ protected void beforeSave(Customer customer, CustomerDTO request) {
   - 생성된 서비스가 이 런타임 클래스를 부르므로, `elasticore-springboot3` / `-springboot4` 를 플러그인과 함께 플러그인의 버전으로
     올리세요(`runtimePackages` 면 `RefusedWrite` 를 사본에 가져옵니다, `elasticore-rule-guide.md`).
 
+### 모든 검색에 조건을 더하기 - `searchCondition` (v3)
+> **동작:** v3 3.1.0 부터 - JPA, MyBatis, MongoDB; Java 와 Kotlin; layered, ddd, hexagonal · **안 됨:** 2.x 코드(output = 'v2'), 2.x generator
+
+"공개된 글만", "내가 차단한 회원의 글은 빼고", "내 글만"처럼 모든 검색에서 무엇을 뺄지 서버가 정할 때, 그 규칙은 확장 서비스의
+메서드 하나에 둡니다. CoreService 가 요청이 보낸 검색 DTO 를 그대로 넘기고, 돌려받은 조건을 쿼리에
+AND 로 더합니다. 기본값 `null` 은 아무것도 더하지 않습니다.
+
+| 좁혀지는 것 | 불리는 곳 |
+|---|---|
+| `findBySearch` | `POST .../search`, `POST .../export`(읽는 페이지마다 다시 물음), GraphQL 목록, `findFirstBySearch` |
+| `listBySearch`, `countBySearch` | 직접 쓴 코드 |
+| `delete(searchDTO)`, `updateBySpecification(dto, searchDTO)` | 직접 쓴 코드 |
+
+`delete(searchDTO)` 는 조건이 하나도 없는 검색 DTO 를 거절하지 않습니다: 부른 사람이 지울 수 있는 행을 모두 지우며, 어느 저장소에서나
+같습니다. 부르기 전에 요청에 조건이 있는지 확인하세요.
+
+좁혀지지 않는 것: `findById`(`GET /{id}`), `findAll()`, 조건 전체를 직접 넘기는
+`updateBySpecification(dto, specification)`, `repository.yml` 에 선언한 쿼리.
+
+```java
+// JPA. PostSrchDTO 에 mine: boolean 을 선언했다 - Post 의 필드도 아니고 @search 도 없어 이 메서드만 읽는다
+@Override
+protected Specification<Post> searchCondition(PostSrchDTO searchDTO) {
+    Object me = currentUser.id();
+    boolean mine = Boolean.TRUE.equals(searchDTO.getMine());
+    if (mine && me == null) throw new NotSignedInException("Sign in to see your own posts");
+    Specification<Post> published = (r, q, cb) -> cb.equal(r.get("published"), true);
+    return mine ? published.and((r, q, cb) -> cb.equal(r.get("authorId"), me)) : published;
+}
+```
+```kotlin
+override fun searchCondition(searchDTO: PostSrchDTO): Specification<Post>? {
+    val me = currentUser.id()
+    if (searchDTO.mine == true && me == null) throw NotSignedInException("Sign in to see your own posts")
+    val published = Specification<Post> { r, _, cb -> cb.equal(r.get<Any>("published"), true) }
+    return if (searchDTO.mine == true) published.and { r, _, cb -> cb.equal(r.get<Any>("authorId"), me) } else published
+}
+```
+- 순서는 `@access` 검사, 이 메서드, 쿼리입니다. 그래서 아무것도 읽기 전에 거절할 수 있습니다: `NotSignedInException` 은
+  401, `ForbiddenException` 은 403, `BadRequestException` 은 400 으로 답합니다.
+- 좁히기만 합니다. `@access(read=owner)` 가 남긴 행은 전처럼 AND 로 묶입니다. 모든 `@access` 를 지나는 관리자도 좁혀지며,
+  관리자에게 다 보이려면 이 메서드가 null 을 돌려주면 됩니다.
+- 검색으로 하는 수정에는 여전히 요청이 준 조건이 있어야 합니다. 이 조건은 거기에 치지 않습니다.
+- `currentUser` 는 엔티티에 `@access`, `@owner`, `@password` 가 있으면 CoreService 에 있는 필드입니다.
+
+**MyBatis** - 메서드는 값을 `Map<String, Object>`(Kotlin `Map<String, Any?>?`)로 주고, SQL 은 매퍼 XML 에 직접 씁니다.
+빌드가 그 자리를 빈 조각으로 만들어 둡니다. 거기에 쓴 내용은 모델이 바뀌어도 남습니다
+(`elasticore-env-guide.md` 9-2).
+
+```java
+@Override
+protected Map<String, Object> searchCondition(PostSrchDTO searchDTO) {
+    return Map.of("published", true, "boards", readableBoardIds());
+}
+```
+```xml
+<sql id="searchCondition">
+    AND t.published = #{c.published}
+    <choose>
+        <when test="c.boards.size == 0">AND 1 = 0</when>
+        <otherwise>AND t.board_id IN <foreach collection="c.boards" item="b" open="(" separator="," close=")">#{b}</foreach></otherwise>
+    </choose>
+</sql>
+```
+- `c` 는 그 맵, `t` 는 엔티티의 테이블입니다. 조각은 메서드가 맵을 돌려줬을 때만 읽히고, 생성된 `where` 가 괄호로 감싸므로
+  그 안의 `OR` 는 밖으로 새지 않습니다. 맨 앞의 `AND` 는 지워집니다.
+- 목록이 비면 `IN` 뒤가 비어 SQL 이 아니게 됩니다. 위처럼 빈 목록의 뜻을 적으세요.
+- 맵과 조각이 맞는지 빌드는 검사하지 않습니다. 조각이 읽지 않는 값은 아무것도 좁히지 않습니다: 검색을 테스트하세요.
+
+**MongoDB** - 문서의 필드로 쓴 `Criteria` 를 돌려줍니다: `return Criteria.where("published").is(true);`. layered 서비스에서는
+`query(searchDTO, owner)` 안에서 더해집니다: `super.query` 를 부르지 않고 `query` 를 override 하면 빠집니다.
+
+### 행마다 무엇을 보일지 - `shown`, `shownInList` (v3)
+> **동작:** v3 3.1.0 부터 - JPA, MyBatis, MongoDB; Java 와 Kotlin; layered, ddd, hexagonal · **안 됨:** 2.x 코드(output = 'v2'), 2.x generator
+
+`searchCondition` 은 어떤 행이 나올지 정하고, `shown` 은 나온 행이 무엇을 보일지 정합니다. 저장된 행과 그 행으로 만든 DTO 를
+맨 마지막에 받아 DTO 를 돌려줍니다. 그래서 규칙이 행과 조회한 사람을 함께 보고 여러 필드를 한꺼번에 바꿀 수 있습니다.
+
+| 메서드 | 불리는 곳 |
+|---|---|
+| `shown(row, dto)` | `findById` - `GET /{id}` 와 GraphQL 의 단건 조회 |
+| `shownInList(row, dto)` | `findBySearch`(`POST .../search`, export, GraphQL 목록, `findFirstBySearch`), `listBySearch`, `findAll` 의 행마다 |
+
+`shownInList` 는 `shown` 을 부르므로 `shown` 에 쓴 규칙은 양쪽에 다 적용됩니다. 목록에서 덜 보일 때만 이것도 override 합니다:
+
+```java
+// 익명 글은 쓴 사람에게만 작성자를 보인다; 목록은 HTML 없이 글자만 준다
+@Override
+protected PostDTO shown(Post row, PostDTO dto) {
+    boolean anonymous = Boolean.TRUE.equals(row.getAnonymous());
+    if (anonymous && !Objects.equals(row.getAuthorId(), currentUser.id())) dto.setAuthorId(null);
+    return dto;
+}
+
+@Override
+protected PostDTO shownInList(Post row, PostDTO dto) {
+    dto.setContent(null);
+    return shown(row, dto);
+}
+```
+```kotlin
+override fun shown(row: Post, dto: PostDTO): PostDTO {
+    if (row.anonymous == true && row.authorId != currentUser.id()) dto.authorId = null
+    return dto
+}
+```
+- DTO 를 바꿔 돌려줍니다. null 은 돌려주지 않습니다. 행은 건드리지 마세요: 쓰는 트랜잭션 안이라면 JPA 가 그 변경을 저장합니다.
+- 검색이 자기 DTO 로 답하면(`@searchResult`) `shownInList(Post row, PostRowDTO dto)` 가 하나 더 있고, 받은 것을 그대로 돌려줍니다:
+  `shown` 은 다른 DTO 를 받으므로 `shown` 의 규칙을 거기에 다시 써야 합니다. 빌드가 알려 주지 않습니다.
+- 생성·수정·명령의 응답은 지나가지 않습니다. 로그인과 `GET /me` 도 그렇습니다: 전처럼 행을 그대로 답합니다.
+- 다른 엔티티의 응답에 든 행(글을 담은 좋아요)도 지나가지 않습니다: 담고 있는 쪽과 함께 매핑됩니다. 그 DTO 에서 빼고 키만
+  남기거나, 담고 있는 쪽의 `shown` 에서 빼세요.
+- **감춘 값도 찾을 수 있습니다.** 감춘 필드로 검색하거나 정렬하면 값이 드러납니다: 검색 DTO 에서 그 필드를 빼거나
+  (`@searchBypass`), 검색과 `sortCode` 를 볼 수 있는 `searchCondition` 에서 거절하세요.
+- 나머지는 전과 같습니다: `@Mask` 의 마스킹과 `@view` 의 제외는 그다음, DTO 를 JSON 으로 쓸 때 일어납니다.
+
 ### `*Service` 에 직접 쓴 메서드 - 읽기 전용, 거절의 상태 코드, 그리고 테스트
 > **동작:** JPA 와 MyBatis; Java 와 Kotlin; layered, ddd, hexagonal; v3 와 2.x generator · **안 됨:** MongoDB (mode: mongo) - CoreService 가 읽기 전용이 아니라 첫 항목이 해당하지 않음
 

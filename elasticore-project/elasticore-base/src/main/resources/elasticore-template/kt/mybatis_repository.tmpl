@@ -35,17 +35,23 @@ interface ${className} {
     /**
      * The rows the search matches - the owner's only when owner is given -
      * in the order given (the key's when null), offset rows on, limit rows at
-     * most (all of them when null).
+     * most (all of them when null). With a condition, those the XML's fragment
+     * searchCondition keeps too, which reads its values as c.name.
      */
     fun findBySearch(
         @Param("s") search: ${searchDTOClassName}?,
         @Param("owner") owner: Any?,
         @Param("orderBy") orderBy: String?,
         @Param("offset") offset: Long?,
-        @Param("limit") limit: Int?
+        @Param("limit") limit: Int?,
+        @Param("c") condition: Map<String, Any?>? = null
     ): MutableList<${entityClassName}>
 
-    fun countBySearch(@Param("s") search: ${searchDTOClassName}?, @Param("owner") owner: Any?): Long
+    fun countBySearch(
+        @Param("s") search: ${searchDTOClassName}?,
+        @Param("owner") owner: Any?,
+        @Param("c") condition: Map<String, Any?>? = null
+    ): Long
 
     fun insert(entity: ${entityClassName}): Int
 

@@ -244,7 +244,9 @@ public class MongoGenerationTest {
                         + ".next(mongo, \"order_line\"));"),
                 service);
         assertTrue(
-                service.contains("long total = mongo.count(query(searchDTO, owner), PurchaseOrder.class);"), service);
+                service.contains("Query query = query(searchDTO, ownedOnly());\n"
+                        + "        long total = mongo.count(query, PurchaseOrder.class);"),
+                service);
         assertTrue(service.contains("query.skip(pageable.getOffset()).limit(pageable.getPageSize());"), service);
         assertTrue(service.contains("VersionCheck.check(dto, \"version\""), service);
         // The access checks narrow a search to the owner's documents, and refuse with the runtime's 404.
@@ -972,7 +974,7 @@ public class MongoGenerationTest {
                 service);
         String query = read(project, "BasketQueryPort.java");
         assertTrue(
-                query.contains("Page<Basket> findAll(BasketSrchDTO search, Object owner, Pageable pageable);"), query);
+                query.contains("Page<Basket> findAll(BasketSrchDTO search, Object owner, Pageable pageable) {"), query);
         assertNull(find(project, "DgshopOutboxTransactions.java"), log);
     }
 

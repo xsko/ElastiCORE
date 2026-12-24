@@ -186,6 +186,122 @@ protected void beforeSave(Customer customer, CustomerDTO request) {
   - The generated services call these runtime classes, so upgrade `elasticore-springboot3` / `-springboot4` to the plugin's
     version together with the plugin (`runtimePackages`: copy `RefusedWrite` in, `elasticore-rule-guide.md`).
 
+### A condition of your own on every search - `searchCondition` (v3)
+> **Works in:** v3 since 3.1.0 - JPA, MyBatis, MongoDB; Java and Kotlin; layered, ddd, hexagonal · **Not in:** 2.x code (output = 'v2'), 2.x generator
+
+"Published posts only", "not those of members I blocked", "my posts": where the server decides what every search leaves out, the
+rule goes in one method of the extended service. The CoreService hands it the search DTO as the request sent it and adds what it
+returns to the query with AND. `null`, the default, adds nothing.
+
+| Narrowed | Reached from |
+|---|---|
+| `findBySearch` | `POST .../search`, `POST .../export` (asked again for each page it reads), the GraphQL list, `findFirstBySearch` |
+| `listBySearch`, `countBySearch` | your code |
+| `delete(searchDTO)`, `updateBySpecification(dto, searchDTO)` | your code |
+
+A search DTO that asks for nothing is no mistake to `delete(searchDTO)`: it deletes every row the caller may delete, in every
+store. Make sure the request asks for something before you call it.
+
+Not narrowed: `findById` (`GET /{id}`), `findAll()`, `updateBySpecification(dto, specification)` - there you give the whole
+condition - and the queries `repository.yml` declares.
+
+```java
+// JPA. PostSrchDTO declares mine: boolean - no field of Post and no @search, so only this method reads it
+@Override
+protected Specification<Post> searchCondition(PostSrchDTO searchDTO) {
+    Object me = currentUser.id();
+    boolean mine = Boolean.TRUE.equals(searchDTO.getMine());
+    if (mine && me == null) throw new NotSignedInException("Sign in to see your own posts");
+    Specification<Post> published = (r, q, cb) -> cb.equal(r.get("published"), true);
+    return mine ? published.and((r, q, cb) -> cb.equal(r.get("authorId"), me)) : published;
+}
+```
+```kotlin
+override fun searchCondition(searchDTO: PostSrchDTO): Specification<Post>? {
+    val me = currentUser.id()
+    if (searchDTO.mine == true && me == null) throw NotSignedInException("Sign in to see your own posts")
+    val published = Specification<Post> { r, _, cb -> cb.equal(r.get<Any>("published"), true) }
+    return if (searchDTO.mine == true) published.and { r, _, cb -> cb.equal(r.get<Any>("authorId"), me) } else published
+}
+```
+- The order is: the `@access` check, this method, the query. So it may refuse before anything is read: `NotSignedInException`
+  answers 401, `ForbiddenException` 403, `BadRequestException` 400.
+- It only narrows. The rows `@access(read=owner)` leaves the caller are ANDed as before, and an administrator, who passes every
+  `@access`, is narrowed too unless the method returns null for one.
+- An update by a search still needs a condition the request itself gives; this one does not count as one.
+- `currentUser` is a field of the CoreService wherever the entity has `@access`, `@owner` or `@password`.
+
+**MyBatis** - the method gives the values, as a `Map<String, Object>` (Kotlin `Map<String, Any?>?`), and the SQL is yours to
+write in the mapper XML, in the fragment the build leaves empty for it. Your edit stays when the model changes
+(`elasticore-env-guide.md` 9-2).
+
+```java
+@Override
+protected Map<String, Object> searchCondition(PostSrchDTO searchDTO) {
+    return Map.of("published", true, "boards", readableBoardIds());
+}
+```
+```xml
+<sql id="searchCondition">
+    AND t.published = #{c.published}
+    <choose>
+        <when test="c.boards.size == 0">AND 1 = 0</when>
+        <otherwise>AND t.board_id IN <foreach collection="c.boards" item="b" open="(" separator="," close=")">#{b}</foreach></otherwise>
+    </choose>
+</sql>
+```
+- `c` is the map and `t` the entity's own table. The fragment is read only when the method returned a map, and the generated
+  `where` puts it in parentheses, so an `OR` in it stays inside; a leading `AND` is dropped.
+- An empty list makes `IN` without a list, which is no SQL: say what it means, as above.
+- The build does not compare the map with the fragment. A value the fragment does not read narrows nothing: test the search.
+
+**MongoDB** - it returns a `Criteria` over the document's fields: `return Criteria.where("published").is(true);`. In the layered
+service it is added in `query(searchDTO, owner)`: an override of `query` that does not call `super.query` leaves it out.
+
+### What each row shows - `shown` and `shownInList` (v3)
+> **Works in:** v3 since 3.1.0 - JPA, MyBatis, MongoDB; Java and Kotlin; layered, ddd, hexagonal · **Not in:** 2.x code (output = 'v2'), 2.x generator
+
+`searchCondition` decides which rows are found; `shown` decides what a found row shows. It gets the row as stored and the DTO made
+from it, last of all, and returns the DTO - so a rule can look at the row and at who asks, and change several fields together.
+
+| Method | Called for |
+|---|---|
+| `shown(row, dto)` | `findById` - `GET /{id}` and the GraphQL query of one |
+| `shownInList(row, dto)` | each row of `findBySearch` (`POST .../search`, export, the GraphQL list, `findFirstBySearch`), `listBySearch` and `findAll` |
+
+`shownInList` hands on to `shown`, so a rule written in `shown` holds in both. Override it too where a list shows less:
+
+```java
+// An anonymous post tells nobody but its author who wrote it; a list has the text without the HTML
+@Override
+protected PostDTO shown(Post row, PostDTO dto) {
+    boolean anonymous = Boolean.TRUE.equals(row.getAnonymous());
+    if (anonymous && !Objects.equals(row.getAuthorId(), currentUser.id())) dto.setAuthorId(null);
+    return dto;
+}
+
+@Override
+protected PostDTO shownInList(Post row, PostDTO dto) {
+    dto.setContent(null);
+    return shown(row, dto);
+}
+```
+```kotlin
+override fun shown(row: Post, dto: PostDTO): PostDTO {
+    if (row.anonymous == true && row.authorId != currentUser.id()) dto.authorId = null
+    return dto
+}
+```
+- Change the DTO and return it, never null. Leave the row alone: JPA stores a change to it where a transaction that writes is open.
+- A search that answers a DTO of its own (`@searchResult`) has one more, `shownInList(Post row, PostRowDTO dto)`, which returns it
+  as it is: `shown` takes the other DTO, so a rule of `shown` has to be said there again. The build does not remind you.
+- What a create, an update or a command answers does not pass it, nor do sign-in and `GET /me`: they answer the row as before.
+- A row inside another entity's answer (a like that carries its post) does not pass it either: it is mapped with its holder. Leave
+  it out of that DTO and keep its key, or take it out in the holder's `shown`.
+- **What it hides can still be found.** A search by the hidden field, or a sort by it, tells the value: leave the field out of the
+  search DTO (`@searchBypass`), or refuse it in `searchCondition`, which sees the search and its `sortCode`.
+- The rest is as before: `@Mask` masks and `@view` leaves out when the DTO is written as JSON, after this.
+
 ### Methods of your own in `*Service` - read-only, the status of a refusal, and their tests
 > **Works in:** JPA and MyBatis; Java and Kotlin; layered, ddd, hexagonal; v3 and the 2.x generator · **Not in:** MongoDB (mode: mongo) - its CoreService is not read-only, so the first point does not apply
 

@@ -10,6 +10,7 @@ words:
   badge: BDG
   berth: BRTH
   board: BRD
+  body: BDY
   booth: BTH
   buddy: BDDY
   cabin: CBN
@@ -27,6 +28,7 @@ words:
   grade: GRD
   hand: HND
   harbor: HRBR
+  hidden: HDN
   holder: HLDR
   issued: ISSU
   kit: KIT
@@ -46,6 +48,7 @@ words:
   order: ORD
   origin: ORGN
   owner: OWNR
+  paper: PPR
   part: PRT
   pass: PASS
   password: PSWD
@@ -69,6 +72,7 @@ words:
   stall: STL
   step: STP
   stock: STCK
+  talk: TALK
   tel: TEL
   text: TXT
   ticket: TCKT

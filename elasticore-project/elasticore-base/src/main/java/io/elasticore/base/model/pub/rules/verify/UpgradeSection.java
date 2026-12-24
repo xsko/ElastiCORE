@@ -26,6 +26,7 @@ final class UpgradeSection {
 
     // The guide's subsections, as titled there (English).
     static final String HTML = "html fields: the clean and plain methods";
+    static final String HOOKS = "CoreService: searchCondition and shown";
     static final String GRPC = "gRPC client: the DTO classes again";
     static final String ONE_TO_ONE = "@OneToOne(mappedBy) under JPA: the inverse column";
     static final String LIFECYCLE = "Layered states: commands and read-only fields";
@@ -51,6 +52,7 @@ final class UpgradeSection {
     boolean searchCompared = true;
 
     final List<String> cleanClashes = new ArrayList<String>();
+    final List<String> hookClashes = new ArrayList<String>();
     final List<String> rootEnvs = new ArrayList<String>();
     final List<String> notices = new ArrayList<String>();
     final Map<String, String> inverseOneToOnes = new LinkedHashMap<String, String>();
@@ -69,6 +71,7 @@ final class UpgradeSection {
                 || !embeddedDtos.isEmpty()
                 || !searchDtos.isEmpty()
                 || !cleanClashes.isEmpty()
+                || !hookClashes.isEmpty()
                 || !rootEnvs.isEmpty()
                 || !notices.isEmpty()
                 || !inverseOneToOnes.isEmpty()
@@ -97,6 +100,13 @@ final class UpgradeSection {
                 "Owned services that declare a method of a name the CoreService now has - make yours the"
                         + " override (same parameters, protected or public; Kotlin: `override`), or rename it:",
                 cleanClashes);
+
+        item(
+                b,
+                HOOKS,
+                "Owned services that declare a method of a name every CoreService now has. One with the same parameters"
+                        + " is called from now on: keep it where it does what the guide says of that name, or rename it:",
+                hookClashes);
 
         List<String> grpc = new ArrayList<String>();
         for (Map.Entry<String, String> en : grpcClients.entrySet()) grpc.add(grpcMethod(en.getKey(), en.getValue()));
@@ -323,8 +333,29 @@ final class UpgradeSection {
      * that extends EntityCoreService (Java) or : EntityCoreService (Kotlin).
      */
     static List<String> cleanClashes(Map<String, String> pairs, Map<String, String> sources) {
+        return clashes(
+                pairs,
+                sources,
+                (method, kotlin) -> kotlin
+                        ? "protected open fun " + method[0] + "(row: " + method[1] + ", html: String?): String?"
+                        : "protected String " + method[0] + "(" + method[1] + " row, String html)");
+    }
+
+    /**
+     * The same for the methods every CoreService has for its extension service to override (ServiceHooks). hooks:
+     * Entity#method -> the generated one's signature.
+     */
+    static List<String> hookClashes(Map<String, String> hooks, Map<String, String> sources) {
+        return clashes(hooks, sources, (method, kotlin) -> method[1]);
+    }
+
+    /** signature: the generated method's, from its name and the value recorded for it, and whether the source is Kotlin. */
+    private static List<String> clashes(
+            Map<String, String> generated,
+            Map<String, String> sources,
+            java.util.function.BiFunction<String[], Boolean, String> signature) {
         Map<String, List<String[]>> byEntity = new LinkedHashMap<String, List<String[]>>();
-        for (Map.Entry<String, String> en : pairs.entrySet()) {
+        for (Map.Entry<String, String> en : generated.entrySet()) {
             int hash = en.getKey().indexOf('#');
             if (hash <= 0) continue;
             String entity = en.getKey().substring(0, hash);
@@ -346,11 +377,8 @@ final class UpgradeSection {
                 boolean kotlin = src.getKey().endsWith(".kt");
                 for (String[] method : en.getValue()) {
                     if (!declares(text, method[0], kotlin)) continue;
-                    out.add("`" + src.getKey() + "`: `" + method[0] + "` - the generated one is "
-                            + (kotlin
-                                    ? "`protected open fun " + method[0] + "(row: " + method[1]
-                                            + ", html: String?): String?`"
-                                    : "`protected String " + method[0] + "(" + method[1] + " row, String html)`"));
+                    out.add("`" + src.getKey() + "`: `" + method[0] + "` - the generated one is `"
+                            + signature.apply(method, kotlin) + "`");
                 }
             }
         }

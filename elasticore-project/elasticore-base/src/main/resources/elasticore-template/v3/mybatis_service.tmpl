@@ -47,7 +47,7 @@ public class ${className} {
     public List<${dtoClassName}> findAll() {
         ${accessFindAll}
         return loaded(${qryRef}.findAll(null)).stream()
-                .map(${mapperName}::toDTO)
+                .map(row -> shownInList(row, ${mapperName}.toDTO(row)))
                 .collect(Collectors.toList());
     }
 
@@ -57,7 +57,7 @@ public class ${className} {
     public List<${dtoClassName}> findAll(Sort sort) {
         ${accessFindAll}
         return loaded(${qryRef}.findAll(${repositoryClassName}.orderBy(sort))).stream()
-                .map(${mapperName}::toDTO)
+                .map(row -> shownInList(row, ${mapperName}.toDTO(row)))
                 .collect(Collectors.toList());
     }
 
@@ -70,7 +70,8 @@ public class ${className} {
     @Transactional
     public long delete(${searchDTOClassName} searchDTO) {
         ${accessDeleteBySearch}
-        List<${entityClassName}> found = ${qryRef}.findBySearch(searchDTO, ${ownerArg}, null, null, null);${deleteFound}
+        List<${entityClassName}> found = ${qryRef}.findBySearch(
+                searchDTO, ${ownerArg}, null, null, null, searchCondition(searchDTO));${deleteFound}
         for (${entityClassName} each : found) {
             deleteRow(${pkOfEach});
         }
@@ -83,9 +84,9 @@ public class ${className} {
     public List<${searchResultDTOClassName}> listBySearch(${searchDTOClassName} searchDTO) {
         ${accessSearch}
         List<${entityClassName}> result = loaded(${qryRef}.findBySearch(searchDTO, ${ownerArg},
-                ${repositoryClassName}.orderBy(searchDTO.getSort()), null, null));
+                ${repositoryClassName}.orderBy(searchDTO.getSort()), null, null, searchCondition(searchDTO)));
         return result.stream()
-                .map(${mapperName}::${toSearchListMappingName})
+                .map(row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)))
                 .collect(Collectors.toList());
     }
 
@@ -98,13 +99,14 @@ public class ${className} {
         ${accessSearch}
         Pageable pageable = searchDTO.getPageable();
         Object owner = ${ownerArg};
-        long total = ${qryRef}.countBySearch(searchDTO, owner);
+        java.util.Map<String, Object> condition = searchCondition(searchDTO);
+        long total = ${qryRef}.countBySearch(searchDTO, owner, condition);
         List<${entityClassName}> rows = total <= pageable.getOffset()
                 ? Collections.<${entityClassName}>emptyList()
                 : loaded(${qryRef}.findBySearch(searchDTO, owner, ${repositoryClassName}.orderBy(pageable.getSort()),
-                        pageable.getOffset(), pageable.getPageSize()));
+                        pageable.getOffset(), pageable.getPageSize(), condition));
         return new PageImpl<>(rows, pageable, total)
-                .map(${mapperName}::${toSearchListMappingName});
+                .map(row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)));
     }
 
     /**
@@ -121,7 +123,23 @@ public class ${className} {
      */
     public long countBySearch(${searchDTOClassName} searchDTO) {
         ${accessSearch}
-        return ${qryRef}.countBySearch(searchDTO, ${ownerArg});
+        return ${qryRef}.countBySearch(searchDTO, ${ownerArg}, searchCondition(searchDTO));
+    }
+
+    /**
+     * A condition of the application's own on every search of ${entityClassName}: the page, the
+     * list and the count, and what a delete or an update by a search touches. Null adds none.
+     *
+     * The values are its own SQL's: the fragment searchCondition of
+     * ${entityClassName}Repository.xml, which reads each as c.name.
+     *
+     * Empty here. Override it in the extension service. It is asked after the
+     * access check and before any query, so it may refuse (401, 403, 400), and it
+     * is only ever added with AND to what the request asks for and may see. A
+     * read by key, findAll() and a query the model declares do not ask it.
+     */
+    protected java.util.Map<String, Object> searchCondition(${searchDTOClassName} searchDTO) {
+        return null;
     }
 
     /**
@@ -130,8 +148,28 @@ public class ${className} {
     public Optional<${dtoClassName}> findById(${pkDtoDefine}) {
         return ${cmdRef}.findById(${pkDtoInfo2})
                 ${accessFindById}
-                .map(e -> ${mapperName}.toDTO(loaded(e), MappingContext.withGuard(2)));
+                .map(e -> shown(e, ${mapperName}.toDTO(loaded(e), MappingContext.withGuard(2))));
     }
+
+    /**
+     * The last word on what a read shows of one ${entityClassName}: the row, and the DTO made from
+     * it, which it returns.
+     *
+     * As it is here. Override it in the extension service to take out what this
+     * caller may not see - from the DTO, never from the row. What a create, an
+     * update or a command answers does not pass it.
+     */
+    protected ${dtoClassName} shown(${entityClassName} row, ${dtoClassName} dto) {
+        return dto;
+    }
+
+    /**
+     * The same for a row of a list - a search, an export, findAll: as shown leaves
+     * it, unless it is overridden too.
+     */
+    protected ${dtoClassName} shownInList(${entityClassName} row, ${dtoClassName} dto) {
+        return shown(row, dto);
+    }${shownInResult}
 
     /**
      * Saves a new ${entityClassName} from the given DTO.
@@ -269,7 +307,8 @@ public class ${className} {
         BeanValidation.validatePresent(dto);
         ${accessUpdateAll}
 
-        List<${entityClassName}> targets = loaded(${qryRef}.findBySearch(srchDTO, null, null, null, null));
+        List<${entityClassName}> targets = loaded(${qryRef}.findBySearch(
+                srchDTO, null, null, null, null, searchCondition(srchDTO)));
         for (${entityClassName} entity : targets) {${membersBeforeEach}
             ${htmlBefore}
             try {

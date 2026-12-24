@@ -43,7 +43,7 @@ open class ${className}(
     public open fun findAll(): List<${dtoClassName}> {
         ${accessFindAll}
         return loaded(${qryRef}.findAll(null))
-                .mapNotNull { ${mapperName}.toDTO(it) }
+                .mapNotNull { row -> ${mapperName}.toDTO(row)?.let { shownInList(row, it) } }
     }
 
     /**
@@ -52,7 +52,7 @@ open class ${className}(
     public open fun findAll(sort: Sort): List<${dtoClassName}> {
         ${accessFindAll}
         return loaded(${qryRef}.findAll(${repositoryClassName}.orderBy(sort)))
-                .mapNotNull { ${mapperName}.toDTO(it) }
+                .mapNotNull { row -> ${mapperName}.toDTO(row)?.let { shownInList(row, it) } }
     }
 
     /**
@@ -64,7 +64,8 @@ open class ${className}(
     @Transactional
     public open fun delete(searchDTO: ${searchDTOClassName}): Long {
         ${accessDeleteBySearch}
-        val found = ${qryRef}.findBySearch(searchDTO, ${ownerArg}, null, null, null)${deleteFound}
+        val found = ${qryRef}.findBySearch(
+                searchDTO, ${ownerArg}, null, null, null, searchCondition(searchDTO))${deleteFound}
         for (each in found) {
             deleteRow(${pkOfEach})
         }
@@ -77,8 +78,8 @@ open class ${className}(
     public open fun listBySearch(searchDTO: ${searchDTOClassName}): List<${searchResultDTOClassName}> {
         ${accessSearch}
         val result = loaded(${qryRef}.findBySearch(searchDTO, ${ownerArg},
-                ${repositoryClassName}.orderBy(searchDTO.getSort()), null, null))
-        return result.mapNotNull { ${mapperName}.${toSearchListMappingName}(it) }
+                ${repositoryClassName}.orderBy(searchDTO.getSort()), null, null, searchCondition(searchDTO)))
+        return result.mapNotNull { row -> ${mapperName}.${toSearchListMappingName}(row)?.let { shownInList(row, it) } }
     }
 
     /**
@@ -90,12 +91,13 @@ open class ${className}(
         ${accessSearch}
         val pageable: Pageable = searchDTO.getPageable()
         val owner: Any? = ${ownerArg}
-        val total = ${qryRef}.countBySearch(searchDTO, owner)
+        val condition = searchCondition(searchDTO)
+        val total = ${qryRef}.countBySearch(searchDTO, owner, condition)
         val rows: List<${entityClassName}> = if (total <= pageable.offset) emptyList()
                 else loaded(${qryRef}.findBySearch(searchDTO, owner, ${repositoryClassName}.orderBy(pageable.sort),
-                        pageable.offset, pageable.pageSize))
+                        pageable.offset, pageable.pageSize, condition))
         return PageImpl(rows, pageable, total)
-                .map { ${mapperName}.${toSearchListMappingName}(it)!! }
+                .map { row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)!!) }
     }
 
     /**
@@ -111,7 +113,23 @@ open class ${className}(
      */
     public open fun countBySearch(searchDTO: ${searchDTOClassName}): Long {
         ${accessSearch}
-        return ${qryRef}.countBySearch(searchDTO, ${ownerArg})
+        return ${qryRef}.countBySearch(searchDTO, ${ownerArg}, searchCondition(searchDTO))
+    }
+
+    /**
+     * A condition of the application's own on every search of ${entityClassName}: the page, the
+     * list and the count, and what a delete or an update by a search touches. Null adds none.
+     *
+     * The values are its own SQL's: the fragment searchCondition of
+     * ${entityClassName}Repository.xml, which reads each as c.name.
+     *
+     * Empty here. Override it in the extension service. It is asked after the
+     * access check and before any query, so it may refuse (401, 403, 400), and it
+     * is only ever added with AND to what the request asks for and may see. A
+     * read by key, findAll() and a query the model declares do not ask it.
+     */
+    protected open fun searchCondition(searchDTO: ${searchDTOClassName}): Map<String, Any?>? {
+        return null
     }
 
     /**
@@ -120,8 +138,28 @@ open class ${className}(
     public open fun findById(${pkDtoDefine}): Optional<${dtoClassName}> {
         return ${cmdRef}.findById(${pkDtoInfo2})
                 ${accessFindById}
-                .map { ${mapperName}.toDTO(loaded(it), MappingContext.withGuard(2)) }
+                .map { row -> shown(row, ${mapperName}.toDTO(loaded(row), MappingContext.withGuard(2))!!) }
     }
+
+    /**
+     * The last word on what a read shows of one ${entityClassName}: the row, and the DTO made from
+     * it, which it returns.
+     *
+     * As it is here. Override it in the extension service to take out what this
+     * caller may not see - from the DTO, never from the row. What a create, an
+     * update or a command answers does not pass it.
+     */
+    protected open fun shown(row: ${entityClassName}, dto: ${dtoClassName}): ${dtoClassName} {
+        return dto
+    }
+
+    /**
+     * The same for a row of a list - a search, an export, findAll: as shown leaves
+     * it, unless it is overridden too.
+     */
+    protected open fun shownInList(row: ${entityClassName}, dto: ${dtoClassName}): ${dtoClassName} {
+        return shown(row, dto)
+    }${shownInResult}
 
     /**
      * Saves a new ${entityClassName} from the given DTO.
@@ -260,7 +298,8 @@ open class ${className}(
         BeanValidation.validatePresent(dto)
         ${accessUpdateAll}
 
-        val targets = loaded(${qryRef}.findBySearch(srchDTO, null, null, null, null))
+        val targets = loaded(${qryRef}.findBySearch(
+                srchDTO, null, null, null, null, searchCondition(srchDTO)))
         for (entity in targets) {${membersBeforeEach}
             ${htmlBefore}
             try {

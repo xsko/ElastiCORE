@@ -137,7 +137,8 @@ public class UpgradeSectionTest {
         Files.write(
                 service.toPath(),
                 (text.substring(0, end)
-                                + "    public String cleanContent(String html) {\n        return html;\n    }\n}\n")
+                                + "    public String cleanContent(String html) {\n        return html;\n    }\n"
+                                + "    public String shown(String post) { return post; }\n}\n")
                         .getBytes(StandardCharsets.UTF_8));
         // and a root env.yml.
         File root = new File(p, "src/main/resources/blueprint/env.yml");
@@ -175,6 +176,13 @@ public class UpgradeSectionTest {
                                 + " `protected String cleanContent(CrPost row, String html)`"),
                 section);
         assertFalse(item(section, UpgradeSection.HTML).contains("plainContent"), "not declared: " + section);
+        // Its shown(String), a name every CoreService now has.
+        assertTrue(
+                item(section, UpgradeSection.HOOKS)
+                        .contains("CrPostService.java`: `shown` - the generated one is"
+                                + " `protected CrPostDTO shown(CrPost row, CrPostDTO dto)`"),
+                section);
+        assertFalse(item(section, UpgradeSection.HOOKS).contains("shownInList"), "not declared: " + section);
         assertTrue(item(section, UpgradeSection.ROOT_ENV).contains("`src/main/resources/blueprint/env.yml`"), section);
         assertTrue(
                 item(section, UpgradeSection.REMOVED)
@@ -413,6 +421,31 @@ public class UpgradeSectionTest {
                         .startsWith("`src/a/PostService.kt`: `cleanBody` - the generated one is"
                                 + " `protected open fun cleanBody(row: Post, html: String?): String?`"),
                 clashes.toString());
+    }
+
+    /** The methods every CoreService has (issues 394, 178), in a service that had one of the name already. */
+    @Test
+    public void aMethodOfAnOwnedServiceNamedAsAHookIsSaid() {
+        Map<String, String> hooks = new LinkedHashMap<String, String>();
+        hooks.put("Post#shown", "protected PostDTO shown(Post row, PostDTO dto)");
+        hooks.put("Post#shownInList", "protected PostDTO shownInList(Post row, PostDTO dto)");
+        Map<String, String> sources = new TreeMap<String, String>();
+        sources.put(
+                "src/a/PostService.java",
+                "public class PostService extends PostCoreService {\n    private PostDTO shown(Post p) {}\n"
+                        + "    void run() {\n        shownInList(p, d);\n    }\n}\n");
+        sources.put("src/a/Other.java", "public class Other {\n    void shownInList() {}\n}\n");
+        List<String> clashes = UpgradeSection.hookClashes(hooks, sources);
+        assertEquals(
+                java.util.Collections.singletonList("`src/a/PostService.java`: `shown` - the generated one is"
+                        + " `protected PostDTO shown(Post row, PostDTO dto)`"),
+                clashes);
+
+        UpgradeSection s = new UpgradeSection();
+        assertTrue(item(s.render(), UpgradeSection.HOOKS).contains("None found."), s.render());
+        s.hookClashes.addAll(clashes);
+        assertTrue(s.found());
+        assertTrue(item(s.render(), UpgradeSection.HOOKS).contains(clashes.get(0)), s.render());
     }
 
     @Test

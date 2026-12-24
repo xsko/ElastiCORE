@@ -139,13 +139,44 @@ test {
 
 // A run that reads a stale file checks nothing: the generated trees are cleared first, files rather than directories.
 tasks.register('elcore3clean', Delete) {
-	delete fileTree('src/main/java'), fileTree('src/main/kotlin'), fileTree('src/main/resources/io'),
+	delete fileTree('src/main/java'), fileTree('src/main/kotlin'), fileTree('src/main/resources/behavior'),
 			fileTree('src/main/resources/db'), fileTree('src/main/resources/i18n')
 }
 
 tasks.named('elcore3') {
 	systemProperty 'elasticore.rules.force', 'true'
 	dependsOn 'elcore3clean'
+	// What the application writes itself (overrides/): the methods of <Service>.<java|kt>.txt and
+	// <Service>.<store>.<java|kt>.txt go into the service the generator has just written for it to own, and what stands in
+	// <Repository>.xml.txt into the mapper's searchCondition - @field@ as the column the mapper reads that field from,
+	// which is the dictionary's where the combination has one (ext.naming).
+	inputs.dir("$shared/overrides")
+	doLast {
+		def ext = kotlin ? 'kt' : 'java'
+		def written = { name -> fileTree('src/main').matching { include "**/$name" }.singleFile }
+		['Talk', 'Paper'].each { entity ->
+			def methods = ["${entity}Service.${ext}.txt", "${entity}Service.${store}.${ext}.txt"]
+					.collect { file("$shared/overrides/$it") }.findAll { it.isFile() }
+					.collect { it.getText('UTF-8').replace('\r\n', '\n') }.join('')
+			def service = written("${entity}Service.${ext}")
+			def text = service.getText('UTF-8').replace('\r\n', '\n').trim()
+			// The names of the generated service's own signatures.
+			def imports = written("${entity}CoreService.${ext}").readLines('UTF-8')
+					.findAll { it.startsWith('import ') && !text.contains(it) }.join('\n')
+			text = text.replaceFirst(/(?m)^package .*$/, { it + '\n\n' + imports })
+			text = kotlin ? text + ' {\n' : text.substring(0, text.lastIndexOf('}'))
+			service.setText(text + methods + '}\n', 'UTF-8')
+		}
+		if (store == 'mybatis') {
+			def mapper = written('TalkRepository.xml')
+			def empty = '<sql id="searchCondition">\n'
+			def text = mapper.getText('UTF-8').replace('\r\n', '\n')
+			assert text.contains(empty)
+			def condition = file("$shared/overrides/TalkRepository.xml.txt").getText('UTF-8').replace('\r\n', '\n')
+					.replaceAll(/@(\w+)@/) { all, field -> (text =~ /property="$field" column="([^"]+)"/)[0][1] }
+			mapper.setText(text.replace(empty, empty + condition), 'UTF-8')
+		}
+	}
 }
 
 tasks.named('processResources') {

@@ -79,7 +79,7 @@ public class SearchResultDtoTest {
 
         String service = found(project, "SrDiagramCoreService.java");
         assertTrue(service.contains("Page<SrDiagramResultDTO> findBySearch("), service);
-        assertTrue(service.contains("Mapper::toSrDiagramResultDTO"), service);
+        assertTrue(service.contains("Mapper.toSrDiagramResultDTO(row)"), service);
         assertFalse(service.contains("Page<SrDiagramDTO> findBySearch("), service);
 
         String mapper = found(project, "SrdeskMapper.java");
@@ -97,7 +97,7 @@ public class SearchResultDtoTest {
         // An entity without a result DTO searches with its own, as before.
         String note = found(project, "SrNoteCoreService.java");
         assertTrue(note.contains("Page<SrNoteDTO> findBySearch("), note);
-        assertTrue(note.contains("Mapper::toDTO"), note);
+        assertTrue(note.contains("Mapper.toDTO(row)"), note);
         String noteController = found(project, "SrNoteController.java");
         assertFalse(noteController.contains("ResultDTO"), noteController);
         assertTrue(
@@ -113,7 +113,7 @@ public class SearchResultDtoTest {
         assertEquals(0, run(project, "layered", "java", "elasticore.rules.v3", null));
         String service = found(project, "SrNoteCoreService.java");
         assertTrue(service.contains("Page<SrNoteCardDTO> findBySearch("), service);
-        assertTrue(service.contains("Mapper::toSrNoteCardDTO"), service);
+        assertTrue(service.contains("Mapper.toSrNoteCardDTO(row)"), service);
         String mapper = found(project, "SrdeskMapper.java");
         assertEquals(1, count(mapper, "public static SrNoteCardDTO toSrNoteCardDTO(SrNote from)"), mapper);
     }
@@ -154,7 +154,7 @@ public class SearchResultDtoTest {
         assertEquals(0, run(project, "layered", "kotlin", null, null));
         String service = found(project, "SrDiagramCoreService.kt");
         assertTrue(service.contains("Page<SrDiagramResultDTO>"), service);
-        assertTrue(service.contains(".toSrDiagramResultDTO(it)"), service);
+        assertTrue(service.contains(".toSrDiagramResultDTO(row)"), service);
         String mapper = found(project, "SrdeskMapper.kt");
         assertTrue(mapper.contains("fun toSrDiagramResultDTO(from: SrDiagram"), mapper);
         String controller = found(project, "SrDiagramController.kt");
@@ -189,7 +189,7 @@ public class SearchResultDtoTest {
         assertEquals(0, run(project, "layered", "java", "elasticore.rules.v3", null));
         String service = found(project, "SrDiagramCoreService.java");
         assertTrue(service.contains("Page<SrDiagramResultDTO> findBySearch("), service);
-        assertTrue(service.contains("Mapper::toSrDiagramResultDTO"), service);
+        assertTrue(service.contains("Mapper.toSrDiagramResultDTO(row)"), service);
         assertTrue(found(project, "SrdeskMapper.java").contains("toSrDiagramResultDTO(SrDiagram from)"));
     }
 

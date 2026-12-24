@@ -1,0 +1,6 @@
+
+    @Override
+    protected Specification<Talk> searchCondition(TalkSrchDTO searchDTO) {
+        if (hiddenToo(searchDTO)) return null;
+        return (r, q, cb) -> cb.or(cb.equal(r.get("hidden"), false), cb.equal(r.get("title"), "pinned"));
+    }

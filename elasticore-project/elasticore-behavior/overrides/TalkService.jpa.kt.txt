@@ -1,0 +1,7 @@
+
+    override fun searchCondition(searchDTO: TalkSrchDTO): Specification<Talk>? {
+        if (hiddenToo(searchDTO)) return null
+        return Specification { r, _, cb ->
+            cb.or(cb.equal(r.get<Any>("hidden"), false), cb.equal(r.get<Any>("title"), "pinned"))
+        }
+    }

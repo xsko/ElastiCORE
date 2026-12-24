@@ -1575,6 +1575,7 @@ dto:
 ```yaml
 internalId: string @searchBypass
 ```
+검색 DTO 에 그 필드가 아예 없으므로 요청이 보낼 수 없습니다. 직접 쓴 조건이 읽을 값이 필요하면 엔티티에 없는 필드를 `@search` 없이 선언하세요: `mine: boolean`(`elasticore-dev-guide.md` 의 `searchCondition`, 3.1.0 부터).
 
 ### 4.4 JSON 어노테이션
 

@@ -64,9 +64,6 @@ public class CountRules implements CodeRules {
         String id = orDefault(
                 c.varValue("pkDtoInfo2"),
                 e.pkField() == null ? "id" : e.pkField().name());
-        String mapper = orDefault(c.varValue("mapperName"), e.domainClassName() + "Mapper");
-        String open = orDefault(c.varValue("accessSpecOpen"), "");
-        String close = orDefault(c.varValue("accessSpecClose"), "");
         String method = method(e);
         String end = kt ? "" : ";";
 
@@ -84,15 +81,14 @@ public class CountRules implements CodeRules {
                 kt
                         ? String.format("%s.findById(%s).ifPresent { %s(%s, it) }", repo, id, method, em)
                         : String.format("%s.findById(%s).ifPresent(row -> %s(%s, row));", repo, id, method, em));
-        c.varLine(
-                "accessDeleteBySearch",
-                kt
-                        ? String.format(
-                                "for (row in %s.findAll(%s%s.toSpec(searchDTO)%s)) %s(%s, row)",
-                                query, open, mapper, close, method, em)
-                        : String.format(
-                                "for (%s row : %s.findAll(%s%s.toSpec(searchDTO)%s)) %s(%s, row);",
-                                e.getName(), query, open, mapper, close, method, em));
+        // The rows the delete by search has found, after the lifecycle's delete guard over them (ServiceStateRules).
+        c.var(
+                "deleteFound",
+                orDefault(c.varValue("deleteFound"), "")
+                        + (kt
+                                ? String.format("\n        for (row in found) %s(%s, row)", method, em)
+                                : String.format(
+                                        "\n        for (%s row : found) %s(%s, row);", e.getName(), method, em)));
 
         String emType =
                 kt ? orDefault(c.varValue("j2eePkgName"), "jakarta") + ".persistence.EntityManager" : "EntityManager";

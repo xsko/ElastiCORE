@@ -8,6 +8,8 @@ promise kept in one and broken in another went unseen. Here every combination ru
 blueprint/          the model, with @mode@ for the store
 blueprint-one-row/  one row held by a to-one relation, which layered MyBatis refuses: not in that combination
 blueprint-encrypt/  encrypted columns, which MongoDB refuses: not in its combinations
+overrides/          what the application writes itself: the methods its Talk and Paper services override, and the
+                    condition of its MyBatis statements - put into the generated files behind each elcore3
 tests/java/         the tests: requests, answers, and what is stored
 tests/sql, mongo/   how "what is stored" is read
 behavior.gradle     what the combinations share

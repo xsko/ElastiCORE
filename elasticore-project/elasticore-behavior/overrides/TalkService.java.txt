@@ -1,0 +1,23 @@
+
+    /** The hidden talks too, for the administrator who asks for them; anyone else who asks is refused. */
+    private boolean hiddenToo(TalkSrchDTO searchDTO) {
+        if (!Boolean.TRUE.equals(searchDTO.getHiddenToo())) return false;
+        if (currentUser.hasRole("ADMIN")) return true;
+        throw new io.elasticore.springboot3.security.ForbiddenException("The hidden talks are the administrator's");
+    }
+
+    @Override
+    protected TalkDTO shown(Talk row, TalkDTO dto) {
+        if (!row.getWriterId().equals(currentUser.id())) {
+            dto.setWriterId(null);
+            dto.setMemo(null);
+        }
+        return dto;
+    }
+
+    @Override
+    protected TalkDTO shownInList(Talk row, TalkDTO dto) {
+        TalkDTO shown = shown(row, dto);
+        shown.setBody(null);
+        return shown;
+    }

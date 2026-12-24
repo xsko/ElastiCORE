@@ -84,6 +84,10 @@ public class ServiceTemplateSlotsTest {
                         "joinFetchMethod"),
                 JPA,
                 JPA_KT);
+        // The update by search hands its Specification on, so the check that comes before the application's condition
+        // is
+        // its own; the others ask both in the one update by search they have.
+        only(slots("accessUpdateBySearch"), JPA, JPA_KT);
         // Its merge goes on to the row that has a new member's key: the member is inserted first (DddCollectionRules).
         only(slots("insertMembers", "insertMembersUpdate", "insertMembersEach"), JPA, JPA_KT);
         // The others hand the owner to the store as an argument instead of a Specification.
@@ -126,8 +130,8 @@ public class ServiceTemplateSlotsTest {
         // MongoDB writes in a transaction only where the domain has an outbox: the other stores always do.
         only(slots("transactional"), MONGO_PORTS, MONGO_PORTS_KT);
 
-        // Kotlin's types: a page of a nullable, and an abstract entity it cannot make.
-        only(slots("isAbstractEntity", "pageNonNull"), JPA_KT);
+        // Kotlin's types: an abstract entity it cannot make.
+        only(slots("isAbstractEntity"), JPA_KT);
     }
 
     @Test

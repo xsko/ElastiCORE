@@ -1,0 +1,8 @@
+
+    @Override
+    protected org.springframework.data.mongodb.core.query.Criteria searchCondition(TalkSrchDTO searchDTO) {
+        if (hiddenToo(searchDTO)) return null;
+        return new org.springframework.data.mongodb.core.query.Criteria().orOperator(
+                org.springframework.data.mongodb.core.query.Criteria.where("hidden").is(false),
+                org.springframework.data.mongodb.core.query.Criteria.where("title").is("pinned"));
+    }

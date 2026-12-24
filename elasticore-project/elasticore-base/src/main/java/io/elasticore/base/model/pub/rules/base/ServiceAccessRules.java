@@ -44,8 +44,16 @@ public class ServiceAccessRules implements CodeRules {
 
     /** The template's line slots, registered empty by the service file rules. */
     public static final String[] SLOTS = {
-            "accessFindAll", "accessDeleteBySearch", "accessSearch", "accessFindById",
-            "accessCreate", "accessUpdate", "accessDelete", "accessUpdateAll"};
+        "accessFindAll",
+        "accessDeleteBySearch",
+        "accessSearch",
+        "accessFindById",
+        "accessCreate",
+        "accessUpdate",
+        "accessDelete",
+        "accessUpdateAll",
+        "accessUpdateBySearch"
+    };
 
     /**
      * The template's inline slots around a search's specification and around
@@ -640,6 +648,8 @@ public class ServiceAccessRules implements CodeRules {
          .varLine("accessCreate", stmt(kt, "accessCreate(dto)"))
          .varLine("accessUpdate", stmt(kt, "accessUpdate(entity, dto)"))
          .varLine("accessUpdateAll", stmt(kt, "accessUpdateAll(dto)"));
+        // JPA, whose update by search hands on a Specification: ahead of the application's condition (searchCondition).
+        c.varLine("accessUpdateBySearch", stmt(kt, "accessAll(\"update\")"));
         // A MyBatis service hands the owner to the mapper, whose XML compares it;
         // a MongoDB one to the repository's Criteria.
         boolean mybatis = "mybatis".equals(c.varValue("persistence")) || "mongo".equals(c.varValue("persistence"));

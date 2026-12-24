@@ -1,0 +1,6 @@
+
+    @Override
+    protected java.util.Map<String, Object> searchCondition(TalkSrchDTO searchDTO) {
+        if (hiddenToo(searchDTO)) return null;
+        return java.util.Map.of("hidden", false, "pinned", java.util.List.of("pinned"));
+    }

@@ -42,13 +42,24 @@ public interface ${className} {
     /**
      * The rows the search matches - the owner's only when owner is given -
      * in the order given (the key's when null), offset rows on, limit rows at
-     * most (all of them when null).
+     * most (all of them when null). With a condition, those the XML's fragment
+     * searchCondition keeps too, which reads its values as c.name.
      */
     List<${entityClassName}> findBySearch(@Param("s") ${searchDTOClassName} search, @Param("owner") Object owner,
                                           @Param("orderBy") String orderBy,
-                                          @Param("offset") Long offset, @Param("limit") Integer limit);
+                                          @Param("offset") Long offset, @Param("limit") Integer limit,
+                                          @Param("c") Map<String, Object> condition);
 
-    long countBySearch(@Param("s") ${searchDTOClassName} search, @Param("owner") Object owner);
+    long countBySearch(@Param("s") ${searchDTOClassName} search, @Param("owner") Object owner,
+                       @Param("c") Map<String, Object> condition);
+
+    default List<${entityClassName}> findBySearch(${searchDTOClassName} search, Object owner, String orderBy, Long offset, Integer limit) {
+        return findBySearch(search, owner, orderBy, offset, limit, null);
+    }
+
+    default long countBySearch(${searchDTOClassName} search, Object owner) {
+        return countBySearch(search, owner, null);
+    }
 
     int insert(${entityClassName} entity);
 

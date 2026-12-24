@@ -1,0 +1,2 @@
+        AND t.@hidden@ = #{c.hidden}
+        <if test="c.pinned.size != 0">OR t.@title@ IN <foreach collection="c.pinned" item="p" open="(" separator="," close=")">#{p}</foreach></if>

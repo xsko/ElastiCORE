@@ -46,6 +46,7 @@ final class DddMongoPortsKt {
         c.addImport("org.springframework.data.domain.Pageable");
         c.addImport("org.springframework.data.domain.Sort");
         c.addImport("org.springframework.data.mongodb.core.MongoTemplate");
+        c.addImport("org.springframework.data.mongodb.core.query.Criteria");
         c.addImport("org.springframework.data.mongodb.core.query.Query");
         c.addImport("io.elasticore.springboot3.domain.Lifecycle");
         c.addImport("io.elasticore.springboot3.domain.Lookup");
@@ -170,25 +171,29 @@ final class DddMongoPortsKt {
                         "    loaded(mongo.find(Query.query(%s.criteria(null, null)), %s::class.java))",
                         repositoryClass, root)
                 .add("")
-                .add("override fun findAll(sort: Sort?): List<%s> = findAll(null, null, sort)", root)
+                .add("override fun findAll(sort: Sort?): List<%s> = findAll(null, null, sort, null)", root)
                 .add("")
-                .add("override fun findAll(search: %s?, owner: Any?, sort: Sort?): List<%s> {", srch, root)
-                .add("    val query = Query.query(%s.criteria(search, owner))", repositoryClass)
+                .add(
+                        "override fun findAll(search: %s?, owner: Any?, sort: Sort?, condition: Criteria?): List<%s> {",
+                        srch, root)
+                .add("    val query = query(search, owner, condition)")
                 .add("    val order = %s.sort(sort)", repositoryClass)
                 .add("    if (order != null) query.with(order)")
                 .add("    return loaded(mongo.find(query, %s::class.java))", root)
                 .add("}")
                 .add("")
                 .add("/** A count and a page of documents: two queries, and none for a page past the last. */")
-                .add("override fun findAll(search: %s?, owner: Any?, pageable: Pageable?): Page<%s> {", srch, root)
+                .add(
+                        "override fun findAll(search: %s?, owner: Any?, pageable: Pageable?, condition: Criteria?): Page<%s> {",
+                        srch, root)
                 .add("    if (pageable == null || pageable.isUnpaged) {")
-                .add("        val all = findAll(search, owner, pageable?.sort ?: Sort.unsorted())")
+                .add("        val all = findAll(search, owner, pageable?.sort ?: Sort.unsorted(), condition)")
                 .add("        return PageImpl(all, pageable ?: Pageable.unpaged(), all.size.toLong())")
                 .add("    }")
-                .add("    val total = count(search, owner)")
+                .add("    val total = count(search, owner, condition)")
                 .add("    var rows: List<%s> = emptyList()", root)
                 .add("    if (total > pageable.offset) {")
-                .add("        val query = Query.query(%s.criteria(search, owner))", repositoryClass)
+                .add("        val query = query(search, owner, condition)")
                 .add("        val order = %s.sort(pageable.sort)", repositoryClass)
                 .add("        query.with(order ?: Sort.by(\"%s\"))", pk.name())
                 .add("        query.skip(pageable.offset).limit(pageable.pageSize)")
@@ -197,8 +202,15 @@ final class DddMongoPortsKt {
                 .add("    return PageImpl(rows, pageable, total)")
                 .add("}")
                 .add("")
-                .add("override fun count(search: %s?, owner: Any?): Long =", srch)
-                .add("    mongo.count(Query.query(%s.criteria(search, owner)), %s::class.java)", repositoryClass, root)
+                .add("override fun count(search: %s?, owner: Any?, condition: Criteria?): Long =", srch)
+                .add("    mongo.count(query(search, owner, condition), %s::class.java)", root)
+                .add("")
+                .add("/** The search's own criteria, within the service's searchCondition where there is one. */")
+                .add("private fun query(search: %s?, owner: Any?, condition: Criteria?): Query {", srch)
+                .add("    val asked = %s.criteria(search, owner)", repositoryClass)
+                .add(
+                        "    return Query.query(if (condition == null) asked else Criteria().andOperator(asked, condition))")
+                .add("}")
                 .add("")
                 .add("override fun narrows(search: %s?): Boolean = %s.hasCondition(search)", srch, repositoryClass);
         String login = ServiceAccessRules.loginField(e);

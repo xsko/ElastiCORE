@@ -93,7 +93,7 @@ public class MyBatisGenerationTest {
         String service = read(project, "PurchaseOrderCoreService.java");
         assertFalse(service.contains("Specification<"), service);
         assertFalse(service.contains("EntityManager"), service);
-        assertTrue(service.contains("helper.getPurchaseOrder().countBySearch(searchDTO, owner)"), service);
+        assertTrue(service.contains("helper.getPurchaseOrder().countBySearch(searchDTO, owner, condition)"), service);
         // The owner's rows only, through the mapper.
         assertTrue(service.contains("private Object ownedOnly()"), service);
         // What JPA's auditing and version did, the service does.
@@ -642,7 +642,8 @@ public class MyBatisGenerationTest {
 
         String query = read(project, "OrderQueryPort.java");
         assertFalse(query.contains("Specification"), query);
-        assertTrue(query.contains("Page<Order> findAll(OrderSrchDTO search, Object owner, Pageable pageable);"), query);
+        assertTrue(
+                query.contains("Page<Order> findAll(OrderSrchDTO search, Object owner, Pageable pageable) {"), query);
 
         String adapter = read(project, "OrderRepositoryAdapter.java");
         assertTrue(adapter.contains("implements OrderRepositoryPort, OrderQueryPort, Lookup.Source"), adapter);
@@ -1458,7 +1459,7 @@ public class MyBatisGenerationTest {
         assertTrue(repo.contains("fun findById(@Param(\"id\") id: Long): Optional<PurchaseOrder>"), repo);
         assertTrue(
                 repo.contains(
-                        "fun countBySearch(@Param(\"s\") search: PurchaseOrderSrchDTO?, @Param(\"owner\") owner: Any?): Long"),
+                        "    fun countBySearch(\n        @Param(\"s\") search: PurchaseOrderSrchDTO?,\n        @Param(\"owner\") owner: Any?,\n"),
                 repo);
         // No body in the interface: MyBatis runs only the interface's own functions.
         assertTrue(
@@ -1477,7 +1478,9 @@ public class MyBatisGenerationTest {
 
         String service = readKt(project, "PurchaseOrderCoreService.kt");
         assertTrue(service.contains("open class PurchaseOrderCoreService("), service);
-        assertTrue(service.contains("val total = helper.purchaseOrder.countBySearch(searchDTO, owner)"), service);
+        assertTrue(
+                service.contains("val total = helper.purchaseOrder.countBySearch(searchDTO, owner, condition)"),
+                service);
         assertTrue(service.contains("if (helper.purchaseOrder.update(entity) == 0)"), service);
         assertTrue(
                 service.contains("throw OptimisticLockingFailureException(\"PurchaseOrder \" + entity.orderId"),

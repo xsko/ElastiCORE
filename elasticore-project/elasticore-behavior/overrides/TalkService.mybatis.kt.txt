@@ -1,0 +1,5 @@
+
+    override fun searchCondition(searchDTO: TalkSrchDTO): Map<String, Any?>? {
+        if (hiddenToo(searchDTO)) return null
+        return mapOf("hidden" to false, "pinned" to listOf("pinned"))
+    }
