@@ -1188,7 +1188,10 @@ public final class RulesGenRunner {
             io.elasticore.base.model.pub.rules.ModelCheck.fail(p);
         }
         // What @column names on an enumeration, which the code 2.x generates does not read.
-        if (v3 || kotlin) runner.namedColumns = NamedColumns.read(allModels);
+        if (v3 || kotlin) {
+            runner.namedColumns = NamedColumns.read(allModels);
+            if (!runner.namedColumns.renames().isEmpty()) runner.findHistories(loader);
+        }
         // After the context map, which reads the model as the DSL wrote it. The naming dictionary first: the
         // identity of a reference and a blind index are kept in columns named after others. A client names no
         // column, but its run writes schema.yml and the semantic model as the server's does.
@@ -1589,15 +1592,34 @@ public final class RulesGenRunner {
     }
 
     /**
+     * Read before anything is written: a history that starts with this run creates the tables, or takes them as the
+     * model has them, and renames nothing.
+     */
+    private void findHistories(BlueprintLoader loader) {
+        for (String key : loader.contexts().keySet()) {
+            for (ECoreModel m : loader.modelsOf(key)) {
+                io.elasticore.base.model.pub.rules.schema.DdlConfig ddl = ddlOf(m);
+                if (!ddl.enabled()) continue;
+                // A domain in the project's schema is in the project's history, whatever it says itself
+                // (DdlRun.groups).
+                boolean own = ddl.separate || !projectDdl().enabled();
+                File state = ddl.separate
+                        ? DdlRun.stateFile(loader.moduleRootOf(key), "db/" + loader.domainDirNameOf(key))
+                        : DdlRun.stateFile(projectRoot, "db");
+                if ((own ? ddl : projectDdl()).migration && state.isFile()) histories.add(m);
+            }
+        }
+    }
+
+    /**
      * Said by the build that calls the columns otherwise, and by no later one: the schema.yml it is about to write
-     * over has the old names. For a project of the 3.0 code; one moving from 2.x's has elcoreMigrationCheck.
+     * over has the old names. A project moving from the code 2.x generates has one too, a new project none.
      */
     private void sayRenamedColumns(File schema) {
-        if (namedColumns == null || cache == null || !cache.existed() || !schema.isFile()) return;
+        if (namedColumns == null || !schema.isFile()) return;
         String before = readText(schema);
         if (before == null) return;
-        List<String> columns =
-                UpgradeSection.renamedColumns(namedColumns.changedSince(before, m -> ddlOf(m).migration));
+        List<String> columns = UpgradeSection.renamedColumns(namedColumns.changedSince(before, histories::contains));
         if (columns.isEmpty()) return;
         io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] This build calls these columns otherwise - "
                 + String.join("; ", columns) + ". Rename them in the database before the new code runs, and in SQL you"
@@ -2992,6 +3014,10 @@ public final class RulesGenRunner {
 
     /** The columns @column names on an enumeration, and what they were called before 3.1. */
     private NamedColumns namedColumns;
+
+    /** The models whose migrations go on from a state this run found. */
+    private final java.util.Set<ECoreModel> histories =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
 
     /** The project's DDL setting (the build's elasticore { ddl }), read once. */
     private io.elasticore.base.model.pub.rules.schema.DdlConfig projectDdl;

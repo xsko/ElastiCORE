@@ -137,8 +137,8 @@ same for a field of a type the DSL does not have (`Map<String,Object>`, `List<St
 `@embeddable`. **What you see:** the column is the one you named, `role_cd`; 3.0, like 2.x, left the name out without a word and
 kept the field in `role`. The entity or `orm.xml`, the mapper XML, the DDL and `schema.yml` say the new name, and an `@Index` that
 named the old column names the new one. Under `@embedded(prefix)` nothing changes: `prefix_role`.
-**What to do:** rename the column before the new code runs. `elcoreMigrationCheck` lists each one, and in a 3.0 project
-without migrations the build that changes them says so, once: `This build calls these columns otherwise`.
+**What to do:** rename the column before the new code runs. `elcoreMigrationCheck` lists each one, and where no
+migration renames them the build that changes them says so, once: `This build calls these columns otherwise`.
 
 ```sql
 -- PostgreSQL, Oracle

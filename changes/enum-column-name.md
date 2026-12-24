@@ -17,8 +17,9 @@
   the rename as a migration, and the values, `NOT NULL` and indexes stay with it; `ddl-auto: update` would add an empty column beside the old one.
   An `@Index` that says the old name goes on working. `elcoreMigrationCheck` lists the columns, for a project 2.x generated too. To keep the
   column, take the word off the field or name the column there is, `@column(role)`. The migration guide has a section on it.
-- In a project of the 3.0 code without migrations the build that changes the columns says so, once: `This build calls these columns otherwise -
-  [shop] Member.role: column role is now role_cd`. It compares with the `schema.yml` the last build wrote; a project without that file is not told.
+- Where no migration renames them the build that changes the columns says so, once: `This build calls these columns otherwise -
+  [shop] Member.role: column role is now role_cd` - in a 3.0 project, in one that moves from 2.x, and where the migrations start with that
+  build. It compares with the `schema.yml` the last build wrote; a project without that file is not told.
 - A migration renames the column in the tables of the entities that have the field - a subclass's root table, an audit table and a list of values
   among them. Another table that loses a `role` and gets a `role_cd` in the same change has two columns, as before.
 - The 2.x generator and `output = 'v2'` read no `@column` on an enumeration, as ever; the template now has one, so that the compatibility

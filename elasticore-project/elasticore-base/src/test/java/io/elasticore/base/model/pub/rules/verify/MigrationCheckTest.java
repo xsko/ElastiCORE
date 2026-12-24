@@ -351,6 +351,13 @@ public class MigrationCheckTest {
                 report);
         // The part of a value object under a prefix is wr_paper, as it was.
         assertFalse(report.contains("Wrap.paper"), report);
+
+        // Whoever did not run the check hears it from the build that moves the project, and once.
+        String said = "This build calls these columns otherwise - ";
+        String moving = run(false);
+        assertTrue(
+                moving.contains(said + "`[shop] PurchaseOrder.kind`: column `kind` is now `kind_cd`. Rename"), moving);
+        assertFalse(run(false).contains(said));
     }
 
     /**

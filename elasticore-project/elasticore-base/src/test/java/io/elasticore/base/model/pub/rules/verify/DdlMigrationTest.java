@@ -806,6 +806,18 @@ public class DdlMigrationTest {
 
         System.clearProperty(DdlConfig.DATABASES);
         System.clearProperty(DdlConfig.MIGRATION);
+        // Migrations that start with the build that changes the columns create the tables: they rename nothing.
+        project = project(renamedModel("role", ""), "jpa");
+        run(project);
+        model(project, renamedModel("role", " @column(X)"));
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        String starting = run(project);
+        assertTrue(starting.contains(said) && starting.contains("Member.role`: column"), starting);
+        assertFalse(run(project).contains(said));
+
+        System.clearProperty(DdlConfig.DATABASES);
+        System.clearProperty(DdlConfig.MIGRATION);
         String under = "      home: Addr @Embedded\n";
         String place = "      home: Place @Embedded\n";
         project = project(renamedModel("role", "").replace(under, place), "jpa");

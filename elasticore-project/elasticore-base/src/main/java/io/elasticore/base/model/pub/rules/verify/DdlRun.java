@@ -900,6 +900,11 @@ final class DdlRun {
         return out;
     }
 
+    /** The state of the migrations of a schema: the project's ("db") or a separate domain's ("db/{domain}"). */
+    static File stateFile(String root, String dir) {
+        return new File(root, "src/main/resources/" + dir + "/migration/schema-state.json");
+    }
+
     private String relative(File f) {
         String p = f.getAbsolutePath().replace('\\', '/');
         String r = new File(projectRoot).getAbsolutePath().replace('\\', '/');
