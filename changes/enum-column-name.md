@@ -6,8 +6,10 @@
   MyBatis `@column` and `@col` were read, and `@db` was not. A field of a type the DSL does not have (`Map<String,Object>`,
   `List<String>`) had the same.
 - Now `@column`, `@col` and `@db` name the column of every field kept in one column, own, of an `@abstract` parent or of an
-  `@embeddable`: `@Column(name = "ROLE_CD", nullable = false, length = 10)` where it was `@Column(nullable = false, length = 10)`. JPA and MyBatis,
+  `@embeddable`, what that one inherits and a value inside it included: `@Column(name = "ROLE_CD", nullable = false, length = 10)` where it was `@Column(nullable = false, length = 10)`. JPA and MyBatis,
   Java and Kotlin, every architecture. The name is said once on the field (`NamedColumns`), and every reader asks the field.
+- An `@Index` may call such a column by its field, over MyBatis too, where the DDL had an index on a column that is not there:
+  `@Index(columnList="role")` is one on `role_cd`. A name another column of the table has stays that column's.
 - As before: under `@embedded(prefix)` the column is the prefix and the part's field name, whatever its `@column` says; a list of codes
   (`List<UserRole>`) keeps its own table; a MongoDB document reads `@column` and `@col`, not `@db`.
 - **When upgrading**: a project with such a word on an enumeration field has its column renamed, `role` to `role_cd` - over MyBatis only one that
@@ -15,13 +17,17 @@
   the rename as a migration, and the values, `NOT NULL` and indexes stay with it; `ddl-auto: update` would add an empty column beside the old one.
   An `@Index` that says the old name goes on working. `elcoreMigrationCheck` lists the columns, for a project 2.x generated too. To keep the
   column, take the word off the field or name the column there is, `@column(role)`. The migration guide has a section on it.
+- In a project of the 3.0 code without migrations the build that changes the columns says so, once: `This build calls these columns otherwise -
+  [shop] Member.role: column role is now role_cd`. It compares with the `schema.yml` the last build wrote; a project without that file is not told.
+- A migration renames the column in the tables of the entities that have the field - a subclass's root table, an audit table and a list of values
+  among them. Another table that loses a `role` and gets a `role_cd` in the same change has two columns, as before.
 - The 2.x generator and `output = 'v2'` read no `@column` on an enumeration, as ever; the template now has one, so that the compatibility
   checks hold it.
 - Checked: `NamedColumnsTest` compares the columns in the entity, `orm.xml`, the mapper XML, the DDL of the four databases, `schema.yml` and the semantic
   model with the DSL, for every kind of field, over JPA and MyBatis, Java and Kotlin, layered and hexagonal. `DdlMigrationTest` runs the migrations
-  on H2 with a row in the table. `elasticore-behavior` `NamedColumnsTest` writes, reads, finds and sorts a pupil by its enumerations over HTTP and reads
+  on H2 with a row in the table, renames in the tables of the field alone, and has the build say the columns once. `elasticore-behavior` `NamedColumnsTest` writes, reads, finds and sorts a pupil by its enumerations over HTTP and reads
   the columns, in every combination.
-- Files: `NamedColumns` (new), `Field`, `MyBatisSql`, `RulesGenRunner`, `UpgradeNotes`, `UpgradeSection`; for the rename `SchemaDiff`, `Database`,
+- Files: `NamedColumns` (new), `Field`, `MyBatisSql`, `RulesGenRunner`, `UpgradeNotes`, `UpgradeSection`; for the rename `ColumnRename` (new), `SchemaDiff`, `Database`,
   `DdlRun`, `MigrationSquash`; annotation, DSL, env and migration guides.
 
 #### What `@column` does not read is said

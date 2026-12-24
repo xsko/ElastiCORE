@@ -79,11 +79,11 @@ public final class SchemaDiff {
     }
 
     public static List<Change> between(Schema before, Schema after) {
-        return between(before, after, java.util.Collections.<String[]>emptyList());
+        return between(before, after, java.util.Collections.<ColumnRename>emptyList());
     }
 
-    /** {@code renamed}: the columns the generator calls otherwise now, {name, name before} - renamed, not made again. */
-    public static List<Change> between(Schema before, Schema after, List<String[]> renamed) {
+    /** {@code renamed}: the columns the generator calls otherwise now - renamed, not made again. */
+    public static List<Change> between(Schema before, Schema after, List<ColumnRename> renamed) {
         List<Change> out = new ArrayList<Change>();
         int now = after.oracleVersion();
 
@@ -235,7 +235,7 @@ public final class SchemaDiff {
      * versions the state's tables and the model's are for.
      */
     private static void columns(
-            Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now, List<String[]> renamed) {
+            Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now, List<ColumnRename> renamed) {
         Set<String> kept = new java.util.HashSet<String>();
         for (Column c : t.columns()) {
             Column o = old.column(c.name);
@@ -335,13 +335,10 @@ public final class SchemaDiff {
     }
 
     /** What the table still calls a column that is renamed; null for a new one. A key's is left to change by hand. */
-    private static String former(Table old, Table t, Column c, List<String[]> renamed) {
-        for (String[] names : renamed) {
-            String was = names[1];
-            if (names[0].equals(c.name)
-                    && old.column(was) != null
-                    && t.column(was) == null
-                    && !old.primaryKey().contains(was)) return was;
+    private static String former(Table old, Table t, Column c, List<ColumnRename> renamed) {
+        for (ColumnRename r : renamed) {
+            String was = r.formerOf(c, old, t);
+            if (was != null && t.column(was) == null && !old.primaryKey().contains(was)) return was;
         }
         return null;
     }

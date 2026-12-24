@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules.verify;
 
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
+import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import io.elasticore.base.model.pub.rules.schema.Schema;
@@ -111,9 +112,9 @@ final class DdlRun {
     }
 
     /** The columns the generator calls otherwise since 3.1 (NamedColumns): a migration renames them. */
-    private List<String[]> renamed = new ArrayList<String[]>();
+    private List<ColumnRename> renamed = new ArrayList<ColumnRename>();
 
-    void renamed(List<String[]> columns) {
+    void renamed(List<ColumnRename> columns) {
         this.renamed = columns;
     }
 

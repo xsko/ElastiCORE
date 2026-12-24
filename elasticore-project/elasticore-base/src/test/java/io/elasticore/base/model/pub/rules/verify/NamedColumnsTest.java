@@ -70,8 +70,13 @@ public class NamedColumnsTest {
                     "    fields:",
                     "      frameRole: UserRole @column(FRAME_ROLE_CD)",
                     "      frameGrade: Grade @db(FRAME_GRADE_CD)",
-                    "  Addr:",
+                    "  Place:",
                     "    meta: entity @embeddable",
+                    "    fields:",
+                    "      zone: UserRole @column(ZONE_CD)",
+                    "      area: Grade @db(AREA_CD)",
+                    "  Addr:",
+                    "    meta: entity @embeddable @extend(Place)",
                     "    fields:",
                     "      kind: UserRole @column(KIND_CD)",
                     "      level: Grade @db(LVL_CD)",
@@ -82,7 +87,7 @@ public class NamedColumnsTest {
                     "      companyNo: long @id @sequence @column(COMP_NO)",
                     "  Member:",
                     "    meta: entity @root @editable @expose(20) @extend(Stamp) @table(TB_MEMBER)"
-                            + " @Index(name=\"ix_was\", columnList=\"role, SUB_ROLE desc,kind,frame_role\")"
+                            + " @Index(name=\"ix_was\", columnList=\"role, SUB_ROLE desc,kind,frame_role,zone\")"
                             + " @Index(name=\"ix_now\", columnList=\"ROLE_CD,PLAIN_NM\")",
                     "    fields:",
                     "      memberNo: long @id @sequence @column(MBR_NO)",
@@ -109,7 +114,7 @@ public class NamedColumnsTest {
     private static final Set<String> COLUMNS = new TreeSet<String>(Arrays.asList(
             ("frame_role_cd frame_grade_cd mbr_no role_cd sub_role_cd db_role_cd named_role_cd grade_cd grade_nm_cd"
                             + " plain_role plain_nm bal_amt item_cnt join_dt phone_enc phone_enc_bidx comp_ref sponsor_no"
-                            + " kind_cd lvl_cd street_nm wk_kind wk_level wk_street")
+                            + " kind_cd lvl_cd street_nm wk_kind wk_level wk_street zone_cd area_cd wk_zone wk_area")
                     .split(" ")));
 
     /** Each enumeration field, and the column the DSL names. */
@@ -151,6 +156,13 @@ public class NamedColumnsTest {
             String ddl = p.named("schema-" + db + ".sql");
             assertEquals(COLUMNS, columnsOf(ddl), where + " " + db);
             assertTrue(ddl.contains("INDEX ix_now ON tb_member (role_cd, plain_nm)"), where + ddl);
+            // The index that calls the columns by their fields, over each store.
+            assertTrue(
+                    Pattern.compile("INDEX ix_was ON tb_member \\(role_cd, sub_role_cd( DESC)?, kind_cd, frame_role_cd,"
+                                    + " zone_cd\\)")
+                            .matcher(ddl)
+                            .find(),
+                    where + ddl);
             assertTrue(ddl.contains("ON tb_member (db_role_cd)"), where + ddl);
         }
         String schema = p.named("schema.yml");
@@ -176,7 +188,7 @@ public class NamedColumnsTest {
                 String where = architecture + " " + language + ": ";
                 try (GeneratedProject p = generated(architecture, language, "jpa", "")) {
                     assertNamed(p, where);
-                    String member = p.file("Member") + p.file("Stamp") + p.file("Addr");
+                    String member = p.file("Member") + p.file("Stamp") + p.file("Addr") + p.file("Place");
                     if (p.file("MemberBase") != null) member += p.file("MemberBase");
                     assertTrue(member.contains("@Column(name = \"ROLE_CD\", nullable = false, length = 10)"), member);
                     assertTrue(member.contains("@Column(name = \"DB_ROLE_CD\", length = 10, unique = true)"), member);
@@ -187,9 +199,11 @@ public class NamedColumnsTest {
                     }
                     assertTrue(member.contains("@Column(name = \"KIND_CD\", length = 10)"), member);
                     assertTrue(member.contains("@Column(name = \"LVL_CD\")"), member);
+                    assertTrue(member.contains("@Column(name = \"ZONE_CD\", length = 10)"), member);
+                    assertTrue(member.contains("@Column(name = \"AREA_CD\")"), member);
                     // An index that calls the columns as they were before 3.1 calls them as they are now.
                     assertTrue(
-                            member.contains("columnList = \"ROLE_CD,SUB_ROLE_CD desc,KIND_CD,FRAME_ROLE_CD\""),
+                            member.contains("columnList = \"ROLE_CD,SUB_ROLE_CD desc,KIND_CD,FRAME_ROLE_CD,ZONE_CD\""),
                             where + member);
                     assertFalse(p.log.contains("has no column"), p.log);
                 }
@@ -210,6 +224,61 @@ public class NamedColumnsTest {
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
             assertTrue(p.file("Note").contains("columnList = \"role\")"), p.file("Note"));
             assertTrue(p.file("Note").contains("columnList = \"GRADE_CD\")"), p.file("Note"));
+        }
+    }
+
+    @Test
+    @DisplayName("an index on a field without a name of its own stays that field's, beside a value's part of the name")
+    public void theNameOfAnotherField() throws Exception {
+        String model = ENUMS + "entity:\n  Seat:\n    meta: entity @embeddable\n    fields:\n"
+                + "      side: UserRole @column(SIDE_CD)\n      row: UserRole @column(ROW_CD)\n"
+                + "  Back:\n    meta: entity @embeddable\n    fields:\n      row: UserRole\n"
+                + "  Note:\n    meta: entity @expose(20) @Index(name=\"ix_side\", columnList=\"side\")"
+                + " @Index(name=\"ix_row\", columnList=\"row\")\n    fields:\n"
+                + "      noteId: long @id @sequence\n"
+                + "      side: UserRole\n"
+                + "      seat: Seat @Embedded\n"
+                + "      back: Back @Embedded\n";
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", mode, "", model)) {
+                String ddl = p.named("schema-h2.sql");
+                assertTrue(ddl.contains("INDEX ix_side ON note (side)"), mode + "\n" + ddl);
+                assertTrue(ddl.contains("INDEX ix_row ON note (row)"), mode + "\n" + ddl);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("the enumeration of a value object inside another: by its own name, or the field's behind a prefix")
+    public void aValueInsideAValue() throws Exception {
+        String model = ENUMS
+                + String.join(
+                        "\n",
+                        "entity:",
+                        "  Geo:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      kind: UserRole @column(KIND_CD)",
+                        "  Addr:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      geo: Geo @Embedded",
+                        "      pos: Geo @embedded(pos)",
+                        "  Note:",
+                        "    meta: entity @expose(20) @Index(name=\"ix_kind\", columnList=\"kind,pos_kind\")",
+                        "    fields:",
+                        "      noteId: long @id @sequence",
+                        "      home: Addr @Embedded",
+                        "");
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        for (String language : new String[] {"java", "kotlin"}) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", model)) {
+                assertTrue(p.file("Note").contains("columnList = \"KIND_CD,pos_kind\""), p.file("Note"));
+                String ddl = p.named("schema-h2.sql");
+                assertTrue(ddl.contains("    kind_cd VARCHAR(10)") && ddl.contains("    pos_kind VARCHAR(10)"), ddl);
+                assertTrue(ddl.contains("ON note (kind_cd, pos_kind)"), ddl);
+            }
         }
     }
 
@@ -242,6 +311,7 @@ public class NamedColumnsTest {
                                 where + en + "\n" + xml);
                     }
                     assertTrue(xml.contains("column=\"lvl_cd\""), where + xml);
+                    assertTrue(xml.contains("column=\"zone_cd\"") && xml.contains("column=\"wk_zone\""), where + xml);
                     assertTrue(xml.contains("AND t.role_cd = #{"), where + xml);
                 }
             }

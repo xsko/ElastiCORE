@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.SchemaDiff;
@@ -85,10 +86,10 @@ final class MigrationSquash {
         this.record = readRecord(this.projectRoot);
     }
 
-    private List<String[]> renamed = new ArrayList<String[]>();
+    private List<ColumnRename> renamed = new ArrayList<ColumnRename>();
 
     /** The columns the generator calls otherwise now, as a migration renames them (DdlRun.renamed). */
-    void renamed(List<String[]> columns) {
+    void renamed(List<ColumnRename> columns) {
         this.renamed = columns;
     }
 

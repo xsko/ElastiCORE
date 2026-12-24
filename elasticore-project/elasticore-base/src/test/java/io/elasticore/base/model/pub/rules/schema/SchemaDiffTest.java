@@ -28,10 +28,56 @@ public class SchemaDiffTest {
         return changes.get(0);
     }
 
-    /** {name, name before}: the column keeps its values and what else changes of it is a change of its own. */
+    /** The tables of the entity, its history and its lists of values; no other, and not one of a like name. */
+    @Test
+    public void aColumnIsRenamedInTheTablesOfItsEntities() {
+        List<ColumnRename> renamed =
+                Collections.singletonList(new ColumnRename("grade", "grade_cd", Collections.singletonList("Item")));
+        for (String source : new String[] {
+            "Shop.Item", "Item.Item", "io.acme.shop.Item", "io.acme.shop.Item (audit)", "io.acme.shop.Item.homes"
+        }) {
+            assertEquals(
+                    "item.grade is now called grade_cd",
+                    SchemaDiff.between(from(source, "grade"), from(source, "grade_cd"), renamed)
+                            .get(0)
+                            .description,
+                    source);
+            // letterCase = 'upper': the migration's names, not the state's.
+            assertEquals(
+                    "ITEM.GRADE is now called GRADE_CD",
+                    SchemaDiff.between(
+                                    from(source, "grade").upperCase(),
+                                    from(source, "grade_cd").upperCase(),
+                                    renamed)
+                            .get(0)
+                            .description,
+                    source);
+        }
+        for (String source : new String[] {"Item.ItemLog", "io.acme.item.Order", "io.acme.Order.item", "Envers", ""}) {
+            assertEquals(
+                    "column item.grade_cd",
+                    SchemaDiff.between(from(source, "grade"), from(source, "grade_cd"), renamed)
+                            .get(0)
+                            .description,
+                    source);
+        }
+    }
+
+    private static Schema from(String source, String column) {
+        Table t = new Table("item", source);
+        t.column(Column.of("item_id", ColumnType.BIGINT).nullable(false));
+        t.column(Column.of(column, ColumnType.TEXT).length(3));
+        t.primaryKey("item_id");
+        Schema s = new Schema();
+        s.table(t);
+        return s;
+    }
+
+    /** The column keeps its values, and what else changes of it is a change of its own. */
     @Test
     public void aColumnCalledOtherwiseIsRenamed() {
-        List<String[]> renamed = Collections.singletonList(new String[] {"grade_cd", "grade"});
+        List<ColumnRename> renamed =
+                Collections.singletonList(new ColumnRename("grade", "grade_cd", Collections.singletonList("Item")));
         Column was =
                 Column.of("grade", ColumnType.TEXT).length(3).nullable(false).ascii(true);
         Column now = was.named("grade_cd").nullable(false);

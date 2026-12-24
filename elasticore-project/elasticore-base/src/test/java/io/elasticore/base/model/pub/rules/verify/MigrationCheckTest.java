@@ -339,15 +339,18 @@ public class MigrationCheckTest {
     /** A column of an enumeration that the 3.0 code calls as @column does, which 2.x does not read. */
     @Test
     public void theColumnOfAnEnumerationIsNamedInTheReport() throws Exception {
-        enumerations = "enumeration:\n  Kind:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n"
+        enumerations = "  Wrap:\n    meta: entity @embeddable\n    fields:\n      paper: Kind @column(PAPER_CD)\n"
+                + "enumeration:\n  Kind:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n"
                 + "    enum:\n      NEW: NEW\n";
-        twoXProject("\n      kind: Kind @column(KIND_CD)");
+        twoXProject("\n      kind: Kind @column(KIND_CD)\n      wrap: Wrap @embedded(wr)");
         run(true);
         String report = report();
         assertTrue(
                 report.contains("2.x does not read `@column` on an enumeration field, and the 3.0 code does")
                         && report.contains("`[shop] PurchaseOrder.kind`: column `kind` is now `kind_cd`"),
                 report);
+        // The part of a value object under a prefix is wr_paper, as it was.
+        assertFalse(report.contains("Wrap.paper"), report);
     }
 
     /**

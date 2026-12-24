@@ -14,8 +14,13 @@ entity:
     fields:
       entry: Level @column(ENTRY_CD)
 
+  Corner:
+    meta: entity @embeddable -- one a value object inherits
+    fields:
+      side: Level @column(SIDE_CD)
+
   Seat:
-    meta: entity @embeddable -- and one in a value object
+    meta: entity @embeddable @extend(Corner) -- and one in a value object
     fields:
       row:  Level @column(ROW_CD)
       note: string(20)
@@ -27,7 +32,7 @@ entity:
       label:  string(50)
 
   Pupil:
-    meta: entity @root @editable @expose(20) @extend(Enrolled) @Index(name="ix_pupil_level", columnList="LEVEL_CD") -- enumerations in columns the model names
+    meta: entity @root @editable @expose(20) @extend(Enrolled) @Index(name="ix_pupil_level", columnList="LEVEL_CD") @Index(name="ix_pupil_side", columnList="side") -- enumerations in columns the model names
     fields:
       pupilId: long @id @sequence
       name:    string(50)

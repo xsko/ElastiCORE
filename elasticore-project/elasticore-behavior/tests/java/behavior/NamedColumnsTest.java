@@ -29,14 +29,17 @@ class NamedColumnsTest extends Behavior {
     @DisplayName("an enumeration is stored in the column the model names - its own, an inherited one's, a value object's")
     void storedUnderItsName() {
         Answer created = post(VISITOR, "/shop/pupil", of("name", "Kim", "level", "FST", "former", "SND", "entry", "SND",
-                "seat", of("row", "FST", "note", "by the door"))).is(200);
+                "seat", of("row", "FST", "side", "SND", "note", "by the door"))).is(200);
         long id = created.id("pupilId");
 
         assertThat(kept(id, "LEVEL_CD")).isEqualTo("FST");
         assertThat(kept(id, "FORMER_CD")).isEqualTo("SND");
         assertThat(kept(id, "ENTRY_CD")).isEqualTo("SND");
         // Layered JPA carries no value object in its DTO (env guide).
-        if (created.body().has("seat") && !"mongo".equals(STORE)) assertThat(kept(id, "ROW_CD")).isEqualTo("FST");
+        if (created.body().has("seat") && !"mongo".equals(STORE)) {
+            assertThat(kept(id, "ROW_CD")).isEqualTo("FST");
+            assertThat(kept(id, "SIDE_CD")).as("what the seat inherits").isEqualTo("SND");
+        }
 
         put(VISITOR, "/shop/pupil", of("pupilId", id, "level", "SND")).is(200);
         assertThat(kept(id, "LEVEL_CD")).isEqualTo("SND");

@@ -137,7 +137,8 @@ ALTER TABLE stop DROP COLUMN spot_dtype;                       -- 함께 있던 
 같습니다. **보이는 것:** 컬럼이 적은 이름대로 `role_cd` 가 됩니다. 3.0 은 2.x 처럼 이 이름을 알림 없이 빼고
 `role` 에 저장했습니다. 엔티티나 `orm.xml`, 매퍼 XML, DDL, `schema.yml` 에 새 이름이 나오고, 옛 컬럼을 적은 `@Index` 는
 새 컬럼을 가리킵니다. `@embedded(prefix)` 로 넣은 값은 그대로 `prefix_role` 입니다.
-**할 일:** 새 코드를 실행하기 전에 컬럼 이름을 바꿉니다. `elcoreMigrationCheck` 가 하나씩 나열합니다.
+**할 일:** 새 코드를 실행하기 전에 컬럼 이름을 바꿉니다. `elcoreMigrationCheck` 가 하나씩 나열합니다. 마이그레이션을 쓰지 않는
+3.0 프로젝트에서는 컬럼이 바뀌는 그 빌드가 한 번 알립니다: `This build calls these columns otherwise`.
 
 ```sql
 -- PostgreSQL, Oracle

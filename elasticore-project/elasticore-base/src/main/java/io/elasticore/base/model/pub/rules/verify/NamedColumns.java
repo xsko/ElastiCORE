@@ -12,16 +12,23 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.UpgradeNotes;
+import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
+import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.util.ConsoleLog;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The column @column (@col, @db) names on a field whose type is none of the DSL's own - an enumeration above all. The
@@ -30,27 +37,96 @@ import java.util.Properties;
  * reads all three, on every field that is kept in one column. It is said here once, on the field (Field.NAMED_COLUMN),
  * so that whoever asks the field its column is told the same.
  *
- * What such a column was called before is known here too: a migration renames it (SchemaDiff), an @Index that says the
- * old name says the new one, and elcoreMigrationCheck lists it.
+ * An @Index that calls such a column by its field calls it by its name. What it was called before is known here too: a
+ * migration renames it (SchemaDiff), elcoreMigrationCheck lists it, and the build that changes it says so (changedSince).
  */
 final class NamedColumns {
 
-    /** The columns called otherwise since 3.1, in lower case: {name, name before}. */
-    private final List<String[]> renamed = new ArrayList<String[]>();
+    /** A field whose column is called otherwise since 3.1, both names in lower case. */
+    private static final class Renamed {
+        final String place;
+        final Entity declaredIn;
+        final String was;
+        final String now;
 
-    private final IdentityHashMap<Field, String> before = new IdentityHashMap<Field, String>();
+        /** The entities whose rows have the column, each with its model. */
+        final Map<String, ECoreModel> holders = new LinkedHashMap<String, ECoreModel>();
+
+        /** Those whose rows had it in 3.0 as well: what a value object inherits was not stored there. */
+        final Map<String, ECoreModel> hadIt = new LinkedHashMap<String, ECoreModel>();
+
+        /** The field as schema.yml lists it, {@code Entity.field}: where it is declared, and in each heir. */
+        final Set<String> listed = new HashSet<String>();
+
+        Renamed(String place, Entity declaredIn, String was, String now) {
+            this.place = place;
+            this.declaredIn = declaredIn;
+            this.was = was;
+            this.now = now;
+        }
+    }
+
+    private final List<Renamed> renamed = new ArrayList<Renamed>();
+
+    private final IdentityHashMap<Field, Renamed> before = new IdentityHashMap<Field, Renamed>();
+
+    /** The fields kept in a column of another name than theirs, and the column of theirs: since 3.1 or, over MyBatis, before. */
+    private final IdentityHashMap<Field, String> byField = new IdentityHashMap<Field, String>();
 
     /** Reads the names of every model, then the indexes: an entity's column may come from another model's entity. */
     static NamedColumns read(List<ECoreModel> models) {
         NamedColumns out = new NamedColumns();
         for (ECoreModel m : models) for (Entity e : entitiesOf(m)) for (Field f : fieldsOf(e)) out.name(m, e, f);
-        if (out.before.isEmpty()) return out;
-        for (ECoreModel m : models) for (Entity e : entitiesOf(m)) out.index(e);
+        if (out.byField.isEmpty()) return out;
+        for (ECoreModel m : models) {
+            for (Entity e : entitiesOf(m)) {
+                out.index(e);
+                out.hold(e, m);
+            }
+        }
+        for (Renamed r : out.renamed) {
+            // A value object's part under a prefix is called as it was.
+            if (!r.hadIt.isEmpty()) UpgradeNotes.record(UpgradeNotes.Kind.NAMED_COLUMN, r.place, r.was + "\t" + r.now);
+        }
         return out;
     }
 
-    List<String[]> renamed() {
-        return renamed;
+    /** For the migrations: each in the tables of the entities that have the field. */
+    List<ColumnRename> renames() {
+        List<ColumnRename> out = new ArrayList<ColumnRename>();
+        for (Renamed r : renamed) out.add(new ColumnRename(r.was, r.now, r.holders.keySet()));
+        return out;
+    }
+
+    private static final Pattern SCHEMA_ENTITY = Pattern.compile("  (\\w+):\\s*");
+    private static final Pattern SCHEMA_COLUMN = Pattern.compile("      (\\w+): .*?@Column\\(name = \"([^\"]+)\".*");
+
+    /**
+     * The columns that change with this build, by field ({@code was TAB now}): those the schema.yml the last build
+     * wrote still calls by the old name. A model whose migrations rename them is left out.
+     */
+    Map<String, String> changedSince(String schemaYml, Predicate<ECoreModel> migrated) {
+        Map<String, String> columns = new HashMap<String, String>();
+        String entity = null;
+        for (String line : schemaYml.split("\\r?\\n", -1)) {
+            Matcher m = SCHEMA_ENTITY.matcher(line);
+            if (m.matches()) entity = m.group(1);
+            m = SCHEMA_COLUMN.matcher(line);
+            if (m.matches())
+                columns.put(
+                        entity + "." + m.group(1),
+                        MyBatisSql.springName(m.group(2)).toLowerCase(Locale.ROOT));
+        }
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (Renamed r : renamed) {
+            boolean old = false;
+            for (String field : r.listed) old |= r.was.equals(columns.get(field));
+            if (!old) continue;
+            for (ECoreModel holder : r.hadIt.values()) {
+                if (!migrated.test(holder)) out.put(r.place, r.was + "\t" + r.now);
+            }
+        }
+        return out;
     }
 
     private void name(ECoreModel model, Entity e, Field f) {
@@ -68,13 +144,96 @@ final class NamedColumns {
 
         String now = MyBatisSql.springName(column).toLowerCase(Locale.ROOT);
         String was = MyBatisSql.springName(f.getName()).toLowerCase(Locale.ROOT);
-        if (read || store == RulesConfig.Persistence.MONGO || now.equals(was)) return;
-        renamed.add(new String[] {now, was});
-        before.put(f, was);
-        UpgradeNotes.record(
-                UpgradeNotes.Kind.NAMED_COLUMN,
-                "[" + model.getInternalDomainName() + "] " + e.getIdentity().getName() + "." + f.getName(),
-                was + "\t" + now);
+        if (store == RulesConfig.Persistence.MONGO || now.equals(was)) return;
+        byField.put(f, was);
+        if (read) return;
+        String place =
+                "[" + model.getInternalDomainName() + "] " + e.getIdentity().getName() + "." + f.getName();
+        Renamed r = new Renamed(place, e, was, now);
+        renamed.add(r);
+        before.put(f, r);
+    }
+
+    /** The renamed columns in the rows of an entity: of its own and inherited fields, and of its value objects'. */
+    private void hold(Entity e, ECoreModel model) {
+        boolean rows = !isValue(e) && !isFrame(e);
+        boolean myBatis = RulesConfig.mybatis(model.getConfig("mode"));
+        ListMap<String, Field> all = e.getAllFieldListMap();
+        for (Field f : all.getList()) {
+            Renamed own = before.get(f);
+            if (own != null) {
+                own.listed.add(e.getIdentity().getName() + "." + f.getName());
+                if (rows) inRowsOf(e, model, own, true);
+            }
+            if (!rows) continue;
+            for (ValuePart part : partsOf(f)) {
+                Renamed r = before.get(part.field);
+                if (r == null) continue;
+                // 3.0 stored what a value object inherits over JPA alone, and there from an @abstract parent alone.
+                Field last = part.through.isEmpty() ? f : part.through.get(part.through.size() - 1);
+                boolean inherited = !r.declaredIn
+                        .getIdentity()
+                        .getName()
+                        .equals(valueOf(last).getIdentity().getName());
+                inRowsOf(e, model, r, !inherited || (!myBatis && !isValue(r.declaredIn)));
+            }
+        }
+    }
+
+    /** An entity's rows, and those of the entities above it whose table they lie in too. */
+    private static void inRowsOf(Entity e, ECoreModel model, Renamed r, boolean before) {
+        Set<String> seen = new HashSet<String>();
+        for (Entity at = e; at != null; at = parent(at, model)) {
+            String name = at.getIdentity().getName();
+            if (!seen.add(name)) return;
+            r.holders.put(name, model);
+            if (before) r.hadIt.put(name, model);
+        }
+    }
+
+    /** The parts of a value object that lie in the row under their own names: no prefix stands before them. */
+    private static List<ValuePart> partsOf(Field f) {
+        List<ValuePart> out = new ArrayList<ValuePart>();
+        Entity value = valueOf(f);
+        if (value == null) return out;
+        String prefix = f.getAnnotationValue(EntityAnnotation.EMBEDDED_PREFIX);
+        for (ValuePart part : ValuePart.of(value, name -> component(name, Entity.class))) {
+            if (part.prefixed(prefix) == null) out.add(part);
+        }
+        return out;
+    }
+
+    /** The value object the field holds, one or a list of them; null for any other type. */
+    private static Entity valueOf(Field f) {
+        Entity value =
+                f.getTypeInfo() == null ? null : component(f.getTypeInfo().getCoreItemType(), Entity.class);
+        return value != null && isValue(value) ? value : null;
+    }
+
+    private static boolean isValue(Entity e) {
+        return e.getMetaInfo().hasMetaAnnotation("embeddable");
+    }
+
+    /** Plain {@code @abstract}: its fields lie in the rows of those that extend it; {@code @abstract(entity)} has rows. */
+    private static boolean isFrame(Entity e) {
+        return e.getMetaInfo().hasMetaAnnotation("abstract")
+                && !"entity"
+                        .equalsIgnoreCase(String.valueOf(e.getMetaInfo().getMetaAnnotationValue("abstract"))
+                                .trim());
+    }
+
+    /** The entity whose table a subclass's rows lie in too: its parent, unless each class has a table of its own. */
+    private static Entity parent(Entity e, ECoreModel model) {
+        Entity parent = component(SpecFactory.parentOf(e, model), Entity.class);
+        if (parent == null || parent.getMetaInfo().getMetaAnnotationMap() == null) return parent;
+        for (Map.Entry<String, Annotation> en :
+                parent.getMetaInfo().getMetaAnnotationMap().entrySet()) {
+            String said = en.getKey().contains("jpa:") || en.getKey().contains("entity:")
+                    ? String.valueOf(en.getValue())
+                    : "";
+            if (said.contains("JOINED") || said.contains("TABLE_PER_CLASS")) return null;
+        }
+        return parent;
     }
 
     /** {@code @col(unique=true)}: the word gives the name alone, so a column it means to be unique is not. */
@@ -122,16 +281,15 @@ final class NamedColumns {
         ListMap<String, Field> all = e.getAllFieldListMap();
         for (Field f : all.getList()) {
             called(f, now);
-            // The parts of a value object without a prefix lie in the row under their own names.
-            Entity value = component(f.getTypeInfo().getCoreItemType(), Entity.class);
-            if (value == null
-                    || !value.getMetaInfo().hasMetaAnnotation("embeddable")
-                    || f.getAnnotationValue(EntityAnnotation.EMBEDDED_PREFIX) != null) continue;
-            for (Field part : fieldsOf(value)) called(part, now);
+            // A list of values has a table of its own.
+            if (f.getTypeInfo() == null || f.getTypeInfo().isList()) continue;
+            for (ValuePart part : partsOf(f)) called(part.field, now);
         }
-        // A name another field's column has now is that column's.
+        // A name another column of the row has is that column's.
         for (Field f : all.getList()) {
-            if (f.getDbColumnName() != null) now.remove(f.getDbColumnName().toLowerCase(Locale.ROOT));
+            taken(f, now);
+            if (f.getTypeInfo() == null || f.getTypeInfo().isList()) continue;
+            for (ValuePart part : partsOf(f)) taken(part.field, now);
         }
         if (now.isEmpty()) return;
         for (Annotation one : index.getSiblings()) {
@@ -150,10 +308,16 @@ final class NamedColumns {
     }
 
     private void called(Field f, Map<String, String> now) {
-        String was = before.get(f);
+        String was = byField.get(f);
         if (was == null) return;
         now.put(was, f.getDbColumnName());
         now.put(f.getName().toLowerCase(Locale.ROOT), f.getDbColumnName());
+    }
+
+    private static void taken(Field f, Map<String, String> now) {
+        if (f.getTypeInfo() == null || !inOneColumn(f)) return;
+        String column = f.getDbColumnName() == null ? f.getName() : f.getDbColumnName();
+        now.remove(MyBatisSql.springName(column).toLowerCase(Locale.ROOT));
     }
 
     private static <T> T component(String type, Class<T> kind) {
