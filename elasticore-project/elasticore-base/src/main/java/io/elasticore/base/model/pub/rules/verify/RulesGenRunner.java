@@ -205,8 +205,13 @@ public final class RulesGenRunner {
      * is. Not in a project with a merge base: it has moved, whatever file of the 2.x code is left in it.
      */
     static String twoXGenerated(java.util.Collection<String> roots, File project) {
+        return GeneratedCache.existsIn(project) ? twoXGenerated(roots) : twoXWritten(roots);
+    }
+
+    /** The same, of roots whose sources no run has merged. */
+    private static String twoXWritten(java.util.Collection<String> roots) {
         String found = twoXGenerated(roots);
-        if (found != null || GeneratedCache.existsIn(project)) return found;
+        if (found != null) return found;
         for (String root : roots) {
             java.nio.file.Path sources = new File(root, "src/main/java").toPath();
             if (!java.nio.file.Files.isDirectory(sources)) continue;
@@ -1154,10 +1159,9 @@ public final class RulesGenRunner {
                 // the base of every file the developer edited since.
                 java.util.List<String> sourceRoots = new ArrayList<String>(loader.moduleRoots().values());
                 if (sourceRoots.isEmpty()) sourceRoots.add(basePath);
-                if (!runner.cache.existed()
-                        && !kotlin
-                        && !typescript
-                        && twoXGenerated(sourceRoots, new File(basePath)) != null) {
+                // The same for a module the runs since were not told about.
+                if (runner.cache.existed()) sourceRoots = runner.neverMerged(loader);
+                if (!kotlin && !typescript && twoXWritten(sourceRoots) != null) {
                     // Only this run reads them: the cache it leaves says the
                     // project has moved, and the next run would find the other
                     // domains' edited files with no base to merge against.
@@ -1168,7 +1172,7 @@ public final class RulesGenRunner {
                         merging = null;
                         return 1;
                     }
-                    runner.upgradeBases = twoXBases();
+                    runner.upgradeBases = twoXBases(basePath);
                     System.out.println("[elcore3] upgrade   : the code 2.x generates, " + runner.upgradeBases.size()
                             + " file(s), read as the bases of the files edited since");
                     // That run loaded the model into the shared context of its
@@ -1835,6 +1839,23 @@ public final class RulesGenRunner {
                     baseHeld.isEmpty() ? null : baseHeld);
         }
         return leftOut;
+    }
+
+    /** The roots of the run's domains of whose sources the merge base holds none: no run has merged them yet. */
+    private java.util.List<String> neverMerged(BlueprintLoader loader) {
+        java.util.Set<String> roots = new java.util.LinkedHashSet<String>();
+        for (String domain : loader.contexts().keySet()) {
+            String root = loader.moduleRootOf(domain);
+            roots.add(root == null ? projectRoot : root);
+        }
+        java.util.List<String> out = new ArrayList<String>();
+        for (String root : roots) {
+            String src = cacheKey(new File(root, "src"));
+            boolean merged = src == null;
+            for (String path : baseHeld) merged |= path.startsWith(src + "/") && path.endsWith(".java");
+            if (!merged) out.add(root);
+        }
+        return out;
     }
 
     /** Whether a file an earlier run wrote is of such a module - then it stays, and the base goes on holding it. */
@@ -8340,8 +8361,10 @@ public final class RulesGenRunner {
      * texts are bases only where a stamp's hash says so (confirmedBase) - the
      * code a 2.x project was generated with, before the developer edited it.
      */
-    private static Map<String, String> twoXBases() {
+    private static Map<String, String> twoXBases(String basePath) {
         String[] keys = {
+            // the modules' loader leaves the last module's folder here: the bases are named by the project's
+            "elasticore.base.path",
             "elasticore.rules.v2",
             "elasticore.rules.v3",
             "elasticore.architecture",
@@ -8376,6 +8399,7 @@ public final class RulesGenRunner {
         Map<String, String> found = new java.util.HashMap<String, String>();
         try {
             for (String k : keys) System.clearProperty(k);
+            System.setProperty("elasticore.base.path", basePath);
             System.setProperty("elasticore.rules.v2", "true");
             System.setProperty("elasticore.merge", "false");
             java.io.PrintStream quiet = new java.io.PrintStream(new java.io.ByteArrayOutputStream());

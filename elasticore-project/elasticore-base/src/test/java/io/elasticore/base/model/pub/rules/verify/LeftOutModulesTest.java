@@ -493,6 +493,43 @@ public class LeftOutModulesTest {
         assertTrue(log.contains("semantic_model.yml beside it - app (shop)"), log);
     }
 
+    @Test
+    public void aModuleLeftOutOfTheFirstThreeZeroRunMergesItsEditsOnceItIsThere() throws Exception {
+        // As 2.2 left it, and as output = 'v2' of a 3.x release does, which stamps the same code with its own version.
+        for (String stamp : new String[] {"2.2", "3.1"}) leftOutOfTheFirstRun(stamp);
+    }
+
+    private void leftOutOfTheFirstRun(String stamp) throws Exception {
+        File project = project("jpa", "", "");
+        System.setProperty("elasticore.rules.v2", "true");
+        System.clearProperty("elasticore.rules.v3");
+        extract(project, "core", "app");
+        System.clearProperty("elasticore.rules.v2");
+        System.setProperty("elasticore.rules.v3", "true");
+        // One file of each module edited since.
+        for (String module : new String[] {"core", "app"}) {
+            try (Stream<Path> all = Files.walk(new File(project, module).toPath())) {
+                for (Path p : all.filter(f -> f.toString().endsWith(".java")).collect(Collectors.toList())) {
+                    put(p.toFile(), read(p.toFile()).replaceFirst("(?<=_V)\\S+", stamp));
+                }
+            }
+        }
+        edit(find(project, "app", "MemberDTO.java"));
+        edit(find(project, "core", "ClubDTO.java"));
+
+        String log = run(project, 0, "core");
+        assertTrue(log.contains("upgrade   :"), log);
+        // One of the module that is there: the 2.x code is read for a project of modules as for one without.
+        String club = read(find(project, "core", "ClubDTO.java"));
+        assertTrue(club.startsWith("package ") && club.contains("written by hand"), club + log);
+
+        log = run(project, 0, "core", "app");
+        String merged = read(find(project, "app", "MemberDTO.java"));
+        assertTrue(merged.startsWith("package ") && merged.contains("written by hand"), merged + log);
+        assertFalse(log.contains("still stamped: app"), log);
+        assertFalse(run(project, 0, "core", "app").contains("upgrade   :"));
+    }
+
     // ---- the project ---------------------------------------------------------
 
     private static final String BLUEPRINT = "src/main/resources/blueprint/";
