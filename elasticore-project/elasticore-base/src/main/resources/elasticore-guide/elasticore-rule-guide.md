@@ -412,7 +412,7 @@ those that meet the following are deleted (`REMOVED(the DSL no longer produces i
 
 - Files whose first line is a 3.0 hash line, that are not handed-over files (`Initially generated ...`), and that are exactly as the generator wrote them.
 - A modified file is not deleted, only a warning is given. Nothing is cleaned up when only some domains are generated with `-Pdomain=...`
-  or when there is a failed artifact.
+  or when there is a failed artifact, and nothing of a module the run was not told about (`elasticore-env-guide.md` 12.6).
 
 #### Business commands (`ddd-command`)
 

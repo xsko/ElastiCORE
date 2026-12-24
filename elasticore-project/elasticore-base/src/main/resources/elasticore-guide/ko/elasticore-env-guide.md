@@ -215,7 +215,7 @@ Gradle 플러그인의 태스크가 goal 로, 설정이 같은 이름의 `<confi
 **Maven 에서 다른 점**
 
 - **멀티 모듈.** 플러그인을 루트 POM(`<build><plugins>`)에 둡니다. 맨 처음 한 번의 실행이 blueprint 가 있는 모든 모듈의 코드를
-  어느 모듈도 컴파일하기 전에 생성하고, 플러그인을 물려받은 모듈들은 그냥 지나갑니다. `mvn -pl app` 이나 모듈 폴더에서 친
+  (꺼진 `<profile>` 의 모듈까지) 컴파일하기 전에 생성하고, 나머지 모듈들은 그냥 지나갑니다. `mvn -pl app` 이나 모듈 폴더에서 친
   `mvn` 도 같습니다. 플러그인을 각 모듈의 POM 에만 두면 모듈마다 따로 생성하므로, 다른 모듈의 타입을 알지
   못합니다.
 - **모듈을 나열하지 않는 부모 POM** - 플러그인은 모듈 옆의 부모 POM 에 있고, 모듈을 모두 나열하는 POM 은 따로 있는 경우 -
@@ -2323,6 +2323,30 @@ Maven 프로젝트에서는 `mvn elasticore:generate -Delasticore.domain=hr,bbs`
 - `./gradlew elcore -Pdomain=account,order`로 특정 도메인만 처리
 - 결과적으로 여러 모듈에 코드가 생성될 수 있음
 - 나머지 모듈의 도메인은 완전히 스킵됨
+
+### 12.6 일부 모듈을 뺀 빌드
+
+모듈 일부만 알려 주고 생성할 때도 있다. Gradle 빌드에 서브프로젝트를 넣지 않았거나 `modules = ['core']` 처럼
+짧게 쓴 경우다. 3.1.0 부터 이런 실행은 알려 주지 않은 모듈을 그대로 둔다. `-Pdomain` 이 다른 도메인을 그대로 두는 것과 같다.
+
+- 그 모듈의 생성 파일은 남고, 고친 내용을 병합할 기준도 남는다. 그 모듈의 도메인이 다른 모듈에 쓴 파일(8.2)도 마찬가지다.
+- 프로젝트 전체를 담는 파일에 그 모듈의 내용이 들어 있으면 다시 쓰지 않는다. `db/schema-{db}.sql`, 마이그레이션과
+  `schema-state.json`, `schema.yml`, `semantic_model.yml`, `context-map.md` 가 그렇다. 이번에 알려 준 모듈에서 DSL 을
+  바꿨다면 그 마이그레이션은 모든 모듈을 넣은 다음 실행이 쓴다.
+- 무엇을 어느 모듈 때문에 그대로 두었는지는 실행 끝에 한 줄로 나온다:
+
+```
+[elcore3] left alone: 16 generated file(s), the DDL (db/), schema.yml - app (shop) has a blueprint and is not among this run's modules; ...
+```
+
+빠진 모듈인지 없어진 모듈인지는 디스크에 blueprint 가 있는지로 구분한다. 도메인의 blueprint 폴더를 지우면 다음 실행이
+그 파일을 정리한다.
+
+따로 빌드하게 된 모듈도 blueprint 가 남아 있으면 여기서는 빠진 모듈로 본다. 그 모듈을 뺀 내용으로 다시 쓰게 하려면
+`schema.yml`, `semantic_model.yml`, `context-map.md` 를 지우고, `schema-state.json` 에서 그 테이블을 뺀다. 마이그레이션을 쓰지 않으면 `db/schema-{db}.sql` 을 지운다.
+
+`elcoreDdl --erd` 는 이번 실행의 모듈만 그리고, 어느 모듈의 테이블이 빠졌는지 알려 준다. Maven 에서는 꺼진 프로필의 모듈까지 모두 알려 준다.
+3.1.0-rc5 까지는 모듈을 빼고 실행하면 그 파일을 지우고 이력에서 테이블을 뺐으며, 다음 전체 빌드가 그 테이블을 다시 만들었다.
 
 ---
 

@@ -746,6 +746,19 @@ final class OrmMapping {
         return x.toString();
     }
 
+    /** The classes an orm.xml maps, by their full name. */
+    static List<String> classesOf(String xml) {
+        List<String> out = new ArrayList<String>();
+        Matcher m = CLASS_BLOCK.matcher(xml == null ? "" : xml.replace("\r\n", "\n"));
+        while (m.find()) out.add(m.group(2));
+        return out;
+    }
+
+    /** Whether this run maps the class. */
+    boolean maps(String fqcn) {
+        return classes.containsKey(fqcn);
+    }
+
     private static String packageOf(String fqcn) {
         int dot = fqcn.lastIndexOf('.');
         return dot < 0 ? "" : fqcn.substring(0, dot);

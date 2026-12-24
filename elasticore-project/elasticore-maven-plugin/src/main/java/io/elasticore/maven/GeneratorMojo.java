@@ -6,10 +6,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.maven.model.Model;
+import org.apache.maven.model.Profile;
 import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -132,7 +136,7 @@ abstract class GeneratorMojo extends ElasticoreMojo {
     }
 
     private static boolean lists(MavenProject parent, MavenProject child) {
-        for (String module : parent.getModules()) {
+        for (String module : namesOf(parent)) {
             if (moduleDir(parent.getBasedir(), module).equals(normal(child.getBasedir()))) return true;
         }
         return false;
@@ -170,19 +174,21 @@ abstract class GeneratorMojo extends ElasticoreMojo {
     }
 
     /**
-     * The modules below a project, at every depth, whether this run builds them or not: the nearest first, then by
-     * path, the order Gradle sees its subprojects in - the first module's blueprint gets schema.yml.
+     * The modules below a project, at every depth, whether this run builds them or not - those of a profile that is
+     * off too: the generator told of a part of them knows a part of the project. The nearest first, then by path, the
+     * order Gradle sees its subprojects in - the first module's blueprint gets schema.yml.
      */
     static List<File> modulesOf(MavenProject project) throws MojoExecutionException {
         List<File> found = new ArrayList<>();
         Path base = normal(project.getBasedir()).toPath();
-        collect(base.toFile(), project.getModules(), found);
+        collect(base.toFile(), namesOf(project), found);
         found.sort(Comparator.comparing((File f) -> base.relativize(f.toPath()).getNameCount())
                 .thenComparing(f -> base.relativize(f.toPath()).toString().replace('\\', '/')));
         return found;
     }
 
-    private static void collect(File parent, List<String> modules, List<File> found) throws MojoExecutionException {
+    private static void collect(File parent, Collection<String> modules, List<File> found)
+            throws MojoExecutionException {
         for (String module : modules) {
             File dir = moduleDir(parent, module);
             if (found.contains(dir)) continue;
@@ -191,11 +197,24 @@ abstract class GeneratorMojo extends ElasticoreMojo {
             File pom = named.isFile() ? named : new File(dir, "pom.xml");
             if (!pom.isFile()) continue;
             try (var in = Files.newInputStream(pom.toPath())) {
-                collect(dir, new MavenXpp3Reader().read(in).getModules(), found);
+                collect(dir, namesOf(new MavenXpp3Reader().read(in)), found);
             } catch (IOException | XmlPullParserException e) {
                 throw new MojoExecutionException(pom + " cannot be read: " + e.getMessage(), e);
             }
         }
+    }
+
+    /** The modules a project's POM names: as Maven reads it, and as it is written, with those of every profile. */
+    private static Set<String> namesOf(MavenProject project) {
+        Set<String> names = namesOf(project.getModel());
+        if (project.getOriginalModel() != null) names.addAll(namesOf(project.getOriginalModel()));
+        return names;
+    }
+
+    private static Set<String> namesOf(Model pom) {
+        Set<String> names = new LinkedHashSet<>(pom.getModules());
+        for (Profile profile : pom.getProfiles()) names.addAll(profile.getModules());
+        return names;
     }
 
     final MavenProject holder() {

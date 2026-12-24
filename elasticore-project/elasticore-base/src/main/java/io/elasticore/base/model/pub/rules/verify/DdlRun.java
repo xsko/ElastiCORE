@@ -104,6 +104,13 @@ final class DdlRun {
         this.dry = instead;
     }
 
+    /** The modules the run was not told about: a schema that holds their tables is not written from the others'. */
+    private LeftOutModules leftOut;
+
+    void leftOut(LeftOutModules modules) {
+        this.leftOut = modules;
+    }
+
     /** The naming dictionary's names (elasticore { naming }); null without one. */
     private PhysicalNames names;
 
@@ -244,6 +251,11 @@ final class DdlRun {
                     for (Table t : part.tables()) schema.table(comments(t, project.comments));
                 }
             }
+            if (holdsLeftOut(g, schema, project)) {
+                // The diagrams are drawn of what the run knows; the DDL and the history stay as they are.
+                for (Database db : g.databases) writer.write(g.root, g.dir, schemaName(db), "sql", null);
+                if (erdDir == null) continue;
+            }
             dropForeignKeysLeaving(schema, g);
             if (!sourcesRead(schema, g) || !classesNamed(schema, g)) continue;
             if (schema.isEmpty() || !commentsFit(schema, g)) continue;
@@ -253,6 +265,57 @@ final class DdlRun {
         if (reader != null) {
             for (String w : reader.warnings()) messages.add("[elcore3] ddl: " + w);
         }
+    }
+
+    /**
+     * Whether what was written for this database holds tables of a module the run was not told about: the state of
+     * the migrations, which names the entity of each table, or - where there is none - the full schema, once it would
+     * lose a table. Written from the modules the run knows, the state would forget theirs, and the next whole run
+     * would create them again on a database that has them. An entity of theirs that is written into a module the run
+     * knows is read, but not all it needs: an enumeration of its may be in the module left out.
+     */
+    private boolean holdsLeftOut(Group g, Schema schema, DdlConfig project) throws IOException {
+        if (leftOut == null) return false;
+        for (Table t : schema.tables()) if (ofLeftOut(t.source)) return true;
+        File stateFile = new File(migrationDir(g), "schema-state.json");
+        if (stateFile.isFile()) {
+            Schema state;
+            try {
+                state = Schema.fromJson(new String(Files.readAllBytes(stateFile.toPath()), StandardCharsets.UTF_8));
+            } catch (RuntimeException unreadable) {
+                return false; // said where the migration would be written
+            }
+            for (Table t : state.tables()) if (ofLeftOut(t.source)) return true;
+            return false;
+        }
+        String separate = g.dir.equals("db") ? null : g.name;
+        // Started from the model over a database that is there: from a part of it, the rest would be created again.
+        if (g.migration && baseline() && leftOut.known()) return leftOut.writesDdl(project, separate);
+        for (Database db : g.databases) {
+            File file = new File(g.root, "src/main/resources/" + g.dir + "/" + schemaName(db) + ".sql");
+            if (!file.isFile()) continue;
+            String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            java.util.regex.Matcher m = CREATE_TABLE.matcher(text);
+            while (m.find()) {
+                String table = m.group(1).toLowerCase(Locale.ROOT);
+                if (schema.table(table) == null) return leftOut.writesDdl(project, separate);
+            }
+        }
+        return false;
+    }
+
+    private static final java.util.regex.Pattern CREATE_TABLE =
+            java.util.regex.Pattern.compile("(?m)^CREATE TABLE (\\S+)");
+
+    /** Whether a table's source - com.acme.shop.Member.phones, or Shop.Member with the domain first - is of theirs. */
+    private boolean ofLeftOut(String source) {
+        String[] words = source.split("[. ]+", -1);
+        for (int i = words.length > 1 ? 1 : 0; i < words.length; i++) {
+            if (words[i].isEmpty() || !Character.isUpperCase(words[i].charAt(0))) continue;
+            for (Part p : parts) if (p.entities.contains(words[i])) return false;
+            if (leftOut.declares(words[i])) return true;
+        }
+        return false;
     }
 
     /**
@@ -670,7 +733,7 @@ final class DdlRun {
             if (!columnsRead(schema, state, stateFile, g)) return;
             if (!namesKept(schema, state, stateFile, g)) return;
         }
-        boolean baseline = System.getProperty(BASELINE) != null && !"false".equals(System.getProperty(BASELINE));
+        boolean baseline = baseline();
         // A history of the project's own straight in migration/ - Spring Boot's default location,
         // classpath:db/migration - is read by Flyway with the folders under it: with more than one
         // database, each database's migrations would run on the other. Whether or not a state is there
@@ -855,6 +918,11 @@ final class DdlRun {
 
     /** -PddlBaseline: the state starts from the model over a Flyway history the project wrote itself. */
     static final String BASELINE = "elasticore.ddl.baseline";
+
+    private static boolean baseline() {
+        String asked = System.getProperty(BASELINE);
+        return asked != null && !"false".equals(asked);
+    }
 
     /** The state, whole or not at all: written beside, then moved over the old one. */
     private void writeState(File stateFile, Schema schema, Group g) throws IOException {

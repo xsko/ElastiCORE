@@ -215,7 +215,7 @@ The generator's own messages and reports name the Gradle commands and settings; 
 **What Maven does differently**
 
 - **Several modules.** Put the plugin in the root POM (`<build><plugins>`). Its first run generates for every module that has
-  a blueprint, before any is compiled; the modules inherit the plugin and pass it over. The same holds for `mvn -pl app` and for
+  a blueprint, one in a `<profile>` that is off too, before any is compiled; the modules pass it over. The same holds for `mvn -pl app` and for
   `mvn` typed in a module's folder. A plugin only in the modules' own POMs generates each module alone, and a type of another
   module is then unknown to it.
 - **A parent that does not list the modules** - a POM beside them that holds the plugin, while another one lists them all -
@@ -2323,6 +2323,30 @@ Whether or not a filter is used, `schema.yml` is **regenerated from all domains*
 - Process only specific domains with `./gradlew elcore -Pdomain=account,order`
 - As a result, code may be generated in several modules
 - The domains of the other modules are skipped completely
+
+### 12.6 A build without some of the modules
+
+A run can also be told of a part of the modules: a subproject that is not included in the Gradle build, or a shorter
+`modules = ['core']`. Since 3.1.0 such a run leaves the modules it was not told about as they are, as `-Pdomain` does with domains.
+
+- Their generated files stay, with the base your edits are merged with. So do the files their domains write into another module (8.2).
+- A file that holds the whole project is not written while it holds a part of theirs: `db/schema-{db}.sql`, the migrations with
+  `schema-state.json`, `schema.yml`, `semantic_model.yml`, `context-map.md`. The migration of a change you make in the
+  modules of this run is written by the next run that has every module.
+- One line at the end of the run says what was left alone, and for which module:
+
+```
+[elcore3] left alone: 16 generated file(s), the DDL (db/), schema.yml - app (shop) has a blueprint and is not among this run's modules; ...
+```
+
+The blueprint on disk is what tells a module that is left out from one that is gone. Delete the domain's blueprint folder, and the
+next run cleans up its files.
+
+A module that has a build of its own now, and keeps its blueprint, is still left out here. To have this project's files without it, delete
+`schema.yml`, `semantic_model.yml` and `context-map.md`; take its tables out of `schema-state.json`, or, without migrations, delete `db/schema-{db}.sql`.
+
+`elcoreDdl --erd` draws the modules of the run and says whose tables are missing. With Maven the modules of every profile are told, also of one that is off.
+Up to 3.1.0-rc5 a run without a module deleted its files and took its tables out of the history, and the next full build created them again.
 
 ---
 

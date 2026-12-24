@@ -19,6 +19,7 @@ import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
+import org.apache.maven.model.Profile;
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -100,10 +101,34 @@ class GeneratorMojoTest {
         MavenProject root = project("", null, "web", "core", "../beside");
         write("web/pom.xml", "<project><modules><module>admin</module><module>../core</module></modules></project>");
         write("core/pom.xml", "<project/>");
-        List<String> found = GeneratorMojo.modulesOf(root).stream()
-                .map(f -> dir.resolve("root").relativize(f.toPath()).toString().replace('\\', '/'))
-                .collect(Collectors.toList());
-        assertEquals(List.of("core", "web", "../beside", "web/admin"), found);
+        assertEquals(List.of("core", "web", "../beside", "web/admin"), modulesOf(root));
+    }
+
+    @Test
+    @DisplayName(
+            "a module of a profile that is off is one of the project's, at every depth, and the root still its holder")
+    void theModulesOfProfiles() throws Exception {
+        MavenProject root = project("", null, "core");
+        root.getModel().addProfile(profile("app"));
+        // The profile that is on: Maven has its modules among the project's own, and once.
+        root.getModel().addProfile(profile("core"));
+        write(
+                "app/pom.xml",
+                "<project><profiles><profile><id>w</id><modules><module>web</module>"
+                        + "<module>${where}</module></modules></profile></profiles></project>");
+        assertEquals(List.of("app", "core", "app/${where}", "app/web"), modulesOf(root));
+
+        // As the POM is written, too: the model Maven worked out may no longer have its profiles.
+        MavenProject read = project("", null, "core");
+        read.setOriginalModel(new Model());
+        read.getOriginalModel().addProfile(profile("app"));
+        assertEquals(List.of("app", "core", "app/${where}", "app/web"), modulesOf(read));
+
+        // mvn in the module's own folder, its profile off: the root's run, not one of the module alone.
+        MavenProject app = project("app", root);
+        hold(app);
+        hold(root);
+        assertSame(root, GeneratorMojo.holderOf(app, PLUGIN));
     }
 
     @Test
@@ -193,6 +218,19 @@ class GeneratorMojoTest {
     }
 
     // ---- the projects
+
+    private List<String> modulesOf(MavenProject project) throws Exception {
+        return GeneratorMojo.modulesOf(project).stream()
+                .map(f -> dir.resolve("root").relativize(f.toPath()).toString().replace('\\', '/'))
+                .collect(Collectors.toList());
+    }
+
+    private static Profile profile(String module) {
+        Profile profile = new Profile();
+        profile.setId(module);
+        profile.addModule(module);
+        return profile;
+    }
 
     private MavenProject project(String path, MavenProject parent, String... modules) throws IOException {
         Model model = new Model();

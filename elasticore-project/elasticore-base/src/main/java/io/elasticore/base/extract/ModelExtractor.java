@@ -682,6 +682,11 @@ public class ModelExtractor {
                     }
                 }
             }
+            // Every domain of the modules this run was told about: a file that holds another module's too stays.
+            io.elasticore.base.model.pub.rules.verify.LeftOutModules leftOut =
+                    new io.elasticore.base.model.pub.rules.verify.LeftOutModules(
+                            new File(roots.get(0)), java.util.Arrays.asList(modules), null);
+            schemaPublisher.leaveWhen(leftOut::keepsSchema);
             try {
                 schemaPublisher.generateSchemaFile(modules[0].trim());
             } catch (Exception e) {
@@ -689,7 +694,18 @@ public class ModelExtractor {
             }
             // The Ossie semantic model beside that schema.yml, as on a single module:
             // a multi-module build that asked for it got no file and no word.
-            exportOssieIfRequested(allContexts, modules[0].trim() + "/" + ConstantParam.PROPERTY_ELCORE_HOME);
+            String blueprint = modules[0].trim() + "/" + ConstantParam.PROPERTY_ELCORE_HOME;
+            if (!schemaPublisher.leftAlone()
+                    && !leftOut.keepsDomainsOf(new File(
+                            blueprint, io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME))) {
+                exportOssieIfRequested(allContexts, blueprint);
+            }
+            if (!leftOut.describe().isEmpty()) {
+                ConsoleLog.printNote("[elcore] left alone: schema.yml, and semantic_model.yml beside it - "
+                        + leftOut.describe() + " has a blueprint and is not among this run's modules; build with it to"
+                        + " bring them up to date, or delete its blueprint to have them cleaned up"
+                        + " (elasticore-env-guide.md 12.6)");
+            }
         }
 
         // Phase 2: Publish code --filtered by -Pdomain when active.
