@@ -99,6 +99,36 @@ refuses every new row until it is dropped or made nullable. A client that linked
 the owning side's key instead. **The 3.0 behaviour:** none in the 3.0 code (the 2.x-compatible output, `output = 'v2'`,
 keeps both columns). A `mappedBy` that names no to-one field back is a DSL warning, and that field keeps its column.
 
+### Value objects: inherited fields and prefixed columns
+
+**Who:** a value object (`@embeddable`) that extends another one or an `@abstract` class, one inside another under `@embedded(prefix)`, and
+JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **What you see:**
+- *Inherited fields are stored.* 3.0 stored none under MyBatis, and under JPA none that come from a value object: no column, `null` in
+  every answer. Now each embedding has their columns (`hall_fee`). The next migration adds them, empty; what was sent before is lost.
+- *An extended value object is `@MappedSuperclass`.* An entity that embeds the parent (`spot: Spot @Embedded`) under Hibernate 6.6 or later
+  (Spring Boot 3.4) had the child's columns and `spot_dtype NOT NULL`, which nothing fills any more: drop them before you deploy, or
+  every insert fails. Only where Hibernate made the table; the project DDL never had them.
+- *Names under a prefix.* Fields from an `@abstract` class and those of a value object inside were stored without the outer prefix. They get
+  it: `memo` is `home_memo`, `lat` is `home_lat`. `ddl-auto: update` makes the new column and leaves the old one with its values.
+- *The override says the whole column.* `@AttributeOverride(name = "fee", column = @Column(name = "hall_fee", precision = 10, scale = 3))`: 3.0
+  named it only, so Hibernate made a `decimal(12.5)` `numeric(38,2)`, which rounds, a `string(500)` 255 characters and a `text` a short one.
+  The project DDL and a schema of your own had them right, and nothing but the text of the class changes there.
+- *A value object inside a value object* in layered JPA is shown, and stored by a create: 3.0 stored it by an update alone. And a part
+  marked `@updatable(false)` keeps its first value under MyBatis and behind a prefix too.
+- *A value object with `@dto` in ddd and hexagonal Java* compiles: the mapper makes it with its constructor. One that also refers to an
+  entity stops the build.
+**What to do:** where Hibernate made the tables, `ddl-auto: update` widens no column and renames none. Do it yourself before the new version
+starts (PostgreSQL shown). Values already rounded to two decimals are lost.
+
+```sql
+ALTER TABLE fair ALTER COLUMN hall_fee TYPE numeric(10,3);     -- decimal and money of more than two decimals
+ALTER TABLE fair ALTER COLUMN hall_note TYPE varchar(500);     -- string longer than 255, and text
+ALTER TABLE store RENAME COLUMN memo TO home_memo;             -- a name that gets its prefix
+ALTER TABLE stop DROP COLUMN spot_dtype;                       -- and the columns of the child it had
+```
+
+**The 3.0 behaviour:** no setting. `output = 'v2'` writes what 2.x writes.
+
 ### Layered states: commands and read-only fields
 
 **Who:** a layered entity (JPA, MyBatis or MongoDB; Java or Kotlin) with `states:` and a service (`@expose` or `@service`)

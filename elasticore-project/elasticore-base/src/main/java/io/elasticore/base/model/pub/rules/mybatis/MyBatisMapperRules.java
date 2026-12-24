@@ -607,6 +607,7 @@ public class MyBatisMapperRules implements CodeRules {
                 sets.add(MyBatisSql.column(f) + " = " + param(e, f, f.name()));
             } else if (MyBatisSql.isEmbedded(e, f)) {
                 for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
+                    if (!MyBatisSql.updatable(p.field)) continue;
                     sets.add(p.column + " = " + param(e, p.field, f.name() + "." + p.field.name()));
                 }
             } else if (MyBatisSql.isToOne(e, f) && e.related(f.coreItemType()) != null

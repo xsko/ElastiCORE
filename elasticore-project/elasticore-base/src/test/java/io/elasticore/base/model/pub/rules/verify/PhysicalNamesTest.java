@@ -254,6 +254,55 @@ public class PhysicalNamesTest {
             "",
             ENUM);
 
+    private static final String VALUES = String.join(
+            "\n",
+            "entity:",
+            "  Base:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      zipCode: string(10)",
+            "  Home:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      city: string(50)",
+            "  Address:",
+            "    meta: entity @embeddable @extend(Base)",
+            "    fields:",
+            "      memo: string(50)",
+            "      home: Home @embedded(created)",
+            "  CrmQuote:",
+            "    meta: entity @root @editable @expose(20) @index(columnList=\"home_zip_code\")",
+            "    fields:",
+            "      quoteId: long @id @sequence",
+            "      home: Address @embedded(home)",
+            "");
+
+    @Test
+    @DisplayName("a value's inherited fields and those of a value inside it are named, checked and indexed as its own")
+    public void theFieldsOfAValue() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        naming(WORDS);
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", VALUES)) {
+            String entity = p.file("CrmQuote");
+            assertTrue(
+                    entity.contains("name = \"zipCode\", column = @Column(name = \"hm_zip_cd\", length = 10)"), entity);
+            assertTrue(
+                    entity.contains("name = \"home.city\", column = @Column(name = \"hm_crt_city\", length = 50)"),
+                    entity);
+            assertTrue(entity.contains("columnList = \"hm_zip_cd\""), entity);
+            String ddl = p.named("schema-h2.sql");
+            assertTrue(ddl.contains("    hm_zip_cd VARCHAR(10)") && ddl.contains("    hm_crt_city VARCHAR(50)"), ddl);
+        }
+        // Two fields on one column, one of them inherited by the value.
+        String twice = VALUES.replace(
+                        "      home: Address @embedded(home)\n",
+                        "      home: Address @Embedded\n      zip: string(10) @column(zip_cd)\n")
+                .replace(" @index(columnList=\"home_zip_code\")", "");
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", twice)) {
+            assertTrue(p.failures.toString().contains("are both the column zip_cd"), p.failures.toString());
+        }
+    }
+
     @Test
     @DisplayName("JPA: a code, a prefix, a join table and a list of codes; the DDL has them as the entity does")
     public void whatOnlyTheDictionaryNames() throws Exception {

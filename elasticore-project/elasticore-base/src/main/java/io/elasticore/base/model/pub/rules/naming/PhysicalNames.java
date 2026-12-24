@@ -12,6 +12,7 @@ import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.port.Port;
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.RulesConfig;
+import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
 import io.elasticore.base.model.pub.rules.schema.Column;
 import io.elasticore.base.model.pub.rules.schema.Database;
@@ -552,7 +553,7 @@ public final class PhysicalNames {
             if (target == null) {
                 out.add(new Mapped(f.getName(), f, columnOf(f), before.get(f)));
             } else if (embeddable(target)) {
-                for (Field p : fieldsOf(target)) if (isValue(p)) out.add(part(f, p));
+                for (ValuePart p : ValuePart.of(target, entities::get)) if (isValue(p.field)) out.add(part(f, p));
             } else if (holdsKey(f) && explicit(f) != null) {
                 out.add(new Mapped(f.getName(), f, explicit(f), before.get(f)));
             }
@@ -561,12 +562,19 @@ public final class PhysicalNames {
     }
 
     /** One column of an embedded value: its own, or behind the relation's prefix. */
-    private Mapped part(Field f, Field p) {
-        String path = f.getName() + "." + p.getName();
-        String prefix = prefixOf(f);
-        if (prefix == null) return new Mapped(path, p, columnOf(p), before.get(p));
-        String was = prefixes.get(f) + "_" + StringUtils.camelToSnake(p.getName());
-        return new Mapped(path, p, prefix + "_" + p.getEmbeddedColumn(), Collections.singletonList(was));
+    private Mapped part(Field f, ValuePart part) {
+        Field p = part.field;
+        String path = f.getName() + "." + part.path;
+        String now = part.prefixed(prefixOf(f));
+        if (now == null) return new Mapped(path, p, columnOf(p), before.get(p));
+        // The prefixes it had: this relation's, and those of the values inside on the way to it.
+        StringBuilder was = new StringBuilder();
+        if (prefixes.get(f) != null) was.append(prefixes.get(f)).append('_');
+        for (Field inside : part.through) {
+            if (prefixes.get(inside) != null) was.append(prefixes.get(inside)).append('_');
+        }
+        was.append(StringUtils.camelToSnake(p.getName()));
+        return new Mapped(path, p, now, Collections.singletonList(was.toString()));
     }
 
     private List<Field> inItsTable(Entity e) {

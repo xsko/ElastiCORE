@@ -42,10 +42,12 @@ public class DddKotlinValueObjectRules implements CodeRules,
         SourceCode c = ctx(e);
         c.requireSyntax(Syntax.KOTLIN, "kt-value-object");
 
-        if (e.fields().isEmpty()) return;
+        // Those it inherits are values of it as well.
+        java.util.List<FieldSpec> values = io.elasticore.base.model.pub.rules.ddd.DddValueObjectRules.values(e);
+        if (values.isEmpty()) return;
 
         StringList names = StringList.create(", ");
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : values) {
             names.add(f.name());
         }
 
@@ -78,7 +80,7 @@ public class DddKotlinValueObjectRules implements CodeRules,
     /** One property per line, so a wide value object stays readable. */
     private String comparisons(EntitySpec e) {
         StringList lines = StringList.create(String.format("%n            && "));
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : io.elasticore.base.model.pub.rules.ddd.DddValueObjectRules.values(e)) {
             lines.add(String.format("%s == other.%s", f.name(), f.name()));
         }
         return lines.toString();

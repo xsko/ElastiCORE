@@ -8,6 +8,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.util.StringUtils;
 
 import java.util.Locale;
@@ -261,15 +262,24 @@ public class JpaEntityBaseRules implements CodeRules {
         String prefix = f.dslValueAny("embedded.prefix", "embedded");
         if (prefix == null || prefix.isEmpty()) return;
 
-        java.util.List<String> names = e.embeddableFieldNames(f.coreItemType());
-        if (names.isEmpty()) return;
+        // 2.x names the value's own fields alone, and says nothing of them but the name.
+        java.util.List<ValuePart> parts =
+                ctx(e).compatible() ? java.util.Collections.<ValuePart>emptyList() : e.valueParts(f.coreItemType());
+        java.util.List<String> names =
+                parts.isEmpty() ? e.embeddableFieldNames(f.coreItemType()) : java.util.Collections.<String>emptyList();
+        if (names.isEmpty() && parts.isEmpty()) return;
 
         ctx(e).addImport(JPA, "AttributeOverride");
         ctx(e).addImport(JPA, "Column");
 
         java.util.List<AnnoCode> overrides = new java.util.ArrayList<AnnoCode>();
+        for (ValuePart part : parts) {
+            overrides.add(attributeOverride(part.path, columnBehind(e, part, prefix)));
+            sayFormula(e, f, part, parts, prefix);
+        }
         for (String name : names) {
-            overrides.add(attributeOverride(e, f.coreItemType(), name, prefix));
+            String column = String.format("%s_%s", prefix, e.embeddedColumn(f.coreItemType(), name));
+            overrides.add(attributeOverride(name, AnnoCode.of(JPA, "Column").val("name", column)));
         }
 
         // 2.x writes the separating comma ahead of the next entry rather than
@@ -279,19 +289,62 @@ public class JpaEntityBaseRules implements CodeRules {
     }
 
     /**
-     * One @AttributeOverride(name = ..., column = @Column(name = ...)) entry. The column replaces the field's own, so
-     * an encrypted field's says what its own does of the ciphertext - the length, or a long text's definition -
-     * or Hibernate would make the column 255 characters long.
+     * The column of a value's field behind the prefix. It replaces the field's own @Column, so it says what that one
+     * says: by the name alone Hibernate made a decimal(12.5) numeric(38,2), which rounds what is stored, and an
+     * encrypted column 255 characters long. Not that it is required or unique, which no prefixed column has been: NOT
+     * NULL would refuse a row without the value. A relation and a formula have no such column.
      */
-    private AnnoCode attributeOverride(EntitySpec e, String typeName, String fieldName, String prefix) {
-        AnnoCode column = AnnoCode.of(JPA, "Column")
-                .val("name", String.format("%s_%s", prefix, e.embeddedColumn(typeName, fieldName)));
-        FieldSpec encrypted = e.encryptedPart(typeName, fieldName);
-        if (encrypted != null && !ctx(e).compatible() && encrypted.isStringType()) {
-            if (EncryptRules.longText(encrypted)) columnDefinition(column, encrypted);
-            else column.val("length", EncryptRules.columnLength(encrypted));
+    private AnnoCode columnBehind(EntitySpec e, ValuePart part, String prefix) {
+        String name = part.prefixed(prefix);
+        FieldSpec f = part.in(e);
+        if (f.isEntityRef() || f.hasDsl("formula"))
+            return AnnoCode.of(JPA, "Column").val("name", name);
+        return column(e, f, name, false, false);
+    }
+
+    /** A word of SQL that names no column of another table (o.city) and is not inside a text ('city'). */
+    private static final java.util.regex.Pattern SQL_WORD =
+            java.util.regex.Pattern.compile("'(?:[^']|'')*'|(?<![\\w.])([A-Za-z_]\\w*)(?![\\w.(])");
+
+    /**
+     * A @formula is SQL over the columns as the value has them, and the prefix renames those: upper(city) then reads
+     * the column city of the row - another value's, or none - and not home_city. Said, not refused: the same word may
+     * be a column of a table the formula selects from.
+     */
+    private static void sayFormula(
+            EntitySpec e, FieldSpec f, ValuePart formula, java.util.List<ValuePart> parts, String prefix) {
+        String sql = formula.in(e).dslValueAny("formula");
+        // MyBatis and MongoDB read no formula at all.
+        if (sql == null
+                || io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return;
+        java.util.Set<String> words = new java.util.HashSet<String>();
+        java.util.regex.Matcher m = SQL_WORD.matcher(sql);
+        while (m.find()) if (m.group(1) != null) words.add(m.group(1).toLowerCase(Locale.ROOT));
+        for (ValuePart part : parts) {
+            FieldSpec column = part.in(e);
+            if (column.hasDsl("formula") || column.isEntityRef()) continue;
+            String own = column.dbColumnName() == null ? part.field.getEmbeddedColumn() : column.dbColumnName();
+            if (!words.contains(own.toLowerCase(Locale.ROOT))) continue;
+            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s.%s @embedded(%s): the @formula of %s.%s reads the column %s, which is %s here - the formula"
+                            + " does not follow the prefix. Put the formula on %s, or embed the value without a prefix.",
+                    e.domainClassName(),
+                    e.getName(),
+                    f.name(),
+                    prefix,
+                    f.typeName(),
+                    formula.path,
+                    own,
+                    part.prefixed(prefix),
+                    e.getName()));
+            return;
         }
-        return AnnoCode.of(JPA, "AttributeOverride").val("name", fieldName).val("column", column);
+    }
+
+    /** One @AttributeOverride(name = ..., column = @Column(name = ...)) entry. */
+    private static AnnoCode attributeOverride(String path, AnnoCode column) {
+        return AnnoCode.of(JPA, "AttributeOverride").val("name", path).val("column", column);
     }
 
     /** A long text's column type: the one the field names, or TEXT and LONGTEXT as it says. */
@@ -356,7 +409,6 @@ public class JpaEntityBaseRules implements CodeRules {
     void column(EntitySpec e, FieldSpec f) {
         if (f.isEntityRef()) return;
 
-        boolean isEnum = !f.isList() && e.isKnownEnum(f.coreItemType());
         String formula = f.dslValueAny("formula");
 
         // A formula is not a column. Hibernate reads @Column first and then
@@ -369,26 +421,42 @@ public class JpaEntityBaseRules implements CodeRules {
             return;
         }
 
-        AnnoCode col = AnnoCode.of(JPA, "Column");
+        // A value type embedded somewhere without being required keeps its columns
+        // nullable: its required fields are checked when the value is sent (the DTO),
+        // and a NOT NULL column would refuse every row that has no such value.
+        boolean optionalValue = !ctx(e).compatible() && e.hasMeta("embeddable") && e.embeddedOptionally(e.getName());
+        boolean unique = f.hasDsl("unique") && !"false".equals(f.dslValue("unique"));
+        AnnoCode col = column(e, f, f.dbColumnName(), f.required() && !optionalValue, unique);
 
-        String dbName = f.dbColumnName();
+        // 2.x emits no @Column at all when it collected no attribute, which is
+        // the case for a List<Enum> element collection.
+        if (!col.isEmpty()) {
+            ctx(e).field(f).merge(col);
+        } else if (ctx(e).compatible()
+                && !f.isList()
+                && e.isKnownEnum(f.coreItemType())
+                && !e.enumDbLength(f.coreItemType()).isEmpty()) {
+            // 2.x keeps the enum's db length in a second bucket, consulted only
+            // when nothing else was said about the column: a required enum, or one
+            // with a column name, got the default length 255. The 3.0 code gives
+            // the column its length whatever else is said about it.
+            ctx(e).field(f).merge(AnnoCode.of(JPA, "Column").valRaw("length", "%s", e.enumDbLength(f.coreItemType())));
+        }
+
+        if (f.hasDsl("lob")) large(e, f);
+    }
+
+    /** What the DSL says of the field's column, under the name given - its own, or one behind a prefix (columnBehind). */
+    private AnnoCode column(EntitySpec e, FieldSpec f, String dbName, boolean notNull, boolean unique) {
+        boolean isEnum = !f.isList() && e.isKnownEnum(f.coreItemType());
+        AnnoCode col = AnnoCode.of(JPA, "Column");
         if (dbName != null) {
             col.val("name", dbName);
         }
 
         columnDefinition(col, f);
-        // A value type embedded somewhere without being required keeps its columns
-        // nullable: its required fields are checked when the value is sent (the DTO),
-        // and a NOT NULL column would refuse every row that has no such value.
-        boolean optionalValue = !ctx(e).compatible() && e.hasMeta("embeddable") && e.embeddedOptionally(e.getName());
-        col.valIf(f.required() && !optionalValue, "nullable", false)
-           .valIf("false".equals(f.dslValue("updatable")), "updatable", false);
+        col.valIf(notNull, "nullable", false).valIf("false".equals(f.dslValue("updatable")), "updatable", false);
 
-        // 2.x keeps the enum's db length in a second bucket, consulted only
-        // when nothing else was said about the column: a required enum, or one
-        // with a column name, got the default length 255. The 3.0 code gives
-        // the column its length whatever else is said about it.
-        String enumLen = null;
         boolean lengthDefined = false;
         if (f.hasDsl(EncryptRules.ENCRYPT) && !ctx(e).compatible() && f.isStringType()) {
             // The column holds the ciphertext of the declared length, which the DTO still checks.
@@ -399,10 +467,7 @@ public class JpaEntityBaseRules implements CodeRules {
             lengthDefined = true;
         } else if (isEnum) {
             String len = e.enumDbLength(f.coreItemType());
-            if (!len.isEmpty()) {
-                if (ctx(e).compatible()) enumLen = len;
-                else col.valRaw("length", "%s", len);
-            }
+            if (!len.isEmpty() && !ctx(e).compatible()) col.valRaw("length", "%s", len);
         }
         if ((f.isBigDecimal() || f.isMoney()) && f.hasPrecisionScale()) {
             col.val("precision", f.precision());
@@ -412,8 +477,7 @@ public class JpaEntityBaseRules implements CodeRules {
             if (guessed != null) col.valRaw("length", "%s", guessed);
         }
 
-        String unique = f.dslValue("unique");
-        if (f.hasDsl("unique") && !"false".equals(unique)) {
+        if (unique) {
             col.valRaw("unique", "true");
         }
         if (f.hasDsl("discriminator")) {
@@ -423,17 +487,7 @@ public class JpaEntityBaseRules implements CodeRules {
         if (f.hasDsl(SoftDelete.DELETED) && !ctx(e).compatible()) {
             col.valRaw("insertable", "false").valRaw("updatable", "false");
         }
-
-        // 2.x emits no @Column at all when it collected no attribute, which is
-        // the case for a List<Enum> element collection.
-        // The enum's db length only speaks when nothing else did.
-        if (!col.isEmpty()) {
-            ctx(e).field(f).merge(col);
-        } else if (enumLen != null) {
-            ctx(e).field(f).merge(AnnoCode.of(JPA, "Column").valRaw("length", "%s", enumLen));
-        }
-
-        if (f.hasDsl("lob")) large(e, f);
+        return col;
     }
 
     /**

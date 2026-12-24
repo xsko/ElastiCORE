@@ -4337,6 +4337,12 @@ public final class RulesGenRunner {
             }
             // The shape of a value object the server's DTOs carry inline.
             if (entity.getMetaInfo().hasMetaAnnotation("embeddable") && SpecFactory.valueObjectsInDto()) {
+                // One interface with every value, those it inherits after its own, as its JSON has them.
+                java.util.Set<String> own = new java.util.HashSet<String>();
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) own.add(f.name());
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.allFields()) {
+                    if (own.add(f.name())) spec.addField(f.raw());
+                }
                 emit(spec, "valueObject", target("", name), "jpa-dto-file-ts");
             }
             return;

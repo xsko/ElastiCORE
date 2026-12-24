@@ -758,7 +758,6 @@ public final class JpaSchemaReader {
                 return out;
             }
             Map<String, String> names = new HashMap<String, String>();
-            if (overrides != null) names.putAll(overrides);
             for (OrmMapping.Anno ov : overrideAnnos(f)) {
                 Object col = ov.arg("column");
                 String attr = text(ov.arg("name"), null);
@@ -766,17 +765,26 @@ public final class JpaSchemaReader {
                     names.put(attr, text(((OrmMapping.Anno) col).arg("name"), attr));
                 }
             }
+            // What the value around it says of its columns (geo.lat) comes before its own.
+            if (overrides != null) names.putAll(overrides);
             boolean required = f.has("NotNull") || f.has("EmbeddedId");
-            for (JField p : type.fields) {
-                OrmMapping.Anno pc = p.anno("Column");
-                // The part's own @Column(nullable = false) is Hibernate's NOT NULL wherever the value is;
-                // its Bean Validation @NotNull only where the value itself is required.
-                boolean explicit = pc != null && "false".equals(String.valueOf(pc.arg("nullable")));
-                for (Mapped m : columns(type, p, "", null)) {
-                    String name = names.containsKey(p.name) ? physical(names.get(p.name)) : m.column.name;
-                    Column col = m.column.named(name);
-                    if (!required && !explicit) col = col.nullable(true);
-                    out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited));
+            // Its own fields and those of the mapped superclasses above it, the uppermost first, as an entity's.
+            List<JClass> chain = new ArrayList<JClass>();
+            for (JClass x = type; x != null; x = superOf(x)) {
+                if (x == type || "mapped".equals(x.kind)) chain.add(0, x);
+            }
+            for (JClass x : chain) {
+                for (JField p : x.fields) {
+                    OrmMapping.Anno pc = p.anno("Column");
+                    // The part's own @Column(nullable = false) is Hibernate's NOT NULL wherever the value is;
+                    // its Bean Validation @NotNull only where the value itself is required.
+                    boolean explicit = pc != null && "false".equals(String.valueOf(pc.arg("nullable")));
+                    for (Mapped m : columns(x, p, "", within(names, p.name))) {
+                        String name = names.containsKey(p.name) ? physical(names.get(p.name)) : m.column.name;
+                        Column col = m.column.named(name);
+                        if (!required && !explicit) col = col.nullable(true);
+                        out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited));
+                    }
                 }
             }
             return out;
@@ -804,6 +812,15 @@ public final class JpaSchemaReader {
         OrmMapping.Anno c = f.anno("Comment");
         String text = c == null ? null : text(c.arg("value"), null);
         return text == null || text.trim().isEmpty() ? null : text.replaceAll("\\\\([\"\\\\$])", "$1");
+    }
+
+    /** The columns an override names inside the field, by their path from it: lat for geo.lat. */
+    private static Map<String, String> within(Map<String, String> names, String field) {
+        Map<String, String> out = new HashMap<String, String>();
+        for (Map.Entry<String, String> e : names.entrySet()) {
+            if (e.getKey().startsWith(field + ".")) out.put(e.getKey().substring(field.length() + 1), e.getValue());
+        }
+        return out;
     }
 
     private static List<OrmMapping.Anno> overrideAnnos(JField f) {

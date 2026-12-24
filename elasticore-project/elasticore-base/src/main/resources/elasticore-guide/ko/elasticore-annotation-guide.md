@@ -254,6 +254,38 @@ DTO 와 embeddable 자신의 DTO 도 그렇게 담습니다. `@dto` 가 없으�
 - 필수로 담는 표시는 `!`, `@required`, `@nn` 입니다. 늘 필수로만 담는 값 객체(`card: Card! @Embedded`,
   `card: Card @Embedded @required`)는 지금처럼 NOT NULL 입니다.
 
+**접두어.** `hall: Site @embedded(hall)` 은 값의 모든 컬럼 앞에 `hall_` 을 붙입니다. 그래서 한 엔티티가 같은 값 객체를 두 번
+가질 수 있습니다. 이때 컬럼 이름은 `@column` 과 상관없이 필드 이름을 따릅니다(`hall_zip_code`). 길이, 정밀도, 컬럼 정의는 그대로입니다
+(3.1.0. 전에는 Hibernate 가 테이블을 만드는 JPA 프로젝트에서 사라졌습니다). `@formula` 안까지는 접두어가 닿지 않습니다: 값의 컬럼을
+읽는 수식은 DSL 경고가 나오므로 엔티티에 두세요.
+
+**다른 값 객체**나 `@abstract` 클래스를 **상속한 값 객체**는 물려받은 필드도 자기 필드처럼 저장하고, 접두어를 붙이고, 응답에 싣습니다. JPA,
+MyBatis, MongoDB, Java 와 Kotlin 모두 같습니다(3.1.0. 전에는 JPA 가 값 객체에서 물려받은 것을, MyBatis 가 물려받은 것 전부를 저장하지 않았습니다):
+```yaml
+Spot:
+  meta: entity @embeddable
+  fields:
+    fee: money(10.3)
+
+Site:
+  meta: entity @embeddable @extend(Spot)
+  fields:
+    city: string(50)
+
+Fair:
+  meta: entity @root @editable @expose(20)
+  fields:
+    fairId: long @id @sequence
+    hall: Site @embedded(hall)     # hall_city, hall_fee
+    kiosk: Spot @embedded(kiosk)   # kiosk_fee
+```
+JPA 에서 부모(`Spot`)는 `@MappedSuperclass` 로 생성됩니다. JPA 는 그런 클래스에서만 필드를 물려받습니다. 부모만 따로 담는 것도 그대로 됩니다.
+ddd·hexagonal Java 에서는 값 객체를 한 번에 만듭니다: `new Site(city, fee)` - 자기 필드가 먼저, 물려받은 필드가 뒤입니다.
+`site.withFee(...)` 는 `Site` 를 돌려줍니다. 테이블이 있는 엔티티를 상속한 값 객체는 MyBatis 에서 빌드가 멈춥니다.
+
+**값 객체 안의 값 객체**(`Site` 의 `geo: Geo @Embedded`)는 JSON 에서는 객체 안의 객체이고, 테이블에서는 같은 행의 컬럼입니다. 두 접두어가
+모두 붙습니다: `hall_lat`, 그리고 `pos: Geo @embedded(pos)` 는 `hall_pos_lat`. JPA 와 MongoDB 에서 되고, MyBatis 는 빌드가 멈춥니다.
+
 > **주의**: 값 객체는 통째로 교체됩니다. 응답에 없는 `@writeonly` 필드를 가진 값 객체를 읽어서
 > 그대로 다시 저장하면 그 필드는 비어서 옵니다 - 필수면 400, 선택이면 null 로 저장됩니다.
 > 카드처럼 **생성할 때만 받는 값**에 쓰고, 수정이 필요하면 값 전체를 다시 받으세요.
@@ -2968,7 +3000,7 @@ Customer:
 - 값 객체(`@embeddable`)의 필드도 같은 방식으로, 값이 박히는 자리마다 암호화해 저장합니다
   (`buyer: Contact @Embedded`, `receiver: Contact @embedded(rcv)`): 필드에 컨버터나 타입 핸들러가 붙고 컬럼은 암호문만큼 깁니다 -
   `string(20)` 과 `string(100)` 은 147 과 575, `rcv_phone`, `rcv_email` 도 같습니다: `@embedded(접두어)` 의 `@AttributeOverride` 가
-  컬럼 이름과, 암호화 필드는 길이(`text` 필드는 `columnDefinition`)도 적습니다. 오버라이드는 필드 자신의 `@Column` 을 대체하므로
+  필드 자신의 `@Column` 이 말하는 것을 길이까지(`text` 필드는 `columnDefinition`) 그대로 적습니다. 오버라이드가 그것을 대체하므로
   적지 않으면 Hibernate 가 컬럼을 255자로 만듭니다. 값 객체에는 아직 블라인드 인덱스가 없어 그 필드는 검색하지 않습니다:
   `phoneBidx` 도 `indexEncrypted()` 도 없고, 값 객체 자신의 검색 DTO, TypeScript 클라이언트의 검색 타입, 그것을 담은
   엔티티의 정렬이 그 필드를 뺍니다. 로더가 `@dto` 값 객체의 필드에 붙이는 것(`autosearch`)은 검색이 아닙니다:

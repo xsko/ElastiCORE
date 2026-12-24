@@ -288,7 +288,7 @@ public class EmbeddedDtoFieldTest {
         // The explicit @dtype field (billAddr) is written back the same way: both are values, not relations.
         for (String field : new String[] {"FromAddr", "ToAddr", "BillAddr"}) {
             String read = "setVal(from.get" + field + "(), to::set" + field + ", isSkipNull, ";
-            assertTrue(toDto.contains(read + "e->toDTO(e,c));"), toDto);
+            assertTrue(toDto.contains(read + "e->toDTO(e,c!=null?c.forValue():null));"), toDto);
             assertMergedInto(toEntity, field, "Address", "", false);
             assertMergedInto(toEntityEm, field, "Address", "", true);
         }
@@ -319,7 +319,7 @@ public class EmbeddedDtoFieldTest {
                 "fun mapping(from: ShipmentDTO?, to: Shipment?, isSkipNull: Boolean, c: MappingContext?, em: EntityManager?)");
         for (String field : new String[] {"fromAddr", "toAddr"}) {
             String read = "setVal(from." + field + ", { v -> to." + field + " = v }, isSkipNull, ";
-            assertTrue(toDto.contains(read + "{ e -> toDTO(e,c) })"), toDto);
+            assertTrue(toDto.contains(read + "{ e -> toDTO(e,c?.forValue()) })"), toDto);
             assertKotlinMergedInto(toEntity, field, "", false);
             assertKotlinMergedInto(toEntityEm, field, "", true);
         }
@@ -336,7 +336,8 @@ public class EmbeddedDtoFieldTest {
                 method.contains("if(to.get" + field + "() == null) to.set" + field + "(new " + value + "());"), method);
         assertTrue(
                 method.contains(mapper + "mapping(from.get" + field + "(), to.get" + field
-                        + "(), isSkipNull, c!=null?c.getChild():null" + (withEntityManager ? ", em" : "") + ");"),
+                        + "(), isSkipNull, c!=null?c.forValue().getChild():null" + (withEntityManager ? ", em" : "")
+                        + ");"),
                 method);
         assertFalse(method.contains("to::set" + field + ", isSkipNull, e->"), method);
     }
@@ -345,8 +346,8 @@ public class EmbeddedDtoFieldTest {
         assertTrue(method.contains("if(from." + field + " != null){"), method);
         assertTrue(method.contains("if(to." + field + " == null) to." + field + " = Address()"), method);
         assertTrue(
-                method.contains(mapper + "mapping(from." + field + ", to." + field + ", isSkipNull, c?.getChild()"
-                        + (withEntityManager ? ", em" : "") + ")"),
+                method.contains(mapper + "mapping(from." + field + ", to." + field
+                        + ", isSkipNull, c?.forValue()?.getChild()" + (withEntityManager ? ", em" : "") + ")"),
                 method);
         assertFalse(method.contains("{ v -> to." + field + " = v }, isSkipNull, { e -> toEntity"), method);
     }
@@ -475,7 +476,7 @@ public class EmbeddedDtoFieldTest {
         assertTrue(
                 body(mapper, "mapping(Shipment from, ShipmentDTO to, boolean isSkipNull, MappingContext c)")
                         .contains(
-                                "setVal(from.getFromAddr(), to::setFromAddr, isSkipNull, e->CommonMapper.toDTO(e,c));"),
+                                "setVal(from.getFromAddr(), to::setFromAddr, isSkipNull, e->CommonMapper.toDTO(e,c!=null?c.forValue():null));"),
                 mapper);
         assertMergedInto(
                 body(mapper, "mapping(ShipmentDTO from, Shipment to, boolean isSkipNull, MappingContext c)"),

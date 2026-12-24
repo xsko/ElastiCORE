@@ -99,6 +99,36 @@ NULL 을 허용하기 전까지 새 행을 모두 거절합니다. 반대편 DTO
 소유 쪽 키를 보냅니다. **3.0 의 동작:** 3.0 코드에는 없습니다(2.x 호환 출력 `output = 'v2'` 는
 컬럼 둘을 유지합니다). 되돌아오는 to-one 필드를 가리키지 않는 `mappedBy` 는 DSL 경고이고, 그 필드는 자기 컬럼을 유지합니다.
 
+### 값 객체: 물려받은 필드와 접두어 컬럼 (Value objects: inherited fields and prefixed columns)
+
+**누구:** 다른 값 객체나 `@abstract` 클래스를 상속한 값 객체(`@embeddable`), `@embedded(접두어)` 아래에 다른 값 객체를 담은 값 객체, 그리고
+Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(접두어)`. **보이는 것:**
+- *물려받은 필드가 저장됩니다.* 3.0 은 MyBatis 에서는 전부, JPA 에서는 값 객체에서 물려받은 것을 저장하지 않았습니다: 컬럼이 없고 응답은 늘
+  `null` 이었습니다. 이제 담는 곳마다 컬럼이 생깁니다(`hall_fee`). 다음 마이그레이션이 빈 컬럼을 추가하며, 전에 보낸 값은 남아 있지 않습니다.
+- *상속된 값 객체는 `@MappedSuperclass` 입니다.* Hibernate 6.6 (Spring Boot 3.4) 부터는 부모를 담은 엔티티(`spot: Spot @Embedded`)에 자식의
+  컬럼과 `spot_dtype NOT NULL` 이 생겼습니다. 이제 아무도 채우지 않으므로 배포 전에 지우세요. 그대로 두면 insert 가 모두 실패합니다.
+  Hibernate 가 만든 테이블에만 있고, 프로젝트 DDL 에는 없던 컬럼입니다.
+- *접두어가 붙는 이름.* `@abstract` 클래스에서 온 필드와 안쪽 값 객체의 필드는 바깥 접두어 없이 저장되었습니다. 이제 붙습니다:
+  `memo` 는 `home_memo`, `lat` 은 `home_lat`. `ddl-auto: update` 는 새 컬럼을 만들고 옛 컬럼을 값과 함께 남겨 둡니다.
+- *오버라이드가 컬럼 전체를 말합니다.* `@AttributeOverride(name = "fee", column = @Column(name = "hall_fee", precision = 10, scale = 3))`. 3.0 은
+  이름만 적어서 Hibernate 가 `decimal(12.5)` 를 반올림되는 `numeric(38,2)` 로, `string(500)` 과 `text` 를 255자로 만들었습니다.
+  프로젝트 DDL 과 직접 만든 스키마는 원래 맞았고, 거기서는 클래스의 글자만 바뀝니다.
+- *값 객체 안의 값 객체*가 layered JPA 의 응답에 실리고 생성 요청으로도 저장됩니다: 3.0 은 수정 요청으로만 저장했습니다. 그리고
+  `@updatable(false)` 인 필드는 MyBatis 에서도, 접두어가 붙어도 처음 값을 지킵니다.
+- *ddd·hexagonal Java 의 `@dto` 값 객체*가 컴파일됩니다: 매퍼가 생성자로 만듭니다. 엔티티까지 참조하는 값 객체라면
+  빌드가 멈춥니다.
+**할 일:** Hibernate 가 만든 테이블에서 `ddl-auto: update` 는 컬럼을 넓히지도, 이름을 바꾸지도 않습니다. 새 버전을 시작하기 전에 직접
+바꾸세요(PostgreSQL 예). 이미 소수 둘째 자리로 반올림된 값은 되살릴 수 없습니다.
+
+```sql
+ALTER TABLE fair ALTER COLUMN hall_fee TYPE numeric(10,3);     -- 소수가 두 자리보다 많은 decimal 과 money
+ALTER TABLE fair ALTER COLUMN hall_note TYPE varchar(500);     -- 255자보다 긴 string, 그리고 text
+ALTER TABLE store RENAME COLUMN memo TO home_memo;             -- 접두어가 붙는 이름
+ALTER TABLE stop DROP COLUMN spot_dtype;                       -- 함께 있던 자식의 컬럼도
+```
+
+**3.0 의 동작:** 설정은 없습니다. `output = 'v2'` 는 2.x 가 쓰는 대로 씁니다.
+
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 
 **누구:** `states:` 와 서비스(`@expose` 또는 `@service`)가 있는 레이어드 엔티티(JPA, MyBatis, MongoDB; Java, Kotlin)

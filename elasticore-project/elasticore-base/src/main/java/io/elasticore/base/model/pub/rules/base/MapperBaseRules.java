@@ -265,7 +265,8 @@ public class MapperBaseRules implements CodeRules {
         Syntax syntax = code.syntax();
         String sent = syntax.getter("from", f.name());
         String held = syntax.getter("to", f.name());
-        String child = syntax == Syntax.KOTLIN ? "c?.getChild()" : "c!=null?c.getChild():null";
+        // A context of its own, at the depth of the row: the value is a part of it (MappingContext.forValue).
+        String child = syntax == Syntax.KOTLIN ? "c?.forValue()?.getChild()" : "c!=null?c.forValue().getChild():null";
         String made = syntax.statement(syntax.setter("to", f.name(), syntax.newInstance(f.typeName(), "")));
         String readAsNew = JsonViews.readAsNew(read.dslValue("dtype"), sent);
         boolean defaults = DtoDefaults.hasCreateDefaults(read.dslValue("dtype"), f.typeName());
@@ -821,9 +822,17 @@ public class MapperBaseRules implements CodeRules {
                         withEntityManager ? ",em" : ""));
             }
             String method = toDto ? "toDTO" : "toEntity";
-            return Conversion.of(method, toDto ? String.format("%stoDTO(e,c)", mapper)
-                    : (withEntityManager ? String.format("%stoEntity(e,c,em)", mapper)
-                                         : String.format("%stoEntity(e,c)", mapper)));
+            // A value lies in the columns of its row, and takes no level of the nesting a row does (MappingContext).
+            boolean value = !ctx(e).compatible()
+                    && (embeddable(e, f.typeName()) || embeddable(e, e.dtoTemplateEntity(checkType)));
+            String c = !value ? "c" : ctx(e).syntax() == Syntax.KOTLIN ? "c?.forValue()" : "c!=null?c.forValue():null";
+            return Conversion.of(
+                    method,
+                    toDto
+                            ? String.format("%stoDTO(e,%s)", mapper, c)
+                            : (withEntityManager
+                                    ? String.format("%stoEntity(e,%s,em)", mapper, c)
+                                    : String.format("%stoEntity(e,%s)", mapper, c)));
         }
 
         // An enum needs no conversion; anything else has no mapper to call.

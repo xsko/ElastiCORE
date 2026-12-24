@@ -3287,7 +3287,8 @@ public final class SpecFactory {
      * An embedding is required only when the field says so - "!", @required
      * or @nn, the words FieldSpec.required reads. A value inside a value
      * embedded optionally is optional too, required inside it or not: when the
-     * outer one is absent, so are the inner one's columns.
+     * outer one is absent, so are the inner one's columns. So is a value the
+     * optional one extends: its fields are columns of the same value.
      */
     private static java.util.Set<String> optionalAmong(java.util.List<Entity> entities) {
         java.util.Set<String> optional = new java.util.HashSet<String>();
@@ -3312,6 +3313,8 @@ public final class SpecFactory {
                     String type = embeddedType(f, embeddables);
                     if (type != null && optional.add(type)) grew = true;
                 }
+                String parent = extendOf(embeddables.get(outer));
+                if (parent != null && embeddables.containsKey(parent) && optional.add(parent)) grew = true;
             }
         }
         return optional;
@@ -4118,15 +4121,18 @@ public final class SpecFactory {
             ModelComponentItems<Field> fields = candidate.getItems();
             for (int j = 0; j < fields.size(); j++) {
                 names.add(fields.get(j).getName());
-                if (fields.get(j).hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT)) {
-                    spec.knownEncryptedPart(candidate.getIdentity().getName(), fields.get(j));
-                }
                 spec.knownEmbeddedColumn(
                         candidate.getIdentity().getName(),
                         fields.get(j).getName(),
                         fields.get(j).getEmbeddedColumn());
             }
             spec.knownEmbeddable(candidate.getIdentity().getName(), names);
+            spec.knownValueParts(
+                    candidate.getIdentity().getName(),
+                    io.elasticore.base.model.pub.rules.ValuePart.of(
+                            candidate, name -> SortablePaths.entityNamed(name, model)));
+            String parent = extendOf(candidate);
+            if (parent != null) spec.knownExtendedValue(parent);
         }
     }
 

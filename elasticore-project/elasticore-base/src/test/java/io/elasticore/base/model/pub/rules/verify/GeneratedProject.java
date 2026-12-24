@@ -78,7 +78,8 @@ final class GeneratedProject implements AutoCloseable {
             for (String k : KEYS) System.clearProperty(k);
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.architecture", architecture);
-            System.setProperty("elasticore.language", language);
+            System.setProperty("elasticore.language", "typescript".equals(language) ? "java" : language);
+            if ("typescript".equals(language)) System.setProperty("elasticore.rules.ts", "true");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
             System.setProperty(io.elasticore.base.model.pub.rules.RulesConfig.PROP_SPRING_BOOT, springBoot);
@@ -119,6 +120,13 @@ final class GeneratedProject implements AutoCloseable {
         Field f = BaseECoreModelContext.class.getDeclaredField(name);
         f.setAccessible(true);
         return f;
+    }
+
+    /** The TypeScript client of that server, which has to succeed. */
+    static GeneratedProject typescript(String architecture, String mode, String model) throws Exception {
+        GeneratedProject p = of(architecture, "typescript", mode, "3", "", model);
+        assertEquals(0, p.code, p.log);
+        return p;
     }
 
     /** The same, on Spring Boot 3, that has to succeed. */

@@ -1688,7 +1688,8 @@ final class ContractTestSource {
                 EntitySpec value = entity(type);
                 if (value == null) return null;
                 List<String[]> parts = new ArrayList<String[]>();
-                for (FieldSpec part : value.fields()) {
+                // Those it inherits are asked for as its own are.
+                for (FieldSpec part : value.allFields()) {
                     if (!sent(part) || !writable(value, part)) continue;
                     String v =
                             this.value(value, value, part, java.util.Collections.<Promise>emptyList(), visiting, into);

@@ -2134,24 +2134,32 @@ public final class EntitySpec {
         return embeddables.containsKey(typeName);
     }
 
-    /** The encrypted fields of the @embeddable types, by type and by field name. */
-    private final java.util.Map<String, java.util.Map<String, FieldSpec>> encryptedParts =
-            new java.util.HashMap<String, java.util.Map<String, FieldSpec>>();
+    /** What the @embeddable types have in the row that embeds them, inherited fields and values inside included. */
+    private final java.util.Map<String, List<ValuePart>> valueParts = new java.util.HashMap<String, List<ValuePart>>();
 
-    /** Registers an encrypted field of an @embeddable type, which an @AttributeOverride must size the column of. */
-    public void knownEncryptedPart(String typeName, Field part) {
-        java.util.Map<String, FieldSpec> parts = encryptedParts.get(typeName);
-        if (parts == null) {
-            parts = new java.util.HashMap<String, FieldSpec>();
-            encryptedParts.put(typeName, parts);
-        }
-        parts.put(part.getName(), new FieldSpec(part, this));
+    public EntitySpec knownValueParts(String typeName, List<ValuePart> parts) {
+        valueParts.put(typeName, parts);
+        return this;
     }
 
-    /** The encrypted field of that name in an @embeddable type, or null when it is not one. */
-    public FieldSpec encryptedPart(String typeName, String fieldName) {
-        java.util.Map<String, FieldSpec> parts = encryptedParts.get(typeName);
-        return parts == null ? null : parts.get(fieldName);
+    /** The fields an @embeddable type has in the row that embeds it; empty when the run did not register them. */
+    public List<ValuePart> valueParts(String typeName) {
+        List<ValuePart> parts = valueParts.get(typeName);
+        return parts == null ? java.util.Collections.<ValuePart>emptyList() : parts;
+    }
+
+    /** The @embeddable types another one extends. */
+    private final Set<String> extendedValues = new HashSet<String>();
+
+    /** Registers the type an @embeddable extends. */
+    public EntitySpec knownExtendedValue(String typeName) {
+        extendedValues.add(typeName);
+        return this;
+    }
+
+    /** Whether another @embeddable extends this one. */
+    public boolean isExtendedValue() {
+        return hasMeta("embeddable") && extendedValues.contains(getName());
     }
 
     /** The DTOs some DTO field holds as a list, mapped through to&lt;X&gt;List (ListMappedDtos). */

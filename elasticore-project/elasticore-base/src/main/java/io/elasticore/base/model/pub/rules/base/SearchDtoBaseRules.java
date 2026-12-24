@@ -749,6 +749,15 @@ public class SearchDtoBaseRules implements CodeRules {
         if (!compatible && f.hasDslAny("writeonly", "nooutput", "password")) return null;
         // When a row was deleted: a search never finds a deleted row (SoftDelete).
         if (!compatible && f.hasDsl(SoftDelete.DELETED)) return null;
+        // An embedded value of an @abstract parent: MyBatis and MongoDB search by its fields, never by the whole of it,
+        // and a condition they cannot write stops the build. (One the search DTO declares itself still stops it: a
+        // property that narrows nothing would be silent.)
+        if (!f.declaredInDto()
+                && f.declaringAbstract()
+                && (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(searchDto)
+                        || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(searchDto))
+                && !f.isList()
+                && MapperBaseRules.embeddable(searchDto, f.typeName())) return null;
 
         if (f.isStringType()) return "auto";
         if (f.isDate() || f.isDateTime()) return "between";

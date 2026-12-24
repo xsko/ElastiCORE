@@ -1,5 +1,8 @@
 package io.elasticore.base.model.pub.rules;
 
+import io.elasticore.base.model.MetaInfo;
+import io.elasticore.base.model.core.Items;
+import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.module.AbstractModelLoader;
 import io.elasticore.base.model.pub.rules.base.JpaEntityBaseRules;
@@ -115,6 +118,29 @@ public class JpaEntityGapCoverageTest {
         assertTrue(out.contains("column = @Column(name = \"home_street\")"), out);
         // an embedded field gets no relation annotation
         assertFalse(out.contains("@ManyToOne"), out);
+    }
+
+    /**
+     * What the 3.0 code writes of a value's inherited fields and of their columns stays out of the 2.x output, whose
+     * publisher walks the value's own items and names them.
+     */
+    @Test
+    public void embeddedWithPrefix_namesTheValuesOwnFieldsAlone() {
+        Items<Field> fields = Items.create(Field.class);
+        fields.addItem(loader.parse("rate", "decimal(12.5)"));
+        fields.addItem(loader.parse("city", "string(50)"));
+        Entity address = Entity.create("shop", "Address", MetaInfo.createEmpty(), fields);
+        EntitySpec e = entity("Customer")
+                .knownEntity("Address")
+                .knownEmbeddable("Address", Arrays.asList("rate"))
+                .knownValueParts("Address", ValuePart.of(address, name -> null))
+                .addField(loader.parse("homeAddress", "Address @embedded(home)"));
+
+        String out = render(e);
+
+        assertTrue(out.contains("@AttributeOverride(name = \"rate\", column = @Column(name = \"home_rate\"))"), out);
+        assertFalse(out.contains("home_city"), out);
+        assertFalse(out.contains("precision"), out);
     }
 
     /** An @embeddable target is detected even without an explicit @embedded. */
