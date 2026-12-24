@@ -40,6 +40,22 @@ public class ValueObjectBoundaryRules implements CodeRules {
     }
 
     /**
+     * A datetime of a value is written and read as one of the row is, 2026-12-25 10:11:12, and a date by its @format: the
+     * class a DTO holds had no format, so its JSON was Java's, with a T, and the form of the row was refused (400).
+     */
+    @Rule(value = "value-object-format", target = "entity", order = 22)
+    void format(EntitySpec e, FieldSpec f) {
+        if (!e.hasMeta("embeddable") || ctx(e).compatible()) return;
+        String pattern = FieldDoc.formatPattern(f);
+        // Java's own form of a date.
+        if (pattern == null || (f.isDate() && FieldDoc.DATE.equals(pattern))) return;
+        ctx(e).field(f)
+                .ensure(AnnoCode.of("com.fasterxml.jackson.annotation.JsonFormat")
+                        .qualified()
+                        .val("pattern", pattern));
+    }
+
+    /**
      * What the DSL masks of a value (@env:maskphone on its phone), on the DTO field that holds it. Not on the value
      * class itself, as the other words are: that class is written where a masked text must not go - in the payload of a
      * domain event, in the request of a port, in what the application itself keeps as JSON. A DTO made for a port alone

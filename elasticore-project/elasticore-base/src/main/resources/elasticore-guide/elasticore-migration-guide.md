@@ -123,6 +123,8 @@ JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **Wh
 - *`@unique` on a field of a value object* has a unique index in each place it is embedded, over JPA and MyBatis (`uk_store_home_no`); 3.0 made one
   in no project DDL. MongoDB has one of the document, made at start where `auto-index-creation` is on - with those of a `@unique` field of an
   `@abstract` class and of every `@index` after the first, which 3.0 left out. A second row with a taken value is answered 409.
+- *A `datetime` of a value object* is `2026-12-25 10:11:12` in the JSON of ddd, hexagonal, MyBatis and MongoDB, as a row's own is; 3.0 sent and took
+  `2026-12-25T10:11:12` there, which is refused now (400). A `date` follows its `@format`. A client that reads or sends one changes with it.
 **What to do:** where Hibernate made the tables, `ddl-auto: update` widens no column and renames none. Do it yourself before the new version
 starts (PostgreSQL shown). Values already rounded to two decimals are lost.
 

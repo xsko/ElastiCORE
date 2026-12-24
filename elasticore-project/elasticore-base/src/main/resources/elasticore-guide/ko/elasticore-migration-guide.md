@@ -123,6 +123,8 @@ Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(
 - *값 객체 필드의 `@unique`* 는 담는 자리마다 유일 인덱스를 만듭니다. JPA 와 MyBatis 모두 같습니다(`uk_store_home_no`). 3.0 의 프로젝트 DDL
   에는 하나도 없었습니다. MongoDB 는 문서의 인덱스이고 `auto-index-creation` 을 켰다면 시작할 때 만들어집니다. 3.0 이 빠뜨린
   `@abstract` 클래스의 `@unique` 필드와 두 번째부터의 `@index` 도 함께 생깁니다. 이미 있는 값을 가진 두 번째 행에는 409 를 돌려줍니다.
+- *값 객체의 `datetime`* 은 ddd, hexagonal, MyBatis, MongoDB 의 JSON 에서 행의 필드처럼 `2026-12-25 10:11:12` 입니다. 3.0 은 여기서
+  `2026-12-25T10:11:12` 를 주고받았고, 이제 그 모양은 거절합니다(400). `date` 는 `@format` 을 따릅니다. 읽거나 보내는 클라이언트도 바꾸세요.
 **할 일:** Hibernate 가 만든 테이블에서 `ddl-auto: update` 는 컬럼을 넓히지도, 이름을 바꾸지도 않습니다. 새 버전을 시작하기 전에 직접
 바꾸세요(PostgreSQL 예). 이미 소수 둘째 자리로 반올림된 값은 되살릴 수 없습니다.
 
