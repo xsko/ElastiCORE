@@ -26,3 +26,26 @@
 - Not covered: under MyBatis the generated DDL has no unique index for a `@OneToOne` reference, so there the model's word is all that says it.
 - Files: `OssieMetrics`, `OssieSemanticModelExporter`; the pet store's `metrics.yml` (`ordersPerCustomer`, new) and its guide page; the
   samples' `semantic_model.yml`; the DSL and rule guides (en, ko).
+
+#### Nothing in the semantic model names a column the export leaves out
+- Why: `customerId: long @writeonly` beside `customer: Customer` left the column out of the fields and still wrote the relationship on it, and
+  Ossie refuses a document that names a field its dataset does not have. The same with `@password` and `@encrypt`; only `@sensitive` was
+  looked at. With `@joinBy`, or `@column` on the reference, the column came back as a field: a value marked as never read was offered.
+- Now a reference that joins on such a column is not exported as a relationship and its column is no field, whichever mark leaves it out, and
+  the build says `[ossie] Ticket.customer joins on customer_id, which is @writeonly - the relationship is not exported.`
+- A reference marked `@sensitive` left out its join column in the layered code only. The ddd and hexagonal code gives a reference a field for
+  its identity (`customerId`), and that field was exported. It is left out now, as the guide says, and a metric over it is refused.
+- `@nooutput`, the other name of `@writeonly`, was exported. It is left out too, and a metric over it is refused.
+- A reference or an embedded value marked `@writeonly` is in `omitted_columns` by its columns (`customer_customer_id`); it was by the
+  field's name, so a unique key over the column stayed. A key marked so (`@id @writeonly`) is no `primary_key`, and a reference to it is
+  not exported, nor its join column.
+- A reference with `@column` beside a field that has its identity's name and a column of its own (`product: Product @column(product_ref)`
+  and `productCode: string(20) @column(own_code)`) joined on a column that was no field either. The join column is a field now.
+- With a naming dictionary (`elasticore { naming { } }`) all of these are the dictionary's names, in its letter case.
+- **When upgrading**: such a column or relationship is gone from `semantic_model.yml`. To keep it, take the mark off. A model without
+  these marks on a reference, its identity or a key, and without `@nooutput`, is exported as it was.
+- Checked: `OssieLeftOutColumnsTest` (new): every mark, `@joinBy`, another case, an embedded value, a marked reference and a marked key, in
+  the layered and the hexagonal code, each document read for a name that is no field or is left out. Documents of these cases pass
+  `validation/validate.py` of apache/ossie main; the layered one failed with seven errors before. `PhysicalNamesTest`: under a dictionary
+  the columns exported, left out and joined on are those of the DDL, no more and no fewer.
+- Files: `OssieSemanticModelExporter`; the rule guide (en, ko).

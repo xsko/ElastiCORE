@@ -12,6 +12,7 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.enums.EnumConstant;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.pub.rules.EnumLabelColumns;
+import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.FileWrites;
 import io.elasticore.base.util.StringUtils;
@@ -93,6 +94,9 @@ public final class OssieSemanticModelExporter {
     private final StringBuilder out = new StringBuilder();
     private final List<String> relationships = new ArrayList<String>();
     private final Map<Entity, String> datasetNames = new IdentityHashMap<Entity, String>();
+    /** The columns each dataset leaves out, with what does: a metric reads none of them. */
+    private final IdentityHashMap<Entity, Map<String, String>> leftOutOf =
+            new IdentityHashMap<Entity, Map<String, String>>();
     /** The datasets whose rows a filter limits: a metric over one says so. */
     private final Set<String> filtered = new HashSet<String>();
     /** Whether a column was left out for @sensitive: the model's instructions then say so. */
@@ -312,14 +316,20 @@ public final class OssieSemanticModelExporter {
 
         List<Field> all = inItsTable(
                 entity, new ArrayList<Field>(entity.getAllFieldListMap().values()));
+        Map<String, String> leftOut = leftOutColumns(all);
+        leftOutOf.put(entity, leftOut);
+        List<String> omitted = new ArrayList<String>(leftOut.keySet());
+        if (leftOut.containsValue(SENSITIVE)) anySensitive = true;
         List<String> pk = new ArrayList<String>();
         for (Field f : all) {
             if (isKey(f) && f.getTypeInfo().isBaseType()) pk.add(f.getDbColumnName());
         }
+        List<List<String>> primary = withoutLeftOut(entity, "primary", Collections.singletonList(pk), omitted);
+        if (primary.isEmpty()) pk.clear();
         if (!pk.isEmpty())
             b.append("    primary_key: [").append(join(plain(pk), ", ")).append("]\n");
 
-        // The unique keys come here, once the fields below have said which columns are left out.
+        // The unique keys come here, once the fields below have said which references are one to one.
         int uniqueAt = b.length();
 
         String label = entity.getMetaInfo().getMetaAnnotationValue("label");
@@ -345,43 +355,25 @@ public final class OssieSemanticModelExporter {
 
         // The fields, keyed by column: a column is in a table once.
         Map<String, String> fields = new LinkedHashMap<String, String>();
-        List<String> omitted = new ArrayList<String>();
         List<List<String>> oneToOnes = new ArrayList<List<String>>();
         integerColumns = integerColumnsOf(all);
-        // The columns of the value fields marked @sensitive: a reference that joins on one is not exported either.
-        Set<String> sensitiveColumns = new HashSet<String>();
-        for (Field f : all) {
-            if (!f.getTypeInfo().isList() && (f.getTypeInfo().isBaseType() || enumOf(f) != null) && markedSensitive(f))
-                sensitiveColumns.add(columnOf(f));
-        }
         for (Field f : all) {
             if (f.hasAnnotation("sensitive")) warnOfSensitive(entity, f);
             if (f.getTypeInfo().isList() || f.hasAnnotation("transient")) continue;
-            if (neverRead(f)) {
-                omitted.add(columnOf(f));
-                continue;
-            }
-            boolean hidden = markedSensitive(f);
             EnumModel en = enumOf(f);
             Entity target = en == null ? entityOf(f) : null;
             if (f.getTypeInfo().isBaseType() || en != null) {
-                if (hidden) {
-                    anySensitive = true;
-                    omitted.add(columnOf(f));
-                } else {
-                    field(fields, f, columnOf(f), null, en);
-                }
+                if (leftOutBy(columnOf(f), leftOut) == null) field(fields, f, columnOf(f), null, en);
             } else if (target != null && target.getMetaInfo().hasMetaAnnotation("embeddable")) {
-                embedded(fields, f, target, omitted, hidden);
-            } else if (target != null && isTable(target)) {
-                List<String> join =
-                        reference(fields, entity, f, target, all, hidden ? omitted : null, sensitiveColumns);
+                embedded(fields, f, target, leftOut);
+            } else if (target != null && isTable(target) && !leftOut(f)) {
+                List<String> join = reference(fields, entity, f, target, all, leftOut);
                 if (join != null) oneToOnes.add(join);
             }
         }
         List<List<String>> declared = uniqueKeys(entity, all);
         for (List<String> join : oneToOnes) if (!holdsAKey(join, pk, declared)) declared.add(join);
-        List<List<String>> unique = withoutLeftOut(entity, declared, omitted);
+        List<List<String>> unique = withoutLeftOut(entity, "unique", declared, omitted);
         if (!unique.isEmpty()) {
             StringBuilder keys = new StringBuilder("    unique_keys:\n");
             for (List<String> key : unique)
@@ -559,10 +551,14 @@ public final class OssieSemanticModelExporter {
         return f.isPrimaryKey() || f.hasAnnotation("id") || f.hasAnnotation("pk");
     }
 
-    /** {@code @password} and {@code @writeonly} are never read back by the application; a semantic layer is a reader. */
+    /**
+     * {@code @password} and {@code @writeonly} ({@code @nooutput} is the same mark) are never read back by the
+     * application; a semantic layer is a reader.
+     */
     private static boolean neverRead(Field f) {
         return f.hasAnnotation("password")
                 || f.hasAnnotation("writeonly")
+                || f.hasAnnotation("nooutput")
                 // An @encrypt column holds ciphertext, its blind index a hash: a query over either answers nothing
                 // true - no filter, group or count by the value - so neither is exported (Ossie has no such mark).
                 || f.hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT)
@@ -582,6 +578,77 @@ public final class OssieSemanticModelExporter {
     /** Left out of the export: never read back, or marked @sensitive. */
     private static boolean leftOut(Field f) {
         return neverRead(f) || markedSensitive(f);
+    }
+
+    private static final String SENSITIVE = "@sensitive";
+
+    /** The mark that leaves the field out, for a sentence, or null for a field that is exported. */
+    private static String leftOutBy(Field f) {
+        if (!leftOut(f)) return null;
+        for (String mark : new String[] {"password", "writeonly", "nooutput"}) {
+            if (f.hasAnnotation(mark)) return "@" + mark;
+        }
+        // An @encrypt field, or the index of one.
+        return neverRead(f) ? "@encrypt" : SENSITIVE;
+    }
+
+    /**
+     * The columns of the table the export leaves out, in the order of the fields, each with the mark that leaves
+     * it out: a value's, every column of an embedded value, the join column of a reference that is marked or whose
+     * target's key is - also where the reference has a field for its identity that nobody wrote (IdReferences).
+     * Known before anything is written, so that no field, key or relationship names one of them, wherever in the
+     * entity the mark stands.
+     */
+    private Map<String, String> leftOutColumns(List<Field> all) {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (Field f : all) {
+            if (f.getTypeInfo().isList() || f.hasAnnotation("transient")) continue;
+            String by = leftOutBy(f);
+            Entity target = f.getTypeInfo().isBaseType() || enumOf(f) != null ? null : entityOf(f);
+            if (target == null) {
+                String of = by != null ? null : f.getAnnotationValue("idof");
+                for (Field ref : all) if (ref.getName().equals(of)) by = joinLeftOutBy(ref);
+                if (by != null) out.putIfAbsent(columnOf(f), by);
+            } else if (target.getMetaInfo().hasMetaAnnotation("embeddable")) {
+                for (Field part : partsOf(target)) {
+                    String partBy = by != null ? by : leftOutBy(part);
+                    if (partBy != null) out.putIfAbsent(embeddedColumn(f, part), partBy);
+                }
+            } else if (isTable(target)) {
+                List<Field> keys = joinedKeys(f, target);
+                by = joinLeftOutBy(f);
+                if (by == null) continue;
+                // Only a column of its own: one a field maps (customerId, @joinBy) is that field's to export or not.
+                for (String column : joinColumns(f, keys, all)) {
+                    if (!heldByAField(column, all)) out.putIfAbsent(column, by);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** What leaves out the join column of a reference: its own mark, or that of the key it holds; or null. */
+    private String joinLeftOutBy(Field ref) {
+        String by = leftOutBy(ref);
+        Entity target = entityOf(ref);
+        for (Field k : joinedKeys(ref, target)) if (by == null) by = keyLeftOutBy(target, k);
+        return by;
+    }
+
+    /** What leaves the target's key out, for the reference that holds its value; null for a key that is exported. */
+    private static String keyLeftOutBy(Entity target, Field key) {
+        String by = leftOutBy(key);
+        return by == null
+                ? null
+                : "the " + by + " key of " + target.getIdentity().getName();
+    }
+
+    /** What leaves the column out, or null. Column names compare as the database's do, ignoring case. */
+    private static String leftOutBy(String column, Map<String, String> leftOut) {
+        for (Map.Entry<String, String> e : leftOut.entrySet()) {
+            if (e.getKey().equalsIgnoreCase(column)) return e.getValue();
+        }
+        return null;
     }
 
     /**
@@ -637,12 +704,13 @@ public final class OssieSemanticModelExporter {
     }
 
     /**
-     * The unique keys without those that hold a column the field list left out (omitted): such a key
-     * is dropped as a whole, and said. It would name a column that is not a field, and the rest of it
-     * is another key, which is not unique (issue 245). Column names compare as the database's do,
-     * ignoring case.
+     * The keys of that kind (unique, primary) without those that hold a column the export leaves out
+     * (omitted): such a key is dropped as a whole, and said. It would name a column that is not a field, and
+     * the rest of it is another key, which is not unique (issue 245). Column names compare as the database's
+     * do, ignoring case.
      */
-    private static List<List<String>> withoutLeftOut(Entity entity, List<List<String>> keys, List<String> omitted) {
+    private static List<List<String>> withoutLeftOut(
+            Entity entity, String kind, List<List<String>> keys, List<String> omitted) {
         if (omitted.isEmpty()) return keys;
         Set<String> leftOut = new HashSet<String>();
         for (String column : omitted) leftOut.add(column.toLowerCase(java.util.Locale.ROOT));
@@ -659,9 +727,10 @@ public final class OssieSemanticModelExporter {
                 out.add(key);
                 continue;
             }
-            ConsoleLog.printDslWarn("[ossie] " + entity.getIdentity().getName() + ": the unique key [" + join(key, ", ")
-                    + "] is not exported - it holds " + hidden + ", a column the export leaves out"
-                    + " (omitted_columns).");
+            ConsoleLog.printDslWarn(
+                    "[ossie] " + entity.getIdentity().getName() + ": the " + kind + " key [" + join(key, ", ")
+                            + "] is not exported - it holds " + hidden + ", a column the export leaves out"
+                            + " (omitted_columns).");
         }
         return out;
     }
@@ -760,27 +829,32 @@ public final class OssieSemanticModelExporter {
         fields.put(column, b.toString());
     }
 
-    /** Each column of an embedded value, named as @embedded(prefix) or the embeddable maps it. */
-    private void embedded(Map<String, String> fields, Field owner, Entity value, List<String> omitted, boolean hidden) {
+    /** Each column of an embedded value that is not left out, named as @embedded(prefix) or the embeddable maps it. */
+    private void embedded(Map<String, String> fields, Field owner, Entity value, Map<String, String> leftOut) {
+        for (Field f : partsOf(value)) {
+            String column = embeddedColumn(owner, f);
+            if (leftOutBy(column, leftOut) != null) continue;
+            field(fields, f, column, owner.getName() + "." + f.getName(), enumOf(f));
+        }
+    }
+
+    /** The fields of an embeddable that are columns. */
+    private List<Field> partsOf(Entity value) {
+        List<Field> parts = new ArrayList<Field>();
+        for (Field f : new ArrayList<Field>(value.getAllFieldListMap().values())) {
+            if (!f.getTypeInfo().isList() && (f.getTypeInfo().isBaseType() || enumOf(f) != null)) parts.add(f);
+        }
+        return parts;
+    }
+
+    /** The column a part of an embedded value is stored in: @embedded(prefix) goes before its name. */
+    private static String embeddedColumn(Field owner, Field part) {
         String prefix = owner.getAnnotationValue("embedded.prefix");
         if (prefix == null) {
             String v = owner.getAnnotationValue("embedded");
             if (v != null && !v.isEmpty()) prefix = v;
         }
-        for (Field f : new ArrayList<Field>(value.getAllFieldListMap().values())) {
-            if (f.getTypeInfo().isList()) continue;
-            EnumModel en = enumOf(f);
-            if (!f.getTypeInfo().isBaseType() && en == null) continue;
-            String column = prefix != null ? prefix + "_" + f.getEmbeddedColumn() : columnOf(f);
-            // A @sensitive value leaves out every column it is stored in, as one of its fields marked does.
-            boolean marked = hidden || markedSensitive(f);
-            if (marked) anySensitive = true;
-            if (marked || neverRead(f)) {
-                omitted.add(column);
-                continue;
-            }
-            field(fields, f, column, owner.getName() + "." + f.getName(), en);
-        }
+        return prefix != null ? prefix + "_" + part.getEmbeddedColumn() : columnOf(part);
     }
 
     /**
@@ -788,11 +862,12 @@ public final class OssieSemanticModelExporter {
      * column as a field - the spec's own example keeps customer_id a field of
      * orders, so the join can be grouped and filtered on.
      *
-     * A reference marked @sensitive (omitted not null) is neither: its join
-     * column is recorded as omitted and no relationship names it. A field that
+     * No relationship names a column the export leaves out (leftOut), and no
+     * field is written for one: the join column a marked field holds
+     * (customerId: long @writeonly, @joinBy), or the value of a key that is left
+     * out at the other end. A marked reference never comes here. A field that
      * holds the same identity on its own (customerId) is its own field, and is
-     * exported or not by its own marks; when that field is @sensitive (its
-     * column in sensitiveColumns), no relationship names its column either.
+     * exported or not by its own marks.
      *
      * A @OneToOne says so as the relationship's cardinality (apache/ossie #794);
      * absent, it is ManyToOne, which every other one is.
@@ -805,82 +880,111 @@ public final class OssieSemanticModelExporter {
             Field f,
             Entity target,
             List<Field> all,
-            List<String> omitted,
-            Set<String> sensitiveColumns) {
-        if (f.hasAnnotation("onetomany") || f.hasAnnotation("manytomany")) return null;
-        Annotation oneToOne = f.getAnnotation("onetoone");
-        if (oneToOne != null
-                && oneToOne.getProperties() != null
-                && oneToOne.getProperties().getProperty("mappedBy") != null) return null;
-
-        List<Field> keys = new ArrayList<Field>();
-        for (Field k : new ArrayList<Field>(target.getAllFieldListMap().values())) {
-            if (isKey(k) && k.getTypeInfo().isBaseType()) keys.add(k);
-        }
-        if (keys.isEmpty()) return null;
-
-        List<String> fromColumns = new ArrayList<String>();
+            Map<String, String> leftOut) {
+        List<Field> keys = joinedKeys(f, target);
+        List<String> fromColumns = joinColumns(f, keys, all);
+        if (keys.isEmpty() || fromColumns.size() != keys.size()) return null;
         List<String> toColumns = new ArrayList<String>();
         for (Field k : keys) toColumns.add(k.getDbColumnName());
 
-        String declared = f.getAnnotationValue("column", "col", "db");
-        String joinBy = f.getAnnotationValue("joinby", "joinfield");
-        Field idField = keys.size() == 1 ? idFieldOf(f, keys.get(0), all) : null;
-        if (declared != null && !declared.isEmpty() && keys.size() == 1) {
-            fromColumns.add(declared);
-        } else if (joinBy != null && !joinBy.isEmpty()) {
-            for (Field other : all) if (other.getName().equals(joinBy)) fromColumns.add(columnOf(other));
-        } else if (idField != null) {
-            // The reference held by its identity (customerId): the join column is that field's.
-            fromColumns.add(columnOf(idField));
-        } else {
-            // JPA's own default: the field's name and the key's column.
-            for (Field k : keys) fromColumns.add(StringUtils.camelToSnake(f.getName()) + "_" + k.getDbColumnName());
-        }
-        if (fromColumns.size() != toColumns.size()) return null;
-        if (omitted != null) {
-            // Only a join column of its own: one a field maps (customerId, @joinBy) is that field's to export or not.
-            if (idField == null && (joinBy == null || joinBy.isEmpty())) {
-                for (String column : fromColumns) {
-                    if (omitted.contains(column)) continue;
-                    omitted.add(column);
-                    anySensitive = true;
-                }
-            }
-            return null;
-        }
-        // A join on a column a @sensitive field holds would offer that column again, as a field or a relationship.
-        for (String column : fromColumns) {
-            if (!sensitiveColumns.contains(column)) continue;
+        for (int i = 0; i < keys.size(); i++) {
+            String by = leftOutBy(fromColumns.get(i), leftOut);
+            if (by == null) by = keyLeftOutBy(target, keys.get(i));
+            if (by == null) continue;
             ConsoleLog.printDslWarn("[ossie] " + from.getIdentity().getName() + "." + f.getName() + " joins on "
-                    + column + ", which is @sensitive - the relationship is not exported.");
+                    + fromColumns.get(i) + ", which is " + by + " - the relationship is not exported.");
             return null;
         }
 
-        // The join column as a field, where no field already maps it (@joinBy reuses another's).
-        if (idField == null) {
-            for (int i = 0; i < keys.size(); i++) {
-                if (fields.containsKey(fromColumns.get(i))) continue;
-                field(fields, keys.get(i), fromColumns.get(i), f.getName() + " -> " + target.getIdentity().getName(), null);
-            }
+        // The join column as a field, where no field maps it (@joinBy reuses another's).
+        for (int i = 0; i < keys.size(); i++) {
+            if (fields.containsKey(fromColumns.get(i)) || heldByAField(fromColumns.get(i), all)) continue;
+            field(
+                    fields,
+                    keys.get(i),
+                    fromColumns.get(i),
+                    f.getName() + " -> " + target.getIdentity().getName(),
+                    null);
         }
 
         String to = datasetNames.get(target);
         if (to == null) return null;
         StringBuilder r = new StringBuilder();
-        r.append("  - name: ").append(datasetNames.get(from)).append('_').append(f.getName()).append('\n');
+        r.append("  - name: ")
+                .append(datasetNames.get(from))
+                .append('_')
+                .append(f.getName())
+                .append('\n');
         r.append("    from: ").append(datasetNames.get(from)).append('\n');
         r.append("    to: ").append(to).append('\n');
         r.append("    from_columns: [").append(join(plain(fromColumns), ", ")).append("]\n");
         r.append("    to_columns: [").append(join(plain(toColumns), ", ")).append("]\n");
-        if (oneToOne != null) r.append("    cardinality: OneToOne\n");
+        boolean oneToOne = f.hasAnnotation("onetoone");
+        if (oneToOne) r.append("    cardinality: OneToOne\n");
         relationships.add(r.toString());
-        return oneToOne != null ? fromColumns : null;
+        return oneToOne ? fromColumns : null;
+    }
+
+    /** The target's key fields a to-one reference joins on; none for a collection, or the side whose row holds no key. */
+    private static List<Field> joinedKeys(Field f, Entity target) {
+        List<Field> keys = new ArrayList<Field>();
+        if (f.hasAnnotation("onetomany") || f.hasAnnotation("manytomany")) return keys;
+        Annotation oneToOne = f.getAnnotation("onetoone");
+        if (oneToOne != null
+                && oneToOne.getProperties() != null
+                && oneToOne.getProperties().getProperty("mappedBy") != null) return keys;
+        for (Field k : new ArrayList<Field>(target.getAllFieldListMap().values())) {
+            if (isKey(k) && k.getTypeInfo().isBaseType()) keys.add(k);
+        }
+        return keys;
+    }
+
+    /**
+     * The columns of this table a reference joins on, one for each key; none where @joinBy names no field. A
+     * naming dictionary has written its names into the model: @column on a reference to one key, and each key's own.
+     */
+    private static List<String> joinColumns(Field f, List<Field> keys, List<Field> all) {
+        List<String> columns = new ArrayList<String>();
+        String declared = f.getAnnotationValue("column", "col", "db");
+        String joinBy = f.getAnnotationValue("joinby", "joinfield");
+        Field idField = idFieldOf(f, keys, all);
+        if (declared != null && !declared.isEmpty() && keys.size() == 1) {
+            columns.add(declared);
+        } else if (joinBy != null && !joinBy.isEmpty()) {
+            for (Field other : all) if (other.getName().equals(joinBy)) columns.add(columnOf(other));
+        } else if (idField != null) {
+            // The reference held by its identity (customerId): the join column is that field's.
+            columns.add(columnOf(idField));
+        } else {
+            // JPA's own default: the field's name and the key's column.
+            for (Field k : keys) {
+                String column = StringUtils.camelToSnake(f.getName()) + "_" + k.getDbColumnName();
+                columns.add(inUpperCase(k) ? column.toUpperCase(java.util.Locale.ROOT) : column);
+            }
+        }
+        return columns;
+    }
+
+    /** Whether a naming dictionary gave the column its name and writes the names in upper case. */
+    private static boolean inUpperCase(Field f) {
+        return f.getAnnotationValue(Field.PHYSICAL_COLUMN) != null
+                && "upper".equals(System.getProperty(PhysicalNames.LETTER_CASE));
+    }
+
+    /** Whether a value field maps the join column itself: the identity beside it (customerId), or the one @joinBy names. */
+    private boolean heldByAField(String column, List<Field> all) {
+        for (Field f : all) {
+            if (f.getTypeInfo().isList() || f.hasAnnotation("transient")) continue;
+            if (!f.getTypeInfo().isBaseType() && enumOf(f) == null) continue;
+            if (columnOf(f).equalsIgnoreCase(column)) return true;
+        }
+        return false;
     }
 
     /** The field that holds the reference by its identity - item's itemId - if the entity has one. */
-    private static Field idFieldOf(Field ref, Field targetKey, List<Field> all) {
-        String key = targetKey.getName();
+    private static Field idFieldOf(Field ref, List<Field> targetKeys, List<Field> all) {
+        if (targetKeys.size() != 1) return null;
+        String key = targetKeys.get(0).getName();
         String idName = key.startsWith(ref.getName())
                 ? key
                 : ref.getName() + Character.toUpperCase(key.charAt(0)) + key.substring(1);
@@ -1021,6 +1125,7 @@ public final class OssieSemanticModelExporter {
                 if (f == null || f.getTypeInfo().isList()) return null;
                 // Only what the dataset exports: no transient, password, write-only or @sensitive column.
                 if (f.hasAnnotation("transient") || leftOut(f)) return null;
+                if (leftOutBy(columnOf(f), leftOutOf.get(entity(entity))) != null) return null;
                 if (!f.getTypeInfo().isBaseType() && enumOf(f) == null) return null;
                 return columnOf(f);
             }

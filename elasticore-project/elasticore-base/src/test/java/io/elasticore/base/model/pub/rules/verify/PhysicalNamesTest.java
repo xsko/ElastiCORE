@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import java.io.IOException;
@@ -12,9 +15,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -353,6 +362,104 @@ public class PhysicalNamesTest {
         } finally {
             System.clearProperty(DdlConfig.COMMENTS);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered, jpa, lower", "hexagonal, jpa, upper", "layered, mybatis, upper", "ddd, mybatis, lower"})
+    @DisplayName(
+            "the semantic model has the names of the tables: what it leaves out, joins on, and embeds with a prefix")
+    public void theSemanticModelHasTheNamesOfTheTables(String architecture, String mode, String letters)
+            throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty("elasticore.publisher.rules.add", "ossie-export");
+        naming(WORDS, PhysicalNames.LETTER_CASE, letters);
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Address:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      zipCode: string(10)",
+                "      city: string(50) @writeonly",
+                "  Product:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields:",
+                "      productCode: string(20) @id",
+                "  PolicyQuote:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields:",
+                "      quoteId: long @id @sequence",
+                "      phoneNumber: string(20) @writeonly",
+                // The identity's name on a column of its own: the join is the relation's.
+                "      productCode: string(20) @column(tag_cd)",
+                "      product: Product @ManyToOne",
+                "      parent: PolicyQuote @ManyToOne @sensitive",
+                "      home: Address @embedded(home)",
+                "");
+        // A key of two columns, which MyBatis does not take: the relation keeps the names JPA gives.
+        boolean composite = "jpa".equals(mode);
+        if (composite) {
+            model += "      line: Line @ManyToOne\n  Line:\n    meta: entity @root @expose(20) @access(*=public)\n"
+                    + "    fields:\n      lineNumber: long @id\n      tagNumber: long @id\n";
+        }
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", model)) {
+            JsonNode doc = new ObjectMapper(new YAMLFactory()).readTree(p.named("semantic_model.yml"));
+            JsonNode quote = doc.get("datasets").get(1);
+            assertEquals(
+                    names(letters, "cr_plcy_quot"),
+                    names("", quote.get("source").asText()));
+            Set<String> fields = new HashSet<String>();
+            for (JsonNode f : quote.get("fields")) fields.add(f.get("name").asText());
+            Set<String> expected = names(letters, "quot_id", "tag_cd", "prdt_cd", "hm_zip_cd");
+            if (composite) expected.addAll(names(letters, "line_ln_no", "line_tag_no"));
+            assertEquals(expected, fields);
+            Set<String> omitted = values(
+                    quote.get("nonportable_extensions").get(0).get("data").get("omitted_columns"));
+            assertEquals(names(letters, "phone_no", "prnt_quot_id", "hm_city"), omitted);
+
+            assertEquals(composite ? 2 : 1, doc.get("relationships").size(), p.named("semantic_model.yml"));
+            JsonNode product = doc.get("relationships").get(0);
+            assertEquals(names(letters, "prdt_cd"), values(product.get("from_columns")));
+            assertEquals(names(letters, "prdt_cd"), values(product.get("to_columns")));
+            if (composite) {
+                JsonNode line = doc.get("relationships").get(1);
+                assertEquals(names(letters, "line_ln_no", "line_tag_no"), values(line.get("from_columns")));
+                assertEquals(names(letters, "ln_no", "tag_no"), values(line.get("to_columns")));
+            }
+
+            // Every one of them is a column of the table, and the table has no other.
+            Set<String> all = new HashSet<String>(fields);
+            all.addAll(omitted);
+            assertEquals(
+                    columnsOf(p.named("schema-h2.sql")).get(quote.get("source").asText()), all);
+        }
+    }
+
+    private static Set<String> names(String letters, String... names) {
+        Set<String> out = new HashSet<String>();
+        for (String n : names) out.add("upper".equals(letters) ? n.toUpperCase(Locale.ROOT) : n);
+        return out;
+    }
+
+    private static Set<String> values(JsonNode list) {
+        Set<String> out = new HashSet<String>();
+        for (JsonNode each : list) out.add(each.asText());
+        return out;
+    }
+
+    /** The columns of each table a schema creates. */
+    private static Map<String, Set<String>> columnsOf(String ddl) {
+        Map<String, Set<String>> tables = new HashMap<String, Set<String>>();
+        Matcher table = Pattern.compile("CREATE TABLE (\\w+) \\((.*?)\\n\\);", Pattern.DOTALL)
+                .matcher(ddl);
+        while (table.find()) {
+            Set<String> columns = new HashSet<String>();
+            Matcher column = Pattern.compile("(?m)^    (?!CONSTRAINT|PRIMARY|UNIQUE|FOREIGN)(\\w+) ")
+                    .matcher(table.group(2));
+            while (column.find()) columns.add(column.group(1));
+            tables.put(table.group(1), columns);
+        }
+        return tables;
     }
 
     @Test

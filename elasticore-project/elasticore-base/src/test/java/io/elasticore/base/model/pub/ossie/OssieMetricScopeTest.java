@@ -310,7 +310,7 @@ public class OssieMetricScopeTest {
         throw new AssertionError(name + " is not among " + names(entries));
     }
 
-    private static List<String> names(List<Map<String, Object>> entries) {
+    static List<String> names(List<Map<String, Object>> entries) {
         List<String> out = new ArrayList<String>();
         for (Map<String, Object> e : entries) out.add((String) e.get("name"));
         return out;
@@ -330,7 +330,7 @@ public class OssieMetricScopeTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> extension(Map<String, Object> entry) throws Exception {
+    static Map<String, Object> extension(Map<String, Object> entry) throws Exception {
         List<Map<String, Object>> extensions = (List<Map<String, Object>>) entry.get("nonportable_extensions");
         assertEquals(OssieSemanticModelExporter.VENDOR, extensions.get(0).get("vendor_name"));
         return (Map<String, Object>) extensions.get(0).get("data");
@@ -342,6 +342,11 @@ public class OssieMetricScopeTest {
      * tests again on each mutation in one JVM, and a kept export would be the one before it.
      */
     static String[] export(String... domains) throws Exception {
+        return exportOf("hexagonal", domains);
+    }
+
+    /** As export, of the code of that architecture: layered or hexagonal. */
+    static String[] exportOf(String architecture, String... domains) throws Exception {
         File project = Files.createTempDirectory("elcore-ossie-scope").toFile();
         for (int i = 0; i < domains.length; i += 2) {
             File dir = new File(project, "src/main/resources/blueprint/" + domains[i]);
@@ -356,7 +361,9 @@ public class OssieMetricScopeTest {
                     "    mode: jpa",
                     "    j2ee: jakarta",
                     "    publisher:",
-                    "      rules: [hexagonal-springboot, ossie-export]",
+                    "layered".equals(architecture)
+                            ? "      rules: [ossie-export]"
+                            : "      rules: [hexagonal-springboot, ossie-export]",
                     "  namespace:",
                     "    base: com.acme." + domains[i],
                     "");
@@ -378,7 +385,7 @@ public class OssieMetricScopeTest {
         System.setOut(new PrintStream(bytes, true, "UTF-8"));
         try {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
-            System.setProperty("elasticore.architecture", "hexagonal");
+            System.setProperty("elasticore.architecture", architecture);
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.publisher.rules", "ossie-export");
