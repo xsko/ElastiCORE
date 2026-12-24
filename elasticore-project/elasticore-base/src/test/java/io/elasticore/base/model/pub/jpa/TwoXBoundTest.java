@@ -90,7 +90,7 @@ public class TwoXBoundTest {
     private static final String[] CONTEXT = {"STATIC_DOMAIN_MAP", "context", "tmpCtx"};
 
     /** The generator's model context is static; a run leaves its domains there for the tests after it. */
-    private static Object[] saveContext() throws Exception {
+    static Object[] saveContext() throws Exception {
         Object[] saved = new Object[CONTEXT.length];
         for (int i = 0; i < CONTEXT.length; i++) {
             java.lang.reflect.Field f =
@@ -105,7 +105,7 @@ public class TwoXBoundTest {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void restoreContext(Object[] saved) throws Exception {
+    static void restoreContext(Object[] saved) throws Exception {
         for (int i = 0; i < CONTEXT.length; i++) {
             java.lang.reflect.Field f =
                     io.elasticore.base.model.core.BaseECoreModelContext.class.getDeclaredField(CONTEXT[i]);
@@ -120,7 +120,7 @@ public class TwoXBoundTest {
         }
     }
 
-    private static void delete(File f) {
+    static void delete(File f) {
         File[] children = f.listFiles();
         if (children != null) for (File c : children) delete(c);
         assertTrue(f.delete() || !f.exists());

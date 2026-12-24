@@ -11,6 +11,7 @@ import io.elasticore.base.model.dto.DataTransferAnnotation;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.Field;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.relation.ModelRelationship;
 import io.elasticore.base.model.relation.RelationType;
 import io.elasticore.base.util.CodeStringBuilder;
@@ -352,8 +353,9 @@ public class ServiceSrcPublisher extends SrcFilePublisher {
                 .set("isCustomPageOutput", isCustomPageOutput)
                 .set("isCustomListOutput", isCustomListOutput)
                 .set("isSkipNull", isSkipNull)
-                // The 2.x generator keeps its bulk delete by search (Spring Boot 3).
-                .set("rowByRowDelete", false)
+                // Spring Data JPA 4 (Spring Boot 4) has no delete(Specification): the rows are read and removed,
+                // as JpaServiceCompatFileRules writes it. Spring Boot 3 keeps the bulk delete, byte for byte.
+                .set("rowByRowDelete", RulesConfig.springBootMajor() >= 4)
                 .set("searchResultDTOClassName", searchResultDTOClassName)
                 .set("selectColumnNmList", selectColumnNmList)
                 .set("toSearchListMappingName", toSearchListMappingName)
