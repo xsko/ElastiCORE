@@ -149,6 +149,9 @@ ALTER TABLE member ALTER COLUMN role RENAME TO role_cd;
 EXEC sp_rename 'member.role', 'role_cd', 'COLUMN';
 ```
 
+이름이 한 enum 에서 다른 enum 으로 옮겨 가면 순서가 중요합니다. 틀리면 필드가 다른 필드의 값을 읽습니다: `rank @column(rank_cd)` 옆의
+`role @column(rank)` 라면 `rank` 부터 바꾸고, 서로 자리를 바꾸는 둘은 다른 이름을 거칩니다. 목록에 먼저 바꿀 것이 나옵니다.
+
 `ddl { migration = 'flyway' }` 를 쓰면 다음 빌드가 이 이름 변경을 마이그레이션으로 쓰고, 값은 그대로 남습니다.
 `ddl-auto: update` 면 Hibernate 가 `role` 옆에 빈 `role_cd` 를 추가해 모든 행이 역할 없는 행으로 읽힙니다. 먼저 이름을 바꾸세요.
 `validate` 면 그 컬럼이 생길 때까지 애플리케이션이 시작되지 않습니다. 직접 쓴 SQL(네이티브 쿼리, `@formula`, 포트의 SQL,

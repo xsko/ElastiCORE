@@ -199,11 +199,24 @@ public final class Schema {
                         new Table.ForeignKey(upper(fk.name), upper(fk.columns), upper(fk.table), upper(fk.referenced)));
             }
             for (Table.Index i : t.indexes()) copy.index(new Table.Index(upper(i.name), upper(i.columns), i.unique));
+            for (Map.Entry<String, String> r : t.renamed().entrySet())
+                copy.renamed(upper(r.getKey()), upper(r.getValue()));
             out.tables.put(copy.name, copy);
         }
         for (Sequence s : sequences.values()) {
             out.sequence(new Sequence(upper(s.name), s.start, s.increment, s.nativeOnly));
         }
+        return out;
+    }
+
+    /** The same schema with these tables in place of those of their names. */
+    Schema with(Map<String, Table> others) {
+        Schema out = new Schema().oracleVersion(oracleVersion);
+        out.databases.addAll(databases);
+        out.takenOver.addAll(takenOver);
+        out.takenOverOn.addAll(takenOverOn);
+        for (Table t : tables.values()) out.tables.put(t.name, others.containsKey(t.name) ? others.get(t.name) : t);
+        for (Sequence s : sequences.values()) out.sequence(s);
         return out;
     }
 
@@ -288,6 +301,11 @@ public final class Schema {
                 for (String s : i.columns) ic.add(s);
                 if (i.unique) in.put("unique", true);
             }
+            // Only of a table that has one: whose a column is that an earlier release called otherwise.
+            if (!t.renamed().isEmpty()) {
+                ObjectNode rn = tn.putObject("renamed");
+                for (Map.Entry<String, String> r : t.renamed().entrySet()) rn.put(r.getKey(), r.getValue());
+            }
         }
         ArrayNode ss = root.putArray("sequences");
         for (Sequence s : sequences.values()) {
@@ -346,6 +364,11 @@ public final class Schema {
             }
             for (JsonNode in : tn.path("indexes")) {
                 t.index(new Table.Index(in.path("name").asText(), texts(in.path("columns")), in.path("unique").asBoolean(false)));
+            }
+            java.util.Iterator<Map.Entry<String, JsonNode>> renamed = tn.path("renamed").fields();
+            while (renamed.hasNext()) {
+                Map.Entry<String, JsonNode> r = renamed.next();
+                t.renamed(r.getKey(), r.getValue().asText());
             }
             s.tables.put(t.name, t);
         }

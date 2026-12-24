@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.schema;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -78,13 +79,10 @@ public final class SchemaDiff {
         return out;
     }
 
-    public static List<Change> between(Schema before, Schema after) {
-        return between(before, after, java.util.Collections.<ColumnRename>emptyList());
-    }
-
-    /** {@code renamed}: the columns the generator calls otherwise now - renamed, not made again. */
-    public static List<Change> between(Schema before, Schema after, List<ColumnRename> renamed) {
+    public static List<Change> between(Schema state, Schema after) {
         List<Change> out = new ArrayList<Change>();
+        // The columns first: what follows compares by name, and a name may have gone from one to another.
+        Schema before = renamed(state, after, out);
         int now = after.oracleVersion();
 
         for (Schema.Sequence s : after.sequences()) {
@@ -182,8 +180,7 @@ public final class SchemaDiff {
                     out,
                     sqlServer ? before.takenOver() : java.util.Collections.<String>emptySet(),
                     before.oracleVersion(),
-                    now,
-                    renamed);
+                    now);
             if (!old.primaryKey().equals(t.primaryKey())) {
                 out.add(new Change(String.format("the key of %s is now (%s), was (%s) - change it by hand",
                         t.name, String.join(", ", t.primaryKey()), String.join(", ", old.primaryKey())), false));
@@ -235,18 +232,9 @@ public final class SchemaDiff {
      * versions the state's tables and the model's are for.
      */
     private static void columns(
-            Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now, List<ColumnRename> renamed) {
-        Set<String> kept = new java.util.HashSet<String>();
+            Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
         for (Column c : t.columns()) {
             Column o = old.column(c.name);
-            String former = o == null ? former(old, t, c, renamed) : null;
-            if (former != null) {
-                Change ch = new Change(String.format("%s.%s is now called %s", t.name, former, c.name), true);
-                for (Database db : Database.values()) ch.sql(db, db.renameColumn(t.name, former, c.name));
-                out.add(ch);
-                kept.add(former);
-                o = old.column(former).named(c.name).comment(old.column(former).comment);
-            }
             if (o == null) {
                 if (c.nullable || c.identity) {
                     Change ch = new Change("column " + t.name + "." + c.name, true);
@@ -326,7 +314,7 @@ public final class SchemaDiff {
             }
         }
         for (Column o : old.columns()) {
-            if (t.column(o.name) != null || kept.contains(o.name)) continue;
+            if (t.column(o.name) != null) continue;
             Change ch = new Change(String.format("%s.%s is no longer in the model - drop it once its values are not needed",
                     t.name, o.name), false);
             for (Database db : Database.values()) ch.sql(db, db.dropColumn(t.name, o.name));
@@ -334,13 +322,64 @@ public final class SchemaDiff {
         }
     }
 
-    /** What the table still calls a column that is renamed; null for a new one. A key's is left to change by hand. */
-    private static String former(Table old, Table t, Column c, List<ColumnRename> renamed) {
-        for (ColumnRename r : renamed) {
-            String was = r.formerOf(c, old, t);
-            if (was != null && t.column(was) == null && !old.primaryKey().contains(was)) return was;
+    /**
+     * The state with its columns called as the model calls them (ColumnRename), and the renames that make it so: the
+     * values, NOT NULL and the indexes stay with a column. Said of the table as it is, so an index on it is compared by
+     * the column it is on.
+     */
+    private static Schema renamed(Schema state, Schema after, List<Change> out) {
+        Map<String, Table> tables = new java.util.HashMap<String, Table>();
+        for (Table t : after.tables()) {
+            Table old = state.table(t.name);
+            Map<String, String> due = old == null
+                    ? java.util.Collections.<String, String>emptyMap()
+                    : ColumnRename.due(old, t);
+            if (due.isEmpty()) continue;
+            Map<String, String> calls = new java.util.HashMap<String, String>();
+            for (Column c : old.columns()) calls.put(c.name, c.name);
+            List<String> names = new ArrayList<String>();
+            for (Column c : t.columns()) names.add(c.name);
+            for (String[] step : ColumnRename.steps(due, calls.keySet(), names)) {
+                boolean last = due.containsKey(step[1]);
+                Change ch = new Change(
+                        String.format(
+                                last ? "%s.%s is now called %s" : "%s.%s gives its name to another column: %s",
+                                t.name,
+                                step[0],
+                                step[1]),
+                        true);
+                for (Database db : Database.values()) ch.sql(db, db.renameColumn(t.name, step[0], step[1]));
+                out.add(ch);
+                for (Map.Entry<String, String> en : calls.entrySet()) {
+                    if (en.getValue().equals(step[0])) en.setValue(step[1]);
+                }
+            }
+            tables.put(t.name, called(old, calls));
         }
-        return null;
+        return tables.isEmpty() ? state : state.with(tables);
+    }
+
+    /** The table with each column called as said. */
+    private static Table called(Table old, Map<String, String> calls) {
+        Table out = new Table(old.name, old.source).comments(old.comments());
+        for (Column c : old.columns()) {
+            // named() is for a key another table holds; here it is the same column.
+            out.column(c.named(calls.get(c.name))
+                    .identity(c.identity)
+                    .nativeKey(c.nativeKey)
+                    .comment(c.comment));
+        }
+        out.primaryKey(called(old.primaryKey(), calls));
+        for (Table.ForeignKey fk : old.foreignKeys())
+            out.foreignKey(new Table.ForeignKey(fk.name, called(fk.columns, calls), fk.table, fk.referenced));
+        for (Table.Index i : old.indexes()) out.index(new Table.Index(i.name, called(i.columns, calls), i.unique));
+        return out;
+    }
+
+    private static List<String> called(List<String> columns, Map<String, String> calls) {
+        List<String> out = new ArrayList<String>();
+        for (String c : columns) out.add(calls.containsKey(c) ? calls.get(c) : c);
+        return out;
     }
 
     /**

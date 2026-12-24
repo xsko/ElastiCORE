@@ -239,7 +239,8 @@ final class UpgradeSection {
         List<String> out = new ArrayList<String>();
         for (Map.Entry<String, String> en : recorded.entrySet()) {
             String[] v = en.getValue().split("\t", -1);
-            out.add("`" + en.getKey() + "`: column `" + v[0] + "` is now `" + v[1] + "`");
+            out.add("`" + en.getKey() + "`: column `" + v[0] + "` is now `" + v[1] + "`"
+                    + (v.length > 2 ? " (" + v[2] + ")" : ""));
         }
         return out;
     }

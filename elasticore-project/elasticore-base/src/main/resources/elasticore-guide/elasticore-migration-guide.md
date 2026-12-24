@@ -149,6 +149,9 @@ ALTER TABLE member ALTER COLUMN role RENAME TO role_cd;
 EXEC sp_rename 'member.role', 'role_cd', 'COLUMN';
 ```
 
+Where a name goes from one enumeration to another the order counts, or a field reads the other's values: `role @column(rank)` beside
+`rank @column(rank_cd)` renames `rank` first, and two that change places go over a third name. The lists say which goes first.
+
 With `ddl { migration = 'flyway' }` the next build writes that rename as a migration, and the values stay. With
 `ddl-auto: update` Hibernate would add `role_cd` empty beside `role`, and every row read as if it had no role: rename first. With
 `validate` the application does not start until the column is there. SQL you wrote yourself - a native query, a `@formula`, a

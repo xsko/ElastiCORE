@@ -599,10 +599,10 @@ public class DdlMigrationTest {
                 assertFalse(change.contains("REVIEW"), change);
             }
             assertTrue(change.contains("\nALTER TABLE customer ALTER COLUMN former RENAME TO former_cd;\n"), change);
-            // Its unique index goes with it: JPA's DDL names one by the column, MyBatis' by the field.
-            String index = jpa ? "uk_customer_former_cd" : "uk_customer_former";
-            assertTrue(change.contains("\nDROP INDEX uk_customer_former;\n"), change);
-            assertTrue(change.contains("\nCREATE UNIQUE INDEX " + index + " ON customer (former_cd);\n"), change);
+            // Its unique index goes with it. JPA's DDL names one by the column, so there it is made again by that name.
+            assertEquals(jpa, change.contains("\nDROP INDEX uk_customer_former;\n"), change);
+            assertEquals(
+                    jpa, change.contains("\nCREATE UNIQUE INDEX uk_customer_former_cd ON customer (former_cd);\n"), change);
             assertFalse(change.contains("DROP COLUMN former"), change);
             String oracle = read(new File(migration, "oracle/" + after));
             assertTrue(oracle.contains("\nALTER TABLE customer RENAME COLUMN former TO former_cd;\n"), oracle);
@@ -630,6 +630,126 @@ public class DdlMigrationTest {
             run(project);
             assertEquals(2, new File(migration, "h2").list().length);
         }
+    }
+
+    private static String ranks(String role, String rank, String more) {
+        return String.join(
+                "\n",
+                "enumeration:",
+                "  Role:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3)",
+                "    enum:",
+                "      ADMIN: ADM",
+                "      USER: USR",
+                "entity:",
+                "  Desk:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      chief: Role" + role.replace("role", "chief").replace("rank", "aide"),
+                "      aide: Role" + rank.replace("role", "chief").replace("rank", "aide"),
+                "  Member:",
+                "    meta: entity @expose(20) @Index(name=\"ix_name\", columnList=\"name\")",
+                "    fields:",
+                "      memberId: long @id @sequence",
+                "      name: string(20)",
+                "      role: Role! @unique" + role,
+                "      rank: Role!" + rank,
+                "      desk: Desk @Embedded" + more,
+                "");
+    }
+
+    /**
+     * A name that goes from one enumeration to another, in a history an earlier release wrote: a chain, and two that
+     * change places - each field reads its own values behind it. The next build writes nothing, although the names of
+     * the state and the model may be the same in both orders, and one with another change writes that alone.
+     */
+    @Test
+    public void aNameThatGoesFromOneEnumerationToAnotherTakesNoValues() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            // MyBatis reads @column as it did; @db is what it did not.
+            String word = mode.equals("jpa") ? " @column(" : " @db(";
+            for (String last : new String[] {"rank_cd", "role"}) {
+                String role = word + "rank)";
+                String rank = word + last + ")";
+                String where = mode + " " + last + "\n";
+                File project = project(ranks("", "", ""), mode);
+                System.setProperty(DdlConfig.DATABASES, "h2");
+                System.setProperty(DdlConfig.MIGRATION, "flyway");
+                System.setProperty("elasticore.ddl.now", "20260101000000");
+                run(project);
+                String change = change(project, ranks(role, rank, ""), "20260102000000");
+                assertFalse(change.contains("REVIEW") || change.contains("DROP COLUMN"), where + change);
+                assertFalse(change.contains("ADD COLUMN"), where + change);
+
+                System.setProperty("elasticore.ddl.now", "20260103000000");
+                run(project);
+                assertEquals(2, migrations(project).length, where + Arrays.toString(migrations(project)));
+                String later = change(project, ranks(role, rank, "\n      note: string(5)"), "20260104000000");
+                assertFalse(later.contains("RENAME"), where + later);
+                assertTrue(later.contains("ADD COLUMN note"), where + later);
+
+                try (Connection c =
+                        DriverManager.getConnection("jdbc:h2:mem:ranks" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+                    execute(c, read(new File(project, "src/main/resources/db/migration/h2/V20260101000000__init.sql")));
+                    try (Statement st = c.createStatement()) {
+                        st.execute("INSERT INTO member (name, role, rank, chief, aide)"
+                                + " VALUES ('Kim', 'ADM', 'USR', 'ADM', 'USR')");
+                    }
+                    execute(c, change);
+                    execute(c, later);
+                    try (Statement st = c.createStatement();
+                            ResultSet r = st.executeQuery("SELECT * FROM member")) {
+                        assertTrue(r.next());
+                        assertEquals("ADM", r.getString("rank"), where + "the role is in rank now");
+                        assertEquals("USR", r.getString(last), where + "and the rank in " + last);
+                        assertEquals("ADM", r.getString("aide"), where);
+                        assertEquals("USR", r.getString(last.equals("role") ? "chief" : "aide_cd"), where);
+                    }
+                    // The unique index is the role's still.
+                    try (Statement st = c.createStatement()) {
+                        st.execute("INSERT INTO member (name, rank, " + last + ") VALUES ('Lee', 'USR', 'USR')");
+                        try {
+                            st.execute("INSERT INTO member (name, rank, " + last + ") VALUES ('Choi', 'USR', 'ADM')");
+                            org.junit.jupiter.api.Assertions.fail(where + "two of one role");
+                        } catch (java.sql.SQLException twice) {
+                            assertEquals("23505", twice.getSQLState(), where + twice);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Without migrations the order is the hand's to keep: it is said beside each. */
+    @Test
+    public void theOrderIsSaidWhereNoMigrationKeepsIt() throws Exception {
+        String[][] cases = {
+            {
+                "rank_cd",
+                "`[dgshop] Member.rank`: column `rank` is now `rank_cd`; ",
+                "`[dgshop] Member.role`: column `role` is now `rank` (once `rank` is free)"
+            },
+            {
+                "role",
+                "`[dgshop] Member.role`: column `role` is now `rank` (`rank` is the name of another until then: rename that"
+                        + " one to a name in between first)",
+                "`[dgshop] Member.rank`: column `rank` is now `role`"
+            }
+        };
+        for (String[] each : cases) {
+            File project = project(ranks("", "", ""), "jpa");
+            run(project);
+            model(project, ranks(" @column(rank)", " @column(" + each[0] + ")", ""));
+            String log = run(project);
+            assertTrue(log.contains(each[1]) && log.contains(each[2]), log);
+            assertTrue(log.indexOf(each[1]) < log.indexOf(each[2]), log);
+        }
+    }
+
+    private String[] migrations(File project) {
+        return new File(project, "src/main/resources/db/migration/h2").list();
     }
 
     /** The tables that have the field: a parent's, a value object's, a list of value objects, a subclass's row. */

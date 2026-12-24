@@ -21,6 +21,9 @@ public final class Table {
     private final List<ForeignKey> foreignKeys = new ArrayList<ForeignKey>();
     private final List<Index> indexes = new ArrayList<Index>();
 
+    /** The columns an earlier release called otherwise: the name, and the one before (ColumnRename). */
+    private final Map<String, String> renamed = new LinkedHashMap<String, String>();
+
     /** Whether the DDL says what its columns hold (ddl comments on for its domain): only then are they compared. */
     private boolean comments;
 
@@ -42,6 +45,16 @@ public final class Table {
     public Table column(Column c) {
         if (!columns.containsKey(c.name)) columns.put(c.name, c);
         return this;
+    }
+
+    /** Says that a column of it was called otherwise by an earlier release. */
+    Table renamed(String name, String before) {
+        renamed.put(name, before);
+        return this;
+    }
+
+    Map<String, String> renamed() {
+        return Collections.unmodifiableMap(renamed);
     }
 
     /** Puts a column in place of the one of its name. */

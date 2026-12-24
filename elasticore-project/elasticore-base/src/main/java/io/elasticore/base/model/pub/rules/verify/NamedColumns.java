@@ -58,6 +58,14 @@ final class NamedColumns {
         /** The field as schema.yml lists it, {@code Entity.field}: where it is declared, and in each heir. */
         final Set<String> listed = new HashSet<String>();
 
+        /** What has to go before it by hand; null for nothing. */
+        String hint;
+
+        /** For the lists (UpgradeSection.renamedColumns). */
+        String said() {
+            return was + "\t" + now + (hint == null ? "" : "\t" + hint);
+        }
+
         Renamed(String place, Entity declaredIn, String was, String now) {
             this.place = place;
             this.declaredIn = declaredIn;
@@ -84,11 +92,44 @@ final class NamedColumns {
                 out.hold(e, m);
             }
         }
+        out.order();
         for (Renamed r : out.renamed) {
             // A value object's part under a prefix is called as it was.
-            if (!r.hadIt.isEmpty()) UpgradeNotes.record(UpgradeNotes.Kind.NAMED_COLUMN, r.place, r.was + "\t" + r.now);
+            if (!r.hadIt.isEmpty()) UpgradeNotes.record(UpgradeNotes.Kind.NAMED_COLUMN, r.place, r.said());
         }
         return out;
+    }
+
+    /**
+     * In an order a hand can make them in: a name goes from one column to another only once it is free, and two that
+     * change places go over a name in between. The migrations find their own for each table (ColumnRename.steps).
+     */
+    private void order() {
+        List<Renamed> left = new ArrayList<Renamed>(renamed);
+        renamed.clear();
+        while (!left.isEmpty()) {
+            Renamed next = null;
+            for (Renamed r : left) if (next == null && holderOf(r.now, r, left) == null) next = r;
+            // Round in a circle: the first goes over a name in between.
+            if (next == null) {
+                next = left.get(0);
+                next.hint = "`" + next.now + "` is the name of another until then: rename that one to a name in between first";
+            } else if (holderOf(next.now, next, renamed) != null) {
+                next.hint = "once `" + next.now + "` is free";
+            }
+            left.remove(next);
+            renamed.add(next);
+        }
+    }
+
+    /** The one of these that was called so in the rows of an entity the other is in. */
+    private static Renamed holderOf(String name, Renamed other, List<Renamed> of) {
+        for (Renamed r : of) {
+            if (r != other
+                    && r.was.equals(name)
+                    && !java.util.Collections.disjoint(r.holders.keySet(), other.holders.keySet())) return r;
+        }
+        return null;
     }
 
     /** For the migrations: each in the tables of the entities that have the field. */
@@ -123,7 +164,7 @@ final class NamedColumns {
             for (String field : r.listed) old |= r.was.equals(columns.get(field));
             if (!old) continue;
             for (ECoreModel holder : r.hadIt.values()) {
-                if (!migrated.test(holder)) out.put(r.place, r.was + "\t" + r.now);
+                if (!migrated.test(holder)) out.put(r.place, r.said());
             }
         }
         return out;

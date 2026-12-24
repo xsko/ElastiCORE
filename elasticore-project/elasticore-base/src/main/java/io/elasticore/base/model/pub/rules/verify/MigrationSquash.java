@@ -1,6 +1,5 @@
 package io.elasticore.base.model.pub.rules.verify;
 
-import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.SchemaDiff;
@@ -86,13 +85,6 @@ final class MigrationSquash {
         this.record = readRecord(this.projectRoot);
     }
 
-    private List<ColumnRename> renamed = new ArrayList<ColumnRename>();
-
-    /** The columns the generator calls otherwise now, as a migration renames them (DdlRun.renamed). */
-    void renamed(List<ColumnRename> columns) {
-        this.renamed = columns;
-    }
-
     /** Why nothing was changed; empty when it was, or when there was nothing to do. */
     List<String> problems() {
         return problems;
@@ -151,7 +143,7 @@ final class MigrationSquash {
         String from = was == null ? NONE : hash(was);
         String to = stateHash(stateFile);
 
-        List<SchemaDiff.Change> changes = SchemaDiff.between(base, now, renamed);
+        List<SchemaDiff.Change> changes = SchemaDiff.between(base, now);
         Map<File, String> mine = new LinkedHashMap<File, String>();
         List<File> old = new ArrayList<File>();
         Set<Database> changed = new LinkedHashSet<Database>();

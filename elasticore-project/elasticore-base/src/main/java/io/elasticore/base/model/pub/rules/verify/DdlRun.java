@@ -166,7 +166,6 @@ final class DdlRun {
      */
     void squash(DdlConfig project) throws IOException {
         MigrationSquash squash = new MigrationSquash(new File(projectRoot), version(), upperCase());
-        squash.renamed(renamed);
         boolean any = false;
         for (Group g : groups(project).values()) {
             if (!g.migration) continue;
@@ -612,6 +611,7 @@ final class DdlRun {
         }
         if (!g.migration) return;
         if (names != null) schema.withoutNaming().putAll(names.without(schema));
+        for (ColumnRename r : renamed) for (Table t : schema.tables()) r.mark(t);
 
         File dir = migrationDir(g);
         File stateFile = new File(dir, "schema-state.json");
@@ -706,7 +706,7 @@ final class DdlRun {
         }
 
         String version = version();
-        List<SchemaDiff.Change> changes = SchemaDiff.between(cased(state), cased(schema), renamed);
+        List<SchemaDiff.Change> changes = SchemaDiff.between(cased(state), cased(schema));
         Map<File, String> planned = new LinkedHashMap<File, String>();
         for (Database db : g.databases) {
             File vendorDir = new File(dir, db.id);
