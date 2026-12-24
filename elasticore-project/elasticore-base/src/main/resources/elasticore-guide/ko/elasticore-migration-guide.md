@@ -288,6 +288,13 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   하루 앞당겨 보내던 쪽은 그 처리를 뺍니다.
 - `./gradlew elcore`(같은 릴리스들)는 빌드가 생성하는 코드를 생성합니다. 전에는 모든 프로젝트에서 2.x 생성기였습니다. 손으로 쓴
   `elcore` 태스크는 3.0 코드가 있는 프로젝트에서 멈추고 그렇게 알립니다: 플러그인의 태스크를 씁니다.
+- JPA 의 네이티브 쿼리(`repository:` 의 `nativeQuery: true`, 직접 쓴 `@Query(nativeQuery = true)`)가 모든 Spring Boot 버전에서
+  동작합니다. 전에는 네이티브 쿼리가 있는 애플리케이션이 3.4 이상에서 시작하지 못했고(`NoSuchFieldError: allowComplexParsing`,
+  4.1 은 `NoSuchMethodError`), 3.3 에서는 그 쿼리를 부를 때 실패했습니다. `elasticore-base` 가 JSqlParser 4.0 을 함께 가져왔고,
+  Spring Data 는 클래스패스에 있는 JSqlParser 로 네이티브 쿼리를 읽기 때문입니다. 이제 가져오지 않으니, 이 때문에 넣은 `exclude` 는
+  지워도 됩니다. JSqlParser 가 없으면 Spring Data 가 `WITH`, `UNION` 쿼리의 페이지 전체 건수를 구하지 못합니다. 그런 `@Query` 에는
+  `countQuery` 를 적거나, 쓰는 Spring Data 에 맞는 버전의 `com.github.jsqlparser:jsqlparser` 를 넣습니다(Spring Boot 3.3 은 4.9,
+  3.5 는 5.2, 4.0 과 4.1 은 5.3). 전에는 되다가 이제 둘 중 하나가 필요해진 것은 Spring Boot 3.2 의 `UNION` 쿼리 페이지뿐입니다.
 - DSL 경고와 모델 점검 실패는 블루프린트 파일과 줄로 시작하고(#527), `validate.md` 에 경고 목록이 나옵니다.
   `[domain]` 으로 시작하는 줄을 찾던 스크립트는 `file.yml:12: ` 뒤에서 찾거나 `validate.json` 을 읽습니다.
 - JPA 의 `updateBySpecification(dto, searchDTO)` 는 검색 DTO 에 조건이 하나도 없으면 모든 행을 수정했습니다. 이제 MyBatis,

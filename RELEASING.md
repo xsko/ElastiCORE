@@ -144,6 +144,9 @@ How they are made (`gradle/publishing.gradle`, applied by all five):
   with the versions Gradle chose - no test, sample or tooling dependency. It gives every component its purl, the
   hashes of its jar, the licenses of its effective POM, and the dependency graph. A dependency that does not resolve
   fails the build.
+- A library whose classes are inside one of our jars is in no POM: JSqlParser, which elasticore-base holds as
+  `io.elasticore.shaded.jsqlparser`. A module names it in the configuration `bundled`, which the plugin reads too, so the
+  bills of elasticore-base and of the artifacts that bring it along list JSqlParser below elasticore-base.
 - The task `sbom` completes it from what the build has in hand: the authors and producing organization
   (`The ElastiCORE Authors`, the POM's developer - not a legal entity), the lifecycle phase `build`, the artifact's
   own license and the hashes of the jar published with it, and each component's supplier - the `<organization>` of its

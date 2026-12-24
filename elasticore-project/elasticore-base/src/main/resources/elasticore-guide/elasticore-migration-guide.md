@@ -288,6 +288,13 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   caller that sent an earlier `To` to make up for them stops doing that.
 - `./gradlew elcore` (the same releases) generates the code the build does, where it was the 2.x generator in every project. An
   `elcore` task written by hand stops at a project's 3.0 code and says so: use the plugin's.
+- Native queries over JPA (`nativeQuery: true` in `repository:`, or your own `@Query(nativeQuery = true)`) work on every Spring
+  Boot version. An application with one did not start on 3.4 and later (`NoSuchFieldError: allowComplexParsing`, on 4.1
+  `NoSuchMethodError`), and on 3.3 the query failed when it was called: `elasticore-base` brought JSqlParser 4.0 along, and Spring
+  Data reads native queries with the one it finds. It brings none now: an `exclude` you added for that can go. Without a
+  JSqlParser, Spring Data cannot derive the count of a page of a query with `WITH` or `UNION`. Give that `@Query` a `countQuery`,
+  or add `com.github.jsqlparser:jsqlparser` in the version your Spring Data is built with (Spring Boot 3.3: 4.9, 3.5: 5.2, 4.0
+  and 4.1: 5.3). Only a page of a `UNION` query on Spring Boot 3.2 worked before and needs one of the two now.
 - DSL warnings and model check failures start with the blueprint file and line (#527), and `validate.md` lists the warnings.
   A script that looks for a line starting with `[domain]` looks behind `file.yml:12: ` - or reads `validate.json`.
 - `updateBySpecification(dto, searchDTO)` over JPA, with a search that asks for nothing, updated every row. It is refused now, as

@@ -86,9 +86,20 @@ publishing.publications.withType(MavenPublication).configureEach {
 //     of the plugin's build-local ?project_path= one.
 // The version-control reference is the public repository, whatever the remote of
 // the checkout that builds it.
+//
+// A library whose classes are inside one of our jars is in no POM. A module names it in the configuration bundled
+// (elasticore-base: JSqlParser), and the bill lists it. So do the bills of the modules that depend on that jar, below
+// the jar: the classes are in their applications too.
+configurations.create('bundled') { bundled ->
+    withDependencies { dependencies ->
+        configurations.runtimeClasspath.allDependencies.withType(ProjectDependency).each {
+            dependencies.add(project.dependencies.project(path: it.path, configuration: bundled.name))
+        }
+    }
+}
 def directBom = tasks.named('cyclonedxDirectBom')
 directBom.configure {
-    includeConfigs.set(['runtimeClasspath'])
+    includeConfigs.set(['runtimeClasspath', 'bundled'])
     // A dependency that does not resolve fails the build rather than leaving
     // the bill without it.
     failOnUnresolvedDependencies.set(true)

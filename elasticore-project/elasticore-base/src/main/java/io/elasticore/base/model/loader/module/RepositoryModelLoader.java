@@ -14,8 +14,8 @@ import io.elasticore.base.model.repo.Method;
 import io.elasticore.base.model.repo.Repository;
 import io.elasticore.base.model.repo.SqlQueryInfo;
 import io.elasticore.base.util.MapWrapper;
-import net.sf.jsqlparser.expression.Expression;
-import net.sf.jsqlparser.statement.select.*;
+import io.elasticore.shaded.jsqlparser.expression.Expression;
+import io.elasticore.shaded.jsqlparser.statement.select.*;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

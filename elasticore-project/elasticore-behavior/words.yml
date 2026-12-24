@@ -24,6 +24,7 @@ words:
   crew: CREW
   dock: DCK
   email: EML
+  gauge: GAUG
   gone: GONE
   goods: GDS
   grade: GRD
@@ -61,6 +62,7 @@ words:
   post: POST
   price: PRC
   quantity: QTY
+  reading: RDNG
   report: RPT
   role: ROLE
   secret: SCRT
