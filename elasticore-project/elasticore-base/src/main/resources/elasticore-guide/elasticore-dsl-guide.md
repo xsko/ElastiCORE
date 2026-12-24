@@ -81,7 +81,11 @@ and fixes it right away.
   in one file (`fields:`, a field, a constant). From 3.1.0 the build says it with both places, as a DSL warning
   (`elcoreValidate -Pstrict` fails on it; the 2.x code prints it and goes on):
   `.../shop/a.yml:12: [shop] entity Order is declared twice, here and in .../shop/b.yml:30 - the entity is the one in b.yml, without the fields of this one; rename one, or write them as one`
-- An entity and an enum of one name in one package (the layout of `namespace.base`) are one class, so that is said too.
+- **Two names of one source file are said too**: an entity and an enum of one name in one package (the layout of
+  `namespace.base`), and names that differ in case only. `Order` and `order` are one file on Windows and macOS, so a build on
+  Linux says it as well. The same for a DTO `OrderDto` beside the `OrderDTO` that `Order` is generated with.
+- **So are two fields of one generated class that differ in case only** (`itemNo`, `itemno`; the 3.0 code): the Java class has one
+  getter for the two, so a value is lost or the code does not compile. The constants of an enum may differ in case only.
 - Build command: `./gradlew build` or `./gradlew elcore`
 - Settings: `env.yml` (see elasticore-env-guide.md for details)
 

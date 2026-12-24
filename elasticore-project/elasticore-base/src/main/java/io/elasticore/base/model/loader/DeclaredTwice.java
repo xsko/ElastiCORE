@@ -5,6 +5,8 @@ import io.elasticore.base.model.entity.BaseFieldType;
 import io.elasticore.base.model.loader.DslLocations.Domain;
 import io.elasticore.base.model.loader.DslLocations.Line;
 import io.elasticore.base.model.loader.module.EntityModelLoader;
+import io.elasticore.base.model.pub.rules.RulesConfig;
+import io.elasticore.base.model.pub.rules.RulesConfig.Language;
 import io.elasticore.base.util.ConsoleLog;
 import java.io.File;
 import java.io.IOException;
@@ -15,8 +17,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * What a domain declares twice. The loader keeps one of the two and drops the other: an entity in two files of the
@@ -24,6 +29,9 @@ import java.util.Set;
  * twice - a second "entity:", a field or a constant in one file. The build passed without a word, and the fields of
  * the one dropped were gone. Each is a DSL warning now, at the one that is not used, with the place of the one that
  * is. What is loaded and generated does not change.
+ *
+ * And what is declared once and generated as one all the same: two names of one source file, which Order and order are
+ * on Windows and macOS. (Two fields of one getter: OneGetter.)
  *
  * Not one: a DTO the DSL declares beside the one an entity is generated with, a field a DTO declares over its
  * &#64;template's, a move of states: whose command commands: gives parameters - and a type name two domains have, which
@@ -47,15 +55,44 @@ final class DeclaredTwice {
     private static final String TAKE_OUT = "rename one, or take it out";
     private static final String ONCE = "write it once";
 
+    /** The annotations that give an entity DTOs. */
+    private static final String DTOS = "dto|expose|service";
+
+    /** What an entity is generated with: the annotations that ask for it, its package, and the ends of the names. */
+    private static final String[][] GENERATED = {
+        {DTOS, ConstantParam.KEYNAME_DTO, "DTO", "SrchDTO"},
+        {"searchresult", ConstantParam.KEYNAME_DTO, "ResultDTO"},
+        {"expose|service", "service", "Service", "CoreService"}
+    };
+
+    /** The one model a DTO is made from: @template(Order), @template(shop:Order[note]). */
+    private static final Pattern TEMPLATE = Pattern.compile(
+            "@template\\s*\\(\\s*(?:[^\\s,:()]+\\s*:)?\\s*([^\\s,:()\\[\\]]+)\\s*(?:\\[[^\\]]*\\]\\s*)?\\)",
+            Pattern.CASE_INSENSITIVE);
+
     /** What this run said: the root env.yml is every domain's. */
     private static final Set<String> SAID = new HashSet<String>();
 
     private final Domain domain;
     private final ModelLoaderContext context;
 
+    /** The entities a DTO is made from alone, which gives each a key DTO beside it. */
+    private final Set<String> keyed = new HashSet<String>();
+
     private DeclaredTwice(Domain domain, ModelLoaderContext context) {
         this.domain = domain;
         this.context = context;
+        Set<String> declared = DslLocations.names(domain, ConstantParam.KEYNAME_DTO);
+        for (String name : declared) {
+            String meta = meta(kept(ConstantParam.KEYNAME_DTO, name));
+            Matcher template = TEMPLATE.matcher(meta);
+            if (template.find() && !marked(meta, "searchable")) keyed.add(template.group(1));
+        }
+        for (String entity : DslLocations.names(domain, ConstantParam.KEYNAME_ENTITY)) {
+            if (!declared.contains(entity + "DTO") && marked(meta(kept(ConstantParam.KEYNAME_ENTITY, entity)), DTOS)) {
+                keyed.add(entity);
+            }
+        }
     }
 
     /** A run starts: it says its own. */
@@ -68,7 +105,7 @@ final class DeclaredTwice {
         DeclaredTwice twice = new DeclaredTwice(domain, context);
         for (File file : domain.files) twice.sections(file);
         for (String section : KINDS.keySet()) twice.names(section);
-        twice.oneClassForTwo();
+        twice.oneFileForTwo();
         twice.oneNameForTwoDomains();
         String at = "[" + domain.name + "] env.yml";
         twice.settings(new File(domain.dir, RootEnv.FILE_NAME), at);
@@ -212,37 +249,146 @@ final class DeclaredTwice {
         }
     }
 
+    /** A source file that something of the model is written as. */
+    static final class Written {
+
+        /** What declares it: an entity, for the DTOs it is generated with. */
+        final Line line;
+
+        /** As a warning names it: "entity Order", "OrderDTO of Order". */
+        final String what;
+
+        /** The entity it is generated with; null for what the DSL declares by its name. */
+        final String of;
+
+        /** Its class, or the file of a TypeScript client. */
+        final String file;
+
+        Written(Line line, String what, String of, String file) {
+            this.line = line;
+            this.what = what;
+            this.of = of;
+            this.file = file;
+        }
+    }
+
     /**
-     * An entity and an enum of one name in one package - the enum's is the entity's in the layout of namespace.base -
-     * are one source file, and the one written last is left. A TypeScript client keeps every type in one folder.
+     * Two things written as one source file, of which the one written last is left: an entity and an enum of one name
+     * in one package - the enum's is the entity's in the layout of namespace.base - and names that differ in case only,
+     * which are one file on Windows and macOS. Said on any system: a team has more than one.
      */
-    private void oneClassForTwo() {
-        boolean typescript = Boolean.getBoolean("elasticore.rules.ts");
-        Map<String, String> sections = new HashMap<String, String>();
+    private void oneFileForTwo() {
+        for (Written w : files()) {
+            String key = w.file.toLowerCase(Locale.ROOT);
+            Written first = domain.written.get(key);
+            if (first != null) {
+                oneFile(first, w);
+                continue;
+            }
+            domain.written.put(key, w);
+            for (Domain other : besides()) {
+                Written there = other.written.get(key);
+                // A type name two domains have has a warning of its own; a port is no type.
+                boolean said = there != null && there.file.equals(w.file) && !w.what.startsWith("port ");
+                if (there != null && !said) oneFile(w, there);
+            }
+        }
+    }
+
+    private void oneFile(Written one, Written other) {
+        boolean alike = one.file.equals(other.file);
+        // The DTOs of two entities that differ in case only: said of the entities, where those are files.
+        boolean entities = one.of != null && !one.of.equals(other.of) && one.of.equalsIgnoreCase(other.of);
+        if (entities && !writes(Language.TYPESCRIPT)) return;
+        store(DslLocations.place(one.line) + ": " + bracket() + one.what + " here and " + other.what + " "
+                + where(one.line, other.line)
+                + (alike ? " are" : " differ in case only: on Windows and macOS they are")
+                + " written as one file, " + one.file + ", and only one of them is left; rename one");
+    }
+
+    /** The entities, DTOs, enums and ports, then what is generated for them under a name of its own. */
+    private List<Written> files() {
+        List<Written> out = new ArrayList<Written>();
         for (String section : Arrays.asList(
                 ConstantParam.KEYNAME_ENTITY,
                 ConstantParam.KEYNAME_DTO,
                 ConstantParam.KEYNAME_ENUMERATION,
                 ConstantParam.KEYNAME_PORT)) {
-            boolean client =
-                    ConstantParam.KEYNAME_DTO.equals(section) || ConstantParam.KEYNAME_ENUMERATION.equals(section);
-            String home = typescript ? (client ? "" : null) : context.getNamespace(section);
-            if (home == null) continue;
             for (String name : DslLocations.names(domain, section)) {
-                String file = typescript ? name + ".ts" : home + "." + name;
-                Line line = DslLocations.kept(section, DslLocations.declarations(domain, section, name));
+                Line line = kept(section, name);
                 if (!DslLocations.isRead(section, line)) continue;
-                String first = sections.get(file);
-                if (first == null) {
-                    sections.put(file, section);
-                    continue;
-                }
-                Line other = DslLocations.kept(first, DslLocations.declarations(domain, first, name));
-                store(DslLocations.place(other) + ": " + bracket() + name + " is declared as "
-                        + a(KINDS.get(first)) + " here and as " + a(KINDS.get(section)) + " " + where(other, line)
-                        + " - both are written as " + file + ", and only one of them is left; rename one");
+                file(out, section, name, line, KINDS.get(section) + " " + name, null);
             }
         }
+        Set<String> declared = DslLocations.names(domain, ConstantParam.KEYNAME_DTO);
+        for (String entity : DslLocations.names(domain, ConstantParam.KEYNAME_ENTITY)) {
+            Line line = kept(ConstantParam.KEYNAME_ENTITY, entity);
+            String meta = meta(line);
+            for (String[] with : GENERATED) {
+                if (!marked(meta, with[0])) continue;
+                for (String end : Arrays.asList(with).subList(2, with.length)) {
+                    // A DTO the DSL declares takes the place of the one of that name.
+                    if (declared.contains(entity + end)) continue;
+                    file(out, with[1], entity + end, line, entity + end + " of " + entity, entity);
+                }
+            }
+            if (keyed.contains(entity)) {
+                String key = entity + "KeyDTO";
+                file(out, ConstantParam.KEYNAME_DTO, key, line, key + " of " + entity, entity);
+            }
+            Line commands = DslLocations.at(line, EntityModelLoader.PROPERTY_COMMANDS);
+            if (commands == null) continue;
+            for (Map.Entry<String, Line> c : commands.below.entrySet()) {
+                if (c.getKey().isEmpty() || c.getValue().below.isEmpty()) continue;
+                String dto = EntityModelLoader.commandDtoName(entity, c.getKey());
+                if (declared.contains(dto)) continue;
+                String what = dto + " of " + entity + "." + c.getKey();
+                file(out, ConstantParam.KEYNAME_DTO, dto, c.getValue(), what, entity);
+            }
+        }
+        return out;
+    }
+
+    private Line kept(String section, String name) {
+        return DslLocations.kept(section, DslLocations.declarations(domain, section, name));
+    }
+
+    private static String meta(Line declaration) {
+        return String.valueOf(text(declaration, ConstantParam.PROPERTY_META));
+    }
+
+    /** Whether a meta line has one of these annotations. */
+    private static boolean marked(String meta, String words) {
+        return Pattern.compile("@(?:" + words + ")(?!\\w)", Pattern.CASE_INSENSITIVE)
+                .matcher(meta)
+                .find();
+    }
+
+    /** A TypeScript client keeps every type in one folder, and has no file for an entity or a port. */
+    private void file(List<Written> out, String section, String name, Line line, String what, String of) {
+        String home = context.getNamespace(section);
+        String file = home == null ? null : home + "." + name;
+        if (writes(Language.TYPESCRIPT)) {
+            boolean client =
+                    ConstantParam.KEYNAME_DTO.equals(section) || ConstantParam.KEYNAME_ENUMERATION.equals(section);
+            file = client ? name + ".ts" : null;
+        }
+        if (file != null) out.add(new Written(line, what, of, file));
+    }
+
+    /** Whether this run writes code in this language. */
+    private static boolean writes(Language language) {
+        return Boolean.getBoolean(RulesConfig.languageSwitch(language)) || RulesConfig.declaredLanguage() == language;
+    }
+
+    /** The domains loaded before this one from the same blueprint: another module's are files of its own. */
+    private List<Domain> besides() {
+        List<Domain> out = new ArrayList<Domain>();
+        File blueprint = domain.dir.getAbsoluteFile().getParentFile();
+        for (Domain other : DslLocations.loadedBefore(domain)) {
+            if (blueprint.equals(other.dir.getAbsoluteFile().getParentFile())) out.add(other);
+        }
+        return out;
     }
 
     /**
@@ -250,14 +396,10 @@ final class DeclaredTwice {
      * is named after the domain (ShopMapper), and an entity both declare, is one source file.
      */
     private void oneNameForTwoDomains() {
-        for (Domain other : DslLocations.loadedBefore(domain)) {
+        for (Domain other : besides()) {
             Set<String> shared = new HashSet<String>(domain.packages);
             shared.retainAll(other.packages);
-            boolean oneFolder = domain.dir
-                    .getAbsoluteFile()
-                    .getParentFile()
-                    .equals(other.dir.getAbsoluteFile().getParentFile());
-            if (!oneFolder || shared.isEmpty() || !domain.name.equals(other.name)) continue;
+            if (shared.isEmpty() || !domain.name.equals(other.name)) continue;
             Line here = nameOf(domain);
             Line there = nameOf(other);
             // A domain without a domainName has its folder's name, so one of the two has the line.
@@ -278,17 +420,13 @@ final class DeclaredTwice {
         return name != null ? name : DslLocations.at(whole, "elasticore", "config", "domainName");
     }
 
-    private static String a(String kind) {
-        return ("entity".equals(kind) || "enum".equals(kind) ? "an " : "a ") + kind;
-    }
-
     // ---- the warning ---------------------------------------------------------------
 
     private String bracket() {
         return "[" + domain.name + "] ";
     }
 
-    private static String where(Line from, Line to) {
+    static String where(Line from, Line to) {
         return from.file.equals(to.file) ? "on line " + to.number : "in " + DslLocations.place(to);
     }
 
@@ -315,7 +453,7 @@ final class DeclaredTwice {
     }
 
     /** A DSL warning of the 3.0 code. The 2.x generator fails a build on one, and this DSL built there: only said. */
-    private static void store(String text) {
+    static void store(String text) {
         if (!SAID.add(text)) return;
         if (!BaseFieldType.ruleEngineTypes()) ConsoleLog.printWarn(text);
         else if (!ConsoleLog.storedLogs("DSL_WARN").contains(text)) ConsoleLog.storeLog("DSL_WARN", text);

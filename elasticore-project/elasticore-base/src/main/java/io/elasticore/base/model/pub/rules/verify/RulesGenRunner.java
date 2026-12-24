@@ -1301,6 +1301,7 @@ public final class RulesGenRunner {
             }
             runner.generate(domainDirName, loader.modelsOf(en.getKey()), allModels);
         }
+        if (captured == null) runner.oneGetter.say();
         // The DDL reads its names as the tables have them, and writes them in the case the build asks for.
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(false);
         // twoXBases wanted the files' texts only: nothing after this writes for it.
@@ -3900,9 +3901,22 @@ public final class RulesGenRunner {
                 }
             }
             write(label, out, rendered);
+            Map<String, String> fields = new java.util.LinkedHashMap<String, String>();
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) fields.put(f.name(), f.name());
+            wrote(out, name, rendered, fields);
         } catch (RuntimeException e) {
             failed(label, out, e);
         }
+    }
+
+    /** The classes of this run, asked for fields that have one getter between them. */
+    private final io.elasticore.base.model.loader.OneGetter oneGetter = new io.elasticore.base.model.loader.OneGetter();
+
+    /** A class with fields was written; a TypeScript type has no getter to lose. */
+    private void wrote(ArtifactTarget out, String of, String text, Map<String, String> fields) {
+        if (typescript || currentModel == null) return;
+        String domain = currentModel.getInternalDomainName();
+        oneGetter.wrote(domain, out.fileName(), of, text, fields, kotlin);
     }
 
     private void emitDomain(io.elasticore.base.model.pub.rules.DomainSpec spec, String target,
@@ -5087,6 +5101,7 @@ public final class RulesGenRunner {
             String text = code.render();
             write(label, out, text);
             recordSchemaInfo(spec, target, out, code, text);
+            if (!code.declaredFields().isEmpty()) wrote(out, spec.getName(), text, code.declaredFields());
             // POST /export, PUT /batch and POST /delete where the controller has them: a rule set may leave them out
             // (excludeMethod), and a controller the merge keeps as the developer's is read as it is on disk.
             if ("control".equals(target) && currentModel != null) {

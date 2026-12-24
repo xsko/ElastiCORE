@@ -152,13 +152,25 @@ public final class SourceCode {
         return renderFieldBlock(2);
     }
 
+    private final Map<String, String> declaredFields = new LinkedHashMap<String, String>();
+
+    /**
+     * The fields the class declares, each with the name of the model's field: known once its field block is rendered,
+     * and none for a file that has no such block.
+     */
+    public Map<String, String> declaredFields() {
+        return java.util.Collections.unmodifiableMap(declaredFields);
+    }
+
     /** Same as above with a configurable blank-line separator (DTO uses one). */
     public String renderFieldBlock(int blankLinesAfterField) {
         // Decided once for the block: the contested names are a property
         // of the whole artifact, not of the field being written.
         AnnoCode.NameStyle style = nameStyle();
         StringBuilder sb = new StringBuilder();
+        declaredFields.clear();
         for (FieldCode fc : writtenFieldCodes()) {
+            declaredFields.put(fc.name(), fc.spec().name());
             for (String line : fc.renderLines(style, templateSet.syntax())) {
                 sb.append(line).append('\n');
             }

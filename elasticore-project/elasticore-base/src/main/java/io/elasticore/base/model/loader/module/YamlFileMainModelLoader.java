@@ -404,7 +404,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
 
     /** A field line: its name, then ": " and the value. */
     private static final java.util.regex.Pattern FIELD_LINE =
-            java.util.regex.Pattern.compile("^\\s*([A-Za-z_$][A-Za-z0-9_$]*)\\s*:\\s");
+            java.util.regex.Pattern.compile("^\\s*(\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)\\s*:\\s");
 
     /**
      * What to say when YAML could not parse a field's "--" label: a ": " in it starts

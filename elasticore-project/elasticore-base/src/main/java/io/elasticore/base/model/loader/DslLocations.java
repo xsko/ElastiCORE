@@ -77,6 +77,9 @@ public final class DslLocations {
         /** The packages it is generated into. */
         final Set<String> packages = new HashSet<String>();
 
+        /** The source files of its types and ports, by their names in lower case. */
+        final Map<String, DeclaredTwice.Written> written = new HashMap<String, DeclaredTwice.Written>();
+
         Domain(String name, File dir) {
             this.name = name;
             this.dir = dir;
@@ -128,8 +131,13 @@ public final class DslLocations {
         {"default", "def"}
     };
 
-    private static final String NAME = "[A-Za-z_$][\\w$]*";
+    /** A declared name, in any script Java takes one in: Order. One ends where the next character is no part of it. */
+    private static final String NAME = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
+
     private static final String PATH = NAME + "(?:\\." + NAME + ")*";
+
+    /** The name of an annotation, which the loader reads in these letters only. */
+    private static final String WORD = "[A-Za-z_$][\\w$]*";
 
     /** A location in front of a text, as located() writes it. */
     private static final Pattern LOCATED = Pattern.compile("((?:[A-Za-z]:)?[^:\\[\\]]+\\.ya?ml):(\\d+): ");
@@ -143,7 +151,7 @@ public final class DslLocations {
 
     /** An annotation and its arguments - not one written in full, which is code (@io.acme.Mask), not a word of the DSL. */
     private static final Pattern ANNOTATION =
-            Pattern.compile("@(" + NAME + "(?::" + NAME + ")?)(?!\\w|[:.]\\w)(?:\\(([^)]*)\\))?");
+            Pattern.compile("@(" + WORD + "(?::" + WORD + ")?)(?!\\w|[:.]\\w)(?:\\(([^)]*)\\))?");
 
     private static final Pattern QUOTED = Pattern.compile("(?:: | |\\.)" + ANNOTATION.pattern());
     private static final Pattern STATES =
@@ -615,6 +623,18 @@ public final class DslLocations {
         out.addAll(declared(in, ConstantParam.KEYNAME_DTO, name));
         out.addAll(declared(in, ConstantParam.KEYNAME_ENUMERATION, name));
         return out.isEmpty() ? declared(in, ConstantParam.KEYNAME_PORT, name) : out;
+    }
+
+    /** The entity, DTO or enum of a name in a domain, or the command a DTO of that name is of; null unless certain. */
+    static synchronized Line declaration(String domain, String type) {
+        List<Line> own = models(domains(domain), type);
+        return own.isEmpty() ? commandOf(domains(domain), type) : only(own);
+    }
+
+    /** The line of a field a class has: of the declaration itself, or of what it is made from; null unless certain. */
+    static synchronized Line field(String domain, String type, String name) {
+        Line own = at(declaration(domain, type), ConstantParam.PROPERTY_FIELDS, name);
+        return own != null ? own : subject(domains(domain), Arrays.asList(type, name), "", false);
     }
 
     /** The declarations of a name in a section, one a domain; with no name the section's own line. */

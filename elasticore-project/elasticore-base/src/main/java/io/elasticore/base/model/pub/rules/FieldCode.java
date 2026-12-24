@@ -262,6 +262,11 @@ public final class FieldCode {
         return sb.toString();
     }
 
+    /** The name it is declared under. */
+    String name() {
+        return declaredName == null ? spec.name() : declaredName;
+    }
+
     List<String> renderLines(AnnoCode.NameStyle style) {
         return renderLines(style, Syntax.JAVA);
     }
@@ -297,10 +302,9 @@ public final class FieldCode {
                 lines.add(anno.render(style));
             }
         }
-        String name = declaredName == null ? spec.name() : declaredName;
         String declared = modifier.equals("private") ? syntax.fieldModifier() : modifier;
-        lines.add(syntax.declaration(declared, writeType(typeName, style), name,
-                defaultValue, spec.required() && !optional));
+        lines.add(syntax.declaration(
+                declared, writeType(typeName, style), name(), defaultValue, spec.required() && !optional));
         lines.addAll(accessorLines);
         return lines;
     }

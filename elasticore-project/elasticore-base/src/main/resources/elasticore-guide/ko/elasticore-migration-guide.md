@@ -342,7 +342,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   이 `ADD COLUMN` 이 실패합니다: 마이그레이션에서 그 테이블의 문장을 빼고, `schema-state.json` 은 그대로 둡니다.
 - 도메인 안에서 두 번 선언한 이름은 두 위치를 담은 DSL 경고가 되고, `elcoreValidate -Pstrict` 는 실패합니다. 두 파일에 있는
   엔티티, 한 파일에 두 번 쓴 `fields:` 나 필드가 그렇습니다. 전에도 둘 중 하나는 아무 말 없이 빠졌고, 생성 코드는 바뀌지
-  않습니다. 둘을 합치거나 하나의 이름을 바꿉니다(`elasticore-dsl-guide.md` 1장).
+  않습니다. 둘을 합치거나 하나의 이름을 바꿉니다(`elasticore-dsl-guide.md` 1장). 대소문자만 다른 이름도 Windows 와 macOS 에서
+  소스 파일 하나가 되거나(`Order`, `order`) getter 가 하나뿐인 두 필드이면 실패합니다.
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.

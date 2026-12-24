@@ -81,7 +81,11 @@ DSL 이 잘못되면 생성기가 **한 문장으로** 무엇이 틀렸고 어�
   3.1.0 부터 빌드가 두 위치를 함께 DSL 경고로 알려 줍니다
   (`elcoreValidate -Pstrict` 는 실패하고, 2.x 코드의 빌드는 출력만 하고 계속합니다):
   `.../shop/a.yml:12: [shop] entity Order is declared twice, here and in .../shop/b.yml:30 - the entity is the one in b.yml, without the fields of this one; rename one, or write them as one`
-- 한 패키지(`namespace.base` 의 구성)에 같은 이름의 엔티티와 enum 이 있으면 클래스가 하나이므로, 이것도 경고합니다.
+- **두 이름이 소스 파일 하나가 될 때도 경고합니다.** 한 패키지(`namespace.base` 의 구성)에 있는 같은 이름의 엔티티와 enum,
+  그리고 대소문자만 다른 이름입니다. `Order` 와 `order` 는 Windows 와 macOS 에서 같은 파일이므로 Linux 에서 빌드해도 경고합니다.
+  `Order` 엔티티에서 생성되는 `OrderDTO` 가 있는데 DTO `OrderDto` 를 선언한 경우도 같습니다.
+- **생성된 한 클래스에 대소문자만 다른 두 필드가 있어도 경고합니다**(`itemNo`, `itemno`, 3.0 코드). Java 클래스에 getter 가 하나만
+  생겨서 값 하나를 잃거나 컴파일이 되지 않습니다. enum 의 상수는 대소문자만 달라도 됩니다.
 - 빌드 명령: `./gradlew build` 또는 `./gradlew elcore`
 - 환경설정: `env.yml` (상세는 elasticore-env-guide.md 참조)
 

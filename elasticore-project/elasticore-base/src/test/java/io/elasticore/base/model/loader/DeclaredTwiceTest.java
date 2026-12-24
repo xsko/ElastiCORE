@@ -45,6 +45,7 @@ public class DeclaredTwiceTest {
     void reset() {
         BaseFieldType.ruleEngineTypes(false);
         System.clearProperty("elasticore.rules.ts");
+        System.clearProperty("elasticore.language");
         DslLocations.stop();
         ConsoleLog.clear();
     }
@@ -82,8 +83,8 @@ public class DeclaredTwiceTest {
         String[] model = {
             "enumeration:",
             "  Kind:",
-            "    enum:",
-            "      A: a",
+            "    fields: { code: string }",
+            "    enum: { A: a }",
             "dto:",
             "  View:",
             "    fields:",
@@ -128,8 +129,8 @@ public class DeclaredTwiceTest {
                 "      pay: { return: string }",
                 "enumeration:",
                 "  Kind:",
-                "    enum:",
-                "      A: a");
+                "    fields: { code: string }",
+                "    enum: { A: a }");
         write("shop/b.yml", "port:", "  Pay:", "    meta: port @url(http://b)", "enumeration:", "  Kind:");
         assertSaid(
                 "shop/b.yml:2: [shop] port Pay is declared twice, here and in " + BLUEPRINT
@@ -143,7 +144,11 @@ public class DeclaredTwiceTest {
     @Test
     public void threeOfOneNameAreTwoWarnings() throws IOException {
         for (String folder : new String[] {"a", "b", "c"}) {
-            write("shop/" + folder + "/view.yml", "enumeration:", "  Kind:", "    enum: { A: a }");
+            write(
+                    "shop/" + folder + "/view.yml",
+                    "enumeration:",
+                    "  Kind:",
+                    "    { fields: { code: string }, enum: { A: a } }");
         }
         String used =
                 " - the other is used and this one is not, nor what is under it; rename one, or write them as one";
@@ -187,6 +192,7 @@ public class DeclaredTwiceTest {
             "        close: DONE -> NEW",
             "enumeration:",
             "  Status:",
+            "    fields: { code: string }",
             "    enum:",
             "      NEW: n",
             "      DONE: d",
@@ -217,10 +223,10 @@ public class DeclaredTwiceTest {
                     + " it is not; rename one, or take it out",
             "shop/model.yml:21: [shop] Order.close is declared twice, here and on line 22" + field,
             "shop/model.yml:26: [shop] Order states.status.close is declared twice, here and on line 27" + field,
-            "shop/model.yml:31: [shop] enum Status.NEW is declared twice, here and on line 33" + field,
-            "shop/model.yml:35: [shop] metric all is declared twice, here and on line 36 - the last is used and this one is"
+            "shop/model.yml:32: [shop] enum Status.NEW is declared twice, here and on line 34" + field,
+            "shop/model.yml:36: [shop] metric all is declared twice, here and on line 37 - the last is used and this one is"
                     + " not; rename one, or write them as one",
-            "shop/model.yml:40: [shop] port Pay.pay is declared twice, here and on line 43 - the last is used and this one"
+            "shop/model.yml:41: [shop] port Pay.pay is declared twice, here and on line 44 - the last is used and this one"
                     + " is not, nor what is under it; rename one, or take it out"
         };
         // The same lines with either line end, and after a byte order mark.
@@ -334,10 +340,9 @@ public class DeclaredTwiceTest {
                 "    fields: { id: long @id }",
                 "enumeration:",
                 "  Kind:",
-                "    enum: { A: a }");
-        assertSaid(
-                "shop/a.yml:2: [shop] Kind is declared as an entity here and as an enum on line 5 - both are written as"
-                        + " io.acme.shop.domain.model.Kind, and only one of them is left; rename one");
+                "    { fields: { code: string }, enum: { A: a } }");
+        assertSaid("shop/a.yml:2: [shop] entity Kind here and enum Kind on line 5 are written as one file,"
+                + " io.acme.shop.domain.model.Kind, and only one of them is left; rename one");
         write(
                 "shop/env.yml",
                 "elasticore:",
@@ -351,9 +356,200 @@ public class DeclaredTwiceTest {
         // A TypeScript client has one folder, and no file for an entity.
         write("shop/b.yml", "dto:", "  Kind:", "    fields: { a: string }");
         assertSaid();
+        String said = "shop/b.yml:2: [shop] DTO Kind here and enum Kind in " + BLUEPRINT
+                + "shop/a.yml:5 are written as one file, Kind.ts, and only one of them is left; rename one";
         System.setProperty("elasticore.rules.ts", "true");
-        assertSaid("shop/b.yml:2: [shop] Kind is declared as a DTO here and as an enum in " + BLUEPRINT
-                + "shop/a.yml:5 - both" + " are written as Kind.ts, and only one of them is left; rename one");
+        assertSaid(said);
+        // The build's word for it: elasticore { language = 'typescript' }.
+        System.clearProperty("elasticore.rules.ts");
+        System.setProperty("elasticore.language", "typescript");
+        assertSaid(said);
+    }
+
+    private static final String ONE_FILE = " differ in case only: on Windows and macOS they are written as one file, ";
+    private static final String LEFT = ", and only one of them is left; rename one";
+
+    /** One file on Windows and macOS and two on Linux: said on each, for each kind of name a file is written under. */
+    @Test
+    public void namesThatDifferInCaseOnlyAreSaid() throws IOException {
+        write(
+                "shop/a.yml",
+                "entity:",
+                "  Order:",
+                "    meta: entity @dto @expose(10)",
+                "    fields: { id: long @id }",
+                "  Kind:",
+                "    fields: { id: long @id }",
+                "  Address:",
+                "    meta: entity @embeddable",
+                "    fields: { city: string }",
+                "  order:",
+                "    meta: entity @dto @expose(10)",
+                "    fields: { id: long @id }",
+                "dto:",
+                "  View:",
+                "    fields: { a: string }",
+                "port:",
+                "  Pay:",
+                "    methods: { pay: { return: string } }",
+                "  view:",
+                "    methods: { pay: { return: string } }");
+        write(
+                "shop/b.yml",
+                "enumeration:",
+                "  kind:",
+                "    { fields: { code: string }, enum: { A: a, a: b } }",
+                "  ADDRESS:",
+                "    { fields: { code: string }, enum: { A: a } }",
+                "dto:",
+                "  VIEW:",
+                "    fields: { a: string }",
+                "  view:",
+                "    fields: { a: string }",
+                "port:",
+                "  PAY:",
+                "    methods: { pay: { return: string }, Pay: { return: string } }");
+        String b = " in " + BLUEPRINT + "shop/b.yml:";
+        // Not said of the DTOs and services of the two orders, nor of a DTO and a port, which are in two packages.
+        assertSaid(
+                "shop/a.yml:2: [shop] entity Order here and entity order on line 10" + ONE_FILE
+                        + "io.acme.shop.domain.model.Order" + LEFT,
+                "shop/a.yml:5: [shop] entity Kind here and enum kind" + b + "2" + ONE_FILE
+                        + "io.acme.shop.domain.model.Kind" + LEFT,
+                "shop/a.yml:7: [shop] entity Address here and enum ADDRESS" + b + "4" + ONE_FILE
+                        + "io.acme.shop.domain.model.Address" + LEFT,
+                "shop/a.yml:14: [shop] DTO View here and DTO VIEW" + b + "7" + ONE_FILE
+                        + "io.acme.shop.application.dto.View" + LEFT,
+                "shop/a.yml:14: [shop] DTO View here and DTO view" + b + "9" + ONE_FILE
+                        + "io.acme.shop.application.dto.View" + LEFT,
+                "shop/a.yml:17: [shop] port Pay here and port PAY" + b + "12" + ONE_FILE
+                        + "io.acme.shop.application.port.out.Pay" + LEFT);
+        // A TypeScript client has no file for an entity: its DTOs are said.
+        write(
+                "shop/a.yml",
+                "entity:",
+                "  Order:",
+                "    meta: entity @dto",
+                "    fields: { id: long @id, Id: long }",
+                "  order:",
+                "    meta: entity @dto",
+                "    fields: { id: long @id }");
+        write("shop/b.yml", "");
+        System.setProperty("elasticore.rules.ts", "true");
+        assertSaid(
+                "shop/a.yml:2: [shop] OrderDTO of Order here and orderDTO of order on line 5" + ONE_FILE + "OrderDTO.ts"
+                        + LEFT,
+                "shop/a.yml:2: [shop] OrderKeyDTO of Order here and orderKeyDTO of order on line 5" + ONE_FILE
+                        + "OrderKeyDTO.ts" + LEFT,
+                "shop/a.yml:2: [shop] OrderSrchDTO of Order here and orderSrchDTO of order on line 5" + ONE_FILE
+                        + "OrderSrchDTO.ts" + LEFT);
+    }
+
+    /** The names an entity is generated with are files too. */
+    @Test
+    public void aNameAnEntityIsGeneratedWithIsSaid() throws IOException {
+        String dto = "io.acme.shop.application.dto.";
+        String are = " are written as one file, ";
+        write(
+                "shop/a.yml",
+                "entity:",
+                "  Order:",
+                "    meta: entity @dto @searchResult @expose(10)",
+                "    fields: { id: long @id }",
+                "    commands:",
+                "      ship: { box: string }",
+                "      Ship: { bag: string }",
+                "      close:",
+                "      Close:",
+                "  Item:",
+                "    fields: { id: long @id }",
+                "  Plain:",
+                "    fields: { id: long @id }",
+                "dto:",
+                "  OrderDto:",
+                "    meta: dto @template(Order)",
+                "  OrderSrchDto:",
+                "    fields: { a: string }",
+                "  OrderResultDto:",
+                "    fields: { a: string }",
+                "  OrderKeyDTO:",
+                "    fields: { mine: string }",
+                "  ItemView:",
+                "    meta: dto @template(shop:Item[id])",
+                "  itemKeyDTO:",
+                "    fields: { a: string }",
+                "  PlainDto:",
+                "    fields: { a: string }",
+                "  PlainSearch:",
+                "    meta: dto @searchable @template(Plain)",
+                "  PlainKeyDto:",
+                "    fields: { a: string }");
+        assertSaid(
+                "shop/a.yml:15: [shop] DTO OrderDto here and OrderDTO of Order on line 2" + ONE_FILE + dto + "OrderDto"
+                        + LEFT,
+                "shop/a.yml:17: [shop] DTO OrderSrchDto here and OrderSrchDTO of Order on line 2" + ONE_FILE + dto
+                        + "OrderSrchDto" + LEFT,
+                "shop/a.yml:19: [shop] DTO OrderResultDto here and OrderResultDTO of Order on line 2" + ONE_FILE + dto
+                        + "OrderResultDto" + LEFT,
+                // Written after the declared one, over it.
+                "shop/a.yml:21: [shop] DTO OrderKeyDTO here and OrderKeyDTO of Order on line 2" + are + dto
+                        + "OrderKeyDTO" + LEFT,
+                "shop/a.yml:25: [shop] DTO itemKeyDTO here and ItemKeyDTO of Item on line 10" + ONE_FILE + dto
+                        + "itemKeyDTO" + LEFT,
+                "shop/a.yml:6: [shop] OrderShipCommand of Order.ship here and OrderShipCommand of Order.Ship on line 7"
+                        + are + dto + "OrderShipCommand" + LEFT);
+        // Two entities with one name between them.
+        write(
+                "shop/a.yml",
+                "entity:",
+                "  Order:",
+                "    meta: entity @dto @service",
+                "    fields: { id: long @id }",
+                "  OrderSrch:",
+                "    meta: entity @dto",
+                "    fields: { id: long @id }",
+                "  OrderCore:",
+                "    meta: entity @expose",
+                "    fields: { id: long @id }");
+        assertSaid(
+                "shop/a.yml:2: [shop] OrderSrchDTO of Order here and OrderSrchDTO of OrderSrch on line 5" + are + dto
+                        + "OrderSrchDTO" + LEFT,
+                "shop/a.yml:2: [shop] OrderCoreService of Order here and OrderCoreService of OrderCore on line 8" + are
+                        + "io.acme.shop.application.OrderCoreService" + LEFT);
+    }
+
+    /** Two domains with one package between them. */
+    @Test
+    public void namesOfTwoDomainsInOnePackageAreSaid() throws IOException {
+        String[] shared = {
+            "elasticore:",
+            "  config:",
+            "    domainName: crm",
+            "    mode: jpa",
+            "  namespace:",
+            "    dto: io.acme.dto",
+            "    port: io.acme.port"
+        };
+        write("crm/env.yml", shared);
+        write("shop/env.yml", String.join("\n", shared).replace("crm", "shop"));
+        String[] model = {
+            "dto:",
+            "  View:",
+            "    fields: { a: string }",
+            "  Same:",
+            "    fields: { a: string }",
+            "port:",
+            "  Pay:",
+            "    methods: { pay: { return: string } }"
+        };
+        write("crm/a.yml", model);
+        write("shop/a.yml", String.join("\n", model).replace("View", "view"));
+        // Same: the run says of a type that two domains have it.
+        assertSaid(
+                "shop/a.yml:2: [shop] DTO view here and DTO View in " + BLUEPRINT + "crm/a.yml:2" + ONE_FILE
+                        + "io.acme.dto.view" + LEFT,
+                "shop/a.yml:7: [shop] port Pay here and port Pay in " + BLUEPRINT + "crm/a.yml:7"
+                        + " are written as one file, io.acme.port.Pay" + LEFT);
     }
 
     @Test
@@ -505,11 +701,17 @@ public class DeclaredTwiceTest {
                 "shop/a.yml",
                 "enumeration:",
                 "  Kind:",
-                "    enum: { A: a }",
+                "    { fields: { code: string }, enum: { A: a } }",
                 "metrics:",
                 "  all: count(Order)",
                 "  all: count(Item)");
-        write("shop/b.yml", "enumeration:", "  Kind:", "    enum: { A: a }", "metrics:", "  all: count(Order)");
+        write(
+                "shop/b.yml",
+                "enumeration:",
+                "  Kind:",
+                "    { fields: { code: string }, enum: { A: a } }",
+                "metrics:",
+                "  all: count(Order)");
         PrintStream out = System.out;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         List<String> stored;
@@ -536,7 +738,13 @@ public class DeclaredTwiceTest {
     /** Only a run of a generator says it, and a second load of the same model in it does not say it again. */
     @Test
     public void aModelAnApplicationLoadsIsNotChecked() throws IOException {
-        write("shop/a.yml", "enumeration:", "  Kind:", "    enum: { A: a }", "  Kind:", "    enum: { A: a }");
+        write(
+                "shop/a.yml",
+                "enumeration:",
+                "  Kind:",
+                "    { fields: { code: string }, enum: { A: a } }",
+                "  Kind:",
+                "    { fields: { code: string }, enum: { A: a } }");
         String blueprint = new File(tmp.toFile(), BLUEPRINT).getPath();
         BlueprintLoader.load(blueprint);
         assertEquals(Collections.emptyList(), ConsoleLog.storedLogs("DSL_WARN"));
@@ -549,9 +757,12 @@ public class DeclaredTwiceTest {
 
     // ---- helpers ----------------------------------------------------------------------
 
-    /** Loads the blueprint and expects these warnings and no other of the loader's, whatever their order. */
+    /** Loads the blueprint and expects these warnings and no other of their kind, whatever their order. */
     private void assertSaid(String... expected) {
-        List<String> said = load();
+        List<String> said = new ArrayList<String>();
+        for (String line : load()) {
+            if (line.matches("(?s).*( twice|as one file|the name of two domains).*")) said.add(line);
+        }
         List<String> all = new ArrayList<String>();
         for (String line : expected) all.add(BLUEPRINT + line);
         Collections.sort(all);

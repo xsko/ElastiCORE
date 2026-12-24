@@ -238,6 +238,83 @@ public class DslLocationsTest {
                 "[Shop] Order DTO field total is left out: @ref(member.pin) reads a @password");
     }
 
+    /** Any letter Java takes in a name, and no name out of the "--" text, whatever it says. */
+    @Test
+    public void aNameInAnyScriptHasALine() throws IOException {
+        domain("shop");
+        write(
+                "shop/model.yml",
+                lines(
+                        "entity:",
+                        "  고객:",
+                        "    meta: entity @root @expose(20) -- 고객.이름 설명",
+                        "    fields:",
+                        "      고객번호: long @id -- 이름 @search(like) 로 찾는다",
+                        "      이름: \"string(20) @search(like) -- 주소: 설명\"",
+                        "      이름2: string(20) -- 이름 다음",
+                        "      상태: 고객상태",
+                        "      total: decimal @count(주문.고객)",
+                        "    commands:",
+                        "      발송: { 택배사: string(20) }",
+                        "    states:",
+                        "      상태:",
+                        "        initial: 신규",
+                        "        완료: 신규 -> 완료",
+                        "  Größe:",
+                        "    fields:",
+                        "      größeId: long @id",
+                        "enumeration:",
+                        "  고객상태:",
+                        "    fields:",
+                        "      코드: string(3)",
+                        "    enum:",
+                        "      신규: N",
+                        "      완료: D",
+                        "metrics:",
+                        "  매출: count(고객)",
+                        "port:",
+                        "  결제:",
+                        "    methods:",
+                        "      승인: { return: string }",
+                        "repository:",
+                        "  고객:",
+                        "    methods:",
+                        "      - id: findBy이름",
+                        ""));
+        load();
+        assertLine("shop/model.yml", 6, "[shop] 고객.이름: unresolved type 'x'");
+        assertLine("shop/model.yml", 7, "[shop] 고객.이름2: unresolved type 'x'");
+        assertLine("shop/model.yml", 6, "[Shop] 고객.이름 @search(like) is said of a field in quotes");
+        assertLine("shop/model.yml", 6, "[고객] 고객.이름: the entity in the brackets");
+        assertLine("shop/model.yml", 6, "[elcore3] Shop.고객.이름: the domain in front");
+        assertLine("shop/model.yml", 3, "[shop] 고객 @expose: is on the meta line");
+        assertLine("shop/model.yml", 2, "[shop] 고객: the entity");
+        assertLine("shop/model.yml", 2, "[shop] the search of 고객 answers with no DTO");
+        assertLine("shop/model.yml", 2, "[shop] duplicate type '고객DTO' is defined in multiple domains: shop, crm");
+        assertLine("shop/model.yml", 6, "[shop] 고객SrchDTO.이름: of a generated DTO");
+        assertLine("shop/model.yml", 9, "[Shop] @count of 주문 rows (고객.total) is not kept");
+        assertLine("shop/model.yml", 11, "[shop] 고객.발송(택배사): of a command");
+        assertLine("shop/model.yml", 11, "[shop] 고객발송Command.택배사: of its DTO");
+        assertLine("shop/model.yml", 13, "[Shop] 고객 states.상태 names 신규, which is no constant");
+        assertLine("shop/model.yml", 15, "[고객] states.상태.완료: is a move");
+        assertLine("shop/model.yml", 18, "[shop] Größe.größeId: is not ASCII either");
+        assertLine("shop/model.yml", 25, "[shop] enum 고객상태.완료: field '코드' is too long");
+        assertLine("shop/model.yml", 22, "[shop] enum 고객상태: column '코드' is not a translation");
+        assertLine("shop/model.yml", 27, "[ossie] [shop] metric 매출: no such field");
+        assertLine("shop/model.yml", 31, "[elcore3] port shop.결제.승인 returns no row");
+        assertLine("shop/model.yml", 35, "[Shop] repository 고객.findBy이름: reads no such field");
+        // A name ends where it did: what follows it is no part of it, and a part of one is no name.
+        none("[shop] 고객.이: is no field");
+        none("[shop] 고객.이름3: is no field");
+        none("[shop] 고: is no entity");
+        none("[shop] 고객상: is no enum");
+        // What stands after "--" alone.
+        none("[shop] 고객.설명: is no field");
+        none("[shop] 고객.주소: is no field");
+        none("[shop] 이름: is no entity");
+        none("설명: 고객.이름 is said later in the sentence");
+    }
+
     @Test
     public void aSettingPointsAtTheEnvFileThatHasIt() throws IOException {
         write("env.yml", lines("elasticore:", "  config:", "    testCode: maybe", "    maxPageSize: many", ""));
