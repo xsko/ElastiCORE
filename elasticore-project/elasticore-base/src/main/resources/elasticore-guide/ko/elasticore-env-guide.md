@@ -377,7 +377,7 @@ SQL Server 의 `UNIQUE` 는 NULL 을 하나만 받으므로, 값이 없어도 �
   쓸 때의 모양입니다(헥사고날은 이 둘을 저절로 만듭니다).
 
 - **1:1 관계의 반대편** (`customer: Customer @OneToOne(mappedBy="vipProfile")`): 키는 상대 행(`Customer.vipProfile`)에
-  하나만 있고, 이쪽은 그 컬럼으로 조인해 읽기만 합니다(JPA 처럼 컬럼 하나).
+  하나만 있고, 이쪽은 그 컬럼으로 조인해 읽기만 합니다(JPA 처럼 컬럼 하나). 그 컬럼에는 JPA 처럼 유일 인덱스가 붙습니다(3.1.0).
 - **`@abstract` 부모 (`@extend(AuditEntity)`)**: 부모의 필드가 행의 컬럼입니다(JPA 의 `@MappedSuperclass`). 감사 필드를
   모아 둔 부모가 이 모양입니다. `@abstract` 가 아닌 부모(테이블 상속)는 거절합니다. Since: 3.0.261030-rc6
 
@@ -524,7 +524,7 @@ config:
 
 | 파일 | 내용 |
 |---|---|
-| `<Entity>.java` | `@Document(collection = "<테이블 이름>")`, `@Id`, `@Version`, `@CreatedDate`..., `@unique` 는 `@Indexed(unique = true, sparse = true)`, `@index` 는 `@CompoundIndex`, `@Field` 는 이름을 준 `@column` 에만 |
+| `<Entity>.java` | `@Document(collection = "<테이블 이름>")`, `@Id`, `@Version`, `@CreatedDate`..., `@unique` 는 `@Indexed(unique = true, sparse = true)`(`@OneToOne` 의 키에는 붙지 않음), `@index` 는 `@CompoundIndex`, `@Field` 는 이름을 준 `@column` 에만 |
 | `<Entity>Repository.java` | `extends MongoRepository<Entity, Id>` 와 검색: `criteria(searchDTO, owner)`, `hasCondition`, `sort` (`SORT_FIELDS` 만) |
 | `<Entity>CoreService.java` | JPA 판과 **메서드 이름·시그니처가 같은** 서비스. 저장소와 `MongoTemplate` 위에서 동작(검색은 Criteria 의 `Query`, 페이지) |
 

@@ -20,6 +20,12 @@ entity:
       row:  Level @column(ROW_CD)
       note: string(20)
 
+  Desk:
+    meta: entity @root @editable @expose(20)
+    fields:
+      deskId: long @id @sequence
+      label:  string(50)
+
   Pupil:
     meta: entity @root @editable @expose(20) @extend(Enrolled) @Index(name="ix_pupil_level", columnList="LEVEL_CD") -- enumerations in columns the model names
     fields:
@@ -28,3 +34,5 @@ entity:
       level:   Level @column(LEVEL_CD) @search(eq)
       former:  Level @col(FORMER_CD) @search(eq)
       seat:    Seat @Embedded
+      # One pupil to a desk.
+      desk:    Desk @OneToOne

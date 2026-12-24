@@ -377,7 +377,7 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
   (hexagonal creates the two by itself).
 
 - **The other side of a 1:1 relation** (`customer: Customer @OneToOne(mappedBy="vipProfile")`): the key is only on the other row (`Customer.vipProfile`),
-  and this side joins through that column and only reads (one column, as in JPA).
+  and this side joins through that column and only reads (one column, as in JPA). That column has a unique index, as in JPA (3.1.0).
 - **`@abstract` parent (`@extend(AuditEntity)`)**: the parent's fields are columns of the row (the `@MappedSuperclass` of JPA). A parent that
   collects audit fields has this shape. A parent that is not `@abstract` (table inheritance) is refused. Since: 3.0.261030-rc6
 
@@ -524,7 +524,7 @@ as in JPA. Only the storage side differs; the project declares `spring-boot-star
 
 | File | Content |
 |---|---|
-| `<Entity>.java` | `@Document(collection = "<table name>")`, `@Id`, `@Version`, `@CreatedDate`..., `@Indexed(unique = true, sparse = true)` for `@unique`, `@CompoundIndex` for `@index`, `@Field` only for a named `@column` |
+| `<Entity>.java` | `@Document(collection = "<table name>")`, `@Id`, `@Version`, `@CreatedDate`..., `@Indexed(unique = true, sparse = true)` for `@unique` (not for the key of a `@OneToOne`), `@CompoundIndex` for `@index`, `@Field` only for a named `@column` |
 | `<Entity>Repository.java` | `extends MongoRepository<Entity, Id>`, and the search: `criteria(searchDTO, owner)`, `hasCondition`, `sort` (only `SORT_FIELDS`) |
 | `<Entity>CoreService.java` | The **same method names and signatures** as the JPA version, over the repository and `MongoTemplate` (a search is a `Query` of the Criteria, paged) |
 

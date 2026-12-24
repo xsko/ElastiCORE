@@ -333,6 +333,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.
+- MyBatis: DDL 이 `@OneToOne` 의 키 컬럼을 JPA 처럼 유일하게 만듭니다
+  (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`). 같은 키를 가진 두 번째 행은 409 로 답합니다. 다음 마이그레이션이 이
+  인덱스를 만들며, 두 행이 키를 함께 쓰고 있으면 실패합니다. 먼저 확인하세요: `SELECT vip_profile_profile_id FROM customer GROUP BY
+  vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. 여러 행이 함께 가리키는 관계는 `@ManyToOne` 입니다.
 - `@jpa:Enumerated(STRING)` 이 컴파일됩니다: 3.0 코드가 `EnumType` 을 import 합니다.
 - MyBatis·MongoDB: `@expose` 가 끌어낸 검색 조건 중 그 모드가 적용할 수 없는 것은 경고 없이 빠집니다. 생성 파일은
   같습니다(#408).

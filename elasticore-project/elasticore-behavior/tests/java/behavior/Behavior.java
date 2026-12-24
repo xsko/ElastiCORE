@@ -219,6 +219,13 @@ abstract class Behavior {
         Assumptions.assumeFalse("mybatis".equals(STORE), "a value object inside a value object stops the build under mode: mybatis");
     }
 
+    /**
+     * The key of a one-to-one is unique in a table; a MongoDB document has no index for it (env guide, 2.4).
+     */
+    static void oneToOneIsUnique() {
+        Assumptions.assumeFalse("mongo".equals(STORE), "MongoDB makes no unique index for a one-to-one");
+    }
+
     /** {@code @snapshot} and {@code @invariant} are the domain model's: ddd and hexagonal. */
     static void domainRulesHold() {
         Assumptions.assumeFalse(LAYERED, "@snapshot and @invariant are not in the layered bundles");

@@ -59,4 +59,18 @@ class NamedColumnsTest extends Behavior {
         assertThat(sorted.indexOf(first)).isBetween(0, sorted.indexOf(second) - 1);
         assertThat(mine).isPositive();
     }
+
+    @Test
+    @DisplayName("a one-to-one holds one: the desk of a pupil is refused to the next, over JPA and MyBatis alike")
+    void oneDeskOnePupil() {
+        String desk = LAYERED ? "deskDeskId" : "deskId";
+        long mine = post(VISITOR, "/shop/desk", of("label", "window")).is(200).id("deskId");
+        post(VISITOR, "/shop/pupil", of("name", "Lee", desk, mine)).is(200);
+        // Two pupils without a desk are no two of one.
+        post(VISITOR, "/shop/pupil", of("name", "Choi")).is(200);
+        post(VISITOR, "/shop/pupil", of("name", "Park")).is(200);
+
+        oneToOneIsUnique();
+        post(VISITOR, "/shop/pupil", of("name", "Jung", desk, mine)).is(409);
+    }
 }

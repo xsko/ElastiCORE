@@ -333,6 +333,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.
+- MyBatis: the DDL makes the key column of a `@OneToOne` unique, as JPA's does
+  (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`); a second row with the same key answers 409. The next migration makes the
+  index and fails where two rows share a key - look first: `SELECT vip_profile_profile_id FROM customer GROUP BY
+  vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. A relation several rows may share is `@ManyToOne`.
 - `@jpa:Enumerated(STRING)` compiles: the 3.0 code imports `EnumType`.
 - MyBatis and MongoDB: a search condition `@expose` derived that the mode cannot apply is left out without a warning; the
   generated files are the same (#408).

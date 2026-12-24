@@ -96,6 +96,16 @@ public final class MyBatisTables {
                     : Table.constraintName(unique ? "uk_" : "ix_", name, String.join("_", cols));
             t.index(new Table.Index(idxName, cols, unique));
         }
+        for (FieldSpec f : MyBatisSql.fields(e)) {
+            // A one-to-one stays one, as under JPA: its key column is unique. Last, so that an index the model names
+            // on the column keeps its name.
+            if (!f.hasDsl("onetoone") || !MyBatisSql.holdsKey(e, f)) continue;
+            EntitySpec target = e.related(f.coreItemType());
+            if (target == null || target.pkField() == null) continue;
+            String key = MyBatisSql.keyColumn(e, f, target);
+            if (key.equals(MyBatisSql.column(pk))) continue;
+            t.index(new Table.Index(Table.constraintName("uk_", name, key), Collections.singletonList(key), true));
+        }
         return t;
     }
 

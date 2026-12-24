@@ -565,6 +565,65 @@ public class MyBatisGenerationTest {
         assertTrue(postgres.contains("CREATE UNIQUE INDEX ix_member_nick ON member (nick);"), postgres);
     }
 
+    /** JPA makes the key column of a one-to-one unique; so does the MyBatis schema, by the same name. */
+    @Test
+    public void theKeyOfAOneToOneIsUniqueAsUnderJpa() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Desk:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields:",
+                "      deskId: long @id @sequence",
+                "",
+                "  Member:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "      @Index(name=\"uk_mine\", columnList=\"spare_desk_id\", unique=\"true\")",
+                "    fields:",
+                "      memberId: long @id @sequence",
+                "      desk: Desk @OneToOne",
+                "      named: Desk! @OneToOne @column(NAMED_DESK)",
+                "      spare: Desk @OneToOne",
+                "      lentNo: long",
+                "      lent: Desk @OneToOne @joinBy(lentNo)",
+                "      shared: Desk @ManyToOne",
+                "");
+        for (String architecture : new String[] {"layered", "hexagonal"}) {
+            java.util.Set<String> jpa = uniqueIndexes(model, architecture, "jpa");
+            java.util.Set<String> mybatis = uniqueIndexes(model, architecture, "mybatis");
+            assertEquals(jpa, mybatis, architecture);
+            assertEquals(
+                    new java.util.TreeSet<String>(java.util.Arrays.asList(
+                            "uk_member_desk_desk_id (desk_desk_id)",
+                            "uk_member_lent_no (lent_no)",
+                            "uk_member_named_desk (named_desk)",
+                            // The index the model names itself keeps its name.
+                            "uk_mine (spare_desk_id)")),
+                    mybatis,
+                    architecture);
+        }
+    }
+
+    private java.util.Set<String> uniqueIndexes(String model, String architecture, String mode) throws Exception {
+        File project = project(model, mode);
+        System.setProperty("elasticore.architecture", architecture);
+        System.setProperty("elasticore.ddl.databases", "postgresql,sqlserver");
+        run(project, 0);
+        String ddl =
+                new String(Files.readAllBytes(findResource(project, "schema-postgresql.sql")), StandardCharsets.UTF_8);
+        java.util.Set<String> out = new java.util.TreeSet<String>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                        "CREATE UNIQUE INDEX (\\w+) ON member (\\(\\w+\\));")
+                .matcher(ddl);
+        while (m.find()) out.add(m.group(1) + " " + m.group(2));
+        // One row of many may have none.
+        String sqlServer =
+                new String(Files.readAllBytes(findResource(project, "schema-sqlserver.sql")), StandardCharsets.UTF_8);
+        assertTrue(sqlServer.contains("(desk_desk_id) WHERE desk_desk_id IS NOT NULL;"), sqlServer);
+        assertTrue(sqlServer.contains("ON member (named_desk);"), sqlServer);
+        return out;
+    }
+
     /** A name one of the databases reserves is said before a schema fails to run there. */
     @Test
     public void aReservedNameIsWarned() throws Exception {
