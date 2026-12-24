@@ -461,6 +461,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   주석으로 넣습니다: 주석 표시를 지우세요. 전에 코드가 없던 enum 이면 행에 순번이 들어 있으니, 그 값부터 바꿉니다.
 - 키가 여러 컬럼인 엔티티를 가리키는 관계는 프로젝트 DDL 에서 그 컬럼 모두를 담은 외래 키 하나를 가집니다. 3.0 은 첫 컬럼에만 외래 키를 걸었고,
   받아 주는 DB 가 없어 스크립트가 실행되지 않았습니다. 그 줄을 마이그레이션에서 손으로 지웠다면 다음 마이그레이션의 `DROP CONSTRAINT` 도 지우세요.
+- 런타임을 직접 복사해 쓰는 프로젝트(`runtimePackages`): 3.1 소스에서 클래스를 다시 복사하세요. 생성 코드가 옛 복사본에 없는 메서드
+  (`MappingContext.forValue`, `MaskedParts.keepEach`)를 부릅니다. 빌드는 클래스 목록만 보여 주고, 없는 메서드는 컴파일 오류로 나타납니다.
+- DTO 가 그대로 담는 값 객체(ddd, hexagonal, MyBatis, MongoDB)의 `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly`, `@noinput` 부분은 수정해도
+  남습니다. 3.0 은 읽은 행을 다시 보내면 그 부분을 비웠습니다. 비우려면 서비스에서 직접 비우세요.
 - `schema.yml` 에 담은 값의 접두어가 나옵니다: `home: Site @Embedded(prefix = "home")`.
 - 엔티티나 값 객체의 값 목록(`tags: List<String>`, JPA)을 매퍼가 옮깁니다. 3.0 은 필드만 만들고 요청이 보낸 값을 저장하지 않았습니다.
   `List<string>` 도 컴파일됩니다. 값 객체의 목록(`spots: List<Pin> @dtype(List<PinDTO>)`)도 2.x 처럼 요청이 씁니다. 다음 마이그레이션이 그 테이블을

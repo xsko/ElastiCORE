@@ -28,7 +28,8 @@ def models = [file("$shared/blueprint")]
 if (store != 'mybatis' || elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-one-row")
 // blueprint-encrypt/ is the other: MongoDB keeps no column encrypted.
 if (store != 'mongo') models << file("$shared/blueprint-encrypt")
-// blueprint-nested-values/ is the third: MyBatis keeps no value object inside a value object.
+// blueprint-nested-values/ is the third: MyBatis keeps no value object inside a value object, no row a value refers to
+// and no list of values.
 if (store != 'mybatis') models << file("$shared/blueprint-nested-values")
 // blueprint-value-lists/ is the fourth: nor a list of values.
 if (store != 'mybatis') models << file("$shared/blueprint-value-lists")

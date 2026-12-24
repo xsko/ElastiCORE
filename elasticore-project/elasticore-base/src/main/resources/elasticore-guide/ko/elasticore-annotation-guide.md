@@ -259,6 +259,10 @@ DTO 와 embeddable 자신의 DTO 도 그렇게 담습니다. `@dto` 가 없으�
 (`[shop] Order.shipTo is left out of OrderDTO: Address has no @dto`). 2.x
 코드(`output = 'v2'`)는 2.x 가 쓰는 대로 씁니다: 엔티티 자신의 DTO 가 읽기 전용으로 담고, 매퍼는 DTO 쪽으로만 복사합니다.
 
+DTO 가 값을 그대로 담는 곳(ddd, hexagonal, MyBatis, MongoDB)에서는 수정이 보낸 값을 통째로 씁니다. 보내지 않은 부분은 사라집니다.
+클라이언트가 보낼 수 없는 부분은 몇 단계 안쪽이든 남습니다(3.1.0): 보인 그대로 다시 보낸 `@Mask` 부분, 응답에 나오지 않거나 요청이 정하지 못하는 부분
+`@writeonly`, `@nooutput`, `@jsonignore`, `@readonly`, `@noinput`.
+
 **값 객체의 목록**(`spots: List<Pin>`)은 JPA 에서는 별도 테이블(`place_spots`)이고 MongoDB 에서는 문서의 일부입니다(3.1.0). MyBatis 에서는 빌드가 멈춥니다.
 값에 `@dto`, 필드에 `@dtype(List<PinDTO>)` 를 적으면 DTO 에 담깁니다. 응답이 목록을 보여 주고, 수정은 보낸 목록으로 바꿉니다. 보인 그대로 다시 보낸
 항목은 가려진 부분을 지킵니다. 적지 않으면 목록은 어느 DTO 에도 없고 DSL 경고가 나옵니다. 일부러 뺀 것이면 DTO 에 `spots: --` 를 적으세요.
@@ -310,9 +314,9 @@ ddd·hexagonal Java 에서는 값 객체를 한 번에 만듭니다: `new Site(c
 **값 객체 안의 값 객체**(`Site` 의 `geo: Geo @Embedded`)는 JSON 에서는 객체 안의 객체이고, 테이블에서는 같은 행의 컬럼입니다. 두 접두어가
 모두 붙습니다: `hall_lat`, 그리고 `pos: Geo @embedded(pos)` 는 `hall_pos_lat`. JPA 와 MongoDB 에서 되고, MyBatis 는 빌드가 멈춥니다.
 
-> **주의**: 값 객체는 통째로 교체됩니다. 응답에 없는 `@writeonly` 필드를 가진 값 객체를 읽어서
-> 그대로 다시 저장하면 그 필드는 비어서 옵니다 - 필수면 400, 선택이면 null 로 저장됩니다.
-> 카드처럼 **생성할 때만 받는 값**에 쓰고, 수정이 필요하면 값 전체를 다시 받으세요.
+> **주의**: 값 객체의 `@writeonly` 필드는 응답에 없으므로, 읽은 값을 그대로 다시 보내면 그 필드가 빠져 있습니다. 선택 필드는 저장된
+> 값을 유지합니다(3.1.0. 이전에는 ddd, hexagonal, MyBatis, MongoDB 에서 null 로 저장됐습니다). 필수(`!`) 필드는 매번 보내야 하고, 없으면 400 입니다.
+> 필수 필드는 카드처럼 **생성할 때만 받는 값**에 쓰고, 수정이 필요하면 값 전체를 다시 받으세요.
 
 v3 매퍼는 `@writeonly` 값을 엔티티 -> DTO 로 복사하지 않습니다(`@password` 와 같음). 서버 코드가
 `findById` 한 DTO 를 `update` 에 다시 넘겨도 저장된 해시가 "새 비밀번호"로 들어가지 않습니다.
@@ -1740,7 +1744,7 @@ fields:
 - 뷰 이름이 아닌 값(`@view(admin)`)은 빌드를 멈춤. 누가 저장할 수 있는지는 `@access(admin)`으로 씀
 - Entity 필드를 다시 선언한 DTO 필드, 관계의 중첩 DTO와 그 키(`teamTeamId`)는 따로 쓰지 않으면 Entity 필드의 `@view`를 따름
 - 키와 버전(`@jpa:Version`)은 `@view`와 상관없이 수정이 읽음. 수정할 행을 찾고 확인하는 값이기 때문이며, 둘 다 `@view(read)`로 쓰면 됨
-- `@jsonview`를 쓴 값 객체(`@embeddable`)를 DTO가 그대로 담는 곳(ddd, hexagonal, MyBatis, MongoDB)에서는 그 필드의 `read`만 의미가 있음(값 객체는 통째로 보내므로). 값 객체의 DTO(레이어드 JPA의 `AddressDTO`, 또는 `@dtype`으로 지정한 것)는 셋 모두를 따름. 응답에 나오지 않는 필드를 수정 요청이 빠뜨리면 저장된 값을 유지하고, 그런 DTO에서 수정이 읽지 않는 필드도 같음
+- `@jsonview`를 쓴 값 객체(`@embeddable`)를 DTO가 그대로 담는 곳(ddd, hexagonal, MyBatis, MongoDB)에서는 그 필드의 `read`만 의미가 있음(값 객체는 통째로 보내므로). 값 객체의 DTO(레이어드 JPA의 `AddressDTO`, 또는 `@dtype`으로 지정한 것)는 셋 모두를 따름. 응답에 나오지 않는 필드(`@writeonly` 포함, `@embeddable` 항목 참고)를 수정 요청이 빠뜨리면 저장된 값을 유지하고, 그런 DTO에서 수정이 읽지 않는 필드도 같음
 - TypeScript 클라이언트와 `GET /schema/info`(`schemaInfo: model`)도 같게 알려 줌: 어떤 요청도 읽지 않는 필드는 `readOnly`이고, 생성이 읽지 않는 필드는 `required`가 아님
 
 ### 자동 추론 규칙 (@jsonview(auto))

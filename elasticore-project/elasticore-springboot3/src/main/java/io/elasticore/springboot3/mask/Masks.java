@@ -4,6 +4,9 @@ import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -59,7 +62,10 @@ public final class Masks {
         return of(type, property, "");
     }
 
-    /** The same of a part of the value object the property holds ({@link Mask#part()}). */
+    /**
+     * The same of a part of the value object the property holds ({@link Mask#part()}). A value held as a DTO, or a list
+     * of them, says it on that DTO's own property.
+     */
     public static UnaryOperator<String> of(Class<?> type, String property, String part) {
         Map<String, UnaryOperator<String>> byName = BY_PROPERTY.get(type);
         String name = part.isEmpty() ? property : property + "." + part;
@@ -108,6 +114,31 @@ public final class Masks {
     }
 
     private static Mask find(Class<?> type, String property, String part) {
+        Mask mask = declared(type, property, part);
+        Class<?> held = mask != null || part.isEmpty() ? null : held(type, property);
+        if (held == null) return mask;
+        int dot = part.indexOf('.');
+        return dot < 0 ? find(held, part, "") : find(held, part.substring(0, dot), part.substring(dot + 1));
+    }
+
+    /** The class a property holds, one or a list of them; null for a class without that field. */
+    private static Class<?> held(Class<?> type, String property) {
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                if (field.getName().equals(property)) return classOf(field.getGenericType());
+            }
+        }
+        return null;
+    }
+
+    private static Class<?> classOf(Type type) {
+        if (type instanceof Class<?> one) return one;
+        // Kotlin writes List<out AddressDTO>.
+        if (type instanceof WildcardType wild) return classOf(wild.getUpperBounds()[0]);
+        return type instanceof ParameterizedType list ? classOf(list.getActualTypeArguments()[0]) : null;
+    }
+
+    private static Mask declared(Class<?> type, String property, String part) {
         for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
             try {
                 Field field = c.getDeclaredField(property);

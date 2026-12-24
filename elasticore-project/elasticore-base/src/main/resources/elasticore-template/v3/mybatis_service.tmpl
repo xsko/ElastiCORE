@@ -309,10 +309,10 @@ public class ${className} {
 
         List<${entityClassName}> targets = loaded(${qryRef}.findBySearch(
                 srchDTO, null, null, null, null, searchCondition(srchDTO)));
-        for (${entityClassName} entity : targets) {${membersBeforeEach}
+        for (${entityClassName} entity : targets) {${membersBeforeEach}${maskEach}
             ${htmlBefore}
             try {
-                ${mapperName}.mapping(dto, entity, true);
+                ${mapperName}.mapping(${eachDto}, entity, true);
                 ${htmlClean}
                 ${deriveBeforeSave}
                 beforeSave(entity, dto);

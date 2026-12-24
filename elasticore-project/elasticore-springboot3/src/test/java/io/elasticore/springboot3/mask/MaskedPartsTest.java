@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.annotation.JsonView;
 import io.elasticore.springboot3.view.RequestView;
+import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /** The masked parts of a value object: what an answer shows of it, and what an update keeps. */
@@ -286,6 +289,149 @@ class MaskedPartsTest {
         HolderDTO outer = new HolderDTO();
         assertThat(MaskedParts.keepUnshown(new Holder(null), outer, "home.tel")).isSameAs(outer);
         assertThat(outer.home.tel).isEqualTo("02-1");
+    }
+
+    private static final MaskedParts.Kept[] KEPT = {
+        MaskedParts.masked("tel", MaskType.PHONE),
+        MaskedParts.masked("geo.memo", Masks.of(Annotated.class, "several", "geo.memo")),
+        MaskedParts.unshown("geo.secret")
+    };
+
+    /** A value with a part of each kind: the note is shown, the secret is not. */
+    static class Spot extends Geo {
+        private String secret;
+        private BigDecimal fee;
+
+        protected Spot() {}
+
+        Spot(String memo, String secret, String fee) {
+            super(memo, 1);
+            this.secret = secret;
+            this.fee = new BigDecimal(fee);
+        }
+    }
+
+    private static Address stored(String city, String tel, String secret) {
+        return new Address(city, tel, new Spot("hong@example.com", secret, "1.50"));
+    }
+
+    /** As a client that read it sends it back: the masks, no secret, and a number as JSON has it. */
+    private static Address asShown(String city, String tel) {
+        return new Address(city, tel, new Spot("ho**@example.com", null, "1.5"));
+    }
+
+    private static List<String> said(List<Address> list) {
+        return list.stream()
+                .map(a -> a.city + " " + a.tel + " " + a.geo.memo + " " + ((Spot) a.geo).secret)
+                .collect(Collectors.toList());
+    }
+
+    private static final List<Address> STORED = Arrays.asList(
+            stored("Seoul", "010-1111-4444", "s1"),
+            stored("Busan", "010-2222-4444", "s2"),
+            stored("Jeju", "010-3333-5555", "s3"));
+
+    @Test
+    void anEntryOfAListSentBackAsShownIsTheStoredOneWhereverItStands() {
+        // The two first are masked alike: what else they show tells them apart.
+        List<Address> kept = MaskedParts.keepEach(
+                STORED,
+                Arrays.asList(
+                        asShown("Jeju", "010-****-5555"),
+                        asShown("Busan", "010-****-4444"),
+                        asShown("Seoul", "010-****-4444")),
+                KEPT);
+        assertThat(said(kept))
+                .containsExactly(
+                        "Jeju 010-3333-5555 hong@example.com s3",
+                        "Busan 010-2222-4444 hong@example.com s2",
+                        "Seoul 010-1111-4444 hong@example.com s1");
+
+        // One taken out: the others are not moved up into its numbers.
+        assertThat(said(MaskedParts.keepEach(STORED, Arrays.asList(asShown("Busan", "010-****-4444")), KEPT)))
+                .containsExactly("Busan 010-2222-4444 hong@example.com s2");
+    }
+
+    @Test
+    void anEntryThatWasChangedIsTheOneAtItsPlaceOrTheOneWhoseMasksItHas() {
+        // As many as before: each stands where it stood.
+        Address moved = asShown("Daegu", "010-****-4444");
+        List<Address> kept = MaskedParts.keepEach(
+                STORED, Arrays.asList(asShown("Seoul", "010-****-4444"), moved, asShown("Jeju", "02-1")), KEPT);
+        assertThat(said(kept))
+                .containsExactly(
+                        "Seoul 010-1111-4444 hong@example.com s1",
+                        "Daegu 010-2222-4444 hong@example.com s2",
+                        "Jeju 02-1 hong@example.com s3");
+        assertThat(moved.tel).isEqualTo("010-****-4444");
+
+        // The place of the first is taken by the entry that moved there: by its masks.
+        kept = MaskedParts.keepEach(
+                STORED.subList(1, 3),
+                Arrays.asList(asShown("Jeju", "010-****-5555"), asShown("Ulsan", "010-****-4444")),
+                KEPT);
+        assertThat(said(kept))
+                .containsExactly("Jeju 010-3333-5555 hong@example.com s3", "Ulsan 010-2222-4444 hong@example.com s2");
+
+        // One more, or one less: by the masks.
+        kept = MaskedParts.keepEach(
+                STORED,
+                Arrays.asList(
+                        new Address("New", "010-9999-0000", new Spot("a@b.co", "own", "2")),
+                        asShown("Gwangju", "010-****-5555")),
+                KEPT);
+        assertThat(said(kept))
+                .containsExactly("New 010-9999-0000 a@b.co own", "Gwangju 010-3333-5555 hong@example.com s3");
+    }
+
+    @Test
+    void aNewEntryIsWrittenAsSentAndAnEmptyListStaysEmpty() {
+        List<Address> sent = Arrays.asList(asShown("Seoul", "010-****-4444"), null);
+        assertThat(said(MaskedParts.keepEach(null, sent.subList(0, 1), KEPT)))
+                .containsExactly("Seoul 010-****-4444 ho**@example.com null");
+        assertThat(MaskedParts.keepEach(STORED, Arrays.asList((Address) null), KEPT))
+                .containsExactly((Address) null);
+        assertThat(MaskedParts.keepEach(STORED, Collections.<Address>emptyList(), KEPT))
+                .isEmpty();
+        assertThat(MaskedParts.keepEach(STORED, (List<Address>) null, KEPT)).isNull();
+        // An entry nothing is masked in is told by the rest of it alone.
+        Address bare = new Address("Seoul", null, null);
+        assertThat(MaskedParts.keepEach(STORED, Arrays.asList(bare), KEPT)).containsExactly(bare);
+    }
+
+    /** What a DTO holds as DTOs has its masks there: one inside another, and the entries of a list. */
+    @Test
+    void theMaskOfAPartIsFoundOnTheDtoThatHoldsIt() {
+        class Pin {
+            @Mask(value = MaskType.DIGITS, tail = 4)
+            private String acct;
+        }
+        class Box {
+            private Pin pin;
+        }
+        class Order {
+            private Box box;
+            private List<Box> boxes;
+            private List<? extends Box> more;
+            private String plain;
+        }
+        for (String held : new String[] {"box", "boxes", "more"}) {
+            assertThat(Masks.of(Order.class, held, "pin.acct").apply("123456789"))
+                    .isEqualTo("*****6789");
+        }
+        assertThatThrownBy(() -> Masks.of(Order.class, "box", "pin.none")).hasMessageContaining("has no @Mask");
+        assertThatThrownBy(() -> Masks.of(Order.class, "plain", "acct")).hasMessageContaining("has no @Mask");
+        assertThatThrownBy(() -> Masks.of(Order.class, "none", "acct")).hasMessageContaining("has no @Mask");
+    }
+
+    @Test
+    void aCopyForARowLeavesTheOthers() {
+        PlaceDTO sent = new PlaceDTO();
+        sent.city = "Busan";
+        PlaceDTO own = MaskedParts.copyOf(sent);
+        own.city = "Seoul";
+        assertThat(own).isNotSameAs(sent);
+        assertThat(sent.city).isEqualTo("Busan");
     }
 
     /** A value the mask cannot be applied to is refused: shown as it is, it would be the plain text. */

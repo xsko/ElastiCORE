@@ -200,11 +200,28 @@ public class MapperBaseRules implements CodeRules {
                 continue;
             }
             Conversion plain = conversion(e, read, false, false);
-            if (!plain.skip) emitSetter(code, REV_BODY, f, plain, code.mapperTarget(f.name()), once);
+            if (!plain.skip)
+                emitSetter(code, REV_BODY, f, keeping(code, e, f, read, plain), code.mapperTarget(f.name()), once);
 
             Conversion managed = conversion(e, read, false, true);
-            if (!managed.skip) emitSetter(code, REV_BODY_EM, f, managed, code.mapperTarget(f.name()), once);
+            if (!managed.skip)
+                emitSetter(code, REV_BODY_EM, f, keeping(code, e, f, read, managed), code.mapperTarget(f.name()), once);
         }
+    }
+
+    /**
+     * A value made anew from its DTO, or a list of them, takes from the one the row holds what the DTO does not carry: a
+     * part the server sets, one the DTO leaves out. Any other conversion as it is.
+     */
+    private static Conversion keeping(SourceCode code, EntitySpec e, FieldSpec f, FieldSpec read, Conversion made) {
+        if (code.compatible() || made.func == null || e.isEmbeddableType(e.getName())) return made;
+        String kept = MaskedFields.keepUncarried(
+                code.syntax(),
+                code.syntax().getter("to", f.name()),
+                made.func,
+                f.coreItemType(),
+                read.dslValue("dtype"));
+        return kept == null ? made : Conversion.of(made.method, kept);
     }
 
     /**

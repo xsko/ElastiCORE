@@ -34,8 +34,8 @@
 - Why: an `@AttributeOverride` replaces the field's `@Column`, and said its name alone (since #572 the length of an encrypted one). Where Hibernate
   makes the tables, `decimal(12.5)` and `money(10.3)` became `numeric(38,2)`: 3.23456 was read back as 3.23, 12.125 as 12.13. A `string(500)` had
   255 characters and a `text` too, and a longer value answered 409.
-- Now it says what the field's own does: length, precision and scale, `columnDefinition`, `updatable = false`. Not `nullable` and not `unique`:
-  no prefixed column of Hibernate's has been either, and NOT NULL would refuse a row without the value.
+- Now it says what the field's own does: length, precision and scale, `columnDefinition`, `updatable = false`, `unique`. Not that
+  it is required: no prefixed column of Hibernate's has been, and NOT NULL would refuse a row without the value.
 - The generated DDL, `schema.yml` and the migrations were right and are the same bytes: compared before and after for the samples and
   for a value with every kind of field, on the four databases.
 - `@updatable(false)` on a part of a value is kept by the UPDATE of MyBatis, which wrote it.

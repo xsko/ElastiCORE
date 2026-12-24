@@ -300,10 +300,10 @@ open class ${className}(
 
         val targets = loaded(${qryRef}.findBySearch(
                 srchDTO, null, null, null, null, searchCondition(srchDTO)))
-        for (entity in targets) {${membersBeforeEach}
+        for (entity in targets) {${membersBeforeEach}${maskEach}
             ${htmlBefore}
             try {
-                ${mapperName}.mapping(dto, entity, true)
+                ${mapperName}.mapping(${eachDto}, entity, true)
                 ${htmlClean}
                 ${deriveBeforeSave}
                 beforeSave(entity, dto)

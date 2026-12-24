@@ -16,6 +16,18 @@ public interface Stored {
     /** The value a row or a document keeps under a name the model gives itself: {@code @column(LEVEL_CD)}. */
     Object named(String table, String keyField, Object key, String name);
 
+    /**
+     * Has the indexes of a table or collection made. The schema of a database holds them; MongoDB's are the application's to
+     * ask for (env guide: auto-index-creation, off by default), as this does for the ones the document's class declares.
+     */
+    default void makeIndexes(String table) {}
+
+    /** Writes a part of a value object the row holds, as code of the application's own would: day.rank. */
+    void set(String table, String keyField, Object key, String part, Object value);
+
+    /** The entries of a list of value objects a row holds: a table of their own, or a part of the document. */
+    List<Map<String, Object>> valuesOf(String table, String keyField, Object key, String list);
+
     /** The lines of an order, in the order of their keys. */
     List<Map<String, Object>> linesOf(Object orderId);
 

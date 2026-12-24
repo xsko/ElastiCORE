@@ -259,6 +259,10 @@ holds for an embeddable of another domain; a DTO of no entity and an embeddable'
 left out, with a DSL warning (`[shop] Order.shipTo is left out of OrderDTO: Address has no @dto`). The 2.x code
 (`output = 'v2'`) writes what 2.x writes: the entity's own DTO holds it read-only, copied toward the DTO only.
 
+Where the DTO holds the value itself (ddd, hexagonal, MyBatis, MongoDB), an update writes the value it sends whole: a part it leaves out is gone.
+What a client could not send is kept, at any depth (3.1.0): a `@Mask` part sent back as shown, and a part no answer shows or no request sets -
+`@writeonly`, `@nooutput`, `@jsonignore`, `@readonly`, `@noinput`.
+
 **A list of value objects** (`spots: List<Pin>`) is a table of its own over JPA (`place_spots`) and part of the document in MongoDB (3.1.0); MyBatis stops the
 build. `@dtype(List<PinDTO>)`, with `@dto` on the value, puts it in the DTO: an answer shows it, and an update replaces it by the list it sends, in which an
 entry sent back as shown keeps its hidden parts. Without it the list is in no DTO, with a DSL warning; `spots: --` in the DTO says it is meant.
@@ -310,9 +314,9 @@ ddd and hexagonal Java a value object is made whole, `new Site(city, fee)` - its
 **A value object inside a value object** (`geo: Geo @Embedded` in `Site`) is an object inside the object in the JSON, and columns of the same row behind the
 prefixes of both: `hall_lat`, and `hall_pos_lat` for `pos: Geo @embedded(pos)`. JPA and MongoDB; MyBatis stops the build.
 
-> **Note**: A value object is replaced as a whole. If you read a value object that has a `@writeonly` field that is not in the response and
-> save it back unchanged, that field comes back empty - 400 if it is required, saved as null if it is optional.
-> Use it for **values that are received only on creation**, such as a card, and if you need to change it, receive the whole value again.
+> **Note**: A `@writeonly` field of a value object is not in the response, so a value read and sent back has none of it. An optional one keeps
+> what is stored (3.1.0; before, ddd, hexagonal, MyBatis and MongoDB saved it as null). A required one (`!`) has to be sent each time: 400 without it.
+> Use a required one for **values that are received only on creation**, such as a card, and if you need to change it, receive the whole value again.
 
 The v3 mapper does not copy `@writeonly` values from entity -> DTO (same as `@password`). Even if server code passes a DTO
 from `findById` back to `update`, the stored hash does not go in as the "new password".
@@ -1740,7 +1744,7 @@ fields:
 - A value that names no view (`@view(admin)`) stops the build. Who may set a field is `@access(admin)`
 - A DTO field declared over the entity's, a relation's nested DTO and its key (`teamTeamId`) follow the `@view` of the entity's field, unless they say their own
 - The key and the version (`@jpa:Version`) are read by an update whatever they say, since it finds and checks the row by them: `@view(read)` is right for both
-- On a field of a value object (`@embeddable`) with `@jsonview` only `read` counts where the DTO holds the value itself (ddd, hexagonal, MyBatis, MongoDB): it is sent whole. Its DTO, in layered JPA (`AddressDTO`) or where a `@dtype` names one, follows all three. A part no answer shows keeps its stored value when an update leaves it out, and so does one of such a DTO an update does not read
+- On a field of a value object (`@embeddable`) with `@jsonview` only `read` counts where the DTO holds the value itself (ddd, hexagonal, MyBatis, MongoDB): it is sent whole. Its DTO, in layered JPA (`AddressDTO`) or where a `@dtype` names one, follows all three. A part no answer shows keeps its stored value when an update leaves it out (`@writeonly` too, see `@embeddable`), and so does one of such a DTO an update does not read
 - The TypeScript client and `GET /schema/info` (`schemaInfo: model`) say the same: a field no request reads is `readOnly`, and one a create does not read is not `required`
 
 ### Automatic inference rules (@jsonview(auto))

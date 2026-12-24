@@ -278,10 +278,10 @@ public class ${className} {
         ${accessUpdateAll}
 
         List<${entityClassName}> targets = ${qryRef}.findAll(srchDTO, null, (Sort) null, searchCondition(srchDTO));
-        for (${entityClassName} entity : targets) {
+        for (${entityClassName} entity : targets) {${maskEach}
             ${htmlBefore}
             try {
-                ${mapperName}.mapping(dto, entity, true);
+                ${mapperName}.mapping(${eachDto}, entity, true);
                 ${htmlClean}
                 ${deriveBeforeSave}
                 beforeSave(entity, dto);

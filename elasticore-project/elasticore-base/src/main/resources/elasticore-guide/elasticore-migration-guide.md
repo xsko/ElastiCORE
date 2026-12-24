@@ -461,6 +461,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   type as a comment to review: remove the comment marks. If the enumeration had no code before, its rows hold ordinals: change them first.
 - A relation to an entity whose key is several columns has one foreign key over all of them in the project DDL; 3.0 wrote one on the first column,
   which no database takes, so the script did not run. Where you took that line out of a migration by hand, take its `DROP CONSTRAINT` out of the next one.
+- A project with its own copy of the runtime (`runtimePackages`): copy the classes again from the 3.1 sources. The generated code calls methods an
+  older copy has not (`MappingContext.forValue`, `MaskedParts.keepEach`); the build lists the classes, and a method that is missing does not compile.
+- An update keeps a `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly` or `@noinput` part of a value object the DTO holds itself (ddd, hexagonal,
+  MyBatis, MongoDB): 3.0 emptied it when a row was sent back as read. To empty one, set it in your service.
 - `schema.yml` says the prefix of an embedded value, `home: Site @Embedded(prefix = "home")`.
 - A list of values in an entity or a value object (`tags: List<String>`, over JPA) is copied by the mapper: 3.0 kept the field and stored nothing a request
   sent of it. `List<string>` compiles as well. A list of value objects (`spots: List<Pin> @dtype(List<PinDTO>)`) is written by a request too, as 2.x does; the next

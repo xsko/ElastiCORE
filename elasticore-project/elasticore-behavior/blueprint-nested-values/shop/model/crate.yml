@@ -1,0 +1,36 @@
+entity:
+  Keeper:
+    meta: entity -- who a value object refers to, without a DTO (GraphQL would have two types of the name)
+    fields:
+      keeperId: long @id @sequence
+      name:     string(50)!
+
+  Care:
+    meta: entity @embeddable -- a value object that refers to a row
+    fields:
+      level:  string(20)
+      keeper: Keeper @ManyToOne
+
+  Tag:
+    meta: entity @embeddable @dto -- the entries of a list
+    fields:
+      word: string(20)
+      code: string(20) @unique
+      tel:  string(20) @env:maskphone
+      hush: string(20) @writeonly
+      rank: string(20) @readonly
+
+  Box:
+    meta: entity @embeddable @dto -- what is one step further in
+    fields:
+      title: string(20)
+      turn:  Turn @embedded(turn)
+
+  Crate:
+    meta: entity @root @editable @expose(20)
+    fields:
+      crateId: long @id @sequence
+      name:    string(50)!
+      box:     Box @embedded(box)
+      care:    Care @embedded(care)
+      tags:    List<Tag> @dtype(List<TagDTO>)

@@ -266,10 +266,10 @@ open class ${className}(
         ${accessUpdateAll}
 
         val targets = ${qryRef}.findAll(srchDTO, null, null as Sort?, searchCondition(srchDTO))
-        for (entity in targets) {
+        for (entity in targets) {${maskEach}
             ${htmlBefore}
             try {
-                ${mapperName}.mapping(dto, entity, true)
+                ${mapperName}.mapping(${eachDto}, entity, true)
                 ${htmlClean}
                 ${deriveBeforeSave}
                 beforeSave(entity, dto)

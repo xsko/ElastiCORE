@@ -4,9 +4,12 @@ import io.elasticore.springboot3.view.RequestView;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -88,6 +91,115 @@ public final class MaskedParts {
         Object kept = sent == null ? null : read(stored, part);
         if (kept == null || read(sent, part) != null) return sent;
         return (T) put(sent, part, kept);
+    }
+
+    /** A part of the values in a list, as {@link #keepEach} keeps it: shown masked, or - without a mask - not at all. */
+    public record Kept(String part, UnaryOperator<String> mask) {}
+
+    public static Kept masked(String part, MaskType type) {
+        return new Kept(part, type::apply);
+    }
+
+    /** The same with the mask an annotation names with its options: {@link Masks#of(Class, String, String)}. */
+    public static Kept masked(String part, UnaryOperator<String> mask) {
+        return new Kept(part, mask);
+    }
+
+    public static Kept unshown(String part) {
+        return new Kept(part, null);
+    }
+
+    /**
+     * The same for a list of values, which have no key to be told by. An entry sent as the answer showed a stored one is
+     * that one, wherever it stands now. Of the rest, one in a list as long as the stored one is the entry at its place,
+     * changed; any other is the entry whose masked texts it still has. An entry that is none of them is new, and written
+     * as sent.
+     */
+    public static <T> List<T> keepEach(Collection<?> stored, List<T> sent, Kept... parts) {
+        if (sent == null || sent.isEmpty()) return sent;
+        List<Object> before = stored == null ? new ArrayList<>() : new ArrayList<>(stored);
+        boolean sameLength = before.size() == sent.size();
+        Object[] of = new Object[sent.size()];
+        for (int i = 0; i < of.length; i++) of[i] = take(before, sent.get(i), (s, t) -> cameBack(s, t, "", parts));
+        for (int i = 0; sameLength && i < of.length; i++) {
+            if (of[i] == null) of[i] = before.set(i, null);
+        }
+        for (int i = 0; i < of.length; i++) {
+            if (of[i] == null) of[i] = take(before, sent.get(i), (s, t) -> hasItsMasks(s, t, parts));
+        }
+        List<T> out = new ArrayList<>(of.length);
+        for (int i = 0; i < of.length; i++) {
+            T entry = sent.get(i);
+            for (Kept part : parts) {
+                entry = part.mask() == null
+                        ? keepUnshown(of[i], entry, part.part())
+                        : keep(of[i], entry, part.part(), part.mask());
+            }
+            out.add(entry);
+        }
+        return out;
+    }
+
+    /** The first of the stored entries that is the one sent, its place left empty; null for none. */
+    private static Object take(List<Object> stored, Object sent, BiPredicate<Object, Object> same) {
+        for (int i = 0; i < stored.size(); i++) {
+            Object entry = stored.get(i);
+            if (entry == null || sent == null || !same.test(entry, sent)) continue;
+            stored.set(i, null);
+            return entry;
+        }
+        return null;
+    }
+
+    /** Whether every masked text sent is one the entry shows, and there is one. */
+    private static boolean hasItsMasks(Object stored, Object sent, Kept[] parts) {
+        boolean any = false;
+        for (Kept part : parts) {
+            Object said = part.mask() == null ? null : read(sent, part.part());
+            if (said == null) continue;
+            if (!shows(read(stored, part.part()), said, part.mask())) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    private static boolean shows(Object stored, Object said, UnaryOperator<String> mask) {
+        return stored instanceof String text && (text.equals(said) || Objects.equals(mask.apply(text), said));
+    }
+
+    /** Whether the value sent is the stored one as an answer shows it, part by part. */
+    private static boolean cameBack(Object stored, Object sent, String at, Kept[] parts) {
+        if (stored == null || sent == null) return stored == null && sent == null;
+        if (stored.equals(sent)) return true;
+        if (stored instanceof BigDecimal a && sent instanceof BigDecimal b) return a.compareTo(b) == 0;
+        if (sent.getClass().getName().startsWith("java.") || sent instanceof Enum) return false;
+        for (Class<?> c = sent.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                Field of = Modifier.isStatic(f.getModifiers()) ? null : find(stored.getClass(), f.getName());
+                if (of == null) continue;
+                f.setAccessible(true);
+                if (!samePart(get(of, stored), get(f, sent), at + f.getName(), parts)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean samePart(Object stored, Object said, String at, Kept[] parts) {
+        for (Kept part : parts) {
+            if (!part.part().equals(at)) continue;
+            if (part.mask() == null) return said == null || said.equals(stored);
+            return said == null ? stored == null : shows(stored, said, part.mask());
+        }
+        return cameBack(stored, said, at + ".", parts);
+    }
+
+    /**
+     * A DTO for one row of an update that changes several: what the row keeps is put on its own copy, so that no other
+     * row is written it.
+     */
+    @SuppressWarnings("unchecked") // a copy is of the same class
+    public static <T> T copyOf(T dto) {
+        return (T) copy(dto);
     }
 
     /** A copy of the value with the part set, and - where the value object that holds it is null - the value itself. */

@@ -296,10 +296,10 @@ open class ${className}(
         ${accessUpdateAll}
 
         val targets = ${qryRef}.findAll(spec)
-        for (entity in targets) {
+        for (entity in targets) {${maskEach}
             ${htmlBefore}
             try {
-                ${mapperName}.mapping(dto, entity, true, em)
+                ${mapperName}.mapping(${eachDto}, entity, true, em)
                 ${htmlClean}
                 ${deriveBeforeSave}
                 beforeSave(entity, dto)${insertMembersEach}

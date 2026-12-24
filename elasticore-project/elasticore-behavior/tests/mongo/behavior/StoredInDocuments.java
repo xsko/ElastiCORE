@@ -1,12 +1,18 @@
 package behavior;
 
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Updates;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.bson.Document;
+import org.springframework.data.mapping.context.MappingContext;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.IndexDefinition;
+import org.springframework.data.mongodb.core.index.IndexResolver;
+import org.springframework.data.mongodb.core.mapping.MongoPersistentEntity;
+import org.springframework.data.mongodb.core.mapping.MongoPersistentProperty;
 import org.springframework.stereotype.Component;
 
 /** The collections of MongoDB: the key is {@code _id}, and an order holds its lines. */
@@ -29,6 +35,29 @@ class StoredInDocuments implements Stored {
     public Object named(String table, String keyField, Object key, String name) {
         Document found = mongo.getCollection(table).find(Filters.eq("_id", key)).first();
         return found == null ? null : found.get(name);
+    }
+
+    @Override
+    public void makeIndexes(String table) {
+        MappingContext<? extends MongoPersistentEntity<?>, MongoPersistentProperty> context = mongo.getConverter().getMappingContext();
+        IndexResolver resolver = IndexResolver.create(context);
+        for (MongoPersistentEntity<?> entity : context.getPersistentEntities()) {
+            if (!entity.isAnnotationPresent(org.springframework.data.mongodb.core.mapping.Document.class)) continue;
+            if (!entity.getCollection().equals(table)) continue;
+            for (IndexDefinition index : resolver.resolveIndexFor(entity.getTypeInformation())) mongo.indexOps(table).createIndex(index);
+        }
+    }
+
+    @Override
+    public void set(String table, String keyField, Object key, String part, Object value) {
+        long rows = mongo.getCollection(table).updateOne(Filters.eq("_id", key), Updates.set(part, value)).getMatchedCount();
+        if (rows != 1) throw new AssertionError(rows + " documents of " + table + " for " + key);
+    }
+
+    @Override
+    public List<Map<String, Object>> valuesOf(String table, String keyField, Object key, String list) {
+        Document root = mongo.getCollection(table).find(Filters.eq("_id", key)).first();
+        return new ArrayList<>(root.getList(list, Document.class, new ArrayList<Document>()));
     }
 
     @Override

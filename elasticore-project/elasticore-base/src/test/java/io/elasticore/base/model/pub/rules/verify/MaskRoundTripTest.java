@@ -149,8 +149,8 @@ public class MaskRoundTripTest {
         assertFalse(update.contains("getCode()"), update);
         // A mask whose argument is not a MaskType constant is said, and written as sent.
         assertTrue(log[0].contains("MkMember.code") && log[0].contains("names no MaskType constant"), log[0]);
-        // Only the update: a create writes what it is sent, the batch update goes through update(dto).
-        assertEquals(2, occurrences(core, "MaskType."), core);
+        // Only the updates: a create writes what it is sent, the batch update goes through update(dto).
+        inTheTwoUpdates(core, JAVA_PHONE, JAVA_EMAIL);
         assertTrue(method(core, "public void batchUpdate(").contains("update(dto);"), core);
     }
 
@@ -163,7 +163,7 @@ public class MaskRoundTripTest {
         assertTrue(update.contains(KOTLIN_PHONE), update);
         assertTrue(update.contains(KOTLIN_EMAIL), update);
         assertTrue(update.indexOf(KOTLIN_EMAIL) < update.indexOf("Mapper.mapping(dto, entity"), update);
-        assertEquals(2, occurrences(core, "MaskType."), core);
+        inTheTwoUpdates(core, KOTLIN_PHONE, KOTLIN_EMAIL);
     }
 
     @Test
@@ -174,7 +174,7 @@ public class MaskRoundTripTest {
         String update = method(core, "public MkMemberDTO update(");
         assertTrue(update.contains(JAVA_PHONE), update);
         assertTrue(update.contains(JAVA_EMAIL), update);
-        assertEquals(2, occurrences(core, "MaskType."), core);
+        inTheTwoUpdates(core, JAVA_PHONE, JAVA_EMAIL);
     }
 
     @Test
@@ -188,7 +188,7 @@ public class MaskRoundTripTest {
             // The MyBatis type handler decrypts what it reads: the plain value again.
             assertTrue(update.contains(JAVA_EMAIL), architecture + "\n" + update);
             assertTrue(update.indexOf(JAVA_EMAIL) < update.indexOf("Mapper.mapping(dto, entity"), update);
-            assertEquals(2, occurrences(core, "MaskType."), architecture + "\n" + core);
+            inTheTwoUpdates(core, JAVA_PHONE, JAVA_EMAIL);
         }
     }
 
@@ -200,14 +200,14 @@ public class MaskRoundTripTest {
         String update = method(core, "public MkMemberDTO update(");
         assertTrue(update.contains(JAVA_PHONE), update);
         assertTrue(update.contains(JAVA_EMAIL), update);
-        assertEquals(2, occurrences(core, "MaskType."), core);
+        inTheTwoUpdates(core, JAVA_PHONE, JAVA_EMAIL);
 
         project = run("layered", "kotlin", "mongo", model(false), null, log);
         core = found(project, "MkMemberCoreService.kt");
         update = method(core, "fun update(");
         assertTrue(update.contains(KOTLIN_PHONE), update);
         assertTrue(update.contains(KOTLIN_EMAIL), update);
-        assertEquals(2, occurrences(core, "MaskType."), core);
+        inTheTwoUpdates(core, KOTLIN_PHONE, KOTLIN_EMAIL);
     }
 
     /**
@@ -254,7 +254,7 @@ public class MaskRoundTripTest {
         }) {
             assertTrue(update.contains(javaKeep(f[0], f[1])), f[0] + "\n" + update);
         }
-        assertEquals(1, occurrences(core, "MaskType."), core);
+        assertEquals(2, occurrences(core, "MaskType."), core);
         assertFalse(log[0].contains("names no MaskType constant"), log[0]);
         // Said, not failed: an option the shape does not read, a negative number, a shape a class replaces.
         assertTrue(log[0].contains("MkMember.mobile") && log[0].contains("head changes nothing"), log[0]);
@@ -378,6 +378,12 @@ public class MaskRoundTripTest {
     }
 
     /** From the signature to the next method's javadoc. */
+    /** Compared in the update, and in the update by a search with each row's own copy of the DTO; nowhere else. */
+    private static void inTheTwoUpdates(String core, String... lines) {
+        for (String line : lines) assertTrue(core.contains(line.replace("dto.", "own.")), core);
+        assertEquals(2 * lines.length, occurrences(core, "MaskType."), core);
+    }
+
     private static String method(String source, String signature) {
         int start = source.indexOf(signature);
         assertTrue(start >= 0, signature + " not in\n" + source);

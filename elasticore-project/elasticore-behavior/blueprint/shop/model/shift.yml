@@ -1,0 +1,50 @@
+entity:
+  Slip:
+    meta: entity @abstract -- what a value object takes over from a class that is none
+    fields:
+      memo: string(30)!
+      size: int @max(9)
+
+  Turn:
+    meta: entity @embeddable @dto @extend(Slip) -- unique in each place it is embedded, with parts no answer shows as they are
+    fields:
+      turnNo: string(20) @unique
+      heldAt: datetime
+      tel:    string(20) @env:maskphone
+      hush:   string(20) @writeonly
+      rank:   string(20) @readonly
+
+  Shift:
+    meta: entity @root @editable @expose(20) -- one value object twice
+    fields:
+      shiftId: long @id @sequence
+      name:    string(50)!
+      startAt: datetime
+      phone:   string(20) @env:maskphone
+      # In no table and no document: for the service that takes the request.
+      coupon:  string(20) @transient
+      day:     Turn @embedded(day)
+      night:   Turn @embedded(night)
+
+  Sign:
+    meta: entity @root @editable @expose(20) -- fields called as the generated code calls something of its own
+    fields:
+      signId:   long @id @sequence
+      q:        string(20) @search(eq)
+      r:        string(20) @search(like)
+      c:        string(20) @search(eq)
+      p:        string(20) @search(eq)
+      sp:       string(20) @search(eq)
+      searchDTO: string(20) @search(eq) @column(srch_dto)
+      dto:      string(20) @search(eq)
+      entity:   string(20) @search(eq)
+      helper:   string(20) @search(eq)
+      found:    string(20) @search(eq)
+      root:     string(20) @search(eq)
+      query:    string(20) @search(eq)
+      from:     string(20) @search(eq) @column(from_no)
+      # The first words of packages the code names: its own is behavior.
+      behavior: string(20) @search(eq)
+      org:      string(20) @search(eq)
+      java:     string(20) @search(eq)
+      io:       string(20) @search(eq)

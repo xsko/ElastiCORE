@@ -8,7 +8,8 @@ promise kept in one and broken in another went unseen. Here every combination ru
 blueprint/          the model, with @mode@ for the store
 blueprint-one-row/  one row held by a to-one relation, which layered MyBatis refuses: not in that combination
 blueprint-encrypt/  encrypted columns, which MongoDB refuses: not in its combinations
-blueprint-nested-values/  a value object inside a value object, which MyBatis refuses: not in its combinations
+blueprint-nested-values/  a value object inside a value object, one that refers to a row and a list of them, which MyBatis
+                    refuses: not in its combinations
 blueprint-value-lists/    a list of an enumeration, which MyBatis refuses: not in its combinations
 blueprint-hierarchies/    entities that extend one another, each with rows, which is JPA's: in its combinations alone
 blueprint-many-searches/  a domain with more searched fields than one class can hold the conditions of, and one at the limit: JPA alone

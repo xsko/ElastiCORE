@@ -310,9 +310,9 @@ open class ${className}(
         ${accessUpdateAll}
 
         val targets = mongo.find(query(srchDTO, null), ${entityClassName}::class.java)
-        for (entity in targets) {
+        for (entity in targets) {${maskEach}
             ${htmlBefore}
-            ${mapperName}.mapping(dto, entity, true)
+            ${mapperName}.mapping(${eachDto}, entity, true)
             ${htmlClean}
             ${deriveBeforeSave}
             beforeSave(entity, dto)

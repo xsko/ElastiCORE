@@ -3,6 +3,7 @@ package behavior;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,28 @@ class StoredInTables implements Stored {
     public Object named(String table, String keyField, Object key, String name) {
         String sql = "SELECT " + name + " FROM " + names.table(table) + " WHERE " + names.column(table, keyField) + " = ?";
         return jdbc.queryForObject(sql, Object.class, key);
+    }
+
+    @Override
+    public void set(String table, String keyField, Object key, String part, Object value) {
+        int rows = jdbc.update(
+                "UPDATE " + names.table(table) + " SET " + part.replace('.', '_') + " = ? WHERE " + names.column(table, keyField) + " = ?",
+                value,
+                key);
+        if (rows != 1) throw new AssertionError(rows + " rows of " + table + " for " + key);
+    }
+
+    @Override
+    public List<Map<String, Object>> valuesOf(String table, String keyField, Object key, String list) {
+        String owner = keyField.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> each : jdbc.queryForList("SELECT * FROM " + names.table(table) + "_" + list)) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            each.forEach((column, value) -> entry.put(column.toLowerCase(Locale.ROOT), value));
+            boolean mine = entry.keySet().stream().anyMatch(c -> c.endsWith(owner) && key.equals(entry.get(c)));
+            if (mine) out.add(entry);
+        }
+        return out;
     }
 
     @Override
