@@ -105,7 +105,7 @@ keeps both columns). A `mappedBy` that names no to-one field back is a DSL warni
 JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **What you see:**
 - *Inherited fields are stored.* 3.0 stored none under MyBatis, and under JPA none that come from a value object: no column, `null` in
   every answer. Now each embedding has their columns (`hall_fee`). The next migration adds them, empty; what was sent before is lost.
-- *An extended value object is `@MappedSuperclass`.* An entity that embeds the parent (`spot: Spot @Embedded`) under Hibernate 6.6 or later
+- *An extended value object is `@MappedSuperclass`.* An entity that embeds the parent once (`spot: Spot @Embedded`) under Hibernate 6.6 or later
   (Spring Boot 3.4) had the child's columns and `spot_dtype NOT NULL`, which nothing fills any more: drop them before you deploy, or
   every insert fails. Only where Hibernate made the table; the project DDL never had them.
 - *Names under a prefix.* Fields from an `@abstract` class and those of a value object inside were stored without the outer prefix. They get
@@ -117,6 +117,9 @@ JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **Wh
   marked `@updatable(false)` keeps its first value under MyBatis and behind a prefix too.
 - *A value object with `@dto` in ddd and hexagonal Java* compiles: the mapper makes it with its constructor. One that also refers to an
   entity stops the build.
+- *A relation in a value object under a prefix* (JPA) is read by the column with the prefix, `home_clerk`, which the project DDL always had: 3.0
+  read `clerk_clerk_id`, so on that DDL the application did not start. Where Hibernate made the table, the column gets the new name.
+- *`!` fields of an `@abstract` class* above an optional value are nullable in that table: 3.0 refused a row without the value.
 **What to do:** where Hibernate made the tables, `ddl-auto: update` widens no column and renames none. Do it yourself before the new version
 starts (PostgreSQL shown). Values already rounded to two decimals are lost.
 
@@ -124,6 +127,8 @@ starts (PostgreSQL shown). Values already rounded to two decimals are lost.
 ALTER TABLE fair ALTER COLUMN hall_fee TYPE numeric(10,3);     -- decimal and money of more than two decimals
 ALTER TABLE fair ALTER COLUMN hall_note TYPE varchar(500);     -- string longer than 255, and text
 ALTER TABLE store RENAME COLUMN memo TO home_memo;             -- a name that gets its prefix
+ALTER TABLE store RENAME COLUMN clerk_clerk_id TO home_clerk;  -- the key of a relation in it
+ALTER TABLE store ALTER COLUMN code DROP NOT NULL;             -- a required field of an @abstract class above an optional value
 ALTER TABLE stop DROP COLUMN spot_dtype;                       -- and the columns of the child it had
 ```
 

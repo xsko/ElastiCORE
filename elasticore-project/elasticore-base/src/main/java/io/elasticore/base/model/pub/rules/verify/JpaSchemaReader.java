@@ -323,6 +323,16 @@ public final class JpaSchemaReader {
                     f.annos.add(ov);
                     break;
                 }
+                case "association-override": {
+                    OrmMapping.Anno ov = anno("AssociationOverride", "name", x.getAttribute("name"));
+                    List<Object> joined = new ArrayList<Object>();
+                    for (org.w3c.dom.Element col : children(x)) {
+                        if (col.getTagName().equals("join-column")) joined.add(columnAnno("JoinColumn", col));
+                    }
+                    ov.args.put("joinColumns", joined);
+                    f.annos.add(ov);
+                    break;
+                }
                 default: break;
             }
         }
@@ -790,8 +800,17 @@ public final class JpaSchemaReader {
     private static void addTo(Table t, Column c, Mapped m) {
         t.column(c);
         if (m.fkTable != null) {
-            t.foreignKey(new Table.ForeignKey(Table.constraintName("fk_", t.name, m.attribute), Collections.singletonList(c.name),
-                    m.fkTable, Collections.singletonList(m.fkColumn)));
+            List<String> from = Collections.singletonList(c.name);
+            List<String> to = Collections.singletonList(m.fkColumn);
+            String name = Table.constraintName("fk_", t.name, m.attribute);
+            // A value embedded twice has its relation twice: the second key is named after its column.
+            for (Table.ForeignKey k : t.foreignKeys()) {
+                if (k.name.equals(name) && !k.columns.equals(from) && k.table.equals(m.fkTable) && k.referenced.equals(to)) {
+                    name = Table.constraintName("fk_", t.name, c.name);
+                    break;
+                }
+            }
+            t.foreignKey(new Table.ForeignKey(name, from, m.fkTable, to));
         }
     }
 
@@ -851,7 +870,7 @@ public final class JpaSchemaReader {
     private final java.util.Set<JClass> readingKeys = new java.util.HashSet<JClass>();
 
     /** The columns one field maps to; an embedded value gives several, a collection none. */
-    private List<Mapped> columns(JClass owner, JField f, String prefix, Map<String, String> overrides) {
+    private List<Mapped> columns(JClass owner, JField f, String prefix, Map<String, List<OrmMapping.Anno>> overrides) {
         List<Mapped> out = new ArrayList<Mapped>();
         if (f.has("Transient") || f.has("Formula") || f.has("OneToMany") || f.has("ManyToMany")
                 || f.has("ElementCollection")) return out;
@@ -889,16 +908,9 @@ public final class JpaSchemaReader {
                 warnings.add(owner.simple + "." + f.name + ": the embedded type " + f.type + " was not read");
                 return out;
             }
-            Map<String, String> names = new HashMap<String, String>();
-            for (OrmMapping.Anno ov : overrideAnnos(f)) {
-                Object col = ov.arg("column");
-                String attr = text(ov.arg("name"), null);
-                if (attr != null && col instanceof OrmMapping.Anno) {
-                    names.put(attr, text(((OrmMapping.Anno) col).arg("name"), attr));
-                }
-            }
+            Map<String, List<OrmMapping.Anno>> given = overridden(f);
             // What the value around it says of its columns (geo.lat) comes before its own.
-            if (overrides != null) names.putAll(overrides);
+            if (overrides != null) given.putAll(overrides);
             boolean required = f.has("NotNull") || f.has("EmbeddedId");
             // Its own fields and those of the mapped superclasses above it, the uppermost first, as an entity's.
             List<JClass> chain = new ArrayList<JClass>();
@@ -908,13 +920,20 @@ public final class JpaSchemaReader {
             for (JClass x : chain) {
                 for (JField p : x.fields) {
                     OrmMapping.Anno pc = p.anno("Column");
-                    // The part's own @Column(nullable = false) is Hibernate's NOT NULL wherever the value is;
-                    // its Bean Validation @NotNull only where the value itself is required.
+                    // The part's own @Column(nullable = false) is Hibernate's NOT NULL wherever the value is, unless
+                    // an override says otherwise for an optional value; its Bean Validation @NotNull only where the
+                    // value itself is required.
                     boolean explicit = pc != null && "false".equals(String.valueOf(pc.arg("nullable")));
-                    for (Mapped m : columns(x, p, "", within(names, p.name))) {
-                        String name = names.containsKey(p.name) ? physical(names.get(p.name)) : m.column.name;
+                    List<OrmMapping.Anno> by = given.get(p.name);
+                    int at = 0;
+                    for (Mapped m : columns(x, p, "", within(given, p.name))) {
+                        // A relation to a key of several columns is overridden by as many.
+                        OrmMapping.Anno column = by != null && at < by.size() ? by.get(at) : null;
+                        at++;
+                        String name = column == null ? m.column.name : physical(text(column.arg("name"), p.name));
                         Column col = m.column.named(name);
-                        if (!required && !explicit) col = col.nullable(true);
+                        boolean lifted = column != null && "true".equals(String.valueOf(column.arg("nullable")));
+                        if (!required && (!explicit || lifted)) col = col.nullable(true);
                         out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited)
                                 .of(m.field));
                     }
@@ -955,26 +974,27 @@ public final class JpaSchemaReader {
         return text == null || text.trim().isEmpty() ? null : text.replaceAll("\\\\([\"\\\\$])", "$1");
     }
 
-    /** The columns an override names inside the field, by their path from it: lat for geo.lat. */
-    private static Map<String, String> within(Map<String, String> names, String field) {
-        Map<String, String> out = new HashMap<String, String>();
-        for (Map.Entry<String, String> e : names.entrySet()) {
-            if (e.getKey().startsWith(field + ".")) out.put(e.getKey().substring(field.length() + 1), e.getValue());
+    /** The columns the overrides of a value say, by the path of the attribute: one, or a relation's join columns. */
+    private static Map<String, List<OrmMapping.Anno>> overridden(JField f) {
+        Map<String, List<OrmMapping.Anno>> out = new HashMap<String, List<OrmMapping.Anno>>();
+        for (String kind : new String[] {"AttributeOverride", "AssociationOverride"}) {
+            for (OrmMapping.Anno ov : OrmMapping.overrides(f.annos, kind)) {
+                List<OrmMapping.Anno> columns = new ArrayList<OrmMapping.Anno>();
+                for (Object c : list(ov.arg(kind.equals("AttributeOverride") ? "column" : "joinColumns"))) {
+                    if (c instanceof OrmMapping.Anno) columns.add((OrmMapping.Anno) c);
+                }
+                String path = text(ov.arg("name"), null);
+                if (path != null && !columns.isEmpty()) out.put(path, columns);
+            }
         }
         return out;
     }
 
-    private static List<OrmMapping.Anno> overrideAnnos(JField f) {
-        List<OrmMapping.Anno> out = new ArrayList<OrmMapping.Anno>();
-        for (OrmMapping.Anno a : f.annos) {
-            if (a.simple.equals("AttributeOverride")) out.add(a);
-            if (a.simple.equals("AttributeOverrides")) {
-                Object v = a.arg("value");
-                if (v instanceof OrmMapping.Anno) out.add((OrmMapping.Anno) v);
-                if (v instanceof List) {
-                    for (Object o : (List<?>) v) if (o instanceof OrmMapping.Anno) out.add((OrmMapping.Anno) o);
-                }
-            }
+    /** The columns an override names inside the field, by their path from it: lat for geo.lat. */
+    private static Map<String, List<OrmMapping.Anno>> within(Map<String, List<OrmMapping.Anno>> given, String field) {
+        Map<String, List<OrmMapping.Anno>> out = new HashMap<String, List<OrmMapping.Anno>>();
+        for (Map.Entry<String, List<OrmMapping.Anno>> e : given.entrySet()) {
+            if (e.getKey().startsWith(field + ".")) out.put(e.getKey().substring(field.length() + 1), e.getValue());
         }
         return out;
     }

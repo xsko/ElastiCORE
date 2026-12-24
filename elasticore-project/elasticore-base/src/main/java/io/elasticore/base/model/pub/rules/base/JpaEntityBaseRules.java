@@ -257,10 +257,14 @@ public class JpaEntityBaseRules implements CodeRules {
         return AnnoCode.of(JPA, "JoinColumn").val("name", name);
     }
 
-    /** @embedded(prefix) renames every column of the embedded type. */
+    /**
+     * A prefix, @embedded(prefix), renames every column of the embedded type. Without one the columns are the value's own,
+     * but for a part an optional value takes over from an @abstract class (requiredAbove).
+     */
     private void attributeOverrides(EntitySpec e, FieldSpec f) {
         String prefix = f.dslValueAny("embedded.prefix", "embedded");
-        if (prefix == null || prefix.isEmpty()) return;
+        boolean renamed = prefix != null && !prefix.isEmpty();
+        if (!renamed && ctx(e).compatible()) return;
 
         // 2.x names the value's own fields alone, and says nothing of them but the name.
         java.util.List<ValuePart> parts =
@@ -269,13 +273,20 @@ public class JpaEntityBaseRules implements CodeRules {
                 parts.isEmpty() ? e.embeddableFieldNames(f.coreItemType()) : java.util.Collections.<String>emptyList();
         if (names.isEmpty() && parts.isEmpty()) return;
 
-        ctx(e).addImport(JPA, "AttributeOverride");
-        ctx(e).addImport(JPA, "Column");
-
         java.util.List<AnnoCode> overrides = new java.util.ArrayList<AnnoCode>();
+        java.util.List<AnnoCode> relations = new java.util.ArrayList<AnnoCode>();
         for (ValuePart part : parts) {
-            overrides.add(attributeOverride(part.path, columnBehind(e, part, prefix)));
-            sayFormula(e, f, part, parts, prefix);
+            boolean lifted = requiredAbove(e, f, part);
+            if (!renamed && !lifted) continue;
+            if (part.in(e).isEntityRef()) {
+                AnnoCode relation = associationOverride(e, part, parts, prefix, lifted);
+                if (relation != null) relations.add(relation);
+                continue;
+            }
+            // Said, for the generated DDL to be told apart from a required value: NOT NULL there, as in the class.
+            AnnoCode column = columnBehind(e, part, prefix);
+            overrides.add(attributeOverride(part.path, lifted ? column.valRaw("nullable", "true") : column));
+            if (renamed) sayFormula(e, f, part, parts, prefix);
         }
         for (String name : names) {
             String column = String.format("%s_%s", prefix, e.embeddedColumn(f.coreItemType(), name));
@@ -284,21 +295,83 @@ public class JpaEntityBaseRules implements CodeRules {
 
         // 2.x writes the separating comma ahead of the next entry rather than
         // after the previous one - a genuine layout quirk, kept as is.
-        ctx(e).field(f).ensure(AnnoCode.of(JPA, "AttributeOverrides")
-                .value(AnnoCode.AnnoList.of(overrides).itemIndent(" ").commaLeads()));
+        if (!overrides.isEmpty()) {
+            ctx(e).addImport(JPA, "AttributeOverride");
+            ctx(e).addImport(JPA, "Column");
+            ctx(e).field(f)
+                    .ensure(AnnoCode.of(JPA, "AttributeOverrides")
+                            .value(AnnoCode.AnnoList.of(overrides)
+                                    .itemIndent(" ")
+                                    .commaLeads()));
+        }
+        if (relations.isEmpty()) return;
+        ctx(e).addImport(JPA, "AssociationOverride");
+        ctx(e).addImport(JPA, "JoinColumn");
+        ctx(e).field(f)
+                .ensure(AnnoCode.of(JPA, "AssociationOverrides")
+                        .value(AnnoCode.AnnoList.of(relations).itemIndent(" ").commaLeads()));
+    }
+
+    /**
+     * Whether the row of an optional value would be refused without the value: the part is required, and its column is
+     * the @abstract class's, NOT NULL for the entities that extend that class too. A value class's own column is
+     * nullable where the value is optional (column); this one is where the value is embedded.
+     */
+    private static boolean requiredAbove(EntitySpec e, FieldSpec f, ValuePart part) {
+        FieldSpec p = part.in(e);
+        return p.required() && p.declaringAbstract() && (!f.required() || part.optionalInside(e));
+    }
+
+    /**
+     * The key column of a value's relation behind the prefix. JPA renames it by an override of the relation: one of an
+     * attribute says nothing of it, so that Hibernate went on reading clerk_clerk_id where the schema had home_clerk, and
+     * a value embedded twice had one column for two relations. Null for a relation the value holds no key of: a
+     * collection, and the inverse side of a one-to-one.
+     */
+    private AnnoCode associationOverride(
+            EntitySpec e, ValuePart part, java.util.List<ValuePart> parts, String prefix, boolean lifted) {
+        FieldSpec f = part.in(e);
+        String mappedBy = f.dslProperty("onetoone", "mappedBy");
+        if (f.isList() || (mappedBy != null && !mappedBy.trim().isEmpty())) return null;
+        java.util.List<AnnoCode> columns = new java.util.ArrayList<AnnoCode>();
+        java.util.List<String> keys = keyColumns(f.coreItemType());
+        String name = part.prefixed(prefix);
+        // Without a prefix it is the relation's own: the one @column names, or the field's name and the key's.
+        if (name == null) name = f.dslValueAny("column", "col", "db");
+        if (name == null || name.isEmpty()) {
+            name = part.field.getEmbeddedColumn();
+            if (keys.size() == 1) name = String.format("%s_%s", name, keys.get(0));
+        }
+        // @joinBy(clerkId): read through the column of that field, which has the prefix too.
+        String by = f.dslValueAny("joinby", "joinfield");
+        if (by != null && !by.isEmpty()) {
+            String beside = part.path.substring(0, part.path.length() - f.name().length()) + by.trim();
+            for (ValuePart other : parts) if (other.path.equals(beside)) name = other.prefixed(prefix);
+            columns.add(joinColumn(name).valRaw("insertable", "false").valRaw("updatable", "false"));
+        } else if (keys.size() > 1) {
+            for (String key : keys) {
+                columns.add(joinColumn(String.format("%s_%s", name, key)).val("referencedColumnName", key));
+            }
+        } else {
+            columns.add(joinColumn(name));
+        }
+        if (lifted) for (AnnoCode column : columns) column.valRaw("nullable", "true");
+        return AnnoCode.of(JPA, "AssociationOverride")
+                .val("name", part.path)
+                .val("joinColumns", AnnoCode.AnnoList.of(columns));
     }
 
     /**
      * The column of a value's field behind the prefix. It replaces the field's own @Column, so it says what that one
      * says: by the name alone Hibernate made a decimal(12.5) numeric(38,2), which rounds what is stored, and an
      * encrypted column 255 characters long. Not that it is required or unique, which no prefixed column has been: NOT
-     * NULL would refuse a row without the value. A relation and a formula have no such column.
+     * NULL would refuse a row without the value. A formula has no such column.
      */
     private AnnoCode columnBehind(EntitySpec e, ValuePart part, String prefix) {
-        String name = part.prefixed(prefix);
         FieldSpec f = part.in(e);
-        if (f.isEntityRef() || f.hasDsl("formula"))
-            return AnnoCode.of(JPA, "Column").val("name", name);
+        String name = part.prefixed(prefix);
+        if (name == null) name = f.dbColumnName() == null ? part.field.getEmbeddedColumn() : f.dbColumnName();
+        if (f.hasDsl("formula")) return AnnoCode.of(JPA, "Column").val("name", name);
         return column(e, f, name, false, false);
     }
 
@@ -379,15 +452,17 @@ public class JpaEntityBaseRules implements CodeRules {
             }
         }
 
+        // An optional value's columns are nullable, a relation's too (column).
+        boolean required = f.required() && !optionalValue(e);
         if (joinName == null || joinName.isEmpty()) {
             // No named column: 2.x still enforces NOT NULL on the join.
-            if (f.required()) {
+            if (required) {
                 ctx(e).field(f).ensure(AnnoCode.of(JPA, "JoinColumn").valRaw("nullable", "false"));
             }
             return;
         }
 
-        if (f.required()) {
+        if (required) {
             AnnoCode join = AnnoCode.of(JPA, "JoinColumn")
                     .val("name", joinName)
                     .valRaw("nullable", "false");
@@ -421,12 +496,8 @@ public class JpaEntityBaseRules implements CodeRules {
             return;
         }
 
-        // A value type embedded somewhere without being required keeps its columns
-        // nullable: its required fields are checked when the value is sent (the DTO),
-        // and a NOT NULL column would refuse every row that has no such value.
-        boolean optionalValue = !ctx(e).compatible() && e.hasMeta("embeddable") && e.embeddedOptionally(e.getName());
         boolean unique = f.hasDsl("unique") && !"false".equals(f.dslValue("unique"));
-        AnnoCode col = column(e, f, f.dbColumnName(), f.required() && !optionalValue, unique);
+        AnnoCode col = column(e, f, f.dbColumnName(), f.required() && !optionalValue(e), unique);
 
         // 2.x emits no @Column at all when it collected no attribute, which is
         // the case for a List<Enum> element collection.
@@ -455,6 +526,15 @@ public class JpaEntityBaseRules implements CodeRules {
         if (code == null || !code.isBigDecimal() || !code.hasPrecisionScale()) return;
         column.val("precision", code.precision());
         column.val("scale", code.scale());
+    }
+
+    /**
+     * A value type embedded somewhere without being required keeps its columns
+     * nullable: its required fields are checked when the value is sent (the DTO),
+     * and a NOT NULL column would refuse every row that has no such value.
+     */
+    private static boolean optionalValue(EntitySpec e) {
+        return !ctx(e).compatible() && e.hasMeta("embeddable") && e.embeddedOptionally(e.getName());
     }
 
     /** What the DSL says of the field's column, under the name given - its own, or one behind a prefix (columnBehind). */
@@ -544,15 +624,30 @@ public class JpaEntityBaseRules implements CodeRules {
 
     /** Whether the type is an @embeddable entity anywhere in the context. */
     private static boolean isGlobalEmbeddable(String typeName) {
-        if (typeName == null) return false;
+        io.elasticore.base.model.entity.Entity entity = entityOf(typeName);
+        return entity != null && entity.getMetaInfo().hasMetaAnnotation("embeddable");
+    }
+
+    /** The key columns of an entity anywhere in the context; none for a type that is no entity. */
+    private static java.util.List<String> keyColumns(String typeName) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        io.elasticore.base.model.entity.Entity entity = entityOf(typeName);
+        io.elasticore.base.model.core.ListMap<String, Field> fields =
+                entity == null ? null : entity.getAllFieldListMap();
+        if (fields == null) return out;
+        for (Field f : fields.getList()) if (f.isPrimaryKey()) out.add(f.getDbColumnName());
+        return out;
+    }
+
+    /** The entity of that name anywhere in the context, or null. */
+    private static io.elasticore.base.model.entity.Entity entityOf(String typeName) {
+        if (typeName == null) return null;
         try {
             io.elasticore.base.ECoreModelContext ctx =
                     io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            io.elasticore.base.model.entity.Entity entity = ctx == null ? null
-                    : ctx.findModelComponent(typeName, io.elasticore.base.model.entity.Entity.class);
-            return entity != null && entity.getMetaInfo().hasMetaAnnotation("embeddable");
+            return ctx == null ? null : ctx.findModelComponent(typeName, io.elasticore.base.model.entity.Entity.class);
         } catch (Throwable t) {
-            return false;
+            return null;
         }
     }
 

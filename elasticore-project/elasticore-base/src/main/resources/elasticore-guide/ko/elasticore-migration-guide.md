@@ -105,7 +105,7 @@ NULL 을 허용하기 전까지 새 행을 모두 거절합니다. 반대편 DTO
 Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(접두어)`. **보이는 것:**
 - *물려받은 필드가 저장됩니다.* 3.0 은 MyBatis 에서는 전부, JPA 에서는 값 객체에서 물려받은 것을 저장하지 않았습니다: 컬럼이 없고 응답은 늘
   `null` 이었습니다. 이제 담는 곳마다 컬럼이 생깁니다(`hall_fee`). 다음 마이그레이션이 빈 컬럼을 추가하며, 전에 보낸 값은 남아 있지 않습니다.
-- *상속된 값 객체는 `@MappedSuperclass` 입니다.* Hibernate 6.6 (Spring Boot 3.4) 부터는 부모를 담은 엔티티(`spot: Spot @Embedded`)에 자식의
+- *상속된 값 객체는 `@MappedSuperclass` 입니다.* Hibernate 6.6 (Spring Boot 3.4) 부터는 부모를 한 번 담은 엔티티(`spot: Spot @Embedded`)에 자식의
   컬럼과 `spot_dtype NOT NULL` 이 생겼습니다. 이제 아무도 채우지 않으므로 배포 전에 지우세요. 그대로 두면 insert 가 모두 실패합니다.
   Hibernate 가 만든 테이블에만 있고, 프로젝트 DDL 에는 없던 컬럼입니다.
 - *접두어가 붙는 이름.* `@abstract` 클래스에서 온 필드와 안쪽 값 객체의 필드는 바깥 접두어 없이 저장되었습니다. 이제 붙습니다:
@@ -117,6 +117,9 @@ Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(
   `@updatable(false)` 인 필드는 MyBatis 에서도, 접두어가 붙어도 처음 값을 지킵니다.
 - *ddd·hexagonal Java 의 `@dto` 값 객체*가 컴파일됩니다: 매퍼가 생성자로 만듭니다. 엔티티까지 참조하는 값 객체라면
   빌드가 멈춥니다.
+- *접두어 아래 값 객체 안의 관계*(JPA)는 접두어가 붙은 컬럼 `home_clerk` 로 읽습니다. 프로젝트 DDL 에는 처음부터 이 이름이었는데 3.0 은
+  `clerk_clerk_id` 를 읽어서, 그 DDL 로는 애플리케이션이 시작되지 않았습니다. Hibernate 가 만든 테이블에서는 컬럼 이름이 바뀝니다.
+- 선택으로 담은 값 위의 *`@abstract` 클래스의 `!` 필드*는 그 테이블에서 NULL 을 허용합니다: 3.0 은 값이 없는 행을 거절했습니다.
 **할 일:** Hibernate 가 만든 테이블에서 `ddl-auto: update` 는 컬럼을 넓히지도, 이름을 바꾸지도 않습니다. 새 버전을 시작하기 전에 직접
 바꾸세요(PostgreSQL 예). 이미 소수 둘째 자리로 반올림된 값은 되살릴 수 없습니다.
 
@@ -124,6 +127,8 @@ Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(
 ALTER TABLE fair ALTER COLUMN hall_fee TYPE numeric(10,3);     -- 소수가 두 자리보다 많은 decimal 과 money
 ALTER TABLE fair ALTER COLUMN hall_note TYPE varchar(500);     -- 255자보다 긴 string, 그리고 text
 ALTER TABLE store RENAME COLUMN memo TO home_memo;             -- 접두어가 붙는 이름
+ALTER TABLE store RENAME COLUMN clerk_clerk_id TO home_clerk;  -- 값 객체 안 관계의 키
+ALTER TABLE store ALTER COLUMN code DROP NOT NULL;             -- 선택으로 담은 값 위 @abstract 클래스의 필수 필드
 ALTER TABLE stop DROP COLUMN spot_dtype;                       -- 함께 있던 자식의 컬럼도
 ```
 

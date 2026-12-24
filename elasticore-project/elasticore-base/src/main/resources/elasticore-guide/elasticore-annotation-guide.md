@@ -265,11 +265,14 @@ Before, an order sent without a shipping address was not saved, failing with `NU
   if the outer value is missing, the inner columns are empty as well.
 - The marks for holding it as required are `!`, `@required` and `@nn`. A value object that is always held as required (`card: Card! @Embedded`,
   `card: Card @Embedded @required`) is NOT NULL as before.
+- The `!` fields the value object takes over from an `@abstract` class are nullable there too (3.1.0); in the table of an entity that extends the
+  same class they stay NOT NULL.
 
 **A prefix.** `hall: Site @embedded(hall)` puts `hall_` before every column of the value, so an entity can hold the same value object
 twice. A column is then named after the field (`hall_zip_code`), whatever its `@column` says; its length, precision and definition stay
 (3.1.0: under JPA they were lost where Hibernate makes the tables). The prefix does not reach into a `@formula`: one that reads a column
-of the value is a DSL warning - put it on the entity.
+of the value is a DSL warning - put it on the entity. The key of a relation in the value has the prefix as well, `hall_clerk` (3.1.0).
+
 
 **A value object that extends another one**, or an `@abstract` class, has its fields too - stored, prefixed and answered as its own, in JPA,
 MyBatis and MongoDB, Java and Kotlin (3.1.0: before, JPA stored none it inherits from a value object, and MyBatis none at all):

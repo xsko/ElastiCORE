@@ -43,6 +43,12 @@ public final class ValuePart {
         return new FieldSpec(field, holder);
     }
 
+    /** Whether a value inside, on the way to the field, may be absent. */
+    public boolean optionalInside(EntitySpec holder) {
+        for (Field inside : through) if (!new FieldSpec(inside, holder).required()) return true;
+        return false;
+    }
+
     /**
      * The column of a value embedded with the prefix, null for none:{@code home_city}, and {@code home_pos_lat} for a
      * field of {@code geo: Geo @embedded(pos)} inside. Null when no prefix stands before it, neither the one given nor

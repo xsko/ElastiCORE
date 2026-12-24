@@ -71,9 +71,29 @@ final class OrmMapping {
     private boolean hibernateSchema;
 
     private static final Set<String> FIELD_SUPPORTED = new HashSet<String>(Arrays.asList(
-            "Id", "GeneratedValue", "SequenceGenerator", "Column", "Convert", "Version", "ManyToOne", "OneToOne",
-            "OneToMany", "ManyToMany", "JoinColumn", "JoinTable", "Embedded", "EmbeddedId", "Transient", "Lob",
-            "Enumerated", "Basic", "OrderBy", "AttributeOverride", "AttributeOverrides"));
+            "Id",
+            "GeneratedValue",
+            "SequenceGenerator",
+            "Column",
+            "Convert",
+            "Version",
+            "ManyToOne",
+            "OneToOne",
+            "OneToMany",
+            "ManyToMany",
+            "JoinColumn",
+            "JoinTable",
+            "Embedded",
+            "EmbeddedId",
+            "Transient",
+            "Lob",
+            "Enumerated",
+            "Basic",
+            "OrderBy",
+            "AttributeOverride",
+            "AttributeOverrides",
+            "AssociationOverride",
+            "AssociationOverrides"));
 
     private static final Set<String> CLASS_SUPPORTED = new HashSet<String>(Arrays.asList(
             "Entity", "MappedSuperclass", "Embeddable", "Table", "EntityListeners", "Inheritance",
@@ -1035,21 +1055,19 @@ final class OrmMapping {
             }
         }
         if ("embedded".equals(kind) || "embedded-id".equals(kind)) {
-            List<Anno> overrides = new ArrayList<Anno>();
-            for (Anno a : m.annos) {
-                if (a.simple.equals("AttributeOverride")) overrides.add(a);
-                if (a.simple.equals("AttributeOverrides")) {
-                    for (Object o : list(a.arg("value"))) {
-                        if (o instanceof Anno) overrides.add((Anno) o);
-                    }
-                }
-            }
-            for (Anno o : overrides) {
+            for (Anno o : overrides(m.annos, "AttributeOverride")) {
                 body.append(inner).append("<attribute-override");
                 if (o.arg("name") != null) attr(body, "name", o.arg("name"));
                 body.append(">\n");
                 if (o.arg("column") instanceof Anno) column(body, inner + "    ", "column", (Anno) o.arg("column"));
                 body.append(inner).append("</attribute-override>\n");
+            }
+            for (Anno o : overrides(m.annos, "AssociationOverride")) {
+                body.append(inner).append("<association-override");
+                attr(body, "name", o.arg("name"));
+                body.append(">\n");
+                for (Object c : list(o.arg("joinColumns"))) column(body, inner + "    ", "join-column", (Anno) c);
+                body.append(inner).append("</association-override>\n");
             }
         }
         if (body.length() == 0) {
@@ -1057,6 +1075,17 @@ final class OrmMapping {
         } else {
             e.append(">\n").append(body).append(ind).append("</").append(kind).append(">\n");
         }
+    }
+
+    /** The overrides of a kind among the annotations: each by itself, or in the annotation that holds several. */
+    static List<Anno> overrides(List<Anno> annos, String kind) {
+        List<Anno> out = new ArrayList<Anno>();
+        for (Anno a : annos) {
+            if (a.simple.equals(kind)) out.add(a);
+            if (!a.simple.equals(kind + "s")) continue;
+            for (Object o : list(a.arg("value"))) if (o instanceof Anno) out.add((Anno) o);
+        }
+        return out;
     }
 
     private static String relationName(String kind) {
