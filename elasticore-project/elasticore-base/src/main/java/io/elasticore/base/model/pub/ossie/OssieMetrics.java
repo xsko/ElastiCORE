@@ -193,7 +193,7 @@ final class OssieMetrics {
         String condition = null;
         String local = null;
         if (where != null) {
-            condition = filter(name, entity, ds + ".", where);
+            condition = filter(name, entity, OssieSql.column(ds) + ".", where);
             if (condition == null) return null;
             // The same conditions on the dataset's own fields: read once, they read again, and say nothing.
             local = filter(name, entity, "", where);
@@ -203,7 +203,7 @@ final class OssieMetrics {
         if ("COUNT".equals(fn)) datatype = "Integer";
         else if ("AVG".equals(fn)) datatype = "Float".equals(model.datatype(entity, field)) ? "Float" : "Decimal";
         else datatype = model.datatype(entity, field);
-        String sql = sql(fn, distinct, entity, column, condition, ds + ".");
+        String sql = sql(fn, distinct, entity, column, condition, OssieSql.column(ds) + ".");
         return new Metric(
                 name,
                 sql,

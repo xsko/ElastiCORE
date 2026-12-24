@@ -2069,11 +2069,12 @@ relationships:
 |---|---|---|
 | Entity (except `@abstract` and `@embeddable`) | `datasets[]` | `source` = the table (`table.prefix` + the `@table` name or the entity's) |
 | `-- label` | `description` | |
-| `@id` field (including a composite key) | `primary_key` | |
+| `@id` field (including a composite key) | `primary_key` | The whole key or none. A reference in it (`bill: Bill @id @ManyToOne`) is there by its join column. Nothing joins on a part of a key: a relationship to an entity whose key holds a reference, and a key that holds a reference to one, are left out with a warning (from 3.1.0-rc6) |
 | `@unique`, `@Index(unique="true")` | `unique_keys` | By the column name of the dataset field - an attribute name in `columnList` (`seatNo`) becomes the column of that field (`seat_no`, or the `@column` name if there is one), a column name belongs to that field regardless of case (`HALL_ID` if `@column(HALL_ID)`), and any other name follows Hibernate (`seqCd` -> `seq_cd`). The same key appears once. A key that holds a column the export leaves out (`@password`, `@writeonly`, `@sensitive`) is not written at all, with a `[ossie]` warning - its other columns alone are another key, which is not unique |
 | Value field | `fields[]` + `expression.sql` (column) + `datatype` | The type mapping is the "Value types at a glance" table in the DSL guide |
 | `@formula(sql)` | `expression` = that SQL | A computed column. An expression goes in `expression.sql`; if it contains a subquery (SELECT), one `ANSI_SQL` entry in `nonportable_dialects` - see "Form of the expression" below |
 | Fields of `@extend(Parent)` | `fields` of the child dataset | Because the inherited columns are also in that table |
+| `@rollup` entity (JPA's one table for a hierarchy) | `datasets[]` over the parent's table | Its rows are told by the discriminator, written as a row filter is (below): `dtype = 'H'`, or `dtype IN ('H', 'Huge')` where another entity extends it. A `@discriminator` field or `@jpa:DiscriminatorColumn` names another column. Under `JOINED` and `TABLE_PER_CLASS` each entity has its table (from 3.1.0-rc6; before, a table that does not exist) |
 | `@Embedded` value object | Its columns (`deliveryAddress.city`) | `prefix_city` if `@embedded(prefix)` |
 | enum field | `datatype: String` + `ai_context: "Codes: PLC = Placed, ..."`, and as data in the extension: `{"enumeration": "OrderStatus", "codes": {"PLC": "Placed", ...}}`. With label columns per language (`label_en`, DSL guide "An enumeration's labels in other languages"): `PLC = Placed (ja: 注文済み, ko: 주문됨)` in `ai_context`, and `"code_labels": {"PLC": {"ja": "注文済み", "ko": "주문됨"}, ...}` beside `codes` | The table holds only codes, so the meaning goes with them - a sentence for a reader, an object for a program |
 | Reference to another entity | `relationships[]` + join column field | The actual join column (`customer_id` if `referenceColumn: short`). A `@OneToOne` reference has `cardinality: OneToOne` and its join column in `unique_keys`. Every other one is `ManyToOne`, Ossie's default, and is not written (from 3.1.0-rc6) |
@@ -2091,6 +2092,7 @@ the portable form, written in `OSSIE_SQL_2026`, the only dialect whose meaning t
 If both are present, `sql` wins. The dialect name in `nonportable_dialects` is a free string, so a consumer **may ignore** an entry such as `ANSI_SQL`.
 That is why field expressions that are column names and metric expressions built from `metrics:` are all exported as the top-level `sql`.
 The `where` of a metric is `CASE WHEN` inside the aggregate and not the `FILTER (WHERE …)` that language also has, because SQL Server does not take `FILTER`.
+A column whose name means something else in SQL is in double quotes there (`on`: `sql: "\"on\""`), and a name YAML reads as something else (`no`, `on`, `null`) is quoted in the document, as in the 3.0 code's `schema.yml` (from 3.1.0-rc6).
 `@formula` splits by expression:
 
 ```yaml
@@ -2274,11 +2276,11 @@ mvn elasticore:validate -Delasticore.strict   # built with Maven (the reports in
 | Found | Result |
 |---|---|
 | A model check failure, a generation that fails, a Flyway migration not written yet | Fails |
-| A generated file whose text the DSL would change; a DDL schema that would change | Fails - run `elcore3` and commit |
+| A generated file whose text the DSL would change; a DDL schema or a `semantic_model.yml` that would change | Fails - run `elcore3` and commit |
 | A generated file the DSL no longer produces | Fails - run `elcore3` and commit |
 | A conflict left in a file (`<<<<<<< yours`) | Fails |
 | A file you edited that the build leaves as it is | Passes, listed |
-| A DSL warning | Passes, listed (fails with `-Pstrict`) |
+| A DSL warning, those of the Ossie export (`[ossie]`) among them | Passes, listed (fails with `-Pstrict`) |
 | A file without a header and without a base in `.elasticore/generated-base.zip` | Passes, listed as not checked |
 
 - A file the build would write that is not there fails only in a project that keeps its generated sources in git (one
@@ -2286,7 +2288,7 @@ mvn elasticore:validate -Delasticore.strict   # built with Maven (the reports in
   files it does commit, such as the DDL.
 - Commit `.elasticore/generated-base.zip` with the generated files: without it the build takes them for yours, and so does this check.
 - The TypeScript client is checked with `-Pts`. `-Pdomain` is refused: the check reads the whole project. A migration the build would write (`ddl.migration`) fails it, and none is written.
-- Not checked: `schema.yml`, the context map, the Ossie model. With `output = 'v2'` the task runs 2.x's own check (`elcore -Pmode=valid`).
+- Not checked: `schema.yml`, the context map (up to 3.1.0-rc5 the Ossie model too). With `output = 'v2'` the task runs 2.x's own check (`elcore -Pmode=valid`).
 
 #### The report for tools: `validate.json` (3.1)
 

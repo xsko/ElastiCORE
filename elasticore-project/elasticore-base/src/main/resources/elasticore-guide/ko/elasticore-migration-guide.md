@@ -329,6 +329,9 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   3.5 는 5.2, 4.0 과 4.1 은 5.3). 전에는 되다가 이제 둘 중 하나가 필요해진 것은 Spring Boot 3.2 의 `UNION` 쿼리 페이지뿐입니다.
 - DSL 경고와 모델 점검 실패는 블루프린트 파일과 줄로 시작하고(#527), `validate.md` 에 경고 목록이 나옵니다.
   `[domain]` 으로 시작하는 줄을 찾던 스크립트는 `file.yml:12: ` 뒤에서 찾거나 `validate.json` 을 읽습니다.
+- `ossie-export`: `elcoreValidate` 가 `semantic_model.yml` 도 다른 생성 파일처럼 점검합니다. 최신이 아니면 실패하고, `-Pstrict` 는
+  내보내기의 경고(`[ossie] ...`)에도 실패합니다. 전에는 빌드가 출력만 하고 어느 점검도 세지 않았습니다. 파일을 다시 생성해 커밋하고,
+  경고는 가리키는 곳(`@writeonly` 를 붙인 키 등)을 고치거나 `-Pstrict` 없이 점검합니다.
 - JPA 의 `updateBySpecification(dto, searchDTO)` 는 검색 DTO 에 조건이 하나도 없으면 모든 행을 수정했습니다. 이제 MyBatis,
   MongoDB 처럼 거절합니다: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` 이 메서드는
   직접 쓴 코드만 부릅니다. 정말 모든 행을 수정하려면 그렇게 적습니다: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,

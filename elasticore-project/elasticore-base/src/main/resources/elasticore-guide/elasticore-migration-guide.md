@@ -329,6 +329,9 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   and 4.1: 5.3). Only a page of a `UNION` query on Spring Boot 3.2 worked before and needs one of the two now.
 - DSL warnings and model check failures start with the blueprint file and line (#527), and `validate.md` lists the warnings.
   A script that looks for a line starting with `[domain]` looks behind `file.yml:12: ` - or reads `validate.json`.
+- `ossie-export`: `elcoreValidate` checks `semantic_model.yml` as the other generated files. It fails on one that is not up to
+  date, and `-Pstrict` on a warning of the export (`[ossie] ...`), which a build printed and no check counted: generate and commit
+  the file, and for a warning change what it names - a key marked `@writeonly`, say - or run the check without `-Pstrict`.
 - `updateBySpecification(dto, searchDTO)` over JPA, with a search that asks for nothing, updated every row. It is refused now, as
   MyBatis and MongoDB refused it: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` Only
   code of yours calls it. Where every row is what you mean, say so: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,

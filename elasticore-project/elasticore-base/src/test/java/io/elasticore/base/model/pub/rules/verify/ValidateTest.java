@@ -99,6 +99,56 @@ public class ValidateTest {
         assertTrue(log[0].contains("  - "), log[0]);
     }
 
+    /**
+     * The Ossie semantic model is a generated file like the others: what its export says of the DSL is a DSL warning,
+     * and a file that is not what the DSL exports now, or is not there, is not up to date.
+     */
+    @Test
+    public void theSemanticModelIsCheckedAsTheOtherFilesAre() throws Exception {
+        String warning = "[ossie] VdItem: the unique key [pin] is not exported - it holds pin";
+        config = "    publisher:\n      rules: [ossie-export]";
+        try {
+            File project = project("elcore-validate-ossie", MODEL + "      pin: string(10) @writeonly @unique\n");
+            String[] log = new String[1];
+            assertEquals(0, run(project, false, false, log), log[0]);
+            assertTrue(log[0].contains("model.yml:7: " + warning) || log[0].contains(": " + warning), log[0]);
+            File exported = new File(project, "src/main/resources/blueprint/semantic_model.yml");
+            byte[] written = Files.readAllBytes(exported.toPath());
+            Map<String, String> before = tree(project);
+
+            assertEquals(0, run(project, true, false, log), log[0]);
+            assertTrue(report(project).contains(warning), report(project));
+            assertEquals(1, run(project, true, true, log), log[0]);
+            assertTrue(report(project).contains("1 DSL warning(s) (-Pstrict)"), report(project));
+            JsonNode json = new ObjectMapper().readTree(new File(project, "build/elasticore/validate.json"));
+            String said = null;
+            for (JsonNode f : json.get("findings")) {
+                if (f.get("kind").asText().equals("dslWarning")) said = f.toString();
+            }
+            assertTrue(said != null && said.contains("the unique key [pin]") && said.contains("model.yml"), "" + said);
+            assertEquals(before, tree(project), "the validation wrote nothing");
+
+            // Edited, or left behind by a DSL that changed since.
+            Files.write(exported.toPath(), "version: old\n".getBytes(StandardCharsets.UTF_8));
+            assertEquals(1, run(project, true, false, log), log[0]);
+            assertTrue(log[0].contains("  stale: src/main/resources/blueprint/semantic_model.yml"), log[0]);
+            assertEquals("version: old\n", new String(Files.readAllBytes(exported.toPath()), StandardCharsets.UTF_8));
+            Files.delete(exported.toPath());
+            assertEquals(1, run(project, true, false, log), log[0]);
+            assertTrue(log[0].contains("  stale: src/main/resources/blueprint/semantic_model.yml"), log[0]);
+
+            // Of a model the run refuses only a part is read: its document says nothing of the file.
+            Files.write(exported.toPath(), written);
+            Files.write(
+                    new File(project, "src/main/resources/blueprint/shop/model/more.yml").toPath(),
+                    "entity:\n  - VdMore\n".getBytes(StandardCharsets.UTF_8));
+            assertEquals(1, run(project, true, false, log), log[0]);
+            assertFalse(log[0].contains("  stale: src/main/resources/blueprint/semantic_model.yml"), log[0]);
+        } finally {
+            config = "";
+        }
+    }
+
     /** Maven's is target: nothing of a run is left outside the directory a clean build empties. */
     @Test
     public void theReportsAreInTheBuildDirectoryTheBuildNames() throws Exception {

@@ -1304,7 +1304,10 @@ public final class RulesGenRunner {
         // twoXBases wanted the files' texts only: nothing after this writes for it.
         if (captured != null) return runner.succeeded() ? 0 : 1;
         if (checking) return finishMigrationCheck(runner, basePath, shown);
-        if (validating) return finishValidate(runner, basePath, shown);
+        if (validating) {
+            previewSemanticModel(runner, loader, allModels, new File(schemaRootOf(basePath, modulePaths)));
+            return finishValidate(runner, basePath, shown);
+        }
         // A listing wrote nothing, so it must not tidy up either: removeStale
         // would read every generated file as no longer produced.
         // A listing also ends non-zero when the model check refused the model: the same model fails the build.
@@ -1406,8 +1409,9 @@ public final class RulesGenRunner {
         final BlueprintLoader all = loader;
         final String base = basePath;
         final String modules = modulePaths;
-        if (runner.namedColumns == null) writeSchema(loader, basePath, modulePaths);
-        else runner.namedColumns.asTheCodeIs(() -> writeSchema(all, base, modules));
+        final boolean threeZero = v3 || kotlin;
+        if (runner.namedColumns == null) writeSchema(loader, basePath, modulePaths, threeZero);
+        else runner.namedColumns.asTheCodeIs(() -> writeSchema(all, base, modules, threeZero));
 
         // The context map beside it, where a domain declared itself a context.
         if (contextMap.declared()) writeContextMap(contextMap, schemaRootOf(basePath, modulePaths));
@@ -1436,6 +1440,28 @@ public final class RulesGenRunner {
     private static int nothingWritten(io.elasticore.base.model.loader.NotReadException why) {
         io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] " + why.getMessage() + ". No source was written.");
         return 1;
+    }
+
+    /**
+     * The Ossie semantic model for elcoreValidate, where the project asked for it: what the export says of the model
+     * is a DSL warning like the others, and the file a generated file that is up to date or not. Not from a model
+     * the run refused, whose document is of the part that could be read.
+     */
+    private static void previewSemanticModel(
+            RulesGenRunner runner, BlueprintLoader loader, List<ECoreModel> allModels, File blueprint) {
+        if (!io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.requested(allModels, runner.kotlin)) return;
+        List<String> said = new ArrayList<String>();
+        String text = io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.preview(
+                new ArrayList<io.elasticore.base.ECoreModelContext>(
+                        loader.contexts().values()),
+                said);
+        for (String warning : said) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", warning);
+        if (text != null
+                && runner.succeeded()
+                && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty()) {
+            preview.wrote(
+                    new File(blueprint, io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME), text);
+        }
     }
 
     /** Says the model check's failures, if any, and whether there were. */
@@ -1683,9 +1709,9 @@ public final class RulesGenRunner {
      * already on disk and correct, and a stale schema.yml with a warning
      * beats losing the generation over its side-car.
      */
-    private static void writeSchema(BlueprintLoader loader, String basePath, String modulePaths) {
+    private static void writeSchema(BlueprintLoader loader, String basePath, String modulePaths, boolean threeZero) {
         io.elasticore.base.model.pub.schema.SchemaCodePublisher schema =
-                new io.elasticore.base.model.pub.schema.SchemaCodePublisher();
+                new io.elasticore.base.model.pub.schema.SchemaCodePublisher().ofTheThreeZeroCode(threeZero);
 
         for (io.elasticore.base.ECoreModelContext ctx : loader.contexts().values()) {
             String[] domainNames = ctx.getInternalDomainNames();

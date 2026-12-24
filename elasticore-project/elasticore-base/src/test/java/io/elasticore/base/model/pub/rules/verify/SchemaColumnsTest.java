@@ -117,6 +117,57 @@ public class SchemaColumnsTest {
         assertTrue(entity.contains("@JoinColumn(name = \"last_editor_id\""), entity);
     }
 
+    /**
+     * A name or a label YAML reads as something else is quoted - a field no is a boolean to a reader of YAML 1.1, and
+     * a label with ": " made the whole file unreadable - and a @rollup entity names the table its rows are in.
+     */
+    @Test
+    public void aReaderGetsEachTextAndTheTableThereIs() throws Exception {
+        Path model = dir.resolve("src/main/resources/blueprint/forum/model");
+        Files.createDirectories(model);
+        Files.write(
+                model.resolve("no.yml"),
+                String.join(
+                                "\n",
+                                "entity:",
+                                "  No:",
+                                "    meta: entity @table(off)",
+                                "    fields:",
+                                "      noId: long @id @sequence",
+                                "      no: \"string(3) -- unit: the #1\"",
+                                "  Roll:",
+                                "    meta: entity @extend(No) @rollup",
+                                "    fields:",
+                                "      y: int",
+                                "enumeration:",
+                                "  Answer:",
+                                "    fields:",
+                                "      code: string(1)",
+                                "    enum:",
+                                "      NO: N",
+                                "")
+                        .getBytes(StandardCharsets.UTF_8));
+        String schema = generate(null, "");
+
+        java.util.Map<String, java.util.Map<String, java.util.Map<String, Object>>> read = new org.yaml.snakeyaml.Yaml(
+                        new org.yaml.snakeyaml.constructor.SafeConstructor(new org.yaml.snakeyaml.LoaderOptions()))
+                .load(schema);
+        java.util.Map<String, Object> no = read.get("entities").get("No");
+        assertEquals("off", no.get("table"));
+        assertEquals(
+                "string(3) @Column(name = \"no\", length = 3) -- unit: the #1",
+                ((java.util.Map<?, ?>) no.get("fields")).get("no"));
+        java.util.Map<String, Object> roll = read.get("entities").get("Roll");
+        assertEquals("off", roll.get("table"));
+        assertTrue(((java.util.Map<?, ?>) roll.get("fields")).containsKey("y"), schema);
+        assertTrue(schema.contains("      \"y\": "), "a boolean to YAML 1.1 as well: " + schema);
+        assertEquals(
+                "N,N",
+                ((java.util.Map<?, ?>) read.get("enumeration").get("Answer").get("enum")).get("NO"));
+        // What reads back as it is written stays as it was.
+        assertTrue(schema.contains("      nickname: string(30) @Column(name = \"nickname\", length = 30)"), schema);
+    }
+
     private static void assertValueColumns(String schema) {
         assertTrue(schema.contains("price: io.elasticore.springboot3.domain.Money @Column(name = \"price\")"), schema);
         assertTrue(schema.contains("rate: BigDecimal @Column(name = \"rate\")"), schema);
