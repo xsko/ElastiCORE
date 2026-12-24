@@ -88,6 +88,8 @@ public class ServiceTemplateSlotsTest {
         // is
         // its own; the others ask both in the one update by search they have.
         only(slots("accessUpdateBySearch"), JPA, JPA_KT);
+        // And it tells by the predicate whether the request asks for anything; the others ask hasCondition.
+        only(slots("asksNothing"), JPA, JPA_KT);
         // Its merge goes on to the row that has a new member's key: the member is inserted first (DddCollectionRules).
         only(slots("insertMembers", "insertMembersUpdate", "insertMembersEach"), JPA, JPA_KT);
         // The others hand the owner to the store as an argument instead of a Specification.

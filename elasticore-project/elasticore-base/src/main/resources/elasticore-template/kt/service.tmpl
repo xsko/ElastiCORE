@@ -262,12 +262,13 @@ open class ${className}(
     @Transactional
     open fun updateBySpecification(dto: ${dtoClassName}, srchDTO: ${searchDTOClassName}): Int {
         ${accessUpdateBySearch}
-        val condition = searchCondition(srchDTO) ?: return updateBySpecification(dto, ${mapperName}.toSpec(srchDTO))
-        // The application's condition is not the request's: where the request has none, this is none either.
+        // From no condition at all, so that a search that asks for nothing has none and the update is refused.
         val asked = ${mapperName}.toSpec(srchDTO, Specification<${entityClassName}> { _, _, _ -> null })
+        val condition = searchCondition(srchDTO)
         val both = Specification<${entityClassName}> { r, q, cb ->
             val own = asked.toPredicate(r, q, cb)
-            val added = if (own == null) null else condition.toPredicate(r, q, cb)
+            if (${asksNothing}) return@Specification null
+            val added = condition?.toPredicate(r, q, cb)
             if (added == null) own else cb.and(own, added)
         }
         return updateBySpecification(dto, both)

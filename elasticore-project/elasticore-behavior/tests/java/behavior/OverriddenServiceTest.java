@@ -55,14 +55,14 @@ class OverriddenServiceTest extends Behavior {
         return out;
     }
 
-    /** A method of the service that no request reaches, with the search DTO made of JSON. */
-    private Object call(String method, Object... arguments) throws Throwable {
-        Object service = application.getBean("talkService");
+    /** A method of an entity's service that no request reaches, with its DTOs made of JSON. */
+    private Object call(String entity, String method, Object... arguments) throws Throwable {
+        Object service = application.getBean(entity.toLowerCase(java.util.Locale.ROOT) + "Service");
         for (Method m : service.getClass().getMethods()) {
             if (!m.getName().equals(method) || m.getParameterCount() != arguments.length || m.isBridge()) continue;
             Class<?>[] types = m.getParameterTypes();
             boolean dtos = true;
-            for (Class<?> type : types) dtos &= type.getSimpleName().startsWith("Talk");
+            for (Class<?> type : types) dtos &= type.getSimpleName().startsWith(entity);
             if (!dtos) continue;
             Object[] made = new Object[arguments.length];
             for (int i = 0; i < made.length; i++) made[i] = mapper.convertValue(arguments[i], types[i]);
@@ -75,10 +75,10 @@ class OverriddenServiceTest extends Behavior {
         throw new AssertionError("no " + method + " of " + arguments.length + " DTOs in " + service.getClass());
     }
 
-    private Object asSystem(String method, Object... arguments) {
+    private Object asSystem(String entity, String method, Object... arguments) {
         return io.elasticore.springboot3.security.CurrentUser.callAsSystem(() -> {
             try {
-                return call(method, arguments);
+                return call(entity, method, arguments);
             } catch (RuntimeException e) {
                 throw e;
             } catch (Throwable e) {
@@ -136,13 +136,13 @@ class OverriddenServiceTest extends Behavior {
         long open = talk(title, false);
         long hidden = talk(title, true);
 
-        assertThat((List<?>) asSystem("listBySearch", of("title", title))).hasSize(1);
-        assertThat(asSystem("countBySearch", of("title", title))).isEqualTo(1L);
-        assertThat(asSystem("updateBySpecification", of("body", "changed"), of("title", title))).isEqualTo(1);
+        assertThat((List<?>) asSystem("Talk", "listBySearch", of("title", title))).hasSize(1);
+        assertThat(asSystem("Talk", "countBySearch", of("title", title))).isEqualTo(1L);
+        assertThat(asSystem("Talk", "updateBySpecification", of("body", "changed"), of("title", title))).isEqualTo(1);
         assertThat(stored.row("talk", "talkId", open)).containsEntry("body", "changed");
         assertThat(stored.row("talk", "talkId", hidden)).containsEntry("body", "a body");
 
-        assertThat(asSystem("delete", of("title", title))).isEqualTo(1L);
+        assertThat(asSystem("Talk", "delete", of("title", title))).isEqualTo(1L);
         assertThat(stored.row("talk", "talkId", open)).isNull();
         assertThat(stored.row("talk", "talkId", hidden)).isNotNull();
     }
@@ -152,12 +152,37 @@ class OverriddenServiceTest extends Behavior {
     void theConditionAloneIsNoUpdateOfEverything() {
         long id = talk("not everything", false);
 
-        assertThatThrownBy(() -> asSystem("updateBySpecification", of("body", "all"), of()))
+        assertThatThrownBy(() -> asSystem("Talk", "updateBySpecification", of("body", "all"), of()))
                 .hasStackTraceContaining("Update condition is missing");
-        assertThatThrownBy(() -> call("updateBySpecification", of("body", "all"), of("title", "not everything")))
+        assertThatThrownBy(() -> call("Talk", "updateBySpecification", of("body", "all"), of("title", "not everything")))
                 .isInstanceOf(io.elasticore.springboot3.security.NotSignedInException.class);
 
         assertThat(stored.row("talk", "talkId", id)).containsEntry("body", "a body");
+    }
+
+    @Test
+    @DisplayName("without a condition of the application's an update by a search that asks for nothing is refused as well")
+    void anUpdateOfEverythingIsRefused() {
+        long id = post(VISITOR, "/shop/goods", of("name", "not all", "price", 10)).is(200).id("goodsId");
+
+        assertThatThrownBy(() -> asSystem("Goods", "updateBySpecification", of("price", 99), of()))
+                .hasStackTraceContaining("Update condition is missing");
+
+        assertThat(((Number) stored.row("goods", "goodsId", id).get("price")).intValue()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("that a row is not deleted (@deleted) is no condition of the request's either")
+    void aRowKeptWhenDeletedIsNoCondition() {
+        String title = "not all " + writer;
+        long id = post(VISITOR, "/shop/paper", of("title", title, "body", "kept")).is(200).id("paperId");
+
+        assertThatThrownBy(() -> asSystem("Paper", "updateBySpecification", of("body", "all"), of()))
+                .hasStackTraceContaining("Update condition is missing");
+        assertThat(stored.row("paper", "paperId", id)).containsEntry("body", "kept");
+
+        assertThat(asSystem("Paper", "updateBySpecification", of("body", "changed"), of("title", title))).isEqualTo(1);
+        assertThat(stored.row("paper", "paperId", id)).containsEntry("body", "changed");
     }
 
     // ---- shown, shownInList

@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -178,6 +179,16 @@ class CatalogApiTest {
         change.setIsbn("BULK");
         assertThat(service.updateBySpecification(change, bulk)).isEqualTo(2);
         assertThat(service.countBySearch(bulk)).isEqualTo(2);
+
+        // A search that asks for nothing is no condition; every row is a condition to give.
+        io.elasticore.sample.ddd.catalog.dto.BookDTO every = new io.elasticore.sample.ddd.catalog.dto.BookDTO();
+        every.setIsbn("EVERY");
+        assertThatThrownBy(() -> service.updateBySpecification(every, new BookSrchDTO()))
+                .hasStackTraceContaining("Update condition is missing");
+        assertThat(service.listBySearch(bulk)).allMatch(b -> "BULK".equals(b.getIsbn()));
+        assertThat((long) service.updateBySpecification(every, (r, q, cb) -> cb.conjunction()))
+                .isEqualTo(service.countBySearch(new BookSrchDTO()));
+        assertThat(service.listBySearch(bulk)).allMatch(b -> "EVERY".equals(b.getIsbn()));
         assertThat(service.delete(bulk)).isEqualTo(2);
         assertThat(service.countBySearch(bulk)).isZero();
 

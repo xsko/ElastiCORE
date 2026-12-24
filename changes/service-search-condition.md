@@ -13,9 +13,7 @@
   `findById`, `findAll()`, `updateBySpecification(dto, Specification)` or the queries of `repository.yml`.
 - What the request says to it (`mine`) is a field the search DTO declares, the entity does not have, and `@search` is not on: `mine: boolean`.
   Not `@searchBypass`, which takes the field out of the search DTO - the annotation guide says so now.
-- An update by a search still needs a condition of the request's own: with one of the application's and none of the request's it is refused,
-  in every store. (Without one of the application's, `updateBySpecification(dto, searchDTO)` over JPA does what it did: an empty search updates
-  every row, where MyBatis and MongoDB refuse it.)
+- An update by a search still needs a condition of the request's own: the application's alone does not let it update every row.
 - **On regeneration**, for every entity with a service: the CoreService gains the method and calls it. Over MyBatis the mapper's `findBySearch`
   and `countBySearch` take `@Param("c")` last (Java keeps the old signatures as default methods, Kotlin gives it a default value) and the XML
   gains the empty fragment and `<if test="c != null">` in its `where`. Under ddd and hexagonal over MyBatis and MongoDB the query port has the

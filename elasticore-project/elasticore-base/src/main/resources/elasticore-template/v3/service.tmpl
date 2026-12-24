@@ -279,13 +279,13 @@ public class ${className} {
     @Transactional
     public int updateBySpecification(${dtoClassName} dto, ${searchDTOClassName} srchDTO) {
         ${accessUpdateBySearch}
-        Specification<${entityClassName}> condition = searchCondition(srchDTO);
-        if (condition == null) return updateBySpecification(dto, ${mapperName}.toSpec(srchDTO));
-        // The application's condition is not the request's: where the request has none, this is none either.
+        // From no condition at all, so that a search that asks for nothing has none and the update is refused.
         Specification<${entityClassName}> asked = ${mapperName}.toSpec(srchDTO, (r, q, cb) -> null);
+        Specification<${entityClassName}> condition = searchCondition(srchDTO);
         Specification<${entityClassName}> both = (r, q, cb) -> {
             Predicate own = asked.toPredicate(r, q, cb);
-            Predicate added = own == null ? null : condition.toPredicate(r, q, cb);
+            if (${asksNothing}) return null;
+            Predicate added = condition == null ? null : condition.toPredicate(r, q, cb);
             return added == null ? own : cb.and(own, added);
         };
         return updateBySpecification(dto, both);

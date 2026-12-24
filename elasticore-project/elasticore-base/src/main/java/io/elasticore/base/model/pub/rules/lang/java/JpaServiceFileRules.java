@@ -154,6 +154,14 @@ public class JpaServiceFileRules implements CodeRules {
                         ? "Specification<" + e.getName() + ">?"
                         : "Specification<" + e.getName() + ">");
 
+        // What tells that an update by a search asks for nothing: no predicate at all. Where every search leaves the
+        // deleted rows out (@deleted), that condition alone - a single one lists no conjuncts, two of them do.
+        String asksNothing = "own == null";
+        if (io.elasticore.base.model.pub.rules.base.SoftDelete.applies(e)) {
+            asksNothing += " || " + c.syntax().getter("own", "expressions") + ".isEmpty()";
+        }
+        c.var("asksNothing", asksNothing);
+
         String pkFromDto = pkVars(c, e);
         dependencyVars(c, e);
         joinFetchVars(c, e);

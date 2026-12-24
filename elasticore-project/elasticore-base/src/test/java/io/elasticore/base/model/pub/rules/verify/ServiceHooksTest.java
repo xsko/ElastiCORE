@@ -42,6 +42,7 @@ public class ServiceHooksTest {
             "      diagramId: long @id @sequence",
             "      name:      string(50) @search(like)",
             "      body:      text",
+            "      goneAt:    timestamp @deleted",
             "",
             "dto:",
             "  HkDiagramRowDTO:",
@@ -221,18 +222,28 @@ public class ServiceHooksTest {
     }
 
     @Test
-    @DisplayName("JPA: an update by a search with no condition of the request's stays one without a condition")
-    public void theConditionIsNoConditionOfTheRequest() throws Exception {
-        for (String language : new String[] {"java", "kotlin"}) {
-            String s = generated("jpa", language, "hexagonal").file("HkPostCoreService");
-            // Without one of the application's, as before; with one, the request's own from nothing.
-            assertTrue(s.contains("return updateBySpecification(dto, CrmMapper.toSpec(srchDTO))"), s);
-            String update = s.substring(s.indexOf("asked = CrmMapper.toSpec(srchDTO, "));
-            assertTrue(update.substring(0, update.indexOf('\n')).contains("-> null"), update);
-            update = update.substring(0, update.indexOf("return updateBySpecification(dto, both)"));
-            assertTrue(update.contains("own == null"), update);
-            assertTrue(update.contains("cb.and(own, added)"), update);
-            assertFalse(update.contains("asked.and("), update);
+    @DisplayName("JPA: a search that asks for nothing gives an update no condition, whatever the application adds")
+    public void anUpdateCountsWhatTheRequestAsksFor() throws Exception {
+        for (String architecture : ARCHITECTURES) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                boolean kotlin = language.equals("kotlin");
+                Generated p = generated("jpa", language, architecture);
+                String none = kotlin ? "Specification<%s> { _, _, _ -> null })" : "(r, q, cb) -> null)";
+                String leaves = kotlin ? "return@Specification null" : "return null;";
+                // A row of HkDiagram is kept when it is deleted: a search always asks that it is not (@deleted).
+                String kept = kotlin ? "own.expressions.isEmpty()" : "own.getExpressions().isEmpty()";
+                String[][] services = {{"HkPost", "own == null"}, {"HkDiagram", "own == null || " + kept}};
+                for (String[] service : services) {
+                    String update = method(
+                            language + " " + architecture,
+                            p.file(service[0] + "CoreService"),
+                            "updateBySpecification\\((dto: )?\\w+DTO( dto)?, (srchDTO: )?\\w+SrchDTO");
+                    assertTrue(update.contains(".toSpec(srchDTO, " + String.format(none, service[0])), update);
+                    assertFalse(update.contains(".toSpec(srchDTO)"), update);
+                    assertTrue(update.contains("if (" + service[1] + ") " + leaves), update);
+                    assertTrue(update.contains("cb.and(own, added)"), update);
+                }
+            }
         }
     }
 

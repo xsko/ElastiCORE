@@ -162,11 +162,12 @@ entity:
       hidden:   boolean @default(false)
 
   Paper:
-    meta: entity @root @editable @expose(20) -- its search answers a DTO of its own, and its service is overridden
+    meta: entity @root @editable @expose(20) -- kept when deleted; its search answers a DTO of its own, and its service is overridden
     fields:
       paperId: long @id @sequence
       title:   string(100)
       body:    string(200)
+      goneAt:  timestamp @deleted
 
 dto:
   TalkSrchDTO:

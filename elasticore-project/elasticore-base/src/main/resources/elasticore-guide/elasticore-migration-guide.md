@@ -255,6 +255,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   `elcore` task written by hand stops at a project's 3.0 code and says so: use the plugin's.
 - DSL warnings and model check failures start with the blueprint file and line (#527), and `validate.md` lists the warnings.
   A script that looks for a line starting with `[domain]` looks behind `file.yml:12: ` - or reads `validate.json`.
+- `updateBySpecification(dto, searchDTO)` over JPA, with a search that asks for nothing, updated every row. It is refused now, as
+  MyBatis and MongoDB refused it: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` Only
+  code of yours calls it. Where every row is what you mean, say so: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,
+  in Kotlin `updateBySpecification(dto, Specification { _, _, cb -> cb.conjunction() })`.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.
@@ -497,7 +501,7 @@ show up at compile or test time. They are what actually came up when moving a pr
 | CoreService `save(dto)` | If the key already exists, overwrites that row | Bean Validation first (`ConstraintViolationException`); if the key already exists, `DuplicateKeyException` | Change calls for existing rows to `update(dto)` |
 | CoreService `update(dto)` | No validation | Bean Validation first (by default only the values sent) - a validation error comes before a missing-key error | |
 | CoreService `delete(searchDTO)` | Deletes by condition in one statement (bulk DELETE) | Deletes the found rows one by one - entity listeners and cascade work | |
-| CoreService `updateBySpecification` | One bulk UPDATE | Reads each row, changes it with the mapper and saves - version, audit fields and `beforeSave` apply | |
+| CoreService `updateBySpecification` | One bulk UPDATE | Reads each row, changes it with the mapper and saves - version, audit fields and `beforeSave` apply; a search DTO that asks for nothing is refused (3.1.0) | |
 | An `@RestControllerAdvice` / `@ControllerAdvice` of yours with no `@Order` (an error envelope, a catch-all) | It answers for every controller - 2.x writes no advice | Each domain that exposes an entity gets `<Domain>ApiErrors` beside its controllers (`control`, or `service` when there is none) at `@Order(Ordered.LOWEST_PRECEDENCE - 1)`: for the controllers in that package and below, yours too, it answers first - 404 / 409 / 400 as a problem body instead of your status and body | To keep your answers, give your advice `@Order(Ordered.LOWEST_PRECEDENCE - 2)`, or switch the file off with `suppress: [spring-api-errors]` (`elasticore-ddd-customize-guide.md`). A catch-all `@ExceptionHandler(Exception.class)` that answers first then also takes `BadRequestException` (a page or sort out of bounds), which is 400 only where no handler takes it: give it a handler that answers 400. `elcoreMigrationCheck` names each such advice |
 
 A value your code put on an `@readonly` / `@noinput` field of a DTO before `save(dto)` goes on the entity, in the
