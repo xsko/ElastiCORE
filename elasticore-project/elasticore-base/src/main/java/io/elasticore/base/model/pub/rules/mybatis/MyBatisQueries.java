@@ -1185,13 +1185,25 @@ public final class MyBatisQueries {
                 // An empty list is IN (), which no database reads: none is in it, all are not.
                 String item = path == null ? "#{v}" : MyBatisMapperRules.paramOf(path.owner, path.leaf, "v");
                 boolean notIn = "notin".equals(c.op);
-                return "<choose><when test=\"" + p.name + " == null or " + p.name + ".isEmpty()\">"
+                String read = readParameter(p.name);
+                return "<choose><when test=\"" + read + " == null or " + read + ".isEmpty()\">"
                         + (notIn ? "1 = 1" : "1 = 0") + "</when><otherwise>"
-                        + column + (notIn ? " NOT IN " : " IN ") + "<foreach collection=\"" + p.name
-                        + "\" item=\"v\" open=\"(\" separator=\",\" close=\")\">" + item + "</foreach></otherwise></choose>";
+                        + column + (notIn ? " NOT IN " : " IN ") + "<foreach collection=\"" + read
+                        + "\" item=\"v\" open=\"(\" separator=\",\" close=\")\">" + item
+                        + "</foreach></otherwise></choose>";
             }
             default: return col + " = " + lower;
         }
+    }
+
+    /** The words of OGNL, which reads the tests and the binds of a statement: or == null is no expression to it. */
+    private static final java.util.Set<String> OGNL_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "and", "or", "xor", "not", "in", "eq", "neq", "lt", "lte", "gt", "gte", "band", "bor", "shl", "shr",
+            "ushr"));
+
+    /** A finder's parameter as OGNL reads it: name, or _parameter['or'] for one called by such a word. */
+    private static String readParameter(String name) {
+        return OGNL_WORDS.contains(name) ? "_parameter['" + name + "']" : name;
     }
 
     /**
@@ -1200,8 +1212,8 @@ public final class MyBatisQueries {
      * written, as Spring Data JPA matches them.
      */
     private static String like(String column, Param p, String before, String after, boolean ignoreCase, boolean not) {
-        String expr = "@io.elasticore.springboot3.mybatis.Rows@like(" + p.name + ", '" + before + "', '" + after + "', "
-                + ignoreCase + ", _databaseId)";
+        String expr = "@io.elasticore.springboot3.mybatis.Rows@like(" + readParameter(p.name) + ", '" + before + "', '"
+                + after + "', " + ignoreCase + ", _databaseId)";
         String bind = p.name + "Like";
         return "<bind name=\"" + bind + "\" value=\"" + expr + "\"/>" + column + (not ? " NOT LIKE " : " LIKE ")
                 + "#{" + bind + "} ESCAPE '!'";
@@ -1301,8 +1313,11 @@ public final class MyBatisQueries {
             }
             out.append(cdata(sql.substring(at, m.start())));
             if (isCollection(p.type)) {
-                out.append("]]><foreach collection=\"").append(p.name).append("\" item=\"v\" separator=\",\">")
-                   .append(bindOf(e, collectionItem(p.type), "v")).append("</foreach><![CDATA[");
+                out.append("]]><foreach collection=\"")
+                        .append(readParameter(p.name))
+                        .append("\" item=\"v\" separator=\",\">")
+                        .append(bindOf(e, collectionItem(p.type), "v"))
+                        .append("</foreach><![CDATA[");
             } else {
                 out.append(bindOf(e, p.type, p.name));
             }

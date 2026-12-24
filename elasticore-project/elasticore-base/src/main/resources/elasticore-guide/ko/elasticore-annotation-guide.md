@@ -1208,6 +1208,10 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
 
 ### 3.3 auto 조건 동작
 
+검색 요청에는 정렬과 페이지를 위한 이름이 있습니다: `sortCode`, `sortColumn`, `sortAscending`, `sort`, `pageNumber`, `pageSize`, `maxPageSize`,
+`pageable`. 엔티티 필드의 이름이 이와 같으면 그 이름으로는 검색하지 않습니다(DSL 경고. `@search` 를 적었으면 빌드가 멈춤, 3.1.0). 검색 DTO 에
+다른 이름으로 선언하세요: `sheetSize: int @ref(pageSize) @search(eq)`.
+
 `@expose` 엔티티에서 개별 필드에 `@search` 미지정시 타입 기반 자동 할당:
 - **String** -> `auto` (런타임에 값에 `%` 포함시 like, 아니면 eq)
 - **어느 응답도 온전히 보여 주지 않는 String** -> `eq`: 가려서 쓰는 값(`@Mask`), `@jsonignore`, 읽기 뷰가 없는 `@view`(jsonview 를 켰을 때), DTO 에서 뺀 필드

@@ -204,6 +204,7 @@ public class JpaEntityBaseRules implements CodeRules {
                 // where Java accepts the single element.
                 ext = ctx(e).syntax() == Syntax.KOTLIN
                         ? String.format(",cascade = [CascadeType.%s]", cascade)
+                                .replace(", orphanRemoval = true]", "], orphanRemoval = true")
                         : String.format(",cascade = CascadeType.%s", cascade);
                 ctx(e).addImport(JPA, "CascadeType");
             }

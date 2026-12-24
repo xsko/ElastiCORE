@@ -50,14 +50,14 @@ public class KotlinQRules implements CodeRules {
         String holder = String.format("Q%s", name);
 
         c.varLine(MEMBERS, "@JvmField val %s: %s<%s> = %s()", name, holder, name, holder)
-         .varLine(MEMBERS, "@Suppress(\"UNCHECKED_CAST\")")
-         .varLine(MEMBERS, "class %s<T%s> {", holder, KotlinSpring.specBound())
-         .varLine(MEMBERS, "")
-         .varLine(MEMBERS, "    private var p: FieldInfo<*>? = null")
-         .varLine(MEMBERS, "    constructor()")
-         .varLine(MEMBERS, "    constructor(p: FieldInfo<*>) { this.p = p }")
-         .varLine(MEMBERS, "")
-         .varLine(MEMBERS, "    companion object {");
+                .varLine(MEMBERS, "@Suppress(\"UNCHECKED_CAST\")")
+                .varLine(MEMBERS, "class %s<T%s> {", holder, KotlinSpring.specBound())
+                .varLine(MEMBERS, "")
+                .varLine(MEMBERS, "    private var %s: FieldInfo<*>? = null", RuleText.beside(e, "p"))
+                .varLine(MEMBERS, "    constructor()")
+                .varLine(MEMBERS, "    constructor(p: FieldInfo<*>) { this.%s = p }", RuleText.beside(e, "p"))
+                .varLine(MEMBERS, "")
+                .varLine(MEMBERS, "    companion object {");
 
         for (String spec : new String[]{"JoinSpec", "UpdateSpec", "DeleteSpec"}) {
             c.varLine(MEMBERS, "        fun %s(): %s<%s> = %s(%s)",
@@ -87,14 +87,19 @@ public class KotlinQRules implements CodeRules {
         }
 
         c.varLine(MEMBERS, "")
-         // T is the entity in every use, but only the Java source could say
-         // so implicitly: it constructs a raw FieldInfo and lets the unchecked
-         // assignment stand. Kotlin has no raw type, so the cast is written.
-         .varLine(MEMBERS, "    fun get%s(): FieldInfo<T> ="
-                        + " FieldInfo(%s as Class<T>, %s, %s, %s, p)",
-                 capital, entityLiteral(d, e.getName()), RuleText.quote(name),
-                 itemLiteral(d, e, f.coreItemType()), baseType)
-         .varLine(MEMBERS, "    @JvmField val %s: String = %s", name, RuleText.quote(name));
+                // T is the entity in every use, but only the Java source could say
+                // so implicitly: it constructs a raw FieldInfo and lets the unchecked
+                // assignment stand. Kotlin has no raw type, so the cast is written.
+                .varLine(
+                        MEMBERS,
+                        "    fun get%s(): FieldInfo<T> = FieldInfo(%s as Class<T>, %s, %s, %s, %s)",
+                        capital,
+                        entityLiteral(d, e.getName()),
+                        RuleText.quote(name),
+                        itemLiteral(d, e, f.coreItemType()),
+                        baseType,
+                        RuleText.beside(e, "p"))
+                .varLine(MEMBERS, "    @JvmField val %s: String = %s", name, RuleText.quote(name));
 
         String type = f.coreItemType();
         if (f.isBaseType() || e.isKnownEnum(type)) {

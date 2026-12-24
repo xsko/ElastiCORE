@@ -79,13 +79,14 @@ public class QBaseRules implements CodeRules {
     /** The nested type that names one entity's fields. */
     private void entityMeta(SourceCode c, DomainSpec d, EntitySpec e) {
         String name = e.getName();
+        String holder = holder(c, e);
 
         c.varLine(MEMBERS, "public static $%s<%s> %s=new $%s<>();", name, name, name, name)
-         .varLine(MEMBERS, "public static class $%s<T> {", name)
-         .varLine(MEMBERS, "")
-         .varLine(MEMBERS, "    private FieldInfo p=null;")
-         .varLine(MEMBERS, "    public $%s() {}", name)
-         .varLine(MEMBERS, "    public $%s(FieldInfo p) {this.p=p;}", name);
+                .varLine(MEMBERS, "public static class $%s<T> {", name)
+                .varLine(MEMBERS, "")
+                .varLine(MEMBERS, "    private FieldInfo %s=null;", holder)
+                .varLine(MEMBERS, "    public $%s() {}", name)
+                .varLine(MEMBERS, "    public $%s(FieldInfo p) {this.%s=p;}", name, holder);
 
         for (String spec : new String[]{"JoinSpec", "UpdateSpec", "DeleteSpec"}) {
             c.varLine(MEMBERS, "    public static %s<%s> %s() {", spec, name, RuleText.uncapital(spec))
@@ -103,6 +104,11 @@ public class QBaseRules implements CodeRules {
          .varLine(MEMBERS, "");
     }
 
+    /** The member that holds the relation this one continues from: p, unless a field of the entity is called that. */
+    private static String holder(SourceCode c, EntitySpec e) {
+        return c.compatible() ? "p" : RuleText.beside(e, "p");
+    }
+
     /** What one field contributes: its metadata, its name, and how it is queried. */
     private void field(SourceCode c, DomainSpec d, EntitySpec e, FieldSpec f) {
         String name = f.name();
@@ -118,10 +124,17 @@ public class QBaseRules implements CodeRules {
         }
 
         c.varLine(MEMBERS, "")
-         .varLine(MEMBERS, "    public final FieldInfo<T> get%s()"
-                        + " {return new FieldInfo(%s.class,%s,%s.class, %s,p);}",
-                 capital, e.getName(), RuleText.quote(name), f.coreItemType(), baseType)
-         .varLine(MEMBERS, "    public final String %s=%s;", name, RuleText.quote(name));
+                .varLine(
+                        MEMBERS,
+                        "    public final FieldInfo<T> get%s()"
+                                + " {return new FieldInfo(%s.class,%s,%s.class, %s,%s);}",
+                        capital,
+                        e.getName(),
+                        RuleText.quote(name),
+                        f.coreItemType(),
+                        baseType,
+                        holder(c, e))
+                .varLine(MEMBERS, "    public final String %s=%s;", name, RuleText.quote(name));
 
         String type = f.coreItemType();
         if (f.isBaseType() || e.isKnownEnum(type)) {

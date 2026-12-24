@@ -465,6 +465,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - A list of values in an entity or a value object (`tags: List<String>`, over JPA) is copied by the mapper: 3.0 kept the field and stored nothing a request
   sent of it. `List<string>` compiles as well. A list of value objects (`spots: List<Pin> @dtype(List<PinDTO>)`) is written by a request too, as 2.x does; the next
   migration adds its table.
+- An entity's field called as one of the search request's own names (`pageSize`, `sortCode` and the like) is not searched by it, with a warning; 3.0 wrote
+  a search DTO that did not compile.
 - MyBatis and MongoDB: a search condition `@expose` derived that the mode cannot apply is left out without a warning; the
   generated files are the same (#408).
 - MongoDB: a model with an inverse one-to-one (`card: Card @OneToOne(mappedBy="holder")`) that stopped the build now builds;

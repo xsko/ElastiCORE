@@ -49,6 +49,21 @@ public class MapperSpecRules implements CodeRules {
     private static final String I2 = "        ";       // method body
     private static final String I3 = "            ";   // inside an if block
 
+    /** What toSpec calls its parameter, the conditions it gathers and the parameters of their lambdas. */
+    private static final java.util.List<String> OWN = java.util.Arrays.asList("searchDTO", "sp", "r", "q", "c");
+
+    /** What a joined list's condition has beside them. */
+    private static final java.util.List<String> OWN_JOINED =
+            java.util.Arrays.asList("root", "query", "criteriaBuilder", "join");
+
+    /** The local that holds the value searched for (RuleText.local). */
+    private static String local(EntitySpec e, String property) {
+        if (ctx(e).compatible()) return property;
+        java.util.Set<String> taken = new java.util.HashSet<String>(OWN);
+        for (FieldSpec f : e.fields()) if (f.isList()) taken.addAll(OWN_JOINED);
+        return RuleText.local(e, property, taken);
+    }
+
     @Rule(value = "mapper-spec-field", target = "mapper", order = 110)
     void field(EntitySpec e, FieldSpec f) {
         // A condition the search DTO rule derived counts as declared.
@@ -170,9 +185,14 @@ public class MapperSpecRules implements CodeRules {
                     "sp=setSpec(sp, %s, %s)", RuleText.quote(entityFieldNm),
                     c.syntax().getter("searchDTO", fieldNm))));
         } else if (!joinSingle && !isBetween) {
-            c.line(BLOCK, "%s%s", I2, c.syntax().localVar(type, fieldNm,
-                            c.syntax().getter("searchDTO", fieldNm)))
-             .line(BLOCK, "%sif(hasValue(%s)){", I2, fieldNm);
+            String value = local(e, fieldNm);
+            c.line(
+                            BLOCK,
+                            "%s%s",
+                            I2,
+                            c.syntax().localVar(type, value, c.syntax().getter("searchDTO", fieldNm)))
+                    .line(BLOCK, "%sif(hasValue(%s)){", I2, value);
+            fieldNm = value;
         }
 
         if (isAuto) {
@@ -203,12 +223,12 @@ public class MapperSpecRules implements CodeRules {
         if (paths.isEmpty()) return;
         StringBuilder quoted = new StringBuilder();
         for (String path : paths) quoted.append(", ").append(RuleText.quote(path));
-        String name = f.name();
+        String name = local(e, f.name());
         c.line(
                         BLOCK,
                         "%s%s",
                         I2,
-                        c.syntax().localVar(f.typeName(), name, c.syntax().getter("searchDTO", name)))
+                        c.syntax().localVar(f.typeName(), name, c.syntax().getter("searchDTO", f.name())))
                 .line(BLOCK, "%sif(hasValue(%s)){", I2, name);
         and(c, e.getName(), "io.elasticore.springboot3.mapper.Words.match(r, q, c, %s%s)", nn(c, name), quoted);
         c.line(BLOCK, "%s}", I2);
@@ -248,15 +268,16 @@ public class MapperSpecRules implements CodeRules {
             }
             return;
         }
-        c.line(BLOCK, "%s%s", I2, c.syntax().localVar(type, fieldNm, c.syntax().getter("searchDTO", fieldNm)))
-                .line(BLOCK, "%sif(hasValue(%s)){", I2, fieldNm);
+        String value = local(e, fieldNm);
+        c.line(BLOCK, "%s%s", I2, c.syntax().localVar(type, value, c.syntax().getter("searchDTO", fieldNm)))
+                .line(BLOCK, "%sif(hasValue(%s)){", I2, value);
         and(
                 c,
                 e.getName(),
                 "c.equal(%s,%s(%s))",
                 path(c.syntax(), index.name(), "", "String"),
                 EncryptRules.bidxCall(index),
-                nn(c, fieldNm));
+                nn(c, value));
         c.line(BLOCK, "%s}", I2);
     }
 

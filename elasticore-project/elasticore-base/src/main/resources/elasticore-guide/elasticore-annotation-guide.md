@@ -1208,6 +1208,10 @@ customName: string @search(like,comName)   # like search on the comName field
 
 ### 3.3 auto condition behavior
 
+A search request has names of its own for the order and the page: `sortCode`, `sortColumn`, `sortAscending`, `sort`, `pageNumber`, `pageSize`, `maxPageSize`,
+`pageable`. An entity's field called so is not searched by that name (a DSL warning; with a `@search` the build stops, 3.1.0): declare it in the search DTO under
+another, `sheetSize: int @ref(pageSize) @search(eq)`.
+
 In an `@expose` entity, a field without `@search` gets a type-based automatic assignment:
 - **String** -> `auto` (at runtime, like if the value contains `%`, otherwise eq)
 - **String that no answer shows in full** -> `eq`: masked (`@Mask`), `@jsonignore`, a `@view` without the read view (with jsonview on), or taken out of the DTO

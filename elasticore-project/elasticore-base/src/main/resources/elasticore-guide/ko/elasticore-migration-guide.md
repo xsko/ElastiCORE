@@ -465,6 +465,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - 엔티티나 값 객체의 값 목록(`tags: List<String>`, JPA)을 매퍼가 옮깁니다. 3.0 은 필드만 만들고 요청이 보낸 값을 저장하지 않았습니다.
   `List<string>` 도 컴파일됩니다. 값 객체의 목록(`spots: List<Pin> @dtype(List<PinDTO>)`)도 2.x 처럼 요청이 씁니다. 다음 마이그레이션이 그 테이블을
   추가합니다.
+- 검색 요청이 쓰는 이름(`pageSize`, `sortCode` 등)과 같은 이름의 엔티티 필드는 그 이름으로 검색하지 않고 경고를 냅니다. 3.0 은 컴파일되지
+  않는 검색 DTO 를 만들었습니다.
 - MyBatis·MongoDB: `@expose` 가 끌어낸 검색 조건 중 그 모드가 적용할 수 없는 것은 경고 없이 빠집니다. 생성 파일은
   같습니다(#408).
 - MongoDB: 빌드를 멈추던 반대편 일대일(`card: Card @OneToOne(mappedBy="holder")`)이 있는 모델이 이제 빌드됩니다.

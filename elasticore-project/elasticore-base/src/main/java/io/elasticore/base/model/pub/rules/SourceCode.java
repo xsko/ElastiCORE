@@ -713,6 +713,9 @@ public final class SourceCode {
                 && (!excludedMethods.isEmpty() || unusedImportsDropped)) {
             rendered = withoutUnusedImports(rendered);
         }
+        if (templateSet != TemplateSet.COMPATIBLE && templateSet.syntax() != Syntax.TYPESCRIPT) {
+            rendered = HiddenPackages.shown(rendered, templateSet.syntax());
+        }
         // A package segment Kotlin reserves - the "in" of adapter.in.web,
         // the hexagon's own naming - has to be quoted in Kotlin source, or
         // not one file of the layer compiles.
