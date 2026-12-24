@@ -337,6 +337,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`). 같은 키를 가진 두 번째 행은 409 로 답합니다. 다음 마이그레이션이 이
   인덱스를 만들며, 두 행이 키를 함께 쓰고 있으면 실패합니다. 먼저 확인하세요: `SELECT vip_profile_profile_id FROM customer GROUP BY
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. 여러 행이 함께 가리키는 관계는 `@ManyToOne` 입니다.
+- 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
+  찾지 못했습니다. 단어 목록에서 그 필드를 빼고, 필드 자신의 `@search(eq)` 로 찾습니다.
 - `@jpa:Enumerated(STRING)` 이 컴파일됩니다: 3.0 코드가 `EnumType` 을 import 합니다.
 - MyBatis·MongoDB: `@expose` 가 끌어낸 검색 조건 중 그 모드가 적용할 수 없는 것은 경고 없이 빠집니다. 생성 파일은
   같습니다(#408).

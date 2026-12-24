@@ -337,6 +337,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`); a second row with the same key answers 409. The next migration makes the
   index and fails where two rows share a key - look first: `SELECT vip_profile_profile_id FROM customer GROUP BY
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. A relation several rows may share is `@ManyToOne`.
+- `@search(words:...)` over the entity's own `@encrypt` field stops the build, as the annotation guide says: such a word search found
+  nothing. Leave the field out of the words, and search it by its own `@search(eq)`.
 - `@jpa:Enumerated(STRING)` compiles: the 3.0 code imports `EnumType`.
 - MyBatis and MongoDB: a search condition `@expose` derived that the mode cannot apply is left out without a warning; the
   generated files are the same (#408).
