@@ -933,6 +933,8 @@ public final class JpaSchemaReader {
         }
         // A converter of its own file not yet read (one named in full, an orm.xml's).
         if (c == null && Character.isLowerCase(s.charAt(0))) c = readClassFile(s);
+        // The converter of an @encrypt policy, a subclass of the runtime's (EncryptRules.policySource).
+        if (c != null && c.converterColumn == null && "EncryptConverter".equals(c.superName)) return "String";
         return c == null ? null : c.converterColumn;
     }
 

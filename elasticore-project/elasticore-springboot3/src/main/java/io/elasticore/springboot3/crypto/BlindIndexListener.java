@@ -30,6 +30,10 @@ public class BlindIndexListener {
         }
     };
 
+    public BlindIndexListener() {
+        FieldCrypto.markIndexed();
+    }
+
     @PrePersist
     @PreUpdate
     public void index(Object entity) {

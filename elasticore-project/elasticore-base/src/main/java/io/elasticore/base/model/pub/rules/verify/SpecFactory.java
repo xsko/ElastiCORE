@@ -2541,6 +2541,7 @@ public final class SpecFactory {
         if (model.getEntityModels() == null) return;
         ModelComponentItems<Entity> all = model.getEntityModels().getItems();
         FieldLines lines = null;
+        java.util.Map<String, String> policies = new java.util.HashMap<String, String>();
         for (int i = 0; i < all.size(); i++) {
             Entity entity = all.get(i);
             if (entity.getItems() == null) continue;
@@ -2555,6 +2556,20 @@ public final class SpecFactory {
                 if (refused != null) {
                     io.elasticore.base.model.pub.rules.ModelCheck.fail(at + ": " + refused);
                     continue;
+                }
+                String policy = io.elasticore.base.model.pub.rules.base.EncryptRules.policy(f);
+                if (policy != null) {
+                    // Two names of one class - kms.pii and kms-pii, or a file system that knows no case.
+                    String written = policies.putIfAbsent(
+                            io.elasticore.base.model.pub.rules.base.EncryptRules.policyClass(policy)
+                                    .toLowerCase(java.util.Locale.ROOT),
+                            policy);
+                    if (written != null && !written.equals(policy)) {
+                        io.elasticore.base.model.pub.rules.ModelCheck.fail(
+                                at + ": @encrypt(policy=" + policy + ") and" + " @encrypt(policy=" + written
+                                        + ") are written as one class - name one bean otherwise");
+                        continue;
+                    }
                 }
                 if (entity.getMetaInfo().hasMetaAnnotation("embeddable")) {
                     valueObjectFieldChecked(f, at);
@@ -2645,12 +2660,7 @@ public final class SpecFactory {
         }
         if (f.hasAnnotation("formula"))
             return "a @formula is computed by the database, not stored - nothing to encrypt";
-        String mode = f.getAnnotationValue(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT);
-        if (!io.elasticore.base.model.pub.rules.base.EncryptRules.knownMode(mode)) {
-            return "@encrypt(" + mode.trim() + ") - say @encrypt, or @encrypt(digits) for a number whose dashes, spaces"
-                    + " and dots its search ignores";
-        }
-        return null;
+        return io.elasticore.base.model.pub.rules.base.EncryptRules.optionRefused(f);
     }
 
     /** A plain @abstract: a frame with no table, whose columns are in the table of what extends it. */

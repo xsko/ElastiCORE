@@ -3094,9 +3094,7 @@ final class ContractTestSource {
                 int n = fit(max, min, 12, 4);
                 return n < 0 ? null : new Sample("digits(" + n + ")", true);
             }
-            boolean digits = declared != null
-                    && EncryptRules.DIGITS.equalsIgnoreCase(String.valueOf(declared.dslValue(EncryptRules.ENCRYPT))
-                            .trim());
+            boolean digits = declared != null && EncryptRules.digits(declared.raw());
             if (f.hasDsl("email") || "EMAIL".equals(type)) {
                 int n = fit(max, min, 24, "EMAIL".equals(type) ? 8 : 6);
                 return n < 0 ? null : new Sample("email(" + n + ")", true);
@@ -3332,19 +3330,27 @@ final class ContractTestSource {
             rowWith(t, f, value);
             t.lines.add(lang.text("masked", "masked(sent, " + maskFunction(maskType) + ".apply(sent))"));
             t.lines.add(lang.stmt("assertUpdated(put(" + path + ", obj(" + key + ", id, " + name + ", masked)))"));
-            keeps(t, stored, encrypted, by, "sent", null);
+            String kept = stored != null && encrypted ? decrypted(declared, stored) : stored;
+            decryptedTests |= stored != null && encrypted;
+            keeps(t, kept, by, "sent", null);
             t.lines.add(lang.text("other", value.expression));
             t.lines.add(lang.stmt("assertUpdated(put(" + path + ", obj(" + key + ", id, " + name + ", other)))"));
-            keeps(t, stored, encrypted, by, "other", "sent");
+            keeps(t, kept, by, "other", "sent");
+        }
+
+        /** What a column's text holds: read by the support class, a policy's by the TextEncryptor of its name. */
+        private String decrypted(FieldSpec declared, String stored) {
+            String policy = EncryptRules.policy(declared.raw());
+            return policy == null
+                    ? "decrypted(" + stored + ")"
+                    : EncryptRules.CIPHER + ".decrypt(" + lang.string(policy) + ", " + stored + ")";
         }
 
         /** The line that proves the row holds this value: read past the application, else found by it (and not by gone). */
-        private void keeps(Test t, String stored, boolean encrypted, String by, String value, String gone) {
+        private void keeps(Test t, String stored, String by, String value, String gone) {
             if (stored != null) {
                 storedTests = true;
-                decryptedTests |= encrypted;
-                t.lines.add(lang.stmt(
-                        "assertStored(" + (encrypted ? "decrypted(" + stored + ")" : stored) + ", " + value + ")"));
+                t.lines.add(lang.stmt("assertStored(" + stored + ", " + value + ")"));
                 return;
             }
             String path = constant(e);
@@ -3370,7 +3376,7 @@ final class ContractTestSource {
                     f.name() + ": kept encrypted (@encrypt) - the column holds no plain value, the API the value");
             rowWith(t, f, value);
             t.lines.add(lang.stmt("assertEncrypted(" + stored + ", sent)"));
-            t.lines.add(lang.stmt("assertStored(decrypted(" + stored + "), sent)"));
+            t.lines.add(lang.stmt("assertStored(" + decrypted(declared, stored) + ", sent)"));
             if (maskType == null && !ControllerBaseRules.exposeOmitted(e).contains("read")) {
                 t.lines.add(
                         lang.stmt("assertValue(read(" + constant(e) + ", id), " + lang.string(json(f)) + ", sent)"));
@@ -5753,9 +5759,9 @@ final class ContractTestSource {
             + "\n";
 
     private static final String JAVA_DECRYPTED = ""
-            + "    /** A value as the database holds it, decrypted with the application's key (elasticore.crypto.key). */\n"
+            + "    /** A value as the database holds it, decrypted as the application decrypts it: its key, or its TextEncryptor. */\n"
             + "    protected String decrypted(String stored) {\n"
-            + "        return stored == null ? null : io.elasticore.springboot3.crypto.FieldCrypto.current().decrypt(stored);\n"
+            + "        return io.elasticore.springboot3.crypto.ColumnCipher.decrypt(\"\", stored);\n"
             + "    }\n"
             + "\n"
             + "    /** The column holds no plain value: not the value sent, nor text with it inside. */\n"
@@ -5890,9 +5896,9 @@ final class ContractTestSource {
             + "\n";
 
     private static final String KOTLIN_DECRYPTED = ""
-            + "    /** A value as the database holds it, decrypted with the application's key (elasticore.crypto.key). */\n"
+            + "    /** A value as the database holds it, decrypted as the application decrypts it: its key, or its TextEncryptor. */\n"
             + "    protected fun decrypted(stored: String?): String? =\n"
-            + "        stored?.let { io.elasticore.springboot3.crypto.FieldCrypto.current().decrypt(it) }\n"
+            + "        io.elasticore.springboot3.crypto.ColumnCipher.decrypt(\"\", stored)\n"
             + "\n"
             + "    /** The column holds no plain value: not the value sent, nor text with it inside. */\n"
             + "    protected fun assertEncrypted(stored: String?, sent: String) {\n"

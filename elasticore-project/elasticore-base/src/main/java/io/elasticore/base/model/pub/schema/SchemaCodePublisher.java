@@ -251,7 +251,7 @@ public class SchemaCodePublisher implements CodePublisher {
                     && !field.hasAnnotation("lob")) {
                 // The column holds the ciphertext of the declared length (3.0 only: 2.x refuses @encrypt).
                 length = io.elasticore.base.model.pub.rules.base.EncryptRules.columnLength(
-                        length != null && length > 0 ? length : 255);
+                        field, length == null ? 0 : length);
             }
 
             if (length != null && length > 0) {

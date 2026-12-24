@@ -26,6 +26,8 @@ repositories {
 // blueprint-one-row/ is the one shape a combination refuses: layered MyBatis writes no member held by a to-one relation.
 def models = [file("$shared/blueprint")]
 if (store != 'mybatis' || elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-one-row")
+// blueprint-encrypt/ is the other: MongoDB keeps no column encrypted.
+if (store != 'mongo') models << file("$shared/blueprint-encrypt")
 models.each { model ->
 	fileTree(model).each { f ->
 		def target = file("src/main/resources/blueprint/${model.toPath().relativize(f.toPath())}")
@@ -81,7 +83,11 @@ dependencies {
 			testImplementation 'org.apache.commons:commons-compress:1.26.0'
 		}
 	}
-	if (store != 'mongo') testRuntimeOnly 'com.h2database:h2'
+	if (store != 'mongo') {
+		testRuntimeOnly 'com.h2database:h2'
+		// The application's own ciphers (tests/sql Ciphers): Spring's TextEncryptor.
+		testImplementation 'org.springframework.security:spring-security-crypto'
+	}
 
 	if (kotlin) {
 		implementation 'org.jetbrains.kotlin:kotlin-stdlib'

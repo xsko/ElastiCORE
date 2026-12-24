@@ -2978,6 +2978,34 @@ Customer:
   DTO 가 선언했으면 일반 속성입니다. 다만 그대로 두면 값 객체를 검색하게 되는 경우(`@expose` DTO 가 담은 엔티티 필드,
   로더의 `autosearch`)는 값 객체를 빼며 아무 말도 하지 않습니다. 선언한 검색 DTO 가 없으면 엔티티 필드의 `@s(eq)` 는
   빌드되고, 엔티티가 만드는 검색에는 엔티티 자신의 필드만 있습니다.
+- **우리 회사의 암호화 사용** (3.1.0) - 암호화 제품이나 KMS 를 써야 하거나, 테이블에 그 제품의 암호문이 이미 있을 때: Spring 의
+  `org.springframework.security.crypto.encrypt.TextEncryptor` 빈을 등록하고 `elasticore.crypto.key` 를 두지 않으면 그 빈이 컬럼을 쓰고 읽습니다.
+  `org.springframework.security:spring-security-crypto` 를 추가합니다 (버전은 Spring Boot 가 정함). 생성되는 코드는 그대로입니다:
+  ```java
+  @Bean
+  TextEncryptor companyCipher(CompanyCryptoClient client) {
+      return new TextEncryptor() {
+          public String encrypt(String text) { return client.encrypt(text); }
+          public String decrypt(String text) { return client.decrypt(text); }
+      };
+  }
+  ```
+  빈이 여럿이면 `@Primary` 빈을 씁니다. 전환은 키로 합니다: `elasticore.crypto.key` 가 있으면 어떤 빈이 있든 내장 암호화가 컬럼을
+  맡으므로, 다른 용도로 둔 빈이 컬럼을 가져가는 일은 없습니다. 빈이 있으면 시작할 때 둘 중 어느 쪽이 맡는지, 바꾸려면 무엇을 해야
+  하는지 로그로 알립니다. 검색하는 필드가 있으면 인덱스 키는 필요합니다: 블라인드 인덱스는 그대로 런타임이 만듭니다.
+  Spring Cloud 가 `{cipher}` 프로퍼티용으로 등록하는 것은 해당하지 않습니다.
+- `@encrypt(policy=name)` (3.1.0): 이름이 `name` 인 `TextEncryptor` 빈이 이 컬럼을 맡습니다. `elasticore.crypto.key` 가 있든 없든
+  그러하므로 제품으로 암호화한 컬럼과 내장 암호화 컬럼을 함께 둘 수 있고, 이름과 전화번호에 제품의 키를 따로 쓸 수도 있습니다:
+  `phone: string(20) @encrypt(digits, policy=phone) @s(eq)`. 정책마다 작은 클래스가 하나씩 생성되고 컬럼이 그 클래스를 가리킵니다:
+  엔티티 옆의 `NamePolicyEncryptConverter`, MyBatis 는 매퍼 옆의 `NamePolicyEncryptTypeHandler`. 그 이름의 빈이 없으면
+  애플리케이션이 시작하지 않습니다: `@encrypt(policy=name): no TextEncryptor bean is named "name"`.
+- `@encrypt(length=400)` (3.1.0): 컬럼 길이. 암호문이 내장 암호화보다 긴 제품을 쓸 때 적습니다. 적지 않으면 위의 길이입니다.
+  엔티티와 DDL, 마이그레이션에 모두 반영되고, DTO 는 여전히 선언한 길이로 검사합니다. 정책과 길이는
+  값 객체의 필드에도, 그 값을 담은 자리마다 똑같이 적용됩니다.
+- 저장된 값을 다른 암호화로 바꾸는 일은 애플리케이션이 합니다. 회사 제품으로 옮기려면 프로퍼티 이름을
+  `elasticore.crypto.key` 에서 `elasticore.crypto.keys.v1` 로 바꿔 빈이 쓰게 하고, 빈이 예전 행도 읽게 합니다:
+  `text.startsWith("v1:") ? FieldCrypto.current().decrypt(text) : client.decrypt(text)`. 값은 그 컬럼을 다시 쓸 때
+  바뀝니다. 나머지는 일회성 작업으로 바꾸고, `v1:` 로 시작하는 값이 없어지면 `keys.v1` 을 뺍니다.
 - `@search(eq)`, `@s(eq)` 또는 값 없는 `@search` (대소문자 무관) 는 필드 옆에 블라인드 인덱스를 더합니다: `phoneBidx`, 컬럼
   `phone_bidx` (필드 컬럼 이름 + `_bidx`), 22자, 인덱스 있음 - 일반 `@abstract` 부모를 확장한 엔티티의 테이블에도.
   별도 키의 HMAC-SHA256 을 앞뒤 공백만 뺀 값에 계산해 16바이트로 잘라 base64url 로 씁니다: 다른 두 값은
@@ -2990,13 +3018,13 @@ Customer:
   인덱스는 없고, Ossie 모델은 암호화 컬럼과 그 인덱스를 둘 다 뺍니다 (비밀번호를 빼듯이).
 - 키는 Spring 프로퍼티이고 저장소에 두지 않습니다 (환경 변수나 vault): `elasticore.crypto.key` (32바이트의 base64:
   `openssl rand -base64 32`), `elasticore.crypto.index-key` (또 다른 32바이트, 같으면 안 됨). 암호화 필드가 있는 애플리케이션은
-  둘 다 없으면 시작하지 않고, 메시지가 빠진 것의 이름을 말합니다; 32바이트 base64 가 아닌 키, 또는 키와 같은
+  둘 다 없으면 시작하지 않고(회사 암호화를 쓸 때는 위의 설명대로), 메시지가 빠진 것의 이름을 말합니다; 32바이트 base64 가 아닌 키, 또는 키와 같은
   인덱스 키는 어떤 시작도 멈춥니다. 키 교체: env 가이드. 샘플은 테스트에서 키를 만들고 따로 실행할
   애플리케이션이 없습니다; 애플리케이션은 시작하는 모든 프로파일에 키를 둡니다.
 - **지원하지 않음** (빌드 중단): 같음 외의 검색 - `like`, 앞부분·뒷부분, `>`, `between`, `in`, `!=`, 대소문자 무시
   조건, `words:` - 매번 글자가 다른 컬럼에서는 일부, 범위, 대소문자를 찾을 수 없기 때문; 관계를 거쳐
   암호화 필드에 닿는 검색 (`@ref(customer.phone)`, `words: customer.phone`); 단일 문자열이 아닌 필드,
-  키, `@unique` 와 함께, `@formula` 와 함께, 또는 `digits` 외의 값; 값 객체의 암호화 필드를 찾는 검색 (`a search (@s(eq)) of an encrypted field of a value object is not written yet`);
+  키, `@unique` 와 함께, `@formula` 와 함께, 또는 `digits`·`policy`·`length` 외의 옵션; 값 객체의 암호화 필드를 찾는 검색 (`a search (@s(eq)) of an encrypted field of a value object is not written yet`);
   애그리거트 멤버의 검색되는 암호화 필드; Kotlin 에서 클래스와 그 부모 양쪽에 둔 검색되는 암호화 필드
   (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); 암호화 필드를 같음 외로 찾거나
   엔티티의 `@search(eq)` 없이 찾는 선언한 검색 DTO; MongoDB; 값을 보낸 그대로 저장할 2.x 호환 출력과
@@ -3010,12 +3038,14 @@ Customer:
   일반 JDBC 로 읽어 `FieldCrypto.current().encrypt(v)` 와 `Bidx.of(v)` (`Bidx.ofDigits(v)`) 를 다시 쓰는 일회성
   작업을 돌립니다 (`update customer set phone = ?, phone_bidx = ? where customer_id = ?`); (3) 애플리케이션을 시작합니다.
   애플리케이션 밖의 SQL 로 나중에 쓰는 행도 같은 두 값이 필요합니다; 서비스 없이 layered MyBatis 리포지터리로 쓰는 행도.
+  회사 암호화를 쓰면 `ColumnCipher.encrypt("", v)` 가 애플리케이션과 똑같이 씁니다 (정책이 있으면 `""` 자리에 그 이름).
 - 생성기 없이 쓸 때는 env.yml 에 컨버터를 이름으로 둡니다 (env 가이드, `@entity:`): 암호화만 하고 인덱스는 쓰지 않습니다.
 - HTTP 로, DB 는 JDBC 로 읽어 검증: `elasticore-template-ddd` `BoardEncryptTest` (command 가 인덱스를 다시 씀),
   `elasticore-template-mybatis` `ShopApi.anEncryptedColumnHoldsCiphertextAndIsFoundByItsIndex`; Kotlin 은 `elasticore-template-kt`
   `CommentEncryptTest` (부분 수정, PUT /batch, 조건 수정); 두 번 박은 값 객체는 `elasticore-template-ddd`
   `HandoverEncryptTest` 와 `elasticore-template-mybatis` `ShopApi.anEncryptedFieldOfAValueObjectIsKeptEncryptedInBothColumns`;
-  Hibernate 아래의 리스너는 런타임의 `EncryptConverterHibernateTest`.
+  Hibernate 아래의 리스너는 런타임의 `EncryptConverterHibernateTest`;
+  애플리케이션의 암호화는 JPA·MyBatis 와 두 언어로 `elasticore-behavior` `EncryptTest`.
 
 ## @deleted — 삭제해도 행을 남김 (v3)
 > **동작:** v3 (JPA, MyBatis), Kotlin · **안 됨:** 2.x-compatible output (output = 'v2') - 삭제가 행을 지움 (경고); 2.x generator (생성 안 됨); mapping: xml + Spring Boot 3 (빌드 중단)

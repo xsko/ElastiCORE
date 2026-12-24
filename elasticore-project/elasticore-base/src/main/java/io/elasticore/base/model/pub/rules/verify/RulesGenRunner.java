@@ -12,6 +12,7 @@ import io.elasticore.base.model.pub.rules.RuleCatalog;
 import io.elasticore.base.model.pub.rules.RuleEngine;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.base.EncryptRules;
 import io.elasticore.base.util.FileOrder;
 import io.elasticore.base.util.HashUtils;
 
@@ -3604,6 +3605,50 @@ public final class RulesGenRunner {
         emitDomain(domain, "sortableObject",
                 target(model.getNamespace("dto"), "SortableObject"),
                 "jpa-support-types");
+        emitEncryptPolicies(specs);
+    }
+
+    /**
+     * The converter (JPA) or type handler (MyBatis) of each policy the domain's encrypted fields name
+     * ({@code @encrypt(policy=name)}, EncryptRules): a class each, once a domain. None without a policy.
+     */
+    private void emitEncryptPolicies(List<EntitySpec> specs) {
+        boolean mybatis = persistence() == RulesConfig.Persistence.MYBATIS;
+        java.util.Set<String> written = new java.util.HashSet<String>();
+        for (EntitySpec e : specs) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : mybatis ? mappedColumns(e) : e.fields()) {
+                String policy = EncryptRules.policy(f.raw());
+                if (policy == null) continue;
+                String type = mybatis ? EncryptRules.handler(e, f) : EncryptRules.converter(e, f);
+                if (!written.add(type)) continue;
+                int dot = type.lastIndexOf('.');
+                ArtifactTarget out = target(type.substring(0, dot), type.substring(dot + 1));
+                write(
+                        String.format("    %-12s %s", "cipher", out.relativePath()),
+                        out,
+                        EncryptRules.policySource(type, policy, kotlin));
+            }
+        }
+    }
+
+    /**
+     * The fields whose columns an entity's MyBatis mapper binds: a row is mapped whole - what it extends, and the
+     * values it embeds, of another domain too - where a JPA class maps its own fields. None for a value object itself.
+     */
+    private static List<io.elasticore.base.model.pub.rules.FieldSpec> mappedColumns(EntitySpec e) {
+        List<io.elasticore.base.model.pub.rules.FieldSpec> out =
+                new ArrayList<io.elasticore.base.model.pub.rules.FieldSpec>();
+        if (e.hasMeta("embeddable")) return out;
+        for (io.elasticore.base.model.pub.rules.FieldSpec f :
+                io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.fields(e)) {
+            out.add(f);
+            if (!io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.isEmbedded(e, f)) continue;
+            for (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.Part part :
+                    io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.parts(e, f)) {
+                out.add(part.field);
+            }
+        }
+        return out;
     }
 
     private void emitEnum(io.elasticore.base.model.pub.rules.EnumSpec spec,

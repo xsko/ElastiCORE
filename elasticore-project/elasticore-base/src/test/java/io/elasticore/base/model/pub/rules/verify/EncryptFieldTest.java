@@ -306,6 +306,268 @@ public class EncryptFieldTest {
                 "EnMember.phone: @encrypt(hash) - say @encrypt, or @encrypt(digits)");
     }
 
+    private static final String POLICIES = String.join(
+            "\n",
+            "entity:",
+            "  EnMember:",
+            "    meta: entity @root @expose(20)",
+            "    fields:",
+            "      memberId: long @id @sequence",
+            "      name:     string(100)! @encrypt(policy=kms-pii)",
+            "      phone:    string(20) @encrypt(digits, policy=phone, length=400) @s(eq)",
+            "      tel:      string(20) @encrypt(policy=phone)",
+            "      memo:     string(20) @encrypt",
+            "");
+
+    /**
+     * Issue 378: a policy is a TextEncryptor bean of the application. A converter or a type handler knows no column,
+     * so each policy is one small class of the domain, which its columns name; a field without one names the runtime's.
+     */
+    @Test
+    public void aPolicyIsASmallClassItsColumnsName() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+                    policies(mode, language, architecture);
+                }
+            }
+        }
+        // mapping: xml - the domain's classes name no JPA type, so the converter is on the persistence side.
+        policies("jpa", "java", "hexagonal", "xml");
+        policies("jpa", "kotlin", "hexagonal", "xml");
+    }
+
+    private static void policies(String mode, String language, String architecture, String... more) throws Exception {
+        boolean xml = more.length > 0;
+        String at = mode + "-" + language + "-" + architecture + (xml ? "-xml" : "");
+        boolean kotlin = "kotlin".equals(language);
+        boolean jpa = "jpa".equals(mode);
+        String ext = kotlin ? ".kt" : ".java";
+        String[] log = new String[1];
+        File project = run("elcore-enc-policy-" + at, architecture, language, mode, POLICIES, false, 0, log, more);
+        String kind = jpa ? "EncryptConverter" : "EncryptTypeHandler";
+        String phone = found(project, "PhonePolicy" + kind + ext);
+        assertTrue(
+                phone.contains(kotlin ? "override fun policy(): String = \"phone\"\n" : "return \"phone\";\n"), phone);
+        assertTrue(phone.contains("import io.elasticore.springboot3.crypto." + kind + (kotlin ? "\n" : ";\n")), phone);
+        String pii = found(project, "KmsPiiPolicy" + kind + ext);
+        assertTrue(pii.contains("\"kms-pii\""), pii);
+        assertEquals(0, count(project, "Policy" + (jpa ? "EncryptTypeHandler" : "EncryptConverter") + ext), at);
+
+        // Where the columns name them: the entity, the orm.xml, or the mapper.
+        String named = xml
+                ? found(project, "orm.xml")
+                : jpa ? found(project, entityFile(project, ext)) : found(project, "EnMemberRepository.xml");
+        String pkg = phone.substring("package ".length(), phone.indexOf('\n')).replace(";", "");
+        String quoted = !jpa || xml ? "" : kotlin ? "::class" : ".class";
+        int columns = jpa ? 1 : 3;
+        assertEquals(2 * columns, occurrences(named, pkg + ".PhonePolicy" + kind + quoted), at + "\n" + named);
+        assertEquals(columns, occurrences(named, pkg + ".KmsPiiPolicy" + kind + quoted), at + "\n" + named);
+        assertEquals(
+                columns, occurrences(named, "io.elasticore.springboot3.crypto." + kind + quoted), at + "\n" + named);
+        if (xml) assertFalse(pkg.contains("domain"), pkg);
+
+        // The digits beside the options are read, and the length stated is the column's.
+        String entity = found(project, entityFile(project, ext));
+        assertTrue(entity.contains("Bidx.ofDigits(this."), at + "\n" + entity);
+        String ddl = read(new File(project, "src/main/resources/db/schema-postgresql.sql"));
+        assertTrue(ddl.contains("phone VARCHAR(400)"), at + "\n" + ddl);
+        assertTrue(ddl.contains("tel VARCHAR(147)"), at + "\n" + ddl);
+        assertTrue(ddl.contains("name VARCHAR(575) NOT NULL"), at + "\n" + ddl);
+        assertFalse(log[0].contains("was not read"), log[0]);
+        if (jpa && !xml) assertTrue(named.contains("length = 400"), named);
+        String schema = read(new File(project, "src/main/resources/blueprint/schema.yml"));
+        assertTrue(schema.contains("phone: string(20) @Column(name = \"phone\", length = 400)"), schema);
+        String dto = found(project, "EnMemberDTO" + ext);
+        assertTrue(dto.contains("Size(max=20)"), dto);
+        assertFalse(dto.contains("400"), dto);
+    }
+
+    /** The file whose class maps the columns: the entity, or the base its own class extends. */
+    private static String entityFile(File project, String ext) throws IOException {
+        return count(project, "EnMemberBase" + ext) == 1 ? "EnMemberBase" + ext : "EnMember" + ext;
+    }
+
+    private static final String CONTACT = String.join(
+            "\n",
+            "  EnContact:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      phone: string(20) @encrypt(digits, policy=tel, length=400)",
+            "      email: string(100) @encrypt(policy=kms-pii)",
+            "");
+
+    private static final String ORDER = String.join(
+            "\n",
+            "  EnOrder:",
+            "    meta: entity @root @expose(20)",
+            "    fields:",
+            "      orderId:  long @id @sequence",
+            "      buyer:    EnContact @Embedded",
+            "      receiver: EnContact @embedded(rcv)",
+            "");
+
+    /**
+     * The options hold for a value object's field wherever the value is embedded, the length in the column of
+     * {@code @embedded(prefix)} too. Under JPA the value object's own class names the converter, beside it; a MyBatis
+     * mapper binds the columns itself, so the handler is the embedding entity's domain's - also for a value object of
+     * another domain.
+     */
+    @Test
+    public void aValueObjectsPolicyAndLengthHoldWhereItIsEmbedded() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+                    embedded(mode, language, architecture, false);
+                }
+                embedded(mode, language, "layered", true);
+                embedded(mode, language, "hexagonal", true);
+            }
+        }
+    }
+
+    private static void embedded(String mode, String language, String architecture, boolean otherDomain)
+            throws Exception {
+        String at = mode + "-" + language + "-" + architecture + (otherDomain ? "-other" : "");
+        boolean jpa = "jpa".equals(mode);
+        String ext = "kotlin".equals(language) ? ".kt" : ".java";
+        String[] log = new String[1];
+        File project = run(
+                "elcore-enc-embedded-" + at,
+                architecture,
+                language,
+                mode,
+                "entity:\n" + (otherDomain ? "" : CONTACT) + ORDER,
+                false,
+                0,
+                log,
+                otherDomain ? new String[] {"shared:entity:\n" + CONTACT} : new String[0]);
+        // One class for each policy: found() refuses a second one in the other domain.
+        String kind = jpa ? "EncryptConverter" : "EncryptTypeHandler";
+        String tel = packageOf(found(project, "TelPolicy" + kind + ext));
+        assertEquals(tel, packageOf(found(project, "KmsPiiPolicy" + kind + ext)), at);
+        String contact = found(project, "EnContact" + ext);
+        if (jpa) {
+            assertEquals(packageOf(contact), tel, at);
+            assertTrue(contact.contains("Column(name = \"phone\", length = 400)"), at + "\n" + contact);
+            assertTrue(contact.contains(tel + ".TelPolicyEncryptConverter"), at + "\n" + contact);
+            assertTrue(contact.contains(tel + ".KmsPiiPolicyEncryptConverter"), at + "\n" + contact);
+            String order =
+                    found(project, count(project, "EnOrderBase" + ext) == 1 ? "EnOrderBase" + ext : "EnOrder" + ext);
+            assertTrue(order.contains("Column(name = \"rcv_phone\", length = 400))"), at + "\n" + order);
+            assertTrue(order.contains("Column(name = \"rcv_email\", length = 575))"), at + "\n" + order);
+        } else {
+            assertTrue(tel.startsWith("io.acme.enforum."), at + " " + tel);
+            String xml = found(project, "EnOrderRepository.xml");
+            // The result map, the insert and the update, for the buyer and for the receiver.
+            assertEquals(6, occurrences(xml, tel + ".TelPolicyEncryptTypeHandler"), at + "\n" + xml);
+            assertEquals(6, occurrences(xml, tel + ".KmsPiiPolicyEncryptTypeHandler"), at + "\n" + xml);
+        }
+        String ddl = read(new File(project, "src/main/resources/db/schema-postgresql.sql"));
+        for (String column : new String[] {"    phone", "    rcv_phone"}) {
+            assertTrue(ddl.contains(column + " VARCHAR(400)"), at + column + "\n" + ddl);
+        }
+        for (String column : new String[] {"    email", "    rcv_email"}) {
+            assertTrue(ddl.contains(column + " VARCHAR(575)"), at + column + "\n" + ddl);
+        }
+        assertFalse(log[0].contains("was not read"), log[0]);
+    }
+
+    private static String packageOf(String source) {
+        int from = source.indexOf("package ") + "package ".length();
+        return source.substring(from, source.indexOf('\n', from))
+                .replace(";", "")
+                .trim();
+    }
+
+    @Test
+    public void theClassOfAPolicyInFull() {
+        assertEquals(
+                String.join(
+                        "\n",
+                        "package io.acme.domain;",
+                        "",
+                        "import io.elasticore.springboot3.crypto.EncryptConverter;",
+                        "import jakarta.persistence.Converter;",
+                        "",
+                        "/**",
+                        " * The columns of @encrypt(policy=name): written and read by the TextEncryptor bean",
+                        " * named \"name\".",
+                        " *",
+                        " * Generated by ElastiCORE. Do not edit outside the ElastiCORE guidelines.",
+                        " */",
+                        "@Converter",
+                        "public class NamePolicyEncryptConverter extends EncryptConverter {",
+                        "",
+                        "    @Override",
+                        "    protected String policy() {",
+                        "        return \"name\";",
+                        "    }",
+                        "}",
+                        ""),
+                EncryptRules.policySource("io.acme.domain.NamePolicyEncryptConverter", "name", false));
+        assertEquals(
+                String.join(
+                        "\n",
+                        "package io.acme.out",
+                        "",
+                        "import io.elasticore.springboot3.crypto.EncryptTypeHandler",
+                        "import org.apache.ibatis.type.MappedTypes",
+                        "",
+                        "/**",
+                        " * The columns of @encrypt(policy=name): written and read by the TextEncryptor bean",
+                        " * named \"name\".",
+                        " *",
+                        " * Mapped to its own type, which no field has: a scan for type handlers",
+                        " * (mybatis.type-handlers-package) would otherwise bind every text with it.",
+                        " *",
+                        " * Generated by ElastiCORE. Do not edit outside the ElastiCORE guidelines.",
+                        " */",
+                        "@MappedTypes(NamePolicyEncryptTypeHandler::class)",
+                        "class NamePolicyEncryptTypeHandler : EncryptTypeHandler() {",
+                        "",
+                        "    override fun policy(): String = \"name\"",
+                        "}",
+                        ""),
+                EncryptRules.policySource("io.acme.out.NamePolicyEncryptTypeHandler", "name", true));
+        assertEquals("CompanyCipherPolicy", EncryptRules.policyClass("companyCipher"));
+        assertEquals("KmsPii2Policy", EncryptRules.policyClass("kms.pii_2"));
+    }
+
+    @Test
+    public void anOptionThatCannotBeStopsTheBuild() throws Exception {
+        String options = "policy=<bean> and length=<column> are its options";
+        assertRefused(
+                "elcore-enc-typo",
+                field("phone: string(20) @encrypt(polcy=name)"),
+                "EnMember.phone: @encrypt(polcy=name) - say @encrypt, or @encrypt(digits)");
+        assertRefused("elcore-enc-word", field("phone: string(20) @encrypt(digit, policy=name)"), options);
+        assertRefused("elcore-enc-empty", field("phone: string(20) @encrypt(policy=)"), options);
+        assertRefused(
+                "elcore-enc-bean",
+                field("phone: string(20) @encrypt(policy=\"1 st\")"),
+                "EnMember.phone: @encrypt(policy=1 st) - a policy is the name of a TextEncryptor bean");
+        for (String length : new String[] {"0", "-1", "long", "4e2"}) {
+            assertRefused(
+                    "elcore-enc-length",
+                    field("phone: string(20) @encrypt(length=" + length + ")"),
+                    "EnMember.phone: @encrypt(length=" + length + ") - the length of the column is a whole number");
+        }
+        assertRefused(
+                "elcore-enc-text",
+                field("memo: text @encrypt(length=4000)"),
+                "EnMember.memo: @encrypt(length=4000) - a text field's column has no length; drop it");
+        assertRefused(
+                "elcore-enc-clash",
+                field("phone: string(20) @encrypt(policy=kms-pii)\n      tel: string(20) @encrypt(policy=kmsPii)"),
+                "EnMember.tel: @encrypt(policy=kmsPii) and @encrypt(policy=kms-pii) are written as one class");
+        // A value object's as well.
+        assertRefused(
+                "elcore-enc-clash-value",
+                field("phone: string(20) @encrypt(policy=kms-pii)") + CONTACT.replace("kms-pii", "kms.pii"),
+                "EnContact.email: @encrypt(policy=kms.pii) and @encrypt(policy=kms-pii) are written as one class");
+    }
+
     /** A search through a relation compares the related column, never its index: refused, by @ref and by words. */
     @Test
     public void aSearchThroughARelationToAnEncryptedFieldIsRefused() throws Exception {
@@ -399,6 +661,8 @@ public class EncryptFieldTest {
             String entity = found(project, "EnNote.java");
             assertFalse(entity.contains("Bidx"), entity);
             assertFalse(entity.contains("crypto"), entity);
+            assertEquals(0, count(new File(project, "src/main/java"), "EncryptConverter.java"));
+            assertEquals(0, count(new File(project, "src/main/java"), "EncryptTypeHandler.java"));
         }
     }
 
@@ -1296,6 +1560,18 @@ public class EncryptFieldTest {
         return source.substring(from, to < 0 ? source.length() : to);
     }
 
+    /** How many files whose name ends so the run wrote. */
+    private static int count(File dir, String ending) {
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        int n = 0;
+        for (File f : files) {
+            if (f.isDirectory()) n += count(f, ending);
+            else if (f.getName().endsWith(ending)) n++;
+        }
+        return n;
+    }
+
     private static File run(
             String name,
             String architecture,
@@ -1309,7 +1585,10 @@ public class EncryptFieldTest {
         return run(name, architecture, language, mode, model, v2, exit, log, new String[0]);
     }
 
-    /** As above; "migration" also writes a Flyway migration, "ossie" writes the Ossie model alone. */
+    /**
+     * As above; "migration" also writes a Flyway migration, "ossie" writes the Ossie model alone, "xml" maps in
+     * orm.xml, and "shared:..." is the model of a second domain.
+     */
     private static File run(
             String name,
             String architecture,
@@ -1323,6 +1602,7 @@ public class EncryptFieldTest {
             throws Exception {
         boolean migration = Arrays.asList(more).contains("migration");
         boolean ossie = Arrays.asList(more).contains("ossie");
+        boolean xml = Arrays.asList(more).contains("xml");
         File project = Files.createTempDirectory(name).toFile();
         projects.add(project);
         File dir = new File(project, "src/main/resources/blueprint/enforum");
@@ -1338,12 +1618,23 @@ public class EncryptFieldTest {
                                 "    framework: springboot",
                                 "    mode: " + mode,
                                 "    j2ee: jakarta",
+                                xml ? "    mapping: xml" : "",
                                 ossie ? "    publisher:\n      rules: [ossie-export]" : "",
                                 "  namespace:",
                                 "    base: io.acme.enforum",
                                 "")
                         .getBytes(StandardCharsets.UTF_8));
         Files.write(new File(dir, "model/model.yml").toPath(), model.getBytes(StandardCharsets.UTF_8));
+        for (String said : more) {
+            if (!said.startsWith("shared:")) continue;
+            File shared = new File(dir.getParentFile(), "shared");
+            assertTrue(new File(shared, "model").mkdirs());
+            String env = read(new File(dir, "env.yml")).replace("enforum", "shared");
+            Files.write(new File(shared, "env.yml").toPath(), env.getBytes(StandardCharsets.UTF_8));
+            Files.write(
+                    new File(shared, "model/model.yml").toPath(),
+                    said.substring("shared:".length()).getBytes(StandardCharsets.UTF_8));
+        }
 
         String[] keys = {
             "elasticore.base.path",

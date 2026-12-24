@@ -2184,7 +2184,7 @@ public class ContractTestsTest {
                         + "        List<String> found = jdbc.queryForList("),
                 s);
         assertTrue(s.contains("    protected jakarta.persistence.EntityManager entityManager;\n"), s);
-        assertTrue(s.contains("io.elasticore.springboot3.crypto.FieldCrypto.current().decrypt(stored)"), s);
+        assertTrue(s.contains("return io.elasticore.springboot3.crypto.ColumnCipher.decrypt(\"\", stored);"), s);
         assertTrue(
                 s.contains(
                         " * Not tested of @Mask and @encrypt, as the build's summary says:\n"
@@ -2338,8 +2338,33 @@ public class ContractTestsTest {
         String mss = read(mongo, "src/test/java/com/acme/shop/ShopContractSupport.java");
         assertTrue(mss.contains("    protected org.springframework.data.mongodb.core.MongoTemplate mongo;\n"), mss);
         assertTrue(mss.contains("mongo.findById(id, org.bson.Document.class, collection)"), mss);
-        assertFalse(mss.contains("FieldCrypto"), mss);
+        assertFalse(mss.contains("ColumnCipher"), mss);
         assertFalse(mss.contains("JdbcTemplate"), mss);
+    }
+
+    /** A column of a policy (issue 378) is read back by the TextEncryptor of its name, not by the support class's. */
+    @Test
+    public void aColumnOfAPolicyIsDecryptedByItsBean() throws Exception {
+        String model = PRIVATE.replace("ssn:      string(20) @encrypt\n", "ssn:      string(20) @encrypt(policy=ssn)\n")
+                .replace("@encrypt(digits) @s(eq)", "@encrypt(digits, policy=tel) @s(eq)");
+        for (String language : new String[] {"java", "kotlin"}) {
+            File project = project(model, "contract", "jpa", MASKS);
+            run(project, "layered", language);
+            boolean kotlin = "kotlin".equals(language);
+            String dir = "src/test/" + language + "/com/acme/shop/";
+            String end = kotlin ? "\n" : ";\n";
+            String t = read(project, dir + "MemberContractTest" + (kotlin ? ".kt" : ".java"));
+            String read = "        assertStored(io.elasticore.springboot3.crypto.ColumnCipher.decrypt(\"%s\","
+                    + " stored(\"member\", \"%s\", \"member_id\", id)), %s)" + end;
+            assertTrue(method(t, "ssnIsStoredEncrypted").contains(String.format(read, "ssn", "ssn", "sent")), t);
+            String kept = method(t, "phoneSentBackMaskedKeepsTheStoredValue");
+            assertTrue(kept.contains(String.format(read, "tel", "phone", "sent")), t);
+            assertTrue(kept.contains(String.format(read, "tel", "phone", "other")), t);
+            assertFalse(t.contains("(decrypted("), t);
+            String s = read(project, dir + "ShopContractSupport" + (kotlin ? ".kt" : ".java"));
+            assertTrue(s.contains("io.elasticore.springboot3.crypto.ColumnCipher.decrypt(\"\", stored)" + end), s);
+            assertTrue(s.contains("assertEncrypted("), s);
+        }
     }
 
     /** What the generator cannot test of @Mask and @encrypt is counted with why, and said in the support class. */

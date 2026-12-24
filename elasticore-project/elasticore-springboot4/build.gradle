@@ -85,6 +85,9 @@ dependencies {
     // Only compiled against: SpringSecurityCurrentUser; see elasticore-springboot3.
     compileOnly 'org.springframework.security:spring-security-core'
     testImplementation 'org.springframework.security:spring-security-core'
+    // Only compiled against: an application's own cipher for its @encrypt columns; see elasticore-springboot3.
+    compileOnly 'org.springframework.security:spring-security-crypto'
+    testImplementation 'org.springframework.security:spring-security-crypto'
     // Only compiled against, as in elasticore-springboot3: Spring MVC's
     // exceptions and locale resolver, which a servlet application brings.
     compileOnly 'org.springframework:spring-webmvc'

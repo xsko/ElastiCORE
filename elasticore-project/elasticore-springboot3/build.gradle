@@ -97,6 +97,10 @@ dependencies {
     // on Spring Security registers as a bean - and brings spring-security-core itself.
     compileOnly 'org.springframework.security:spring-security-core'
     testImplementation 'org.springframework.security:spring-security-core'
+    // Only compiled against: TextEncryptor, the interface of an application's own cipher for its @encrypt columns
+    // (crypto/TextEncryptors). An application without the jar keeps the built-in cipher.
+    compileOnly 'org.springframework.security:spring-security-crypto'
+    testImplementation 'org.springframework.security:spring-security-crypto'
     // Only compiled against: the API error answers (RequestShapeErrors) and the
     // request's language (ErrorMessages) name Spring MVC's exceptions and its
     // locale resolver. A servlet application has it; a WebFlux one never loads them.

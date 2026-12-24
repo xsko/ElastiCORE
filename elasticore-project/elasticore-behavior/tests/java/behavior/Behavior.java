@@ -186,6 +186,14 @@ abstract class Behavior {
         return !(LAYERED && "mongo".equals(STORE));
     }
 
+    /**
+     * {@code @encrypt} is written over JPA and MyBatis; MongoDB stops the build (annotation guide, {@code @encrypt}):
+     * blueprint-encrypt is not in those combinations.
+     */
+    static void encryptedColumnsAreKept() {
+        Assumptions.assumeFalse("mongo".equals(STORE), "@encrypt stops the build under mode: mongo");
+    }
+
     /** {@code @snapshot} and {@code @invariant} are the domain model's: ddd and hexagonal. */
     static void domainRulesHold() {
         Assumptions.assumeFalse(LAYERED, "@snapshot and @invariant are not in the layered bundles");

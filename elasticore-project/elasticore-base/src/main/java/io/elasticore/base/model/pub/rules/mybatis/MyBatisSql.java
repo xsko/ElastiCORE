@@ -376,7 +376,7 @@ public final class MyBatisSql {
         if (f.isMoney()) return MONEY_HANDLER;
         if (f.isQuantity()) return QUANTITY_HANDLER;
         if (f.hasDsl(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT) && f.isStringType()) {
-            return io.elasticore.base.model.pub.rules.base.EncryptRules.HANDLER;
+            return io.elasticore.base.model.pub.rules.base.EncryptRules.handler(e, f);
         }
         return null;
     }

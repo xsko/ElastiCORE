@@ -1,0 +1,18 @@
+entity:
+  Kin:
+    meta: entity @embeddable -- a value object with an encrypted part
+    fields:
+      kinName:  string(50)
+      kinPhone: string(20) @encrypt(policy=phone-cipher, length=300)
+
+  Patient:
+    meta: entity @root @editable @expose(20) -- kept by the application's own ciphers
+    fields:
+      patientId: long @id @sequence
+      # A policy is the name of a TextEncryptor bean of the application (Ciphers).
+      name:   string(50)! @encrypt(policy=nameCipher) @s(eq)
+      phone:  string(20) @encrypt(digits, policy=phone-cipher, length=300) @s(eq)
+      # No policy: the application's @Primary one.
+      memo:   string(100) @encrypt
+      father: Kin @Embedded
+      mother: Kin @embedded(mother)

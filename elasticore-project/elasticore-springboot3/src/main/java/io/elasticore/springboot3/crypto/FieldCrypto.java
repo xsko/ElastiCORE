@@ -6,6 +6,7 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -32,6 +33,10 @@ import javax.crypto.spec.SecretKeySpec;
  * properties - the JPA converter and the MyBatis type handler are made by Hibernate and MyBatis, not by Spring, and
  * read it from here. A key that is set but is no base64 of 32 bytes stops the start; a missing one stops it only where
  * an encrypted field is mapped ({@link #markUsed()}), and is named in the message either way.
+ *
+ * <p>Without {@code elasticore.crypto.key} an application's own cipher keeps the columns (ColumnCipher). Values this one
+ * wrote are still read here with their key as an earlier one, {@code elasticore.crypto.keys.v1}: what that cipher asks
+ * while the rows are moved over. The blind index is this class's either way.
  */
 public final class FieldCrypto {
 
@@ -55,7 +60,11 @@ public final class FieldCrypto {
     private static final Pattern VERSION = Pattern.compile("v[1-9]");
 
     private static volatile FieldCrypto current;
-    private static volatile boolean used;
+
+    /** The policies the mapped encrypted fields name, "" for one without (ColumnCipher). */
+    private static final Set<String> POLICIES = ConcurrentHashMap.newKeySet();
+
+    private static volatile boolean indexed;
 
     private final String version;
     private final SecretKeySpec key;
@@ -107,18 +116,40 @@ public final class FieldCrypto {
 
     /** Said by the JPA converter and the MyBatis type handler when one is made: an encrypted field is mapped. */
     public static void markUsed() {
-        used = true;
+        markUsed("");
+    }
+
+    /** The same, of a field with a policy: {@code @encrypt(policy=name)}. */
+    static void markUsed(String policy) {
+        POLICIES.add(policy);
     }
 
     /** Whether an encrypted field is mapped in this application. */
     public static boolean used() {
-        return used;
+        return !POLICIES.isEmpty();
+    }
+
+    /** The policies the mapped encrypted fields name, "" for one without. */
+    static Set<String> policies() {
+        return POLICIES;
+    }
+
+    /** Said by the JPA listener that writes the blind indexes when it is made: a mapped class has one. */
+    static void markIndexed() {
+        indexed = true;
+    }
+
+    /** Whether a JPA entity with a blind index is mapped in this application. */
+    public static boolean indexed() {
+        return indexed;
     }
 
     /** Forgets the keys and the use - for a test. */
     static void reset() {
         current = null;
-        used = false;
+        POLICIES.clear();
+        indexed = false;
+        ColumnCipher.reset();
     }
 
     /**
@@ -138,7 +169,21 @@ public final class FieldCrypto {
      */
     public void requireKeys() {
         requireKey();
+        requireIndexKey();
+    }
+
+    /**
+     * Stops where the blind index's key is missing.
+     *
+     * @throws IllegalStateException without {@link #INDEX_KEY}
+     */
+    void requireIndexKey() {
         if (indexKey == null) throw new IllegalStateException(missing(INDEX_KEY));
+    }
+
+    /** Whether {@link #KEY} is set. */
+    boolean hasKey() {
+        return key != null;
     }
 
     /** The version every write is prefixed with. */
@@ -226,14 +271,13 @@ public final class FieldCrypto {
     }
 
     private SecretKeySpec keyOf(String v) {
-        if (v.equals(version)) {
-            requireKey();
-            return key;
-        }
+        if (key != null && v.equals(version)) return key;
         SecretKeySpec k = earlier.get(v);
         if (k != null) return k;
         k = aes(KEYS + v, properties.apply(KEYS + v));
         if (k == null) {
+            // No key to write with, and none of the version it would have: the one that is missing.
+            if (v.equals(version)) requireKey();
             throw new IllegalStateException("a stored value was written with the " + v + " key, and " + KEYS + v
                     + " is not set (the current key is " + version + ") - set the earlier key there");
         }

@@ -145,6 +145,27 @@ public class FieldCryptoTest {
         assertTrue(ex.getMessage().contains("elasticore.crypto.keys.v1 is not set"), ex.getMessage());
     }
 
+    /** Only an earlier key: nothing is written with it, and what it wrote is read - by another cipher taking over. */
+    @Test
+    public void withOnlyAnEarlierKeyItsRowsAreReadAndNoneIsWritten() {
+        for (String version : new String[] {"v1", "v2"}) {
+            Map<String, String> before = keys();
+            before.put(FieldCrypto.KEY_VERSION, version);
+            String old = crypto(before).encrypt("01012345678");
+            Map<String, String> after = new HashMap<String, String>();
+            after.put(FieldCrypto.KEYS + version, before.get(FieldCrypto.KEY));
+            assertEquals("01012345678", crypto(after).decrypt(old));
+            after.put(FieldCrypto.KEY_VERSION, version);
+            FieldCrypto readOnly = crypto(after);
+            assertEquals("01012345678", readOnly.decrypt(old));
+            IllegalStateException ex = assertThrows(IllegalStateException.class, () -> readOnly.encrypt("x"));
+            assertTrue(ex.getMessage().startsWith("elasticore.crypto.key is not set"), ex.getMessage());
+        }
+        IllegalStateException none = assertThrows(
+                IllegalStateException.class, () -> crypto(new HashMap<>()).decrypt("v1:AAAA"));
+        assertTrue(none.getMessage().startsWith("elasticore.crypto.key is not set"), none.getMessage());
+    }
+
     @Test
     public void aMissingKeyIsNamedWhenItIsNeeded() {
         FieldCrypto none = crypto(new HashMap<String, String>());

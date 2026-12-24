@@ -2978,6 +2978,34 @@ Customer:
   is without `@encrypt` - no condition, a plain property where the DTO declares it - except where that would search it (the entity's
   field carried into an `@expose` DTO, or the loader's `autosearch`): there it is left out, and nothing is said. With no declared
   search DTO, `@s(eq)` on the entity's field builds, and the entity's generated search has its own fields only.
+- **Your own cipher** (3.1.0) - a company's encryption product, a KMS, a format the tables hold already: a bean of Spring's
+  `org.springframework.security.crypto.encrypt.TextEncryptor` writes and reads the columns where `elasticore.crypto.key` is not set.
+  Add `org.springframework.security:spring-security-crypto` (Spring Boot has its version). Nothing generated changes:
+  ```java
+  @Bean
+  TextEncryptor companyCipher(CompanyCryptoClient client) {
+      return new TextEncryptor() {
+          public String encrypt(String text) { return client.encrypt(text); }
+          public String decrypt(String text) { return client.decrypt(text); }
+      };
+  }
+  ```
+  Of several beans, the `@Primary` one. The key is the switch: where `elasticore.crypto.key` is set, the built-in cipher keeps the
+  columns whatever beans there are, so a bean you have for something else never takes them over. With a bean there, the log says at the
+  start which of the two it is and what changes it. The index key is needed where a field is searched: the blind index stays the
+  runtime's. The encryptor Spring Cloud registers for its `{cipher}` properties does not count.
+- `@encrypt(policy=name)` (3.1.0): the `TextEncryptor` bean named `name` keeps this column, with or without `elasticore.crypto.key` -
+  so a product's columns can stand beside built-in ones, and names and phone numbers can have a key of the product each:
+  `phone: string(20) @encrypt(digits, policy=phone) @s(eq)`. Each policy is one small generated class that its
+  columns name: `NamePolicyEncryptConverter` beside the entities, under MyBatis `NamePolicyEncryptTypeHandler` beside the mappers.
+  Without that bean the application does not start: `@encrypt(policy=name): no TextEncryptor bean is named "name"`.
+- `@encrypt(length=400)` (3.1.0): the length of the column, for a cipher whose texts are longer than the built-in one's. Without it the
+  length is the one above. It is in the entity, the DDL and the migrations; the DTO still checks the declared length. Policy and length
+  hold for a value object's field too, in each place the value is embedded.
+- Converting stored values from one cipher to the other is your application's job. To move to your own: rename the property
+  `elasticore.crypto.key` to `elasticore.crypto.keys.v1`, so that the bean writes, and let the bean read the old rows too:
+  `text.startsWith("v1:") ? FieldCrypto.current().decrypt(text) : client.decrypt(text)`. A value is converted when its column is
+  written again; convert the rest with a one-off job, and drop `keys.v1` once none starts with `v1:`.
 - `@search(eq)`, `@s(eq)` or a bare `@search` (any case) adds a blind index beside the field: `phoneBidx`, column `phone_bidx`
   (the field's column name with `_bidx`), 22 characters, indexed - on the table of the entity that extends a plain `@abstract`
   parent too. It is HMAC-SHA256 with a separate key over the value trimmed, cut to 16 bytes, in base64url: two values that differ
@@ -2990,14 +3018,14 @@ Customer:
   carries the index, and the Ossie model leaves out both the encrypted column and its index (as it leaves out a password).
 - Keys are Spring properties, never in the repository (an environment variable or a vault): `elasticore.crypto.key` (base64 of 32
   bytes: `openssl rand -base64 32`) and `elasticore.crypto.index-key` (another 32 bytes, not the same). An application with an
-  encrypted field does not start without both, and the message names the missing one; a key that is no base64 of 32 bytes, or an
+  encrypted field does not start without both (with your own cipher: above), and the message names the missing one; a key that is no base64 of 32 bytes, or an
   index key equal to the key, stops any start. Rotation: env guide. The samples make their keys in their tests and have no
   application of their own to run; an application sets them for every profile it starts with.
 - **Not supported** (the build stops): a search other than equality - `like`, a prefix or a suffix, `>`, `between`, `in`, `!=`, the
   ignore-case conditions, `words:` - since a part, a range or a case cannot be found in a column whose text differs each time; a
   search through a relation that reaches an encrypted field (`@ref(customer.phone)`, `words: customer.phone`); `@encrypt` on a field
-  that is not a single string, on a key, with `@unique`, with `@formula`, or with a value other
-  than `digits`; a search of a value object's encrypted field (`a search (@s(eq)) of an encrypted field of a value object is not written yet`); a searched encrypted field on a member of an aggregate; in Kotlin, searched encrypted fields both in a class and in
+  that is not a single string, on a key, with `@unique`, with `@formula`, or with an option other
+  than `digits`, `policy` and `length`; a search of a value object's encrypted field (`a search (@s(eq)) of an encrypted field of a value object is not written yet`); a searched encrypted field on a member of an aggregate; in Kotlin, searched encrypted fields both in a class and in
   its parent (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); a declared search DTO that searches an encrypted field other
   than by equality, or one without the entity's `@search(eq)`; MongoDB; the 2.x-compatible output and the 2.x generator, which
   would store the value as sent.
@@ -3009,13 +3037,15 @@ Customer:
   `phone_bidx varchar(22)` with its index - the DDL / Flyway output has both; (2) with the application's keys, run a one-off job that
   reads each row's plain value with plain JDBC and writes `FieldCrypto.current().encrypt(v)` and `Bidx.of(v)` (`Bidx.ofDigits(v)`)
   back (`update customer set phone = ?, phone_bidx = ? where customer_id = ?`); (3) start the application. A row written later by
-  SQL around the application needs the same two values; so does one a layered MyBatis repository writes without the service.
+  SQL around the application needs the same two values; so does one a layered MyBatis repository writes without the service. With a
+  cipher of your own, `ColumnCipher.encrypt("", v)` writes as the application does (a policy's name in place of `""`).
 - Without the generator, name the converter in env.yml (env guide, `@entity:`): that encrypts, and writes no index.
 - Verified over HTTP with the database read by JDBC: `elasticore-template-ddd` `BoardEncryptTest` (a command re-indexes),
   `elasticore-template-mybatis` `ShopApi.anEncryptedColumnHoldsCiphertextAndIsFoundByItsIndex`; Kotlin by `elasticore-template-kt`
   `CommentEncryptTest` (a partial update, PUT /batch, an update by condition); a value object embedded twice by `elasticore-template-ddd`
   `HandoverEncryptTest` and `elasticore-template-mybatis` `ShopApi.anEncryptedFieldOfAValueObjectIsKeptEncryptedInBothColumns`; the
-  listener under Hibernate by the runtime's `EncryptConverterHibernateTest`.
+  listener under Hibernate by the runtime's `EncryptConverterHibernateTest`; ciphers of the application, over JPA and MyBatis in both
+  languages, by `elasticore-behavior` `EncryptTest`.
 
 ## @deleted - a delete keeps the row (v3)
 > **Works in:** v3 (JPA, MyBatis), Kotlin · **Not in:** 2.x-compatible output (output = 'v2') - a delete removes the row (warning); 2.x generator (not generated); mapping: xml on Spring Boot 3 (stops the build)
