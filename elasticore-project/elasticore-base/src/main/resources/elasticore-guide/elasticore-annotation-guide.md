@@ -259,6 +259,10 @@ holds for an embeddable of another domain; a DTO of no entity and an embeddable'
 left out, with a DSL warning (`[shop] Order.shipTo is left out of OrderDTO: Address has no @dto`). The 2.x code
 (`output = 'v2'`) writes what 2.x writes: the entity's own DTO holds it read-only, copied toward the DTO only.
 
+**A list of value objects** (`spots: List<Pin>`) is a table of its own over JPA (`place_spots`) and part of the document in MongoDB (3.1.0); MyBatis stops the
+build. `@dtype(List<PinDTO>)`, with `@dto` on the value, puts it in the DTO: an answer shows it, and an update replaces it by the list it sends, in which an
+entry sent back as shown keeps its hidden parts. Without it the list is in no DTO, with a DSL warning; `spots: --` in the DTO says it is meant.
+
 The columns of a value object are created in the table of the entity that holds it. So when an entity holds a value object **optionally**
 (`shipTo: Address @Embedded`, no `!`), the `!` fields of that value object do not get `nullable = false` on the column
 (from 3.0.261022-rc1, v3). If a value arrives, the DTO checks the required fields (400); a row without a value is saved as it is.
@@ -277,7 +281,7 @@ twice. A column is then named after the field (`hall_zip_code`), whatever its `@
 of the value is a DSL warning - put it on the entity. The key of a relation in the value has the prefix as well, `hall_clerk` (3.1.0).
 
 **`@unique`** on a field of a value object is a unique index in each place the value is embedded, `uk_fair_hall_zip_code` (3.1.0) - in MongoDB one of
-the document. Rows without the value do not count; a taken value answers 409.
+the document. Rows without the value do not count; a taken value answers 409. In a list of them it is one over the entries of all rows, `uk_place_spots_no`.
 
 **A value object that extends another one**, or an `@abstract` class, has its fields too - stored, prefixed and answered as its own, in JPA,
 MyBatis and MongoDB, Java and Kotlin (3.1.0: before, JPA stored none it inherits from a value object, and MyBatis none at all):

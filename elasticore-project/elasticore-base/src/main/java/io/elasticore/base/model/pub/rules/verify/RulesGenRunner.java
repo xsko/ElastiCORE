@@ -2437,6 +2437,7 @@ public final class RulesGenRunner {
                 if (!typescript || serverIsClean()) SpecFactory.prepareEnumCodes(model, saidByServer());
                 if (model.getEntityModels() == null) continue;
                 SpecFactory.prepareTransient(model);
+                if (!typescript) SpecFactory.prepareValueLists(model);
                 if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model);
                 else if (!typescript) warnReferenceColumnUnused(model);
                 if (!typescript) IdReferences.sayNotWritten(model);

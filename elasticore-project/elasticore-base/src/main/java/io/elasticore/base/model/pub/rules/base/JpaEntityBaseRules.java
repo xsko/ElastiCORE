@@ -182,6 +182,9 @@ public class JpaEntityBaseRules implements CodeRules {
 
         if (f.hasDsl("embedded") || e.isEmbeddableType(f.coreItemType())) {
             ctx(e).field(f).ensure(AnnoCode.of(JPA, "Embedded"));
+            // A list of values is a table of its own, which JPA asks to be told.
+            if (f.isList() && !ctx(e).compatible() && !says(f, "ElementCollection"))
+                ctx(e).field(f).ensure(AnnoCode.of(JPA, "ElementCollection"));
             attributeOverrides(e, f);
             return;
         }
@@ -237,6 +240,13 @@ public class JpaEntityBaseRules implements CodeRules {
         } else {
             ctx(e).field(f).ensure(AnnoCode.of(JPA, relationType));
         }
+    }
+
+    /** Whether the DSL writes JPA's own annotation of that name, as @jpa:ElementCollection does. */
+    private static boolean says(FieldSpec f, String annotation) {
+        for (String line : f.nativeAnnotationLines())
+            if (line.matches("(?s)@?(?:[\\w.]*\\.)?" + annotation + "\\b.*")) return true;
+        return false;
     }
 
     /** The join table as the naming dictionary names it (PhysicalNames); without one Hibernate names it. */
@@ -320,7 +330,8 @@ public class JpaEntityBaseRules implements CodeRules {
     private static boolean requiredAbove(EntitySpec e, FieldSpec f, ValuePart part) {
         FieldSpec p = part.in(e);
         if (!p.required() || !p.declaringAbstract()) return false;
-        boolean optional = !f.required();
+        // The entries of a list are values that are there.
+        boolean optional = !f.required() && !f.isList();
         for (FieldSpec inside : part.throughIn(e)) optional |= !inside.required();
         return optional;
     }

@@ -864,12 +864,15 @@ public class MapperBaseRules implements CodeRules {
             if (mapper == null) mapper = "";
             if (isList) {
                 // A list of entity-backed DTOs is not written back: the owning
-                // side of the relation manages it.
-                if (!toDto && mapper.isEmpty()
-                        && !e.dtoTemplateEntity(checkType).isEmpty()) return Conversion.SKIP;
-                String method = String.format("to%sList", checkType);
-                return Conversion.of(method, String.format("%s%s(e,c%s)", mapper, method,
-                        withEntityManager ? ",em" : ""));
+                // side of the relation manages it. Values have no other side: the row holds them (the 3.0 code).
+                String listed = e.dtoTemplateEntity(checkType);
+                if (!toDto && mapper.isEmpty() && !listed.isEmpty() && (ctx(e).compatible() || !embeddable(e, listed)))
+                    return Conversion.SKIP;
+                boolean values = !toDto && !ctx(e).compatible() && embeddable(e, listed);
+                String method = String.format("to%sList", values ? listed : checkType);
+                String made = String.format("%s%s(e,c%s)", mapper, method, withEntityManager ? ",em" : "");
+                return Conversion.of(
+                        method, values && ctx(e).syntax() == Syntax.KOTLIN ? made + "?.toMutableList()" : made);
             }
             String method = toDto ? "toDTO" : "toEntity";
             // A value lies in the columns of its row, and takes no level of the nesting a row does (MappingContext).
@@ -895,7 +898,20 @@ public class MapperBaseRules implements CodeRules {
         if (!isList && e.valueObjectsInDto() && embeddable(e, checkType) && !ctx(e).compatible()) {
             return Conversion.PLAIN;
         }
+        // A list of values, List<String>, is a value on both sides. 2.x copies none, and neither did the 3.0 code:
+        // what a request sent of one was stored nowhere.
+        if (isList && !ctx(e).compatible() && sameListOfValues(e, f.name())) return Conversion.PLAIN;
         return Conversion.SKIP;
+    }
+
+    /** Whether the entity and its DTO both hold a list of the same values under the name. */
+    private static boolean sameListOfValues(EntitySpec e, String name) {
+        FieldSpec sent = dtoFieldNamed(e, name);
+        if (sent == null || !sent.isList() || !sent.isBaseItemType()) return false;
+        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+            if (f.name().equals(name)) return f.isList() && sent.typeName().equals(f.typeName());
+        }
+        return false;
     }
 
     /**

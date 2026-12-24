@@ -151,7 +151,10 @@ public class MyBatisMapperMemberRules implements CodeRules {
         // A MongoDB document embeds what has no collection of its own (MongoDocs).
         if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) {
             String[] listed = DddMapperRules.listedEntity(e, f);
-            return listed == null || io.elasticore.base.model.pub.rules.mongo.MongoDocs.ownCollection(listed[1])
+            // A value is no member: it has no key, and the mapper writes the list as it is sent.
+            return listed == null
+                            || e.isEmbeddableType(listed[1])
+                            || io.elasticore.base.model.pub.rules.mongo.MongoDocs.ownCollection(listed[1])
                     ? null
                     : listed;
         }

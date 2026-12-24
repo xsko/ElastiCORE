@@ -946,6 +946,9 @@ Ossie has only 10 DataTypes: `String`, `Integer`, `Decimal`, `Float`, `Boolean`,
 - **Which time type to use**: for dates and times that people look at (business day, reservation time), use `date` and `datetime`; for "when did it happen"
   (payment approval time, event occurrence, audit), use `timestamp`. Even if the time zones of the server and the DB differ, a `timestamp` is the same instant.
 - The JSON of `datetime` is `yyyy-MM-dd HH:mm:ss`, not the ISO format (`T`) (the ElastiCORE DTO convention).
+- **Several values in one field, over JPA**: `string[]` and `int[]` are kept in one text column with
+  `@jpa:Convert(converter=io.elasticore.springboot3.util.StringArrayConverter.class)` (`IntegerArrayConverter`; in Kotlin `::class`). Without it Hibernate makes an array column,
+  which the generated schema does not have - the build says so. `List<string>` is stored and answered too (3.1.0), in such a column. An array takes no length. MyBatis stops the build.
 - **Do not use types that are not in the table.** A type in the table already says the same thing: `short` and `byte` are `int`, `char` is `string(1)`,
   `OffsetDateTime` and `ZonedDateTime` are `timestamp`, and a UUID key is `string @id @genid` (without a length it is `UUID.randomUUID()`).
 - **A type's brackets and `!`**: a length is a whole number above 0 (`string(30)`), a precision and scale are `p.s` or `p,s` (`decimal(10.2)`, `money(14,2)`), and `!` comes last (`string(30)!`), with no space in between (`decimal(10,2)`). In the 3.0 code (`elcore3`; `elcoreValidate -Pstrict` fails on it) anything else is a DSL warning that names the field - `string(!00)`, a `1` typed with shift held, was read as a required string of length 0, which takes no value: `[shop] Product.memo: string(!00) - a ! inside the type is read as "required" and taken out; write it last, as in string(30)!`.

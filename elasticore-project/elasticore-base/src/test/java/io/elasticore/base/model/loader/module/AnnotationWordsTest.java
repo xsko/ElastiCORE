@@ -424,6 +424,17 @@ public class AnnotationWordsTest {
                 AnnotationWords.typeWarning("shop", "Product.memo", "string(100 -- memo"));
     }
 
+    /** string(20)[] is one string(20): the length is read, and the array was not, without a word. */
+    @Test
+    public void anArrayWithALengthIsSaid() {
+        assertEquals(
+                "[shop] Product.tags: string(20)[] - an array takes no length, and this is read as one string(20): write"
+                        + " string[]",
+                AnnotationWords.typeWarning("shop", "Product.tags", "string(20)[] -- tags"));
+        assertNull(AnnotationWords.typeWarning("shop", "Product.tags", "string[]"));
+        assertNull(AnnotationWords.typeWarning("shop", "Product.tags", "string(20)"));
+    }
+
     @Test
     public void aPrecisionThatIsNotPDotSIsSaid() {
         String[][] cases = {

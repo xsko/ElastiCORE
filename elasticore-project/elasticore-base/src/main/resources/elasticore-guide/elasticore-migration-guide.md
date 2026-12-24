@@ -120,7 +120,7 @@ JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **Wh
 - *A relation in a value object under a prefix* (JPA) is read by the column with the prefix, `home_clerk`, which the project DDL always had: 3.0
   read `clerk_clerk_id`, so on that DDL the application did not start. Where Hibernate made the table, the column gets the new name.
 - *`!` fields of an `@abstract` class* above an optional value are nullable in that table: 3.0 refused a row without the value.
-- *`@unique` on a field of a value object* has a unique index in each place it is embedded, over JPA and MyBatis (`uk_store_home_no`); 3.0 made one
+- *`@unique` on a field of a value object* has a unique index in each place it is embedded or listed, over JPA and MyBatis (`uk_store_home_no`); 3.0 made one
   in no project DDL. MongoDB has one of the document, made at start where `auto-index-creation` is on - with those of a `@unique` field of an
   `@abstract` class and of every `@index` after the first, which 3.0 left out. A second row with a taken value is answered 409.
 - *A `datetime` of a value object* is `2026-12-25 10:11:12` in the JSON of ddd, hexagonal, MyBatis and MongoDB, as a row's own is; 3.0 sent and took
@@ -462,6 +462,9 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - A relation to an entity whose key is several columns has one foreign key over all of them in the project DDL; 3.0 wrote one on the first column,
   which no database takes, so the script did not run. Where you took that line out of a migration by hand, take its `DROP CONSTRAINT` out of the next one.
 - `schema.yml` says the prefix of an embedded value, `home: Site @Embedded(prefix = "home")`.
+- A list of values in an entity or a value object (`tags: List<String>`, over JPA) is copied by the mapper: 3.0 kept the field and stored nothing a request
+  sent of it. `List<string>` compiles as well. A list of value objects (`spots: List<Pin> @dtype(List<PinDTO>)`) is written by a request too, as 2.x does; the next
+  migration adds its table.
 - MyBatis and MongoDB: a search condition `@expose` derived that the mode cannot apply is left out without a warning; the
   generated files are the same (#408).
 - MongoDB: a model with an inverse one-to-one (`card: Card @OneToOne(mappedBy="holder")`) that stopped the build now builds;

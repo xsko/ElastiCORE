@@ -120,7 +120,7 @@ Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(
 - *접두어 아래 값 객체 안의 관계*(JPA)는 접두어가 붙은 컬럼 `home_clerk` 로 읽습니다. 프로젝트 DDL 에는 처음부터 이 이름이었는데 3.0 은
   `clerk_clerk_id` 를 읽어서, 그 DDL 로는 애플리케이션이 시작되지 않았습니다. Hibernate 가 만든 테이블에서는 컬럼 이름이 바뀝니다.
 - 선택으로 담은 값 위의 *`@abstract` 클래스의 `!` 필드*는 그 테이블에서 NULL 을 허용합니다: 3.0 은 값이 없는 행을 거절했습니다.
-- *값 객체 필드의 `@unique`* 는 담는 자리마다 유일 인덱스를 만듭니다. JPA 와 MyBatis 모두 같습니다(`uk_store_home_no`). 3.0 의 프로젝트 DDL
+- *값 객체 필드의 `@unique`* 는 담는 자리마다, 목록이면 그 테이블에 유일 인덱스를 만듭니다. JPA 와 MyBatis 모두 같습니다(`uk_store_home_no`). 3.0 의 프로젝트 DDL
   에는 하나도 없었습니다. MongoDB 는 문서의 인덱스이고 `auto-index-creation` 을 켰다면 시작할 때 만들어집니다. 3.0 이 빠뜨린
   `@abstract` 클래스의 `@unique` 필드와 두 번째부터의 `@index` 도 함께 생깁니다. 이미 있는 값을 가진 두 번째 행에는 409 를 돌려줍니다.
 - *값 객체의 `datetime`* 은 ddd, hexagonal, MyBatis, MongoDB 의 JSON 에서 행의 필드처럼 `2026-12-25 10:11:12` 입니다. 3.0 은 여기서
@@ -462,6 +462,9 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - 키가 여러 컬럼인 엔티티를 가리키는 관계는 프로젝트 DDL 에서 그 컬럼 모두를 담은 외래 키 하나를 가집니다. 3.0 은 첫 컬럼에만 외래 키를 걸었고,
   받아 주는 DB 가 없어 스크립트가 실행되지 않았습니다. 그 줄을 마이그레이션에서 손으로 지웠다면 다음 마이그레이션의 `DROP CONSTRAINT` 도 지우세요.
 - `schema.yml` 에 담은 값의 접두어가 나옵니다: `home: Site @Embedded(prefix = "home")`.
+- 엔티티나 값 객체의 값 목록(`tags: List<String>`, JPA)을 매퍼가 옮깁니다. 3.0 은 필드만 만들고 요청이 보낸 값을 저장하지 않았습니다.
+  `List<string>` 도 컴파일됩니다. 값 객체의 목록(`spots: List<Pin> @dtype(List<PinDTO>)`)도 2.x 처럼 요청이 씁니다. 다음 마이그레이션이 그 테이블을
+  추가합니다.
 - MyBatis·MongoDB: `@expose` 가 끌어낸 검색 조건 중 그 모드가 적용할 수 없는 것은 경고 없이 빠집니다. 생성 파일은
   같습니다(#408).
 - MongoDB: 빌드를 멈추던 반대편 일대일(`card: Card @OneToOne(mappedBy="holder")`)이 있는 모델이 이제 빌드됩니다.

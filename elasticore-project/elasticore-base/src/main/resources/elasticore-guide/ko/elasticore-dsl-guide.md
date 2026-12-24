@@ -946,6 +946,9 @@ Ossie 의 DataType 은 10개뿐입니다: `String`, `Integer`, `Decimal`, `Float
 - **어느 시간 타입을 쓰나**: 사람이 보는 날짜·시각(영업일, 예약 시각)은 `date`·`datetime`, "언제 일어났나"
   (결제 승인 시각, 이벤트 발생, 감사)는 `timestamp`. 서버·DB 의 시간대가 달라도 `timestamp` 는 같은 순간입니다.
 - `datetime` 의 JSON 은 ISO 형식(`T`)이 아니라 `yyyy-MM-dd HH:mm:ss` 입니다 (ElastiCORE DTO 규약).
+- **한 필드에 값 여러 개 (JPA)**: `string[]` 과 `int[]` 는 컨버터를 붙여 텍스트 컬럼 하나에 저장합니다:
+  `@jpa:Convert(converter=io.elasticore.springboot3.util.StringArrayConverter.class)` (`IntegerArrayConverter`, Kotlin 은 `::class`). 컨버터가 없으면 Hibernate 가 배열 컬럼을 만드는데,
+  생성된 스키마에는 그 컬럼이 없고 빌드가 알려 줍니다. `List<string>` 도 그런 컬럼에 저장되고 응답에 실립니다(3.1.0). 배열에는 길이를 적지 않습니다. MyBatis 에서는 빌드가 멈춥니다.
 - **표에 없는 타입은 쓰지 않습니다.** 같은 뜻을 이미 표의 타입이 말합니다: `short`·`byte` 는 `int`, `char` 는 `string(1)`,
   `OffsetDateTime`·`ZonedDateTime` 은 `timestamp`, UUID 키는 `string @id @genid` (길이를 주지 않으면 `UUID.randomUUID()`).
 - **타입의 괄호와 `!`**: 길이는 0 보다 큰 정수(`string(30)`), 정밀도와 소수 자릿수는 `p.s` 나 `p,s`(`decimal(10.2)`, `money(14,2)`), `!` 는 맨 뒤(`string(30)!`)이며, 그 사이에 공백을 두지 않습니다(`decimal(10,2)`). 3.0 코드(`elcore3`, `elcoreValidate -Pstrict` 는 실패)에서 그 밖의 형태는 필드를 짚는 DSL 경고입니다 - shift 를 누른 채 `1` 을 친 `string(!00)` 은 값을 하나도 받지 못하는 길이 0 의 필수 문자열로 읽혔습니다: `[shop] Product.memo: string(!00) - a ! inside the type is read as "required" and taken out; write it last, as in string(30)!`.

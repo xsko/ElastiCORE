@@ -138,15 +138,15 @@ public class MongoEntityFileRules implements CodeRules {
 
     /**
      * The unique fields the document holds that its class does not declare: a part of a value object, in each place the
-     * value is embedded, and a field of an @abstract class above. The index is the document's - on the field's own class
-     * it would be made in every collection that holds one, a member's rows and a list of values included.
+     * value is embedded or listed, and a field of an @abstract class above. The index is the document's - on the field's
+     * own class it would be made in every collection that holds one, under one name.
      */
     private static void uniqueInside(EntitySpec e, List<AnnoCode> made) {
         List<String> paths = new ArrayList<String>();
         for (FieldSpec f : MyBatisSql.fields(e)) {
             String own = stored(f);
             if (f.unique() && f.declaringAbstract() && f != e.pkField() && !f.isList()) paths.add(own);
-            if (!MyBatisSql.isEmbedded(e, f)) continue;
+            if (!e.isEmbeddableType(f.coreItemType())) continue;
             for (ValuePart part : e.valueParts(f.coreItemType())) {
                 if (!part.in(e).unique() || part.in(e).isList()) continue;
                 StringBuilder path = new StringBuilder(own);

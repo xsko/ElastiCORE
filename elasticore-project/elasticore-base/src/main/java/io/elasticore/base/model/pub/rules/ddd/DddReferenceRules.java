@@ -244,7 +244,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     private boolean crossesBoundary(EntitySpec e, FieldSpec f) {
         if (!f.isEntityRef()) return false;
         if (f.hasDsl("embedded")) return false;
-        if (e.isEmbeddableType(f.typeName())) return false;
+        if (e.isEmbeddableType(f.coreItemType())) return false;
 
         // The model's answer where it has one; the relation's otherwise.
         return e.knowsAggregateOf(f.coreItemType())

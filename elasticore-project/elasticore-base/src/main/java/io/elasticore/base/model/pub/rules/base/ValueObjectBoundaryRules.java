@@ -166,7 +166,10 @@ public class ValueObjectBoundaryRules implements CodeRules {
     void cascade(EntitySpec e, FieldSpec f) {
         if (ctx(e).compatible() || f.isBaseType()) return;
         String type = f.coreItemType();
-        if (type == null || !e.isEmbeddableType(type)) return;
+        // A list of them is held as a list of their DTOs, List<PinDTO>.
+        String of = f.isList() && type != null ? e.dtoTemplateEntity(type) : null;
+        if (of != null && !of.isEmpty()) type = of;
+        if (type == null || !(f.isList() ? MapperBaseRules.embeddable(e, type) : e.isEmbeddableType(type))) return;
         ctx(e).field(f).ensure(AnnoCode.of("jakarta.validation.Valid"));
     }
 }
