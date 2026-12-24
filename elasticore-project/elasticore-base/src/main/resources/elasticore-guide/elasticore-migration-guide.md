@@ -120,6 +120,9 @@ JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **Wh
 - *A relation in a value object under a prefix* (JPA) is read by the column with the prefix, `home_clerk`, which the project DDL always had: 3.0
   read `clerk_clerk_id`, so on that DDL the application did not start. Where Hibernate made the table, the column gets the new name.
 - *`!` fields of an `@abstract` class* above an optional value are nullable in that table: 3.0 refused a row without the value.
+- *`@unique` on a field of a value object* has a unique index in each place it is embedded, over JPA and MyBatis (`uk_store_home_no`); 3.0 made one
+  in no project DDL. MongoDB has one of the document, made at start where `auto-index-creation` is on - with those of a `@unique` field of an
+  `@abstract` class and of every `@index` after the first, which 3.0 left out. A second row with a taken value is answered 409.
 **What to do:** where Hibernate made the tables, `ddl-auto: update` widens no column and renames none. Do it yourself before the new version
 starts (PostgreSQL shown). Values already rounded to two decimals are lost.
 
@@ -132,7 +135,11 @@ ALTER TABLE store ALTER COLUMN code DROP NOT NULL;             -- a required fie
 ALTER TABLE stop DROP COLUMN spot_dtype;                       -- and the columns of the child it had
 ```
 
-**The 3.0 behaviour:** no setting. `output = 'v2'` writes what 2.x writes.
+The migration that adds a unique index fails where two rows have the same value. Look first, for each `uk_` index it makes:
+`SELECT home_no FROM store GROUP BY home_no HAVING COUNT(home_no) > 1`.
+
+**The 3.0 behaviour:** no setting; without `@unique`, or with `@unique(false)`, there is no index. `output = 'v2'` writes what 2.x writes.
+
 
 ### @column on an enumeration field
 

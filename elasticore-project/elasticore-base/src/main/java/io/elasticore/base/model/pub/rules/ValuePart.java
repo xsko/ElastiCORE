@@ -43,10 +43,11 @@ public final class ValuePart {
         return new FieldSpec(field, holder);
     }
 
-    /** Whether a value inside, on the way to the field, may be absent. */
-    public boolean optionalInside(EntitySpec holder) {
-        for (Field inside : through) if (!new FieldSpec(inside, holder).required()) return true;
-        return false;
+    /** The fields that hold the values inside, on the way to the field, as the rules read them. */
+    public List<FieldSpec> throughIn(EntitySpec holder) {
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        for (Field inside : through) out.add(new FieldSpec(inside, holder));
+        return out;
     }
 
     /**

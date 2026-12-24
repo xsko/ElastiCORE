@@ -6,9 +6,12 @@ import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
+import io.elasticore.base.model.pub.rules.schema.Table;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
@@ -71,6 +74,7 @@ public class MongoEntityFileRules implements CodeRules {
         boolean document = !e.hasMeta("embeddable") && !e.isMappedSuperclass() && MongoDocs.ownCollection(e.getName());
         if (document) {
             c.ensureClassAnnotation(AnnoCode.of(MAPPING + "Document").val("collection", MongoDocs.collection(e)));
+            List<AnnoCode> made = new ArrayList<AnnoCode>();
             List<EntitySpec.IndexSpec> indexes = e.indexes();
             for (int i = 0; i < indexes.size(); i++) {
                 EntitySpec.IndexSpec idx = indexes.get(i);
@@ -79,10 +83,18 @@ public class MongoEntityFileRules implements CodeRules {
                 String name = idx.name() == null || idx.name().isEmpty()
                         ? MongoDocs.collection(e) + "_ix" + (i + 1)
                         : idx.name();
-                c.ensureClassAnnotation(AnnoCode.of(INDEX + "CompoundIndex")
+                made.add(AnnoCode.of(INDEX + "CompoundIndex")
                         .val("name", name)
                         .val("def", indexDef(e, idx.columnList()))
                         .valIf(unique, "unique", true));
+            }
+            uniqueInside(e, made);
+            // A class has one annotation of a kind: several indexes go into the one that holds them.
+            if (made.size() == 1) c.ensureClassAnnotation(made.get(0));
+            else if (!made.isEmpty()) {
+                c.addImport(INDEX + "CompoundIndex");
+                c.ensureClassAnnotation(AnnoCode.of(INDEX + "CompoundIndexes")
+                        .value(AnnoCode.AnnoList.of(made).itemIndent("        ")));
             }
         }
         FieldSpec pk = e.pkField();
@@ -107,7 +119,7 @@ public class MongoEntityFileRules implements CodeRules {
                 }
                 c.field(f).ensure(field);
             }
-            if (f.hasDsl("unique") && f != pk && document) {
+            if (f.unique() && f != pk && document) {
                 c.field(f)
                         .ensure(AnnoCode.of(INDEX + "Indexed")
                                 .val("unique", true)
@@ -122,6 +134,39 @@ public class MongoEntityFileRules implements CodeRules {
                 c.field(f).ensure(AnnoCode.of(MAPPING + "DocumentReference").val("lazy", true));
             }
         }
+    }
+
+    /**
+     * The unique fields the document holds that its class does not declare: a part of a value object, in each place the
+     * value is embedded, and a field of an @abstract class above. The index is the document's - on the field's own class
+     * it would be made in every collection that holds one, a member's rows and a list of values included.
+     */
+    private static void uniqueInside(EntitySpec e, List<AnnoCode> made) {
+        List<String> paths = new ArrayList<String>();
+        for (FieldSpec f : MyBatisSql.fields(e)) {
+            String own = stored(f);
+            if (f.unique() && f.declaringAbstract() && f != e.pkField() && !f.isList()) paths.add(own);
+            if (!MyBatisSql.isEmbedded(e, f)) continue;
+            for (ValuePart part : e.valueParts(f.coreItemType())) {
+                if (!part.in(e).unique() || part.in(e).isList()) continue;
+                StringBuilder path = new StringBuilder(own);
+                for (FieldSpec inside : part.throughIn(e)) path.append('.').append(stored(inside));
+                paths.add(path.append('.').append(stored(part.in(e))).toString());
+            }
+        }
+        for (String path : paths) {
+            made.add(AnnoCode.of(INDEX + "CompoundIndex")
+                    .val("name", Table.constraintName("uk_", MongoDocs.collection(e), path.replace('.', '_')))
+                    .val("def", String.format("{'%s': 1}", path))
+                    .val("unique", true)
+                    .val("sparse", true));
+        }
+    }
+
+    /** The name a field is stored under. */
+    private static String stored(FieldSpec f) {
+        String explicit = MongoDocs.explicitName(f);
+        return explicit != null ? explicit : f.name();
     }
 
     /**

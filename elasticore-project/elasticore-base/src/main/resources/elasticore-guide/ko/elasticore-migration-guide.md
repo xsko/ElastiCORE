@@ -120,6 +120,9 @@ Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(
 - *접두어 아래 값 객체 안의 관계*(JPA)는 접두어가 붙은 컬럼 `home_clerk` 로 읽습니다. 프로젝트 DDL 에는 처음부터 이 이름이었는데 3.0 은
   `clerk_clerk_id` 를 읽어서, 그 DDL 로는 애플리케이션이 시작되지 않았습니다. Hibernate 가 만든 테이블에서는 컬럼 이름이 바뀝니다.
 - 선택으로 담은 값 위의 *`@abstract` 클래스의 `!` 필드*는 그 테이블에서 NULL 을 허용합니다: 3.0 은 값이 없는 행을 거절했습니다.
+- *값 객체 필드의 `@unique`* 는 담는 자리마다 유일 인덱스를 만듭니다. JPA 와 MyBatis 모두 같습니다(`uk_store_home_no`). 3.0 의 프로젝트 DDL
+  에는 하나도 없었습니다. MongoDB 는 문서의 인덱스이고 `auto-index-creation` 을 켰다면 시작할 때 만들어집니다. 3.0 이 빠뜨린
+  `@abstract` 클래스의 `@unique` 필드와 두 번째부터의 `@index` 도 함께 생깁니다. 이미 있는 값을 가진 두 번째 행에는 409 를 돌려줍니다.
 **할 일:** Hibernate 가 만든 테이블에서 `ddl-auto: update` 는 컬럼을 넓히지도, 이름을 바꾸지도 않습니다. 새 버전을 시작하기 전에 직접
 바꾸세요(PostgreSQL 예). 이미 소수 둘째 자리로 반올림된 값은 되살릴 수 없습니다.
 
@@ -132,7 +135,11 @@ ALTER TABLE store ALTER COLUMN code DROP NOT NULL;             -- 선택으로 �
 ALTER TABLE stop DROP COLUMN spot_dtype;                       -- 함께 있던 자식의 컬럼도
 ```
 
-**3.0 의 동작:** 설정은 없습니다. `output = 'v2'` 는 2.x 가 쓰는 대로 씁니다.
+유일 인덱스를 추가하는 마이그레이션은 같은 값을 가진 행이 둘 이상이면 실패합니다. 새로 만드는 `uk_` 인덱스마다 먼저 확인하세요:
+`SELECT home_no FROM store GROUP BY home_no HAVING COUNT(home_no) > 1`.
+
+**3.0 의 동작:** 설정은 없습니다. `@unique` 를 지우거나 `@unique(false)` 로 적으면 인덱스가 없습니다. `output = 'v2'` 는 2.x 가 쓰는 대로 씁니다.
+
 
 ### enum 필드의 @column (@column on an enumeration field)
 

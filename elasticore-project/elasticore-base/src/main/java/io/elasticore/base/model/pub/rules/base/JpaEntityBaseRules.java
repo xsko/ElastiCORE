@@ -319,7 +319,10 @@ public class JpaEntityBaseRules implements CodeRules {
      */
     private static boolean requiredAbove(EntitySpec e, FieldSpec f, ValuePart part) {
         FieldSpec p = part.in(e);
-        return p.required() && p.declaringAbstract() && (!f.required() || part.optionalInside(e));
+        if (!p.required() || !p.declaringAbstract()) return false;
+        boolean optional = !f.required();
+        for (FieldSpec inside : part.throughIn(e)) optional |= !inside.required();
+        return optional;
     }
 
     /**
@@ -364,15 +367,15 @@ public class JpaEntityBaseRules implements CodeRules {
     /**
      * The column of a value's field behind the prefix. It replaces the field's own @Column, so it says what that one
      * says: by the name alone Hibernate made a decimal(12.5) numeric(38,2), which rounds what is stored, and an
-     * encrypted column 255 characters long. Not that it is required or unique, which no prefixed column has been: NOT
-     * NULL would refuse a row without the value. A formula has no such column.
+     * encrypted column 255 characters long. Not that it is required, which no prefixed column has been: NOT NULL would
+     * refuse a row without the value. A formula has no such column.
      */
     private AnnoCode columnBehind(EntitySpec e, ValuePart part, String prefix) {
         FieldSpec f = part.in(e);
         String name = part.prefixed(prefix);
         if (name == null) name = f.dbColumnName() == null ? part.field.getEmbeddedColumn() : f.dbColumnName();
         if (f.hasDsl("formula")) return AnnoCode.of(JPA, "Column").val("name", name);
-        return column(e, f, name, false, false);
+        return column(e, f, name, false, f.unique());
     }
 
     /** A word of SQL that names no column of another table (o.city) and is not inside a text ('city'). */
@@ -496,8 +499,7 @@ public class JpaEntityBaseRules implements CodeRules {
             return;
         }
 
-        boolean unique = f.hasDsl("unique") && !"false".equals(f.dslValue("unique"));
-        AnnoCode col = column(e, f, f.dbColumnName(), f.required() && !optionalValue(e), unique);
+        AnnoCode col = column(e, f, f.dbColumnName(), f.required() && !optionalValue(e), f.unique());
 
         // 2.x emits no @Column at all when it collected no attribute, which is
         // the case for a List<Enum> element collection.

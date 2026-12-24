@@ -283,7 +283,7 @@ public class ValueObjectFieldsTest {
             "      term: Term! @embedded(home)");
 
     @Test
-    @DisplayName("an override says what the field's own @Column says - but that it is required or unique")
+    @DisplayName("an override says what the field's own @Column says - but that it is required")
     public void anOverrideIsTheWholeColumn() throws Exception {
         System.setProperty(DdlConfig.DATABASES, "h2");
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", KINDS)) {
@@ -291,7 +291,7 @@ public class ValueObjectFieldsTest {
             for (String part : Arrays.asList(
                     "name = \"rate\", column = @Column(name = \"home_rate\", precision = 12, scale = 5)",
                     "name = \"price\", column = @Column(name = \"home_price\", precision = 10, scale = 3)",
-                    "name = \"note\", column = @Column(name = \"home_note\", length = 500)",
+                    "name = \"note\", column = @Column(name = \"home_note\", length = 500, unique = true)",
                     "name = \"story\", column = @Column(name = \"home_story\", columnDefinition = \"TEXT\")",
                     "name = \"extra\", column = @Column(name = \"home_extra\", columnDefinition = \"json\")",
                     "name = \"count\", column = @Column(name = \"home_count\")",
@@ -299,10 +299,9 @@ public class ValueObjectFieldsTest {
                     "name = \"loud\", column = @Column(name = \"home_loud\")")) {
                 assertTrue(term.contains("@AttributeOverride(" + part + ")"), part + "\n" + term);
             }
-            // The field's own says both; a prefixed column has been neither where Hibernate makes the tables.
-            assertTrue(p.file("Term").contains("nullable = false")
-                    && p.file("Term").contains("unique = true"));
-            assertFalse(term.contains("nullable") || term.contains("unique"), term);
+            // The field's own says so; a prefixed column has not been where Hibernate makes the tables.
+            assertTrue(p.file("Term").contains("nullable = false"));
+            assertFalse(term.contains("nullable"), term);
             assertTrue(table(p.named("schema-h2.sql"), "store").contains("    home_price DECIMAL(10,3) NOT NULL,"));
         }
     }

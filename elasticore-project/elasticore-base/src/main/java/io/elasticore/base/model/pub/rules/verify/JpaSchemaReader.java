@@ -776,6 +776,8 @@ public final class JpaSchemaReader {
         final boolean audited;
         /** The relation the column is a part of, the same for each of its columns; null for a value's. */
         final Object relation;
+        /** Whether no two rows hold the same: @Column(unique = true), and a one-to-one's key. */
+        final boolean unique;
 
         /** The field, of the class or of the value object it holds. */
         String field;
@@ -798,7 +800,8 @@ public final class JpaSchemaReader {
                 String fkColumn,
                 String attribute,
                 boolean audited,
-                Object relation) {
+                Object relation,
+                boolean unique) {
             this.column = column;
             this.key = key;
             this.fkTable = fkTable;
@@ -806,6 +809,7 @@ public final class JpaSchemaReader {
             this.attribute = attribute;
             this.audited = audited;
             this.relation = relation;
+            this.unique = unique;
         }
     }
 
@@ -924,7 +928,15 @@ public final class JpaSchemaReader {
                 if (keys.size() == 1) col = col.comment(comment(f));
                 // Rows of several tables: no one table for a foreign key to point at.
                 String fkTable = noTableOfItsOwn(target) ? null : tableName(target);
-                out.add(new Mapped(col, f.has("Id"), fkTable, k.column.name, physical(f.name), audited, relation));
+                out.add(new Mapped(
+                        col,
+                        f.has("Id"),
+                        fkTable,
+                        k.column.name,
+                        physical(f.name),
+                        audited,
+                        relation,
+                        f.has("OneToOne")));
             }
             return out;
         }
@@ -960,6 +972,7 @@ public final class JpaSchemaReader {
                         Column col = m.column.named(name);
                         boolean lifted = column != null && "true".equals(String.valueOf(column.arg("nullable")));
                         if (!required && (!explicit || lifted)) col = col.nullable(true);
+                        boolean unique = column == null || m.relation != null ? m.unique : isUnique(column);
                         out.add(new Mapped(
                                         col,
                                         f.has("EmbeddedId"),
@@ -967,7 +980,8 @@ public final class JpaSchemaReader {
                                         m.fkColumn,
                                         m.attribute,
                                         audited,
-                                        m.relation)
+                                        m.relation,
+                                        unique)
                                 .of(m.field));
                     }
                 }
@@ -985,7 +999,7 @@ public final class JpaSchemaReader {
         c = c.nullable(!required).comment(comment(f));
         OrmMapping.Anno gv = f.anno("GeneratedValue");
         if (key && gv != null && String.valueOf(gv.arg("strategy")).endsWith("IDENTITY")) c = c.identity(true);
-        Mapped m = new Mapped(c, key, null, null, name, audited, null).of(f.name);
+        Mapped m = new Mapped(c, key, null, null, name, audited, null, column != null && isUnique(column)).of(f.name);
         String type = simpleType(f.type);
         String converter = key ? enumKeyConverter(f, type) : null;
         if (converter != null) {
@@ -995,6 +1009,10 @@ public final class JpaSchemaReader {
         }
         out.add(m);
         return out;
+    }
+
+    private static boolean isUnique(OrmMapping.Anno column) {
+        return "true".equals(String.valueOf(column.arg("unique")));
     }
 
     /**
@@ -1302,7 +1320,10 @@ public final class JpaSchemaReader {
         return raw.endsWith("Set");
     }
 
-    /** @Table(indexes, uniqueConstraints), @Column(unique = true) and an owning one-to-one's join column. */
+    /**
+     * @Table(indexes, uniqueConstraints), @Column(unique = true) and an owning one-to-one's join column - of the entity
+     * and of a value it embeds.
+     */
     private void indexes(JClass c, Table t) {
         OrmMapping.Anno table = c.anno("Table");
         if (table != null) {
@@ -1337,8 +1358,22 @@ public final class JpaSchemaReader {
                     }
                     continue;
                 }
+                if (f.has("Embedded") || isEmbeddable(x, f.type)) {
+                    Map<Object, List<String>> uniques = new LinkedHashMap<Object, List<String>>();
+                    for (Mapped m : columns(x, f, "", null)) {
+                        if (!m.unique) continue;
+                        Object of = m.relation == null ? m : m.relation;
+                        if (!uniques.containsKey(of)) uniques.put(of, new ArrayList<String>());
+                        uniques.get(of).add(m.column.name);
+                    }
+                    for (List<String> cols : uniques.values()) {
+                        t.index(new Table.Index(
+                                Table.constraintName("uk_", t.name, String.join("_", cols)), cols, true));
+                    }
+                    continue;
+                }
                 OrmMapping.Anno col = f.anno("Column");
-                if (col == null || !"true".equals(String.valueOf(col.arg("unique"))) || f.has("Id")) continue;
+                if (col == null || !isUnique(col) || f.has("Id")) continue;
                 String name = physical(col.arg("name") != null ? text(col.arg("name"), f.name) : f.name);
                 t.index(new Table.Index(Table.constraintName("uk_", t.name, name), Collections.singletonList(name), true));
             }

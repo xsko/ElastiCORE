@@ -273,6 +273,8 @@ twice. A column is then named after the field (`hall_zip_code`), whatever its `@
 (3.1.0: under JPA they were lost where Hibernate makes the tables). The prefix does not reach into a `@formula`: one that reads a column
 of the value is a DSL warning - put it on the entity. The key of a relation in the value has the prefix as well, `hall_clerk` (3.1.0).
 
+**`@unique`** on a field of a value object is a unique index in each place the value is embedded, `uk_fair_hall_zip_code` (3.1.0) - in MongoDB one of
+the document. Rows without the value do not count; a taken value answers 409.
 
 **A value object that extends another one**, or an `@abstract` class, has its fields too - stored, prefixed and answered as its own, in JPA,
 MyBatis and MongoDB, Java and Kotlin (3.1.0: before, JPA stored none it inherits from a value object, and MyBatis none at all):

@@ -585,6 +585,12 @@ public final class FieldSpec {
         }
     }
 
+    /** Whether no two rows may hold the same value: @unique, and not @unique(false). */
+    public boolean unique() {
+        return hasDsl("unique")
+                && !"false".equals(String.valueOf(dslValue("unique")).trim());
+    }
+
     /** Whether the declaring model is @abstract. */
     public boolean declaringAbstract() {
         try {

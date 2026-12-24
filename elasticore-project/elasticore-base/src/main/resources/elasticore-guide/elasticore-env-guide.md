@@ -531,7 +531,7 @@ as in JPA. Only the storage side differs; the project declares `spring-boot-star
 
 | File | Content |
 |---|---|
-| `<Entity>.java` | `@Document(collection = "<table name>")`, `@Id`, `@Version`, `@CreatedDate`..., `@Indexed(unique = true, sparse = true)` for `@unique` (not for the key of a `@OneToOne`), `@CompoundIndex` for `@index`, `@Field` only for a named `@column` |
+| `<Entity>.java` | `@Document(collection = "<table name>")`, `@Id`, `@Version`, `@CreatedDate`..., `@Indexed(unique = true, sparse = true)` for `@unique` (not for the key of a `@OneToOne`; on a field of a value object or an `@abstract` class a `@CompoundIndex` of the document), `@CompoundIndex` for each `@index`, `@Field` only for a named `@column` |
 | `<Entity>Repository.java` | `extends MongoRepository<Entity, Id>`, and the search: `criteria(searchDTO, owner)`, `hasCondition`, `sort` (only `SORT_FIELDS`) |
 | `<Entity>CoreService.java` | The **same method names and signatures** as the JPA version, over the repository and `MongoTemplate` (a search is a `Query` of the Criteria, paged) |
 

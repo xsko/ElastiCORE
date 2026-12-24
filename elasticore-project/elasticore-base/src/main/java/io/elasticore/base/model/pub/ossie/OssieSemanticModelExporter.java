@@ -895,11 +895,13 @@ public final class OssieSemanticModelExporter {
     private List<List<String>> uniqueKeys(Entity entity, List<Field> all) {
         List<List<String>> keys = new ArrayList<List<String>>();
         for (Field f : all) {
-            if (!f.hasAnnotation("unique") || "false".equals(f.getAnnotationValue("unique"))) continue;
-            if (!f.getTypeInfo().isBaseType()) continue;
-            List<String> key = new ArrayList<String>();
-            key.add(columnOf(f));
-            if (!keys.contains(key)) keys.add(key);
+            Entity value = f.getTypeInfo().isBaseType() || f.getTypeInfo().isList() ? null : entityOf(f);
+            if (value != null && value.getMetaInfo().hasMetaAnnotation("embeddable")) {
+                for (ValuePart part : partsOf(value)) {
+                    if (isUnique(part.field)) addKey(keys, embeddedColumn(f, part));
+                }
+            }
+            if (isUnique(f) && f.getTypeInfo().isBaseType()) addKey(keys, columnOf(f));
         }
         Annotation index = entity.getMetaInfo().getMetaAnnotation("Index");
         if (index != null) {
@@ -918,6 +920,16 @@ public final class OssieSemanticModelExporter {
             }
         }
         return keys;
+    }
+
+    private static boolean isUnique(Field f) {
+        return f.hasAnnotation("unique") && !"false".equals(f.getAnnotationValue("unique"));
+    }
+
+    private static void addKey(List<List<String>> keys, String column) {
+        List<String> key = new ArrayList<String>();
+        key.add(column);
+        if (!keys.contains(key)) keys.add(key);
     }
 
     /** Whether the columns hold a key the dataset says already, so that they are unique without a key of their own. */

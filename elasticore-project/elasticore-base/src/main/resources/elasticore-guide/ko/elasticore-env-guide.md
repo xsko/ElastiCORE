@@ -531,7 +531,7 @@ config:
 
 | 파일 | 내용 |
 |---|---|
-| `<Entity>.java` | `@Document(collection = "<테이블 이름>")`, `@Id`, `@Version`, `@CreatedDate`..., `@unique` 는 `@Indexed(unique = true, sparse = true)`(`@OneToOne` 의 키에는 붙지 않음), `@index` 는 `@CompoundIndex`, `@Field` 는 이름을 준 `@column` 에만 |
+| `<Entity>.java` | `@Document(collection = "<테이블 이름>")`, `@Id`, `@Version`, `@CreatedDate`..., `@unique` 는 `@Indexed(unique = true, sparse = true)` (`@OneToOne` 의 키에는 붙지 않고, 값 객체나 `@abstract` 클래스의 필드면 문서의 `@CompoundIndex`), `@index` 는 하나마다 `@CompoundIndex`, `@Field` 는 이름을 준 `@column` 에만 |
 | `<Entity>Repository.java` | `extends MongoRepository<Entity, Id>` 와 검색: `criteria(searchDTO, owner)`, `hasCondition`, `sort` (`SORT_FIELDS` 만) |
 | `<Entity>CoreService.java` | JPA 판과 **메서드 이름·시그니처가 같은** 서비스. 저장소와 `MongoTemplate` 위에서 동작(검색은 Criteria 의 `Query`, 페이지) |
 
