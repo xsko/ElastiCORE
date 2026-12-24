@@ -38,6 +38,12 @@ public final class RuleText {
         return String.format("\"%s\"", value);
     }
 
+    /** The text inside a string literal of the language: its quotes, backslashes and (Kotlin) dollars escaped. */
+    public static String inLiteral(String text, boolean kotlin) {
+        String out = text.replace("\\", "\\\\").replace("\"", "\\\"");
+        return kotlin ? out.replace("$", "\\$") : out;
+    }
+
     /** java.time.LocalDate -> LocalDate. What a type is called without its package. */
     public static String simpleName(String typeName) {
         if (typeName == null) return null;

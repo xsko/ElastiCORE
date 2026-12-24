@@ -25,7 +25,7 @@ ${jsonViewImport}
  */
 @RestController
 @RequestMapping("${apiPath}/${domainName}/${entityName}")
-@Tag(name = "${entityClassName}", description = "API for managing ${entityLabel} entities.")
+@Tag(name = "${entityClassName}", description = ${tagDescription})
 class ${className}(
     private val ${entityName}Service: ${serviceClassName}
 ) {

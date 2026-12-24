@@ -145,4 +145,14 @@ public class MetaInfo {
     public String getDescription() {
         return this.description;
     }
+
+    /**
+     * What the model says about the component beside its label, on one line: desc:, else the text after " | "
+     * on the meta line's --. Null when it says nothing.
+     */
+    public String describedAs() {
+        String text = description;
+        if (text == null || text.trim().isEmpty()) text = getMetaAnnotationValue("description", "desc");
+        return text == null || text.trim().isEmpty() ? null : text.trim().replaceAll("\\s+", " ");
+    }
 }

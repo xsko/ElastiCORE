@@ -31,7 +31,7 @@ ${jsonViewImport}
 @RestController
 @RequestMapping("${apiPath}/${domainName}/${entityName}")
 @RequiredArgsConstructor
-@Tag(name = "${entityClassName}", description = "API for managing ${entityLabel} entities.")
+@Tag(name = "${entityClassName}", description = ${tagDescription})
 public class ${className} {
 
     private final ${serviceClassName} ${entityName}Service;

@@ -95,6 +95,11 @@ entity:
 **How the `--` comment parser works**
 - Simple form (`-- text`) -> generates an `@label(text)` annotation
 - Extended form (`-- label | desc`) -> generates two annotations, `@label(label)` + `@desc(desc)`
+- **On the `meta:` line** the text describes the entity: `meta: entity @expose -- Repair order | One row for each repair`. The label is
+  its title on a screen (`XxxMeta` of the TypeScript client). A longer description goes after ` | ` or on a line of its own beside `meta:`,
+  `desc: One row for each repair` - `desc:` wins where both are there. From 3.1.0 it is the description of the controller's OpenAPI tag and,
+  after the label, of the dataset in the semantic model (`ossie-export`). `desc:` is not the label: an entity with a description alone has no
+  title, and the build names it.
 - The text is taken as written, whatever it holds: `=`, `,` and parentheses are part of it, never parameters.
   `-- term in months (1 = to the same day of the next month, or its last day)` is that whole label.
 - **YAML reads the line before the DSL does.** Two things in a label break it unless the whole value is quoted:
@@ -174,7 +179,7 @@ What it generates:
    ```
    It is not written when the file already imports or declares that name (a field of a type called `ItemMeta`).
 3. **The Apache Ossie semantic model** - the translations are the field's (and the dataset's) `ai_context.synonyms`,
-   after the `@terms` words, so a question in that language finds the same field. The `description` stays the `--` label.
+   after the `@terms` words, so a question in that language finds the same field. The `description` stays the `--` label (a dataset's: with its description).
 
 Not translated, they stay in the domain's language: Javadoc, `@Schema(description)`, `@Comment`, the database column
 comments and a check's default sentence (`"<label> is not in the expected form"`) - translate a response's sentences with

@@ -585,6 +585,7 @@ public final class SpecFactory {
         // The class javadoc text, as 2.x reads it off the meta info.
         spec.docLabel(entity.getMetaInfo().getLabel());
         spec.docDescription(entity.getMetaInfo().getDescription());
+        spec.describedAs(entity.getMetaInfo().describedAs());
 
         // A rolled-up entity extends its target when it has no @extend (EntitySpec.parentName)
         // and declares a discriminator; the aliases live behind the dotted meta lookups.

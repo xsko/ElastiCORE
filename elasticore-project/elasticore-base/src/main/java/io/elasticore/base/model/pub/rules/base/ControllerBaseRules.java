@@ -36,6 +36,11 @@ public class ControllerBaseRules implements CodeRules {
         if (entityDesc == null) entityDesc = e.metaValue("desc");
         if (entityDesc == null) entityDesc = entityLabel;
 
+        // The OpenAPI tag: what the model says about the entity, else a sentence of its label (issue 569).
+        String tagDescription = e.describedAs() != null
+                ? RuleText.inLiteral(e.describedAs(), c.syntax() == Syntax.KOTLIN)
+                : String.format("API for managing %s entities.", entityLabel);
+
         // Paging is offered only when the search DTO declares a page size.
         // 2.x pages when the search DTO names a page size - which every
         // @expose entity's does - and a search DTO declared with its own
@@ -75,6 +80,7 @@ public class ControllerBaseRules implements CodeRules {
          .var("searchDTOClassName", searchDtoName)
          .var("searchResultDTOClassName", searchResultDto)
          .var("searchReturnType", searchReturnType);
+        c.var("tagDescription", RuleText.quote(tagDescription));
 
         // The skeleton imports the DTOs it names one by one; a search-result
         // DTO is one more, and a model without one keeps its lines.

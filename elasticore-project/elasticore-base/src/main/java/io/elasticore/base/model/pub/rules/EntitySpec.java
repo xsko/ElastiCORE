@@ -1174,6 +1174,18 @@ public final class EntitySpec {
     public EntitySpec docDescription(String description) { this.docDescription = description; return this; }
     public String docDescription() { return docDescription; }
 
+    private String describedAs;
+
+    /** What the model says about the entity beside its label (MetaInfo.describedAs), or null (issue 569). */
+    public EntitySpec describedAs(String text) {
+        this.describedAs = text;
+        return this;
+    }
+
+    public String describedAs() {
+        return describedAs;
+    }
+
     /** The FQCN a cross-domain parent is imported by, or null. */
     public EntitySpec parentImport(String fqcn) { this.parentImport = fqcn; return this; }
     public String parentImport() { return parentImport; }

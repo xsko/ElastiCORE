@@ -1907,6 +1907,8 @@ public final class RulesGenRunner {
             // after the server's (tsWithBuild), which has said it already.
             if (!typescript || !Boolean.getBoolean("elasticore.rules.tsWithBuild")) {
                 RemovedDsl.record(RemovedDsl.of(model.getInternalDomainName(), model, specs), deprecationsSaid);
+                String unlabelled = v3 || kotlin || typescript ? describedWithoutLabel(domainDirName, specs) : null;
+                if (unlabelled != null) notes.add(unlabelled);
             }
             if (preview != null && !typescript) {
                 try {
@@ -4003,6 +4005,22 @@ public final class RulesGenRunner {
                     key);
         }
         return null;
+    }
+
+    /**
+     * The entities of a domain with a description (desc:) and no label, which nothing else says: desc: is not the
+     * label, a screen's title (issue 569). One line for the domain; null when there are none.
+     */
+    static String describedWithoutLabel(String domain, List<EntitySpec> specs) {
+        List<String> names = new ArrayList<String>();
+        for (EntitySpec spec : specs) {
+            String label = spec.docLabel();
+            if (spec.describedAs() != null && (label == null || label.trim().isEmpty())) names.add(spec.getName());
+        }
+        if (names.isEmpty()) return null;
+        return "[elcore3] " + domain + ": " + String.join(", ", names) + " - a description (desc:) and no label. The"
+                + " label, the title on a screen, goes after -- on the meta line: " + names.get(0)
+                + ": meta: entity ... -- <label>";
     }
 
     /** What the root of a hierarchy cannot be generated as, said before its code is written. */
@@ -6592,6 +6610,7 @@ public final class RulesGenRunner {
             runner.checkStringLobs();
             runner.checkNewApiErrors();
             runner.checkServerSetWrites();
+            runner.checkPagedSearches();
         } else {
             // Said at the report's top, in the console's words, and the sections it did not reach say so (issue 481).
             preview.stopped(
@@ -7122,25 +7141,56 @@ public final class RulesGenRunner {
      */
     private void checkServerSetWrites() {
         if (upgradeBases == null || serverSetFields.isEmpty()) return;
-        Map<String, String> sources = new java.util.TreeMap<String, String>();
         Map<String, String> bases = new java.util.TreeMap<String, String>();
+        Map<String, String> sources = sourcesAsTheyAre(bases);
+        for (String message : serverSetWrites(serverSetFields, sources, bases)) {
+            io.elasticore.base.util.ConsoleLog.printWarn(message);
+            notes.add(message);
+            preview.note(message);
+        }
+    }
+
+    /**
+     * A service or controller 2.x wrote whose search answers a List, which this build writes with a Page (issue
+     * 570): said with the lines of the developer's that call it.
+     */
+    private void checkPagedSearches() {
+        Map<String, String> disk = new java.util.TreeMap<String, String>();
+        Map<String, String> written = new java.util.TreeMap<String, String>();
+        for (Map.Entry<File, String> en : preview.written().entrySet()) {
+            String text = readLf(en.getKey());
+            if (text == null) continue;
+            disk.put(relative(en.getKey()), text);
+            written.put(relative(en.getKey()), en.getValue());
+        }
+        Map<String, String> bases = new java.util.TreeMap<String, String>();
+        Map<String, String> sources = sourcesAsTheyAre(bases);
+        for (String message : PagedSearches.of(disk, written, sources, bases)) {
+            io.elasticore.base.util.ConsoleLog.printWarn(message);
+            notes.add(message);
+            preview.note(message);
+        }
+    }
+
+    /**
+     * The project's sources by relative path, as they are on disk, for a check of the developer's code - and, put into
+     * bases, the code 2.x generates for those it generated, whose lines are not the developer's.
+     */
+    private Map<String, String> sourcesAsTheyAre(Map<String, String> bases) {
+        Map<String, String> sources = new java.util.TreeMap<String, String>();
         for (Map.Entry<File, String> en : projectSources().entrySet()) {
             File f = en.getKey();
             // The file as it is: for one the build would write, the sources hold what it would leave.
             String disk = preview.written().containsKey(f) ? readLf(f) : en.getValue();
             if (disk == null) continue;
             String rel = relative(f);
-            String base = upgradeBases.get(rel);
+            String base = upgradeBases == null ? null : upgradeBases.get(rel);
             // Stamped by 2.x, and not what its code of today generates: no base to tell its lines from.
             if (base == null && disk.startsWith("//ecd:")) continue;
             sources.put(rel, disk);
             if (base != null) bases.put(rel, base);
         }
-        for (String message : serverSetWrites(serverSetFields, sources, bases)) {
-            io.elasticore.base.util.ConsoleLog.printWarn(message);
-            notes.add(message);
-            preview.note(message);
-        }
+        return sources;
     }
 
     /**
@@ -7210,7 +7260,7 @@ public final class RulesGenRunner {
     }
 
     /** How a source declares a variable of a type: Java "Dto name" and var name = new Dto, Kotlin name: Dto and = Dto(. */
-    private static java.util.regex.Pattern[] declarationsOf(String type) {
+    static java.util.regex.Pattern[] declarationsOf(String type) {
         String t = java.util.regex.Pattern.quote(type);
         return new java.util.regex.Pattern[] {
             java.util.regex.Pattern.compile("\\b" + t + "(?:\\s*<[^<>]*>)?\\s+([A-Za-z_$][\\w$]*)\\s*[=;,):]"),
@@ -7221,7 +7271,7 @@ public final class RulesGenRunner {
     }
 
     /** The names a source declares by these patterns, quoted for a pattern. */
-    private static java.util.Set<String> variablesOf(java.util.regex.Pattern[] declarations, String text) {
+    static java.util.Set<String> variablesOf(java.util.regex.Pattern[] declarations, String text) {
         java.util.Set<String> names = new java.util.TreeSet<String>();
         for (java.util.regex.Pattern declaration : declarations) {
             java.util.regex.Matcher m = declaration.matcher(text);
@@ -7231,7 +7281,7 @@ public final class RulesGenRunner {
     }
 
     /** The lines of a text, trimmed - those of the code 2.x generates for a file; none for null. */
-    private static java.util.Set<String> linesOf(String text) {
+    static java.util.Set<String> linesOf(String text) {
         java.util.Set<String> lines = new java.util.HashSet<String>();
         if (text != null) {
             for (String l : text.replace("\r\n", "\n").split("\n", -1)) lines.add(l.trim());
@@ -7240,7 +7290,7 @@ public final class RulesGenRunner {
     }
 
     /** The source with its comments blanked, their line breaks kept: a line number stays the line's. */
-    private static String blankComments(String text) {
+    static String blankComments(String text) {
         java.util.regex.Matcher m = COMMENT.matcher(text);
         StringBuilder b = new StringBuilder();
         int last = 0;

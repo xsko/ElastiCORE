@@ -462,6 +462,54 @@ public class MigrationCheckTest {
         assertEquals(1, report.split("sets channelCd", -1).length - 1, report);
     }
 
+    /**
+     * An entity 2.x served without a mark, whose findBySearch answers a List, takes @expose for the move: the 3.0 code
+     * answers a Page (issue 570). Said with the developer's lines, and of the controller; not of generated ones.
+     */
+    @Test
+    public void aSearchThatTurnsFromAListIntoAPageIsSaid() throws Exception {
+        twoXProject("\n  Shelf:\n    meta: entity @dto\n    fields:\n      shelfId: string(10) @id");
+        File service = new File(project, "src/main/java/" + PKG + "/service/ShelfCoreService.java");
+        assertTrue(
+                new String(Files.readAllBytes(service.toPath()), StandardCharsets.UTF_8)
+                        .contains("public List<ShelfDTO> findBySearch(ShelfSrchDTO searchDTO)"),
+                "2.x answers a List where the entity has no @expose and no @service");
+        write(
+                "src/main/java/com/acme/shop/ShelfReport.java",
+                String.join(
+                        "\n",
+                        "package com.acme.shop;",
+                        "",
+                        "import com.acme.shop.dto.ShelfSrchDTO;",
+                        "import com.acme.shop.service.ShelfCoreService;",
+                        "",
+                        "public class ShelfReport {",
+                        "    private ShelfCoreService shelves;",
+                        "    public long count() { return shelves.findBySearch(new ShelfSrchDTO()).stream().count(); }",
+                        "}",
+                        ""));
+        assertFalse(run(true).contains("findBySearch of ShelfCoreService"), "no 3.0 service is written for it yet");
+
+        File model = new File(project, "src/main/resources/blueprint/shop/model/model.yml");
+        String text = new String(Files.readAllBytes(model.toPath()), StandardCharsets.UTF_8);
+        Files.write(
+                model.toPath(),
+                text.replace("  Shelf:\n    meta: entity @dto\n", "  Shelf:\n    meta: entity @dto @expose(20)\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        String output = run(true);
+        String report = report();
+        String said = "[elcore3] src/main/java/com/acme/shop/ShelfReport.java: uses findBySearch of ShelfCoreService"
+                + " (line 8), a List in the 2.x code and a Page in this build's";
+        assertTrue(report.contains("- " + said), report);
+        assertTrue(output.contains(said), output);
+        assertEquals(1, report.split("uses findBySearch of", -1).length - 1, report);
+        assertTrue(
+                report.contains("- [elcore3] src/main/java/" + PKG
+                        + "/control/ShelfController.java: its search answers a page object"),
+                report);
+        assertEquals(1, report.split("its search answers a page object", -1).length - 1, report);
+    }
+
     /** Each file's status as the check printed it equals what the build then prints. */
     @Test
     public void theBuildDoesWhatTheCheckSaid() throws Exception {

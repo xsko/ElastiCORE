@@ -324,6 +324,9 @@ public final class OssieSemanticModelExporter {
 
         String label = entity.getMetaInfo().getMetaAnnotationValue("label");
         String description = label != null && !label.trim().isEmpty() ? label.trim() : null;
+        // What the model says about the entity beside its label: desc:, or the text after " | " (issue 569).
+        String described = entity.getMetaInfo().describedAs();
+        if (described != null) description = description == null ? described : description + " - " + described;
         String filter = rowFilter(entity);
         warnOfParentFilter(entity);
         if (filter != null) {
