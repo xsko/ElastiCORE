@@ -26,6 +26,12 @@ class StoredInTables implements Stored {
     }
 
     @Override
+    public Object named(String table, String keyField, Object key, String name) {
+        String sql = "SELECT " + name + " FROM " + names.table(table) + " WHERE " + names.column(table, keyField) + " = ?";
+        return jdbc.queryForObject(sql, Object.class, key);
+    }
+
+    @Override
     public List<Map<String, Object>> linesOf(Object orderId) {
         return list("order_line", "orderOrderId", orderId, "lineId");
     }

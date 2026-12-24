@@ -296,6 +296,42 @@ public class UpgradeSectionTest {
                 section);
     }
 
+    /** An enumeration's column, called as @column says it since 3.1; over MyBatis only what @db names is new. */
+    @Test
+    public void theColumnOfAnEnumerationIsListed() throws Exception {
+        String model = String.join(
+                "\n",
+                "enumeration:",
+                "  CrGrade:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3)",
+                "    enum:",
+                "      GOLD: GLD",
+                "entity:",
+                "  CrMember:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      memberId: long @id @sequence",
+                "      grade:    CrGrade @column(GRADE_CD)",
+                "      former:   CrGrade @db(FORMER_CD)",
+                "      same:     CrGrade @column(same)",
+                "      plain:    CrGrade",
+                "");
+        String former = "- `[crshop] CrMember.former`: column `former` is now `former_cd`\n";
+        String grade = "- `[crshop] CrMember.grade`: column `grade` is now `grade_cd`\n";
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            File p = Files.createTempDirectory("elcore-upgrade-column").toFile();
+            projects.add(p);
+            CarriedRowTest.blueprint(p, mode, model, null);
+            CarriedRowTest.generate(p, "layered", "java", () -> RulesGenRunner.run(new String[0]));
+            check(p, "layered");
+            String listed = item(section(report(p)), UpgradeSection.COLUMN);
+            assertTrue(listed.contains("rename them in the database"), listed);
+            assertTrue(listed.endsWith("\n\n" + (mode.equals("jpa") ? grade : "") + former), mode + listed);
+        }
+    }
+
     /** Each item the report names is a subsection of the guide: in English, and in the Korean heading's brackets. */
     @Test
     public void everyTitleIsASubsectionOfTheGuide() throws IOException {
@@ -315,6 +351,7 @@ public class UpgradeSectionTest {
             UpgradeSection.ROOT_ENV,
             UpgradeSection.FIELD_ERRORS,
             UpgradeSection.TYPESCRIPT,
+            UpgradeSection.COLUMN,
             UpgradeSection.SMALLER
         }) {
             assertTrue(en.contains("\n### " + title + "\n"), title);
@@ -350,7 +387,8 @@ public class UpgradeSectionTest {
             UpgradeSection.WARNINGS,
             UpgradeSection.REMOVED,
             UpgradeSection.ROOT_ENV,
-            UpgradeSection.FIELD_ERRORS
+            UpgradeSection.FIELD_ERRORS,
+            UpgradeSection.COLUMN
         }) {
             assertEquals("None found.", item(section, title).trim(), title + ":\n" + section);
         }

@@ -129,6 +129,31 @@ ALTER TABLE stop DROP COLUMN spot_dtype;                       -- 함께 있던 
 
 **3.0 의 동작:** 설정은 없습니다. `output = 'v2'` 는 2.x 가 쓰는 대로 씁니다.
 
+### enum 필드의 @column (@column on an enumeration field)
+
+**누구:** 타입이 enum 인 필드에 `@column`, `@col`, `@db` 를 적은 경우: `role: UserRole @column(ROLE_CD)`. JPA(Java·Kotlin,
+모든 아키텍처)는 셋 다, MyBatis 는 `@db` 만 해당합니다(`@column` 과 `@col` 은 이미 읽었습니다). DSL 에 없는 타입의
+필드(`Map<String,Object>`, `List<String>`), `@abstract` 부모의 필드, `@embeddable` 의 필드도
+같습니다. **보이는 것:** 컬럼이 적은 이름대로 `role_cd` 가 됩니다. 3.0 은 2.x 처럼 이 이름을 알림 없이 빼고
+`role` 에 저장했습니다. 엔티티나 `orm.xml`, 매퍼 XML, DDL, `schema.yml` 에 새 이름이 나오고, 옛 컬럼을 적은 `@Index` 는
+새 컬럼을 가리킵니다. `@embedded(prefix)` 로 넣은 값은 그대로 `prefix_role` 입니다.
+**할 일:** 새 코드를 실행하기 전에 컬럼 이름을 바꿉니다. `elcoreMigrationCheck` 가 하나씩 나열합니다.
+
+```sql
+-- PostgreSQL, Oracle
+ALTER TABLE member RENAME COLUMN role TO role_cd;
+-- H2
+ALTER TABLE member ALTER COLUMN role RENAME TO role_cd;
+-- SQL Server
+EXEC sp_rename 'member.role', 'role_cd', 'COLUMN';
+```
+
+`ddl { migration = 'flyway' }` 를 쓰면 다음 빌드가 이 이름 변경을 마이그레이션으로 쓰고, 값은 그대로 남습니다.
+`ddl-auto: update` 면 Hibernate 가 `role` 옆에 빈 `role_cd` 를 추가해 모든 행이 역할 없는 행으로 읽힙니다. 먼저 이름을 바꾸세요.
+`validate` 면 그 컬럼이 생길 때까지 애플리케이션이 시작되지 않습니다. 직접 쓴 SQL(네이티브 쿼리, `@formula`, 포트의 SQL,
+뷰)도 `role_cd` 로 고칩니다. **3.0 의 동작:** 필드에서 그 표기를 빼거나, 지금 컬럼의 이름을 적습니다:
+`@column(role)`.
+
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 
 **누구:** `states:` 와 서비스(`@expose` 또는 `@service`)가 있는 레이어드 엔티티(JPA, MyBatis, MongoDB; Java, Kotlin)
@@ -308,6 +333,7 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.
+- `@jpa:Enumerated(STRING)` 이 컴파일됩니다: 3.0 코드가 `EnumType` 을 import 합니다.
 - MyBatis·MongoDB: `@expose` 가 끌어낸 검색 조건 중 그 모드가 적용할 수 없는 것은 경고 없이 빠집니다. 생성 파일은
   같습니다(#408).
 - MongoDB: 빌드를 멈추던 반대편 일대일(`card: Card @OneToOne(mappedBy="holder")`)이 있는 모델이 이제 빌드됩니다.
@@ -533,6 +559,7 @@ elasticore:
 | 서비스·리포지토리가 생기는 엔티티 | 키가 있으면 `XxxRepository`, `@template`·`@searchable` DTO 가 있으면 `XxxCoreService`·`XxxService`·컨트롤러까지 (`@service`·`@expose` 없이도) | `@expose`(컨트롤러까지), `@service`(컨트롤러 없이), `@repository`(리포지토리와 `helper.getXxx()` 만, 3.0.261113-rc13 부터) 를 적은 엔티티만 | 그 엔티티의 줄에 `@expose` 를 적습니다(2.x 처럼 컨트롤러까지 - 고치지 않은 컨트롤러는 3.0 것으로 바뀝니다). 직접 쓴 코드가 `helper.getXxx()` 로만 읽고 쓰는 엔티티는 `@repository` - 서비스·API 없음. 아무것도 적지 않으면 그 엔티티의 2.x 서비스·리포지토리는 쓰는 곳이 없어질 때 지워집니다 |
 | `@expose` 도 `@service` 도 없는 엔티티의 CoreService `findBySearch(searchDTO)` 와 `POST .../search` | `List` 와 JSON 배열 - 찾은 행 전부 (`@pageable` 이 있거나 검색 DTO 에 `pageSize` 가 있을 때만 `Page`). `@expose` 나 `@service` 가 있으면 2.x 도 `Page` | 엔티티에 `@expose` 나 `@service` 를 적고 나면(윗줄) `Page`, 응답은 행이 `content` 에 든 페이지 객체 | 행이 전부 필요한 곳은 `List` 를 돌려주는 `listBySearch(searchDTO)` 를 부릅니다. `findBySearch(...)` 의 반복문이나 `.stream()` 은 그대로 컴파일되면서 첫 페이지만 봅니다. 배열을 읽는 클라이언트가 있으면 컨트롤러의 `search` 가 서비스의 `listBySearch(searchDTO)` 를 돌려주게 합니다(`hexagonal` 에서는 컨트롤러가 쓰는 유스케이스에 이 메서드가 없으므로 서비스를 주입합니다). 부르는 줄과 해당 컨트롤러는 `elcoreMigrationCheck` 가 알려 줍니다(3.1.0 부터, 엔티티에 표시를 적은 뒤) |
 | env.yml 에 `table.prefix: el_` 이 있고 `@table(note)` 를 쓴 엔티티 | `@table` 이름 앞에 접두어: `el_note` (`@table(el_def)` 는 `el_el_def`) | 3.0.261116-rc16 부터 같음. 3.0.261115-rc15 까지의 v3 는 `@table` 이름만 썼음(`note`): 실행 중 `relation "note" does not exist` | 할 일 없음. 그 버전 때문에 `@table` 을 접두어까지 넣어 고쳤다면(`@table(el_note)`) 되돌립니다(`@table(note)`). 접두어로 시작하는 `@table` 과 그 테이블 이름(`el_el_...`, 2.x DB 라면 맞는 이름)은 `elcoreMigrationCheck` 가 알려 주고, 빌드는 경고하지 않습니다 |
+| enum 필드의 `@column` (`@col`·`@db`) | 읽지 않음: 컬럼은 필드 이름 `role` | 3.1.0 부터 적은 이름의 컬럼 `role_cd` | 3.0 코드를 실행하기 전에 컬럼 이름을 바꾸거나 그 표기를 뺍니다(위의 "enum 필드의 @column"). `elcoreMigrationCheck` 가 "Also" 절에 나열합니다 |
 | `clob`·`blob`, 또는 손으로 넣은 `@Lob` | `clob` 은 매핑되지 않음(`text` 를 씀) | 3.0.261116-rc16 부터 행 안의 긴 문자열·바이트(PostgreSQL text·bytea). 3.0.261115-rc15 까지는 `@Lob`: PostgreSQL 은 값을 따로 두고 컬럼에 번호(oid)만 남기며, `ddl-auto: validate` 는 `text` 컬럼을 거절 | PostgreSQL 에서 `String` 에 손으로 넣은 `@Lob` 은 지우고, 그동안 쓰인 행은 text 컬럼으로 옮깁니다(`lo_get(oid)`) |
 | 키를 받는 엔티티 생성자 | `new Order(id)` | 없음 (기본 생성자만) | 연관에 넣을 참조는 `repository.getReferenceById(id)`, 테스트 데이터는 기본 생성자와 setter 로 만듭니다 |
 | 키가 있는 `@abstract` 엔티티 | 추상 `@Entity` (키가 없을 때만 `@MappedSuperclass`). 서비스가 있으면 매퍼의 `new X()` 가 컴파일되지 않음 | `@MappedSuperclass`: 테이블이 없고, 그 리포지토리는 시작되지 않음 ("Not a managed type") | 다형성으로 읽는 루트라면 `@abstract(entity)` 로 적으세요. `@jpa:Inheritance` 가 유지되고 생성은 없습니다 |

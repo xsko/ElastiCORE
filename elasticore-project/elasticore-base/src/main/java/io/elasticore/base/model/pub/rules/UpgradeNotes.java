@@ -30,6 +30,11 @@ public final class UpgradeNotes {
         SERVICE_HOOK,
         /** An @OneToOne(mappedBy) side the v3 JPA code maps without a column (issue 407). */
         INVERSE_ONE_TO_ONE,
+        /**
+         * An enumeration field whose @column 3.0 did not read: key [domain] Entity.field, value the column it was in
+         * TAB the one it is in now.
+         */
+        NAMED_COLUMN,
         /** A layered entity whose states: are written in its CoreService (issue 320). */
         LAYERED_LIFECYCLE,
         /** A search DTO field whose @search(words: ...) MyBatis or MongoDB now applies (issue 410): value mode TAB paths. */

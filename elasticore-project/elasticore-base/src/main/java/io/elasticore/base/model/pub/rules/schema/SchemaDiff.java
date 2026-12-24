@@ -79,6 +79,11 @@ public final class SchemaDiff {
     }
 
     public static List<Change> between(Schema before, Schema after) {
+        return between(before, after, java.util.Collections.<String[]>emptyList());
+    }
+
+    /** {@code renamed}: the columns the generator calls otherwise now, {name, name before} - renamed, not made again. */
+    public static List<Change> between(Schema before, Schema after, List<String[]> renamed) {
         List<Change> out = new ArrayList<Change>();
         int now = after.oracleVersion();
 
@@ -177,7 +182,8 @@ public final class SchemaDiff {
                     out,
                     sqlServer ? before.takenOver() : java.util.Collections.<String>emptySet(),
                     before.oracleVersion(),
-                    now);
+                    now,
+                    renamed);
             if (!old.primaryKey().equals(t.primaryKey())) {
                 out.add(new Change(String.format("the key of %s is now (%s), was (%s) - change it by hand",
                         t.name, String.join(", ", t.primaryKey()), String.join(", ", old.primaryKey())), false));
@@ -228,9 +234,19 @@ public final class SchemaDiff {
      * the history is not for SQL Server. {@code was}, {@code now}: the Oracle
      * versions the state's tables and the model's are for.
      */
-    private static void columns(Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
+    private static void columns(
+            Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now, List<String[]> renamed) {
+        Set<String> kept = new java.util.HashSet<String>();
         for (Column c : t.columns()) {
             Column o = old.column(c.name);
+            String former = o == null ? former(old, t, c, renamed) : null;
+            if (former != null) {
+                Change ch = new Change(String.format("%s.%s is now called %s", t.name, former, c.name), true);
+                for (Database db : Database.values()) ch.sql(db, db.renameColumn(t.name, former, c.name));
+                out.add(ch);
+                kept.add(former);
+                o = old.column(former).named(c.name).comment(old.column(former).comment);
+            }
             if (o == null) {
                 if (c.nullable || c.identity) {
                     Change ch = new Change("column " + t.name + "." + c.name, true);
@@ -310,12 +326,24 @@ public final class SchemaDiff {
             }
         }
         for (Column o : old.columns()) {
-            if (t.column(o.name) != null) continue;
+            if (t.column(o.name) != null || kept.contains(o.name)) continue;
             Change ch = new Change(String.format("%s.%s is no longer in the model - drop it once its values are not needed",
                     t.name, o.name), false);
             for (Database db : Database.values()) ch.sql(db, db.dropColumn(t.name, o.name));
             out.add(ch);
         }
+    }
+
+    /** What the table still calls a column that is renamed; null for a new one. A key's is left to change by hand. */
+    private static String former(Table old, Table t, Column c, List<String[]> renamed) {
+        for (String[] names : renamed) {
+            String was = names[1];
+            if (names[0].equals(c.name)
+                    && old.column(was) != null
+                    && t.column(was) == null
+                    && !old.primaryKey().contains(was)) return was;
+        }
+        return null;
     }
 
     /**

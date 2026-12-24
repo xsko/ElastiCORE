@@ -85,6 +85,13 @@ final class MigrationSquash {
         this.record = readRecord(this.projectRoot);
     }
 
+    private List<String[]> renamed = new ArrayList<String[]>();
+
+    /** The columns the generator calls otherwise now, as a migration renames them (DdlRun.renamed). */
+    void renamed(List<String[]> columns) {
+        this.renamed = columns;
+    }
+
     /** Why nothing was changed; empty when it was, or when there was nothing to do. */
     List<String> problems() {
         return problems;
@@ -143,7 +150,7 @@ final class MigrationSquash {
         String from = was == null ? NONE : hash(was);
         String to = stateHash(stateFile);
 
-        List<SchemaDiff.Change> changes = SchemaDiff.between(base, now);
+        List<SchemaDiff.Change> changes = SchemaDiff.between(base, now, renamed);
         Map<File, String> mine = new LinkedHashMap<File, String>();
         List<File> old = new ArrayList<File>();
         Set<Database> changed = new LinkedHashSet<Database>();

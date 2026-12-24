@@ -26,6 +26,12 @@ class StoredInDocuments implements Stored {
     }
 
     @Override
+    public Object named(String table, String keyField, Object key, String name) {
+        Document found = mongo.getCollection(table).find(Filters.eq("_id", key)).first();
+        return found == null ? null : found.get(name);
+    }
+
+    @Override
     public List<Map<String, Object>> linesOf(Object orderId) {
         return members("orders", orderId, "lines", "lineId");
     }

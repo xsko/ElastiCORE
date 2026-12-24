@@ -569,6 +569,69 @@ public class DdlMigrationTest {
         return out;
     }
 
+    /**
+     * An enumeration's column was the field's name until 3.1, whatever @column said: a history that has it so is the
+     * same as one of the model without the word. The values move with the column, NOT NULL and all.
+     */
+    @Test
+    public void theColumnOfAnEnumerationIsRenamedWithItsValues() throws Exception {
+        String enums = "enumeration:\n  Grade:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n"
+                + "    enum:\n      GOLD: GLD\n      IRON: IRN\n";
+        String was = V1.replace("grade: int", "grade: Grade!\n      former: Grade @unique") + enums;
+        String now =
+                V1.replace("grade: int", "grade: Grade! @column(GRADE_CD)\n      former: Grade @unique @db(FORMER_CD)")
+                        + enums;
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            File project = project(was, mode);
+            System.setProperty(DdlConfig.DATABASES, "h2,postgresql,oracle,sqlserver");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            File migration = new File(project, "src/main/resources/db/migration");
+            // MyBatis read @column before 3.1, and not @db: there, only the second is called otherwise.
+            boolean jpa = mode.equals("jpa");
+            String change = change(project, now, "20260102000000");
+            String[] oracles = new File(migration, "oracle").list();
+            Arrays.sort(oracles);
+            String after = oracles[1];
+            if (jpa) {
+                assertTrue(change.contains("\nALTER TABLE customer ALTER COLUMN grade RENAME TO grade_cd;\n"), change);
+                assertFalse(change.contains("REVIEW"), change);
+            }
+            assertTrue(change.contains("\nALTER TABLE customer ALTER COLUMN former RENAME TO former_cd;\n"), change);
+            // Its unique index goes with it: JPA's DDL names one by the column, MyBatis' by the field.
+            String index = jpa ? "uk_customer_former_cd" : "uk_customer_former";
+            assertTrue(change.contains("\nDROP INDEX uk_customer_former;\n"), change);
+            assertTrue(change.contains("\nCREATE UNIQUE INDEX " + index + " ON customer (former_cd);\n"), change);
+            assertFalse(change.contains("DROP COLUMN former"), change);
+            String oracle = read(new File(migration, "oracle/" + after));
+            assertTrue(oracle.contains("\nALTER TABLE customer RENAME COLUMN former TO former_cd;\n"), oracle);
+            String postgresql = read(new File(migration, "postgresql/" + after));
+            assertTrue(postgresql.contains("\nALTER TABLE customer RENAME COLUMN former TO former_cd;\n"), postgresql);
+            String sqlServer = read(new File(migration, "sqlserver/" + after));
+            assertTrue(sqlServer.contains("\nEXEC sp_rename 'customer.former', 'former_cd', 'COLUMN';\n"), sqlServer);
+
+            try (Connection c =
+                    DriverManager.getConnection("jdbc:h2:mem:enum" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+                execute(c, read(new File(migration, "h2/V20260101000000__init.sql")));
+                try (Statement st = c.createStatement()) {
+                    st.execute("INSERT INTO customer (name, grade, former) VALUES ('Kim', 'GLD', 'IRN')");
+                }
+                execute(c, change);
+                try (Statement st = c.createStatement();
+                        ResultSet r = st.executeQuery("SELECT * FROM customer")) {
+                    assertTrue(r.next());
+                    assertEquals("IRN", r.getString("former_cd"));
+                    if (jpa) assertEquals("GLD", r.getString("grade_cd"));
+                }
+            }
+            // The state says the new names: nothing is left to change.
+            System.setProperty("elasticore.ddl.now", "20260103000000");
+            run(project);
+            assertEquals(2, new File(migration, "h2").list().length);
+        }
+    }
+
     @Test
     public void turningOracle23OnIsAMigrationOfOraclesBooleanColumnsAlone() throws Exception {
         File project = project(V1.replace("      grade: int\n", "      grade: int\n      vip: boolean\n"));

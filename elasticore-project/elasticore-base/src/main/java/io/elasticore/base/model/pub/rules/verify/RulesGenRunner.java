@@ -1152,6 +1152,8 @@ public final class RulesGenRunner {
         for (String p : io.elasticore.base.model.pub.rules.graphql.GraphQlSettings.problems(allModels)) {
             io.elasticore.base.model.pub.rules.ModelCheck.fail(p);
         }
+        // What @column names on an enumeration, which the code 2.x generates does not read.
+        if (v3 || kotlin) runner.namedColumns = NamedColumns.read(allModels);
         // After the context map, which reads the model as the DSL wrote it. The naming dictionary first: the
         // identity of a reference and a blind index are kept in columns named after others. A client names no
         // column, but its run writes schema.yml and the semantic model as the server's does.
@@ -2936,6 +2938,9 @@ public final class RulesGenRunner {
     /** The names of the build's elasticore { naming }; null without one, and for the code 2.x generates. */
     private io.elasticore.base.model.pub.rules.naming.PhysicalNames physicalNames;
 
+    /** The columns @column names on an enumeration, and what they were called before 3.1. */
+    private NamedColumns namedColumns;
+
     /** The project's DDL setting (the build's elasticore { ddl }), read once. */
     private io.elasticore.base.model.pub.rules.schema.DdlConfig projectDdl;
     private final List<DdlRun.Part> ddlParts = new ArrayList<DdlRun.Part>();
@@ -3093,6 +3098,7 @@ public final class RulesGenRunner {
             write(String.format("    %-12s %s", "ddl", out.relativePath()), out, content);
         });
         run.names(physicalNames);
+        if (namedColumns != null) run.renamed(namedColumns.renamed());
         // In the build directory; elcoreValidate and the migration check write none.
         if (erd && preview == null) {
             String dir = System.getProperty(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD_DIR);
@@ -6753,6 +6759,13 @@ public final class RulesGenRunner {
         // A project 2.x generated gets its first 3.0 build; one 3.x generated is told what 3.1 changes (issue 406).
         if (runner.upgradeBases != null) {
             preview.firstThreeZeroBuild();
+            List<String> columns = UpgradeSection.renamedColumns(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                    io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.NAMED_COLUMN));
+            if (!columns.isEmpty()) {
+                preview.note("2.x does not read `@column` on an enumeration field, and the 3.0 code does: rename these"
+                        + " in the database before it runs, and in SQL you wrote yourself (" + UpgradeSection.GUIDE
+                        + ", \"" + UpgradeSection.COLUMN + "\") - " + String.join("; ", columns) + ".");
+            }
         } else {
             try {
                 preview.upgrade(runner.upgradeSection(basePath, warned, notices).render());
@@ -6884,6 +6897,8 @@ public final class RulesGenRunner {
         for (String n : notices) s.notices.add(n.trim());
         s.inverseOneToOnes.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.INVERSE_ONE_TO_ONE));
+        s.namedColumns.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.NAMED_COLUMN));
         s.lifecycles.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.LAYERED_LIFECYCLE));
         s.wordsSearches.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(

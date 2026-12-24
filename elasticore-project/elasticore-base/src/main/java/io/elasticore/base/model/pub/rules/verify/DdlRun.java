@@ -110,6 +110,13 @@ final class DdlRun {
         this.names = given;
     }
 
+    /** The columns the generator calls otherwise since 3.1 (NamedColumns): a migration renames them. */
+    private List<String[]> renamed = new ArrayList<String[]>();
+
+    void renamed(List<String[]> columns) {
+        this.renamed = columns;
+    }
+
     private boolean upperCase() {
         return names != null && names.upperCase();
     }
@@ -158,6 +165,7 @@ final class DdlRun {
      */
     void squash(DdlConfig project) throws IOException {
         MigrationSquash squash = new MigrationSquash(new File(projectRoot), version(), upperCase());
+        squash.renamed(renamed);
         boolean any = false;
         for (Group g : groups(project).values()) {
             if (!g.migration) continue;
@@ -697,7 +705,7 @@ final class DdlRun {
         }
 
         String version = version();
-        List<SchemaDiff.Change> changes = SchemaDiff.between(cased(state), cased(schema));
+        List<SchemaDiff.Change> changes = SchemaDiff.between(cased(state), cased(schema), renamed);
         Map<File, String> planned = new LinkedHashMap<File, String>();
         for (Database db : g.databases) {
             File vendorDir = new File(dir, db.id);

@@ -29,6 +29,7 @@ final class UpgradeSection {
     static final String HOOKS = "CoreService: searchCondition and shown";
     static final String GRPC = "gRPC client: the DTO classes again";
     static final String ONE_TO_ONE = "@OneToOne(mappedBy) under JPA: the inverse column";
+    static final String COLUMN = "@column on an enumeration field";
     static final String LIFECYCLE = "Layered states: commands and read-only fields";
     static final String NESTED = "Nested rows for the holder's readers";
     static final String EMBEDDED = "Embedded values in layered JPA DTOs";
@@ -56,6 +57,7 @@ final class UpgradeSection {
     final List<String> rootEnvs = new ArrayList<String>();
     final List<String> notices = new ArrayList<String>();
     final Map<String, String> inverseOneToOnes = new LinkedHashMap<String, String>();
+    final Map<String, String> namedColumns = new LinkedHashMap<String, String>();
     final Map<String, String> lifecycles = new LinkedHashMap<String, String>();
     final Map<String, String> wordsSearches = new LinkedHashMap<String, String>();
     final Map<String, String> grpcClients = new LinkedHashMap<String, String>();
@@ -75,6 +77,7 @@ final class UpgradeSection {
                 || !rootEnvs.isEmpty()
                 || !notices.isEmpty()
                 || !inverseOneToOnes.isEmpty()
+                || !namedColumns.isEmpty()
                 || !lifecycles.isEmpty()
                 || !wordsSearches.isEmpty()
                 || !grpcClients.isEmpty()
@@ -124,6 +127,13 @@ final class UpgradeSection {
                     + " key column of `" + (v.length > 1 ? v[1] : "") + "`");
         }
         item(b, ONE_TO_ONE, "Copy the data to the owning side before you drop the old column:", inverse);
+
+        item(
+                b,
+                COLUMN,
+                "The columns are called as the DSL names them now - rename them in the database before the new code"
+                        + " runs (a Flyway migration of `ddl { migration }` does), and in SQL you wrote yourself:",
+                renamedColumns(namedColumns));
 
         List<String> moves = new ArrayList<String>();
         for (Map.Entry<String, String> en : lifecycles.entrySet()) {
@@ -222,6 +232,16 @@ final class UpgradeSection {
                 .append(": contract tests (`testCode: contract`) gain cases; fewer search"
                         + " warnings under MyBatis and MongoDB.\n");
         return b.toString();
+    }
+
+    /** The columns NamedColumns recorded, a line each. */
+    static List<String> renamedColumns(Map<String, String> recorded) {
+        List<String> out = new ArrayList<String>();
+        for (Map.Entry<String, String> en : recorded.entrySet()) {
+            String[] v = en.getValue().split("\t", -1);
+            out.add("`" + en.getKey() + "`: column `" + v[0] + "` is now `" + v[1] + "`");
+        }
+        return out;
     }
 
     private static void item(StringBuilder b, String title, String what, List<String> items) {

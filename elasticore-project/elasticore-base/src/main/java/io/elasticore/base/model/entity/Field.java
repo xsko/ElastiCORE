@@ -29,6 +29,12 @@ public class Field implements ModelComponent {
      */
     public static final String PHYSICAL_TABLE = "naming$table";
 
+    /**
+     * The column @column (@col, @db) names on a field whose type is none of the DSL's own, an enumeration above all.
+     * Set for the 3.0 code only (NamedColumns): the code 2.x generates keeps such a field in the column of its name.
+     */
+    public static final String NAMED_COLUMN = "named$column";
+
     private ComponentIdentity identity;
 
     private String name;
@@ -166,8 +172,7 @@ public class Field implements ModelComponent {
         String physical = getAnnotationValue(PHYSICAL_COLUMN);
         if (physical != null) return physical;
 
-        if(!this.typeInfo.isBaseType())
-            return null;
+        if (!this.typeInfo.isBaseType()) return getAnnotationValue(NAMED_COLUMN);
 
         String dbColumnName = getAnnotationValue(EntityAnnotation.COLUMN_NAME);
         if(dbColumnName!=null)

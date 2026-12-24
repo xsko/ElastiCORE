@@ -129,6 +129,31 @@ ALTER TABLE stop DROP COLUMN spot_dtype;                       -- and the column
 
 **The 3.0 behaviour:** no setting. `output = 'v2'` writes what 2.x writes.
 
+### @column on an enumeration field
+
+**Who:** a field whose type is an enumeration with `@column`, `@col` or `@db`: `role: UserRole @column(ROLE_CD)`. Under JPA
+(Java or Kotlin, any architecture) with any of the three; under MyBatis with `@db`, as it read `@column` and `@col` already. The
+same for a field of a type the DSL does not have (`Map<String,Object>`, `List<String>`), of an `@abstract` parent, and of an
+`@embeddable`. **What you see:** the column is the one you named, `role_cd`; 3.0, like 2.x, left the name out without a word and
+kept the field in `role`. The entity or `orm.xml`, the mapper XML, the DDL and `schema.yml` say the new name, and an `@Index` that
+named the old column names the new one. Under `@embedded(prefix)` nothing changes: `prefix_role`.
+**What to do:** rename the column before the new code runs. `elcoreMigrationCheck` lists each one.
+
+```sql
+-- PostgreSQL, Oracle
+ALTER TABLE member RENAME COLUMN role TO role_cd;
+-- H2
+ALTER TABLE member ALTER COLUMN role RENAME TO role_cd;
+-- SQL Server
+EXEC sp_rename 'member.role', 'role_cd', 'COLUMN';
+```
+
+With `ddl { migration = 'flyway' }` the next build writes that rename as a migration, and the values stay. With
+`ddl-auto: update` Hibernate would add `role_cd` empty beside `role`, and every row read as if it had no role: rename first. With
+`validate` the application does not start until the column is there. SQL you wrote yourself - a native query, a `@formula`, a
+port's SQL, a view - has to say `role_cd` too. **The 3.0 behaviour:** take the word off the field, or name the column it has:
+`@column(role)`.
+
 ### Layered states: commands and read-only fields
 
 **Who:** a layered entity (JPA, MyBatis or MongoDB; Java or Kotlin) with `states:` and a service (`@expose` or `@service`)
@@ -308,6 +333,7 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.
+- `@jpa:Enumerated(STRING)` compiles: the 3.0 code imports `EnumType`.
 - MyBatis and MongoDB: a search condition `@expose` derived that the mode cannot apply is left out without a warning; the
   generated files are the same (#408).
 - MongoDB: a model with an inverse one-to-one (`card: Card @OneToOne(mappedBy="holder")`) that stopped the build now builds;
@@ -533,6 +559,7 @@ show up at compile or test time. They are what actually came up when moving a pr
 | Entities that get a service and repository | `XxxRepository` if it has a key; if it has a `@template` or `@searchable` DTO, also `XxxCoreService`, `XxxService` and the controller (even without `@service` or `@expose`) | Only entities that declare `@expose` (up to the controller), `@service` (without a controller) or `@repository` (the repository and `helper.getXxx()` only, from 3.0.261113-rc13) | Write `@expose` on that entity's line (up to the controller as in 2.x - a controller you did not edit is replaced by the 3.0 one). An entity your code only reads and writes through `helper.getXxx()` takes `@repository` - no service, no API. If you write none of them, that entity's 2.x service and repository are deleted when nothing uses them any more |
 | CoreService `findBySearch(searchDTO)` and `POST .../search` of an entity with neither `@expose` nor `@service` | A `List` and a JSON array - every row found (a `Page` only where it has `@pageable`, or its search DTO a `pageSize`). With `@expose` or `@service` 2.x answers a `Page` too | Once the entity has `@expose` or `@service` (the row above): a `Page`, and a page object with the rows in `content` | Where you need every row, call `listBySearch(searchDTO)`, which returns the `List`. A loop or `.stream()` on `findBySearch(...)` still compiles and sees the first page only. For clients that read the array, let the controller's `search` answer the service's `listBySearch(searchDTO)` (in `hexagonal` the controller's use case does not have it: inject the service). `elcoreMigrationCheck` lists the lines that call it and the controllers (3.1.0, once the entity has the mark) |
 | `@table(note)` with `table.prefix: el_` in env.yml | The prefix before the `@table` name: `el_note` (and `@table(el_def)` is `el_el_def`) | The same from 3.0.261116-rc16. v3 up to 3.0.261115-rc15 used the `@table` name alone (`note`): `relation "note" does not exist` at run time | Nothing. If you rewrote `@table` with the prefix for those versions (`@table(el_note)`), write it back (`@table(note)`): `elcoreMigrationCheck` lists each `@table` that starts with the prefix and the table it maps to (`el_el_...`, right for a 2.x database); the build says nothing |
+| `@column` (`@col`, `@db`) on an enumeration field | Not read: the column is the field's name, `role` | From 3.1.0 the column it names, `role_cd` | Rename the column before the 3.0 code runs, or take the word off ("@column on an enumeration field" above). `elcoreMigrationCheck` lists them under "Also" |
 | `clob` / `blob`, or a `@Lob` you added by hand | `clob` was not mapped (use `text`) | From 3.0.261116-rc16, long text / binary in the row (text / bytea on PostgreSQL). Up to 3.0.261115-rc15 a `@Lob`: PostgreSQL keeps the value apart and the column holds its number (oid); `ddl-auto: validate` refuses a `text` column | Remove a `@Lob` you added to a `String` on PostgreSQL, and move the rows it wrote (`lo_get(oid)`) into the text column |
 | Entity constructor that takes the key | `new Order(id)` | None (default constructor only) | For a reference to put into an association, use `repository.getReferenceById(id)`; build test data with the default constructor and setters |
 | `@abstract` entity with a key | An abstract `@Entity` (only one without a key is a `@MappedSuperclass`); with a service, the mapper's `new X()` does not compile | `@MappedSuperclass`: no table, and a repository for it cannot start ("Not a managed type") | For a root read polymorphically, write `@abstract(entity)`, which keeps `@jpa:Inheritance` and has no create |

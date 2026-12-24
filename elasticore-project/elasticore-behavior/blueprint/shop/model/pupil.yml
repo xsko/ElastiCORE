@@ -1,0 +1,30 @@
+enumeration:
+  Level:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(3)
+      name: string(20)
+    enum:
+      FIRST:  FST,First
+      SECOND: SND,Second
+
+entity:
+  Enrolled:
+    meta: entity @abstract -- an inherited enumeration in a column of a name of its own
+    fields:
+      entry: Level @column(ENTRY_CD)
+
+  Seat:
+    meta: entity @embeddable -- and one in a value object
+    fields:
+      row:  Level @column(ROW_CD)
+      note: string(20)
+
+  Pupil:
+    meta: entity @root @editable @expose(20) @extend(Enrolled) @Index(name="ix_pupil_level", columnList="LEVEL_CD") -- enumerations in columns the model names
+    fields:
+      pupilId: long @id @sequence
+      name:    string(50)
+      level:   Level @column(LEVEL_CD) @search(eq)
+      former:  Level @col(FORMER_CD) @search(eq)
+      seat:    Seat @Embedded

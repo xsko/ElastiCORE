@@ -993,12 +993,12 @@ postPostId: number;
 ### 2.6 JPA 컬럼 매핑
 
 #### @Column / @col / @db
-데이터베이스 컬럼 매핑. 미지정시 필드명을 snake_case 자동 변환.
+컬럼 이름입니다. 적지 않으면 필드 이름을 snake_case 로 바꿔 씁니다. 세 낱말은 뜻이 같고, 컬럼 하나에 저장하는 필드면 모두 쓸 수 있습니다. enum 필드는 3.1.0 부터입니다(그전 JPA 코드는 필드 이름의 컬럼에 저장했고, 2.x 코드는 지금도 그렇습니다).
 ```yaml
-postNo: string(5) @Column(name="post_no", length=5)
-username: string @col(unique=true)
+postNo: string(5)! @column(post_no) @unique
+role: UserRole @column(ROLE_CD)
 ```
-매개변수: `name`, `length`, `unique`, `nullable`
+이름만 정합니다. 길이는 `string(5)`, 유일 제약은 `@unique`, `NOT NULL` 은 `!` 로 적습니다. `@embedded(prefix)` 로 넣은 값 객체의 컬럼은 접두어와 필드 이름이고(`prefix_role`), 값 객체 필드에 적은 `@column` 은 쓰지 않습니다. 명명 사전(env 가이드 9-3)을 켰을 때만 그 이름이 접두어 뒤에 붙습니다.
 
 #### @columnDef('xxx') / @jdbcType('XXX')
 > **Since: 2.2.260421-4**

@@ -28,6 +28,57 @@ public class SchemaDiffTest {
         return changes.get(0);
     }
 
+    /** {name, name before}: the column keeps its values and what else changes of it is a change of its own. */
+    @Test
+    public void aColumnCalledOtherwiseIsRenamed() {
+        List<String[]> renamed = Collections.singletonList(new String[] {"grade_cd", "grade"});
+        Column was =
+                Column.of("grade", ColumnType.TEXT).length(3).nullable(false).ascii(true);
+        Column now = was.named("grade_cd").nullable(false);
+        List<SchemaDiff.Change> changes = SchemaDiff.between(of(was), of(now), renamed);
+        assertEquals(1, changes.size(), changes.toString());
+        assertTrue(changes.get(0).safe);
+        assertEquals("item.grade is now called grade_cd", changes.get(0).description);
+        assertEquals(
+                Collections.singletonList("ALTER TABLE item ALTER COLUMN grade RENAME TO grade_cd"),
+                changes.get(0).sql(Database.H2));
+        assertEquals(
+                Collections.singletonList("EXEC sp_rename 'item.grade', 'grade_cd', 'COLUMN'"),
+                changes.get(0).sql(Database.SQLSERVER));
+        for (Database db : new Database[] {Database.ORACLE, Database.POSTGRESQL}) {
+            assertEquals(
+                    Collections.singletonList("ALTER TABLE item RENAME COLUMN grade TO grade_cd"),
+                    changes.get(0).sql(db));
+        }
+
+        // Longer and optional too: after the rename, by the new name.
+        changes = SchemaDiff.between(of(was), of(now.length(5).nullable(true)), renamed);
+        assertEquals(3, changes.size(), changes.toString());
+        assertEquals(
+                Collections.singletonList("ALTER TABLE item ALTER COLUMN grade_cd TYPE VARCHAR(5)"),
+                changes.get(1).sql(Database.POSTGRESQL));
+        assertEquals("item.grade_cd may now be empty", changes.get(2).description);
+
+        // A new column beside the old one, which another field has now; one the state has by its name; a table without
+        // it.
+        assertEquals(
+                "column item.grade_cd",
+                SchemaDiff.between(of(was), of(was, now), renamed).get(0).description);
+        assertTrue(SchemaDiff.between(of(now), of(now), renamed).isEmpty());
+        assertEquals(
+                "column item.grade_cd",
+                SchemaDiff.between(of(), of(now), renamed).get(0).description);
+
+        // A column of the key is changed by hand, as before.
+        Schema keyed = of(was);
+        keyed.table("item").primaryKey("grade");
+        Schema after = of(now);
+        after.table("item").primaryKey("grade_cd");
+        for (SchemaDiff.Change c : SchemaDiff.between(keyed, after, renamed)) {
+            assertFalse(c.description.contains("now called"), c.description);
+        }
+    }
+
     @Test
     public void whatANameTakenOverChangesIsSaidAndWaitsWhereItMatters() {
         // An index and a key the state took over; the column they are on changes.

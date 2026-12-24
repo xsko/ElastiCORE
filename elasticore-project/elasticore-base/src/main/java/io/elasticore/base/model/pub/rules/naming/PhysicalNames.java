@@ -239,7 +239,7 @@ public final class PhysicalNames {
         boolean base = f.getTypeInfo().isBaseType();
         String today = base ? StringUtils.camelToSnake(f.getName()) : spring(f.getName());
         if (explicit != null) {
-            // JPA's @Column of an enumeration takes no name from the DSL without a dictionary.
+            // The JPA code kept an enumeration in the column of the field's name until 3.1 (NamedColumns).
             before.put(f, base ? Collections.singletonList(explicit) : Arrays.asList(explicit, today));
             keep(f, explicit);
             return;

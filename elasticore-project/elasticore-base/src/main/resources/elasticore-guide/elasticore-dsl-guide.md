@@ -286,7 +286,7 @@ YAML read each of them differently. The annotation guide explains the reasons in
 | `@OneToMany(mappedBy="field")` | The other side's field that holds the key. schema.yml shows it as `@relation(mappedBy="field")`, which the DSL does not read |
 | `@fetchjoin` | Applies JOIN FETCH automatically (prevents N+1) |
 | `@notaudited` | Excluded from auditing |
-| `@Column(name="col", length=n)` | JPA column mapping |
+| `@column(name)` | The column's name (also `@col`, `@db`) - of an enumeration field too since 3.1.0. The name only: `@unique`, `!` and `string(n)` say the rest |
 | `@env:annotationName` | Refers to an annotation defined in env.yml |
 
 ### Relation annotations

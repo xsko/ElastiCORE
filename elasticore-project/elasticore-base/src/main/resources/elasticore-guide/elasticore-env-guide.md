@@ -350,7 +350,7 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
   `elasticore.mybatis.database-id=false` - the generated mappers then page with `LIMIT/OFFSET`.
 - **Write**: insert (the DB-generated key is returned), update of all columns (except `@updatable(false)` columns - they keep the first value), and
   delete by key. With `@jpa:Version`, the same UPDATE compares the version and adds 1 - a stale version gives 409.
-- **enum**: stored with the same value as JPA (the code `N` with `@db(code)`, otherwise the name). Both ways can read the same table.
+- **enum**: with `@db(code)` stored as the code (`N`), as in JPA, so both ways can read the same table. Without it MyBatis stores the constant's name, and JPA does with `@jpa:Enumerated(STRING)` only - otherwise its position (0, 1, ...).
 - **Money, Quantity**: `money(10.2)` is an amount (DECIMAL) and `quantity` is a count (INTEGER), one column each - the same values as the JPA converter.
   The XML uses `MoneyTypeHandler` and `QuantityTypeHandler` of the runtime library by name.
 - **Value object (`@embeddable` + `@Embedded`)**: its fields are columns of the row (each with its own column name as in JPA; with `@embedded(work)` the name is prefixed,
@@ -1904,6 +1904,7 @@ Dependencies: `spring-boot-starter-flyway` (Boot 4; for Boot 3 it is `org.flyway
 | Length or precision increased | `ALTER COLUMN` - the syntax differs per DB (Oracle `MODIFY`; SQL Server drops the index briefly and recreates it) |
 | Required -> optional | `DROP NOT NULL` |
 | Relation, `@unique`, `@Index` added/removed | Foreign key or index added/removed |
+| `@column` given to an enumeration field that was kept under the field's own name (JPA) - or, on the upgrade to 3.1.0, read for the first time | The column is renamed and keeps its values. The `@column` of any other field changed: a new column, the old one for **review** - move the values, or write the rename yourself instead |
 | An `@Index` name another table now takes (the table renamed, a `table.prefix` added, the index moved) | The old table's index of that name is dropped first (`drop index uk_coverage_product_code of coverage - jp_coverage takes its name`), then made on the new table: PostgreSQL, Oracle and H2 hold an index name once per schema. It drops an index, not rows; the old table's `DROP TABLE` still waits for review (since 3.0.261125) |
 | Field or entity removed, type changed or narrowed, optional -> required, key changed | **Review**: as a comment at the end of the file - what can lose data or fail on existing rows |
 | `oracleVersion` set to 23 or later (or unset again) over Oracle tables | Oracle only, **review**: each boolean column copied into a new one of the other type, which takes its place (above) |
