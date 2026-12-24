@@ -129,13 +129,19 @@ final class GeneratedCache {
         boolean hasOld = old.isFile();
         TreeMap<String, String> entries = new TreeMap<String, String>();
         if (hasNew || hasOld) entries.putAll(read(Files.readAllBytes((hasNew ? file : old).toPath())));
-        // The attributes are written with the first base and left alone: a
-        // base deleted from beside them was there before.
-        boolean existed = hasNew || hasOld || new File(dir, ATTRIBUTES).isFile();
-        GeneratedCache cache = new GeneratedCache(file, entries, existed);
+        GeneratedCache cache = new GeneratedCache(file, entries, existsIn(projectRoot));
         if (hasNew && hasOld) cache.oldLeft = old;
         else if (hasOld) cache.renameFrom = old;
         return cache;
+    }
+
+    /**
+     * Whether the project has a base, or had one: the attributes are written with the first base and left alone, so a
+     * base deleted from beside them was there before.
+     */
+    static boolean existsIn(File projectRoot) {
+        File dir = new File(projectRoot.getAbsoluteFile(), DIR);
+        return new File(dir, NAME).isFile() || new File(dir, OLD_NAME).isFile() || new File(dir, ATTRIBUTES).isFile();
     }
 
     /** The base a project has, as it names it - the old name when that is the only one: for a message. */

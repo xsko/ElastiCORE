@@ -557,6 +557,16 @@ public class GeneratedMergeTest {
 
     @Test
     public void aTwoXProjectMovingToThreeZeroMergesItsEditsIntoTheNewCode() throws Exception {
+        movesWithItsEdits(true);
+    }
+
+    /** output = 'v2' of a 3.x release writes the same code, stamped by its own version. */
+    @Test
+    public void soDoesAProjectWhoseTwoXCodeAThreeXReleaseWrote() throws Exception {
+        movesWithItsEdits(false);
+    }
+
+    private void movesWithItsEdits(boolean stampedByTwoX) throws Exception {
         File project = project(CUSTOMER + ORDER, "jpa", "");
         System.setProperty("elasticore.rules.v2", "true");
         System.setProperty("elasticore.merge", "false");
@@ -564,7 +574,7 @@ public class GeneratedMergeTest {
         // As 2.x stamped them.
         try (Stream<Path> all = Files.walk(new File(project, "src/main/java").toPath())) {
             for (Path p : (Iterable<Path>) all::iterator) {
-                if (!p.toString().endsWith(".java")) continue;
+                if (!stampedByTwoX || !p.toString().endsWith(".java")) continue;
                 String s = read(p);
                 if (s.startsWith("//ecd:")) Files.write(p, twoXStamp(s).getBytes(StandardCharsets.UTF_8));
             }

@@ -536,6 +536,9 @@ The v3 service up to 3.0.261028-rc3 did not fetch them, so it read the associati
 
 ### Moving a project 2.x generated to the 3.0 code, step by step
 
+The 2.x code may be 2.x's own or what a 3.x release wrote with `output = 'v2'`. Up to 3.1.0-rc5 the second was not recognized: files you
+had edited stayed the 2.x code, still under their `//ecd:` line. For those, delete the file, build, and put your edit back.
+
 1. **Build as it is.** Keep `elasticore { output = 'v2' }` (or the 2.x task) and run `./gradlew build`: the starting point
    compiles and its tests pass. Commit it - the steps below are judged against it.
 2. **Check before you move** (from 3.0.261113-rc13): `./gradlew elcoreMigrationCheck` runs the first 3.0 build with nothing
