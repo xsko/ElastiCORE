@@ -556,6 +556,18 @@ public class LeftOutModulesTest {
         assertFalse(run(project, 0, "core", "app").contains("upgrade   :"));
     }
 
+    @Test
+    public void theDdlOfOneDomainIsTheProjects() throws Exception {
+        File project = project("jpa", "", "    ddl:\n      separate: true\n");
+        run(project, 0, "core", "app");
+        Map<String, String> whole = snapshot(project);
+        // elcoreDdl -Pdomain=base: app's tables are of a database of their own, whichever domain is asked for.
+        System.setProperty("elasticore.ddl.only", "true");
+        System.setProperty("elasticore.domain", "base");
+        String log = run(project, 0, "core", "app");
+        assertUnchanged(whole, project, log);
+    }
+
     // ---- the project ---------------------------------------------------------
 
     private static final String BLUEPRINT = "src/main/resources/blueprint/";

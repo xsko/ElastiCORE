@@ -1243,7 +1243,9 @@ public final class RulesGenRunner {
         if (Boolean.getBoolean("elasticore.ddl.only") || erd) {
             for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
                 String domainDirName = loader.domainDirNameOf(en.getKey());
-                if (domainFilter != null && !domainFilter.contains(domainDirName)) continue;
+                // The DDL and its history are the project's, whichever domain was asked for: written of one domain,
+                // the tables of another with a database of its own (ddl.separate) came into the project's.
+                if (domainFilter != null && (erd || squash) && !domainFilter.contains(domainDirName)) continue;
                 runner.domainRoot = loader.moduleRootOf(en.getKey());
                 for (ECoreModel m : loader.modelsOf(en.getKey())) {
                     runner.currentModel = m;
