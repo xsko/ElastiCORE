@@ -1068,6 +1068,9 @@ public void fetch(FileFetchReq request, StreamObserver<FileChunk> responseObserv
   the message, with no copy per message.
 - The server stub keeps its signature - the observer already takes many messages - and calls `onNext` for each one
   before `onCompleted`.
+- `grpc.<service>.deadline-ms` counts for the whole stream, from the call to its last message: messages that keep coming do not extend it. For a
+  large file leave it `0`, or give it the time the whole transfer may take. When other calls need a short one, put the stream on a port of its own.
+- Read the `Iterator` to its end. A stream left half-read stays open until the server ends it or the deadline passes.
 - Client streaming and bidirectional streaming are not read: `stream` is taken on the return type only.
 - `stream` on a port that is not a `proto` port is a warning, and the method returns the type without it.
 

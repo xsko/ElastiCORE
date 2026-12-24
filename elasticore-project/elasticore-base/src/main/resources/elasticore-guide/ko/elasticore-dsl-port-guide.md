@@ -1068,6 +1068,9 @@ public void fetch(FileFetchReq request, StreamObserver<FileChunk> responseObserv
   복사하지 않습니다.
 - 서버 스텁은 시그니처가 그대로입니다 - 옵저버가 이미 여러 메시지를 받습니다 - 메시지마다 `onNext` 를 부른 뒤
   `onCompleted` 를 부릅니다.
+- `grpc.<service>.deadline-ms` 는 호출부터 마지막 메시지까지 스트림 전체에 적용됩니다. 메시지가 계속 와도 늘어나지 않습니다. 큰 파일이라면
+  `0` 으로 두거나 전송 전체에 걸릴 시간을 적습니다. 다른 호출에 짧은 값이 필요하면 스트림을 포트 하나로 따로 둡니다.
+- `Iterator` 는 끝까지 읽습니다. 읽다 만 스트림은 서버가 끝내거나 기한이 지날 때까지 열려 있습니다.
 - 클라이언트 스트리밍과 양방향 스트리밍은 읽지 않습니다: `stream` 은 반환 타입에서만 봅니다.
 - `proto` 포트가 아닌 포트의 `stream` 은 경고이고, 메서드는 `stream` 을 뺀 타입을 돌려줍니다.
 
