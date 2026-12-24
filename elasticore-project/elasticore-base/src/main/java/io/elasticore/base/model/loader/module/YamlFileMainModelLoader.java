@@ -1,6 +1,9 @@
 package io.elasticore.base.model.loader.module;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.ModelComponentItems;
@@ -16,9 +19,11 @@ import io.elasticore.base.model.entity.TypeInfo;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.enums.EnumModels;
 import io.elasticore.base.model.loader.DslLocations;
+import io.elasticore.base.model.loader.DslShape;
 import io.elasticore.base.model.loader.FileSource;
 import io.elasticore.base.model.loader.MainModelLoader;
 import io.elasticore.base.model.loader.ModelLoaderContext;
+import io.elasticore.base.model.loader.YamlProblem;
 import io.elasticore.base.model.port.Port;
 import io.elasticore.base.model.port.PortModels;
 import io.elasticore.base.model.repo.Repository;
@@ -105,6 +110,9 @@ public class YamlFileMainModelLoader implements MainModelLoader {
 
         File f = new File(templateFileDirPath);
         loadData(f, fileSources);
+        for (int i = 0; i < fileSources.size(); i++) {
+            fileSources.set(i, shaped(context.getDomainId(), fileSources.get(i)));
+        }
         DslLocations.loaded(context.getDomainId(), context.getBaseFilePath(), fileSources);
 
         io.elasticore.base.model.loader.ModelLoader<Entity> entityModelLoader = new EntityModelLoader();
@@ -123,12 +131,18 @@ public class YamlFileMainModelLoader implements MainModelLoader {
             }
 
             DslLocations.reading(fileSource.getFilepath());
-            entityModelLoader.loadModel(context, fileSource);
-            enumerationModelLoader.loadModel(context, fileSource);
-            dataTransferModelLoader.loadModel(context, fileSource);
-            repositoryModelLoader.loadModel(context, fileSource);
-            portModelLoader.loadModel(context, fileSource);
-            domainLevelModelLoader.loadModel(context, fileSource);
+            try {
+                entityModelLoader.loadModel(context, fileSource);
+                enumerationModelLoader.loadModel(context, fileSource);
+                dataTransferModelLoader.loadModel(context, fileSource);
+                repositoryModelLoader.loadModel(context, fileSource);
+                portModelLoader.loadModel(context, fileSource);
+                domainLevelModelLoader.loadModel(context, fileSource);
+            } catch (RuntimeException e) {
+                // A line DslShape does not foresee: the file for whoever wrote it, the stack trace for a report.
+                e.printStackTrace();
+                notRead(DslLocations.place(new File(fileSource.getFilepath()), 0), e.toString());
+            }
         }
         DslLocations.reading(null);
 
@@ -301,34 +315,80 @@ public class YamlFileMainModelLoader implements MainModelLoader {
             return null;
         }
 
-        FileSource fileSource = null;
-
-        try {
-            Map map = mapper.readValue(f, LinkedHashMap.class);
+        try (JsonParser parser = mapper.getFactory().createParser(f)) {
+            Map map = mapper.readValue(parser, LinkedHashMap.class);
+            // The 2.x generator fails the build on any DSL warning, and this model built there.
+            if (BaseFieldType.ruleEngineTypes()) sayOneDocument(f, parser);
             return FileSource.builder().filepath(f.getAbsolutePath()).infoMap(map).build();
         } catch (Throwable e) {
             // Only comments or blank lines - a model file switched off by commenting it
             // out, or a new one not written yet: it declares nothing, like an empty file.
-            if (e instanceof com.fasterxml.jackson.databind.exc.MismatchedInputException && holdsNothing(f)) {
+            if (e instanceof MismatchedInputException && YamlProblem.holdsNothing(f)) {
                 ConsoleLog.printWarn(" * EMPTY: "+f.getAbsolutePath());
                 return null;
             }
-            ConsoleLog.printWarn(" * LOAD ERROR: "+f.getAbsolutePath());
-            e.printStackTrace();
-            // The rule engine stops the build on it: everything the file declares is missing,
-            // and the compile errors that follow point anywhere but here.
-            String why = String.valueOf(e.getMessage()).replaceAll("\\s+", " ").trim();
-            if (why.length() > 240) why = why.substring(0, 240) + " ...";
-            String hint = labelHint(f, e);
-            if (hint != null) {
-                ConsoleLog.printWarn(" * " + hint);
-                why = why + " - " + hint;
-            }
-            io.elasticore.base.model.pub.rules.ModelCheck.failSaid(
-                    "LOAD ERROR " + f.getAbsolutePath() + " - not read, nothing it declares was generated: " + why);
+            YamlProblem problem = YamlProblem.of(f, e);
+            notRead(DslLocations.place(f, problem.line()), problem.text(labelHint(f, e)));
             return FileSource.builder().filepath(f.getAbsolutePath()).error(e).build();
         }
 
+    }
+
+    /** What was not read, each with its place; for a caller that has no build to stop (DslLoader). */
+    private final List<String> notRead = new ArrayList<>();
+
+    /** What was not read of the files; empty when all of it was. */
+    public List<String> notRead() {
+        return new ArrayList<>(notRead);
+    }
+
+    /**
+     * Says that a file was not read, with the place and the reason. The build stops on it: everything the file
+     * declares is missing, and the compile errors that follow point anywhere but here.
+     */
+    private void notRead(String place, String why) {
+        notRead.add(place + ": " + why);
+        ConsoleLog.printWarn(" * LOAD ERROR: " + place + ": " + why);
+        io.elasticore.base.model.pub.rules.ModelCheck.notRead(
+                place + ": LOAD ERROR - not read, nothing it declares was generated: " + why);
+    }
+
+    /** The file as the loaders take it, or - said, with its line - without its content (DslShape). */
+    private FileSource shaped(String domain, FileSource source) {
+        if (source.getInfoMap() == null) return source;
+        File f = new File(source.getFilepath());
+        DslShape shape = DslShape.of(f, source.getInfoMap());
+        for (DslShape.Finding problem : shape.problems()) {
+            notRead(DslLocations.place(f, problem.keys()), problem.text());
+        }
+        // By the 3.0 generator only: the 2.x one fails the build on any DSL warning, and this model built there.
+        if (BaseFieldType.ruleEngineTypes()) {
+            for (DslShape.Finding warning : shape.warnings()) {
+                ConsoleLog.storeLog(
+                        "DSL_WARN", DslLocations.place(f, warning.keys()) + ": [" + domain + "] " + warning.text());
+            }
+        }
+        if (shape.problems().isEmpty()) return source;
+        return FileSource.builder()
+                .filepath(source.getFilepath())
+                .error(new IllegalArgumentException(shape.problems().get(0).text()))
+                .build();
+    }
+
+    /** A file is one YAML document: what stands after a line --- is not read, and that is said. */
+    private static void sayOneDocument(File f, JsonParser parser) {
+        int line = 0;
+        try {
+            JsonToken next = parser.nextToken();
+            if (next == null || next == JsonToken.VALUE_NULL) return;
+            line = parser.currentTokenLocation().getLineNr();
+        } catch (IOException e) {
+            // Something is there, and it is no YAML either.
+        }
+        ConsoleLog.storeLog(
+                "DSL_WARN",
+                DslLocations.place(f, line) + ": the file is read up to the line ---, and this is after it - put it"
+                        + " in a file of its own");
     }
 
     /** A field line: its name, then ": " and the value. */
@@ -372,15 +432,6 @@ public class YamlFileMainModelLoader implements MainModelLoader {
         if (column < text.codePointCount(0, labelStart)) return null;
         if (text.indexOf(':', labelStart) < 0) return null;
         return "the label of " + field.group(1) + " contains ': ' - quote the whole value or reword it";
-    }
-
-    /** Whether the YAML file holds no document content at all - no token, only comments and blank lines. */
-    static boolean holdsNothing(File f) {
-        try (com.fasterxml.jackson.core.JsonParser parser = mapper.getFactory().createParser(f)) {
-            return parser.nextToken() == null;
-        } catch (Throwable notReadable) {
-            return false;
-        }
     }
 
     /**

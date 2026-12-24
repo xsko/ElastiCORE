@@ -10,8 +10,7 @@
 - Placed: field, `meta:`, `states:`, `commands:`, `enumeration:`, `metrics:`, `port:`, `repository:` and `dto:` lines, and a setting
   of a domain's `env.yml` or of `blueprint/env.yml`. A generated DTO's field is at the entity's line, an inherited one at the parent's.
 - A wrong line is worse than none: a warning about more than one line, about a name two declarations have, or that quotes an
-  annotation the line does not have, has no location. A file YAML cannot parse (`LOAD ERROR`) is said as before, with the parser's
-  line in the text.
+  annotation the line does not have, has no location.
 - `build/elasticore/validate.md` lists the DSL warnings (it only counted them), and a finding of `validate.json` about one line has
   `file` and `line` beside its `message`. The format's `version` is still 1.
 - The files are read a second time, for their lines, only in a run that has a warning to place. What is loaded and generated does not change.

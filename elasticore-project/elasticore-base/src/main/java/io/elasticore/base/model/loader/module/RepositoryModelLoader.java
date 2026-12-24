@@ -69,6 +69,8 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
 
     @Override
     public void completeLoad() {
+        // No file was read: there is nothing to complete.
+        if (this.ctx == null) return;
         for (Entity entity : this.ctx.getEntityItems().getItemList()) {
             String entityNm = entity.getIdentity().getName();
             BaseComponentIdentity identity = BaseComponentIdentity.create(ComponentType.REPOSITORY, ctx.getDomainId(), entityNm);

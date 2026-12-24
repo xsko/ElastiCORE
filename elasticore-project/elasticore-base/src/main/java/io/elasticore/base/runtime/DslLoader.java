@@ -105,11 +105,18 @@ public final class DslLoader {
 
         ModelLoaderContext ctx = ModelLoaderContext.createForRuntime("runtime", parent);
         YamlFileMainModelLoader loader = new YamlFileMainModelLoader(yaml.getAbsolutePath());
+        ECoreModel model;
         try {
-            return loader.load(ctx);
+            model = loader.load(ctx);
         } catch (RuntimeException re) {
             throw new RuntimeException("Failed to load DSL from " + uri + ": " + re.getMessage(), re);
         }
+        // A build stops on a file that was not read; here the caller has to.
+        if (!loader.notRead().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Failed to load DSL from " + uri + ": " + String.join("; ", loader.notRead()));
+        }
+        return model;
     }
 
     private File resolveToFile(String uri) {

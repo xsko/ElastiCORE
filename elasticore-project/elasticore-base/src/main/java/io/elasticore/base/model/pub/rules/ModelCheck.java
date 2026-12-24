@@ -53,6 +53,23 @@ public final class ModelCheck {
         if (SAID.add("fail:" + DslLocations.textOf(message))) FAILURES.add(DslLocations.located(message));
     }
 
+    /** Whether a model file could not be read. */
+    private static volatile boolean partial;
+
+    /** A failure like failSaid's: a model file, or a place in it, that the loader could not take. */
+    public static void notRead(String message) {
+        partial = true;
+        failSaid(message);
+    }
+
+    /**
+     * Whether every model file was read. What describes the whole model beside the code (schema.yml, the semantic
+     * model) is left as it is when one was not: it would lose what that file declares.
+     */
+    public static boolean isWhole() {
+        return !partial;
+    }
+
     /** The failures said so far, in order. */
     public static List<String> failures() {
         synchronized (FAILURES) {
@@ -64,5 +81,6 @@ public final class ModelCheck {
     public static void reset() {
         SAID.clear();
         FAILURES.clear();
+        partial = false;
     }
 }

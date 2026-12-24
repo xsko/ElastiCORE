@@ -521,11 +521,17 @@ public class PurchaseOrder extends PurchaseOrderBase {
 ```yaml
 enumeration:
   ShipmentStatus:
+    fields:
+      code:  string(3) @code
+      label: string(20)
     enum:
       READY:     RDY, Ready
       SENT:      SNT, Sent
       CANCELLED: CAN, Cancelled
   FeeStatus:
+    fields:
+      code:  string(3) @code
+      label: string(20)
     enum:
       DUE:      DUE, Due
       PAID:     PAD, Paid
@@ -1102,6 +1108,9 @@ enumeration:
       INACTIVE: I,Inactive
       SUSPENDED: S,Suspended
 ```
+
+> **`fields:` 는 상수가 가지는 값을 순서대로 적은 것**이고, 모든 enumeration 에 필요합니다. 없으면 빌드가 멈추고 그렇게 알립니다.
+> 값은 줄에 적은 글자 그대로입니다. 숫자도 마찬가지라 `string(2)` 에 `LOW: 01` 을 적으면 `01` 입니다.
 
 > **값은 필드에 맞아야 합니다.** `code: string(2)` 에 `CANCELLED: CXL,Cancelled` 를 적으면 빌드가 멈춥니다. 2.x 생성기는
 > `[shop] enum OrderStatus.CANCELLED: field 'code' value 'CXL' (length 3) exceeds max length 2` 라고 하고, `elcore3`(3.0 코드; 3.0.261119 까지는 경고만)는

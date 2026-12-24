@@ -136,6 +136,8 @@ public class ModelExtractor {
             }
         }
 
+        refuseCircles(allContexts);
+
         // Validate field type references using the global registry
         for (ECoreModelContext ctx : allContexts) {
             String[] domainNames = ctx.getInternalDomainNames();
@@ -180,6 +182,52 @@ public class ModelExtractor {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * An entity or a DTO that extends itself, by way of its parents, stops the run before anything asks for its
+     * fields, which has no end.
+     */
+    private static void refuseCircles(List<ECoreModelContext> allContexts) {
+        Map<String, String> parents = new LinkedHashMap<>();
+        Map<String, String> domains = new LinkedHashMap<>();
+        for (ECoreModelContext ctx : allContexts) {
+            String[] names = ctx.getInternalDomainNames();
+            for (String domainName : names == null ? new String[0] : names) {
+                ModelDomain domain = ctx.getDomain(domainName);
+                if (domain == null || domain.getModel() == null) continue;
+                List<io.elasticore.base.model.DataModelComponent> all = new ArrayList<>();
+                EntityModels entities = domain.getModel().getEntityModels();
+                for (int i = 0; entities != null && i < entities.getItems().size(); i++) {
+                    all.add(entities.getItems().get(i));
+                }
+                DataTransferModels dtos = domain.getModel().getDataTransferModels();
+                for (int i = 0; dtos != null && i < dtos.getItems().size(); i++) {
+                    all.add(dtos.getItems().get(i));
+                }
+                for (io.elasticore.base.model.DataModelComponent each : all) {
+                    String name = each.getIdentity().getName();
+                    String parent = each.getMetaInfo() == null
+                            ? null
+                            : each.getMetaInfo().getMetaAnnotationValue("extend");
+                    if (parent == null || parents.containsKey(name)) continue;
+                    parents.put(name, parent.substring(parent.indexOf(':') + 1).trim());
+                    domains.put(name, domainName);
+                }
+            }
+        }
+        for (String name : parents.keySet()) {
+            List<String> way = new ArrayList<>();
+            String at = name;
+            while (at != null && !way.contains(at)) {
+                way.add(at);
+                at = parents.get(at);
+            }
+            if (!name.equals(at)) continue;
+            throw new io.elasticore.base.model.loader.NotReadException("[" + domains.get(name) + "] " + name
+                    + ": it extends itself (" + String.join(" -> ", way) + " -> " + name
+                    + ") - take one @extend out");
         }
     }
 
@@ -617,10 +665,10 @@ public class ModelExtractor {
         validateListedNames(allContexts, model -> false);
         io.elasticore.base.model.pub.rules.RulesConfig.settleSpringBoot(allContexts);
 
-        // Collect and generate schema (skip in validation mode).
+        // Collect and generate schema (skip in validation mode, and when a model file was not read).
         // Because every domain is loaded regardless of -Pdomain, schema.yml reflects the
         // full project --safe to regenerate.
-        if (!ConsoleLog.isValidationMode()) {
+        if (!ConsoleLog.isValidationMode() && io.elasticore.base.model.pub.rules.ModelCheck.isWhole()) {
             for (ECoreModelContext ctx : allContexts) {
                 String[] domainNames = ctx.getInternalDomainNames();
                 for (String domainName : domainNames) {
@@ -758,10 +806,10 @@ public class ModelExtractor {
             }
         }
 
-        // Generate unified schema.yml file (skip in validation mode).
+        // Generate unified schema.yml file (skip in validation mode, and when a model file was not read).
         // Because every domain is loaded (cross-references resolve), the schema file reflects
         // the full project even when -Pdomain restricts publishing.
-        if (!ConsoleLog.isValidationMode()) {
+        if (!ConsoleLog.isValidationMode() && io.elasticore.base.model.pub.rules.ModelCheck.isWhole()) {
             try {
                 // Beside the blueprint that was loaded, not under the root directory:
                 // during annotation processing the root falls back to the JVM working
@@ -972,7 +1020,7 @@ public class ModelExtractor {
             long executionTime = endTime - startTime;
             log("ModelExtractor extract completed successfully (Execution time: " + executionTime + "ms)");
 
-        } catch (V3CodeHeld held) {
+        } catch (V3CodeHeld | io.elasticore.base.model.loader.NotReadException held) {
             ConsoleLog.printWarn("[ERROR] " + held.getMessage());
             ConsoleLog.clear();
             System.exit(1);

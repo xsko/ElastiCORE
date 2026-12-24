@@ -754,9 +754,14 @@ public final class RulesGenRunner {
                 + (declared.isAsWritten() ? "as written" : declared.describe()));
 
         io.elasticore.base.model.loader.DslLocations.start(basePath);
-        BlueprintLoader loader = (modulePaths != null && !modulePaths.trim().isEmpty())
-                ? BlueprintLoader.loadModules(modulePaths)
-                : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
+        BlueprintLoader loader;
+        try {
+            loader = (modulePaths != null && !modulePaths.trim().isEmpty())
+                    ? BlueprintLoader.loadModules(modulePaths)
+                    : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
+        } catch (io.elasticore.base.model.loader.NotReadException e) {
+            return nothingWritten(e);
+        }
         if (loader.isEmpty()) {
             System.out.println("[elcore3] no blueprint domain found - run ./gradlew elcore to create one,"
                     + " or write src/main/resources/blueprint/<domain>/env.yml and model/ by hand");
@@ -769,8 +774,13 @@ public final class RulesGenRunner {
         // exists nowhere, sailed through here and surfaced as a compile error
         // in generated code - or worse, compiled. Same inputs, same warnings,
         // whichever door the project came in through.
-        io.elasticore.base.extract.ModelExtractor.validateGlobalTypeReferences(
-                new ArrayList<io.elasticore.base.ECoreModelContext>(loader.contexts().values()));
+        try {
+            List<io.elasticore.base.ECoreModelContext> all =
+                    new ArrayList<>(loader.contexts().values());
+            io.elasticore.base.extract.ModelExtractor.validateGlobalTypeReferences(all);
+        } catch (io.elasticore.base.model.loader.NotReadException e) {
+            return nothingWritten(e);
+        }
         RulesConfig.settleSpringBoot(loader.contexts().values());
 
         // The generation, where the build chose none. A domain that names a
@@ -1375,6 +1385,12 @@ public final class RulesGenRunner {
         RemovedDsl.print();
         DeprecatedDsl.print();
 
+        // A model file that was not read is in none of the files below, which are of the whole model: they stay.
+        if (!io.elasticore.base.model.pub.rules.ModelCheck.isWhole()) {
+            refusedByModelCheck();
+            return 1;
+        }
+
         // The schema every domain contributes to, written beside the model it
         // describes. Every domain is loaded regardless of the filter, so the
         // file reflects the whole project and is safe to regenerate - the same
@@ -1414,6 +1430,12 @@ public final class RulesGenRunner {
         // A project's model check that refused the model: every file was
         // still generated, so all of its findings were said in this one run.
         return refusedByModelCheck() ? 1 : 0;
+    }
+
+    /** The end of a run whose model nothing can be made of. */
+    private static int nothingWritten(io.elasticore.base.model.loader.NotReadException why) {
+        io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] " + why.getMessage() + ". No source was written.");
+        return 1;
     }
 
     /** Says the model check's failures, if any, and whether there were. */

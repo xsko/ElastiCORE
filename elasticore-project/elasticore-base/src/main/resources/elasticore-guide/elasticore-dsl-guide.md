@@ -521,11 +521,17 @@ Each lifecycle moves independently, and **if the same command name is in two lif
 ```yaml
 enumeration:
   ShipmentStatus:
+    fields:
+      code:  string(3) @code
+      label: string(20)
     enum:
       READY:     RDY, Ready
       SENT:      SNT, Sent
       CANCELLED: CAN, Cancelled
   FeeStatus:
+    fields:
+      code:  string(3) @code
+      label: string(20)
     enum:
       DUE:      DUE, Due
       PAID:     PAD, Paid
@@ -1102,6 +1108,9 @@ enumeration:
       INACTIVE: I,Inactive
       SUSPENDED: S,Suspended
 ```
+
+> **`fields:` says what a constant holds**, in the order of its values, and an enumeration needs it: without one the build stops and says so.
+> A value is the text on the line, a number too: `LOW: 01` is `01` for a `string(2)`.
 
 > **A value must fit its field.** `CANCELLED: CXL,Cancelled` with `code: string(2)` stops the build. The 2.x generator says
 > `[shop] enum OrderStatus.CANCELLED: field 'code' value 'CXL' (length 3) exceeds max length 2`; `elcore3` (3.0 code; up to 3.0.261119 only a warning)

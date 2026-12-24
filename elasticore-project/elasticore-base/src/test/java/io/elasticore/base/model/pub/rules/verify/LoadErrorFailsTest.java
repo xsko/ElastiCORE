@@ -46,7 +46,10 @@ public class LoadErrorFailsTest {
         String log = new String(captured.toByteArray(), StandardCharsets.UTF_8);
         assertEquals(1, status, "the build must stop");
         assertTrue(log.contains("the model check failed"), log);
-        assertTrue(log.contains("broken.yml - not read, nothing it declares was generated: mapping values are not allowed here"), log);
+        assertTrue(
+                log.contains("src/main/resources/blueprint/ldshop/model/broken.yml:6: LOAD ERROR - not read, nothing it"
+                        + " declares was generated: mapping values are not allowed here"),
+                log);
         // The parser's column points into the label; the error says the label is the cause (issue 345).
         assertTrue(log.contains("- the label of memberId contains ': ' - quote the whole value or reword it"), log);
         // The good file still generates, so every finding is said in one run.

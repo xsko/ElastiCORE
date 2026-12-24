@@ -191,6 +191,11 @@ public final class DslLocations {
         LINES.clear();
     }
 
+    /** Whether a generator runs, rather than an application that loads a model. */
+    static synchronized boolean running() {
+        return project != null;
+    }
+
     /** The files a domain is made from, in the order they were read. */
     public static synchronized void loaded(String domain, String dir, List<FileSource> sources) {
         if (project == null) return;
@@ -217,6 +222,28 @@ public final class DslLocations {
         return line == null ? text : path(line.file) + ":" + line.number + ": " + text;
     }
 
+    /** A line of a file as a warning names it, "file:line" - "file" alone where the line is not known (0). */
+    public static synchronized String place(File file, int line) {
+        return path(file) + (line > 0 ? ":" + line : "");
+    }
+
+    /** The place of the last of these keys the file has, each below the one before: entity, Order, fields, status. */
+    public static synchronized String place(File file, String... keys) {
+        Line line = lines(file);
+        for (String key : keys) {
+            Line below = line.below.get(key);
+            if (below == null) break;
+            line = below;
+        }
+        return place(file, line.number);
+    }
+
+    /** The text the file has after the last of these keys, as it is written (01, not the number 1), or null. */
+    public static synchronized String textAt(File file, String... keys) {
+        Line line = at(lines(file), keys);
+        return line == null ? null : line.text;
+    }
+
     /** A text without the location in front of it. */
     public static String textOf(String text) {
         Matcher m = LOCATED.matcher(text);
@@ -235,9 +262,10 @@ public final class DslLocations {
         return m.lookingAt() ? Integer.parseInt(m.group(2)) : 0;
     }
 
-    /** As the build names a file: relative to the project - a module's folder first - or whole outside it. */
+    /** As the build names a file: relative to the project - a module's folder first - or whole outside it or a run. */
     private static String path(File file) {
         String path = file.getAbsolutePath().replace('\\', '/');
+        if (project == null) return path;
         String root = project.getAbsolutePath().replace('\\', '/');
         if (path.startsWith(root + "/")) return path.substring(root.length() + 1);
         try {
@@ -614,7 +642,8 @@ public final class DslLocations {
         Line known = LINES.get(file);
         if (known != null) return known;
         Line whole = new Line(file, 1);
-        LINES.put(file, whole);
+        // Kept for the run: an application that loads a model later reads the file as it is then.
+        if (project != null) LINES.put(file, whole);
         if (!file.isFile()) return whole;
         try (JsonParser parser = YAML.createParser(file)) {
             if (parser.nextToken() == JsonToken.START_OBJECT) read(parser, whole);

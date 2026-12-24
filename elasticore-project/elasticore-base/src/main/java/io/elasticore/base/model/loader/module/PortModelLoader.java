@@ -99,6 +99,8 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
 
     @Override
     public void completeLoad() {
+        // No file was read: there is nothing to complete.
+        if (this.ctx == null) return;
         for (Entity entity : this.ctx.getEntityItems().getItemList()) {
             String entityNm = entity.getIdentity().getName();
             BaseComponentIdentity identity = BaseComponentIdentity.create(ComponentType.PORT, ctx.getDomainId(), entityNm);
