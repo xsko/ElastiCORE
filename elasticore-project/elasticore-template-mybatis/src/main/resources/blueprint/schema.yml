@@ -80,7 +80,7 @@ entities:
       handoverId: Long @Column(name = "handover_id") @Id @GeneratedValue
       label: string(50) @Column(name = "label", length = 50)
       giver: Party @Embedded
-      taker: Party @Embedded
+      taker: Party @Embedded(prefix = "taker")
 
   Party:
     meta: entity @embeddable @java(io.elasticore.sample.mybatis.shop.domain.model.Party) -- a party to a handover
