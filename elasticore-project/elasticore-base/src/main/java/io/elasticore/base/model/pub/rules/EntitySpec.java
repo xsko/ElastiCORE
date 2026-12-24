@@ -2309,6 +2309,11 @@ public final class EntitySpec {
 
     /** The fields an @embeddable type has in the row that embeds it; empty when the run did not register them. */
     public List<ValuePart> valueParts(String typeName) {
+        return ValuePart.stored(allValueParts(typeName));
+    }
+
+    /** The fields of an @embeddable type, those no row has (@transient) included. */
+    public List<ValuePart> allValueParts(String typeName) {
         List<ValuePart> parts = valueParts.get(typeName);
         return parts == null ? java.util.Collections.<ValuePart>emptyList() : parts;
     }

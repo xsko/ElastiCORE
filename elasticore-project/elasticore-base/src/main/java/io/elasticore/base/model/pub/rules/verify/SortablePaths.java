@@ -349,6 +349,8 @@ final class SortablePaths {
      */
     static boolean hidden(Field f, String viewMode) {
         if (f.hasAnnotation("disable", "writeonly", "nooutput", "password", "jsonignore", "ignore")) return true;
+        // In no column: nothing to sort by.
+        if (f.hasAnnotation(io.elasticore.base.model.pub.rules.FieldSpec.TRANSIENT)) return true;
         Map<String, Annotation> map = f.getAnnotationMap();
         if (map != null) {
             for (Map.Entry<String, Annotation> en : map.entrySet()) {

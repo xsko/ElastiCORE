@@ -49,14 +49,23 @@ public final class MyBatisSql {
      *
      * The parent is the entity's related spec of that name, which the runner
      * hands over; without it only the entity's own fields are known.
+     *
+     * Without those the row does not have (@transient).
      */
     public static List<FieldSpec> fields(EntitySpec e) {
+        List<FieldSpec> all = withParents(e);
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        for (FieldSpec f : all) if (!f.isTransient()) out.add(f);
+        return out.size() == all.size() ? all : out;
+    }
+
+    private static List<FieldSpec> withParents(EntitySpec e) {
         EntitySpec parent = abstractParent(e);
         if (parent == null) return e.fields();
         List<FieldSpec> out = new ArrayList<FieldSpec>();
         java.util.Set<String> own = new java.util.HashSet<String>();
         for (FieldSpec f : e.fields()) own.add(f.name());
-        for (FieldSpec f : fields(parent)) {
+        for (FieldSpec f : withParents(parent)) {
             if (!own.contains(f.name())) out.add(f);
         }
         out.addAll(e.fields());
@@ -135,8 +144,7 @@ public final class MyBatisSql {
 
     /** A field whose value lies in one column of the row: neither a collection, a relation nor an embedded value. */
     public static boolean isValue(EntitySpec e, FieldSpec f) {
-        return !f.isList() && !f.isEntityRef() && !f.hasDsl("formula") && !f.hasDsl("transient")
-                && !isEmbedded(e, f);
+        return !f.isList() && !f.isEntityRef() && !f.hasDsl("formula") && !f.isTransient() && !isEmbedded(e, f);
     }
 
     /** A to-one relation the row holds the key of. */
@@ -252,7 +260,7 @@ public final class MyBatisSql {
         if (type == null) return out;
         String prefix = f.dslValueAny("embedded.prefix", "embedded");
         for (FieldSpec p : fields(type)) {
-            if (p.hasDsl("formula") || p.hasDsl("transient")) continue;
+            if (p.hasDsl("formula")) continue;
             String column = prefix != null && !prefix.isEmpty()
                     ? springName(prefix + "_" + p.raw().getEmbeddedColumn())
                     : column(p);
@@ -277,7 +285,7 @@ public final class MyBatisSql {
                     + ", which is no value object (@embeddable) and not @abstract");
         }
         for (FieldSpec p : fields(type)) {
-            if (p.hasDsl("formula") || p.hasDsl("transient")) continue;
+            if (p.hasDsl("formula")) continue;
             if (p.isList() || isEmbedded(e, p) || p.isEntityRef()) {
                 out.add(f.name() + "." + p.name() + ": an embedded value holds only values");
             } else if (!isEnum(e, p) && "OTHER".equals(jdbcType(e, p))) {

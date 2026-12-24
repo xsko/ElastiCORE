@@ -67,8 +67,25 @@ public final class ValuePart {
                 : before.append(field.getEmbeddedColumn()).toString();
     }
 
-    /** The fields of a value object, its own first and in the order it declares them; {@code entities} finds an entity by name. */
+    /** Whether the row has the field: neither it nor a value on the way to it is @transient. */
+    public boolean stored() {
+        for (Field inside : through) if (inside.hasAnnotation(FieldSpec.TRANSIENT)) return false;
+        return !field.hasAnnotation(FieldSpec.TRANSIENT);
+    }
+
+    /** The fields the row has of a value object; {@code entities} finds an entity by name. */
     public static List<ValuePart> of(Entity value, Function<String, Entity> entities) {
+        return stored(all(value, entities));
+    }
+
+    static List<ValuePart> stored(List<ValuePart> parts) {
+        List<ValuePart> out = new ArrayList<ValuePart>();
+        for (ValuePart part : parts) if (part.stored()) out.add(part);
+        return out;
+    }
+
+    /** The fields of a value object, its own first and in the order it declares them, those no row has included. */
+    public static List<ValuePart> all(Entity value, Function<String, Entity> entities) {
         List<ValuePart> out = new ArrayList<ValuePart>();
         add(out, value, entities, new ArrayDeque<Field>(), new HashSet<String>());
         return out;

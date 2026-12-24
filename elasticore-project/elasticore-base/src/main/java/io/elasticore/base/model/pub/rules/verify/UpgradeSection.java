@@ -37,6 +37,7 @@ final class UpgradeSection {
     static final String EMBEDDED = "Embedded values in layered JPA DTOs";
     static final String SEARCH = "Search DTO properties";
     static final String WORDS = "Words search under MyBatis and MongoDB";
+    static final String TRANSIENT = "@transient fields";
     static final String WARNINGS = "Misspelled annotations and @relation";
     static final String REMOVED = "Removed DSL: domainService, processManager, @specification";
     static final String ROOT_ENV = "The root blueprint/env.yml";
@@ -70,6 +71,7 @@ final class UpgradeSection {
     final Map<String, String> lifecycles = new LinkedHashMap<String, String>();
     final Map<String, String> wordsSearches = new LinkedHashMap<String, String>();
     final Map<String, String> grpcClients = new LinkedHashMap<String, String>();
+    final Map<String, String> transients = new LinkedHashMap<String, String>();
     final List<String> unknownAnnotations = new ArrayList<String>();
     final List<String> apiErrorsKept = new ArrayList<String>();
 
@@ -92,6 +94,7 @@ final class UpgradeSection {
                 || !lifecycles.isEmpty()
                 || !wordsSearches.isEmpty()
                 || !grpcClients.isEmpty()
+                || !transients.isEmpty()
                 || !unknownAnnotations.isEmpty()
                 || !apiErrorsKept.isEmpty();
     }
@@ -209,6 +212,17 @@ final class UpgradeSection {
                 WORDS,
                 "A search that sends these now narrows; 3.0 left the condition out and matched every row:",
                 words);
+
+        List<String> kept = new ArrayList<String>();
+        for (Map.Entry<String, String> en : transients.entrySet()) {
+            kept.add("`" + en.getKey() + "`: no longer in the " + en.getValue());
+        }
+        item(
+                b,
+                TRANSIENT,
+                "Fields 3.0 stored though they say `@transient`, and 3.1 keeps in memory alone - take the word off a"
+                        + " field whose values you keep, before you build:",
+                kept);
 
         item(
                 b,

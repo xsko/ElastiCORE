@@ -2436,6 +2436,7 @@ public final class RulesGenRunner {
                 // The column of a 2.x server is what 2.x made it.
                 if (!typescript || serverIsClean()) SpecFactory.prepareEnumCodes(model, saidByServer());
                 if (model.getEntityModels() == null) continue;
+                SpecFactory.prepareTransient(model);
                 if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model);
                 else if (!typescript) warnReferenceColumnUnused(model);
                 if (!typescript) IdReferences.sayNotWritten(model);
@@ -7923,6 +7924,8 @@ public final class RulesGenRunner {
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.LAYERED_LIFECYCLE));
         s.wordsSearches.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.WORDS_SEARCH));
+        s.transients.putAll(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.TRANSIENT));
         s.grpcClients.putAll(UpgradeSection.grpcClientsChanging(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                         io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.GRPC_CLIENT),

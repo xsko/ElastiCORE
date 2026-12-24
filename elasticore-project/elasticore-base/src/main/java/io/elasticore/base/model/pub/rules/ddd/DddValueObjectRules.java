@@ -192,7 +192,7 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
         Set<String> given = new LinkedHashSet<String>();
         for (FieldSpec f : inherited) given.add(f.name());
         Set<String> above = new LinkedHashSet<String>();
-        for (ValuePart p : e.valueParts(e.parentName().trim())) {
+        for (ValuePart p : e.allValueParts(e.parentName().trim())) {
             above.add(p.through.isEmpty() ? p.field.getName() : p.through.get(0).getName());
         }
         List<String> out = new ArrayList<String>();

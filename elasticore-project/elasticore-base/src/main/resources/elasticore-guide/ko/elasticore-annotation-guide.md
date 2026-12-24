@@ -806,6 +806,18 @@ createdByNm: string(100) @formula("coalesce((select u.name from system_user u wh
   DTO로 바꿀 때만 따로 실행되는 것이 아니다.
 - `schema.yml`에는 `@Column` 대신 `@Formula`로 표시된다.
 
+#### @transient
+> **동작:** JPA, MyBatis (mode: mybatis), MongoDB (mode: mongo) - 2.x 코드(`output = 'v2'`)는 이 단어를 읽지 않고 필드를 저장
+컬럼에도 문서에도 없는 필드. 클래스와 DTO 에만 있고 행에는 없다(3.1.0. 전에는 JPA 와 MongoDB 가 저장했다).
+```yaml
+couponCode: string(20) @transient   # 주문과 함께 받아 서비스가 읽고, 저장하지 않음
+```
+- 요청이 보내고 서비스가 읽는 값이다. `!`, `@default` 같은 검사는 그대로 붙는다. 다시 읽은 행에는 없다.
+- 어느 필드에나 쓸 수 있다: 값, 관계, 값 객체와 그 안의 필드, `@abstract` 클래스의 필드.
+- 이 필드를 찾는 검색은 빌드를 멈춘다. 컬럼이 있어야 하는 단어 `@id`, `@unique`, `@encrypt`, `@deleted` 도 같다. `@sort` 에서는
+  경고와 함께 빠진다.
+- `schema.yml`에는 `@Transient`로 표시된다.
+
 ### 2.5 JPA 관계
 > **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 `@ManyToMany`, `mappedBy` 없는 컬렉션, 멤버 안의 컬렉션이나 다른 도메인 엔티티의 컬렉션, 그리고 layered 에서 자기 서비스 없이 to-one `@cascade` 로 잡힌 멤버 (빌드 중단)
 

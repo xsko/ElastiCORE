@@ -233,7 +233,9 @@ public class SchemaCodePublisher implements CodePublisher {
         // the field resolves to - java.math.BigDecimal, java.time.Instant, Money,
         // byte[] - is a column of this table, like a string.
         boolean isList = typeInfo.isList();
-        Entity target = (entity == null || isEnumType) ? null : findReferencedEntity(field);
+        // A field in no column: its type alone.
+        boolean inMemory = threeZero && field.hasAnnotation("transient");
+        Entity target = (entity == null || isEnumType || inMemory) ? null : findReferencedEntity(field);
         boolean embeddedValue = target != null && (field.hasAnnotation("embedded") || isEmbeddableEntity(target));
         boolean relation = target != null && !embeddedValue;
         // A list of enum codes or of an embeddable value is an element collection:
@@ -264,7 +266,9 @@ public class SchemaCodePublisher implements CodePublisher {
         // @Column for every field stored in a column of this table: not a relation,
         // not an embedded value (its own columns), not an element collection, and not
         // a formula, which is computed on read and has no column in the table.
-        if (field.hasAnnotation("formula")) {
+        if (inMemory) {
+            annotations.add("@Transient");
+        } else if (field.hasAnnotation("formula")) {
             annotations.add("@Formula");
         } else if (elementCollection) {
             annotations.add("@ElementCollection");
@@ -316,7 +320,7 @@ public class SchemaCodePublisher implements CodePublisher {
 
                 if ("sequence".equals(annName) || "generated".equals(annName)) {
                     annotations.add("@GeneratedValue");
-                } else if ("embedded".equals(annName)) {
+                } else if ("embedded".equals(annName) && !inMemory) {
                     if (!elementCollection && !annotations.contains(embedded(field))) annotations.add(embedded(field));
                 } else if ("cascade".equals(annName)) {
                     annotations.add("@Cascade");

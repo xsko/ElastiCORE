@@ -55,6 +55,13 @@ public final class SourceCode {
         return out;
     }
 
+    /** Takes the annotations the test accepts, by their full names, off the field. */
+    public SourceCode removeFieldAnnotations(FieldSpec spec, java.util.function.Predicate<String> fqcn) {
+        FieldCode code = fieldCodes.get(spec.name());
+        if (code != null) code.annotations().removeIf(a -> a.getFqcn() != null && fqcn.test(a.getFqcn()));
+        return this;
+    }
+
     /** Excludes the field from the generated source entirely. */
     public SourceCode removeField(FieldSpec spec) {
         FieldCode fc = fieldCodes.get(spec.name());

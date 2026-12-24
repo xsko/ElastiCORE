@@ -292,6 +292,7 @@ YAML read each of them differently. The annotation guide explains the reasons in
 | `@default(value)` | Default value |
 | `@search(like\|eq\|between\|in)` | Search condition (see annotation-guide). `@searchFlag(<name>, isNull)` adds a yes-or-no search property `<name>: Boolean` - also `isNotNull`, `isTrue`, `isFalse`, `isEmpty`, `isNotEmpty` (v3 bundles, annotation-guide 3.4.2; `@search(isnull)` is deprecated). `words:a, b.c` (no space after the colon) - one search box over several fields (annotation-guide 4.2.2) |
 | `@updatable(false)` | Field that cannot be updated |
+| `@transient` | Field in no column and no document: the class and the DTO have it, no row does (annotation guide) |
 | `@readonly` / `@noinput` | Field decided by the server: it goes out in the response and is not accepted from the request. v3 bundles also do not write it from DTO -> entity in the mapper and drop `@NotNull`/`@NotBlank` from the DTO (annotation-guide §2.2) |
 | `@ref(path)` | Refers to a field of a related entity. The path starts with a relation field of this entity (`model.id`, `customer.name`), not with an entity's name. The 3.0 code reads `@ref(Customer.name)` through `customer`, and copies `modelId @ref(Model.id)` as its own column when the entity has it, each with a warning; the 2.x code leaves such a field out of the mapper. A column that holds another entity's key without a relation is `@fk(Model.id)` |
 | `@dtype(type)` | Sets the DTO conversion type |

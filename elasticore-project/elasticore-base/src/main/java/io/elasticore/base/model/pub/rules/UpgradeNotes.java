@@ -40,6 +40,11 @@ public final class UpgradeNotes {
         /** A search DTO field whose @search(words: ...) MyBatis or MongoDB now applies (issue 410): value mode TAB paths. */
         WORDS_SEARCH,
         /**
+         * A field marked @transient, which the 3.0 code stored over JPA and MongoDB: key [Domain] Entity.field, value
+         * where, "table" or "document".
+         */
+        TRANSIENT,
+        /**
          * A gRPC client method that takes or returns a dto: class, or takes no parameter, where 3.0 used the
          * messages (issue 485): key Client.rpc, value the DTO taken (empty: the message; "-": no parameter) TAB the
          * DTO returned (empty: the message).

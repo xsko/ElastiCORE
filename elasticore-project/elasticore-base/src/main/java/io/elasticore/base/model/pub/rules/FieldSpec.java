@@ -585,6 +585,13 @@ public final class FieldSpec {
         }
     }
 
+    /** Whether the field is kept in memory alone, @transient: in no column and no document. */
+    public boolean isTransient() {
+        return hasDsl(TRANSIENT);
+    }
+
+    public static final String TRANSIENT = "transient";
+
     /** Whether no two rows may hold the same value: @unique, and not @unique(false). */
     public boolean unique() {
         return hasDsl("unique")

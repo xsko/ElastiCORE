@@ -83,6 +83,7 @@ public class UpgradeSectionTest {
                     "    fields:",
                     "      parcelId: long @id @sequence",
                     "      fromAddr: CrAddress @Embedded",
+                    "      draft:    string(20) @transient",
                     "",
                     "enumeration:",
                     "  CrShipStatus:",
@@ -197,6 +198,10 @@ public class UpgradeSectionTest {
                 item(section, UpgradeSection.LIFECYCLE)
                         .contains("`[Crshop] CrShipment`: commands `ship`; no longer"
                                 + " written by a request: `status`, `shippedAt`"),
+                section);
+        assertTrue(
+                item(section, UpgradeSection.TRANSIENT)
+                        .contains("- `[Crshop] CrParcel.draft`: no longer in the table\n"),
                 section);
         assertTrue(
                 item(section, UpgradeSection.WARNINGS).contains("@requird is not an annotation ElastiCORE reads"),

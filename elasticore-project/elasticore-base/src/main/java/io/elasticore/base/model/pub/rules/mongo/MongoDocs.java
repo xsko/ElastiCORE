@@ -129,10 +129,11 @@ public final class MongoDocs {
      * Whether a field is left out of the document: the inverse side of a
      * relation, a member's way back to its holder, a relation read through an
      * id field (@joinBy - the id is what is stored), a collection of another
-     * collection's documents, and a @formula, which only JPA's SELECT computes.
+     * collection's documents, a @formula, which only JPA's SELECT computes, and
+     * a field marked @transient.
      */
     public static boolean isTransient(EntitySpec e, FieldSpec f) {
-        if (f.hasDsl("formula")) return true;
+        if (f.hasDsl("formula") || f.isTransient()) return true;
         if (!f.isEntityRef() || MyBatisSql.isEmbedded(e, f)) return false;
         return !isEmbeddedMember(e, f) && !isReference(e, f);
     }

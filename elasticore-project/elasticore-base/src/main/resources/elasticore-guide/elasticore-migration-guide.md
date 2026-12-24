@@ -144,6 +144,14 @@ The migration that adds a unique index fails where two rows have the same value.
 
 **The 3.0 behaviour:** no setting; without `@unique`, or with `@unique(false)`, there is no index. `output = 'v2'` writes what 2.x writes.
 
+### @transient fields
+
+**Who:** a field marked `@transient` over JPA or MongoDB. No guide named the word, and 2.x does not read it. **What you see:** the field is in no
+column and no document any more; MyBatis already kept none. A new row's value is gone after the request, and a row read back has none. The column
+stays in the table with its values: the next migration lists it for you to drop. A `!` field's column is NOT NULL and refuses every new row
+until it is dropped or made nullable. **What to do:** take `@transient` off a field whose values you keep, before you build - the code is then what 3.0
+wrote. Otherwise drop the column. A search or a `@unique` on such a field stops the build and says so.
+**The 3.0 behaviour:** the field without the word.
 
 ### @column on an enumeration field
 

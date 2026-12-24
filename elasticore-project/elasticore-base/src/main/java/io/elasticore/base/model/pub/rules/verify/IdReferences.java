@@ -99,7 +99,8 @@ final class IdReferences {
                 if (keys && !key) continue;
                 if (f.hasAnnotation("cascade") || f.hasAnnotation("embedded") || f.hasAnnotation("joinby")
                         || f.hasAnnotation("joinfield") || f.hasAnnotation("objectref")) continue;
-                if (f.hasAnnotation("onetomany") || f.hasAnnotation("manytomany")) continue;
+                if (f.hasAnnotation("onetomany") || f.hasAnnotation("manytomany") || f.hasAnnotation("transient"))
+                    continue;
                 String mappedBy = f.getAnnotation("onetoone") == null ? null
                         : f.getAnnotation("onetoone").getProperties() == null ? null
                         : f.getAnnotation("onetoone").getProperties().getProperty("mappedBy");

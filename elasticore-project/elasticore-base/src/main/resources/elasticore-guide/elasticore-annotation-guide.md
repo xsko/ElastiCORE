@@ -806,6 +806,18 @@ createdByNm: string(100) @formula("coalesce((select u.name from system_user u wh
   It is not run separately only when converting to a DTO.
 - In `schema.yml` it is shown as `@Formula` instead of `@Column`.
 
+#### @transient
+> **Works in:** JPA, MyBatis (mode: mybatis), MongoDB (mode: mongo) - the 2.x code (`output = 'v2'`) does not read it and stores the field
+A field in no column and no document: the class and its DTO have it, and no row does (3.1.0; before, JPA and MongoDB stored it).
+```yaml
+couponCode: string(20) @transient   # sent with the order, read by the service, stored nowhere
+```
+- It is a request's to send and the service's to read, with its `!`, `@default` and other checks. A row read back does not have it.
+- Any field can be one: a value, a relation, a value object or a field in it, a field of an `@abstract` class.
+- A search that looks in it stops the build, and so does a word that needs a column: `@id`, `@unique`, `@encrypt`, `@deleted`. In `@sort` it is
+  left out with a warning.
+- In `schema.yml` it is shown as `@Transient`.
+
 ### 2.5 JPA relations
 > **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for `@ManyToMany`, a collection without `mappedBy`, a collection inside a member or of another domain's entity, and, in layered, a member held by a to-one `@cascade` without a service of its own (stops the build)
 

@@ -903,6 +903,31 @@ public class JpaEntityBaseRules implements CodeRules {
         }
     }
 
+    /**
+     * A field in no column: nothing JPA maps it by, and @Transient. 2.x reads no such word and gives the field a column,
+     * as the 3.0 code did until 3.1 (elcoreMigrationCheck lists it).
+     */
+    @Rule(value = "jpa-transient", order = 84, phase = Rule.Phase.TAIL)
+    void notStored(EntitySpec e) {
+        if (ctx(e).compatible()) return;
+        for (FieldSpec f : e.fields()) {
+            if (!f.isTransient()) continue;
+            boolean mongo = io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e);
+            boolean mybatis = io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e);
+            if (!mybatis) {
+                io.elasticore.base.model.pub.rules.UpgradeNotes.record(
+                        io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.TRANSIENT,
+                        "[" + e.domainClassName() + "] " + e.getName() + "." + f.name(),
+                        mongo ? "document" : "table");
+            }
+            // The other two take JPA's annotations off themselves.
+            if (mongo || mybatis) continue;
+            ctx(e).removeFieldAnnotations(
+                            f, name -> name.startsWith("jakarta.persistence.") || name.startsWith("org.hibernate."));
+            ctx(e).field(f).ensure(AnnoCode.of(JPA, "Transient"));
+        }
+    }
+
     // ---- 70. getDefaultValueSetup ----
 
     @Rule(value = "jpa-default-value", order = 70)
