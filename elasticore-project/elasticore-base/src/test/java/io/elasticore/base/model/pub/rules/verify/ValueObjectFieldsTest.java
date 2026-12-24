@@ -346,7 +346,6 @@ public class ValueObjectFieldsTest {
     @Test
     @DisplayName("the TypeScript value and the contract test's request have what is inherited")
     public void whatAClientSends() throws Exception {
-        System.setProperty("elasticore.rules.ts", "true");
         try (GeneratedProject p = typescript(extending(""))) {
             String place = p.named("Place.ts");
             assertTrue(place.contains("    city?: string;\n    \n    code: string;"), place);
