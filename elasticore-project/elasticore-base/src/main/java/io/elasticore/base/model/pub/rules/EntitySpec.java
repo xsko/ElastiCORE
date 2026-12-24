@@ -2313,13 +2313,18 @@ public final class EntitySpec {
         return parts == null ? java.util.Collections.<ValuePart>emptyList() : parts;
     }
 
-    /** The @embeddable types another one extends. */
+    /** The types an @embeddable extends, all the way up. */
     private final Set<String> extendedValues = new HashSet<String>();
 
-    /** Registers the type an @embeddable extends. */
+    /** Registers a type an @embeddable extends. */
     public EntitySpec knownExtendedValue(String typeName) {
         extendedValues.add(typeName);
         return this;
+    }
+
+    /** Whether an @embeddable takes over this one's fields. */
+    public boolean isAboveValue() {
+        return extendedValues.contains(getName());
     }
 
     /** Whether another @embeddable extends this one. */

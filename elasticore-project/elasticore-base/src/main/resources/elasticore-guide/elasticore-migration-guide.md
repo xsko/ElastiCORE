@@ -125,6 +125,8 @@ JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **Wh
   `@abstract` class and of every `@index` after the first, which 3.0 left out. A second row with a taken value is answered 409.
 - *A `datetime` of a value object* is `2026-12-25 10:11:12` in the JSON of ddd, hexagonal, MyBatis and MongoDB, as a row's own is; 3.0 sent and took
   `2026-12-25T10:11:12` there, which is refused now (400). A `date` follows its `@format`. A client that reads or sends one changes with it.
+- *The checks of the fields from an `@abstract` class*, and those of a value object inside a value object, are made in the same modes: a request
+  without a required one (`memo: string(30)!`), or with one too long, is 400.
 **What to do:** where Hibernate made the tables, `ddl-auto: update` widens no column and renames none. Do it yourself before the new version
 starts (PostgreSQL shown). Values already rounded to two decimals are lost.
 

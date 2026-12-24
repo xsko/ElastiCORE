@@ -34,6 +34,27 @@ public final class SourceCode {
         return fieldCodes.get(spec.name());
     }
 
+    /**
+     * What the rules say of a field the class does not declare - one it takes over - as it would be written on it, with
+     * their imports. The field itself is not written.
+     */
+    public java.util.List<String> annotationsOf(FieldSpec spec, Runnable rules) {
+        FieldCode beside = new FieldCode(spec);
+        FieldCode before = fieldCodes.put(spec.name(), beside);
+        try {
+            rules.run();
+        } finally {
+            if (before == null) fieldCodes.remove(spec.name());
+            else fieldCodes.put(spec.name(), before);
+        }
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        for (AnnoCode anno : beside.annotations()) {
+            addImport(anno.getFqcn());
+            out.add(anno.render(nameStyle()));
+        }
+        return out;
+    }
+
     /** Excludes the field from the generated source entirely. */
     public SourceCode removeField(FieldSpec spec) {
         FieldCode fc = fieldCodes.get(spec.name());

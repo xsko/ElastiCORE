@@ -5,6 +5,12 @@ import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
+import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.Syntax;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -37,6 +43,77 @@ public class ValueObjectBoundaryRules implements CodeRules {
         if (!e.hasMeta("embeddable") || ctx(e).compatible()) return;
         dto.validation(e, f);
         dto.json(e, f);
+        // A value inside the value is checked with it, as the value is with the DTO.
+        cascade(e, f);
+    }
+
+    /**
+     * The parts a value takes over from an @abstract class. That class is also the entities' that extend it: a DTO checks
+     * their requests, and the row itself is never sent, so it says no rule of either. The value does, on the property it
+     * overrides - each part as it would say it of a field of its own.
+     */
+    @Rule(value = "value-object-inherited", target = "entity", order = 88, phase = Rule.Phase.TAIL)
+    void inheritedImports(EntitySpec e) {
+        // Before the file shell, which writes the imports.
+        for (FieldSpec f : fromAbstract(e)) rulesOf(e, f);
+        // Kotlin overrides what is open alone, and only a JPA build opens the classes itself.
+        if (ctx(e).syntax() != Syntax.KOTLIN || ctx(e).compatible()) return;
+        if (e.hasMeta("abstract") && e.isAboveValue()) {
+            for (FieldSpec f : e.fields()) ctx(e).field(f).modifier("open var");
+        }
+    }
+
+    @Rule(value = "value-object-inherited-parts", target = "entity", order = 96, phase = Rule.Phase.TAIL)
+    void inheritedParts(EntitySpec e) {
+        SourceCode c = ctx(e);
+        for (FieldSpec f : fromAbstract(e)) {
+            List<String> rules = rulesOf(e, f);
+            if (rules.isEmpty()) continue;
+            c.varLine("fieldList", "");
+            if (c.syntax() == Syntax.KOTLIN) {
+                for (String rule : rules) c.varLine("fieldList", "@get:%s", rule.substring(1));
+                boolean set = f.required() && f.dslValue("default") != null;
+                String type = c.syntax().typeName(f.typeName());
+                c.varLine("fieldList", "override var %s: %s%s", f.name(), type, set ? "" : "?")
+                        .varLine("fieldList", "    get() = super.%s", f.name())
+                        .varLine("fieldList", "    set(value) {")
+                        .varLine("fieldList", "        super.%s = value", f.name())
+                        .varLine("fieldList", "    }");
+                continue;
+            }
+            RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
+            c.varLine("fieldList", "@Override");
+            for (String rule : rules) c.varLine("fieldList", "%s", rule);
+            c.varLine(
+                            "fieldList",
+                            "public %s %s {",
+                            f.typeName(),
+                            c.syntax().getter("", f.name()).substring(1))
+                    .varLine("fieldList", "    return %s;", c.syntax().getter("super", f.name()))
+                    .varLine("fieldList", "}");
+        }
+    }
+
+    /** The fields of the @abstract classes above a value, up to another value, which says its own. */
+    private static List<FieldSpec> fromAbstract(EntitySpec e) {
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        if (!e.hasMeta("embeddable") || ctx(e).compatible() || e.parentName() == null) return out;
+        if (e.isEmbeddableType(e.parentName().trim())) return out;
+        Set<String> own = new HashSet<String>();
+        for (FieldSpec f : e.fields()) own.add(f.name());
+        for (FieldSpec f : e.allFields()) if (own.add(f.name()) && f.declaringAbstract()) out.add(f);
+        return out;
+    }
+
+    /** What the value says of the part, as written on it. */
+    private List<String> rulesOf(final EntitySpec e, final FieldSpec f) {
+        return ctx(e).annotationsOf(f, new Runnable() {
+            @Override
+            public void run() {
+                boundary(e, f);
+                format(e, f);
+            }
+        });
     }
 
     /**
@@ -84,7 +161,7 @@ public class ValueObjectBoundaryRules implements CodeRules {
         }
     }
 
-    /** A value held by a DTO is validated with it. */
+    /** A value held by a DTO, or by another value, is validated with it. */
     @Rule(value = "value-object-valid", target = "dto", order = 22)
     void cascade(EntitySpec e, FieldSpec f) {
         if (ctx(e).compatible() || f.isBaseType()) return;

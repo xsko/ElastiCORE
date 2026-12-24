@@ -247,6 +247,9 @@ private String creditCardNumber;
 private CreditCard creditCard;
 ```
 
+값 객체가 `@abstract` 클래스에서 물려받은 필드에도 직접 선언한 필드와 같은 규칙이 붙고, 안에 담은 값 객체도 함께 검사됩니다(3.1.0).
+값 객체의 `datetime` 은 행의 필드와 같은 모양 `2026-12-25 10:11:12` 로, `date` 는 `@format` 대로 주고받습니다(3.1.0).
+
 layered JPA (Java, Kotlin) 에서는 DTO 가 값을 **그 embeddable 의 DTO** 로 담습니다. embeddable 에 `@dto` 를 붙이면
 `shipTo: Address @Embedded` 는 DTO 에서 `@dtype(AddressDTO)` 로 선언한 것처럼 `private AddressDTO shipTo;` 가 됩니다: DTO 와 함께
 검사되고(`@Valid`) 매퍼가 양쪽으로 복사하므로, 생성·수정 요청이 보낸 값이 저장됩니다 (3.1.0 부터). 수정은 보낸 부분을 저장된

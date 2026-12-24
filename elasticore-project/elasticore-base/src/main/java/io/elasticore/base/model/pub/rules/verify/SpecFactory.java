@@ -4473,8 +4473,13 @@ public final class SpecFactory {
                     candidate.getIdentity().getName(),
                     io.elasticore.base.model.pub.rules.ValuePart.of(
                             candidate, name -> SortablePaths.entityNamed(name, model)));
-            String parent = extendOf(candidate);
-            if (parent != null) spec.knownExtendedValue(parent);
+            java.util.Set<String> above = new java.util.HashSet<String>();
+            for (Entity at = candidate; at != null; ) {
+                String parent = extendOf(at);
+                if (parent == null || !above.add(parent)) break;
+                spec.knownExtendedValue(parent);
+                at = SortablePaths.entityNamed(parent, model);
+            }
         }
     }
 

@@ -247,6 +247,9 @@ private String creditCardNumber;
 private CreditCard creditCard;
 ```
 
+A field the value object takes over from an `@abstract` class has the same rules as one it declares, and a value object inside it is checked with
+it (3.1.0). A `datetime` in it has the form of the row's own, `2026-12-25 10:11:12`, and a `date` that of its `@format` (3.1.0).
+
 In layered JPA (Java and Kotlin), the DTO holds the value as **its embeddable's DTO**. Give the embeddable `@dto`, and
 `shipTo: Address @Embedded` is `private AddressDTO shipTo;` in the DTO, as `@dtype(AddressDTO)` would declare it: checked with it
 (`@Valid`) and copied both ways by the mapper, so a create or an update stores what it sends (from 3.1.0). An update writes the
