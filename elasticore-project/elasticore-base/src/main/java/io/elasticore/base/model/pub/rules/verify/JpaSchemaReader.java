@@ -650,7 +650,8 @@ public final class JpaSchemaReader {
                         s.table(new Table(tableName(root), source(root))).of(root.simple);
                 tell(root, c, rootTable);
                 List<Mapped> own = columnsOf(c);
-                for (Mapped m : own) addTo(rootTable, m.column.nullable(true), m);
+                for (Mapped m : own) rootTable.column(m.column.nullable(true));
+                foreignKeys(rootTable, own);
                 read(c, own, rootTable);
                 joinTables(c, rootTable, s);
                 indexes(c, rootTable);
@@ -680,9 +681,10 @@ public final class JpaSchemaReader {
             cols.addAll(columnsOf(c));
             List<String> pk = new ArrayList<String>();
             for (Mapped m : cols) {
-                addTo(t, m.column, m);
+                t.column(m.column);
                 if (m.key) pk.add(m.column.name);
             }
+            foreignKeys(t, cols);
             read(c, cols, t);
             if (joined) {
                 // JOINED: the subclass's key is its root's, and points at the table of the entity it extends.
@@ -772,6 +774,8 @@ public final class JpaSchemaReader {
         final String fkColumn;
         final String attribute;
         final boolean audited;
+        /** The relation the column is a part of, the same for each of its columns; null for a value's. */
+        final Object relation;
 
         /** The field, of the class or of the value object it holds. */
         String field;
@@ -787,30 +791,51 @@ public final class JpaSchemaReader {
             return this;
         }
 
-        Mapped(Column column, boolean key, String fkTable, String fkColumn, String attribute, boolean audited) {
+        Mapped(
+                Column column,
+                boolean key,
+                String fkTable,
+                String fkColumn,
+                String attribute,
+                boolean audited,
+                Object relation) {
             this.column = column;
             this.key = key;
             this.fkTable = fkTable;
             this.fkColumn = fkColumn;
             this.attribute = attribute;
             this.audited = audited;
+            this.relation = relation;
         }
     }
 
-    private static void addTo(Table t, Column c, Mapped m) {
-        t.column(c);
-        if (m.fkTable != null) {
-            List<String> from = Collections.singletonList(c.name);
-            List<String> to = Collections.singletonList(m.fkColumn);
-            String name = Table.constraintName("fk_", t.name, m.attribute);
-            // A value embedded twice has its relation twice: the second key is named after its column.
+    /**
+     * A foreign key for each relation among the columns, over all the columns of the key it points at: a database takes
+     * none that names a part of a key.
+     */
+    private static void foreignKeys(Table t, List<Mapped> columns) {
+        Map<Object, List<Mapped>> relations = new LinkedHashMap<Object, List<Mapped>>();
+        for (Mapped m : columns) {
+            if (m.fkTable == null) continue;
+            if (!relations.containsKey(m.relation)) relations.put(m.relation, new ArrayList<Mapped>());
+            relations.get(m.relation).add(m);
+        }
+        for (List<Mapped> relation : relations.values()) {
+            List<String> from = new ArrayList<String>();
+            List<String> to = new ArrayList<String>();
+            for (Mapped m : relation) {
+                from.add(m.column.name);
+                to.add(m.fkColumn);
+            }
+            String name = Table.constraintName("fk_", t.name, relation.get(0).attribute);
+            // A value embedded twice has its relation twice: the second key is named after its columns.
             for (Table.ForeignKey k : t.foreignKeys()) {
-                if (k.name.equals(name) && !k.columns.equals(from) && k.table.equals(m.fkTable) && k.referenced.equals(to)) {
-                    name = Table.constraintName("fk_", t.name, c.name);
+                if (k.name.equals(name) && !k.columns.equals(from)) {
+                    name = Table.constraintName("fk_", t.name, String.join("_", from));
                     break;
                 }
             }
-            t.foreignKey(new Table.ForeignKey(name, from, m.fkTable, to));
+            t.foreignKey(new Table.ForeignKey(name, from, relation.get(0).fkTable, to));
         }
     }
 
@@ -884,6 +909,7 @@ public final class JpaSchemaReader {
                 return out;
             }
             List<Mapped> keys = keyColumns(target);
+            Object relation = new Object();
             OrmMapping.Anno jc = f.anno("JoinColumn");
             for (Mapped k : keys) {
                 String name = jc != null && jc.arg("name") != null && keys.size() == 1
@@ -898,7 +924,7 @@ public final class JpaSchemaReader {
                 if (keys.size() == 1) col = col.comment(comment(f));
                 // Rows of several tables: no one table for a foreign key to point at.
                 String fkTable = noTableOfItsOwn(target) ? null : tableName(target);
-                out.add(new Mapped(col, f.has("Id"), fkTable, k.column.name, physical(f.name), audited));
+                out.add(new Mapped(col, f.has("Id"), fkTable, k.column.name, physical(f.name), audited, relation));
             }
             return out;
         }
@@ -934,7 +960,14 @@ public final class JpaSchemaReader {
                         Column col = m.column.named(name);
                         boolean lifted = column != null && "true".equals(String.valueOf(column.arg("nullable")));
                         if (!required && (!explicit || lifted)) col = col.nullable(true);
-                        out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited)
+                        out.add(new Mapped(
+                                        col,
+                                        f.has("EmbeddedId"),
+                                        m.fkTable,
+                                        m.fkColumn,
+                                        m.attribute,
+                                        audited,
+                                        m.relation)
                                 .of(m.field));
                     }
                 }
@@ -952,7 +985,7 @@ public final class JpaSchemaReader {
         c = c.nullable(!required).comment(comment(f));
         OrmMapping.Anno gv = f.anno("GeneratedValue");
         if (key && gv != null && String.valueOf(gv.arg("strategy")).endsWith("IDENTITY")) c = c.identity(true);
-        Mapped m = new Mapped(c, key, null, null, name, audited).of(f.name);
+        Mapped m = new Mapped(c, key, null, null, name, audited, null).of(f.name);
         String type = simpleType(f.type);
         String converter = key ? enumKeyConverter(f, type) : null;
         if (converter != null) {
@@ -1176,12 +1209,17 @@ public final class JpaSchemaReader {
                     JClass target = resolve(x, generic(f.type));
                     if (target == null) continue;
                     Table tt = s.table(new Table(tableName(target), source(target)));
-                    for (Mapped k : keyColumns(c)) {
-                        String col = physical(text(f.anno("JoinColumn").arg("name"), f.name + "_" + k.column.name));
+                    List<String> back = new ArrayList<String>();
+                    List<Mapped> keys = keyColumns(c);
+                    for (Mapped k : keys) {
+                        String named =
+                                keys.size() == 1 ? text(f.anno("JoinColumn").arg("name"), null) : null;
+                        String col = physical(named != null ? named : f.name + "_" + k.column.name);
                         tt.column(k.column.named(col).nullable(true).identity(false));
-                        tt.foreignKey(new Table.ForeignKey(Table.constraintName("fk_", tt.name, f.name),
-                                Collections.singletonList(col), owner.name, Collections.singletonList(k.column.name)));
+                        back.add(col);
                     }
+                    tt.foreignKey(new Table.ForeignKey(
+                            Table.constraintName("fk_", tt.name, f.name), back, owner.name, namesOf(keys)));
                     continue;
                 }
                 if (!m2m && !o2m) continue;
@@ -1199,22 +1237,27 @@ public final class JpaSchemaReader {
                 // The owner's side: the attribute that maps it back (the entity's name when none does) and its key;
                 // the other: the attribute and the target's key.
                 String back = m2m ? inverseOf(target, x, f.name) : null;
-                for (Mapped k : keyColumns(c)) {
+                List<Mapped> ownKeys = keyColumns(c);
+                for (Mapped k : ownKeys) {
                     String col = joinColumn(
                             jt, "joinColumns", pk.size(), (back != null ? back : entityName(c)) + "_" + k.column.name);
                     t.column(k.column.named(col).nullable(false));
                     pk.add(col);
-                    t.foreignKey(new Table.ForeignKey(Table.constraintName("fk_", name, entityName(c)),
-                            Collections.singletonList(col), owner.name, Collections.singletonList(k.column.name)));
+                }
+                if (!pk.isEmpty()) {
+                    t.foreignKey(new Table.ForeignKey(
+                            Table.constraintName("fk_", name, entityName(c)), pk, owner.name, namesOf(ownKeys)));
                 }
                 List<String> other = new ArrayList<String>();
-                for (Mapped k : keyColumns(target)) {
+                List<Mapped> targetKeys = keyColumns(target);
+                for (Mapped k : targetKeys) {
                     String col = joinColumn(jt, "inverseJoinColumns", other.size(), f.name + "_" + k.column.name);
                     t.column(k.column.named(col).nullable(false));
                     other.add(col);
-                    if (noTableOfItsOwn(target)) continue;
-                    t.foreignKey(new Table.ForeignKey(Table.constraintName("fk_", name, f.name),
-                            Collections.singletonList(col), tableName(target), Collections.singletonList(k.column.name)));
+                }
+                if (!other.isEmpty() && !noTableOfItsOwn(target)) {
+                    t.foreignKey(new Table.ForeignKey(
+                            Table.constraintName("fk_", name, f.name), other, tableName(target), namesOf(targetKeys)));
                 }
                 if (!m2m) {
                     t.index(new Table.Index(Table.constraintName("uk_", name, f.name), other, true));
@@ -1226,6 +1269,12 @@ public final class JpaSchemaReader {
                 if (audited(c) && !f.has("NotAudited")) auditCollection(t, s);
             }
         }
+    }
+
+    private static List<String> namesOf(List<Mapped> columns) {
+        List<String> out = new ArrayList<String>();
+        for (Mapped m : columns) out.add(m.column.name);
+        return out;
     }
 
     /** A column of a join table: the one its side names (@JoinTable(joinColumns = ...)), or Hibernate's. */
