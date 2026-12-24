@@ -185,6 +185,11 @@ TypeScript 타입); DSL 에 적고 X 의 것보다 뒤에 만들어지던 검색
 `@expose` 의 것까지 빠집니다). 점검은 속성이 `.elasticore/generated-base.zip` 과 다른
 검색 DTO 를 하나씩 나열합니다.
 
+**누구:** `@expose` 엔티티의 DTO 에서 날짜 필드를 뺀 프로젝트(`--`, `@jsonignore`, 또는 DTO 에 아예 없는 경우)와, 그렇게 뺀 필드로 검색 결과를 정렬하는 프로젝트.
+**보이는 것:** 검색 DTO 에 `birthFrom` 과 `birthTo` 대신 `birth` 가 있고, `--` 로 뺀 필드로 정렬하면 400 `no-such-property` 를 답합니다.
+검색 DTO 를 바꾸는 빌드가 없어진 속성을 알려 줍니다. **할 일:** 화면이 기간으로 검색하면 엔티티에 `birth: date @search(between)` 을 쓰고,
+그 필드로 정렬하면 DTO 에서 보여 줍니다.
+
 ### Kotlin 검색 DTO 가 Java 와 같은 것을 선언 (Kotlin search DTOs declare what the Java ones declare)
 
 **누구:** JPA 위의 Kotlin(layered, DDD, hexagonal) 에서, 엔티티 고유의 필드를 `@dtype` 으로 선언하고 검색이 그 필드를
@@ -289,6 +294,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   MongoDB 처럼 거절합니다: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` 이 메서드는
   직접 쓴 코드만 부릅니다. 정말 모든 행을 수정하려면 그렇게 적습니다: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,
   Kotlin 은 `updateBySpecification(dto, Specification { _, _, cb -> cb.conjunction() })`.
+- 직접 쓴 어노테이션이 컬럼을 정하는 조인 테이블(`@jpa:JoinTable(name = ..., joinColumns = ..., inverseJoinColumns = ...)`)과 프로젝트
+  DDL: DDL 에 Hibernate 의 기본 이름이 들어가서, 그 DDL 로 만든 DB 에는 애플리케이션이 쓰는 컬럼이 없었습니다. 이제 그 이름이
+  들어가고, `ddl { migration }` 이면 다음 마이그레이션이 컬럼을 더합니다. 애플리케이션을 띄우려고 그 컬럼을 직접 더해 두었다면
+  이 `ADD COLUMN` 이 실패합니다: 마이그레이션에서 그 테이블의 문장을 빼고, `schema-state.json` 은 그대로 둡니다.
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.

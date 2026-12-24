@@ -206,7 +206,7 @@ public final class FieldSpec {
         return this;
     }
 
-    /** Whether no answer shows the field's value in full: masked, left out of the JSON, or without the read view. */
+    /** Whether no answer shows the field's value in full: masked, left out of the DTO or the JSON, or of the read view. */
     public boolean hiddenInAnswers() {
         return hiddenInAnswers;
     }

@@ -6791,9 +6791,17 @@ public final class RulesGenRunner {
     /** Search DTOs whose properties differ from the merge base 3.x wrote, by cache key (issue 406). */
     private final Map<String, String> searchDtoChanges = new java.util.TreeMap<String, String>();
 
-    /** A search DTO the migration check would write: what it gains and loses against the base. */
+    /**
+     * A search DTO against the merge base: the migration check lists what it gains and loses, and the build that takes a
+     * property away says so - the next one has the new base and says nothing.
+     */
     private void noteSearchDto(String key, String base, String generated) {
         try {
+            if (preview == null) {
+                String lost = UpgradeSection.lostFromSearch(key, base, generated);
+                if (lost != null) io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] " + lost);
+                return;
+            }
             String change = UpgradeSection.searchDtoChange(key, base, generated);
             if (change != null) searchDtoChanges.put(key, change);
         } catch (RuntimeException | StackOverflowError e) {
@@ -8172,7 +8180,7 @@ public final class RulesGenRunner {
         String generated = content.replace("\r\n", "\n");
         boolean skeleton = owned(generated);
         String base = cache.get(key);
-        if (preview != null && upgradeBases == null && cache.existed()) noteSearchDto(key, base, generated);
+        if (upgradeBases == null && cache.existed()) noteSearchDto(key, base, generated);
         String disk = null;
         if (file.isFile()) {
             disk = readLf(file);

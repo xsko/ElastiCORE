@@ -185,6 +185,11 @@ keep a parent's field out, mark it `@searchBypass` on the parent (it then leaves
 extend that parent, `@expose` ones too). The check lists each search DTO whose properties differ from
 `.elasticore/generated-base.zip`.
 
+**Who:** a project with an `@expose` entity whose DTOs leave out a date (`--`, `@jsonignore`, or not in the DTO at all), or a field a search sorts by.
+**What you see:** the search DTO has `birth` where it had `birthFrom` and `birthTo`, and a sort by a field taken out with `--` answers 400 `no-such-property`.
+The build that changes a search DTO names the properties that are gone. **What to do:** where a screen searches by the range, write `birth: date @search(between)` on
+the entity; where it sorts by the field, show it in the DTO.
+
 ### Kotlin search DTOs declare what the Java ones declare
 
 **Who:** Kotlin over JPA (layered, DDD, hexagonal) with a field of an entity's own declared with a `@dtype` that its search
@@ -289,6 +294,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   MyBatis and MongoDB refused it: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` Only
   code of yours calls it. Where every row is what you mean, say so: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,
   in Kotlin `updateBySpecification(dto, Specification { _, _, cb -> cb.conjunction() })`.
+- A join table whose columns an annotation of yours names (`@jpa:JoinTable(name = ..., joinColumns = ..., inverseJoinColumns = ...)`),
+  with the project DDL: the DDL had Hibernate's default names, so the database it made lacked the columns the application uses. It
+  has them now, and with `ddl { migration }` the next migration adds them. Where you added them by hand to make the application
+  start, that `ADD COLUMN` fails: take the statements for that table out of the migration, and keep `schema-state.json`.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

@@ -39,8 +39,8 @@ import java.util.Set;
  *   <li>the entity's key, which an export puts after the order, and the default order ({@code @sort}),
  *       which every search without a sort already answers in.</li>
  * </ul>
- * A value is not shown when it is write-only ({@code @writeonly}, {@code @nooutput}, {@code @password}),
- * left out of the JSON ({@code @jsonignore}), written masked (the runtime's {@code @Mask}), or kept out
+ * A value is not shown when the DTO takes it out ({@code --}), when it is write-only ({@code @writeonly},
+ * {@code @nooutput}, {@code @password}), left out of the JSON ({@code @jsonignore}), written masked (the runtime's {@code @Mask}), or kept out
  * of the read view ({@code @view} without r). A list is never sorted by. An {@code @encrypt} value is
  * shown but never sorted by, nor is its blind index: its column holds ciphertext with a random IV, whose
  * order is not the value's, and a cipher of the application's own could give the value's order away
@@ -102,7 +102,7 @@ final class SortablePaths {
                             defaultSort,
                             entity.getIdentity().getName(),
                             t));
-                } else if (!out.contains(t) && named != null && hidden(named, "on")) {
+                } else if (!out.contains(t) && named != null && (hidden(named, "on") || takenOut(result, t))) {
                     io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
                             "[%s] @sort(%s) of %s orders by %s, which no response shows: every search without a"
                                     + " sort answers in its order, and a sort may name it. Order by a shown value.",
@@ -115,6 +115,13 @@ final class SortablePaths {
             }
         }
         return new ArrayList<String>(out);
+    }
+
+    /** Whether the DTO says of the field that it has none of that name (--). */
+    private static boolean takenOut(DataTransfer dto, String name) {
+        ListMap<String, Field> fields = dto.getAllFieldListMap();
+        Field d = fields == null ? null : fields.get(name);
+        return d != null && d.hasAnnotation("disable");
     }
 
     /** The DTO a search answers with: its @searchResult DTO, else the entity's own. */
@@ -305,9 +312,9 @@ final class SortablePaths {
     }
 
     /**
-     * The String fields of the entity that no answer shows in full: neither the search's DTO nor the entity's own
-     * has the field with its value as it is. What a search must not derive a pattern for - each request would tell
-     * whether the value starts with one character more.
+     * The fields of the entity that no answer shows in full: neither the search's DTO nor the entity's own has the
+     * field with its value as it is, or another one that reads it (@ref). What a search must not derive a pattern or a
+     * range for - each request would tell whether the value starts with one character more, or lies in half the time.
      */
     static Set<String> unshown(Entity entity, ECoreModel model) {
         List<DataTransfer> answers = new ArrayList<DataTransfer>();
@@ -319,16 +326,17 @@ final class SortablePaths {
         ListMap<String, Field> fields = entity.getAllFieldListMap();
         if (fields == null || answers.isEmpty()) return out;
         for (Field f : fields.getList()) {
-            if (!f.getTypeInfo().isStringType()) continue;
             boolean shown = false;
             for (DataTransfer dto : answers) {
                 ListMap<String, Field> carried = dto.getAllFieldListMap();
-                Field d = carried == null ? null : carried.get(f.getName());
+                if (carried == null) continue;
                 String mode = JsonViews.mode(dto, model);
-                shown |= d != null
-                        && !d.hasAnnotation("disable")
-                        && !hidden(d, mode)
-                        && !outOfRead(JsonViews.of(mode, d, fields));
+                for (Field d : carried.getList()) {
+                    String ref = d.getAnnotationValue("ref");
+                    if (!f.getName().equals(d.getName())
+                            && (ref == null || !f.getName().equals(ref.trim()))) continue;
+                    shown |= !hidden(d, mode) && !outOfRead(JsonViews.of(mode, d, fields));
+                }
             }
             if (!shown) out.add(f.getName());
         }
@@ -336,11 +344,11 @@ final class SortablePaths {
     }
 
     /**
-     * Whether a response leaves the value out or writes it masked: write-only, ignored by JSON, the
-     * runtime's mask, or a @view without the read view.
+     * Whether a response leaves the value out or writes it masked: taken out of the DTO (--), write-only, ignored by
+     * JSON, the runtime's mask, or a @view without the read view.
      */
     static boolean hidden(Field f, String viewMode) {
-        if (f.hasAnnotation("writeonly", "nooutput", "password", "jsonignore", "ignore")) return true;
+        if (f.hasAnnotation("disable", "writeonly", "nooutput", "password", "jsonignore", "ignore")) return true;
         Map<String, Annotation> map = f.getAnnotationMap();
         if (map != null) {
             for (Map.Entry<String, Annotation> en : map.entrySet()) {

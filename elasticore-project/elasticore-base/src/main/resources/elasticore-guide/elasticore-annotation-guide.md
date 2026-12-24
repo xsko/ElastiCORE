@@ -1177,7 +1177,8 @@ In an `@expose` entity, a field without `@search` gets a type-based automatic as
 - **String that no answer shows in full** -> `eq`: masked (`@Mask`), `@jsonignore`, a `@view` without the read view (with jsonview on), or taken out of the DTO
   (`--`). A pattern would tell the value one character at a time. An explicit `@search(...)` wins (3.0 code; the 2.x-compatible output keeps `auto`).
   An exact search still confirms a value someone guesses: leave a short or guessable one out of the search with `@searchBypass` (4.3).
-- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`
+- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`; one that no answer shows, as for a String above -> `eq` (3.1.0).
+  Where a screen needs its range, write `@search(between)` on the field
 - **Other types** -> `eq`
 
 The runtime logic of `auto` (the generated `setSpec` method):

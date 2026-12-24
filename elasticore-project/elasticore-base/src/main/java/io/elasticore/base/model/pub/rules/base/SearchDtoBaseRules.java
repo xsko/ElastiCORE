@@ -800,13 +800,13 @@ public class SearchDtoBaseRules implements CodeRules {
      * the name" found nothing for "gold" on H2, PostgreSQL and Oracle,
      * whose LIKE keeps case. %_% and %% keep case; 2.x keeps its like.
      *
-     * A pattern nobody asked for is not derived for a value no answer shows in full: masked, @jsonignore, a view
-     * without read. Searched by "010-1%", "010-12%" ... it told the masked digits one by one, as a sort by it told
-     * their order (SortablePaths). An equality stays, under the same property; what @search says wins.
+     * Neither a pattern nor a range nobody asked for is derived for a value no answer shows in full: one masked,
+     * left out of the JSON, of the read view or of the DTO. Searched by "010-1%", "010-12%" ... it told the masked
+     * digits one by one, as a sort by it told their order (SortablePaths). An equality stays; what @search says wins.
      */
     public static String effectiveCondition(SourceCode c, FieldSpec f, String condition) {
         if (c.compatible()) return condition;
-        if ("auto".equals(condition) && f.hiddenInAnswers() && derived(f)) return "eq";
+        if (("auto".equals(condition) || isRange(condition)) && f.hiddenInAnswers() && derived(f)) return "eq";
         if (f.isStringType() && "like".equals(condition)) return "%__%";
         return symbolOf(condition);
     }

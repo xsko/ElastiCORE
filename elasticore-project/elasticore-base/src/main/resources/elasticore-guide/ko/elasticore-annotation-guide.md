@@ -1177,7 +1177,8 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
 - **어느 응답도 온전히 보여 주지 않는 String** -> `eq`: 가려서 쓰는 값(`@Mask`), `@jsonignore`, 읽기 뷰가 없는 `@view`(jsonview 를 켰을 때), DTO 에서 뺀 필드
   (`--`). 패턴으로 검색하면 값을 한 글자씩 알아낼 수 있기 때문입니다. `@search(...)` 를 직접 쓰면 그것을 따릅니다 (3.0 코드. 2.x 호환 출력은 `auto` 그대로).
   일치 검색으로도 추측한 값이 맞는지는 확인할 수 있습니다. 짧거나 추측하기 쉬운 값은 `@searchBypass`(4.3)로 검색에서 빼세요.
-- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`
+- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`. 위의 String 처럼 어느 응답도 보여 주지 않는 것은 `eq` 입니다(3.1.0).
+  화면에 기간 검색이 필요하면 필드에 `@search(between)` 을 직접 씁니다
 - **기타 타입** -> `eq`
 
 `auto`의 런타임 로직 (생성되는 `setSpec` 메서드):
