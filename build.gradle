@@ -228,7 +228,7 @@ rootProject.subprojects.findAll { it != baseProject }.each { other ->
     }
 }
 
-// A Maven Central release: the three libraries and the plugin with its marker,
+// A Maven Central release: the three libraries, the Maven plugin, and the Gradle plugin with its marker,
 // signed, staged by gradle/publishing.gradle and zipped the way the Central
 // Portal takes it. The release workflow uploads build/central-bundle.zip;
 // RELEASING.md has the steps.
@@ -239,7 +239,7 @@ tasks.register('centralBundle', Zip) {
     group = 'publishing'
     description = 'Signs every published artifact and zips them for the Maven Central Portal'
 
-    ['elasticore-base', 'elasticore-springboot3', 'elasticore-springboot4'].each {
+    ['elasticore-base', 'elasticore-springboot3', 'elasticore-springboot4', 'elasticore-maven-plugin'].each {
         dependsOn ":elasticore-project:${it}:publishAllPublicationsToCentralBundleRepository"
     }
     dependsOn gradle.includedBuild('elasticore-gradle-plugin').task(':publishAllPublicationsToCentralBundleRepository')
@@ -279,9 +279,9 @@ tasks.register('centralBundle', Zip) {
                 }
             }
         }
-        // elasticore-base, -springboot3, -springboot4, the plugin, its marker
-        if (poms != 5) {
-            problems << "5 POMs (found ${poms})"
+        // elasticore-base, -springboot3, -springboot4, -maven-plugin, the Gradle plugin, its marker
+        if (poms != 6) {
+            problems << "6 POMs (found ${poms})"
         }
         if (problems) {
             throw new GradleException('The Central bundle is missing ' + problems.join(', '))

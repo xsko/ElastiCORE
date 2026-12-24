@@ -141,6 +141,92 @@ elasticore:
 
 ---
 
+## 1-2. Maven 에서의 빌드 설정 (3.1)
+
+이 가이드가 `build.gradle` 의 `elasticore { }` 로 적는 설정을 Maven 프로젝트는 `pom.xml` 에 적습니다. `elasticore-maven-plugin` 에는
+Gradle 플러그인의 태스크가 goal 로, 설정이 같은 이름의 `<configuration>` 으로 들어 있습니다. DSL, `env.yml`, 생성되는 코드는
+똑같습니다. Maven 3.9 이상, Java 17 이상. Since: 3.1.0-rc6
+
+```xml
+<build>
+  <plugins>
+    <plugin>
+      <groupId>io.elasticore</groupId>
+      <artifactId>elasticore-maven-plugin</artifactId>
+      <version>3.1.0-rc6</version>
+      <configuration>                            <!-- <execution> 안이 아니라 여기: 직접 치는 goal 은 이것만 읽음 -->
+        <architecture>hexagonal</architecture>   <!-- layered | ddd | hexagonal -->
+        <language>java</language>                <!-- java | kotlin -->
+      </configuration>
+      <executions>
+        <execution>
+          <goals>
+            <goal>generate</goal>                <!-- 컴파일 전: 코드와 DDL -->
+            <goal>graphql</goal>                 <!-- 컴파일 후: graphql: 을 쓰는 도메인이 있을 때만 (6.1.5) -->
+          </goals>
+        </execution>
+      </executions>
+    </plugin>
+  </plugins>
+</build>
+```
+
+**설정**
+
+| `build.gradle` 의 `elasticore { }` | `pom.xml` 의 `<configuration>` |
+|---|---|
+| `architecture = 'ddd'` | `<architecture>ddd</architecture>` |
+| `language = 'kotlin'` | `<language>kotlin</language>` |
+| `output = 'v2'` | `<output>v2</output>` |
+| `springBoot = '4'` | `<springBoot>4</springBoot>`. 적지 않으면 POM 이 관리하는 버전을 읽음: `spring-boot-starter-parent` 또는 `spring-boot-dependencies` import. 멀티 모듈이면 루트 POM 에 두어야 모듈 하나만 빌드할 때도 찾음 |
+| `rules = ['com.acme.AcmeRules']` 와 `dependencies { elasticore project(':acme-rules') }` | `<rules>com.acme.AcmeRules</rules>`, 모듈은 `<plugin>` 안의 `<dependency>` 로 |
+| `suppress = ['jpa-comment', 'spring-api-errors']` | `<suppress>jpa-comment,spring-api-errors</suppress>` |
+| `ddl { databases = ['postgresql', 'oracle']; migration = 'flyway' }` | `<ddl><databases>postgresql,oracle</databases><migration>flyway</migration></ddl>` |
+| `ddl { comments = true; oracleVersion = 23 }` | `<ddl><comments>true</comments><oracleVersion>23</oracleVersion></ddl>` |
+| `naming { dictionary = 'meta/words.yml'; table = '{area}_{words}' }` | `<naming><dictionary>meta/words.yml</dictionary><table>{area}_{words}</table></naming>`, `<unknownWord>`, `<letterCase>` 도 같음 (9-3절). 경로는 플러그인을 둔 POM 기준 |
+| `typescriptClient = true` | `<typescriptClient>true</typescriptClient>` |
+| `merge = false` | `<merge>false</merge>` |
+| `guides = 'ko'` | `<guides>ko</guides>` |
+| `ossieName = 'acme_erp'` | `<ossieName>acme_erp</ossieName>` |
+| `runtimePackages = ['io.elasticore.runtime': 'com.acme.rt']` | `<runtimePackages><io.elasticore.runtime>com.acme.rt</io.elasticore.runtime></runtimePackages>` |
+| `modules = ['core', 'app']` | `<modules>core,app</modules>` |
+| `generateBeforeCompile = false` | `<generateBeforeCompile>false</generateBeforeCompile>` |
+| `tasks.named('elcore3') { systemProperty 'elasticore.x', 'y' }` | `<systemProperties><elasticore.x>y</elasticore.x></systemProperties>` |
+
+목록은 한 줄에 하나씩 적어도 됩니다: `<rules><rule>com.acme.A</rule><rule>com.acme.B</rule></rules>`.
+
+**명령**
+
+| Gradle | Maven |
+|---|---|
+| `./gradlew elcore`, `elcore3` | `mvn elasticore:generate` |
+| `./gradlew elcore3ts` | `mvn elasticore:ts` |
+| `./gradlew elcoreDdl`, `--erd`, `--squash` | `mvn elasticore:ddl`, `-Delasticore.erd`, `-Delasticore.squash` |
+| `./gradlew elcoreValidate`, `-Pstrict` | `mvn elasticore:validate`, `-Delasticore.strict` |
+| `./gradlew elcoreMigrationCheck` | `mvn elasticore:migration-check` |
+| `-Pdomain=shop`, `-Pforce`, `-PddlBaseline`, `-PlistRules`, `-Pv2`, `-Pv3`, `-Pkt`, `-Pts` | `-Delasticore.domain=shop`, `-Delasticore.force` 등. `-Delasticore.` 뒤에 같은 이름 |
+| `-x elcore3` | `-Delasticore.skip` |
+
+생성기가 내는 메시지와 보고서에는 Gradle 의 명령과 설정 이름이 나옵니다. 위의 두 표로 바꿔 읽으세요. 보고서는 이 가이드가
+`build/elasticore/` 라고 적는 자리 대신 `target/elasticore/` 에 있습니다.
+
+**Maven 에서 다른 점**
+
+- **멀티 모듈.** 플러그인을 루트 POM(`<build><plugins>`)에 둡니다. 맨 처음 한 번의 실행이 blueprint 가 있는 모든 모듈의 코드를
+  어느 모듈도 컴파일하기 전에 생성하고, 플러그인을 물려받은 모듈들은 그냥 지나갑니다. `mvn -pl app` 이나 모듈 폴더에서 친
+  `mvn` 도 같습니다. 플러그인을 각 모듈의 POM 에만 두면 모듈마다 따로 생성하므로, 다른 모듈의 타입을 알지
+  못합니다.
+- **프로젝트 규칙 모듈**은 플러그인을 둔 POM 을 부모로 가질 수 없습니다. Maven 이 부모를 먼저 빌드해서 규칙을 아직 찾지
+  못합니다. 다른 부모를 주거나, 플러그인을 코드가 생성되는 모듈의 POM 에 둡니다.
+- **GraphQL.** Maven 은 컴파일하기 전에 리소스를 복사하므로, `graphql` 은 스키마를 `src/main/resources/graphql` 과
+  `target/classes/graphql` 에 씁니다. 모듈마다 따로 실행됩니다. 이 goal 이 없는데 `graphql:` 을 쓰는 도메인이 있으면 `generate` 가 경고합니다.
+- **Lombok** 은 Spring Initializr 가 만들어 주는 대로 `maven-compiler-plugin` 의 `<annotationProcessorPaths>` 에 둡니다. Kotlin
+  소스(`src/main/kotlin`)는 `kotlin-maven-plugin` 이 컴파일합니다.
+- **Maven 에 없는 것:** 연속 빌드와 재시작(`gradle -t`, `.reloadtrigger`) - DSL 을 바꾼 뒤 `mvn compile` 을 실행합니다. 그리고
+  `-Pmode`: `valid` 는 `elasticore:validate` 이고, `clean` 은 없습니다.
+
+---
+
 ## 2. 생성 모드 상세
 
 ### 2.1 JPA 모드 (기본)
@@ -592,10 +678,11 @@ dependencies {
 | 어디에 | 쓰는 법 | 언제 |
 |---|---|---|
 | `build.gradle` | `elasticore { springBoot = '4' }` | 플러그인을 쓰는데 감지가 안 될 때 (Boot 플러그인 없이 BOM만 쓰는 경우 등) |
+| `pom.xml` | 플러그인 `<configuration>` 에 `<springBoot>4</springBoot>` | Maven 으로 빌드하는데 POM 이 Spring Boot 버전을 관리하지 않을 때 (1-2절) |
 | `env.yml` | `elasticore: config: springBoot: 4` | 플러그인 없이 생성할 때 - 애노테이션 프로세서(`./gradlew build`), 직접 만든 JavaExec 태스크 |
 | JavaExec | `systemProperty 'elasticore.springBoot', '4'` | 직접 만든 생성 태스크 |
 
-빌드 쪽 값(첫 줄, 셋째 줄)이 `env.yml`보다 우선합니다. 숫자로 읽을 수 없는 값(`boot4`)은 경고를 내고 3으로 생성합니다.
+빌드 쪽 값(셋째 줄을 뺀 나머지)이 `env.yml`보다 우선합니다. 숫자로 읽을 수 없는 값(`boot4`)은 경고를 내고 3으로 생성합니다.
 
 ### 직접 고칠 것 (프로젝트 코드)
 
@@ -942,6 +1029,7 @@ config:
 - 아직 없음: subscription, 커서(Connection) 페이지, GraphQL용 TypeScript 클라이언트.
 - 활용 예: 주문 한 페이지를 주문 라인까지 한 번에 가져오고 싶은 화면, 같은 REST API 옆에서 GraphQL을 선호하는 파트너,
   스키마를 읽고 쿼리를 쓰는 AI·BI 도구.
+- Maven 프로젝트에서는 `<goal>generate</goal>` 옆에 적는 `<goal>graphql</goal>` 이 스키마를 씁니다 (1-2절).
 - 예제: `elasticore-template-ddd`의 `shop`과 `billing`(`GraphQlApiTest`), `elasticore-template-kt`의 `shop`(`ShopGraphQlTest`).
 
 ### 6.2 테스트 코드 생성
@@ -1450,6 +1538,18 @@ elasticore {
 dependencies { elasticore project(':acme-rules') }
 ```
 
+`pom.xml` 에서는 둘 다 `elasticore-maven-plugin` 의 `<plugin>` 안에 적습니다 (1-2절):
+
+```xml
+<configuration>
+  <architecture>hexagonal</architecture>
+  <rules>com.acme.rules.AcmeDddRules</rules>
+</configuration>
+<dependencies>
+  <dependency><groupId>com.acme</groupId><artifactId>acme-rules</artifactId><version>1.0.0</version></dependency>
+</dependencies>
+```
+
 지금 도는 규칙과 순서는 `./gradlew elcore3 -PlistRules` 로 봅니다. 자세한 것은 `elasticore-ddd-customize-guide.md`.
 
 ### 선택한 규칙에 DSL 이 선언한 것이 빠졌을 때
@@ -1501,7 +1601,7 @@ dependencies { elasticore project(':acme-rules') }
 
 TypeScript 클라이언트(`src/main/ts`)는 서버 코드와 함께 쓰는 두 번째 출력이라 Gradle 플러그인의 `elcore3ts` 태스크가
 씁니다. `build` 는 그 태스크를 부르지 않으므로, 빌드마다 함께 쓰려면 `elasticore { typescriptClient = true }` 를 적습니다
-(`elasticore-rule-guide.md` "TypeScript 클라이언트"). 적지 않았는데 생성된 클라이언트가 있으면 `elcore3` 가 경고합니다.
+(Maven 은 `<typescriptClient>true</typescriptClient>`. `elasticore-rule-guide.md` "TypeScript 클라이언트"). 적지 않았는데 생성된 클라이언트가 있으면 `elcore3` 가 경고합니다.
 
 ---
 
@@ -1733,6 +1833,19 @@ elasticore {
 }
 ```
 
+`pom.xml` 에서는 `elasticore-maven-plugin` 의 `<plugin>` 안에 이렇게 적습니다 (1-2절):
+
+```xml
+<configuration>
+  <ddl>
+    <databases>postgresql,oracle</databases>
+    <migration>flyway</migration>
+    <comments>true</comments>
+    <oracleVersion>23</oracleVersion>
+  </ddl>
+</configuration>
+```
+
 **컬럼 주석** (`comments = true`): 각 컬럼의 라벨 - 필드의 `-- 라벨`, 엔티티에는 Hibernate 의 `@Comment` 로 실림 - 을 DB 에 알립니다: H2·PostgreSQL·Oracle 은 `COMMENT ON COLUMN`, SQL Server 는 `MS_Description` 속성. 도메인은 env.yml 의 `ddl.comments` 로 켜고 끕니다. 라벨이 바뀌면 그대로 실행되는 마이그레이션이 됩니다. 기본이 꺼짐인 것은, 주석 없이 쓰인 상태가 처음 켤 때 모든 라벨을 한 마이그레이션으로 받기 때문입니다. Oracle 이 담는 것(UTF-8 로 4000 바이트)이나 SQL Server(7500 바이트)보다 긴 라벨은 실행을 멈춥니다. 끄면 DB 에 이미 있는 주석은 그대로 남습니다 - 지우는 마이그레이션은 없습니다. 컬럼만입니다: 엔티티의 라벨은 쓰지 않습니다.
 
 **Oracle 버전** (`oracleVersion = 23`): Oracle 23 부터 boolean 은 그곳에서 `BOOLEAN` 컬럼입니다 - Hibernate 의 `OracleDialect` 가 그 버전부터 그렇게 매핑합니다. 23 에서 `NUMBER(1)` 이면 `ddl-auto=validate` 가 실패합니다(`found [number (Types#NUMERIC)], but expecting [boolean (Types#BOOLEAN)]`). 23 미만과, 설정하지 않았을 때(기본) boolean 은 `NUMBER(1)` 그대로라, 말하지 않는 프로젝트는 아무것도 바뀌지 않습니다. 테이블이 실제로 도는 Oracle 의 버전을 적습니다: 23 미만에는 `BOOLEAN` 타입이 없습니다. 바뀌는 것은 boolean 하나, Oracle 의 DDL 뿐이고, 프로젝트에 한 값입니다(도메인의 env.yml 은 바꾸지 않습니다). 스키마 파일은 그때 `for Oracle 23 or later` 라고 씁니다. 마이그레이션 상태가 이 값을 기록하므로, Oracle 테이블이 이미 있는 데서 켜면 Oracle 만의 **검토** 마이그레이션이 됩니다: Oracle 은 컬럼이 비어 있을 때만 타입을 바꾸므로(ORA-01439) boolean 컬럼마다 `BOOLEAN` 으로 새로 더하고, 값을 옮기고(1 은 TRUE, 0 은 FALSE, 빈 값은 빈 채로), 옛 컬럼을 지운 뒤 새 컬럼에 그 이름을 줍니다. 그 `NOT NULL`, 그 컬럼이 든 인덱스, 주석도 다시 만듭니다. 이미 있는 행 위에서 실행됩니다: 행을 확인하고 주석을 푸세요. MyBatis 도메인은 boolean 을 `jdbcType=BOOLEAN` 으로 묶고, Oracle 드라이버(ojdbc11 23)는 두 컬럼 어느 쪽에도 그대로 쓰고 읽습니다.
@@ -1896,7 +2009,7 @@ validate 가 거절합니다(`ddl.databases` 에 oracle 이 있으면 경고) - 
 옮길지 경고합니다 - 개발자 코드가 빌드 중에 깨지는 일은 없습니다. 표식 줄은 그대로 둡니다. 이렇게 남은 컨트롤러가
 DSL 이 뺀 엔드포인트(`@expose(methods)`, `@readonly`)를 아직 제공하면 경고가 엔드포인트마다 짚어 줍니다.
 
-**켜기**: 3.0 코드는 기본으로 켜져 있습니다. 끄려면 `elasticore { merge = false }` - 그 뒤로 표시 없는 파일은 개발자의
+**켜기**: 3.0 코드는 기본으로 켜져 있습니다. 끄려면 `elasticore { merge = false }` (Maven 은 `<merge>false</merge>`) - 그 뒤로 표시 없는 파일은 개발자의
 것으로 보고 건너뜁니다(지우면 표시와 함께 새로 생성). `output = 'v2'`(2.x 코드)는 기본이 꺼짐 - 2.x 가 쓰던 그대로입니다.
 
 **`.elasticore/generated-base.zip` - 생성 파일과 함께 커밋합니다.** 생성기가 마지막에 쓴 그대로(병합 전)를 파일마다 담은 파일 하나입니다
@@ -1972,6 +2085,19 @@ elasticore {
         letterCase = 'upper'            // lower (기본)
     }
 }
+```
+
+`pom.xml` 에서는 `elasticore-maven-plugin` 의 `<plugin>` 안에 이렇게 적습니다 (1-2절):
+
+```xml
+<configuration>
+  <naming>
+    <dictionary>meta/words.yml</dictionary>
+    <table>{area}_{words}</table>
+    <unknownWord>fail</unknownWord>
+    <letterCase>upper</letterCase>
+  </naming>
+</configuration>
 ```
 
 ```yaml
@@ -2128,6 +2254,8 @@ task elcore(type: JavaExec) {
 ```
 `hr`과 `bbs` 도메인만 처리한다.
 
+Maven 프로젝트에서는 `mvn elasticore:generate -Delasticore.domain=hr,bbs` 입니다 (1-2절).
+
 **Validation 모드와 조합:**
 ```bash
 ./gradlew elcore -Pmode=valid -Pdomain=hr
@@ -2187,6 +2315,8 @@ elasticore {
     guides = 'ko'                 // en (기본) | ko - 플러그인 없이는 -Delasticore.guides=ko
 }
 ```
+
+`pom.xml` 에서는 플러그인의 `<configuration>` 에 `<guides>ko</guides>` 를 적습니다 (1-2절).
 
 3.0.261031-rc7 까지는 가이드가 한국어뿐이었습니다. 가이드가 없는 언어를 적으면 경고를 내고 영어 가이드를
 복사합니다. `guides` 가 없으면 blueprint 에 이미 있는 한국어 가이드(글자의 5% 이상이 한글)는 한국어로 남고, 빌드가 그렇게

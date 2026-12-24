@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.verify;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.SchemaDiff;
+import io.elasticore.base.util.BuildDir;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -51,10 +52,10 @@ final class MigrationSquash {
      * hashes of the state before and after, and the path. How an edited migration is told, and which state each
      * goes from.
      */
-    private static final String RECORD = "build/elasticore/ddl/migrations.txt";
+    private static final String RECORD = BuildDir.file("ddl/migrations.txt");
 
     /** Where the migrations a squash replaced are kept, under the version of the one that took their place. */
-    private static final String REPLACED = "build/elasticore/ddl/squashed/";
+    private static final String REPLACED = BuildDir.file("ddl/squashed/");
 
     private static final String STATE = "schema-state.json";
 

@@ -1,10 +1,11 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import io.elasticore.base.plugin.BuildSettings;
+import io.elasticore.base.util.BuildDir;
+
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,17 +36,12 @@ public final class RuntimePackages {
     /** The system property the plugin's {@code runtimePackages} arrives in. */
     public static final String PROPERTY = "elasticore.runtime.packages";
 
-    /** What a key starts with: a package of the runtime. */
-    static final String RUNTIME_PREFIX = "io.elasticore.";
-
-    /** The build's own report of the classes the generated code needs, under build/. */
-    public static final String REPORT = "build/elasticore/runtime-classes.txt";
+    /** The build's own report of the classes the generated code needs, in the build directory. */
+    public static final String REPORT = BuildDir.file("runtime-classes.txt");
 
     private static final String IDENT = "[A-Za-z_$][A-Za-z0-9_$]*";
     private static final String NOT_BEFORE = "(?<![A-Za-z0-9_$.])";
     private static final String NOT_AFTER = "(?![A-Za-z0-9_$])";
-
-    private static final Pattern PACKAGE_NAME = Pattern.compile(IDENT + "(\\." + IDENT + ")*");
 
     /** Any name under io.elasticore, with a wildcard import's star. */
     private static final Pattern RUNTIME_REFERENCE =
@@ -53,74 +49,6 @@ public final class RuntimePackages {
 
     /** The rest of a qualified name after a package: its segments, and a wildcard's star. */
     private static final Pattern REST_OF_NAME = Pattern.compile("(\\." + IDENT + ")*(\\.\\*)?");
-
-    private static final Set<String> KEYWORDS = new HashSet<String>(Arrays.asList(
-            "abstract",
-            "assert",
-            "boolean",
-            "break",
-            "byte",
-            "case",
-            "catch",
-            "char",
-            "class",
-            "const",
-            "continue",
-            "default",
-            "do",
-            "double",
-            "else",
-            "enum",
-            "extends",
-            "final",
-            "finally",
-            "float",
-            "for",
-            "goto",
-            "if",
-            "implements",
-            "import",
-            "instanceof",
-            "int",
-            "interface",
-            "long",
-            "native",
-            "new",
-            "package",
-            "private",
-            "protected",
-            "public",
-            "return",
-            "short",
-            "static",
-            "strictfp",
-            "super",
-            "switch",
-            "synchronized",
-            "this",
-            "throw",
-            "throws",
-            "transient",
-            "try",
-            "void",
-            "volatile",
-            "while",
-            "true",
-            "false",
-            "null",
-            // Kotlin's hard keywords besides Java's: the generated code may be Kotlin.
-            "as",
-            "fun",
-            "in",
-            "is",
-            "object",
-            "typealias",
-            "typeof",
-            "val",
-            "var",
-            "when",
-            // Not an identifier on its own since Java 9, nor in Kotlin.
-            "_"));
 
     /** From -> to, the longest key first. */
     private final Map<String, String> mapping;
@@ -190,7 +118,7 @@ public final class RuntimePackages {
             }
             String from = entry.substring(0, eq).trim();
             String to = entry.substring(eq + 1).trim();
-            check(from, to);
+            BuildSettings.checkRuntimePackage("runtimePackages", from, to);
             if (given.containsKey(from)) {
                 throw new IllegalArgumentException("runtimePackages: '" + from + "' is mapped twice");
             }
@@ -241,34 +169,6 @@ public final class RuntimePackages {
         if (text == null) return null;
         String back = previous == null ? text : previous.inverse().rewrite(text);
         return current == null ? back : current.rewrite(back);
-    }
-
-    /** A key under io.elasticore and a value that is a package name, or why not. */
-    static void check(String from, String to) {
-        if (!from.startsWith(RUNTIME_PREFIX) || !isPackageName(from)) {
-            throw new IllegalArgumentException("runtimePackages: the key '" + from + "' is not an ElastiCORE runtime"
-                    + " package - a key is a package starting with " + RUNTIME_PREFIX
-                    + ", e.g. 'io.elasticore.springboot3'");
-        }
-        if (!isPackageName(to)) {
-            throw new IllegalArgumentException("runtimePackages: the value '" + to + "' of '" + from
-                    + "' is not a Java package name, or names a Kotlin keyword, e.g. 'com.acme.runtime'");
-        }
-        // Under io.elasticore a value could be a key's, or under one: rewritten again by the next pass
-        // over the same text - the merge renames the cached base and the file as well as the new text.
-        if (to.equals("io.elasticore") || to.startsWith(RUNTIME_PREFIX)) {
-            throw new IllegalArgumentException("runtimePackages: the value '" + to + "' of '" + from
-                    + "' is under io.elasticore - a value is a package of the project's own, e.g. 'com.acme.runtime'");
-        }
-    }
-
-    /** Dot-separated Java identifiers, none of them a keyword. */
-    static boolean isPackageName(String name) {
-        if (name == null || !PACKAGE_NAME.matcher(name).matches()) return false;
-        for (String segment : name.split("\\.", -1)) {
-            if (KEYWORDS.contains(segment)) return false;
-        }
-        return true;
     }
 
     /** From -> to, in the order the rewrite tries them: the longest key first. */

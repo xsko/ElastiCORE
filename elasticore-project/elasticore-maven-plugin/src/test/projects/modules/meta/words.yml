@@ -1,0 +1,4 @@
+# Beside the root POM, and read for every module.
+words:
+  customer: CUST
+  id: ID

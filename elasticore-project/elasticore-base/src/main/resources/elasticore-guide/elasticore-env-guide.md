@@ -141,6 +141,92 @@ file makes a generated client older). A multi-module build (`-Delasticore.module
 
 ---
 
+## 1-2. The build's settings in Maven (3.1)
+
+What these guides write as `elasticore { }` in `build.gradle`, a project built with Maven writes in its `pom.xml`: the
+`elasticore-maven-plugin` has the Gradle plugin's tasks as goals and its settings, by the same names, as `<configuration>`.
+The DSL, `env.yml` and the generated code are the same. Maven 3.9 or later on Java 17 or later. Since: 3.1.0-rc6
+
+```xml
+<build>
+  <plugins>
+    <plugin>
+      <groupId>io.elasticore</groupId>
+      <artifactId>elasticore-maven-plugin</artifactId>
+      <version>3.1.0-rc6</version>
+      <configuration>                            <!-- here, not in the <execution>: a goal you type reads only this one -->
+        <architecture>hexagonal</architecture>   <!-- layered | ddd | hexagonal -->
+        <language>java</language>                <!-- java | kotlin -->
+      </configuration>
+      <executions>
+        <execution>
+          <goals>
+            <goal>generate</goal>                <!-- before the sources are compiled: the code, and the DDL -->
+            <goal>graphql</goal>                 <!-- after it: only where a domain has graphql: (6.1.5) -->
+          </goals>
+        </execution>
+      </executions>
+    </plugin>
+  </plugins>
+</build>
+```
+
+**The settings**
+
+| `elasticore { }` in `build.gradle` | `<configuration>` in `pom.xml` |
+|---|---|
+| `architecture = 'ddd'` | `<architecture>ddd</architecture>` |
+| `language = 'kotlin'` | `<language>kotlin</language>` |
+| `output = 'v2'` | `<output>v2</output>` |
+| `springBoot = '4'` | `<springBoot>4</springBoot>`. Unset, the version the POM manages: by `spring-boot-starter-parent`, or an import of `spring-boot-dependencies` - with several modules in the root POM, where a build of one module finds it too |
+| `rules = ['com.acme.AcmeRules']` with `dependencies { elasticore project(':acme-rules') }` | `<rules>com.acme.AcmeRules</rules>`, and the module as a `<dependency>` in the `<plugin>` |
+| `suppress = ['jpa-comment', 'spring-api-errors']` | `<suppress>jpa-comment,spring-api-errors</suppress>` |
+| `ddl { databases = ['postgresql', 'oracle']; migration = 'flyway' }` | `<ddl><databases>postgresql,oracle</databases><migration>flyway</migration></ddl>` |
+| `ddl { comments = true; oracleVersion = 23 }` | `<ddl><comments>true</comments><oracleVersion>23</oracleVersion></ddl>` |
+| `naming { dictionary = 'meta/words.yml'; table = '{area}_{words}' }` | `<naming><dictionary>meta/words.yml</dictionary><table>{area}_{words}</table></naming>`, with `<unknownWord>` and `<letterCase>` (section 9-3). The path is relative to the POM that holds the plugin |
+| `typescriptClient = true` | `<typescriptClient>true</typescriptClient>` |
+| `merge = false` | `<merge>false</merge>` |
+| `guides = 'ko'` | `<guides>ko</guides>` |
+| `ossieName = 'acme_erp'` | `<ossieName>acme_erp</ossieName>` |
+| `runtimePackages = ['io.elasticore.runtime': 'com.acme.rt']` | `<runtimePackages><io.elasticore.runtime>com.acme.rt</io.elasticore.runtime></runtimePackages>` |
+| `modules = ['core', 'app']` | `<modules>core,app</modules>` |
+| `generateBeforeCompile = false` | `<generateBeforeCompile>false</generateBeforeCompile>` |
+| `tasks.named('elcore3') { systemProperty 'elasticore.x', 'y' }` | `<systemProperties><elasticore.x>y</elasticore.x></systemProperties>` |
+
+A list may be written an element to a line too: `<rules><rule>com.acme.A</rule><rule>com.acme.B</rule></rules>`.
+
+**The commands**
+
+| Gradle | Maven |
+|---|---|
+| `./gradlew elcore`, `elcore3` | `mvn elasticore:generate` |
+| `./gradlew elcore3ts` | `mvn elasticore:ts` |
+| `./gradlew elcoreDdl`, `--erd`, `--squash` | `mvn elasticore:ddl`, `-Delasticore.erd`, `-Delasticore.squash` |
+| `./gradlew elcoreValidate`, `-Pstrict` | `mvn elasticore:validate`, `-Delasticore.strict` |
+| `./gradlew elcoreMigrationCheck` | `mvn elasticore:migration-check` |
+| `-Pdomain=shop`, `-Pforce`, `-PddlBaseline`, `-PlistRules`, `-Pv2`, `-Pv3`, `-Pkt`, `-Pts` | `-Delasticore.domain=shop`, `-Delasticore.force`, and so on: the same name after `-Delasticore.` |
+| `-x elcore3` | `-Delasticore.skip` |
+
+The generator's own messages and reports name the Gradle commands and settings; read them by these two tables. Its reports are in
+`target/elasticore/`, where these guides say `build/elasticore/`.
+
+**What Maven does differently**
+
+- **Several modules.** Put the plugin in the root POM (`<build><plugins>`). Its first run generates for every module that has
+  a blueprint, before any is compiled; the modules inherit the plugin and pass it over. The same holds for `mvn -pl app` and for
+  `mvn` typed in a module's folder. A plugin only in the modules' own POMs generates each module alone, and a type of another
+  module is then unknown to it.
+- **A module of your own rules** cannot have for its parent the POM that holds the plugin: Maven builds the parent first, and does
+  not find the rules yet. Give it another parent, or put the plugin into the POM of the module it generates for.
+- **GraphQL.** Maven copies the resources before it compiles, so `graphql` writes the schema into `src/main/resources/graphql`
+  and `target/classes/graphql`. It runs in each module for itself. Without the goal, `generate` warns when a domain has `graphql:`.
+- **Lombok** goes into `<annotationProcessorPaths>` of the `maven-compiler-plugin`, as Spring Initializr writes it. Kotlin sources
+  (`src/main/kotlin`) are compiled by the `kotlin-maven-plugin`.
+- **Not in Maven:** the continuous build and its restart (`gradle -t`, `.reloadtrigger`) - run `mvn compile` after a change of the
+  DSL; and `-Pmode`: `valid` is `elasticore:validate`, and there is no `clean`.
+
+---
+
 ## 2. Generation modes in detail
 
 ### 2.1 JPA mode (default)
@@ -592,10 +678,11 @@ The log prints the decided version at the top when you generate. **If it is a Bo
 | Where | How to write it | When |
 |---|---|---|
 | `build.gradle` | `elasticore { springBoot = '4' }` | You use the plugin but it is not detected (for example, only the BOM is used, without the Boot plugin) |
+| `pom.xml` | `<springBoot>4</springBoot>` in the plugin's `<configuration>` | Built with Maven, and the POM manages no Spring Boot version (section 1-2) |
 | `env.yml` | `elasticore: config: springBoot: 4` | When you generate without the plugin - the annotation processor (`./gradlew build`), a JavaExec task you made |
 | JavaExec | `systemProperty 'elasticore.springBoot', '4'` | A generation task you made |
 
-The build-side values (the first and third lines) take precedence over `env.yml`. A value that cannot be read as a number (`boot4`) prints a warning and generates for 3.
+The build-side values (every line but the third) take precedence over `env.yml`. A value that cannot be read as a number (`boot4`) prints a warning and generates for 3.
 
 ### What to fix yourself (project code)
 
@@ -942,6 +1029,7 @@ config:
 - Not yet: subscriptions, the cursor (Connection) page, a TypeScript client for GraphQL.
 - Use cases: a screen that wants one round trip for a page of orders with their lines; a partner who prefers GraphQL beside the same REST
   API; an AI or BI tool that reads the schema to write its queries.
+- In a project built with Maven, `<goal>graphql</goal>` beside `<goal>generate</goal>` writes the schema (section 1-2).
 - Example: `shop` and `billing` of `elasticore-template-ddd` (`GraphQlApiTest`), `shop` of `elasticore-template-kt` (`ShopGraphQlTest`).
 
 ### 6.2 Test code generation
@@ -1450,6 +1538,18 @@ elasticore {
 dependencies { elasticore project(':acme-rules') }
 ```
 
+In `pom.xml`, both in the `<plugin>` of the `elasticore-maven-plugin` (section 1-2):
+
+```xml
+<configuration>
+  <architecture>hexagonal</architecture>
+  <rules>com.acme.rules.AcmeDddRules</rules>
+</configuration>
+<dependencies>
+  <dependency><groupId>com.acme</groupId><artifactId>acme-rules</artifactId><version>1.0.0</version></dependency>
+</dependencies>
+```
+
 See the rules that are running now, and their order, with `./gradlew elcore3 -PlistRules`. For details, see `elasticore-ddd-customize-guide.md`.
 
 ### When the selected rules leave out what the DSL declares
@@ -1501,7 +1601,7 @@ produced. The domain init wizard sets both together, so they do not drift apart.
 
 The TypeScript client (`src/main/ts`) is a second output used together with the server code, so the Gradle plugin's `elcore3ts` task
 writes it. `build` does not call that task, so to produce it with every build, write `elasticore { typescriptClient = true }`
-(`elasticore-rule-guide.md` "TypeScript client"). If you did not write it but a generated client exists, `elcore3` warns.
+(in Maven `<typescriptClient>true</typescriptClient>`; `elasticore-rule-guide.md` "TypeScript client"). If you did not write it but a generated client exists, `elcore3` warns.
 
 ---
 
@@ -1733,6 +1833,19 @@ elasticore {
 }
 ```
 
+The same in `pom.xml`, in the `<plugin>` of the `elasticore-maven-plugin` (section 1-2):
+
+```xml
+<configuration>
+  <ddl>
+    <databases>postgresql,oracle</databases>
+    <migration>flyway</migration>
+    <comments>true</comments>
+    <oracleVersion>23</oracleVersion>
+  </ddl>
+</configuration>
+```
+
 **Column comments** (`comments = true`): each column's label - the field's `-- label`, which the entity carries as Hibernate's `@Comment` - is said to the database: `COMMENT ON COLUMN` on H2, PostgreSQL and Oracle, the `MS_Description` property on SQL Server. A domain turns it on or off with `ddl.comments` in its env.yml. A label that changes is a migration that runs as written. Off by default, because a state written without comments gets every label in one migration the first time it is on. A label longer than Oracle keeps (4000 bytes in UTF-8) or SQL Server (7500 bytes) stops the run. Turning it off leaves the comments already in the database; no migration removes them. Columns only: an entity's label is not written.
 
 **The Oracle version** (`oracleVersion = 23`): from Oracle 23 a boolean is a `BOOLEAN` column there, as Hibernate's `OracleDialect` maps it from that version; with `NUMBER(1)` on 23, `ddl-auto=validate` fails (`found [number (Types#NUMERIC)], but expecting [boolean (Types#BOOLEAN)]`). Below 23, and when it is not set - the default - a boolean stays `NUMBER(1)`, so nothing changes for a project that does not say it. Set it to the Oracle the tables run on: below 23 there is no `BOOLEAN` type. It changes only the boolean and only Oracle's DDL, once for the project (a domain's env.yml does not change it), and the schema file then says `for Oracle 23 or later`. The migration state records it, so setting it over Oracle tables already there is a migration of Oracle's alone, for **review**: Oracle changes a column's type only while the column is empty (ORA-01439), so each boolean column is added again as `BOOLEAN`, its values copied (1 is TRUE, 0 FALSE, an empty one stays empty), the old column dropped and the new one given its name; its `NOT NULL`, the indexes it is in and its comment are made again. It runs on the rows already there: check them, then uncomment it. A MyBatis domain binds a boolean as `jdbcType=BOOLEAN`, which the Oracle driver (ojdbc11 23) writes and reads with either column.
@@ -1896,7 +2009,7 @@ remain. If the DSL also changes a line the developer edited, it **leaves no conf
 warns what to move by hand - developer code never breaks during a build. Leave the marker line as it is. A controller kept this way
 that still serves an endpoint the DSL took away (`@expose(methods)`, `@readonly`) is named in a warning, endpoint by endpoint.
 
-**Turn it on**: it is on by default for 3.0 code. To turn it off, `elasticore { merge = false }` - from then on a file without a marker 
+**Turn it on**: it is on by default for 3.0 code. To turn it off, `elasticore { merge = false }` (in Maven `<merge>false</merge>`) - from then on a file without a marker 
 is treated as the developer's own and skipped (if you delete it, it is generated anew with the marker). `output = 'v2'` (2.x code) is off by default - exactly as 2.x used it.
 
 **`.elasticore/generated-base.zip` - commit it together with the generated files.** It is one file (an uncompressed zip) holding, per file, exactly what the generator wrote last (before merging).
@@ -1972,6 +2085,19 @@ elasticore {
         letterCase = 'upper'            // lower (the default)
     }
 }
+```
+
+The same in `pom.xml`, in the `<plugin>` of the `elasticore-maven-plugin` (section 1-2):
+
+```xml
+<configuration>
+  <naming>
+    <dictionary>meta/words.yml</dictionary>
+    <table>{area}_{words}</table>
+    <unknownWord>fail</unknownWord>
+    <letterCase>upper</letterCase>
+  </naming>
+</configuration>
 ```
 
 ```yaml
@@ -2128,6 +2254,8 @@ Only the `hr` domain loads its `env.yml`, updates its DSL, and regenerates its J
 ```
 Only the `hr` and `bbs` domains are processed.
 
+In a project built with Maven: `mvn elasticore:generate -Delasticore.domain=hr,bbs` (section 1-2).
+
 **Combined with validation mode:**
 ```bash
 ./gradlew elcore -Pmode=valid -Pdomain=hr
@@ -2187,6 +2315,8 @@ elasticore {
     guides = 'ko'                 // en (default) | ko - -Delasticore.guides=ko without the plugin
 }
 ```
+
+In `pom.xml`: `<guides>ko</guides>` in the plugin's `<configuration>` (section 1-2).
 
 Up to 3.0.261031-rc7 the guides were in Korean only. A language they are not written in gives a warning and the
 English guides. Without `guides`, Korean guides already in the blueprint

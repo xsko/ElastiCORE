@@ -1,5 +1,6 @@
 // Applied by every published artifact: elasticore-base (from the root build),
-// elasticore-springboot3, elasticore-springboot4 and the Gradle plugin build.
+// elasticore-springboot3, elasticore-springboot4, elasticore-maven-plugin and
+// the Gradle plugin build.
 //
 // The POM carries what a public repository such as Maven Central requires -
 // name, description, URL, license, developers, SCM - from this one place.

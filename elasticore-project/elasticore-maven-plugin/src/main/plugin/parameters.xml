@@ -1,0 +1,140 @@
+<parameter>
+          <name>architecture</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>layered (the default), ddd or hexagonal.</description>
+        </parameter>
+        <parameter>
+          <name>language</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>java (the default), kotlin or typescript.</description>
+        </parameter>
+        <parameter>
+          <name>output</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>v3 (the default), or v2 to keep the code the 2.x generator writes.</description>
+        </parameter>
+        <parameter>
+          <name>springBoot</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The Spring Boot generation the code runs on, 3 or 4. Unset, the version the POM manages.</description>
+        </parameter>
+        <parameter>
+          <name>modules</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The module directories to generate across. Unset, every module with src/main/resources/blueprint.</description>
+        </parameter>
+        <parameter>
+          <name>rules</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The project's own rule sets, by class name, added to the bundle. Their artifact is a dependency of the plugin.</description>
+        </parameter>
+        <parameter>
+          <name>suppress</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Rule ids switched off in every domain.</description>
+        </parameter>
+        <parameter>
+          <name>ossieName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The name of the Apache Ossie semantic model the ossie-export rule set writes.</description>
+        </parameter>
+        <parameter>
+          <name>runtimePackages</name>
+          <type>java.util.Map</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The ElastiCORE runtime's packages, rewritten in the generated code to packages the project owns.</description>
+        </parameter>
+        <parameter>
+          <name>guides</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The language of the guides copied into the blueprint: en (the default) or ko.</description>
+        </parameter>
+        <parameter>
+          <name>generateBeforeCompile</name>
+          <type>java.lang.Boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>false: the build does not generate, only elasticore:generate run by hand does. Default true.</description>
+        </parameter>
+        <parameter>
+          <name>typescriptClient</name>
+          <type>java.lang.Boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>true: elasticore:generate writes the TypeScript client (src/main/ts) too. Default false.</description>
+        </parameter>
+        <parameter>
+          <name>merge</name>
+          <type>java.lang.Boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Whether a generated file the developer edited is merged with what the DSL now generates. On for the 3.0 code.</description>
+        </parameter>
+        <parameter>
+          <name>ddl</name>
+          <type>io.elasticore.maven.Ddl</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The project's DDL: databases (h2, postgresql, oracle, sqlserver), migration (flyway), comments, oracleVersion.</description>
+        </parameter>
+        <parameter>
+          <name>naming</name>
+          <type>io.elasticore.maven.Naming</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The table and column names, from a naming dictionary: dictionary (a YAML file of the project), table, unknownWord (fail, warn, snake), letterCase (lower, upper).</description>
+        </parameter>
+        <parameter>
+          <name>systemProperties</name>
+          <type>java.util.Map</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>System properties of the generator that have no setting of their own.</description>
+        </parameter>
+        <parameter>
+          <name>skip</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Whether the goal does nothing: -Delasticore.skip.</description>
+        </parameter>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description/>
+        </parameter>
+        <parameter>
+          <name>session</name>
+          <type>org.apache.maven.execution.MavenSession</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description/>
+        </parameter>
+        <parameter>
+          <name>execution</name>
+          <type>org.apache.maven.plugin.MojoExecution</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description/>
+        </parameter>

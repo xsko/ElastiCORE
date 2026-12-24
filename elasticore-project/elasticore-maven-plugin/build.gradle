@@ -1,0 +1,135 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+// The Gradle plugin's goals and settings for a project built with Maven. The generator, and what a setting means to
+// it, are elasticore-base's (io.elasticore.base.plugin.BuildSettings); this module is Maven's side of it. Built by
+// Gradle like every other module, so the descriptor Maven reads is written here and not by maven-plugin-plugin.
+group = 'io.elasticore'
+description = 'Maven plugin that generates code with ElastiCORE'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+    withSourcesJar()
+    withJavadocJar()
+}
+
+javadoc {
+    options.addBooleanOption('Xdoclint:none', true)
+    options.quiet()
+}
+
+// The oldest Maven the plugin says it runs on (plugin.xml, requiredMavenVersion).
+def mavenVersion = '3.9.0'
+
+dependencies {
+    implementation project(':elasticore-project:elasticore-base')
+
+    // Maven brings its own; a plugin that did too would load a second copy.
+    compileOnly "org.apache.maven:maven-core:${mavenVersion}"
+    testImplementation "org.apache.maven:maven-core:${mavenVersion}"
+
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// META-INF/maven/plugin.xml: the goals of src/main/plugin/plugin.xml, each with the parameters all of them take, which
+// are written once (parameters.xml, configuration.xml). DescriptorTest holds them to the fields of the goals' classes.
+processResources {
+    def descriptor = file('src/main/plugin')
+    def tokens = [
+            version      : project.version.toString(),
+            maven        : mavenVersion,
+            parameters   : new File(descriptor, 'parameters.xml').getText('UTF-8').trim(),
+            configuration: new File(descriptor, 'configuration.xml').getText('UTF-8').trim(),
+    ]
+    inputs.properties(tokens)
+    from(descriptor) {
+        include 'plugin.xml'
+        into 'META-INF/maven'
+        filter(ReplaceTokens, tokens: tokens)
+    }
+}
+
+// The artifacts as `mvn install` lays them out, for MavenBuildTest: this plugin, the generator it runs and the runtime
+// library a generated application needs, each with the POM that is published. Maven adds what it downloads.
+def repository = layout.buildDirectory.dir('maven-it/repository').get().asFile
+def installed = [
+        ':elasticore-project:elasticore-base',
+        ':elasticore-project:elasticore-springboot3',
+        project.path,
+]
+installed.findAll { it != project.path }.each { evaluationDependsOn(it) }
+
+test {
+    inputs.files(installed.collect { project(it).tasks.named('jar') }).withPropertyName('installedJars')
+    // Said here and not looked up: publishing is configured at the end of this script.
+    dependsOn installed.collect { it + ':generatePomFileForMavenJavaPublication' }
+    def files = provider {
+        installed.collect { path ->
+            def module = project(path)
+            [module.group.toString(), module.name, module.version.toString(),
+             module.tasks.named('jar').get().archiveFile.get().asFile,
+             module.tasks.named('generatePomFileForMavenJavaPublication').get().destination]
+        }
+    }
+    doFirst {
+        files.get().each { group, name, version, jar, pom ->
+            def folder = new File(repository, "${group.replace('.', '/')}/${name}/${version}")
+            folder.mkdirs()
+            new File(folder, "${name}-${version}.jar").bytes = jar.bytes
+            new File(folder, "${name}-${version}.pom").bytes = pom.bytes
+        }
+    }
+
+    // The samples whose blueprint a Maven build generates again, and the files their Gradle build made of it.
+    def samples = ['elasticore-template-mybatis', 'elasticore-template-ddd']
+    samples.each {
+        dependsOn ":elasticore-project:${it}:classes"
+        inputs.dir("../${it}/src").withPropertyName(it).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+    systemProperty 'elasticore.it.version', project.version
+    systemProperty 'elasticore.it.repository', repository.absolutePath
+    systemProperty 'elasticore.it.work', layout.buildDirectory.dir('maven-it/work').get().asFile.absolutePath
+    systemProperty 'elasticore.it.samples', projectDir.parentFile.absolutePath
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            pom {
+                packaging = 'maven-plugin'
+                withXml {
+                    asNode().appendNode('prerequisites').appendNode('maven', mavenVersion)
+                }
+            }
+        }
+    }
+    // As the other artifacts: the destination comes from -P flags or ~/.gradle/gradle.properties.
+    def publishUrl = project.findProperty('elasticorePublishUrl')
+    if (publishUrl) {
+        repositories {
+            maven {
+                name = 'release'
+                url = publishUrl
+                credentials {
+                    username = project.findProperty('elasticorePublishUsername')
+                    password = project.findProperty('elasticorePublishPassword')
+                }
+            }
+        }
+    }
+}
+
+// Gradle's own metadata is for a Gradle build that depends on the artifact, and none depends on a Maven plugin. A
+// release is counted by its files (RELEASING.md).
+tasks.withType(GenerateModuleMetadata).configureEach { enabled = false }
+
+// POM metadata and signing, shared by every published artifact
+apply from: rootProject.file('gradle/publishing.gradle')

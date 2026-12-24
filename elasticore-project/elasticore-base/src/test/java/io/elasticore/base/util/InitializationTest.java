@@ -177,20 +177,57 @@ public class InitializationTest {
         assertTrue(envFor(0, false).contains("rule engine"), envFor(0, false));
     }
 
+    @Test
+    @DisplayName("a project built with Maven is told what to write in its pom.xml, not in a build.gradle")
+    public void theMavenSetup() throws Exception {
+        File dir = Files.createTempDirectory("elcore-init").toFile();
+        File pom = new File(dir, "pom.xml");
+        File gradle = new File(dir, "build.gradle");
+        File kts = new File(dir, "build.gradle.kts");
+        try {
+            assertTrue(!InitializationHelper.isMavenBuild(dir), "no build at all");
+            assertTrue(pom.createNewFile() && InitializationHelper.isMavenBuild(dir), "a pom.xml alone");
+            assertTrue(gradle.createNewFile() && !InitializationHelper.isMavenBuild(dir), "Gradle beside it");
+            assertTrue(
+                    gradle.delete() && kts.createNewFile() && !InitializationHelper.isMavenBuild(dir),
+                    "Gradle in Kotlin beside it");
+        } finally {
+            kts.delete();
+            gradle.delete();
+            pom.delete();
+            dir.delete();
+        }
+
+        String layered = printed("printMavenSetup", new Class<?>[] {String.class, String.class}, "layered", "java");
+        assertTrue(layered.contains("<architecture>layered</architecture>"), layered);
+        assertTrue(layered.contains("<language>java</language>"), layered);
+        assertTrue(layered.contains("mvn compile"), layered);
+        assertTrue(layered.contains("<output>v2</output>"), layered);
+        assertTrue(!layered.contains("gradle"), layered);
+        // 2.x's code is layered Java.
+        String kotlin = printed("printMavenSetup", new Class<?>[] {String.class, String.class}, "layered", "kotlin");
+        assertTrue(kotlin.contains("<language>kotlin</language>") && !kotlin.contains("v2"), kotlin);
+        String ddd = printed("printMavenSetup", new Class<?>[] {String.class, String.class}, "ddd", "java");
+        assertTrue(!ddd.contains("v2"), ddd);
+    }
+
     private String setupFor(boolean kotlin) throws Exception {
         return setupFor(kotlin, 1);
     }
 
     private String setupFor(boolean kotlin, int architecture) throws Exception {
+        return printed("printRuleEngineSetup", new Class<?>[] {boolean.class, int.class}, kotlin, architecture);
+    }
+
+    private static String printed(String method, Class<?>[] types, Object... arguments) throws Exception {
         java.io.PrintStream real = System.out;
         java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
         try {
             System.setOut(new java.io.PrintStream(captured, true, "UTF-8"));
 
-            Method m = InitializationHelper.class.getDeclaredMethod("printRuleEngineSetup",
-                    boolean.class, int.class);
+            Method m = InitializationHelper.class.getDeclaredMethod(method, types);
             m.setAccessible(true);
-            m.invoke(new InitializationHelper(), kotlin, architecture);
+            m.invoke(new InitializationHelper(), arguments);
         } finally {
             System.setOut(real);
         }

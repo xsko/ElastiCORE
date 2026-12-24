@@ -21,6 +21,7 @@ each number as a number, so every 3.1 version sorts after every 3.0 one: `3.0.26
 | Generator | `io.elasticore:elasticore-base` |
 | Runtime library, Spring Boot 3 | `io.elasticore.springboot3:elasticore-springboot3` |
 | Runtime library, Spring Boot 4 | `io.elasticore.springboot4:elasticore-springboot4` |
+| Maven plugin | `io.elasticore:elasticore-maven-plugin` |
 | Gradle plugin | `io.elasticore:elasticore-gradle-plugin`, and the marker `io.elasticore:io.elasticore.gradle.plugin` that `id 'io.elasticore'` resolves |
 
 ## Cutting a release
@@ -75,12 +76,12 @@ upload, drop that deployment on central.sonatype.com before running again. An `A
 dropped once it is publishing.
 
 Every GitHub release also carries `elasticore-{version}-repository.zip`: the signed bundle, which is a Maven
-repository of that version - the three libraries, the plugin and its marker, each with its POM, sources, javadoc and
-SBOM. A build that cannot reach Maven Central takes it from there.
+repository of that version - the three libraries, the Maven plugin, the Gradle plugin and its marker, each with its POM,
+sources, javadoc and SBOM. A build that cannot reach Maven Central takes it from there.
 
 ## A release on GitHub only
 
-Maven Central limits how many files an organization publishes in a month, and one release is about 250 files. When the
+Maven Central limits how many files an organization publishes in a month, and one release is about 300 files. When the
 month's limit is reached, or a fix cannot wait for Central, release on GitHub only. The release commit decides it:
 
 - `elasticoreReleasedVersion` set to the release version: Maven Central and GitHub, as above.
@@ -131,12 +132,12 @@ ORG_GRADLE_PROJECT_signingKey="$(cat signing-key.asc)" ORG_GRADLE_PROJECT_signin
 
 Every published artifact carries its SBOM, a CycloneDX 1.6 JSON file published next to the jar as
 `<artifactId>-<version>-cyclonedx.json` (classifier `cyclonedx`, extension `json`), signed like every other file, so
-`<artifactId>-<version>-cyclonedx.json.asc` is its detached signature. There are four: elasticore-base, the two
-runtime libraries and the Gradle plugin; the plugin marker is a POM only and has none. They are in
+`<artifactId>-<version>-cyclonedx.json.asc` is its detached signature. There are five: elasticore-base, the two
+runtime libraries, the Maven plugin and the Gradle plugin; the plugin marker is a POM only and has none. They are in
 `publishToMavenLocal`, in the Central bundle (which refuses a jar without its SBOM), on Maven Central, and attached to
 the GitHub release with their signatures - the Release workflow takes them from the signed bundle.
 
-How they are made (`gradle/publishing.gradle`, applied by all four builds):
+How they are made (`gradle/publishing.gradle`, applied by all five):
 
 - The CycloneDX Gradle plugin (`org.cyclonedx.bom`, version in the root `build.gradle` and in the plugin build's
   `build.gradle` - bump both) writes the bill from the resolved `runtimeClasspath`, the dependencies the POM declares

@@ -1752,6 +1752,9 @@ elasticore {
 
 `./gradlew elcore` 는 이 블록이 정한 코드를 생성합니다 - 3.0 코드는 `compileJava` 가 기다리는 태스크인 `elcore3` 로 만듭니다. 도메인이 없는 프로젝트에서는 도메인을 물어보고 `env.yml` 을 씁니다.
 
+**Maven 에서는** 플러그인이 `elasticore-maven-plugin` 이고, 설정이 같고 태스크마다 goal 이 있습니다. `pom.xml` 과 둘을
+나란히 놓은 표는 `elasticore-env-guide.md` 1-2절에 있습니다 (3.1). 아래는 Gradle 기준으로 적었습니다.
+
 **`elasticore { }` 블록을 쓰지 않으면 아무것도 달라지지 않습니다.** 규칙
 프로퍼티가 하나도 전달되지 않고, 생성기는 원래 가던 길을 그대로 갑니다.
 기본값을 `layered` 로 "정해두는" 것과 아예 전달하지 않는 것은 다릅니다.
@@ -2203,7 +2206,7 @@ task elcore3(type: JavaExec) {
 
 개발 중에는 저장한 DSL 파일이 JVM 을 멈추지 않고 실행 중인 애플리케이션에 반영됩니다. 연속 Gradle 빌드가
 재생성과 컴파일을 하고, Spring Boot DevTools 가 새 클래스로 애플리케이션 컨텍스트를 다시 띄웁니다.
-DSL 은 바뀌지 않습니다. 터미널 두 개와 설정 두 개입니다.
+DSL 은 바뀌지 않습니다. 터미널 두 개와 설정 두 개입니다. Gradle 에서만 됩니다: Maven 에는 연속 빌드가 없습니다.
 
 ```groovy
 // build.gradle - DevTools 는 bootRun 의 클래스패스에만 있고 jar 에는 들어가지 않습니다
@@ -2258,6 +2261,7 @@ spring:
 ```bash
 ./gradlew elcoreValidate          # 아래 경우에 실패 (exit 1)
 ./gradlew elcoreValidate -Pstrict # DSL 경고도 실패
+mvn elasticore:validate -Delasticore.strict   # Maven 프로젝트 (보고서는 target/elasticore/)
 ```
 
 | 발견 | 결과 |

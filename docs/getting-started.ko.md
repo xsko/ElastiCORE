@@ -39,6 +39,112 @@ Spring Web, Spring Data JPA, Validation, Lombok, H2 를 고릅니다(기본값�
 
 생성 코드는 Boot 플러그인 버전을 읽어 스스로 맞춥니다.
 
+## Maven 이면
+
+단계는 README 와 같고 빌드 파일만 다릅니다. 플러그인은 `elasticore-maven-plugin` 이고 3.1.0-rc6 부터 있으며, Maven 3.9
+이상이 필요합니다. Spring Initializr 가 만들어 준 `pom.xml` 이나 새 파일의 `<project>` 와 `</project>` 사이에 적습니다:
+
+```xml
+<parent>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-parent</artifactId>
+  <version>4.0.10</version>              <!-- 3.x 도 됩니다: 버전을 읽어 맞춥니다 -->
+  <relativePath/>
+</parent>
+
+<groupId>com.acme</groupId>
+<artifactId>shop</artifactId>
+<version>0.0.1-SNAPSHOT</version>
+
+<properties>
+  <java.version>17</java.version>
+  <elasticore.version>3.1.0-rc6</elasticore.version>
+</properties>
+
+<dependencies>
+  <dependency>
+    <groupId>io.elasticore</groupId>
+    <artifactId>elasticore-base</artifactId>
+    <version>${elasticore.version}</version>
+  </dependency>
+  <dependency>
+    <groupId>io.elasticore.springboot4</groupId>
+    <artifactId>elasticore-springboot4</artifactId>
+    <version>${elasticore.version}</version>
+  </dependency>
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-webmvc</artifactId>
+  </dependency>
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-data-jpa</artifactId>
+  </dependency>
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-validation</artifactId>
+  </dependency>
+  <dependency>
+    <groupId>org.springdoc</groupId>
+    <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+    <version>3.0.3</version>
+  </dependency>
+  <dependency>
+    <groupId>org.projectlombok</groupId>
+    <artifactId>lombok</artifactId>
+    <optional>true</optional>
+  </dependency>
+  <dependency>
+    <groupId>com.h2database</groupId>
+    <artifactId>h2</artifactId>
+    <scope>runtime</scope>
+  </dependency>
+</dependencies>
+
+<build>
+  <plugins>
+    <plugin>
+      <groupId>io.elasticore</groupId>
+      <artifactId>elasticore-maven-plugin</artifactId>
+      <version>${elasticore.version}</version>
+      <configuration>
+        <architecture>hexagonal</architecture>   <!-- layered | ddd | hexagonal -->
+        <language>java</language>                <!-- java | kotlin -->
+      </configuration>
+      <executions>
+        <execution>
+          <goals>
+            <goal>generate</goal>
+          </goals>
+        </execution>
+      </executions>
+    </plugin>
+    <plugin>
+      <groupId>org.apache.maven.plugins</groupId>
+      <artifactId>maven-compiler-plugin</artifactId>
+      <configuration>
+        <annotationProcessorPaths>
+          <path>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+          </path>
+        </annotationProcessorPaths>
+      </configuration>
+    </plugin>
+    <plugin>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-maven-plugin</artifactId>
+    </plugin>
+  </plugins>
+</build>
+```
+
+`mvn compile` 은 코드를 생성하고 컴파일합니다. `mvn spring-boot:run` 은 실행하고, `mvn elasticore:generate` 는 생성만
+합니다. CI 에서는 빌드 앞에 `mvn elasticore:validate -Delasticore.strict` 를 둡니다. 보고서는
+`target/elasticore/validate.md` 입니다. 멀티 모듈 프로젝트는 플러그인을 루트 POM 에 둡니다. `elasticore { }` 의 설정과
+태스크를 Maven 의 `<configuration>`, goal 과 나란히 놓은 표는
+[환경 설정 가이드 1-2절](../elasticore-project/elasticore-base/src/main/resources/elasticore-guide/ko/elasticore-env-guide.md)에 있습니다.
+
 ## 내 작업, 자세히
 
 - **애플리케이션 클래스**: `com.acme.shop` 이나 그 위 패키지에 `@SpringBootApplication` 클래스를 둡니다. 그래야

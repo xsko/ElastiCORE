@@ -514,6 +514,7 @@ def formattedRoots = [
         'elasticore-project/elasticore-springboot3/src/',
         'elasticore-project/elasticore-springboot4/src/',
         'elasticore-project/elasticore-gradle-plugin/src/',
+        'elasticore-project/elasticore-maven-plugin/src/',
         'elasticore-project/elasticore-quality-tools/src/',
 ]
 

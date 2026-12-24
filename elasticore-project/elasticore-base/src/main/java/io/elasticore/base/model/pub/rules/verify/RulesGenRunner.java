@@ -13,6 +13,7 @@ import io.elasticore.base.model.pub.rules.RuleEngine;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
+import io.elasticore.base.util.BuildDir;
 import io.elasticore.base.util.FileOrder;
 import io.elasticore.base.util.HashUtils;
 
@@ -616,8 +617,8 @@ public final class RulesGenRunner {
         }
         // A report of an earlier validation must not stand for a run that stops before it writes its own.
         if (validating) {
-            new File(basePath, "build/elasticore/validate.md").delete();
-            new File(basePath, "build/elasticore/validate.json").delete();
+            new File(basePath, BuildDir.file("validate.md")).delete();
+            new File(basePath, BuildDir.file("validate.json")).delete();
         }
         // Nor the reason an earlier check failed for (issue 481).
         String failureFile = System.getProperty(PROP_FAILURE_FILE);
@@ -994,7 +995,7 @@ public final class RulesGenRunner {
                 why = keeping;
             } else if ((twoX != null || lastRun != null) && !typescript && !listing) {
                 io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] This project holds the code 2.x generates ("
-                        + (twoX != null ? twoX : "the last run of elcore3 wrote it: build/elasticore/server.mode")
+                        + (twoX != null ? twoX : "the last run of elcore3 wrote it: " + BuildDir.file("server.mode"))
                         + "). Since 3.0.261028-rc3 the generator writes the 3.0 code unless told otherwise,"
                         + " which would rewrite these sources and change how search, refusals and access behave."
                         + " Choose in build.gradle: elasticore { output = 'v2' } keeps the 2.x code;"
@@ -1422,7 +1423,7 @@ public final class RulesGenRunner {
      * build forgets it - the next server run then asks for the client once.
      */
     static File clientStamp(String root) {
-        return new File(root, "build/elasticore/ts-client.model");
+        return new File(root, BuildDir.file("ts-client.model"));
     }
 
     /** Records that the client under root was made from the model as it is now. */
@@ -1453,7 +1454,7 @@ public final class RulesGenRunner {
 
     /** Where a server run records whether it rendered the clean or the 2.x-compatible skeletons. */
     static File serverMode(String root) {
-        return new File(root, "build/elasticore/server.mode");
+        return new File(root, BuildDir.file("server.mode"));
     }
 
     private static void writeText(File file, String text) {
@@ -3095,7 +3096,7 @@ public final class RulesGenRunner {
         // In the build directory; elcoreValidate and the migration check write none.
         if (erd && preview == null) {
             String dir = System.getProperty(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD_DIR);
-            File to = dir != null ? new File(dir) : new File(projectRoot, "build/elasticore/erd");
+            File to = dir != null ? new File(dir) : new File(projectRoot, BuildDir.file("erd"));
             run.erd(
                     to,
                     System.getProperty(
@@ -3452,7 +3453,7 @@ public final class RulesGenRunner {
                 // The build never breaks: tests that would call what the support class lacks are not written.
                 File copy = new File(
                         rootFor(supportOut),
-                        "build/elasticore/contract/" + supportOut.fileName() + "." + supportOut.extension());
+                        BuildDir.file("contract/" + supportOut.fileName() + "." + supportOut.extension()));
                 if (!copied) copied = writeCopy(copy, supportSource.text);
                 // The class with fewer tests: the first whose members the kept class has.
                 ContractTestSource.Fallback chosen = null;
@@ -3468,7 +3469,7 @@ public final class RulesGenRunner {
                         domain.className(),
                         supportSource.className,
                         missing,
-                        "build/elasticore/contract/" + supportOut.fileName() + "." + supportOut.extension());
+                        BuildDir.file("contract/" + supportOut.fileName() + "." + supportOut.extension()));
                 if (chosen != null) {
                     contract.notWritten(src.tests - chosen.tests, why + chosen.omitted + " are not written");
                     text = chosen.text;
@@ -6718,7 +6719,7 @@ public final class RulesGenRunner {
         MigrationPreview done = preview;
         preview = null;
         merging = null;
-        File report = new File(basePath, "build/elasticore/migration-check.md");
+        File report = new File(basePath, BuildDir.file("migration-check.md"));
         String text = done.report(basePath);
         System.out.println("[elcore3] migration check (nothing was written):");
         for (Map.Entry<String, Integer> en : done.counts().entrySet()) {
@@ -7001,7 +7002,7 @@ public final class RulesGenRunner {
                 .append(warnings)
                 .append(strict ? " (fail with -Pstrict).\n" : " (they fail only with -Pstrict).\n");
 
-        File report = new File(basePath, "build/elasticore/validate.md");
+        File report = new File(basePath, BuildDir.file("validate.md"));
         String text = b.toString();
         System.out.println("[elcore3] validate (nothing was written): " + (reasons.isEmpty() ? "PASSED" : "FAILED"));
         for (String r : reasons) System.out.println("  - " + r);
@@ -7030,7 +7031,7 @@ public final class RulesGenRunner {
                 .count("upToDate", Math.max(upToDate, 0))
                 .count("notCounted", inTree ? 0 : missing.size())
                 .text(strict, generated, reasons);
-        MigrationPreview.write(new File(basePath, "build/elasticore/validate.json"), json);
+        MigrationPreview.write(new File(basePath, BuildDir.file("validate.json")), json);
         if (reasons.isEmpty()) return 0;
         // For the build that ran it: the first model check failure in its words, or the reasons (issue 481).
         writeFailure(

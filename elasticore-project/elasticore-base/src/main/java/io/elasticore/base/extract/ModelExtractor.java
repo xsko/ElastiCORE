@@ -694,8 +694,10 @@ public class ModelExtractor {
                 
                 if (initialized) {
                     ConsoleLog.printInfo("Domain initialization completed successfully!");
-                    ConsoleLog.printInfo(
-                            "With the io.elasticore plugin applied as above, './gradlew elcore' now generates the code.");
+                    if (!io.elasticore.base.util.InitializationHelper.isMavenBuild(new File("."))) {
+                        ConsoleLog.printInfo(
+                                "With the io.elasticore plugin applied as above, './gradlew elcore' now generates the code.");
+                    }
                     return; // Exit after successful initialization
                 } else {
                     return; // User cancelled initialization or non-interactive mode

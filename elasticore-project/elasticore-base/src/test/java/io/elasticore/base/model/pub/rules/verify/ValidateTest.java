@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.elasticore.base.util.BuildDir;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -96,6 +97,26 @@ public class ValidateTest {
         assertTrue(report(project).contains("## No longer produced by the DSL"), report(project));
         assertTrue(log[0].contains("  no longer produced: "), log[0]);
         assertTrue(log[0].contains("  - "), log[0]);
+    }
+
+    /** Maven's is target: nothing of a run is left outside the directory a clean build empties. */
+    @Test
+    public void theReportsAreInTheBuildDirectoryTheBuildNames() throws Exception {
+        File project = project("elcore-validate-target", MODEL);
+        String[] log = new String[1];
+        System.setProperty(BuildDir.PROPERTY, "target");
+        try {
+            assertEquals(0, run(project, false, false, log), log[0]);
+            assertTrue(new File(project, "target/elasticore/server.mode").isFile(), log[0]);
+            model(project, MODEL.replace("string(40)", "string(50)"));
+            assertEquals(1, run(project, true, false, log), log[0]);
+            assertTrue(new File(project, "target/elasticore/validate.md").isFile(), log[0]);
+            assertTrue(new File(project, "target/elasticore/validate.json").isFile(), log[0]);
+            assertFalse(new File(project, "build").exists(), log[0]);
+        } finally {
+            System.clearProperty(BuildDir.PROPERTY);
+        }
+        assertEquals("build/elasticore/validate.md", BuildDir.file("validate.md"));
     }
 
     @Test

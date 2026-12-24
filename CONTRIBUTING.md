@@ -69,7 +69,7 @@ Before you push, every time:
 
 | Gate | Fails when | When it fails | CI job |
 |---|---|---|---|
-| `formatCheck` | a changed Java line of the libraries, the plugin or the quality tools is not formatted | `./gradlew formatChanged`, commit. Nothing to decide: the job summary shows the change, and the run's artifact **format-patch** is it (`git apply format.patch`) | Format and static analysis of the change |
+| `formatCheck` | a changed Java line of the libraries, the plugins or the quality tools is not formatted | `./gradlew formatChanged`, commit. Nothing to decide: the job summary shows the change, and the run's artifact **format-patch** is it (`git apply format.patch`) | Format and static analysis of the change |
 | `diffErrorprone` | [Error Prone](https://errorprone.info/bugpatterns) reports a warning on a changed library line (an ERROR fails `build` anywhere) | fix the line, or suppress the check there with the reason (below) | Format and static analysis of the change |
 | `diffCoverage` | tests run less than 80% of the changed library lines - the samples' tests count for the runtime libraries | a test that runs the lines listed (below) | Build, test and compatibility checks |
 | `diffMutation` | tests detect less than 70% of PIT's mutations of the changed library lines they run, or more than 10% of the detected ones only timed out | an assertion on what the listed line does (below) | Mutation testing of the change |
@@ -197,6 +197,15 @@ A developer remembers the plugin's commands, so each new one is a cost. The comm
    it no group, so `gradle tasks` does not list it (`elcoreGraphQl`, `elcoreReloadTrigger`). A developer never types it.
 3. **No setting where an option will do.** A switch in `elasticore {}` or `env.yml` is for something a project always
    wants; something asked for now and then is an option on the command line.
+
+## Adding a setting to the plugins
+
+A setting of `elasticore { }` is one of the Maven plugin's `<configuration>` too, by the same name. What it means to the
+generator is written once, in `io.elasticore.base.plugin.BuildSettings` of `elasticore-base`: a field, and the system
+property it is passed as. Then the Gradle plugin fills the field from its extension (`ElastiCorePlugin.settings`), and
+the Maven plugin from a field of `ElasticoreMojo`, or `Ddl`, listed in its `src/main/plugin/parameters.xml`.
+`DescriptorTest` in `elasticore-maven-plugin` fails while only one of them has it. The env guide's section 1-2 shows the
+two side by side. The Gradle plugin compiles that package into itself, so it may use nothing else of `elasticore-base`.
 
 ## Things this codebase has learned the hard way
 

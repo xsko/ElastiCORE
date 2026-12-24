@@ -205,7 +205,9 @@ public class InitializationHelper {
         System.out.println();
         System.out.println("ElastiCORE initialization not found in this project.");
         System.out.println("This wizard will help you create a new domain environment.");
-        System.out.println("It is recommended to run with: ./gradlew elcore --console=plain");
+        if (!isMavenBuild(new File("."))) {
+            System.out.println("It is recommended to run with: ./gradlew elcore --console=plain");
+        }
         System.out.println();
     }
     
@@ -595,6 +597,10 @@ public class InitializationHelper {
         RulesConfig.Architecture chosen = ARCHITECTURES[architecture];
         String architectureWord = chosen == RulesConfig.Architecture.HEXAGONAL ? "hexagonal"
                 : chosen == RulesConfig.Architecture.DOMAIN_MODEL ? "ddd" : "layered";
+        if (isMavenBuild(new File("."))) {
+            printMavenSetup(architectureWord, kotlin ? "kotlin" : "java");
+            return;
+        }
         System.out.println("2. Apply the ElastiCORE plugin in build.gradle and declare the choice");
         System.out.println("   you just made - the rule engine is a separate entry point, and a");
         System.out.println("   bundle does nothing until something runs it:");
@@ -620,9 +626,37 @@ public class InitializationHelper {
         }
     }
 
+    /** Whether the project is built with Maven: a pom.xml, and no Gradle build beside it. */
+    public static boolean isMavenBuild(File project) {
+        return new File(project, "pom.xml").isFile()
+                && !new File(project, "build.gradle").isFile()
+                && !new File(project, "build.gradle.kts").isFile();
+    }
+
+    /** The same for a project built with Maven, whose POM already holds the plugin that asked the questions. */
+    private void printMavenSetup(String architecture, String language) {
+        System.out.println("2. Say the choice you just made in pom.xml, in the elasticore-maven-plugin's entry:");
+        System.out.println();
+        System.out.println("     <configuration>");
+        System.out.println("         <architecture>" + architecture + "</architecture>");
+        System.out.println("         <language>" + language + "</language>");
+        System.out.println("     </configuration>");
+        System.out.println();
+        System.out.println("   (The whole entry: elasticore-env-guide.md, 'The build's settings in Maven'.)");
+        System.out.println("3. Do NOT annotate your application class with @ElastiCore. The two");
+        System.out.println("   paths generate the same files from different rules.");
+        System.out.println("4. Run 'mvn compile'");
+        if ("layered".equals(architecture) && "java".equals(language)) {
+            System.out.println("   (To keep the code 2.x generates instead, write <output>v2</output> there");
+            System.out.println("   and rules: [jpa-springboot] in env.yml.)");
+        }
+    }
+
     private void printExitMessage() {
         System.out.println("\nElastiCORE initialization cancelled.");
-        System.out.println("You can run './gradlew elcore' again anytime to initialize.");
+        System.out.println(
+                "You can run '" + (isMavenBuild(new File(".")) ? "mvn elasticore:generate" : "./gradlew elcore")
+                        + "' again anytime to initialize.");
     }
     
     private void printNonInteractiveMessage() {

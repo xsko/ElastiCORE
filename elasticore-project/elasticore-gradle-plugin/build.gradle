@@ -133,6 +133,17 @@ final class Versions {
 // (compileJava, sourcesJar, javadoc) runs it first.
 sourceSets.main.java.srcDir(generateVersionClass)
 
+// What a setting of elasticore { } means to the generator (io.elasticore.base.plugin), the same for this plugin and
+// for elasticore-maven-plugin. Compiled in rather than depended on: the root build applies this plugin before it has
+// built elasticore-base.
+def sharedWithMaven = tasks.register('sharedWithMaven', Sync) {
+    from('../elasticore-base/src/main/java') {
+        include 'io/elasticore/base/plugin/**'
+    }
+    into layout.buildDirectory.dir('generated/shared')
+}
+sourceSets.main.java.srcDir(sharedWithMaven)
+
 // The root build used to configure this for every subproject.
 test {
     useJUnitPlatform()

@@ -1752,6 +1752,9 @@ elasticore {
 
 `./gradlew elcore` generates the code this block names - the 3.0 code through `elcore3`, the task `compileJava` waits for. In a project without a domain it asks for one and writes its `env.yml`.
 
+**With Maven** the plugin is `elasticore-maven-plugin`, with the same settings and a goal for each task: its `pom.xml`, and the two
+side by side, are in `elasticore-env-guide.md` section 1-2 (3.1). What follows is written for Gradle.
+
 **If you do not use the `elasticore { }` block, nothing changes.** No rule
 property is passed at all, and the generator takes the path it always took.
 "Fixing" the default to `layered` is not the same as passing nothing.
@@ -2203,7 +2206,7 @@ when you choose an architecture other than layered.
 
 While you develop, a saved DSL file can reach the running application without stopping the JVM: a continuous
 Gradle build regenerates and compiles, and Spring Boot DevTools restarts the application context on the new classes.
-Nothing in the DSL changes; it is two terminals and two settings.
+Nothing in the DSL changes; it is two terminals and two settings. Gradle only: Maven has no continuous build.
 
 ```groovy
 // build.gradle - DevTools is on the classpath of bootRun only, never in the jar
@@ -2258,6 +2261,7 @@ spring:
 ```bash
 ./gradlew elcoreValidate          # fails (exit 1) on the cases below
 ./gradlew elcoreValidate -Pstrict # a DSL warning fails it too
+mvn elasticore:validate -Delasticore.strict   # built with Maven (the reports in target/elasticore/)
 ```
 
 | Found | Result |
