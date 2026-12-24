@@ -110,7 +110,7 @@ public class DeprecatedDslTest {
         assertTrue(
                 report.contains("## Deprecated DSL - still generated (not a failure; -Pstrict does not count it)"),
                 report);
-        assertTrue(report.contains("- " + NOTICE), report);
+        assertTrue(report.contains("- src/main/resources/blueprint/shop/model/entity.yml:7: " + NOTICE), report);
         assertFalse(report.contains("## DSL no longer read since 3.1"), report);
         assertEquals(1, count(validated[0], DeprecatedDsl.HEADER), validated[0]);
         assertTrue(validated[0].contains("[elcore3] validate (nothing was written): PASSED"), validated[0]);

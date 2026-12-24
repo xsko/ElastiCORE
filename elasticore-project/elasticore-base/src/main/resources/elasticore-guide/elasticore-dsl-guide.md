@@ -715,8 +715,10 @@ public void cancel() {
 | `has no states:; it is stamped only by an entity that extends` | Layered: a `@stamp` on an entity without `states:` | Stamped only by an entity that `@extend`s it and moves into the state |
 
 Warnings are collected under `[elcore3] DSL validation warnings:` at the end of the `elcore3` output. The build does not stop, so
-be sure to check this list after generation. If a lifecycle is dropped, the command goes back to an abstract method, and the behavior class gets the
-skeleton that throws again (merged into an edited one): the project builds, and the command answers 500 until you fix the lifecycle or write the rule.
+be sure to check this list after generation. Each starts with its place (3.1): `src/main/resources/blueprint/shop/order.yml:42: [shop] ...`,
+the path from the project and the line - or nothing, where it is about more than one line or the line is not certain.
+If a lifecycle is dropped, the command goes back to an abstract method, and the behavior class gets the skeleton that throws
+again (merged into an edited one): the project builds, and the command answers 500 until you fix the lifecycle or write the rule.
 A behavior class the merge does not reach (`KEPT(yours ...)`, `SKIP(user-owned)`, `merge = false`) gets no skeleton, and the compiler names the missing method.
 
 #### 9. In layered: the lifecycle in the CoreService

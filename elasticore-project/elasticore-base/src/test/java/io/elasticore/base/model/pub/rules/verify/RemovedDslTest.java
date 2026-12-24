@@ -182,9 +182,19 @@ public class RemovedDslTest {
         assertTrue(report.contains("**Passed.**"), report);
         assertTrue(report.contains("DSL warnings: 0 (fail with -Pstrict)."), report);
         assertTrue(report.contains("## DSL no longer read since 3.1 - remove it"), report);
-        assertTrue(report.contains("- [shop] domainService Pricing is no longer read since 3.1"), report);
-        assertTrue(report.contains("- [shop] processManager Loyalty is no longer read since 3.1"), report);
-        assertTrue(report.contains("- [shop] Order @specification(highValue) is no longer read since 3.1"), report);
+        String model = "- src/main/resources/blueprint/shop/model/";
+        assertTrue(
+                report.contains(
+                        model + "domainservice.yml:2: [shop] domainService Pricing is no longer read since 3.1"),
+                report);
+        assertTrue(
+                report.contains(
+                        model + "domainservice.yml:5: [shop] processManager Loyalty is no longer read since 3.1"),
+                report);
+        assertTrue(
+                report.contains(
+                        model + "entity.yml:13: [shop] Order @specification(highValue) is no longer read since 3.1"),
+                report);
         assertEquals(1, count(validated[0], RemovedDsl.HEADER), validated[0]);
         assertTrue(validated[0].contains("[elcore3] validate (nothing was written): PASSED"), validated[0]);
     }
@@ -245,7 +255,7 @@ public class RemovedDslTest {
         assertEquals(0, run(project, Run.STRICT_VALIDATE, validated), validated[0]);
         String report = report(project);
         assertTrue(report.contains("**Passed.**"), report);
-        assertTrue(report.contains("- " + notice), report);
+        assertTrue(report.contains("- src/main/resources/blueprint/shop/env.yml:11: " + notice), report);
         assertFalse(report.contains("namespace.domainService"), report);
     }
 

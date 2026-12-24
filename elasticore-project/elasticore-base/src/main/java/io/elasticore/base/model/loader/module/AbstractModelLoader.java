@@ -6,6 +6,7 @@ import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.core.Items;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
+import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.model.loader.ModelLoaderContext;
 import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.StringUtils;
@@ -132,7 +133,8 @@ public class AbstractModelLoader implements ConstantParam {
     /** DSL warnings not stored yet, stored: a line several loaders read is said once. */
     private static void storeOnce(List<String> warnings) {
         List<String> stored = null;
-        for (String warning : warnings) {
+        for (String text : warnings) {
+            String warning = DslLocations.located(text);
             if (stored == null) stored = ConsoleLog.storedLogs("DSL_WARN");
             if (stored.contains(warning)) continue;
             ConsoleLog.storeLog("DSL_WARN", warning);

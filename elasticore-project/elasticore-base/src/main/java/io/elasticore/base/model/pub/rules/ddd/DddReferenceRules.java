@@ -65,7 +65,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
             if (type == null || f.isBaseType() || e.isKnownEntity(type) || !f.isEntityRef()) continue;
             String key = e.domainClassName() + "." + e.getName() + "." + f.name();
             if (!SAID_CROSS_CONTEXT.add(key)) continue;
-            io.elasticore.base.util.ConsoleLog.printWarn(String.format(
+            io.elasticore.base.util.ConsoleLog.printDslWarn(String.format(
                     "[ddd] %s.%s refers to %s of another domain - another bounded context. Keep its identity"
                             + " in a column (e.g. %sId) and reach it through a port, which translates its model"
                             + " into this one; a direct relation couples the two models.",

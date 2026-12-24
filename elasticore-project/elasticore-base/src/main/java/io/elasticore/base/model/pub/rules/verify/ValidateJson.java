@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.verify;
 import com.fasterxml.jackson.core.util.DefaultIndenter;
 import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.elasticore.base.model.loader.DslLocations;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,7 +34,7 @@ final class ValidateJson {
         return this;
     }
 
-    /** Messages of one kind, each a finding. strictFails: -Pstrict fails on it. */
+    /** Messages of one kind, each a finding, with the file and line it points at. strictFails: -Pstrict fails on it. */
     ValidateJson messages(String kind, String countKey, List<String> messages, boolean fails, boolean strictFails) {
         counts.put(countKey, messages.size());
         for (String m : messages) findings.add(finding(kind, "message", m.replace("\n", " "), fails, strictFails));
@@ -49,7 +50,11 @@ final class ValidateJson {
             String kind, String key, String value, boolean fails, boolean strictFails) {
         Map<String, Object> f = new LinkedHashMap<String, Object>();
         f.put("kind", kind);
-        f.put(key, value);
+        f.put(key, DslLocations.textOf(value));
+        if (DslLocations.fileOf(value) != null) {
+            f.put("file", DslLocations.fileOf(value));
+            f.put("line", DslLocations.lineOf(value));
+        }
         f.put("fails", fails);
         f.put("strictFails", strictFails);
         return f;

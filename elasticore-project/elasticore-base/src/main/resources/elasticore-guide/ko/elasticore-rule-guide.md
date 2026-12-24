@@ -2267,7 +2267,7 @@ spring:
 | DSL 이 더는 만들지 않는 생성 파일 | 실패 - `elcore3` 를 돌리고 커밋 |
 | 충돌 표시가 남은 파일 (`<<<<<<< yours`) | 실패 |
 | 직접 고쳤고 빌드가 그대로 두는 파일 | 통과, 목록에 표시 |
-| DSL 경고 | 통과, 개수 표시 (`-Pstrict` 면 실패) |
+| DSL 경고 | 통과, 목록에 표시 (`-Pstrict` 면 실패) |
 | 헤더도 없고 `.elasticore/generated-base.zip` 에 기준도 없는 파일 | 통과, 점검하지 못한 파일로 표시 |
 
 - 빌드가 쓸 파일이 없을 때는 생성 소스를 git 에 두는 프로젝트(그중 하나라도 있는 프로젝트)에서만 실패합니다.
@@ -2294,6 +2294,7 @@ spring:
                "notes" : 0, "upToDate" : 175, "notCounted" : 0 },
   "findings" : [
     { "kind" : "dslWarning", "message" : "[Petstore] UserRole.USER cannot be named in @access: ...",
+      "file" : "src/main/resources/blueprint/petstore/model/member.yml", "line" : 41,
       "fails" : true, "strictFails" : true }
   ]
 }
@@ -2302,19 +2303,23 @@ spring:
 - `result` 는 `PASSED` 또는 `FAILED` 로 태스크의 종료 코드와 같고, `reasons` 는 `validate.md` 가 드는 실패 이유입니다.
 - 발견 사항에는 `kind`, 그다음 `file`(프로젝트 기준 상대 경로) 또는 `message`(빌드가 출력하는 문장), 그리고
   `fails`(이번 실행을 실패시킴)와 `strictFails`(`-Pstrict` 실행을 실패시킴)가 있습니다.
+- DSL 한 줄에 대한 `message` 에는 그 줄의 `file` 과 `line` 도 있습니다. 콘솔과 `validate.md` 는 문장 앞에
+  `src/main/resources/blueprint/petstore/model/member.yml:41: [Petstore] ...` 처럼 붙입니다. 터미널과 IDE 가 링크로 여는
+  `경로:줄` 형식이고, 멀티 모듈 빌드에서는 모듈 폴더가 맨 앞에 옵니다. 여러 줄에 걸친 문장이나, 같은 이름이 두 번
+  선언되어 줄이 확실하지 않은 문장에는 둘 다 없습니다.
 
 | `kind` | 내용 | 실패 |
 |---|---|---|
-| `modelCheckFailure` | `message` | 항상 |
+| `modelCheckFailure` | `message`, `file` 과 `line` | 항상 |
 | `stale` - DSL 이 내용을 바꿀 생성 파일, 또는 없는 파일 | `file` | 항상 |
 | `noLongerProduced` | `file` | 항상 |
 | `migration` - 아직 쓰지 않은 Flyway 마이그레이션 | `file` | 항상 |
 | `conflict` - 충돌 또는 오류 | `file` | 항상 |
-| `dslWarning` | `message` | `-Pstrict` 일 때 |
+| `dslWarning` | `message`, `file` 과 `line` | `-Pstrict` 일 때 |
 | `edited` - 직접 고쳤고 그대로 두는 파일 | `file` | 실패 아님 |
 | `notChecked` - 헤더도 기준도 없는 파일 | `file` | 실패 아님 |
-| `removedDsl` - 3.1 부터 읽지 않는 DSL | `message` | 실패 아님 |
-| `deprecatedDsl` - 그대로 만들어지지만 더 나은 쓰는 법이 있는 DSL (`@search(isnull)`) | `message` | 실패 아님 |
+| `removedDsl` - 3.1 부터 읽지 않는 DSL | `message`, `file` 과 `line` | 실패 아님 |
+| `deprecatedDsl` - 그대로 만들어지지만 더 나은 쓰는 법이 있는 DSL (`@search(isnull)`) | `message`, `file` 과 `line` | 실패 아님 |
 | `note` - 실행 메모 | `message` | 실패 아님 |
 
 - `counts` 에는 예시의 이름으로 종류마다 개수가 있고, 이어서 `upToDate` 와 `notCounted`(생성 소스를 트리에 두지 않는

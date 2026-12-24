@@ -3,7 +3,7 @@
 > **Version notation**: An annotation marked `Since: x.x` is available only from that version on. An annotation without a mark is available from ElastiCORE 1.0.
 A section marked **Works in:** works only there; **Not in:** says what happens elsewhere - the build stops, a warning, or nothing is generated.
 
-A word after `@` on a field or `meta:` line that ElastiCORE does not read is a DSL warning in the 3.0 code (`elcore3`; `elcoreValidate -Pstrict` fails on it) that names the field and the annotation most likely meant (`[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean @required?`) - except a name with `:` or `.` (`@jpa:Version`, `@dto:...Mask(...)`), a name env.yml `annotations:` declares, and every word of a project that adds rule sets of its own (its own markers). An annotation whose `(` is not closed is a DSL warning too - its arguments are not read (`[shop] Product.name: @length( is not closed - its arguments are not read`); a bracket inside a quoted value (`@pattern("^(A|B)$")`) is not.
+A word after `@` on a field or `meta:` line that ElastiCORE does not read is a DSL warning in the 3.0 code (`elcore3`; `elcoreValidate -Pstrict` fails on it) that names the field and the annotation most likely meant (`[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean @required?`) - except a name with `:` or `.` (`@jpa:Version`, `@dto:...Mask(...)`), a name env.yml `annotations:` declares, and every word of a project that adds rule sets of its own (its own markers). An annotation whose `(` is not closed is a DSL warning too - its arguments are not read (`[shop] Product.name: @length( is not closed - its arguments are not read`); a bracket inside a quoted value (`@pattern("^(A|B)$")`) is not. Both start with the file and the line (`src/main/resources/blueprint/petstore/model.yml:12: [petstore] ...`), and the one for a word that is not read ends with the version that did not read it (`this is ElastiCORE 3.1.0; a word of a newer release needs that release`) (3.1).
 
 ## 1. Entity Meta Annotations
 
@@ -2344,9 +2344,10 @@ does not block the generation of the whole domain; `elcoreValidate -Pstrict` fai
 
 ```
 [elcore3] DSL validation warnings:
-  Order: @invariant(startDate <= endDate, 'ends after it starts') cannot be read, so nothing checks it. A condition is
-  one field against a number (total >= 0, lines.size > 0), 'field notNull' or 'field notEmpty'; a rule over two fields
-  (startDate <= endDate) goes in the behaviour class or a domain service (annotation guide, "Condition syntax").
+  src/main/resources/blueprint/shop/order.yml:5: Order: @invariant(startDate <= endDate, 'ends after it starts') cannot
+  be read, so nothing checks it. A condition is one field against a number (total >= 0, lines.size > 0), 'field notNull'
+  or 'field notEmpty'; a rule over two fields (startDate <= endDate) goes in the behaviour class or a domain service
+  (annotation guide, "Condition syntax").
 ```
 
 ## @access / @owner - who can do what (v3)

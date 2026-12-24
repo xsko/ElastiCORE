@@ -1478,7 +1478,7 @@ public final class SpecFactory {
             String reason = io.elasticore.base.model.pub.rules.base.SpringHttpPorts.runtimeOnlyReason(spec);
             if (reason != null) {
                 spec.springHttp(false);
-                io.elasticore.base.util.ConsoleLog.printWarn(String.format(
+                io.elasticore.base.util.ConsoleLog.printDslWarn(String.format(
                         "[elcore3] %s stays on the ElastiCORE port runtime (httpPort: spring): %s", spec.id(), reason));
             }
         }

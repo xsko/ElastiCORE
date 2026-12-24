@@ -330,14 +330,25 @@ public class ValidateTest {
         boolean bracket = false;
         for (JsonNode w : warnings) {
             String message = w.get("message").asText();
-            assertTrue(log[0].contains(message), "the console's text: " + message);
+            // The place of the warning on its own, and in front of it on the console and in validate.md (issue 527).
+            assertEquals(
+                    "src/main/resources/blueprint/shop/model/model.yml",
+                    w.get("file").asText());
+            assertEquals(
+                    message.contains("@length( is not closed") ? 6 : 7,
+                    w.get("line").asInt(),
+                    json.toString());
+            assertTrue(message.startsWith("["), "the message is the warning alone: " + message);
+            String said = w.get("file").asText() + ":" + w.get("line").asInt() + ": " + message;
+            assertTrue(log[0].contains("  " + said) || log[0].contains(said + "\n"), "the console's text: " + said);
+            assertTrue(report(project).contains("- " + said + "\n"), report(project));
             assertFalse(w.get("fails").asBoolean(), json.toString());
             assertTrue(w.get("strictFails").asBoolean(), json.toString());
-            assertTrue(w.get("file") == null, json.toString());
             bracket |= message.contains("@length( is not closed");
         }
         assertTrue(bracket, "the unclosed bracket is a finding: " + json);
         String md = report(project);
+        assertTrue(md.contains("## DSL warnings\n\n- src/main/resources/blueprint/shop/model/model.yml:6: ["), md);
 
         assertEquals(1, run(project, true, true, log), log[0]);
         json = json(project);

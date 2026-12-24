@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules;
 
+import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.util.ConsoleLog;
 
 import java.util.ArrayList;
@@ -13,7 +14,8 @@ import java.util.Set;
  *
  * A rule runs once per artifact of an entity - its entity class, its DTO, its
  * service - so the same finding would be said many times; each message is
- * said once per run. A warning is only said. A failure is said, generation
+ * said once per run, after the file and line of the DSL it points at
+ * (DslLocations). A warning is only said. A failure is said, generation
  * goes on so every finding is reported in one run, and the run then ends
  * non-zero, which fails the build that asked for the sources.
  *
@@ -30,14 +32,15 @@ public final class ModelCheck {
 
     /** Says something worth fixing that does not stop the build. */
     public static void warn(String message) {
-        if (SAID.add("warn:" + message)) ConsoleLog.printWarn(message);
+        if (SAID.add("warn:" + message)) ConsoleLog.printDslWarn(message);
     }
 
     /** Says something the build must not go on with; the run ends non-zero after generating. */
     public static void fail(String message) {
         if (SAID.add("fail:" + message)) {
-            FAILURES.add(message);
-            ConsoleLog.printWarn(message);
+            String located = DslLocations.located(message);
+            FAILURES.add(located);
+            ConsoleLog.printWarn(located);
         }
     }
 
@@ -47,7 +50,7 @@ public final class ModelCheck {
      * rule engine's run ends non-zero, and not said again.
      */
     public static void failSaid(String message) {
-        if (SAID.add("fail:" + message)) FAILURES.add(message);
+        if (SAID.add("fail:" + DslLocations.textOf(message))) FAILURES.add(DslLocations.located(message));
     }
 
     /** The failures said so far, in order. */

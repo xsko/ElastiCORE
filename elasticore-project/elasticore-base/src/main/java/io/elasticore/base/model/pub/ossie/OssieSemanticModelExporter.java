@@ -433,8 +433,8 @@ public final class OssieSemanticModelExporter {
         for (Matcher a : rowFilterAnnotations(entity)) {
             Matcher literal = LITERAL.matcher(a.group(2));
             if (!literal.matches()) {
-                ConsoleLog.printWarn("[ossie] " + entity.getIdentity().getName() + ": @" + a.group(1) + "(" + a.group(2)
-                        + ") is not one string literal - its row filter is left out of the dataset.");
+                ConsoleLog.printDslWarn("[ossie] " + entity.getIdentity().getName() + ": @" + a.group(1) + "("
+                        + a.group(2) + ") is not one string literal - its row filter is left out of the dataset.");
                 continue;
             }
             // The SQL the literal holds: a quote or a backslash in it is escaped in Java.
@@ -469,7 +469,7 @@ public final class OssieSemanticModelExporter {
             if (rowFilterAnnotations(parent).isEmpty()) continue;
             String self = entity.getIdentity().getName();
             String of = parent.getIdentity().getName();
-            ConsoleLog.printWarn("[ossie] " + self + ": its parent " + of + " has a row filter on its class,"
+            ConsoleLog.printDslWarn("[ossie] " + self + ": its parent " + of + " has a row filter on its class,"
                     + " which Hibernate applies to " + self + " only if " + of + " is written as an entity,"
                     + " not as a MappedSuperclass - it is not exported for " + self + ".");
             return;
@@ -587,10 +587,10 @@ public final class OssieSemanticModelExporter {
         if (!warned.add(f)) return;
         String at = entity.getIdentity().getName() + "." + f.getName();
         if (isKey(f)) {
-            ConsoleLog.printWarn("[ossie] " + at + ": @sensitive on a key is ignored - the dataset's primary key"
+            ConsoleLog.printDslWarn("[ossie] " + at + ": @sensitive on a key is ignored - the dataset's primary key"
                     + " and the relationships to it need the column, so it is exported.");
         } else if (f.getTypeInfo().isList()) {
-            ConsoleLog.printWarn("[ossie] " + at + ": @sensitive on a collection is ignored - it has no column in"
+            ConsoleLog.printDslWarn("[ossie] " + at + ": @sensitive on a collection is ignored - it has no column in"
                     + " this dataset; mark the fields of " + f.getTypeInfo().getBaseTypeName() + " instead.");
         }
     }
@@ -647,7 +647,7 @@ public final class OssieSemanticModelExporter {
                 out.add(key);
                 continue;
             }
-            ConsoleLog.printWarn("[ossie] " + entity.getIdentity().getName() + ": the unique key [" + join(key, ", ")
+            ConsoleLog.printDslWarn("[ossie] " + entity.getIdentity().getName() + ": the unique key [" + join(key, ", ")
                     + "] is not exported - it holds " + hidden + ", a column the export leaves out"
                     + " (omitted_columns).");
         }
@@ -834,8 +834,8 @@ public final class OssieSemanticModelExporter {
         // A join on a column a @sensitive field holds would offer that column again, as a field or a relationship.
         for (String column : fromColumns) {
             if (!sensitiveColumns.contains(column)) continue;
-            ConsoleLog.printWarn("[ossie] " + from.getIdentity().getName() + "." + f.getName() + " joins on " + column
-                    + ", which is @sensitive - the relationship is not exported.");
+            ConsoleLog.printDslWarn("[ossie] " + from.getIdentity().getName() + "." + f.getName() + " joins on "
+                    + column + ", which is @sensitive - the relationship is not exported.");
             return;
         }
 
@@ -921,7 +921,7 @@ public final class OssieSemanticModelExporter {
                 if (!named.containsKey(ds)) named.put(ds, new LinkedHashMap<String, String[]>());
                 String clash = clash(byName.get(ds), named.get(ds), m.name);
                 if (clash != null) {
-                    ConsoleLog.printWarn(
+                    ConsoleLog.printDslWarn(
                             "[ossie] [" + u.domain + "] metric " + m.name + ": " + clash + "; it is left out.");
                     continue;
                 }
@@ -929,7 +929,7 @@ public final class OssieSemanticModelExporter {
                 if (!ofDataset.containsKey(ds)) ofDataset.put(ds, new ArrayList<String>());
                 ofDataset.get(ds).add(metric("      ", m.name, u, m, m.local));
             }
-            for (String p : reader.problems()) ConsoleLog.printWarn("[ossie] [" + u.domain + "] " + p);
+            for (String p : reader.problems()) ConsoleLog.printDslWarn("[ossie] [" + u.domain + "] " + p);
         }
         for (int i = 0; i < root.size(); i++) {
             OssieMetrics.Metric m = root.get(i);

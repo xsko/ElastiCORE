@@ -1,5 +1,6 @@
 package io.elasticore.base.model.loader.module;
 
+import io.elasticore.base.Version;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -510,8 +511,13 @@ public final class AnnotationWords {
             if (KNOWN.contains(key) || (declared != null && declared.contains(key))) continue;
             String close = "relation".equals(key) ? relationInstead(line) : suggestion(key);
             out.add(String.format(
-                    "[%s] %s: @%s is not an annotation ElastiCORE reads%s",
-                    domain, where, word, close == null ? "; it is ignored" : " - did you mean @" + close + "?"));
+                    "[%s] %s: @%s is not an annotation ElastiCORE reads%s"
+                            + " (this is ElastiCORE %s; a word of a newer release needs that release)",
+                    domain,
+                    where,
+                    word,
+                    close == null ? "; it is ignored" : " - did you mean @" + close + "?",
+                    Version.getVersion()));
         }
         return out;
     }

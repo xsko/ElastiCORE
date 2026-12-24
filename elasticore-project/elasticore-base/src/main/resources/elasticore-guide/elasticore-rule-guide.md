@@ -2267,7 +2267,7 @@ spring:
 | A generated file the DSL no longer produces | Fails - run `elcore3` and commit |
 | A conflict left in a file (`<<<<<<< yours`) | Fails |
 | A file you edited that the build leaves as it is | Passes, listed |
-| A DSL warning | Passes, counted (fails with `-Pstrict`) |
+| A DSL warning | Passes, listed (fails with `-Pstrict`) |
 | A file without a header and without a base in `.elasticore/generated-base.zip` | Passes, listed as not checked |
 
 - A file the build would write that is not there fails only in a project that keeps its generated sources in git (one
@@ -2294,6 +2294,7 @@ prose. A run that stops before it reports (both `-Pv2` and `-Pv3`, say) leaves n
                "notes" : 0, "upToDate" : 175, "notCounted" : 0 },
   "findings" : [
     { "kind" : "dslWarning", "message" : "[Petstore] UserRole.USER cannot be named in @access: ...",
+      "file" : "src/main/resources/blueprint/petstore/model/member.yml", "line" : 41,
       "fails" : true, "strictFails" : true }
   ]
 }
@@ -2302,19 +2303,23 @@ prose. A run that stops before it reports (both `-Pv2` and `-Pv3`, say) leaves n
 - `result` is `PASSED` or `FAILED`, as the task's exit code; `reasons` are the reasons `validate.md` gives.
 - A finding has `kind`, then `file` (a path relative to the project) or `message` (the text the build prints), then
   `fails` - it fails this run - and `strictFails` - it fails a run with `-Pstrict`.
+- A `message` about one line of the DSL has its `file` and `line` too. The console and `validate.md` put them in front of
+  the text, `src/main/resources/blueprint/petstore/model/member.yml:41: [Petstore] ...`, the `path:line` form terminals and
+  IDEs link; a module's folder comes first in a multi-module build. A message about more than one line, or one whose
+  line is not certain - two declarations of the name - has neither.
 
 | `kind` | Has | Fails |
 |---|---|---|
-| `modelCheckFailure` | `message` | Always |
+| `modelCheckFailure` | `message`, `file` and `line` | Always |
 | `stale` - a generated file the DSL would change, or one not there | `file` | Always |
 | `noLongerProduced` | `file` | Always |
 | `migration` - a Flyway migration not written yet | `file` | Always |
 | `conflict` - a conflict or an error | `file` | Always |
-| `dslWarning` | `message` | With `-Pstrict` |
+| `dslWarning` | `message`, `file` and `line` | With `-Pstrict` |
 | `edited` - yours, left as it is | `file` | Never |
 | `notChecked` - no header and no base | `file` | Never |
-| `removedDsl` - DSL no longer read since 3.1 | `message` | Never |
-| `deprecatedDsl` - DSL still generated, with a better way to write it (`@search(isnull)`) | `message` | Never |
+| `removedDsl` - DSL no longer read since 3.1 | `message`, `file` and `line` | Never |
+| `deprecatedDsl` - DSL still generated, with a better way to write it (`@search(isnull)`) | `message`, `file` and `line` | Never |
 | `note` - a note of the run | `message` | Never |
 
 - `counts` has one count per kind, named as in the example, then `upToDate` and `notCounted`: the files a project

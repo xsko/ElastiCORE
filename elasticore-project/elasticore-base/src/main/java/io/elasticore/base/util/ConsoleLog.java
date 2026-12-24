@@ -1,5 +1,6 @@
 package io.elasticore.base.util;
 
+import io.elasticore.base.model.loader.DslLocations;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -23,9 +24,10 @@ public class ConsoleLog {
     public static void setValidationMode(boolean mode) { validationMode = mode; }
     public static boolean isValidationMode() { return validationMode; }
 
-
+    /** What is said of the DSL (DSL_WARN, DSL_NOTICE, DSL_DEPRECATED) is stored with the file and line it points at. */
     public static void storeLog(String key, String message) {
-        consoleLogMap.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(message);
+        String stored = key.startsWith("DSL_") ? DslLocations.located(message) : message;
+        consoleLogMap.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(stored);
     }
 
     public static void clear() {
@@ -121,14 +123,14 @@ public class ConsoleLog {
     }
 
     /**
-     * Count log entries whose message starts with the given prefix.
+     * Count log entries whose message starts with the given prefix, after the location of a DSL warning.
      */
     public static int countByPrefix(String key, String prefix) {
         List<String> logs = consoleLogMap.get(key);
         if (logs == null || logs.isEmpty()) return 0;
         int count = 0;
         for (String msg : logs) {
-            if (msg.startsWith(prefix)) count++;
+            if (DslLocations.textOf(msg).startsWith(prefix)) count++;
         }
         return count;
     }
@@ -145,7 +147,7 @@ public class ConsoleLog {
         List<String> matched = new ArrayList<>();
         List<String> remaining = new ArrayList<>();
         for (String msg : logs) {
-            if (msg.startsWith(prefix)) {
+            if (DslLocations.textOf(msg).startsWith(prefix)) {
                 matched.add(msg);
             } else {
                 remaining.add(msg);
@@ -223,6 +225,11 @@ public class ConsoleLog {
 
     public static void printWarn(Object message) {
         System.out.println(RED + message + RESET);
+    }
+
+    /** A warning about the DSL said at once rather than stored: with the file and line it points at. */
+    public static void printDslWarn(String message) {
+        printWarn(DslLocations.located(message));
     }
 
     public static void printError(Object message) {

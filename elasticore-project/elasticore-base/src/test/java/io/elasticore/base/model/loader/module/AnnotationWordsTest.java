@@ -1,5 +1,6 @@
 package io.elasticore.base.model.loader.module;
 
+import io.elasticore.base.Version;
 import io.elasticore.base.model.dto.DataTransferAnnotation;
 import io.elasticore.base.model.entity.BaseFieldType;
 import io.elasticore.base.model.entity.EntityAnnotation;
@@ -43,6 +44,10 @@ public class AnnotationWordsTest {
 
     private static final Set<String> NONE = Collections.<String>emptySet();
 
+    /** What the warning for an unknown word ends with (issue 527). */
+    private static final String RELEASE =
+            " (this is ElastiCORE " + Version.getVersion() + "; a word of a newer release needs that release)";
+
     @BeforeEach
     @AfterEach
     void reset() {
@@ -58,11 +63,11 @@ public class AnnotationWordsTest {
     public void aTypoOnAFieldIsSaidWithTheAnnotationItMeant() {
         assertEquals(
                 Collections.singletonList("[petstore] Category.description: @requird is not an annotation"
-                        + " ElastiCORE reads - did you mean @required?"),
+                        + " ElastiCORE reads - did you mean @required?" + RELEASE),
                 AnnotationWords.warnings("petstore", "Category.description", "string(3000) @requird", NONE));
         assertEquals(
                 Collections.singletonList("[petstore] Category.name: @serch is not an annotation ElastiCORE reads"
-                        + " - did you mean @search?"),
+                        + " - did you mean @search?" + RELEASE),
                 AnnotationWords.warnings("petstore", "Category.name", "string(30)! @serch(like)", NONE));
     }
 
@@ -70,20 +75,21 @@ public class AnnotationWordsTest {
     public void aTypoOnTheMetaLineIsSaid() {
         assertEquals(
                 Collections.singletonList("[petstore] Category meta: @exposse is not an annotation ElastiCORE"
-                        + " reads - did you mean @expose?"),
+                        + " reads - did you mean @expose?" + RELEASE),
                 AnnotationWords.warnings("petstore", "Category meta", "entity @exposse(20) @root", NONE));
     }
 
     @Test
     public void aWordCloseToNothingOrToTwoIsSaidWithoutAGuess() {
         assertEquals(
-                Collections.singletonList("[d] A.b: @frobnicate is not an annotation ElastiCORE reads; it is ignored"),
+                Collections.singletonList(
+                        "[d] A.b: @frobnicate is not an annotation ElastiCORE reads; it is ignored" + RELEASE),
                 AnnotationWords.warnings("d", "A.b", "string @frobnicate", NONE));
         // "mix" is one letter from both min and max: no guess.
         assertNull(AnnotationWords.suggestion("mix"));
         // A word as written, a guess lowercased as the name is.
         assertEquals(
-                "[d] A.b: @Requird is not an annotation ElastiCORE reads - did you mean @required?",
+                "[d] A.b: @Requird is not an annotation ElastiCORE reads - did you mean @required?" + RELEASE,
                 AnnotationWords.warnings("d", "A.b", "string @Requird", NONE).get(0));
     }
 
@@ -96,12 +102,12 @@ public class AnnotationWordsTest {
     public void relationCopiedFromTheGuideIsSaidWithWhatToWriteInstead() {
         assertEquals(
                 Collections.singletonList("[d] Board.posts: @relation is not an annotation ElastiCORE reads"
-                        + " - did you mean @OneToMany(mappedBy=...)?"),
+                        + " - did you mean @OneToMany(mappedBy=...)?" + RELEASE),
                 AnnotationWords.warnings("d", "Board.posts", "List<Post> @relation(mappedBy=\"board\")", NONE));
         // The guide's own example was one entity, and schema.yml writes it for the other side of a 1:1.
         assertEquals(
                 Collections.singletonList("[d] VipProfile.customer: @relation is not an annotation ElastiCORE reads"
-                        + " - did you mean @OneToOne(mappedBy=...)?"),
+                        + " - did you mean @OneToOne(mappedBy=...)?" + RELEASE),
                 AnnotationWords.warnings(
                         "d", "VipProfile.customer", "Customer @relation(mappedBy=\"vipProfile\")", NONE));
         // List in any case, as the loader reads the type.
@@ -114,7 +120,7 @@ public class AnnotationWordsTest {
     public void theOldMisspellingOfOneToOneIsATypo() {
         assertEquals(
                 Collections.singletonList("[d] User.profile: @ontToOne is not an annotation ElastiCORE reads"
-                        + " - did you mean @onetoone?"),
+                        + " - did you mean @onetoone?" + RELEASE),
                 AnnotationWords.warnings("d", "User.profile", "Profile @ontToOne", NONE));
     }
 
@@ -315,9 +321,10 @@ public class AnnotationWordsTest {
         new Probe().parse(fields);
         assertEquals(
                 Arrays.asList(
-                        "[petstore] Category.name: @serch is not an annotation ElastiCORE reads - did you mean @search?",
+                        "[petstore] Category.name: @serch is not an annotation ElastiCORE reads - did you mean @search?"
+                                + RELEASE,
                         "[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean"
-                                + " @required?"),
+                                + " @required?" + RELEASE),
                 ConsoleLog.storedLogs("DSL_WARN"));
     }
 

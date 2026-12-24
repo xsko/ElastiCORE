@@ -107,12 +107,13 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
             // repository written the other way - methods keyed by name, with
             // "@" / "->" / "--" or query / return inside. Other maps reach this
             // loader too (entities, DTOs) and are not repositories at all.
-            if (looksLikeKeyedMethods(entityMap)) io.elasticore.base.util.ConsoleLog.printWarn(String.format(
-                    "[repository] %s: no 'methods' list, so nothing is generated from it. Write it as"
-                            + "%n  repository:%n    <EntityName>:%n      methods:%n        - id: findByName%n"
-                            + "          params: { name: string }%n          return: List<EntityName>%n"
-                            + "          query: SELECT e FROM EntityName e WHERE e.name = :name   # omit for a derived query",
-                    entityNm));
+            if (looksLikeKeyedMethods(entityMap))
+                io.elasticore.base.util.ConsoleLog.printDslWarn(String.format(
+                        "[repository] %s: no 'methods' list, so nothing is generated from it. Write it as"
+                                + "%n  repository:%n    <EntityName>:%n      methods:%n        - id: findByName%n"
+                                + "          params: { name: string }%n          return: List<EntityName>%n"
+                                + "          query: SELECT e FROM EntityName e WHERE e.name = :name   # omit for a derived query",
+                        entityNm));
             return null;
         }
         List<Map> methods = (List) declared;

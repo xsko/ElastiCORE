@@ -16,6 +16,7 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.entity.TypeInfo;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.enums.EnumModels;
+import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.model.loader.FileBasedModelLoader;
 import io.elasticore.base.model.pub.CodePublishManager;
 import io.elasticore.base.model.pub.schema.SchemaCodePublisher;
@@ -221,7 +222,7 @@ public class ModelExtractor {
         io.elasticore.base.model.dto.ForcedRefCheck.Findings found =
                 io.elasticore.base.model.dto.ForcedRefCheck.of(dto, allContexts);
         for (String problem : found.refused) refuse(domainName, problem);
-        for (String warning : found.warned) ConsoleLog.printWarn("[" + domainName + "] " + warning);
+        for (String warning : found.warned) ConsoleLog.printDslWarn("[" + domainName + "] " + warning);
     }
 
     /** What stops the run: 2.x on the DSL warning, the rule engine on the failure, said once. */
@@ -507,6 +508,15 @@ public class ModelExtractor {
      * Cross-module model sharing is automatic via STATIC_DOMAIN_MAP.
      */
     public void extractMultiModule(String modulePaths) throws FileNotFoundException {
+        DslLocations.start(getRootDir());
+        try {
+            extractModules(modulePaths);
+        } finally {
+            DslLocations.stop();
+        }
+    }
+
+    private void extractModules(String modulePaths) throws FileNotFoundException {
         String[] modules = modulePaths.split(",");
         List<String> roots = new ArrayList<>();
         roots.add(getRootDir());
@@ -657,6 +667,15 @@ public class ModelExtractor {
 
 
     public void extract(SourceFileAccessFactory sourceFileAccessFactory) throws FileNotFoundException {
+        DslLocations.start(getRootDir());
+        try {
+            extractModule(sourceFileAccessFactory);
+        } finally {
+            DslLocations.stop();
+        }
+    }
+
+    private void extractModule(SourceFileAccessFactory sourceFileAccessFactory) throws FileNotFoundException {
 
         String rootDir = getRootDir();
         // Where the code goes. Not rootDir - see getModuleRootDir().

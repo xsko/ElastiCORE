@@ -715,8 +715,10 @@ public void cancel() {
 | `has no states:; it is stamped only by an entity that extends` | layered: `states:` 가 없는 엔티티의 `@stamp` | 그것을 `@extend` 하고 그 상태로 옮기는 엔티티만 기록 |
 
 경고는 `elcore3` 출력 끝의 `[elcore3] DSL validation warnings:` 아래에 모여 나옵니다. 빌드는 멈추지 않으므로
-생성 후 이 목록을 꼭 확인하세요. 생명주기가 빠지면 명령이 추상 메서드로 돌아가고, 행위 클래스에는 예외를 던지는
-틀이 다시 들어갑니다(고친 클래스에는 병합): 프로젝트는 빌드되고, 생명주기를 고치거나 규칙을 쓸 때까지 그 명령은 500 입니다.
+생성 후 이 목록을 꼭 확인하세요. 경고마다 위치가 앞에 붙습니다(3.1): `src/main/resources/blueprint/shop/order.yml:42: [shop] ...`,
+프로젝트 기준 경로와 줄 번호입니다. 여러 줄에 걸친 경고나 줄이 확실하지 않은 경고에는 붙지 않습니다.
+생명주기가 빠지면 명령이 추상 메서드로 돌아가고, 행위 클래스에는 예외를 던지는 틀이 다시 들어갑니다(고친 클래스에는 병합):
+프로젝트는 빌드되고, 생명주기를 고치거나 규칙을 쓸 때까지 그 명령은 500 입니다.
 병합이 닿지 않는 행위 클래스(`KEPT(yours ...)`, `SKIP(user-owned)`, `merge = false`)는 틀을 받지 않고, 빠진 메서드를 컴파일러가 알려 줍니다.
 
 #### 9. layered 에서: CoreService 의 생명주기

@@ -238,6 +238,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   caller that sent an earlier `To` to make up for them stops doing that.
 - `./gradlew elcore` (the same releases) generates the code the build does, where it was the 2.x generator in every project. An
   `elcore` task written by hand stops at a project's 3.0 code and says so: use the plugin's.
+- DSL warnings and model check failures start with the blueprint file and line (#527), and `validate.md` lists the warnings.
+  A script that looks for a line starting with `[domain]` looks behind `file.yml:12: ` - or reads `validate.json`.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

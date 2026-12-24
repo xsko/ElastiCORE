@@ -356,7 +356,8 @@ public class MigrationCheckTest {
                         ""));
         String output = run(true, 1);
         String report = report();
-        String refused = "[shop] enum Channel.STORE: field 'code' value 'STORE' (length 5) exceeds max length 3."
+        String refused = "src/main/resources/blueprint/shop/model/model.yml:9:"
+                + " [shop] enum Channel.STORE: field 'code' value 'STORE' (length 5) exceeds max length 3."
                 + " Make field 'code' at least 5 characters long or shorten the value.";
         int top = report.indexOf("## The check did not finish\n\nThe model check failed (1) - the 3.0 build stops on"
                 + " this model too. Fix these and run the check again:\n\n- " + refused + "\n");

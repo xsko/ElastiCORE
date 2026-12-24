@@ -15,6 +15,7 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.entity.TypeInfo;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.enums.EnumModels;
+import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.model.loader.FileSource;
 import io.elasticore.base.model.loader.MainModelLoader;
 import io.elasticore.base.model.loader.ModelLoaderContext;
@@ -104,6 +105,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
 
         File f = new File(templateFileDirPath);
         loadData(f, fileSources);
+        DslLocations.loaded(context.getDomainId(), context.getBaseFilePath(), fileSources);
 
         io.elasticore.base.model.loader.ModelLoader<Entity> entityModelLoader = new EntityModelLoader();
         io.elasticore.base.model.loader.ModelLoader<EnumModel> enumerationModelLoader = new EnumerationModelLoader();
@@ -120,6 +122,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
                 continue;
             }
 
+            DslLocations.reading(fileSource.getFilepath());
             entityModelLoader.loadModel(context, fileSource);
             enumerationModelLoader.loadModel(context, fileSource);
             dataTransferModelLoader.loadModel(context, fileSource);
@@ -127,6 +130,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
             portModelLoader.loadModel(context, fileSource);
             domainLevelModelLoader.loadModel(context, fileSource);
         }
+        DslLocations.reading(null);
 
         entityModelLoader.completeLoad();
         enumerationModelLoader.completeLoad();

@@ -560,6 +560,7 @@ public final class RulesGenRunner {
         try {
             return generateAll(args);
         } finally {
+            io.elasticore.base.model.loader.DslLocations.stop();
             SpecFactory.exposedSearchPerRun(false);
             // A run that ended on an exception has still written what it
             // wrote: the cache follows the files (a no-op when it already has).
@@ -709,6 +710,7 @@ public final class RulesGenRunner {
         System.out.println("[elcore3] style     : "
                 + (declared.isAsWritten() ? "as written" : declared.describe()));
 
+        io.elasticore.base.model.loader.DslLocations.start(basePath);
         BlueprintLoader loader = (modulePaths != null && !modulePaths.trim().isEmpty())
                 ? BlueprintLoader.loadModules(modulePaths)
                 : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
@@ -1112,6 +1114,7 @@ public final class RulesGenRunner {
                     // That run loaded the model into the shared context of its
                     // own, never shaped for 3.0: this one generates from a load
                     // of its own again, as a run without the upgrade would.
+                    io.elasticore.base.model.loader.DslLocations.start(basePath);
                     loader = (modulePaths != null && !modulePaths.trim().isEmpty())
                             ? BlueprintLoader.loadModules(modulePaths)
                             : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
@@ -2432,7 +2435,7 @@ public final class RulesGenRunner {
 
         for (io.elasticore.base.model.pub.rules.PortSpec p : ports) {
             for (String what : io.elasticore.base.model.pub.rules.base.SpringHttpPorts.unsupported(p)) {
-                io.elasticore.base.util.ConsoleLog.printWarn(String.format(
+                io.elasticore.base.util.ConsoleLog.printDslWarn(String.format(
                         "[elcore3] %s: %s has no Spring HTTP client setting and is not applied (httpPort: spring)",
                         p.id(), what));
             }
@@ -6876,6 +6879,11 @@ public final class RulesGenRunner {
             b.append("## Model check failures\n\n");
             for (String f : failures)
                 b.append("- ").append(f.replace("\n", " ")).append('\n');
+            b.append('\n');
+        }
+        if (!warned.isEmpty()) {
+            b.append("## DSL warnings\n\n");
+            for (String w : warned) b.append("- ").append(w.replace("\n", " ")).append('\n');
             b.append('\n');
         }
         validateSection(b, "Not up to date - run ./gradlew elcore3 and commit", changed);

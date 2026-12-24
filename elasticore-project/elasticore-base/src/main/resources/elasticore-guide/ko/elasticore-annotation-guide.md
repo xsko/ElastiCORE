@@ -3,7 +3,7 @@
 > **버전 표기 규칙**: 각 어노테이션에 `Since: x.x` 표기가 있는 경우, 해당 버전 이상에서만 사용 가능합니다. 표기가 없는 어노테이션은 ElastiCORE 1.0부터 사용 가능합니다.
 **동작:** 표시가 있는 절은 거기서만 동작합니다. **안 됨:** 은 그 밖에서 무엇이 되는지 적습니다 - 빌드 중단, 경고, 또는 생성 안 됨.
 
-필드나 `meta:` 줄에서 `@` 뒤의 단어를 ElastiCORE 가 읽지 않으면 3.0 코드(`elcore3`)에서 DSL 경고이고(`elcoreValidate -Pstrict` 는 실패), 경고는 필드와 가장 가까운 어노테이션을 짚어 줍니다(`[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean @required?`) - 단 `:` 나 `.` 가 든 이름(`@jpa:Version`, `@dto:...Mask(...)`), env.yml `annotations:` 가 선언한 이름, 자체 규칙 세트를 더한 프로젝트의 모든 단어(그 팀의 마커)는 예외입니다. `(` 를 닫지 않은 어노테이션도 DSL 경고입니다 - 그 인자는 읽히지 않습니다(`[shop] Product.name: @length( is not closed - its arguments are not read`). 따옴표 안의 괄호(`@pattern("^(A|B)$")`)는 해당하지 않습니다.
+필드나 `meta:` 줄에서 `@` 뒤의 단어를 ElastiCORE 가 읽지 않으면 3.0 코드(`elcore3`)에서 DSL 경고이고(`elcoreValidate -Pstrict` 는 실패), 경고는 필드와 가장 가까운 어노테이션을 짚어 줍니다(`[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean @required?`) - 단 `:` 나 `.` 가 든 이름(`@jpa:Version`, `@dto:...Mask(...)`), env.yml `annotations:` 가 선언한 이름, 자체 규칙 세트를 더한 프로젝트의 모든 단어(그 팀의 마커)는 예외입니다. `(` 를 닫지 않은 어노테이션도 DSL 경고입니다 - 그 인자는 읽히지 않습니다(`[shop] Product.name: @length( is not closed - its arguments are not read`). 따옴표 안의 괄호(`@pattern("^(A|B)$")`)는 해당하지 않습니다. 두 경고 모두 파일과 줄로 시작하고(`src/main/resources/blueprint/petstore/model.yml:12: [petstore] ...`), 읽지 않는 단어의 경고 끝에는 지금 쓰는 버전이 나옵니다(`this is ElastiCORE 3.1.0; a word of a newer release needs that release`). 새 릴리스에 생긴 단어는 그 릴리스로 올려야 읽힙니다 (3.1).
 
 ## 1. Entity Meta Annotations
 
@@ -2344,9 +2344,10 @@ export function highValue(order: OrderDTO | null | undefined): boolean {
 
 ```
 [elcore3] DSL validation warnings:
-  Order: @invariant(startDate <= endDate, 'ends after it starts') cannot be read, so nothing checks it. A condition is
-  one field against a number (total >= 0, lines.size > 0), 'field notNull' or 'field notEmpty'; a rule over two fields
-  (startDate <= endDate) goes in the behaviour class or a domain service (annotation guide, "Condition syntax").
+  src/main/resources/blueprint/shop/order.yml:5: Order: @invariant(startDate <= endDate, 'ends after it starts') cannot
+  be read, so nothing checks it. A condition is one field against a number (total >= 0, lines.size > 0), 'field notNull'
+  or 'field notEmpty'; a rule over two fields (startDate <= endDate) goes in the behaviour class or a domain service
+  (annotation guide, "Condition syntax").
 ```
 
 ## @access / @owner — 누가 무엇을 할 수 있는가 (v3)
