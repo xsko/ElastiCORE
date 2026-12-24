@@ -39,6 +39,35 @@ public class ValueObjectBoundaryRules implements CodeRules {
         dto.json(e, f);
     }
 
+    /**
+     * What the DSL masks of a value (@env:maskphone on its phone), on the DTO field that holds it. Not on the value
+     * class itself, as the other words are: that class is written where a masked text must not go - in the payload of a
+     * domain event, in the request of a port, in what the application itself keeps as JSON. A DTO made for a port alone
+     * is a request, so it is not masked either.
+     */
+    @Rule(value = "value-object-mask", target = "dto", order = 56)
+    void masks(EntitySpec e, FieldSpec f) {
+        if (ctx(e).compatible() || f.isBaseType() || f.isList() || !e.isEmbeddableType(f.coreItemType())) return;
+        // Held as a DTO of the value (@dtype): that one's fields are masked as any DTO's.
+        if (f.dtoTypeName() != null && !f.dtoTypeName().isEmpty()) return;
+        java.util.List<MaskedFields.Part> parts = MaskedFields.partsOf(f);
+        if (parts.isEmpty()) return;
+        boolean answers = e.viewedFields() == null || !e.viewedFields().isEmpty();
+        if (!answers && !PortRequests.sending(e.dtoClassName()).isEmpty()) return;
+        boolean kotlin = ctx(e).syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN;
+        for (MaskedFields.Part part : parts) {
+            String line = MaskedFields.annotationOf(part);
+            if (kotlin) line = DtoBaseRules.kotlinClassLiterals(line);
+            ctx(e).field(f).ensure(AnnoCode.raw(String.format("native:%s", line), "%s", line));
+        }
+        for (String port : PortRequests.sendingThroughSpring(e.dtoClassName())) {
+            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s sends %s, whose %s.%s the answers show masked - and under httpPort: spring its request is"
+                            + " written as they are, masked too. Give the port a DTO of its own.",
+                    e.domainClassName(), port, e.dtoClassName(), f.name(), parts.get(0).path));
+        }
+    }
+
     /** A value held by a DTO is validated with it. */
     @Rule(value = "value-object-valid", target = "dto", order = 22)
     void cascade(EntitySpec e, FieldSpec f) {

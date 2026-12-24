@@ -364,18 +364,17 @@ public class SoftDeleteGenerationTest {
                 kt);
     }
 
-    /** Layered MyBatis: a delete keeps the root and its members; an update that replaces them removes the live rows outright. */
+    /**
+     * Layered MyBatis: a delete keeps the root and its members, and so does an update for the member it no longer
+     * holds - it is deleted by its key, which writes the time. Nothing removes a kept row outright.
+     */
     @Test
-    public void myBatisKeepsTheMembersOnDeleteAndReplacesThemOnUpdate() throws Exception {
+    public void myBatisKeepsTheMembersOnDeleteAndOnUpdate() throws Exception {
         String xml = text(find(mybatis, "SdLineRepository.xml"));
         assertTrue(xml.contains("UPDATE sd_line SET removed_at = CURRENT_TIMESTAMP WHERE order_order_id = #{key"), xml);
-        assertTrue(xml.contains("<delete id=\"purgeAllByOrder\">"), xml);
-        assertTrue(
-                xml.matches(
-                        "(?s).*DELETE FROM sd_line WHERE order_order_id = #\\{key[^}]*\\} AND removed_at IS NULL.*"),
-                xml);
+        assertFalse(xml.contains("DELETE FROM sd_line"), xml);
         String service = text(find(mybatis, "SdOrderCoreService.java"));
-        assertTrue(service.contains(".purgeAllByOrder("), service);
+        assertTrue(service.contains("for (String key : gone) helper.getSdLine().deleteById(key);"), service);
         assertTrue(service.contains(".deleteAllByOrder("), service);
     }
 

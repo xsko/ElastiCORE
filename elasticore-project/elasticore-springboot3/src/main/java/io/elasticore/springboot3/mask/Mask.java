@@ -1,6 +1,7 @@
 package io.elasticore.springboot3.mask;
 
 import java.lang.annotation.ElementType;
+import java.lang.annotation.Repeatable;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
@@ -9,7 +10,8 @@ import java.util.function.UnaryOperator;
 /**
  * A response field shown masked: a String the application's JSON writes through {@link MaskType#apply}. Reading a
  * request is not changed. It names no Jackson type, so the same DTO works on Spring Boot 3 (Jackson 2) and 4
- * (Jackson 3); the runtime's auto-configuration registers the module that reads it.
+ * (Jackson 3); the runtime's auto-configuration registers the module that reads it, and the GraphQL answers of the
+ * generated controllers read it too.
  *
  * <p>In the DSL, through an env.yml annotation:
  *
@@ -31,11 +33,21 @@ import java.util.function.UnaryOperator;
  *   <li>{@link #scope()}: where the value is masked - in every answer, or only where it is written inside a list.
  * </ul>
  *
+ * <p>Written in the DSL on a field of an {@code @embeddable}, it is generated on each DTO field that holds the value
+ * object as its own class, with the {@link #part()} it masks: the value class itself says nothing of it, so what else is
+ * written with that class - a domain event, a request to a partner, the application's own JSON - keeps the value.
+ *
+ * <pre>
+ * &#64;Mask(value = MaskType.PHONE, part = "phone")
+ * private Address home;
+ * </pre>
+ *
  * <p>{@link Masks#of(Mask)} is the function an annotation names: the JSON, the export and the generated update all
  * mask with it.
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.FIELD, ElementType.METHOD})
+@Repeatable(Mask.List.class)
 public @interface Mask {
 
     /** The shape of the mask; {@link MaskType#ALL} where only {@link #using()} is given. */
@@ -62,6 +74,19 @@ public @interface Mask {
 
     /** Where the value is masked: in every answer (the default), or only inside a list. */
     MaskScope scope() default MaskScope.ALWAYS;
+
+    /**
+     * The field of the value object that is masked, by its name in the class - with dots into a value object of its own
+     * ({@code geo.memo}). Empty, the default: the field that carries the annotation is the text to mask.
+     */
+    String part() default "";
+
+    /** Several parts of one value object. */
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.FIELD, ElementType.METHOD})
+    @interface List {
+        Mask[] value();
+    }
 
     /** The default of {@link #using()}: no class of the project's, the mask is {@link #value()}'s. */
     final class ByType implements UnaryOperator<String> {

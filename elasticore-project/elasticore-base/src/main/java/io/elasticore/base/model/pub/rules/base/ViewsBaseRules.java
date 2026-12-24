@@ -34,6 +34,8 @@ public class ViewsBaseRules implements CodeRules {
     private boolean needsViews(DomainSpec d) {
         String config = d.jsonViewConfig();
         if ("auto".equalsIgnoreCase(config) || "true".equalsIgnoreCase(config)) return true;
+        // A DTO declared with @jsonview over an entity without: the entities' specs know nothing of it.
+        if (d.jsonViewDeclared()) return true;
 
         for (EntitySpec e : d.entities()) {
             if (!e.hasMeta("jsonview")) continue;

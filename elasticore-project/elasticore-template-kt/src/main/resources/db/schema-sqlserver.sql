@@ -346,10 +346,31 @@ CREATE TABLE shop_category (
     cat_id BIGINT IDENTITY(1,1) NOT NULL,
     name NVARCHAR(100) NOT NULL,
     description NVARCHAR(1000),
-    sort_order INT,
+    sort_order INT NOT NULL,
     active BIT,
     parent_category_cat_id BIGINT,
     PRIMARY KEY (cat_id)
+);
+
+CREATE TABLE shop_checklist (
+    checklist_id BIGINT IDENTITY(1,1) NOT NULL,
+    title NVARCHAR(100) NOT NULL,
+    PRIMARY KEY (checklist_id)
+);
+
+CREATE TABLE shop_checklist_group (
+    group_id BIGINT IDENTITY(1,1) NOT NULL,
+    checklist_checklist_id BIGINT,
+    name NVARCHAR(50) NOT NULL,
+    PRIMARY KEY (group_id)
+);
+
+CREATE TABLE shop_checklist_step (
+    step_id BIGINT IDENTITY(1,1) NOT NULL,
+    group_id BIGINT,
+    name NVARCHAR(50) NOT NULL,
+    done_by NVARCHAR(50),
+    PRIMARY KEY (step_id)
 );
 
 CREATE TABLE shop_customer (
@@ -493,6 +514,31 @@ CREATE TABLE shop_products_aud (
     PRIMARY KEY (product_id, rev)
 );
 
+CREATE TABLE shop_quote (
+    quote_id BIGINT IDENTITY(1,1) NOT NULL,
+    title NVARCHAR(100),
+    main_line_line_id BIGINT,
+    PRIMARY KEY (quote_id)
+);
+
+CREATE TABLE shop_quote_label (
+    label_no NVARCHAR(20) NOT NULL,
+    quote_quote_id BIGINT,
+    text NVARCHAR(50),
+    PRIMARY KEY (label_no)
+);
+
+CREATE TABLE shop_quote_line (
+    line_id BIGINT IDENTITY(1,1) NOT NULL,
+    quote_quote_id BIGINT,
+    product_product_id NVARCHAR(36) NOT NULL,
+    price DECIMAL(12,2),
+    quantity INT NOT NULL,
+    phone NVARCHAR(20),
+    checked_at DATETIME2(6),
+    PRIMARY KEY (line_id)
+);
+
 CREATE TABLE shop_ticket (
     ticket_id NVARCHAR(36) NOT NULL,
     agent_agent_id BIGINT,
@@ -525,6 +571,16 @@ CREATE TABLE shop_vip_profile (
     PRIMARY KEY (profile_id)
 );
 
+CREATE TABLE shop_visitor (
+    visitor_id BIGINT IDENTITY(1,1) NOT NULL,
+    name NVARCHAR(50) NOT NULL,
+    pin NVARCHAR(10),
+    desk NVARCHAR(20),
+    phone NVARCHAR(20),
+    mail NVARCHAR(100),
+    PRIMARY KEY (visitor_id)
+);
+
 CREATE TABLE shop_outbox (
     id BIGINT IDENTITY(1,1) NOT NULL,
     aggregate_type NVARCHAR(100) NOT NULL,
@@ -555,6 +611,8 @@ ALTER TABLE hr_employee_skills ADD CONSTRAINT fk_hr_employee_skills_skills FOREI
 ALTER TABLE hr_employee_aud ADD CONSTRAINT fk_hr_employee_aud_rev FOREIGN KEY (rev) REFERENCES revinfo (rev);
 ALTER TABLE ref_person ADD CONSTRAINT fk_ref_person_parent FOREIGN KEY (party_id) REFERENCES ref_party (party_id);
 ALTER TABLE shop_category ADD CONSTRAINT fk_shop_category_pare_6fb00ae1 FOREIGN KEY (parent_category_cat_id) REFERENCES shop_category (cat_id);
+ALTER TABLE shop_checklist_group ADD CONSTRAINT fk_shop_checklist_gro_55c141fe FOREIGN KEY (checklist_checklist_id) REFERENCES shop_checklist (checklist_id);
+ALTER TABLE shop_checklist_step ADD CONSTRAINT fk_shop_checklist_step_group FOREIGN KEY (group_id) REFERENCES shop_checklist_group (group_id);
 ALTER TABLE shop_customer ADD CONSTRAINT fk_shop_customer_vip_profile FOREIGN KEY (vip_profile_profile_id) REFERENCES shop_vip_profile (profile_id);
 ALTER TABLE shop_order ADD CONSTRAINT fk_shop_order_customer FOREIGN KEY (customer_customer_id) REFERENCES shop_customer (customer_id);
 ALTER TABLE shop_order_aud ADD CONSTRAINT fk_shop_order_aud_rev FOREIGN KEY (rev) REFERENCES revinfo (rev);
@@ -562,6 +620,10 @@ ALTER TABLE shop_order_item ADD CONSTRAINT fk_shop_order_item_order FOREIGN KEY 
 ALTER TABLE shop_order_item ADD CONSTRAINT fk_shop_order_item_product FOREIGN KEY (product_product_id) REFERENCES shop_products (product_id);
 ALTER TABLE shop_products ADD CONSTRAINT fk_shop_products_category FOREIGN KEY (category_cat_id) REFERENCES shop_category (cat_id);
 ALTER TABLE shop_products_aud ADD CONSTRAINT fk_shop_products_aud_rev FOREIGN KEY (rev) REFERENCES revinfo (rev);
+ALTER TABLE shop_quote ADD CONSTRAINT fk_shop_quote_main_line FOREIGN KEY (main_line_line_id) REFERENCES shop_quote_line (line_id);
+ALTER TABLE shop_quote_label ADD CONSTRAINT fk_shop_quote_label_quote FOREIGN KEY (quote_quote_id) REFERENCES shop_quote (quote_id);
+ALTER TABLE shop_quote_line ADD CONSTRAINT fk_shop_quote_line_quote FOREIGN KEY (quote_quote_id) REFERENCES shop_quote (quote_id);
+ALTER TABLE shop_quote_line ADD CONSTRAINT fk_shop_quote_line_product FOREIGN KEY (product_product_id) REFERENCES shop_products (product_id);
 ALTER TABLE shop_ticket ADD CONSTRAINT fk_shop_ticket_agent FOREIGN KEY (agent_agent_id) REFERENCES shop_agent (agent_id);
 ALTER TABLE shop_ticket_entry ADD CONSTRAINT fk_shop_ticket_entry_ticket FOREIGN KEY (ticket_ticket_id) REFERENCES shop_ticket (ticket_id);
 ALTER TABLE shop_ticket_entry ADD CONSTRAINT fk_shop_ticket_entry_product FOREIGN KEY (product_product_id) REFERENCES shop_products (product_id);

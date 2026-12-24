@@ -924,7 +924,7 @@ Ossie 의 DataType 은 10개뿐입니다: `String`, `Integer`, `Decimal`, `Float
   검증됩니다 (`TypeRoundTripTest`; 쓸 때 걸러지는 `html` 과 `text`(그 `contentText`)는 `board` 의 `BoardHtmlTest`:
   이 모듈은 TEXT 가 없는 Oracle 을 DDL 대상에 두므로 `reading.yml` 에 `text` 필드가 없습니다). 이전 버전에서는 `timestamp`, `clob`, `json`, `blob`, `decimal`(크기 없이)이
   엔티티에 DSL 단어 그대로 쓰여(`private timestamp at;`) 컴파일되지 않았습니다 - 3.0.260925 에서 고쳤습니다.
-- 표는 3.0 규칙 엔진(`elcore3`) 기준입니다. 2.x 생성기(`elcore`)의 출력은 바뀌지 않았습니다
+- 표는 3.0 규칙 엔진(`elcore3`) 기준입니다. 2.x 생성기의 출력은 바뀌지 않았습니다
   (`timestamp` 는 2.x 에서도 `Instant`). `clob`·`blob` 은 PostgreSQL 에서 text·bytea, Oracle 에서 clob·blob 으로 행 안에 저장됩니다 - `@Lob` 이 아닙니다 (3.0.261116-rc16 전에는 `@Lob` 이라 PostgreSQL 에 번호만 남았음).
 
 ### 값 타입 (Value) - 3.0
@@ -957,7 +957,7 @@ stock.setOnHand(stock.getOnHand().minus(qty));   // 모자라면 422
   서비스 로더로 등록합니다 (추가 설정 없음). DDD 루트에서는 저장 시점 검사도 같습니다.
 - `@default(0)` 은 `Money.of("0")` / `Quantity.of(0)` 이 됩니다.
 - 부호가 있는 변화량(입고 +, 출고 -)은 수량이 아니므로 `int` 로 둡니다.
-- 3.0 규칙 엔진(elcore3) 전용입니다. 2.x 생성기(elcore)에는 변환기가 붙지 않습니다.
+- 3.0 규칙 엔진(elcore3) 전용입니다. 2.x 생성기에는 변환기가 붙지 않습니다.
 
 ### 컬렉션/배열 타입
 > **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 값 컬렉션(`List<String>`, `int[]`, `string[]`), `Map`, `HashMap` - `mappedBy` 가 있는 엔티티 컬렉션만 (빌드 중단)
@@ -1019,7 +1019,7 @@ dto:
 | 어노테이션 | 설명 |
 |-----------|------|
 | `@ref(field.path)` | 중첩 엔티티 필드 참조 |
-| `@view(cru)` | JsonView 필드 가시성 지정 (c=create, u=update, r=read) |
+| `@view(cru)`, `@view(create,read)` | 필드를 쓰는 작업 지정 (c=create, u=update, r=read). read가 없으면 어떤 응답에도 나오지 않음. `@jsonview`와 함께 쓸 것 |
 | `--` (value) | 템플릿에서 해당 필드 제외 |
 
 ### DTO 예시
@@ -1094,7 +1094,7 @@ enumeration:
       SUSPENDED: S,Suspended
 ```
 
-> **값은 필드에 맞아야 합니다.** `code: string(2)` 에 `CANCELLED: CXL,Cancelled` 를 적으면 빌드가 멈춥니다. `elcore`(2.x 코드)는
+> **값은 필드에 맞아야 합니다.** `code: string(2)` 에 `CANCELLED: CXL,Cancelled` 를 적으면 빌드가 멈춥니다. 2.x 생성기는
 > `[shop] enum OrderStatus.CANCELLED: field 'code' value 'CXL' (length 3) exceeds max length 2` 라고 하고, `elcore3`(3.0 코드; 3.0.261119 까지는 경고만)는
 > 같은 문장 뒤에 `Make field 'code' at least 3 characters long or shorten the value.` 를 붙여 알립니다. 줄에 값을 빠뜨리면 상수 이름이 대신 들어가며, 그렇다고 알립니다: `field 'code' has no value on the line, so the constant's name 'CANCELLED' (length 9) stands in ...`.
 

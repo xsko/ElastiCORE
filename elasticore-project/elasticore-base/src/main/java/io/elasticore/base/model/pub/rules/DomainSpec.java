@@ -112,6 +112,18 @@ public final class DomainSpec {
         return jsonViewConfig;
     }
 
+    private boolean jsonViewDeclared;
+
+    /** Whether a DTO of the domain turns the views on (@jsonview), so its fields name the Views class. */
+    public DomainSpec jsonViewDeclared(boolean declared) {
+        this.jsonViewDeclared = declared;
+        return this;
+    }
+
+    public boolean jsonViewDeclared() {
+        return jsonViewDeclared;
+    }
+
     /**
      * Packages the mapping sections reach into. 2.x collects these in a
      * HashSet, so its import order varies between runs; declaration order is

@@ -207,8 +207,14 @@ public class NestedGuardedRowTest {
 
     private static boolean writes(String body, String field, boolean kt) {
         String cap = Character.toUpperCase(field.charAt(0)) + field.substring(1);
-        return kt ? body.contains("from." + field + ",") || body.contains("to." + field + " = from." + field)
-                : body.contains("to::set" + cap + ",") || body.contains("to.set" + cap + "(from.get" + cap + "())");
+        // Or in place: the row held, changed where it stands (MapperBaseRules.emitOneRow).
+        return kt
+                ? body.contains("from." + field + ",")
+                        || body.contains("to." + field + " = from." + field)
+                        || body.contains("to." + field + " = row")
+                : body.contains("to::set" + cap + ",")
+                        || body.contains("to.set" + cap + "(from.get" + cap + "())")
+                        || body.contains("to.set" + cap + "(row)");
     }
 
     @Test

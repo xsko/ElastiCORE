@@ -391,8 +391,10 @@ public class MapperSpecTest {
     @Test
     public void collectionJoin_kotlinNamesBothTypes() {
         for (String condition : new String[] {"in", "eq"}) {
-            EntitySpec e =
-                    new EntitySpec("Article").addField(loader.parse("tags", "List<Tag> @search(" + condition + ")"));
+            // An enum: a list of another entity's rows has no property to search by (SearchDtoBaseRules.listOfRows).
+            EntitySpec e = new EntitySpec("Article")
+                    .addField(loader.parse("tags", "List<Tag> @search(" + condition + ")"))
+                    .knownEnum("Tag", null, false);
             String out = new RuleEngine()
                     .templateSet(SourceCode.TemplateSet.KOTLIN)
                     .register(new MapperSpecRules())
@@ -413,16 +415,34 @@ public class MapperSpecTest {
         assertTrue(out.contains("root.join<Article, Int>(\"scores\")"), out);
     }
 
-    /** LocalDate between shifts the upper bound by a day and uses lessThan. */
+    /**
+     * A LocalDate range ends on its last day: before the day after, with one end or both. The 2.x-compatible output puts
+     * that day into BETWEEN, as 2.x does, which answers it too.
+     */
     @Test
-    public void betweenOnLocalDate_shiftsUpperBound() {
-        EntitySpec e = new EntitySpec("Order")
-                .addField(loader.parse("orderDate", "date @search(between)"));
+    public void betweenOnLocalDate_endsOnTheLastDay() {
+        String line = "date @search(between)";
+        String clean = renderIn(SourceCode.TemplateSet.V3, line);
+        assertTrue(clean.contains("java.time.LocalDate fTo_2 = fTo.plusDays(1);"), clean);
+        assertFalse(clean.contains("c.between("), clean);
+        assertTrue(
+                clean.replaceAll("\\s+", " ")
+                        .contains(
+                                "sp = sp.and((r,q,c) -> c.greaterThanOrEqualTo(r.get(\"f\"),fFrom));"
+                                        + " sp = sp.and((r,q,c) -> c.lessThan(r.get(\"f\"),fTo_2)); } else if(hasValue(fFrom)){"),
+                clean);
+        String kotlin = renderIn(SourceCode.TemplateSet.KOTLIN, line);
+        assertFalse(kotlin.contains("c.between("), kotlin);
+        assertTrue(kotlin.contains("c.lessThan(r.get<java.time.LocalDate>(\"f\"),fTo_2)"), kotlin);
 
-        String out = render(e);
-        assertTrue(out.contains("java.time.LocalDate orderDateTo_2 = orderDateTo.plusDays(1);"), out);
-        assertTrue(out.contains("c.between(r.get(\"orderDate\"),orderDateFrom,orderDateTo_2)"), out);
-        assertTrue(out.contains("c.lessThan(r.get(\"orderDate\"),orderDateTo_2)"), out);
+        String compatible = render(new EntitySpec("Order").addField(loader.parse("f", line)));
+        assertTrue(compatible.contains("c.between(r.get(\"f\"),fFrom,fTo_2)"), compatible);
+        assertTrue(compatible.contains("c.lessThan(r.get(\"f\"),fTo_2)"), compatible);
+
+        // A time given is the end itself, in both.
+        String time = renderIn(SourceCode.TemplateSet.V3, "datetime @search(between)");
+        assertTrue(time.contains("c.between(r.get(\"f\"),fFrom,fTo)"), time);
+        assertFalse(time.contains("plusDays"), time);
     }
 
     /** A custom entity field name may follow the condition, comma separated. */

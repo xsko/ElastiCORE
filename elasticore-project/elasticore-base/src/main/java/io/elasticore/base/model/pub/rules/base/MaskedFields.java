@@ -1,16 +1,26 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.ECoreModelContext;
+import io.elasticore.base.model.ECoreModel;
+import io.elasticore.base.model.core.ListMap;
+import io.elasticore.base.model.dto.DataTransfer;
+import io.elasticore.base.model.dto.TemplateList;
+import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.verify.RuntimePackages;
+import io.elasticore.base.model.pub.rules.verify.SpecFactory;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,6 +60,8 @@ public final class MaskedFields {
     /** The runtime's annotation. */
     public static final String MASK = "io.elasticore.springboot3.mask.Mask";
 
+    private static final String MASKED_PARTS = "io.elasticore.springboot3.mask.MaskedParts";
+
     /** {@code @a.b.Mask(...)}: the class name and what is in the parentheses. */
     private static final Pattern ANNOTATION =
             Pattern.compile("^@?\\s*([A-Za-z_$][A-Za-z0-9_$.]*)\\s*(?:\\((.*)\\))?\\s*$", Pattern.DOTALL);
@@ -71,7 +83,7 @@ public final class MaskedFields {
 
     /** The options of the annotation, as the runtime declares them. */
     private static final List<String> OPTIONS =
-            Arrays.asList("value", "head", "tail", "separator", "keep", "using", "scope");
+            Arrays.asList("value", "head", "tail", "separator", "keep", "using", "scope", "part");
 
     private MaskedFields() {}
 
@@ -109,6 +121,14 @@ public final class MaskedFields {
         /** The same mask on a part of the embedded value the DTO field of that name holds. */
         Masked in(String holderField) {
             return new Masked(field, maskType, masks, shape, inListOnly, separator, holderField);
+        }
+
+        /**
+         * The function of the mask on a part of the value object a DTO field holds, for a mask with options:
+         * {@code Masks.of(dto.getClass(), "home", "geo.memo")}.
+         */
+        String functionOfPart(String classExpression, String holderField, String path) {
+            return String.format("%s.of(%s, \"%s\", \"%s\")", masks, classExpression, holderField, path);
         }
 
         public String field() {
@@ -161,11 +181,7 @@ public final class MaskedFields {
         List<Masked> out = new ArrayList<Masked>();
         List<String> names = maskClassNames();
         for (FieldSpec f : e.dtoFields()) {
-            Masked found = null;
-            for (String line : f.dtoNativeAnnotationLines()) {
-                found = masked(line, names, e, f);
-                if (found != null) break;
-            }
+            Masked found = maskOf(names, e, f);
             if (found == null) continue;
             FieldSpec stored = entityField(e, f.name());
             if (stored == null || !isText(stored) || !isText(f)) continue;
@@ -175,20 +191,221 @@ public final class MaskedFields {
         return out;
     }
 
+    private static Masked maskOf(List<String> names, EntitySpec e, FieldSpec f) {
+        for (String line : f.dtoNativeAnnotationLines()) {
+            Masked found = masked(line, names, e, f);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /**
+     * The same of a field that reads a value through a relation (@ref(customer.phone)) and has a mask of its own: the
+     * mapper writes it back into the related row, so this is the rest of its condition - not the text the answer showed.
+     * Empty for a field without a mask.
+     */
+    static String unlessShown(Syntax syntax, EntitySpec e, FieldSpec f, String stored, String sent) {
+        Masked mask = isText(f) ? maskOf(maskClassNames(), e, f) : null;
+        if (mask == null) return "";
+        return syntax == Syntax.KOTLIN
+                ? String.format(" && %s?.let { %s.apply(it) } != %s", stored, mask.function("from.javaClass"), sent)
+                : String.format(
+                        " && !(%s != null && %s.apply(%s).equals(%s))",
+                        stored, mask.function("from.getClass()"), stored, sent);
+    }
+
     /**
      * The statements that keep the stored value, each on a line of its own after the line they follow - empty for
      * an entity without a masked field, so its update is what it was.
      */
     public static String keepStatements(Syntax syntax, EntitySpec e, String indent) {
-        List<Masked> masked = of(e);
-        masked.addAll(nested(e));
-        if (masked.isEmpty()) return "";
+        List<String> masked = new ArrayList<String>();
+        for (Masked m : of(e)) masked.add(keep(syntax, m));
+        masked.addAll(keepNested(syntax, e, "entity", "dto"));
+        List<String> parts = keepHeld(syntax, e, "entity", "dto");
         StringBuilder sb = new StringBuilder();
-        sb.append('\n')
-                .append(indent)
-                .append("// A masked field sent back as the response showed it keeps the stored value.");
-        for (Masked m : masked) sb.append('\n').append(indent).append(keep(syntax, m));
+        if (!masked.isEmpty()) {
+            sb.append('\n')
+                    .append(indent)
+                    .append("// A masked field sent back as the response showed it keeps the stored value.");
+        }
+        for (String m : masked) sb.append('\n').append(indent).append(m);
+        if (!parts.isEmpty()) {
+            sb.append('\n')
+                    .append(indent)
+                    .append("// A part of a value object sent back as shown keeps the stored part.");
+        }
+        for (String part : parts) sb.append('\n').append(indent).append(part);
         return sb.toString();
+    }
+
+    /**
+     * A part of a value object no answer shows as it is: its path in the value (home.geo.memo: geo.memo), and the
+     * annotation that masks it - or none, for one that is left out of the answers (@view without read), and for one of a
+     * value the DTO holds as a DTO, whose views the request follows, that an update does not read.
+     */
+    static final class Part {
+        final String path;
+        final String line;
+        final Masked mask;
+
+        Part(String path, String line, Masked mask) {
+            this.path = path;
+            this.line = line;
+            this.mask = mask;
+        }
+    }
+
+    /** The masked texts of the value object a DTO field holds. Empty for any other field. */
+    static List<Part> partsOf(FieldSpec f) {
+        List<Part> out = new ArrayList<Part>();
+        for (Part part : allPartsOf(f)) {
+            if (part.line != null) out.add(part);
+        }
+        return out;
+    }
+
+    private static List<Part> allPartsOf(FieldSpec f) {
+        List<Part> out = new ArrayList<Part>();
+        // Layered JPA writes a value into the row's own, part by part, so what a request leaves out stays.
+        if (f.isList() || f.isBaseType() || !SpecFactory.valueObjectsInDto()) return out;
+        parts(heldAsDto(f) ? f.dtoTypeName() : f.typeName(), "", maskClassNames(), out, 0);
+        return out;
+    }
+
+    private static boolean heldAsDto(FieldSpec f) {
+        return f.dtoTypeName() != null && !f.dtoTypeName().isEmpty();
+    }
+
+    /** The annotation of a part, on the DTO field that holds the value: @Mask(value = MaskType.PHONE, part = "tel"). */
+    static String annotationOf(Part part) {
+        Matcher a = ANNOTATION.matcher(part.line.trim());
+        if (!a.matches()) throw new IllegalArgumentException(part.line);
+        String inside = a.group(2) == null ? "" : a.group(2).trim();
+        if (!inside.isEmpty()) inside = (topLevelEquals(inside) < 0 ? "value = " : "") + inside + ", ";
+        return String.format("@%s(%spart = %s)", a.group(1), inside, RuleText.quote(part.path));
+    }
+
+    private static void parts(String type, String path, List<String> names, List<Part> out, int depth) {
+        EntitySpec value = valueObject(type);
+        if (value == null || depth > 5) return;
+        boolean heldAsDto = JsonViews.loaded().findModelComponent(type, Entity.class) == null;
+        for (FieldSpec part : value.fields()) {
+            if (part.isList()) continue;
+            Set<String> views = JsonViews.of(value.viewMode(), part.raw(), value.viewedFields());
+            if (views != null
+                    && !(views.contains(JsonViews.READ) && (!heldAsDto || views.contains(JsonViews.UPDATE)))) {
+                if (!heldAsDto || stores(value, part)) out.add(new Part(path + part.name(), null, null));
+                continue;
+            }
+            for (String line : part.dtoNativeAnnotationLines()) {
+                if (!namesMask(line)) continue;
+                if (isText(part)) {
+                    out.add(new Part(path + part.name(), line, masked(line, names, value, part)));
+                } else {
+                    ModelCheck.fail(String.format(
+                            "%s.%s: %s masks a text, and a %s is none - a value object's field is shown as its own type."
+                                    + " Declare the field as a string, or keep it out of the answers with @writeonly.",
+                            value.getName(), part.name(), line.trim(), part.typeName()));
+                }
+                break;
+            }
+            if (!part.isBaseType()) {
+                parts(
+                        heldAsDto(part) ? part.dtoTypeName() : part.typeName(),
+                        path + part.name() + ".",
+                        names,
+                        out,
+                        depth + 1);
+            }
+        }
+    }
+
+    /** Whether the value class has a field of the DTO's too: without one, or with one of another type, none is kept. */
+    private static boolean stores(EntitySpec value, FieldSpec part) {
+        Field stored =
+                value.viewedFields() == null ? null : value.viewedFields().get(part.name());
+        return stored != null
+                && stored.getTypeInfo()
+                        .getCoreItemType()
+                        .equals(part.raw().getTypeInfo().getCoreItemType());
+    }
+
+    /**
+     * The fields of an @embeddable, or of the DTO of one, of any loaded domain. Null for any other type.
+     */
+    private static EntitySpec valueObject(String type) {
+        ECoreModelContext context = JsonViews.loaded();
+        if (context == null || type == null) return null;
+        Entity entity = context.findModelComponent(type, Entity.class);
+        DataTransfer dto = entity == null ? context.findModelComponent(type, DataTransfer.class) : null;
+        if (dto != null)
+            entity = context.findModelComponent(String.valueOf(TemplateList.namesOf(dto.getMetaInfo())), Entity.class);
+        if (entity == null || !entity.getMetaInfo().hasMetaAnnotation("embeddable")) return null;
+        ListMap<String, Field> fields = dto == null ? entity.getAllFieldListMap() : dto.getAllFieldListMap();
+        EntitySpec spec = new EntitySpec(type);
+        ECoreModel model = context.getDomain(
+                        (dto == null ? entity : dto).getIdentity().getDomainId())
+                .getModel();
+        spec.viewed(
+                dto == null ? JsonViews.mode(entity, model) : JsonViews.mode(dto, model),
+                true,
+                entity.getAllFieldListMap());
+        if (fields != null) {
+            for (Field f : fields.getList()) spec.addField(f);
+        }
+        return spec;
+    }
+
+    /**
+     * The statements that keep the parts of the value objects, held as their DTO or as themselves, one a part - for
+     * code whose variables are named so.
+     */
+    static List<String> keepParts(Syntax syntax, EntitySpec e, String entity, String dto) {
+        List<String> out = keepNested(syntax, e, entity, dto);
+        out.addAll(keepHeld(syntax, e, entity, dto));
+        return out;
+    }
+
+    private static List<String> keepNested(Syntax syntax, EntitySpec e, String entity, String dto) {
+        List<String> out = new ArrayList<String>();
+        for (Masked m : nested(e)) out.add(keepPart(syntax, m, entity, dto));
+        return out;
+    }
+
+    /**
+     * Where the value a request sends is written whole, a part sent back as the answer showed it is put back in it
+     * first. The runtime's MaskedParts reads the stored part and answers the value to write, a copy where a part
+     * changes - the value object itself is never changed.
+     */
+    private static List<String> keepHeld(Syntax syntax, EntitySpec e, String entity, String dto) {
+        List<String> out = new ArrayList<String>();
+        for (FieldSpec f : e.dtoFields()) {
+            FieldSpec stored = entityField(e, f.name());
+            if (stored == null || stored.isList() || WriteGuardRules.serverSet(f) || WriteGuardRules.serverSet(stored))
+                continue;
+            for (Part part : allPartsOf(f)) {
+                // A mask the generator cannot read is said already (masked): the part is written as sent.
+                if (part.line != null && part.mask == null) continue;
+                // The masked fields of a DTO of the value are nested()'s.
+                if (part.mask != null && heldAsDto(f) && part.path.indexOf('.') < 0) continue;
+                String mask = part.mask == null ? null : part.mask.maskType();
+                if (part.mask != null && mask == null) {
+                    mask = part.mask.functionOfPart(
+                            dto + (syntax == Syntax.KOTLIN ? ".javaClass" : ".getClass()"), f.name(), part.path);
+                }
+                String kept = String.format(
+                        "%s.%s(%s, %s, %s%s)",
+                        MASKED_PARTS,
+                        part.mask == null ? "keepUnshown" : "keep",
+                        syntax.getter(entity, f.name()),
+                        syntax.getter(dto, f.name()),
+                        RuleText.quote(part.path),
+                        mask == null ? "" : ", " + mask);
+                out.add(syntax.statement(syntax.setter(dto, f.name(), kept)));
+            }
+        }
+        return out;
     }
 
     /**
@@ -256,7 +473,6 @@ public final class MaskedFields {
 
     /** One field's statement. */
     static String keep(Syntax syntax, Masked m) {
-        if (m.holder() != null) return keepPart(syntax, m);
         String stored = syntax.getter("entity", m.field());
         String sent = syntax.getter("dto", m.field());
         if (syntax == Syntax.KOTLIN) {
@@ -278,9 +494,9 @@ public final class MaskedFields {
      * A masked part of an embedded value: when the row and the request both hold the value, and the part sent is the
      * stored part masked, the stored part goes back on the DTO's value.
      */
-    static String keepPart(Syntax syntax, Masked m) {
-        String held = syntax.getter("entity", m.holder());
-        String sent = syntax.getter("dto", m.holder());
+    static String keepPart(Syntax syntax, Masked m, String entity, String dto) {
+        String held = syntax.getter(entity, m.holder());
+        String sent = syntax.getter(dto, m.holder());
         if (syntax == Syntax.KOTLIN) {
             return String.format(
                     "%s?.%s?.let { stored -> %s?.let { sent -> if (%s.apply(stored) == sent.%s) sent.%s = stored } }",

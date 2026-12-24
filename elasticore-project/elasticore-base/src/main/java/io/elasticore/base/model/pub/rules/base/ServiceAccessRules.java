@@ -76,7 +76,8 @@ public class ServiceAccessRules implements CodeRules {
     /** Whether the entity's service has anything to check or hash. */
     public static boolean guarded(EntitySpec e) {
         if (e.metaText("access") != null || e.metaValue("owner") != null) return true;
-        for (FieldSpec f : e.fields()) {
+        // The inherited ones too: the service writes a row whole, whichever class declares the field.
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("password") || adminOnly(f)) return true;
         }
         return false;
@@ -147,22 +148,133 @@ public class ServiceAccessRules implements CodeRules {
      * nestedIsVisible.
      */
     public static boolean nestedNotWritten(EntitySpec e, FieldSpec f) {
-        String level = nestedReadLevel(e, f);
-        if (level == null) return false;
-        AccessExpression read = AccessExpression.parse(level);
-        return read == null || !read.isPublic();
+        return !anyones(nestedReadLevel(e, f));
     }
 
-    /** The read level of the entity a DTO field carries a whole row of - as the entity or as its DTO - or null. */
+    /** Whether anyone reads rows of that level; null is no level. */
+    private static boolean anyones(String level) {
+        AccessExpression read = level == null ? null : AccessExpression.parse(level);
+        return level == null || (read != null && read.isPublic());
+    }
+
+    /**
+     * The read level of the entity a DTO field carries a whole row of - as the entity or as its DTO - or null: no
+     * such row, an entity without @access (a member of the holder's own aggregate, usually), or a list of members
+     * whose level says no more than the holder's.
+     */
     private static String nestedReadLevel(EntitySpec e, FieldSpec f) {
-        if (f.isList() || f.isBaseType() || f.dslValue("ref") != null) return null;
-        String type = simple(f.typeName());
-        String level = e.readLevelOf(type);
-        if (level == null && type.endsWith("DTO")) {
-            String entity = e.dtoTemplateEntity(type);
-            level = e.readLevelOf(entity != null && !entity.isEmpty() ? entity : type.substring(0, type.length() - 3));
+        if (f.isBaseType() || f.dslValue("ref") != null) return null;
+        String type = simple(f.isList() ? nestedDtoType(f) : f.typeName());
+        if (!f.isList()) {
+            String level = e.readLevelOf(type);
+            if (level == null && type.endsWith("DTO")) {
+                String entity = e.dtoTemplateEntity(type);
+                level = e.readLevelOf(
+                        entity != null && !entity.isEmpty() ? entity : type.substring(0, type.length() - 3));
+            }
+            if (level != null) return level;
         }
-        return level;
+        // A list of rows, and a row of another domain, are read the same way where the mapper fills the field. The
+        // 2.x-compatible output fills them as it did.
+        if (!filled(e, f) || ctx(e).compatible()) return null;
+        return levelOfRows(e, f, type);
+    }
+
+    private static String levelOfRows(EntitySpec e, FieldSpec f, String type) {
+        String here = rowHere(e, type);
+        if (here == null) return readLevelOf(rowBehind(f));
+        return f.isList() && readWithTheHolder(e, here) ? null : e.readLevelOf(here);
+    }
+
+    /**
+     * Whether the 3.0 output leaves this list of rows out of the DTO (access-dto-nested), asked of a DTO's spec no file
+     * is being written of: the contract tests send and check what a request can carry.
+     */
+    public static boolean listLeftOut(EntitySpec e, FieldSpec f) {
+        if (!f.isList() || f.isBaseType() || f.dslValue("ref") != null || !filled(e, f)) return false;
+        return !visible(e, levelOfRows(e, f, simple(nestedDtoType(f))));
+    }
+
+    /**
+     * Whether an entity is a member of the holder's own aggregate without an API of its own - its rows are read through
+     * the holder alone - and everyone who may read the holder passes its level too: an order's lines that repeat the
+     * order's read=owner. They are part of the order, carried and written with it.
+     */
+    private static boolean readWithTheHolder(EntitySpec e, String member) {
+        String holder = holderOf(e);
+        String aggregate = e.aggregateOf(member);
+        if (aggregate == null || !aggregate.equals(e.aggregateOf(holder))) return false;
+        if (member.equals(aggregate) || member.equals(holder) || e.guardedWithApi(member)) return false;
+        String read = e.readLevelOf(holder);
+        AccessExpression holderRead = AccessExpression.parse(read == null ? "public" : read);
+        return holderRead != null && holderRead.impliesOfAPart(AccessExpression.parse(e.readLevelOf(member)));
+    }
+
+    /**
+     * The entity whose readers a DTO is answered to: the one its spec is named after - or, of a @searchResult DTO,
+     * whose own spec does not carry its entity, the one it names.
+     */
+    private static String holderOf(EntitySpec e) {
+        if (e.knowsEntityFields()) return e.getName();
+        String named = e.metaProperty("searchresult", "entity");
+        if (named == null) named = e.metaValue("searchresult");
+        return named == null || named.trim().isEmpty() ? e.getName() : named.trim();
+    }
+
+    /** The entity of this domain whose row a type is - itself, or what a DTO of this domain is made from - or null. */
+    private static String rowHere(EntitySpec e, String type) {
+        if (e.isKnownEntity(type)) return type;
+        String made = e.dtoTemplateEntity(type);
+        if (made.isEmpty() && type.endsWith("DTO")) made = type.substring(0, type.length() - 3);
+        return e.isKnownEntity(made) ? made : null;
+    }
+
+    /**
+     * Whether the mapper fills a DTO field: the entity behind the DTO has the field too. One only the DTO declares is
+     * the application's own to fill.
+     */
+    private static boolean filled(EntitySpec e, FieldSpec f) {
+        if (!e.knowsEntityFields()) {
+            io.elasticore.base.model.entity.Entity answered = entityNamed(holderOf(e));
+            return answered != null && answered.getAllFieldListMap().get(f.name()) != null;
+        }
+        for (FieldSpec own : e.allFields()) {
+            if (own.name().equals(f.name())) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The entity whose rows a DTO field carries, of whatever domain: its type, or what the DTO it crosses as is made
+     * from (@template, @searchResult). Null for a list without a DTO for its items (@dtype), which no DTO carries.
+     */
+    private static io.elasticore.base.model.entity.Entity rowBehind(FieldSpec f) {
+        String type = simple(f.isList() ? nestedDtoType(f) : f.typeName());
+        if (!f.isList()) {
+            io.elasticore.base.model.entity.Entity entity = entityNamed(type);
+            if (entity != null) return entity;
+        }
+        io.elasticore.base.model.dto.DataTransfer dto = dtoNamed(type);
+        if (dto == null) return null;
+        String made = io.elasticore.base.model.dto.TemplateList.namesOf(dto.getMetaInfo());
+        if (made == null) {
+            made = dto.getMetaInfo()
+                    .getMetaAnnotationValue(
+                            io.elasticore.base.model.dto.DataTransferAnnotation.META_SEARCH_RESULT_NAME);
+        }
+        if (made == null) made = type.endsWith("DTO") ? type.substring(0, type.length() - 3) : type;
+        return entityNamed(made.trim());
+    }
+
+    /** The level the rows of an entity are read at, or null when it says no @access. */
+    public static String readLevelOf(io.elasticore.base.model.entity.Entity entity) {
+        io.elasticore.base.model.core.Annotation access =
+                entity == null ? null : entity.getMetaInfo().getMetaAnnotation("access");
+        if (access == null) return null;
+        return readLevel(
+                access.getValue() != null
+                        ? access.getValue()
+                        : io.elasticore.base.model.pub.rules.verify.SpecFactory.keyValues(access));
     }
 
     /**
@@ -184,14 +296,26 @@ public class ServiceAccessRules implements CodeRules {
         ctx(e).removeField(f);
         // Under public, a row the default would carry says which setting keeps it out.
         String level = nestedReadLevel(e, f);
-        String hint = !readersCarry(e) && readImplies(e.readLevelOf(e.getName()), level)
+        String hint = !readersCarry(e) && readImplies(e.readLevelOf(holderOf(e)), level)
                 ? " Every reader of " + e.getName() + " may read it: config: " + NESTED_ROWS
                         + ": public in env.yml keeps it out (readers, the default, carries it)."
                 : "";
+        // A list has no identity beside it.
+        String type = simple(f.isList() ? nestedDtoType(f) : f.typeName());
+        String stays = f.isList() ? "" : " Its identity stays.";
+        // A member without an API of its own is read through its root alone: a level there guards nothing else.
+        String member = rowHere(e, type);
+        if (member != null
+                && !member.equals(e.getName())
+                && e.getName().equals(e.aggregateOf(member))
+                && !e.guardedWithApi(member)) {
+            stays += " " + member + " is a member of " + e.getName() + "'s aggregate and has no API of its own:"
+                    + " take its @access out, and it is read as " + e.getName() + " is.";
+        }
         io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
                 "[%s] %s.%s is left out: %s is read under @access(read=%s), and a DTO carrying it would show it"
-                        + " to whoever reads %s. Its identity stays.%s",
-                e.domainClassName(), e.getName(), f.name(), simple(f.typeName()), level, e.getName(), hint));
+                        + " to whoever reads %s.%s%s",
+                e.domainClassName(), e.getName(), f.name(), type, level, e.getName(), stays, hint));
     }
 
     /**
@@ -209,7 +333,7 @@ public class ServiceAccessRules implements CodeRules {
         io.elasticore.base.model.pub.rules.UpgradeNotes.record(
                 io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.CARRIED_ROW,
                 "[" + e.domainClassName() + "] " + e.getName() + "." + f.name(),
-                simple(f.typeName()) + ", read=" + level);
+                simple(f.isList() ? nestedDtoType(f) : f.typeName()) + ", read=" + level);
     }
 
     /**
@@ -308,14 +432,18 @@ public class ServiceAccessRules implements CodeRules {
 
     /** Whether the type is a DTO of this domain or of another one. */
     private static boolean isDto(EntitySpec e, String type) {
-        if (e.isKnownDto(type)) return true;
+        return e.isKnownDto(type) || dtoNamed(type) != null;
+    }
+
+    private static io.elasticore.base.model.dto.DataTransfer dtoNamed(String type) {
         try {
             io.elasticore.base.ECoreModelContext context =
                     io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            return context != null
-                    && context.findModelComponent(type, io.elasticore.base.model.dto.DataTransfer.class) != null;
+            return context == null
+                    ? null
+                    : context.findModelComponent(type, io.elasticore.base.model.dto.DataTransfer.class);
         } catch (Throwable t) {
-            return false;
+            return null;
         }
     }
 
@@ -383,7 +511,7 @@ public class ServiceAccessRules implements CodeRules {
     }
 
     /** Whether an entity of the model says who may write it: guarded(EntitySpec), read off the model. */
-    static boolean guarded(io.elasticore.base.model.entity.Entity entity) {
+    public static boolean guarded(io.elasticore.base.model.entity.Entity entity) {
         io.elasticore.base.model.MetaInfo meta = entity.getMetaInfo();
         if (meta != null && meta.hasMetaAnnotation("access", "owner")) return true;
         io.elasticore.base.model.core.ListMap<String, io.elasticore.base.model.entity.Field> fields =
@@ -407,11 +535,35 @@ public class ServiceAccessRules implements CodeRules {
         ctx(e).field(f).noInitial().removeAnnotation("lombok.Builder");
     }
 
+    /**
+     * An entity's meta line is its own: a child does not take the parent's {@code @access} over. One served
+     * without its own, under a parent that has one, is open to anyone - said, as nothing in the child shows it.
+     */
+    private static void warnParentsAccess(EntitySpec e) {
+        if (e.metaText("access") != null || e.parentName() == null) return;
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        String parent = e.parentName().trim();
+        while (parent != null && seen.add(parent)) {
+            io.elasticore.base.model.entity.Entity entity = entityNamed(parent);
+            io.elasticore.base.model.MetaInfo meta = entity == null ? null : entity.getMetaInfo();
+            if (meta == null) return;
+            if (meta.hasMetaAnnotation("access")) {
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s has no @access, and its parent %s's is not inherited: its service"
+                                + " checks nobody who reads or changes a %s. Write @access on %s too (@access(*=public) where that is meant).",
+                        e.domainClassName(), e.getName(), parent, e.getName(), e.getName()));
+                return;
+            }
+            parent = trim(meta.getMetaAnnotationValue("extend"));
+        }
+    }
+
     /** The rule that writes the service's checks. */
     public static final String SERVICE_RULE = "service-access";
 
     @Rule(value = SERVICE_RULE, target = "service", order = 40)
     void access(EntitySpec e) {
+        warnParentsAccess(e);
         if (!guarded(e)) return;
         SourceCode c = ctx(e);
         boolean kt = c.syntax() == Syntax.KOTLIN;
@@ -444,10 +596,41 @@ public class ServiceAccessRules implements CodeRules {
         boolean keyGenerated = pk != null && keyGenerated(pk);
         List<FieldSpec> passwords = new ArrayList<FieldSpec>();
         List<FieldSpec> adminOnly = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("password")) passwords.add(f);
             if (adminOnly(f)) adminOnly.add(f);
         }
+        // What the DTO brings of them. One it leaves out ("--") has no property to check there and is written by
+        // nobody:
+        // a create leaves it as the entity starts, an update as the row holds it.
+        List<FieldSpec> sentPasswords = sent(e, passwords);
+        List<FieldSpec> sentAdminOnly = new ArrayList<FieldSpec>();
+        // One the DTO holds as another type - a relation's row as its DTO - has no value to copy back: it is taken out
+        // of
+        // what anyone else sends, and the key beside it says the stored row.
+        List<String> cleared = new ArrayList<String>();
+        Map<String, String> storedKeys = new LinkedHashMap<String, String>();
+        for (FieldSpec f : adminOnly) {
+            for (Map.Entry<String, String> key : e.relationKeys(f.name()).entrySet()) {
+                String row = getter(kt, "entity", f.name());
+                FieldSpec joined = joinedOn(e, f, key.getValue());
+                storedKeys.put(
+                        key.getKey(),
+                        joined != null
+                                ? getter(kt, "entity", joined.name())
+                                : kt
+                                        ? row + "?." + key.getValue()
+                                        : row + " == null ? null : " + getter(false, row, key.getValue()));
+            }
+            if (e.leftOutOfDto(f.name())) continue;
+            if (!heldAsAnother(e, f, c)) {
+                sentAdminOnly.add(f);
+                continue;
+            }
+            cleared.add(f.name());
+            keepsItsRow(e, f);
+        }
+        boolean ownerSent = owner != null && !e.leftOutOfDto(owner.name());
 
         // The slots.
         c.varLine("accessFindAll", stmt(kt, "accessAll(\"read\")"))
@@ -599,11 +782,13 @@ public class ServiceAccessRules implements CodeRules {
                 if (kt) m.add("    if (!ACCESS.isAdmin(currentUser) && !currentUser.signedIn()) throw %sNotSignedInException(\"Sign in to create %s\")", RT, entity);
                 else m.add("    if (!ACCESS.isAdmin(currentUser) && !currentUser.signedIn()) throw new %sNotSignedInException(\"Sign in to create %s\");", RT, entity);
             }
-            m.add("    // Whoever is signed in owns what they create - a visitor's claim is cleared, not kept.");
-            if (kt) m.add("    if (!ACCESS.isAdmin(currentUser)) dto.%s = %s", claimed.name(), idOf);
-            else m.add("    if (!ACCESS.isAdmin(currentUser)) dto.%s(%s);", setterName(claimed.name()), idOf);
+            if (ownerSent) {
+                m.add("    // Whoever is signed in owns what they create - a visitor's claim is cleared, not kept.");
+                if (kt) m.add("    if (!ACCESS.isAdmin(currentUser)) dto.%s = %s", claimed.name(), idOf);
+                else m.add("    if (!ACCESS.isAdmin(currentUser)) dto.%s(%s);", setterName(claimed.name()), idOf);
+            }
         }
-        for (FieldSpec f : adminOnly) {
+        for (FieldSpec f : sentAdminOnly) {
             String fallback = kt ? entity + "()." + f.name() : "new " + entity + "()." + getterName(f.name()) + "()";
             if (kt) {
                 m.add("    if (!ACCESS.isAdmin(currentUser) || dto.%s == null) dto.%s = %s", f.name(), f.name(), fallback);
@@ -611,6 +796,23 @@ public class ServiceAccessRules implements CodeRules {
                 m.add("    if (!ACCESS.isAdmin(currentUser) || dto.%s() == null) dto.%s(%s);",
                         getterName(f.name()), setterName(f.name()), fallback);
             }
+        }
+        if (!cleared.isEmpty() || !storedKeys.isEmpty()) {
+            m.add("    // Which row it points at is the administrator's to say.");
+            m.add("    if (!ACCESS.isAdmin(currentUser)) {");
+            for (String name : cleared) setNull(m, kt, name);
+            for (String name : storedKeys.keySet()) setNull(m, kt, name);
+            m.add("    }");
+        }
+        for (FieldSpec f : sentPasswords) {
+            // The entity's default, which the DTO does not carry (DtoDefaults): put on it here, so that it is hashed
+            // too.
+            if (!f.hasDsl("default") || adminOnly.contains(f)) continue;
+            if (kt) m.add("    dto.%s = dto.%s ?: %s().%s", f.name(), f.name(), entity, f.name());
+            else
+                m.add(
+                        "    if (dto.%s() == null) dto.%s(new %s().%s());",
+                        getterName(f.name()), setterName(f.name()), entity, getterName(f.name()));
         }
         m.stmt("hashPasswords(dto)").end();
 
@@ -620,8 +822,8 @@ public class ServiceAccessRules implements CodeRules {
         // entity instead, for every signed-in caller (the administrator too:
         // no request can name another owner); inside runAsSystem it is left
         // as the application set it. On update the mapper leaves the stored
-        // value, for everyone.
-        if (claimed != null && WriteGuardRules.serverSet(claimed)) {
+        // value, for everyone. An owner the DTO leaves out ("--") is claimed the same way.
+        if (claimed != null && (WriteGuardRules.setByTheServer(e, claimed) || !ownerSent)) {
             String before = c.varValue("createIdReset");
             c.var("createIdReset", (before == null ? "" : before) + "\n        " + stmt(kt, "claimOwner(entity)"));
             String target = io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.sealed(e, claimed)
@@ -629,7 +831,9 @@ public class ServiceAccessRules implements CodeRules {
             String value = kt
                     ? String.format("%sAccessPolicy.`as`(id, %s::class.javaObjectType)", RT, ktId(ownerType))
                     : String.format("%sAccessPolicy.as(id, %s.class)", RT, ownerType);
-            m.add("/** A @readonly owner is the server's: whoever is signed in owns what they create. */");
+            m.add(
+                    "/** %s is the server's: whoever is signed in owns what they create. */",
+                    ownerSent ? "A @readonly owner" : "An owner the DTO leaves out");
             if (kt) {
                 m.add("private fun claimOwner(entity: %s) {", entity)
                  .add("    if (currentUser.system()) return")
@@ -646,22 +850,55 @@ public class ServiceAccessRules implements CodeRules {
             }
         }
 
+        // A password the DTO leaves out, with a default: the row starts with it, and no request brings another. It is
+        // kept as its hash too.
+        for (FieldSpec f : passwords) {
+            if (!f.hasDsl("default") || !e.leftOutOfDto(f.name())) continue;
+            String target = io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.sealed(e, f)
+                    ? "entity.creation()"
+                    : "entity";
+            String start = getter(kt, "entity", f.name());
+            String before = c.varValue("createIdReset");
+            c.var(
+                    "createIdReset",
+                    (before == null ? "" : before) + "\n        "
+                            + (kt
+                                    ? String.format(
+                                            "%s?.let { %s }",
+                                            start, c.syntax().setter(target, f.name(), "passwordHasher.hash(it)"))
+                                    : String.format(
+                                            "if (%s != null) %s",
+                                            start,
+                                            c.syntax()
+                                                    .statement(c.syntax()
+                                                            .setter(
+                                                                    target,
+                                                                    f.name(),
+                                                                    "passwordHasher.hash(" + start + ")")))));
+        }
+
         // ---- update one row: what the caller may not change is what the row holds
         m.fun("accessUpdate", "entity: " + entity + "?, dto: " + dto, entity + " entity, " + dto + " dto")
          .add(kt ? "    if (entity == null) return" : "    if (entity == null) return;")
          .stmt("accessWrite(entity, \"update\")");
-        List<FieldSpec> kept = new ArrayList<FieldSpec>(adminOnly);
-        if (owner != null && !ownerIsKey) kept.add(owner);
-        if (!kept.isEmpty()) {
+        List<FieldSpec> kept = new ArrayList<FieldSpec>(sentAdminOnly);
+        if (ownerSent && !ownerIsKey) kept.add(owner);
+        boolean keeps = !kept.isEmpty() || !cleared.isEmpty() || !storedKeys.isEmpty();
+        if (keeps) {
             m.add("    if (!ACCESS.isAdmin(currentUser)) {");
             for (FieldSpec f : kept) {
                 if (kt) m.add("        dto.%s = entity.%s", f.name(), f.name());
                 else m.add("        dto.%s(entity.%s());", setterName(f.name()), getterName(f.name()));
             }
+            for (String name : cleared) setNull(m, kt, name);
+            for (Map.Entry<String, String> key : storedKeys.entrySet()) {
+                if (kt) m.add("        dto.%s = %s", key.getKey(), key.getValue());
+                else m.add("        dto.%s(%s);", setterName(key.getKey()), key.getValue());
+            }
             m.add("    }");
         }
         m.stmt("hashPasswords(dto)");
-        if (refreshesWithPassword(e) && pk != null && passwords.size() == 1) {
+        if (refreshesWithPassword(e) && pk != null && passwords.size() == 1 && !sentPasswords.isEmpty()) {
             // @signin(refresh=password): the session that changes its own password keeps going, with the new stamp.
             String password = passwords.get(0).name();
             String key = getter(kt, "entity", pk.name());
@@ -678,12 +915,11 @@ public class ServiceAccessRules implements CodeRules {
         // ---- update by condition: merged skipping nulls, so leaving them out is enough
         m.fun("accessUpdateAll", "dto: " + dto, dto + " dto")
          .stmt("accessAll(\"update\")");
-        if (!kept.isEmpty()) {
+        if (keeps) {
             m.add("    if (!ACCESS.isAdmin(currentUser)) {");
-            for (FieldSpec f : kept) {
-                if (kt) m.add("        dto.%s = null", f.name());
-                else m.add("        dto.%s(null);", setterName(f.name()));
-            }
+            for (FieldSpec f : kept) setNull(m, kt, f.name());
+            for (String name : cleared) setNull(m, kt, name);
+            for (String name : storedKeys.keySet()) setNull(m, kt, name);
             m.add("    }");
         }
         m.stmt("hashPasswords(dto)").end();
@@ -691,7 +927,7 @@ public class ServiceAccessRules implements CodeRules {
         m.add("/** A password a request carries is kept only as its hash. */");
         if (kt) {
             m.add("private fun hashPasswords(dto: %s) {", dto);
-            for (FieldSpec f : passwords) {
+            for (FieldSpec f : sentPasswords) {
                 m.add("    dto.%s?.let { dto.%s = passwordHasher.hash(it) }", f.name(), f.name());
             }
             m.add("}")
@@ -704,7 +940,7 @@ public class ServiceAccessRules implements CodeRules {
                     .add("}");
         } else {
             m.add("private void hashPasswords(%s dto) {", dto);
-            for (FieldSpec f : passwords) {
+            for (FieldSpec f : sentPasswords) {
                 m.add("    if (dto.%s() != null) dto.%s(passwordHasher.hash(dto.%s()));",
                         getterName(f.name()), setterName(f.name()), getterName(f.name()));
             }
@@ -714,6 +950,93 @@ public class ServiceAccessRules implements CodeRules {
         carriedOut(e, c, kt, dto);
 
         authenticate(e, c, kt, passwords);
+    }
+
+    private static void setNull(Lines m, boolean kt, String field) {
+        if (kt) m.add("        dto.%s = null", field);
+        else m.add("        dto.%s(null);", setterName(field));
+    }
+
+    /** Whether the DTO's property of the field is of another type than the entity's: a row as its DTO, a base type's @dtype. */
+    private static boolean heldAsAnother(EntitySpec e, FieldSpec f, SourceCode c) {
+        FieldSpec held = null;
+        for (FieldSpec d : e.dtoFields()) {
+            if (d.name().equals(f.name())) held = d;
+        }
+        if (held == null) return false;
+        String declared = held.dtoTypeName();
+        if (declared != null && !declared.isEmpty()) {
+            return !BaseTypeDtype.keepsTheModelType(e, held, c) && !oneType(declared, f.typeName());
+        }
+        // A value object is held as it is, or - where the DTOs hold none, in layered JPA - as its embeddable's DTO.
+        if (e.isEmbeddableType(simple(f.typeName()))) {
+            return !io.elasticore.base.model.pub.rules.verify.SpecFactory.valueObjectsInDto();
+        }
+        // The loader defers every type of the model's own, an enum too: only a relation is held as its row's DTO.
+        if (held.hasDsl("deferred") && namesARow(e, simple(f.typeName()))) return true;
+        return !oneType(held.typeName(), f.typeName());
+    }
+
+    /** Whether a type is an entity whose rows a relation points at: no enum, and no value object. */
+    private static boolean namesARow(EntitySpec e, String type) {
+        if (e.isEmbeddableType(type) || e.isKnownEnum(type)) return false;
+        return e.isKnownEntity(type) || entityNamed(type) != null;
+    }
+
+    private static boolean oneType(String a, String b) {
+        String base = BaseTypeDtype.baseType(a);
+        return base != null ? base.equals(BaseTypeDtype.baseType(b)) : simple(a).equals(simple(b));
+    }
+
+    /** The entity's field a relation is joined on (@joinBy), where it is of the type of the key it holds; or null. */
+    private static FieldSpec joinedOn(EntitySpec e, FieldSpec relation, String key) {
+        String name = trim(relation.dslValueAny("joinby", "joinfield"));
+        io.elasticore.base.model.entity.Entity target = entityNamed(simple(relation.typeName()));
+        if (name == null || name.isEmpty() || target == null || target.getAllFieldListMap() == null) return null;
+        io.elasticore.base.model.core.ListMap<String, io.elasticore.base.model.entity.Field> stored =
+                target.getAllFieldListMap();
+        io.elasticore.base.model.entity.Field held = stored.get(key);
+        for (FieldSpec f : e.allFields()) {
+            if (f.name().equals(name)
+                    && held != null
+                    && oneType(f.typeName(), e.specOf(held).typeName())) return f;
+        }
+        return null;
+    }
+
+    /**
+     * An update of @dynamicupdate(false) writes what the DTO leaves out as null, and any update does so for a field that
+     * says @forceupdate. A field of @access(admin) taken out of what someone else sends would be lost then, unless the
+     * DTO holds the key of its row, which the service puts back.
+     */
+    private static void keepsItsRow(EntitySpec e, FieldSpec f) {
+        boolean cleared = f.hasDsl("forceupdate");
+        for (FieldSpec d : e.dtoFields()) cleared |= d.name().equals(f.name()) && d.hasDsl("forceupdate");
+        if ((!cleared && !"false".equals(e.metaValue("dynamicupdate")))
+                || !e.relationKeys(f.name()).isEmpty()) return;
+        for (FieldSpec id : e.allFields()) {
+            if (f.name().equals(id.dslValue("idof"))) return;
+        }
+        io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                "[%s] %s.%s: @access(admin) cannot be kept with %s - the DTO holds the field as another"
+                        + " type and no key of it, so an update by anyone else would clear it. Take %s"
+                        + " out, or the field out of %s (%s: --).",
+                e.domainClassName(),
+                e.getName(),
+                f.name(),
+                cleared ? "@forceupdate" : "@dynamicupdate(false)",
+                cleared ? "@forceupdate" : "@dynamicupdate(false)",
+                e.dtoClassName(),
+                f.name()));
+    }
+
+    /** The fields of these a request can bring: those the entity's DTO has a property of. */
+    private static List<FieldSpec> sent(EntitySpec e, List<FieldSpec> guarded) {
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        for (FieldSpec f : guarded) {
+            if (!e.leftOutOfDto(f.name())) out.add(f);
+        }
+        return out;
     }
 
     /**
@@ -1130,6 +1453,13 @@ public class ServiceAccessRules implements CodeRules {
             warnSignIn(e, candidate.name() + " is not put in the session as a role: only a field an administrator alone"
                     + " writes (@access(admin)), an enum or a string, can be - otherwise a member could make"
                     + " themselves an administrator. The generated sign-in puts no role in the session.");
+        } else if (candidate != null && e.leftOutOfDto(candidate.name())) {
+            warnSignIn(
+                    e,
+                    candidate.name() + " is left out of " + e.dtoClassName()
+                            + ", which the sign-in answers: the generated"
+                            + " sign-in puts no role in the session. Keep the field in the DTO - only an administrator"
+                            + " writes it (@access(admin)).");
         }
         FieldSpec pk = e.pkFields().get(0);
         if ("String".equals(idType(pk.typeName())) && !keyGenerated(pk)) {
@@ -1316,7 +1646,7 @@ public class ServiceAccessRules implements CodeRules {
             if (f.hasDsl("password")) password = f.name();
         }
         FieldSpec pk = e.pkFields().get(0);
-        String role = roleText(e, kt, "signedIn");
+        String role = signedInRole(e, kt);
         String roles = role == null ? "" : ", " + role;
         String body = entity + "SignIn";
         String req = "jakarta.servlet.http.HttpServletRequest";
@@ -1374,6 +1704,12 @@ public class ServiceAccessRules implements CodeRules {
              .append("    }");
         }
         c.addMethod(m.toString());
+    }
+
+    /** The same of the DTO a sign-in or me() answers, named signedIn: null too where the DTO leaves the field out. */
+    static String signedInRole(EntitySpec e, boolean kt) {
+        FieldSpec role = roleField(e);
+        return role == null || e.leftOutOfDto(role.name()) ? null : roleText(e, kt, "signedIn");
     }
 
     /**
@@ -1457,10 +1793,10 @@ public class ServiceAccessRules implements CodeRules {
     public static FieldSpec ownerField(EntitySpec e) {
         String name = trim(e.metaValue("owner"));
         if (name == null || name.isEmpty()) return null;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (!f.name().equals(name)) continue;
             if (!f.isEntityRef()) return f;
-            for (FieldSpec other : e.fields()) {
+            for (FieldSpec other : e.allFields()) {
                 if (name.equals(other.dslValue("idof"))) return other;
             }
             return null;
@@ -1678,10 +2014,13 @@ public class ServiceAccessRules implements CodeRules {
      * of the mapper and the sortable paths ask this.
      */
     public static boolean nestedIsVisible(EntitySpec e, FieldSpec f) {
-        String referencedLevel = nestedReadLevel(e, f);
+        return visible(e, nestedReadLevel(e, f));
+    }
+
+    private static boolean visible(EntitySpec e, String referencedLevel) {
         if (referencedLevel == null) return true;
-        if (!readersCarry(e)) return !nestedNotWritten(e, f);
-        return readImplies(e.readLevelOf(e.getName()), referencedLevel);
+        if (!readersCarry(e)) return anyones(referencedLevel);
+        return readImplies(e.readLevelOf(holderOf(e)), referencedLevel);
     }
 
     /**
@@ -1727,7 +2066,7 @@ public class ServiceAccessRules implements CodeRules {
     public static List<FieldSpec> carriedRows(EntitySpec e) {
         List<FieldSpec> out = new ArrayList<FieldSpec>();
         for (FieldSpec f : e.dtoFields()) {
-            if (nestedNotWritten(e, f) && nestedIsVisible(e, f)) out.add(f);
+            if (nestedNotWritten(e, f) && nestedIsVisible(e, f) && !e.leftOutOfDto(f.name())) out.add(f);
         }
         return out;
     }

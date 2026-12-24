@@ -136,6 +136,35 @@ entities:
       parentCategory: Category @foreignKey(parent_category_cat_id) -- Category entity relationship
       subCategories: List<Category> @relation(mappedBy="parentCategory") -- List<Category> entity relationship
 
+  Checklist:
+    meta: entity @java(io.elasticore.blueprint.domain.shop.entity.Checklist)
+    table: shop_checklist
+    java: io.elasticore.blueprint.domain.shop.entity.Checklist
+    fields:
+      checklistId: Long @Column(name = "checklist_id") @Id @GeneratedValue
+      title: string(100) @Column(name = "title", length = 100)
+      groups: List<ChecklistGroup> @relation(mappedBy="checklist") -- List<ChecklistGroup> entity relationship
+
+  ChecklistGroup:
+    meta: entity @dto @java(io.elasticore.blueprint.domain.shop.entity.ChecklistGroup)
+    table: shop_checklist_group
+    java: io.elasticore.blueprint.domain.shop.entity.ChecklistGroup
+    fields:
+      groupId: Long @Column(name = "group_id") @Id @GeneratedValue
+      checklist: Checklist @foreignKey(checklist_checklist_id) -- Checklist entity relationship
+      name: string(50) @Column(name = "name", length = 50)
+      steps: List<ChecklistStep> @relation(mappedBy="group") -- List<ChecklistStep> entity relationship
+
+  ChecklistStep:
+    meta: entity @dto @java(io.elasticore.blueprint.domain.shop.entity.ChecklistStep)
+    table: shop_checklist_step
+    java: io.elasticore.blueprint.domain.shop.entity.ChecklistStep
+    fields:
+      stepId: Long @Column(name = "step_id") @Id @GeneratedValue
+      group: ChecklistGroup @foreignKey(group_id) -- ChecklistGroup entity relationship
+      name: string(50) @Column(name = "name", length = 50)
+      doneBy: string(50) @Column(name = "done_by", length = 50)
+
   ColorMarker:
     meta: entity @extend(Marker) @java(io.elasticore.blueprint.domain.refdata.entity.ColorMarker) -- A marker of a colour
     table: ref_color_marker
@@ -385,6 +414,39 @@ entities:
       assignDate: Date @Column(name = "assign_date")
       hoursAllocated: Integer @Column(name = "hours_allocated")
 
+  Quote:
+    meta: entity @java(io.elasticore.blueprint.domain.shop.entity.Quote)
+    table: shop_quote
+    java: io.elasticore.blueprint.domain.shop.entity.Quote
+    fields:
+      quoteId: Long @Column(name = "quote_id") @Id @GeneratedValue
+      title: string(100) @Column(name = "title", length = 100)
+      lines: List<QuoteLine> @relation(mappedBy="quote") -- List<QuoteLine> entity relationship
+      labels: List<QuoteLabel> @relation(mappedBy="quote") -- List<QuoteLabel> entity relationship
+      mainLine: QuoteLine @foreignKey(main_line_line_id) -- QuoteLine entity relationship
+
+  QuoteLabel:
+    meta: entity @dto @java(io.elasticore.blueprint.domain.shop.entity.QuoteLabel)
+    table: shop_quote_label
+    java: io.elasticore.blueprint.domain.shop.entity.QuoteLabel
+    fields:
+      labelNo: string(20) @Column(name = "label_no", length = 20) @Id
+      quote: Quote @foreignKey(quote_quote_id) -- Quote entity relationship
+      text: string(50) @Column(name = "text", length = 50)
+
+  QuoteLine:
+    meta: entity @dto @java(io.elasticore.blueprint.domain.shop.entity.QuoteLine)
+    table: shop_quote_line
+    java: io.elasticore.blueprint.domain.shop.entity.QuoteLine
+    fields:
+      lineId: Long @Column(name = "line_id") @Id @GeneratedValue
+      quote: Quote @foreignKey(quote_quote_id) -- Quote entity relationship
+      product: Product @foreignKey(product_product_id) -- Product entity relationship
+      price: BigDecimal @Column(name = "price")
+      quantity: Integer @Column(name = "quantity")
+      phone: string(20) @Column(name = "phone", length = 20)
+      checkedAt: Date @Column(name = "checked_at")
+
   RegionCode:
     meta: entity @extend(Code) @java(io.elasticore.blueprint.domain.refdata.entity.RegionCode) -- A region a case can be in
     table: ref_region_code
@@ -476,6 +538,25 @@ entities:
       discountRate: Double @Column(name = "discount_rate")
       enrollDate: Date @Column(name = "enroll_date")
       customer: Customer @relation(mappedBy="vipProfile") -- Customer entity relationship
+
+  Visitor:
+    meta: entity @java(io.elasticore.blueprint.domain.shop.entity.Visitor) -- 방문자
+    table: shop_visitor
+    java: io.elasticore.blueprint.domain.shop.entity.Visitor
+    fields:
+      visitorId: Long @Column(name = "visitor_id") @Id @GeneratedValue
+      name: string(50) @Column(name = "name", length = 50)
+      pin: string(10) @Column(name = "pin", length = 10)
+      desk: string(20) @Column(name = "desk", length = 20)
+      contact: VisitorContact @Embedded
+
+  VisitorContact:
+    meta: entity @embeddable @java(io.elasticore.blueprint.domain.shop.entity.VisitorContact)
+    table: shop_visitor_contact
+    java: io.elasticore.blueprint.domain.shop.entity.VisitorContact
+    fields:
+      phone: string(20) @Column(name = "phone", length = 20)
+      mail: string(100) @Column(name = "mail", length = 100)
 
 
 enumeration:

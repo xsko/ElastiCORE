@@ -3,9 +3,9 @@
 ## 1. 코드 생성 파이프라인
 
 ```bash
-./gradlew elcore                # 코드 생성 (기본)
-./gradlew elcore -Pmode=valid   # 검증 모드 (파일 쓰기 없이 diff 확인)
-./gradlew elcore -Pmode=clean   # 생성 코드 삭제
+./gradlew elcore                # 코드 생성: 3.0 코드, output = 'v2' 면 2.x 코드 (-Pv2 는 그 한 번만)
+./gradlew elcore -Pmode=valid   # 파일을 쓰지 않고 점검 (3.0 코드: elcoreValidate 와 같음)
+./gradlew elcore -Pmode=clean   # 2.x 가 생성한 파일 삭제 (2.x 코드만)
 ```
 
 - `@ElastiCore` 어노테이션 프로세서가 `src/main/resources/blueprint/{domain}/` 하위 YAML 모델 파일을 로드
@@ -26,7 +26,7 @@
 
 - 원격 리소스(HTTP) 다운로드를 스킵하고 로컬 캐시만 사용
 - CI/CD 파이프라인에서 `./gradlew elcore -Pmode=valid` 를 빌드 전 단계로 활용 가능
-- 3.0 규칙 엔진(`elcore3`, 기본값) 프로젝트: `./gradlew elcoreValidate` (`elasticore-rule-guide.md` 의 "CI 에서 점검")
+- 위 표는 2.x 의 것입니다. 3.0 코드(기본값) 프로젝트에서는 같은 명령이 `elcoreValidate` 를 실행합니다 (`elasticore-rule-guide.md` 의 "CI 에서 점검")
 
 ### 멀티 모듈 통합 생성
 
@@ -60,6 +60,7 @@ task elcore(type: JavaExec) {
 - `elasticore.modules` 가 설정되면 멀티 모듈 모드로 동작
 - 모든 모듈의 모델을 먼저 로드한 후, 각 모듈의 `src/main/java`에 코드 생성
 - cross-module entity 참조 시 import가 정상 생성됨
+- 이 태스크는 2.x 생성기입니다. 소스가 3.0 코드인 프로젝트(`.elasticore/generated-base.zip`)에서는 아무것도 쓰지 않고 멈춥니다(3.0.261221 까지는 그 위에 2.x 코드를 썼습니다). 그런 프로젝트에서는 플러그인의 `elcore` 를 쓰십시오
 - `-Pmode=valid` 검증 모드도 멀티 모듈에서 동작
 
 ---
@@ -156,7 +157,7 @@ CoreService 는 요청이 엔티티를 쓴 뒤, 저장 직전에 훅을 부릅�
 | 훅 | 언제 쓰나 |
 |---|---|
 | `beforeSave(entity)` | 엔티티만 보고 끝낼 일: 합계 재계산, 상태 찍기 |
-| `beforeSave(entity, request)` | 요청이 **무엇을 실어왔는지** 알아야 할 일: 비밀번호 해시 |
+| `beforeSave(entity, request)` | 요청이 **무엇을 실어왔는지** 알아야 할 일: `@password` 가 아닌 비밀번호의 해시 |
 
 ```java
 // 비밀번호는 요청에 있을 때만 해시 - 네 경로 각각을 override 할 필요 없음
@@ -165,6 +166,8 @@ protected void beforeSave(Customer customer, CustomerDTO request) {
     if (request.getPassword() != null) customer.setPassword(passwords.encode(request.getPassword()));
 }
 ```
+- `@password` 필드에는 쓰지 않습니다(부모에게서 물려받은 것도 같습니다). 서비스가 `beforeSave` 보다 먼저 해시하므로, 여기서 또 하면
+  해시의 해시가 저장되어 아무도 로그인할 수 없습니다.
 - 기본 `beforeSave(entity, request)` 는 `beforeSave(entity)` 를 부르므로 둘 중 하나만 override 해도 됩니다.
 - 새 주문의 가격·합계처럼 "처음 저장될 때만" 할 일은 상태로 구분합니다: `if (order.getStatus() == null) order.place(...)`.
 - **거절해도 안전합니다.** `beforeSave` 에서 예외를 던지면(쓰기가 하는 검사 - 없는 행을 가리키는 참조, 불변식,
@@ -782,4 +785,4 @@ entity:
   멈춘 실행은 DSL 이 더 만들지 않는 생성 파일을 지우지 않습니다 - 읽지 못한 파일이 선언한 엔티티의 DTO·매퍼 등이 그대로
   남고(`generated files the DSL no longer produces are kept until the model check passes`), YAML 을 고친 다음 실행이
   정리합니다. 주석(`#`)이나 빈 줄만 있는 파일(모델 파일을 주석으로 꺼 둔 경우)은 빈 파일처럼 `* EMPTY:` 로 건너뜁니다.
-  2.x 생성기(`elcore`)는 그대로 경고만 합니다.
+  2.x 생성기는 그대로 경고만 합니다.

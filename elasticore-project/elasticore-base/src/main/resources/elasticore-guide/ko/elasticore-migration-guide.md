@@ -230,6 +230,14 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 
 ### 작은 변경 (Smaller changes)
 
+- `@default` 가 있는 필드(3.0.261221 이후의 3.0 릴리스도 같음): 엔티티의 DTO 는 빈 채로 시작하고, 기본값은 행을 만들 때
+  들어갑니다. 필드를 보내지 않은 수정은 저장된 값을 그대로 둡니다. 전에는 기본값으로 덮어썼으니, 일부 필드만 보내는 수정이 지나간
+  행을 확인하세요. `new ItemDTO().getStock()` 은 `null` 이고, Kotlin 의 필수 필드는 `Int?` 로 선언됩니다: 새 DTO 에서
+  기본값을 읽던 코드는 엔티티에서 읽습니다(`elasticore-annotation-guide.md` 의 "@default").
+- JPA 에서 양 끝을 준 `date` 검색(같은 릴리스들): `To` 다음 날의 행이 더는 답에 들어가지 않습니다. 이를 피하려고 `To` 를
+  하루 앞당겨 보내던 쪽은 그 처리를 뺍니다.
+- `./gradlew elcore`(같은 릴리스들)는 빌드가 생성하는 코드를 생성합니다. 전에는 모든 프로젝트에서 2.x 생성기였습니다. 손으로 쓴
+  `elcore` 태스크는 3.0 코드가 있는 프로젝트에서 멈추고 그렇게 알립니다: 플러그인의 태스크를 씁니다.
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.
@@ -265,7 +273,7 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 
 ```gradle
 - implementation      'io.elasticore:elasticore-base:2.2.260703'
-+ implementation      'io.elasticore:elasticore-base:3.0.261220'
++ implementation      'io.elasticore:elasticore-base:3.0.261207'
 ```
 
 **생성되는 소스 코드는 바뀌지 않습니다** - 2.x 의 결함을 고친 몇 곳만 다르고, 그 목록은
@@ -308,8 +316,8 @@ elasticore {
 3.0 이 더 만들지 않는 생성 파일은 지워지지만, 남는 소스가 아직 쓰는 것은 남기고 어느 파일이 쓰는지 알립니다
 (`... is no longer generated, but ... still uses it - kept`) - 아래 표의 "서비스·리포지토리" 를 보십시오.
 애플리케이션 클래스에 `@ElastiCore` 를 붙여 생성하던 프로젝트는 옮길 때 그것을 지웁니다(`annotationProcessor` 의
-elasticore-base 도) - 남겨 두면 컴파일할 때마다 2.x 생성기가 2.x 코드를 다시 써서 3.0 코드와 섞이고, 병합은 그것을
-개발자의 편집으로 받습니다.
+elasticore-base 도) - 컴파일할 때마다 2.x 생성기를 돌리기 때문입니다. 3.0 코드 위에는 쓰지 않고 그 까닭을 알리며 컴파일이 실패합니다(3.0.261221 까지는
+2.x 코드를 다시 썼고, 병합은 그것을 개발자의 편집으로 받았습니다). 손으로 쓴 `elcore` 태스크도 똑같이 거절됩니다: 플러그인의 것을 쓰십시오.
 레이어드 Java 의 v3 번들(`jpa-springboot-v3`)은 2.x 번들에 없는 규칙을 더 씁니다 - `@access`·`@owner` 접근 검사
 (`jpa-service-access`), 오류 코드가 있는 거절 응답(`spring-api-errors`), 서버가 정하는 필드의 쓰기 보호
 (`jpa-write-guard`). 검색에서는 `like` 가 대소문자를 무시하고 `gt`·`gte` 같은 키워드가 기호와 같아집니다. `@fetchjoin` 연관은 2.x 처럼 페이지
@@ -465,6 +473,8 @@ elasticore:
 | CoreService 의 `withJoinFetches()` | 모든 CoreService 에 - 가져올 연관이 없으면 아무 조건도 더하지 않는 빈 Specification | 가져올 연관(`@fetchjoin`·`table.autoJoin`)이 있는 엔티티에만 | 연관이 없는 엔티티의 확장 서비스가 부르면 컴파일되지 않습니다. 2.x 에서도 아무것도 하지 않던 호출이므로 `.and(withJoinFetches())` 를 지웁니다 |
 | `@writeonly`·`@nooutput` 값 | 엔티티 → DTO 로 복사 (JSON 응답에서만 빠짐) | 복사하지 않음 | 서버 코드에서 그 값이 필요하면 엔티티에서 읽습니다 |
 | 직접 쓴 코드가 `save`·`update` 전에 DTO 에 넣는 `@readonly`·`@noinput` 값 | DTO → 엔티티로 복사되어 저장됨 | 복사하지 않음: 서버가 정하는 값이라 DTO 에 넣은 값은 오류 없이 버려짐 | 확장 서비스의 `beforeSave(entity, request)` 에서 엔티티에 넣습니다(아래). DTO 에 그런 setter 를 부르는 직접 쓴 줄은 `elcoreMigrationCheck` 가 알려 줍니다 |
+| 엔티티의 DTO 필드에 적은 `@default` | DTO 가 기본값으로 시작함: `new OrderDTO().getQty()` 는 기본값이고, 그 필드를 보내지 않은 수정은 저장된 값을 기본값으로 되돌림 | DTO 는 빈 채로 시작함: 생성은 기본값을 저장하고, 수정은 저장된 값을 그대로 둠 | 직접 쓴 코드가 새 DTO 에서 기본값을 읽는다면 엔티티에서 읽습니다 (`elasticore-annotation-guide.md` 의 "@default") |
+| 양 끝을 준 `date` 검색 (`@search(between)`, 그리고 `@expose` 의 모든 `date`) | `To` 다음 날의 행도 답함 | `From` 부터 `To` 까지의 날을 답함 | 호출하는 쪽이 이를 피하려고 `To` 를 하루 앞당겨 보낸다면 그 처리를 뺍니다 |
 | CoreService `save(dto)` | 키가 이미 있으면 그 행을 덮어씀 | 먼저 Bean Validation (`ConstraintViolationException`), 키가 이미 있으면 `DuplicateKeyException` | 있는 행은 `update(dto)` 로 바꿉니다 |
 | CoreService `update(dto)` | 검증 없음 | 먼저 Bean Validation (기본은 보낸 값만) - 없는 키보다 검증 오류가 먼저 납니다 | |
 | CoreService `delete(searchDTO)` | 조건으로 한 번에 지움 (bulk DELETE) | 찾은 행을 하나씩 지움 - 엔티티 리스너와 cascade 가 동작합니다 | |
@@ -491,7 +501,7 @@ v3 CoreService 는 다른 메서드를 부르므로(`deleteById` 는 `findById` 
 `publisher.rules` 줄을 지우면 됩니다. 플러그인을 쓰는 레이어드 Java 프로젝트가 2.x 코드로 돌아가려면
 `elasticore { output = 'v2' }` 를 적습니다. 그 외에 되돌릴 것은 없습니다 - 다만 병합이 켜진 기본값에서 3.0 코드의 생성
 파일에는 첫 줄 `//ecd:` 가 없어서, 2.x 생성기는 그 파일들을(컨트롤러·확장 서비스까지) 2.x 코드로 덮어씁니다. 그 안에서
-고친 내용은 git 에서 옮겨 오십시오.
+고친 내용은 git 에서 옮겨 오십시오. 2.x 생성기를 직접 부르는 태스크는 `-Delasticore.rules.v2=true` 로 그 선택을 알립니다.
 
 ---
 

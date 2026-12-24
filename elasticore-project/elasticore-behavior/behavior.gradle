@@ -1,0 +1,135 @@
+// What every combination of the behaviour tests has in common (README.md).
+//
+// A combination - a store, a language, an architecture - is a module of its own, because the generated classes have
+// the same names in each. Its build.gradle holds the three words and applies this file: the one model in blueprint/,
+// the one set of tests in tests/.
+
+def store = project.ext.store as String
+def shared = file('..')
+def kotlin = project.plugins.hasPlugin('org.jetbrains.kotlin.jvm')
+
+group = 'elasticore-behavior'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(17)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+// The model, with this combination's store written into the env.yml of each domain. Copied while the build is configured
+// and not by a task: the plugin reads env.yml at that time, to see whether a domain has GraphQL. Only what differs
+// is written, so an up-to-date build stays one.
+// blueprint-one-row/ is the one shape a combination refuses: layered MyBatis writes no member held by a to-one relation.
+def models = [file("$shared/blueprint")]
+if (store != 'mybatis' || elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-one-row")
+models.each { model ->
+	fileTree(model).each { f ->
+		def target = file("src/main/resources/blueprint/${model.toPath().relativize(f.toPath())}")
+		def text = f.getText('UTF-8').replace('@mode@', store)
+		if (!target.isFile() || target.getText('UTF-8') != text) {
+			target.parentFile.mkdirs()
+			target.setText(text, 'UTF-8')
+		}
+	}
+}
+
+elasticore {
+	if (store != 'mongo') {
+		ddl {
+			databases = ['h2']
+		}
+	}
+}
+
+dependencyManagement {
+	imports {
+		mavenBom('org.springframework.boot:spring-boot-dependencies:3.5.16') {
+			// The patch releases the other samples take, with the reasons (elasticore-template-ddd-mybatis).
+			bomProperty 'tomcat.version', '10.1.59'
+			bomProperty 'netty.version', '4.1.141.Final'
+			bomProperty 'jackson-bom.version', '2.21.8'
+			bomProperty 'log4j2.version', '2.25.5'
+			bomProperty 'commons-lang3.version', '3.19.0'
+		}
+	}
+}
+
+dependencies {
+	elasticore project(':elasticore-project:elasticore-base')
+
+	implementation project(':elasticore-project:elasticore-base')
+	implementation project(':elasticore-project:elasticore-springboot3')
+	implementation 'org.springframework.boot:spring-boot-starter-web'
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	implementation 'org.springframework.boot:spring-boot-starter-graphql'
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'
+
+	if (store == 'jpa') {
+		implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	} else if (store == 'mybatis') {
+		implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'
+		implementation 'org.springframework.data:spring-data-commons'
+	} else {
+		implementation 'org.springframework.boot:spring-boot-starter-data-mongodb'
+		testImplementation 'org.testcontainers:mongodb'
+		constraints {
+			// Testcontainers brings commons-compress 1.24.0; 1.26.0 fixes CVE-2024-25710 and CVE-2024-26308.
+			testImplementation 'org.apache.commons:commons-compress:1.26.0'
+		}
+	}
+	if (store != 'mongo') testRuntimeOnly 'com.h2database:h2'
+
+	if (kotlin) {
+		implementation 'org.jetbrains.kotlin:kotlin-stdlib'
+		implementation 'org.jetbrains.kotlin:kotlin-reflect'
+		implementation 'com.fasterxml.jackson.module:jackson-module-kotlin'
+	} else {
+		implementation 'org.projectlombok:lombok:1.18.36'
+		annotationProcessor 'org.projectlombok:lombok:1.18.36'
+	}
+
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// The tests, in Java for the Kotlin application too: they know the API and what is stored, no generated class.
+sourceSets {
+	test {
+		java.srcDirs = ["$shared/tests/java", "$shared/tests/${store == 'mongo' ? 'mongo' : 'sql'}"]
+		resources.srcDirs = ["$shared/tests/resources"]
+		if (store == 'mongo') resources.srcDirs += "$shared/tests/resources-mongo"
+	}
+}
+
+test {
+	systemProperty 'behavior.store', store
+	systemProperty 'behavior.architecture', elasticore.architecture.get()
+	systemProperty 'spring.profiles.active', store
+	jvmArgs '-Duser.language=ko', '-Duser.country=KR'
+	if (store == 'mongo') {
+		// Asked for, not looked for: a Docker that does not answer would hold the build for good.
+		def server = providers.environmentVariable('ELASTICORE_IT_MONGODB_URI').isPresent() || providers.environmentVariable('CI').isPresent()
+		onlyIf('a MongoDB: ELASTICORE_IT_MONGODB_URI names one, or CI starts one') { server }
+	}
+}
+
+// A run that reads a stale file checks nothing: the generated trees are cleared first, files rather than directories.
+tasks.register('elcore3clean', Delete) {
+	delete fileTree('src/main/java'), fileTree('src/main/kotlin'), fileTree('src/main/resources/io'),
+			fileTree('src/main/resources/db'), fileTree('src/main/resources/i18n')
+}
+
+tasks.named('elcore3') {
+	systemProperty 'elasticore.rules.force', 'true'
+	dependsOn 'elcore3clean'
+}
+
+tasks.named('processResources') {
+	dependsOn 'elcore3'
+}
+
+if (kotlin) tasks.named('compileKotlin') { mustRunAfter 'elcore3' }

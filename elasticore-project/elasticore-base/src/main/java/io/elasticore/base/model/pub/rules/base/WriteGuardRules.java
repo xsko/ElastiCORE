@@ -42,6 +42,12 @@ public class WriteGuardRules implements CodeRules {
         SourceCode c = ctx(e);
         for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
             if (f.systemManaged() || serverSet(f)) c.systemManaged(f.name());
+            // The row a relation points at is said by its key: the id field beside it (idref), or the DTO's flattened
+            // one. A field the model joins it on (@joinBy) says itself whether a request writes it.
+            if (!f.isBaseType() && !f.isList() && saidByTheServer(e, f)) {
+                c.writtenByRoot(f.name());
+                if (f.dslValue("idref") != null) c.systemManaged(f.dslValue("idref"));
+            }
         }
         for (FieldSpec f : e.dtoFields()) {
             if (serverSet(f)) c.systemManaged(f.name());
@@ -59,6 +65,35 @@ public class WriteGuardRules implements CodeRules {
         return f.hasDslAny("readonly", "noinput") && !f.hasDslAny("id", "pk");
     }
 
+    /** Whether no request says which row a relation points at. */
+    private static boolean saidByTheServer(EntitySpec e, FieldSpec relation) {
+        String joined = relation.dslValue("idref") != null ? null : relation.dslValueAny("joinby", "joinfield");
+        if (joined == null || joined.trim().isEmpty()) return serverSet(relation);
+        for (FieldSpec f : e.allFields()) {
+            if (f.name().equals(joined.trim())) return serverSet(f);
+        }
+        return serverSet(relation);
+    }
+
+    /** Whether the server sets the field, by its own mark or by the one of the relation it is the key of (idof). */
+    static boolean setByTheServer(EntitySpec e, FieldSpec f) {
+        return serverSet(f) || (f.dslValue("idof") != null && keyOfAServersRelation(e, f));
+    }
+
+    /** Whether the DTO's field is the key of a relation the server sets. */
+    private static boolean keyOfAServersRelation(EntitySpec e, FieldSpec f) {
+        String relation = f.dslValue("idof") != null ? f.dslValue("idof") : MapperBaseRules.refRelation(e, f, false);
+        for (FieldSpec r : e.allFields()) {
+            if (!r.name().equals(relation) || r.isBaseType() || r.isList()) continue;
+            String key = e.keyFieldOf(r.coreItemType());
+            if (key == null) key = MapperBaseRules.globalPkOf(r.typeName());
+            boolean named = f.dslValue("idof") != null
+                    || (key != null && f.dslValue("ref").trim().endsWith("." + key));
+            return named && saidByTheServer(e, r);
+        }
+        return false;
+    }
+
     /**
      * And the DTO does not demand them: a declared-required createdBy would
      * otherwise refuse a create for leaving out the one value the mapper is
@@ -72,7 +107,7 @@ public class WriteGuardRules implements CodeRules {
         if (f.systemManaged()) {
             ctx(e).field(f).removeAnnotation("jakarta.validation.constraints.NotNull");
         }
-        if (serverSet(f)) {
+        if (serverSet(f) || keyOfAServersRelation(e, f)) {
             ctx(e).field(f).removeAnnotation("jakarta.validation.constraints.NotNull")
                     .removeAnnotation("jakarta.validation.constraints.NotBlank");
         }

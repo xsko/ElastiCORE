@@ -25,7 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * elcoreErd: the DDL's path, with a ChartDB diagram written for each database of each group into the
+ * elcoreDdl --erd: the DDL's path, with a ChartDB diagram written for each database of each group into the
  * build directory instead of the DDL - the project's by its name, a domain's with a database of its own by
  * the domain's - with an area for each domain. A run without it writes no diagram.
  */

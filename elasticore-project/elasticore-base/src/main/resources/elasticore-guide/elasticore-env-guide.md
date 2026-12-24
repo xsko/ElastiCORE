@@ -191,7 +191,7 @@ Separate modes with commas to run several at once. The output of every mode is g
 > **The 3.0 rule engine (`elcore3` - the plugin default) writes `jpa`, `mybatis` and `mongo` code** (`mongo`: layered
 > Java only - section 2.4). For a domain with none of them (`mode: uml` alone and so on), `elcore3` refuses and writes no
 > source; such a project uses the 2.x generator with `elasticore { output = 'v2' }` (the build calls `elcore`). `uml` and
-> `dsl` listed with them are not written by `elcore3`; it only prints a warning - build that output with `./gradlew elcore`.
+> `dsl` listed with them are not written by `elcore3`; it only prints a warning - a build that keeps 2.x code writes that output.
 > If you list several storages (`jpa,mongo`), it writes the first of jpa, mybatis, mongo (one domain has one storage).
 
 ### 2.3 MyBatis mode (3.0)
@@ -277,9 +277,9 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
     the IN limit of Oracle). One page of orders plus their lines is three statements. The order is the key order of the target.
   - **Members of an aggregate** (an entity that is not `@root`, such as `OrderLine` with no service or API) are written together with the root: the root DTO
     carries the lines as `@dtype(List<OrderLineDTO>)` (`@Valid` - the `@min(1)` of a line is checked too), they are inserted together on save, an update request that
-    holds lines deletes the old lines and writes the new ones, and deleting the root deletes the lines first (the cascade and orphanRemoval of JPA). A member gets
-    only a mapper (`OrderLineRepository`), no service. An update that changes lines writes them anew, so a DB-generated line key is a new value each time
-    (if another table points to the line key, that update gives 409). `lines: []` deletes all the lines (when validation allows).
+    holds lines updates the rows its entries name by their key, inserts the other entries and deletes the rows no entry names, and deleting the root deletes the
+    lines first (the cascade and orphanRemoval of JPA). A member gets only a mapper (`OrderLineRepository`), no service. A line that stays keeps its key, its version
+    and what no request carries (rule guide, "The members in a request"). `lines: []` deletes all the lines (when validation allows).
     A collection inside a member (a sub-list of a line) is refused - a root works down to one level.
   - A collection of another root (`Category.products`) is read only - those rows are written by their own service. Even inside an aggregate,
     an entity that has its own service (`@expose`, `@service`) is written only through that service.
@@ -657,11 +657,13 @@ config:
       telNumber: string(20) @env:maskphone   # 010-1234-5678 -> 010-****-5678
       name:      string(50) @env:maskname    # 홍길동 -> 홍*동
 ```
-- `@dto:` puts `@Mask` on the DTO field only; the entity and the database keep the value as it is.
+- `@dto:` puts `@Mask` on the DTO field only; the entity and the database keep the value as it is. Written on the entity's field it holds in every DTO of that entity, also for a field the DTO declares again for a check of the request (`telNumber: string(20)! @length(min=9)`); one with a mask of its own keeps its own.
+- A field read through `@ref` shows the value as it is (`tel: string @ref(customer.telNumber)` in an order's DTO): put the mask on that DTO's field where it should be masked.
+- On a field of a value object (`@embeddable`) it is generated on each DTO field that holds the value - `@Mask(value = MaskType.PHONE, part = "phone")` on `private Address home`, with the mask's options and scope - and masks the part in every mode; in layered JPA, which holds the value as its DTO, on that DTO's field. The value class itself carries no mask, so an event, the outbox and a port's request keep the value; so does a DTO that only a port sends. An answer of your own that writes the entity or the value object itself is not masked.
 - The runtime registers the Jackson module by itself (Jackson 2 on Boot 3, Jackson 3 on Boot 4), and the generated DTO is the same on both.
-- `MaskType`: `PHONE` (the middle group), `EMAIL` (two letters of the local part), `NAME` (the first and last letter), `PLATE` (the last four digits), `CARD` (all but the first and last four digits), `RRN` (all but the first seven digits).
-- Only the response JSON is masked; a request is read as sent. Everyone gets the masked value - the owner and the admin too.
-- A client may send a read DTO back unchanged: the 3.0 code's update (`PUT` and `PUT /batch`; JPA, MyBatis, MongoDB, Java and Kotlin) compares a masked field's text with the stored value masked - with `@encrypt`, the decrypted value - and keeps the stored value when they are the same. Any other text is written, and a create writes what it is sent. The field is found by the class name `io.elasticore.springboot3.mask.Mask` (or the name `runtimePackages` gives it). Not kept: an update by condition (`updateBySpecification`), and code of your own that calls the mapper. A `@Mask` whose argument is not a `MaskType` constant is a DSL warning (`... names no MaskType constant - an update writes the field as sent, masked text included`), and the update writes that field as sent.
+- `MaskType`: `PHONE` (the middle one of three groups; written another way, all but the first three and last four digits), `EMAIL` (two letters of the local part shown), `NAME` (the first and last letter shown), `PLATE` (the last four digits), `CARD` (all but the first and last four digits), `RRN` (all but the first seven digits). Blanks, separators and full-width digits do not change what is hidden.
+- The answers are masked - REST, the export and GraphQL; a request is read as sent. Everyone gets the masked value - the owner and the admin too.
+- A client may send a read DTO back unchanged: the 3.0 code's update (`PUT` and `PUT /batch`; JPA, MyBatis, MongoDB, Java and Kotlin) compares a masked field's text with the stored value masked - with `@encrypt`, the decrypted value - and keeps the stored value when they are the same. Any other text is written, and a create writes what it is sent. The field is found by the class name `io.elasticore.springboot3.mask.Mask` (or the name `runtimePackages` gives it). Not kept: an update by condition (`updateBySpecification`), and code of your own that calls the mapper. A masked text of a member (a line's phone) is compared with the member its entry names by the key, wherever the mapper writes it. A `@Mask` whose argument is not a `MaskType` constant is a DSL warning (`... names no MaskType constant - an update writes the field as sent, masked text included`), and the update writes that field as sent.
 
 **Shapes with options, a class of your own, and lists only** (since 3.1; issues 355 and 392 - runtime options of `@Mask`, no DSL word; JPA, MyBatis, MongoDB; Java and Kotlin; every architecture):
 ```yaml
@@ -703,7 +705,7 @@ config:
   }
   ```
   `서울특별시 강남구 테헤란로 123` -> `서울특별시 강남구 **** ***`; `경기도 성남시 분당구 판교역로 166` -> `경기도 성남시 분당구 **** ***`; `경기도 화성시 동탄대로 1` -> `경기도 화성시 **** *`; `세종특별자치시 한누리대로 2130` -> `세종특별자치시 ***** ****` (the runtime's tests check these four).
-- `scope = MaskScope.LIST`: masked where the value is written inside a JSON array at any depth - a list or a page answer, a list held by a single answer (a company's contacts inside the company's answer) - and in the export (`POST .../export`, CSV and .xlsx). One row's answer (`GET .../{id}`, the answer of a create or an update) shows it plain. `ALWAYS` is the default. `LIST` is presentation, not access control: whoever may read one row sees the value plain - use `@access` for who may read. A value your own code turns into a tree first (`valueToTree`, `convertValue` of a single row) is decided then: plain, even if you put the tree into a list later.
+- `scope = MaskScope.LIST`: masked where the value is written inside a JSON array at any depth - a list or a page answer, a list held by a single answer (a company's contacts inside the company's answer) - and in the export (`POST .../export`, CSV and .xlsx); over GraphQL alike, inside a list of the answer. One row's answer (`GET .../{id}`, the answer of a create or an update) shows it plain. `ALWAYS` is the default. `LIST` is presentation, not access control: whoever may read one row sees the value plain - use `@access` for who may read. A value your own code turns into a tree first (`valueToTree`, `convertValue` of a single row) is decided then: plain, even if you put the tree into a list later.
 - The round trip: the update compares what is sent back with the stored value masked by the same function the answer used - `Masks.of(dto.getClass(), "field")`, which reads the DTO field's own `@Mask` - whatever the scope, since a row of a list sent back carries masked text. `@Mask(MaskType.X)` alone keeps the generated `MaskType.X.apply(...)`, so a project that uses no option generates what it did. The answer, the export and the update mask with one function, `Masks.of(Mask)`.
 - An option the shape does not read (`head` on `PHONE`, `keep` on `DIGITS`, any shape option beside `using`) or a negative number is a DSL warning naming the field; the build goes on, and the runtime reads a negative number as 0.
 
@@ -737,13 +739,14 @@ config:
   jsonview: auto  # false (default) | true | auto
 ```
 
-- **Purpose**: control the visibility of DTO fields with Jackson @JsonView
+- **Purpose**: control which DTO fields a create, an update and the answers have, with Jackson @JsonView. For one entity or DTO, write `@jsonview` on its meta line instead
 - **Default**: `false`
 - **Allowed values**: `false`, `true`, `auto`
 - **Description**:
   - `false`: disabled (default). It is enabled only when you set `@jsonview` on an individual entity/dto
   - `true`: manual mode. DTO fields need the `@view` annotation
   - `auto`: automatic mode. Visibility is inferred from the existing annotations (@id, @genid, @jpa:CreatedDate and so on)
+  - `true` and `auto` name the views on the controllers, so `spring.jackson.mapper.default-view-inclusion=true` is required; `@jsonview` on a meta line needs no setting
 
 **Example**:
 ```yaml
@@ -891,7 +894,7 @@ config:
   `@template(...)` and the entity's `@extend(...)` - not the classes your own code imports (a listener of another context's
   event, `elasticore-dsl-guide.md` 8). If two domains have the same name, it cannot tell which one is meant, so it does not check
   (the loader warns: a type name is unique across domains - rename one). The 3.0 rule engine (`elcore3`) checks before generation, and on failure it reports all problems at once and then stops the build.
-  The 2.x generator (`elcore`) does not read `context:`.
+  The 2.x generator does not read `context:`.
 - **Context map**: if any domain has `context:`, `blueprint/context-map.md` is created (a Mermaid diagram -
   GitHub shows it as it is). Arrows go from the side that is used (upstream) to the side that uses it, labeled with the type and event names that cross.
   `catalog`, `shop` and `billing` of `elasticore-template-ddd` are the example (`billing` receives `shop:OrderPlaced`).
@@ -926,6 +929,7 @@ config:
   the scalars `Long`, `BigDecimal`, `Date`, `DateTime`, `Money` and so on follow the class. Then every `.graphqls` under `graphql/` -
   your own files too - is built into one schema; if it does not build, the build stops with the file and the reason.
   A search input (`members(search)`) leaves out a property whose input type would clash with another class's (`RoleInput` of `Role` and of `RoleDTO`), and says so; the REST search takes it.
+- What REST does not show, GraphQL does not either: a masked field (`@Mask`, a value object's too) is answered masked, and one without the read view (`@view`) is no field of the type. A field you answer with a `@SchemaMapping` of your own is yours to mask.
 - Refusals are GraphQL errors with the REST status and code in `extensions`: `NOT_FOUND` 404, `FORBIDDEN` 403, `BAD_REQUEST` 400,
   `CONFLICT` 409 (a duplicate, a stale version, a state that does not allow the command), `UNPROCESSABLE` 422. A refusal of
   the database or MongoDB says only its kind - code `unique`, `referenced`, `required`, `check`, `conflict` or `stale`, with
@@ -967,11 +971,11 @@ unit test; `"true"` keeps its meaning, and a model without `"contract"` generate
 | The DSL says | The test |
 |---|---|
 | a move of `states:` | allowed from each state it lists: 2xx, the state moved, a `@stamp` of the state entered set; refused from each other state a row can reach: 409 `state.<Entity>.<field>.<command>`. A new row starts in `initial`. A parameter of the command named as the field that holds a reference's key, of its type (`boardId` of `board: Board`), is sent the key of a row the test makes first, as a row that needs one makes it |
-| `!` (required) | sent as null: 400, the field, `NotNull` |
+| `!` (required) | sent as null: 400, the field, `NotNull` - not a field with a `@default`, which a create may leave out |
 | `string(n)`, `@length` | n characters pass, n + 1 are refused: 400 `Size` (and the least length, where one is given) |
 | `@min`, `@max` | the bound passes, one step past it is refused: 400 `Min` / `Max` (`DecimalMin` / `DecimalMax` on a decimal) |
 | `@pattern` | a value made from the expression - checked with it - passes, one that does not match is refused: 400 `Pattern`. A password's rule - `^` then lookaheads `(?=.*X)`: a value with a character of each X passes, one that matches the rest but misses one is refused |
-| `@notblank`, `@email` | text passes, blank text (`"   "`) is refused: 400 `NotBlank`; an address passes, the address without its `@` is refused: 400 `Email` |
+| `@notblank`, `@email` | text passes, blank text (`"   "`) is refused: 400 `NotBlank` (`Pattern` on a field with a `@default`); an address passes, the address without its `@` is refused: 400 `Email` |
 | `@past`, `@future` | on a date, a datetime or a timestamp: a year ago (from now) passes; past now the other way is refused - a date by two days (a midnight during the request leaves it past), a datetime or timestamp by one: 400 `Past` / `Future` (`PastOrPresent`, `FutureOrPresent`), read from the clock when the test runs |
 | `@minsize(n)` | n members pass, n - 1 are refused: 400 `Size` |
 | `@invariant` | `price > 0`, `items.size > 0`, `notNull`, `notEmpty`: the boundary passes, one past it is refused: 422 `invariant.<Entity>.<rule>` |
@@ -1169,7 +1173,7 @@ config:
   nestedRows: public       # keep 3.0's default: a nested DTO only of an entity anyone may read (default from 3.1: readers)
 ```
 
-- `readers` (the default from 3.1; 3.0's opt-in, issue 321) - the whole row of another entity (a nested DTO, `product: Product @dtype(ProductDTO)`) is
+- `readers` (the default from 3.1; 3.0's opt-in, issue 321) - the whole row of another entity (a nested DTO, `product: Product @dtype(ProductDTO)`, or a list of them; of this domain or another) is
   carried when everyone who may read the holder may also read that entity (`read=MANAGER` carries `read=MANAGER`, `read=user` carries `read=user`, nothing carries `owner`).
   It is in what a read answers (read one, search, export) and sorts; create, update, a command, `me()` and sign-in answer it as `null` (the CoreService's
   `withoutCarriedRows`); a row a request sends never writes the referenced one. A 3.0 project that said `nestedRows: readers` keeps it; the line can go.
@@ -1732,7 +1736,17 @@ elasticore {
 
 **The Oracle version** (`oracleVersion = 23`): from Oracle 23 a boolean is a `BOOLEAN` column there, as Hibernate's `OracleDialect` maps it from that version; with `NUMBER(1)` on 23, `ddl-auto=validate` fails (`found [number (Types#NUMERIC)], but expecting [boolean (Types#BOOLEAN)]`). Below 23, and when it is not set - the default - a boolean stays `NUMBER(1)`, so nothing changes for a project that does not say it. Set it to the Oracle the tables run on: below 23 there is no `BOOLEAN` type. It changes only the boolean and only Oracle's DDL, once for the project (a domain's env.yml does not change it), and the schema file then says `for Oracle 23 or later`. The migration state records it, so setting it over Oracle tables already there is a migration of Oracle's alone, for **review**: Oracle changes a column's type only while the column is empty (ORA-01439), so each boolean column is added again as `BOOLEAN`, its values copied (1 is TRUE, 0 FALSE, an empty one stays empty), the old column dropped and the new one given its name; its `NOT NULL`, the indexes it is in and its comment are made again. It runs on the rows already there: check them, then uncomment it. A MyBatis domain binds a boolean as `jdbcType=BOOLEAN`, which the Oracle driver (ojdbc11 23) writes and reads with either column.
 
-**An ERD of the tables** (`./gradlew elcoreErd`): the task writes the tables the DDL is written for as [ChartDB](https://chartdb.io) diagrams, one for each database of `databases` - `build/elasticore/erd/{project}/{db}.json`, and `build/elasticore/erd/{domain}/{db}.json` for a domain with `ddl.separate: true` - which ChartDB opens with its JSON import. Each is written from the schema that database's DDL is written from, in that database's types, so its tables, columns, keys and foreign keys are the DDL's - join, audit, outbox and blind-index tables, table prefixes, the parent of a JOINED hierarchy and the columns of an embedded value included - and it follows `ddl {}` and each domain's `ddl` in env.yml with no setting of its own; a project that names no database gets one PostgreSQL diagram. No enum or composite type is drawn, as the DDL has none. Each domain is an area, and a relationship goes as ChartDB's do: from the table referenced to the table that holds the key. Run it after the code is generated (`elcore3`): like `elcoreDdl`, it reads the JPA tables off the entity sources. It writes no DDL and no migration, and a build that does not run it writes no diagram. The diagram is an output - the model is not read from it - and it is in the build directory, so there is nothing to commit. Since: 3.1
+**An ERD of the tables** (`./gradlew elcoreDdl --erd`): writes the tables the DDL is written for as [ChartDB](https://chartdb.io)
+diagrams, which ChartDB opens with its JSON import. Run it after the code is generated (`elcore3`). Since: 3.1
+
+- **Where**: `build/elasticore/erd/{project}/{db}.json`, one for each database of `databases`, and
+  `build/elasticore/erd/{domain}/{db}.json` for a domain with `ddl.separate: true`. A project that names no database gets
+  one PostgreSQL diagram. It is an output in the build directory: there is nothing to commit, and the model is not read from it.
+- **What**: the DDL's tables, in that database's types - join, audit, outbox and blind-index tables, table prefixes, the
+  parent of a JOINED hierarchy and the columns of an embedded value included. It follows `ddl {}` and each domain's `ddl`
+  in env.yml with no setting of its own. No enum or composite type is drawn, as the DDL has none.
+- **How it is drawn**: each domain is an area, and a relationship goes from the table referenced to the table that holds the key.
+- With `--erd` the task writes no DDL and no migration.
 
 **What is produced** (`src/main/resources/`)
 
@@ -1775,12 +1789,36 @@ Dependencies: `spring-boot-starter-flyway` (Boot 4; for Boot 3 it is `org.flyway
 
 A change that needs review also appears in the build log as `REVIEW`. Uncomment it (or add SQL that moves the data) and commit.
 
+**One migration for a working session** (`./gradlew elcoreDdl --squash`): every build that finds a table changed writes a
+migration, so a session of trying things out - a continuous build (`-t`) above all - leaves one for each step. Before you
+commit, this makes the ones not committed yet into one for each DB. Since: 3.1
+
+```text
+V..181416__add_order_memo.sql                      not committed: memo added,
+V..181459__add_order_remark_and_change_order.sql   then renamed to remark
+        ./gradlew elcoreDdl --squash
+V..183010__add_order_remark.sql                    one, and no memo in it
+```
+
+- It compares the `schema-state.json` of the last commit with the one on disk. A column added and taken out again on the way is
+  in neither, so it is in no migration; a session that ends where it began leaves no file.
+- **Only what git's last commit does not have.** A committed migration may have run on another database, and Flyway refuses a
+  history whose files changed. So run it before you commit, after a build: a step committed on the way stays a file of its own.
+- Commit the migrations and `schema-state.json` together. Where only one of them is in the last commit (`git commit -a`
+  leaves a new file out), or a committed migration comes after an open one, it stops and says so. Files already staged are
+  staged again after it (`git add`).
+- **Your edits are safe.** An uncommitted migration you edited, or wrote yourself, stops it: it is named, with what to do, and
+  nothing is changed. The replaced files are copied to `build/elasticore/ddl/squashed/`.
+- **A development DB that Flyway migrated has to be made again**, since it ran the replaced files (`Detected applied
+  migration not resolved locally`). With `ddl-auto: create-drop` there is nothing to do.
+- It needs a git repository, and works the same for JPA and MyBatis, Java and Kotlin, and with `output = 'v2'`.
+
 **A build that would break the history fails** - it does not write that history's migration and state file, and it states the reason (`db/schema-*.sql` is regenerated as usual).
 
 | Situation | What to do |
 |---|---|
 | There are migrations but no `schema-state.json` | Restore the state file from version control |
-| You turn it on for the first time in a project that already has a hand-written Flyway history | Check that the DB equals the current model, then run `./gradlew elcore -PddlBaseline` once - it writes only the state with the current model, without a first migration. It is the same whether the history is in `db/migration/{db}/` or directly under Spring Boot's default location `db/migration` - if you turn it on without a baseline, the build stops (because a first migration written in a folder below it would recreate all tables) |
+| You turn it on for the first time in a project that already has a hand-written Flyway history | Check that the DB equals the current model, then run `./gradlew build -PddlBaseline` once - it writes only the state with the current model, without a first migration. It is the same whether the history is in `db/migration/{db}/` or directly under Spring Boot's default location `db/migration` - if you turn it on without a baseline, the build stops (because a first migration written in a folder below it would recreate all tables) |
 | More than one DB in the history in the default location | The build stops - `classpath:db/migration` reads all folders below it and runs the migrations of other DBs on one DB. Move the history to `db/migration/{db}/` for each DB, set `locations` to `classpath:db/migration/{vendor}`, then `-PddlBaseline` |
 | `schema-state.json` cannot be read (merge conflict markers) | Two branches each wrote migrations. Keep both sets of migrations, take the later one's state, and build again |
 | You put back a DB that you had removed from `databases` | Bring that DB folder's history up to the current model by hand, then add that DB to `databases` in the state file |
@@ -1796,7 +1834,7 @@ changing a column is review only in the SQL Server migration; in other DBs the c
 Foreign keys and indexes that a migration creates after the takeover have the right names, so they run as they are. A DB added to `databases` after baseline
 is also created by `init` with the model's names, so that DB's migrations run as they are (`takenOverOn` in the state lists the DBs that were taken over). A state started with `-PddlBaseline` before this feature (up to 3.0.261030-rc6)
 has no taken-over names - when the DB equals the current model, delete `schema-state.json` and run
-`./gradlew elcore -PddlBaseline` once more, and they are recorded.
+`./gradlew build -PddlBaseline` once more, and they are recorded.
 
 **Different per domain** - override only what you need in that domain's `env.yml`.
 
@@ -1820,7 +1858,7 @@ entities edited by the developer and hand-written entities (outbox etc.) are inc
 reflect `@Size` and `@NotNull` too. It also writes the audit tables of Envers (`@Audited`) and `revinfo` - its `rev` an identity column on H2 and SQL Server, `revinfo_seq` on PostgreSQL and Oracle, as Hibernate numbers it - and reads settings such as
 `audit_table_suffix` in `application.yml`. In a project that keeps 2.x code (`output = 'v2'`), the `elcoreDdl` task writes after `elcore`, and before `processResources` only when the build generates before it compiles (`generateBeforeCompile`, on by default).
 Since the tables are read from the generated sources, `elcoreDdl` run before the code is generated (a fresh checkout whose generated
-sources are git-ignored) stops the build and names the entities with no source, or with no column read - run `elcore3` (or `elcore`) first.
+sources are git-ignored) stops the build and names the entities with no source, or with no column read - run `elcore` first.
 A field whose type does not resolve (a typo such as `pinnedMemo: PinnedKind`) has no column: while the migration history (`schema-state.json`) holds that column, no migration is written and the state is left as it is - a warning names the field - so the column is not dropped now and added again once the type is fixed. `schema-{db}.sql` is written as the model is read.
 
 Verification: CI checks every time that the four JPA samples of ElastiCORE (2.x, hexagonal, Kotlin, pet store) start with Hibernate
@@ -1985,7 +2023,7 @@ or refresh remote DSL URLs for only specific domains.
 
 ### 12.1 Required Gradle setup
 
-You must pass the `-Pdomain` option in the `elcore` task of your project's `build.gradle`.
+The Gradle plugin passes it. In an `elcore` task written by hand in `build.gradle`, pass the `-Pdomain` option yourself.
 Add the following 3 lines, the same pattern as the existing `-Pmode` forwarding:
 
 ```groovy
@@ -2018,7 +2056,7 @@ Only the `hr` and `bbs` domains are processed.
 ```bash
 ./gradlew elcore -Pmode=valid -Pdomain=hr
 ```
-Only the `hr` domain runs DSL validation, and the build fails on a validation error.
+Only the `hr` domain runs DSL validation, and the build fails on a validation error. (2.x code only: the check of the 3.0 code reads the whole project and refuses `-Pdomain`.)
 
 ### 12.3 Details
 

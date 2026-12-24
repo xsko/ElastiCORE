@@ -4,6 +4,7 @@ import graphql.schema.idl.RuntimeWiring;
 import graphql.schema.idl.SchemaGenerator;
 import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
+import io.elasticore.springboot3.mask.MaskedParts;
 
 import java.beans.BeanInfo;
 import java.beans.IntrospectionException;
@@ -346,7 +347,9 @@ public final class GraphQlSchemaWriter {
                         + " - the REST search takes it");
                 continue;
             }
-            String ref = ref(t, input, raw.getSimpleName() + "." + pd.getName());
+            String ref = !input && MaskedParts.whole(GraphQlMasks.of(raw, pd.getName())) != null
+                    ? maskedRef(t)
+                    : ref(t, input, raw.getSimpleName() + "." + pd.getName());
             if (ref != null) def.fields.put(pd.getName(), ref);
         }
         if (def.fields.isEmpty()) {
@@ -354,6 +357,13 @@ public final class GraphQlSchemaWriter {
                     + (input ? "input (a setter, or a field with a getter)" : "type (a getter)") + " can be made of");
         }
         return name;
+    }
+
+    /** A masked value is answered as text, whatever its type: asterisks stand in a number's place. */
+    private static String maskedRef(Type type) {
+        Class<?> raw = rawClass(type);
+        boolean list = raw != null && (raw.isArray() || Iterable.class.isAssignableFrom(raw));
+        return list ? "[" + GraphQlTypes.STRING + "]" : GraphQlTypes.STRING;
     }
 
     /**

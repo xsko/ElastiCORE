@@ -16,7 +16,7 @@ entity:
       catId: long @id @sequence
       name: string(100)! @search(like)
       description: text
-      sortOrder: int @default(0) @min(0) @max(999)
+      sortOrder: int! @default(0) @min(0) @max(999)
       active: boolean @default(true)
       # @searchFlag: topLevel=true finds the categories without a parent, false the ones with one
       parentCategory: Category @ManyToOne @searchFlag(topLevel, isNull)
@@ -59,7 +59,7 @@ entity:
       email: string(100)! @search(eq)
       phone: string(20) @editable @env:maskphone
       dateOfBirth: date @search(between)
-      loyaltyPoints: long @default(0) @min(0)
+      loyaltyPoints: long! @default(0) @min(0)
       customerType: CustomerType @search(eq)
       billingAddress: Address @Embedded @editable
       vipProfile: VipProfile @OneToOne @cascade(ALL) @dtype(VipProfileDTO)

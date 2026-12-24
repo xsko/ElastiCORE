@@ -120,6 +120,69 @@ public class GenerationExitTest {
         assertFalse(r.log.contains("[ERROR]"), r.log);
     }
 
+    /**
+     * A project whose sources are the 3.0 code: the 2.x generator - a task written by hand, @ElastiCore on a class -
+     * wrote over every one of them, the developer's edits included, and ended 0. Refused now, in every mode that reads
+     * the model; -Delasticore.rules.v2=true (output = 'v2', -Pv2) is the choice to go back.
+     */
+    @Test
+    public void the2xGeneratorDoesNotWriteOverThe30Code() throws Exception {
+        File project = project(model("C,Cancelled"));
+        assertEquals(0, rulesRun(project, new ByteArrayOutputStream(), false));
+        File service = new File(project, "src/main/java/io/acme/shop/service/PurchaseOrderService.java");
+        String edited =
+                new String(Files.readAllBytes(service.toPath()), StandardCharsets.UTF_8) + "// the developer's own\n";
+        Files.write(service.toPath(), edited.getBytes(StandardCharsets.UTF_8));
+
+        File parent = Files.createTempDirectory("elcore-exit-parent").toFile();
+        projects.add(parent);
+        Result[] refused = {
+            extractInItsOwnJvm(project),
+            extractInItsOwnJvm(project, "valid"),
+            // One module of several, the build's root without a base of its own.
+            extractInItsOwnJvm(
+                    project,
+                    "default",
+                    "-Delasticore.modules=" + project.getAbsolutePath(),
+                    "-Delasticore.base.path=" + parent.getAbsolutePath())
+        };
+        for (Result r : refused) {
+            assertEquals(1, r.exit, r.log);
+            assertTrue(r.log.contains("[ERROR] This project holds the 3.0 code ("), r.log);
+            assertTrue(r.log.contains("./gradlew elcore of the io.elasticore plugin"), r.log);
+            assertFalse(r.log.contains("\tat "), r.log);
+            assertEquals(edited, new String(Files.readAllBytes(service.toPath()), StandardCharsets.UTF_8));
+        }
+        // What the annotation processor calls: its compile error is this message.
+        IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class, () -> extractInThisJvm(project));
+        assertTrue(thrown.getMessage().startsWith("This project holds the 3.0 code ("), thrown.getMessage());
+
+        Result back = extractInItsOwnJvm(project, "default", "-Delasticore.rules.v2=true");
+        assertEquals(0, back.exit, back.log);
+        String twoX = new String(Files.readAllBytes(service.toPath()), StandardCharsets.UTF_8);
+        assertTrue(twoX.startsWith("//ecd:"), twoX);
+    }
+
+    /** A TypeScript client in the base says nothing of the server, which may be 2.x's; a base not readable does. */
+    @Test
+    public void theBaseOfAClientAloneIsNotThe30Server() throws Exception {
+        File project = project(model("C,Cancelled"));
+        assertFalse(RulesGenRunner.holdsV3Code(project.getAbsolutePath()));
+        GeneratedCache cache = GeneratedCache.load(project);
+        cache.put("src/main/ts/shop/PurchaseOrderDTO.ts", "export interface PurchaseOrderDTO {}\n");
+        cache.save();
+        assertFalse(RulesGenRunner.holdsV3Code(project.getAbsolutePath()));
+        cache.put("src/main/kotlin/io/acme/shop/entity/PurchaseOrder.kt", "class PurchaseOrder\n");
+        cache.save();
+        assertTrue(RulesGenRunner.holdsV3Code(project.getAbsolutePath()));
+
+        Files.write(
+                new File(project, ".elasticore/generated-base.zip").toPath(),
+                "<<<<<<<".getBytes(StandardCharsets.UTF_8));
+        assertTrue(RulesGenRunner.holdsV3Code(project.getAbsolutePath()));
+    }
+
     /** 2.x is unchanged: the finding is a DSL warning, not a model check, and the warning ends the run 1. */
     @Test
     public void the2xGeneratorWarnsAndEndsOne() throws Exception {
@@ -185,18 +248,21 @@ public class GenerationExitTest {
         return extractInItsOwnJvm(project, "default");
     }
 
-    private static Result extractInItsOwnJvm(File project, String mode) throws Exception {
+    private static Result extractInItsOwnJvm(File project, String mode, String... properties) throws Exception {
         File log = new File(project, "gen.log");
-        Process p = new ProcessBuilder(
-                        new File(new File(System.getProperty("java.home"), "bin"), "java").getPath(),
-                        "-Xmx256m",
-                        "-Dfile.encoding=UTF-8",
-                        "-Dmode=" + mode,
-                        "-Delasticore.base.path=" + project.getAbsolutePath(),
-                        "-cp",
-                        System.getProperty("java.class.path"),
-                        ModelExtractor.class.getName(),
-                        new File(project, "src/main/java").getAbsolutePath())
+        List<String> command = new ArrayList<String>(java.util.Arrays.asList(
+                new File(new File(System.getProperty("java.home"), "bin"), "java").getPath(),
+                "-Xmx256m",
+                "-Dfile.encoding=UTF-8",
+                "-Dmode=" + mode,
+                "-Delasticore.base.path=" + project.getAbsolutePath()));
+        command.addAll(java.util.Arrays.asList(properties));
+        command.addAll(java.util.Arrays.asList(
+                "-cp",
+                System.getProperty("java.class.path"),
+                ModelExtractor.class.getName(),
+                new File(project, "src/main/java").getAbsolutePath()));
+        Process p = new ProcessBuilder(command)
                 .directory(project)
                 .redirectErrorStream(true)
                 .redirectOutput(log)

@@ -52,26 +52,27 @@ public class MyBatisServiceFileRules implements CodeRules {
         FieldSpec pk = e.pkField();
 
         c.var("persistence", "mybatis")
-         .var("packageName", e.pkg("service"))
-         .var("entityPackageName", e.pkg("entity"))
-         .var("dtoPackageName", e.pkg("dto"))
-         .var("repositoryPackageName", e.pkg("repository"))
-         .var("entityClassName", e.getName())
-         .var("className", "%sCoreService", e.getName())
-         .var("domainName", e.domainClassName())
-         .var("mapperName", "%sMapper", e.domainClassName())
-         .var("repositoryClassName", "%sRepository", e.getName())
-         .var("dtoClassName", "%sDTO", e.getName())
-         .var("keyDtoClassName", "%sKeyDTO", e.getName())
-         .var("searchDTOClassName", e.searchDtoClassName())
-         .var("searchResultDTOClassName", searchResultDto)
-         .var("toSearchListMappingName", hasCustomResult ? "to" + searchResultDto : "toDTO")
-         .var("isSkipNull", String.valueOf(isSkipNull))
-         .var("cmdRef", repository)
-         .var("qryRef", repository)
-         .var("ownerArg", "null")
-         .var("validateUpdate", isSkipNull
-                 ? "BeanValidation.validatePresent(dto)" : "BeanValidation.validate(dto)");
+                .var("packageName", e.pkg("service"))
+                .var("entityPackageName", e.pkg("entity"))
+                .var("dtoPackageName", e.pkg("dto"))
+                .var("repositoryPackageName", e.pkg("repository"))
+                .var("entityClassName", e.getName())
+                .var("className", "%sCoreService", e.getName())
+                .var("domainName", e.domainClassName())
+                .var("mapperName", "%sMapper", e.domainClassName())
+                .var("repositoryClassName", "%sRepository", e.getName())
+                .var("dtoClassName", "%sDTO", e.getName())
+                .var("keyDtoClassName", "%sKeyDTO", e.getName())
+                .var("searchDTOClassName", e.searchDtoClassName())
+                .var("searchResultDTOClassName", searchResultDto)
+                .var("toSearchListMappingName", hasCustomResult ? "to" + searchResultDto : "toDTO")
+                .var("isSkipNull", String.valueOf(isSkipNull))
+                .var("cmdRef", repository)
+                .var("qryRef", repository)
+                .var("ownerArg", "null")
+                .var(
+                        "validateUpdate",
+                        io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull));
 
         String type = syntax.nullableType(pk.typeName());
         boolean kotlin = syntax == Syntax.KOTLIN;
@@ -234,12 +235,13 @@ public class MyBatisServiceFileRules implements CodeRules {
                 methods.append(i > 0 ? ", " : "").append(syntax.getter("entity", members.get(i).name()));
             }
             methods.append("};\n    }")
-                   .append("\n\n    /**")
-                   .append("\n     * Writes the members of the entity's aggregate, which have no service of")
-                   .append("\n     * their own: every one when the entity is new (before is null), and a")
-                   .append("\n     * collection the request replaced in place of the rows it had.")
-                   .append("\n     */")
-                   .append(String.format("\n    protected void writeMembers(%s entity, Object[] before) {", entity));
+                    .append("\n\n    /**")
+                    .append("\n     * Writes the members of the entity's aggregate, which have no service of")
+                    .append("\n     * their own: every one when the entity is new (before is null), and a")
+                    .append("\n     * collection the request replaced against the rows it had - the ones it")
+                    .append("\n     * no longer holds deleted, the ones it still holds updated, new ones inserted.")
+                    .append("\n     */")
+                    .append(String.format("\n    protected void writeMembers(%s entity, Object[] before) {", entity));
             for (int i = 0; i < members.size(); i++) {
                 FieldSpec f = members.get(i);
                 FieldSpec back = MyBatisSql.backField(e, f);
@@ -247,18 +249,31 @@ public class MyBatisServiceFileRules implements CodeRules {
                 String item = target.getName();
                 String mapper = syntax.getter("helper", RuleText.uncapital(item));
                 String list = syntax.getter("entity", f.name());
-                // Replaced in place: the rows go and are written again. A member kept when
-                // deleted (@deleted) would keep its key and refuse the insert, so its live
-                // rows are removed outright here (purgeAllBy); a delete of the root keeps them.
-                String replace = io.elasticore.base.model.pub.rules.base.SoftDelete.applies(target)
-                        ? "purgeAllBy"
-                        : "deleteAllBy";
+                // Against the rows it had: one the list no longer holds is deleted, one it still holds is
+                // updated where it is, any other inserted - so a member keeps its key, its version and
+                // what no request carries.
+                String mKey = target.pkField().name();
+                String mKeyType = syntax.nullableType(target.pkField().typeName());
                 methods.append(nl)
                         .append(String.format("if (before == null || %s != before[%d]) {", list, i))
                         .append(n2)
+                        .append(String.format("java.util.Set<%s> held = new java.util.HashSet<>();", mKeyType))
+                        .append(n2)
+                        .append(String.format("if (before != null && before[%d] != null) {", i))
+                        .append(n3)
                         .append(String.format(
-                                "if (before != null) %s.%s%s(%s);",
-                                mapper, replace, RuleText.capital(back.name()), syntax.getter("entity", pk.name())))
+                                "for (Object was : (List<?>) before[%d]) held.add(%s);",
+                                i, syntax.getter("((" + item + ") was)", mKey)))
+                        .append(n3)
+                        .append(String.format("java.util.Set<%s> gone = new java.util.HashSet<>(held);", mKeyType))
+                        .append(n3)
+                        .append(String.format(
+                                "if (%s != null) for (%s m : %s) gone.remove(%s);",
+                                list, item, list, syntax.getter("m", mKey)))
+                        .append(n3)
+                        .append(String.format("for (%s key : gone) %s.deleteById(key);", mKeyType, mapper))
+                        .append(n2)
+                        .append("}")
                         .append(n2)
                         .append(String.format("if (%s != null) {", list))
                         .append(n2)
@@ -273,6 +288,23 @@ public class MyBatisServiceFileRules implements CodeRules {
                                                         .name(),
                                                 syntax.getter("entity", pk.name())))
                                         : syntax.statement(syntax.setter("m", back.name(), "entity"))));
+                StringBuilder inserted = new StringBuilder();
+                StringBuilder updated = new StringBuilder();
+                stamps(syntax, target, "m", n3 + "        ", new StringBuilder(), updated);
+                stamps(syntax, target, "m", n3 + "    ", inserted, new StringBuilder());
+                methods.append(n3)
+                        .append(String.format("    if (held.contains(%s)) {", syntax.getter("m", mKey)))
+                        .append(updated);
+                if (MyBatisSql.hasColumnsToUpdate(target)) {
+                    methods.append(n3)
+                            .append(String.format("        if (%s.update(m) == 0)", mapper))
+                            .append(n3)
+                            .append(String.format(
+                                    "            throw new OptimisticLockingFailureException(\"%s \" + %s"
+                                            + " + \" was changed by someone else; read it again\");",
+                                    item, syntax.getter("m", mKey)));
+                }
+                methods.append(n3).append("        continue;").append(n3).append("    }");
                 FieldSpec mpk = target.pkField();
                 if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
                     methods.append(n3).append(String.format("    %s", syntax.statement(syntax.setter("m", mpk.name(), "null"))));
@@ -286,10 +318,7 @@ public class MyBatisServiceFileRules implements CodeRules {
                 if (mVersion != null && !mVersion.hasDslAny("primitive", "prim")) {
                     methods.append(n3).append(String.format("    %s", syntax.statement(syntax.setter("m", mVersion.name(), "null"))));
                 }
-                // A member is inserted afresh each time: what a create stamps.
-                StringBuilder memberStamps = new StringBuilder();
-                stamps(syntax, target, "m", n3 + "    ", memberStamps, new StringBuilder());
-                methods.append(memberStamps);
+                methods.append(inserted);
                 methods.append(n3).append(String.format("    %s.insert(m);", mapper))
                        .append(n2).append("    }")
                        .append(n2).append("}")
@@ -395,7 +424,8 @@ public class MyBatisServiceFileRules implements CodeRules {
                     .append("\n\n    /**")
                     .append("\n     * Writes the members of the entity's aggregate, which have no service of")
                     .append("\n     * their own: every one when the entity is new (before is null), and a")
-                    .append("\n     * collection the request replaced in place of the rows it had.")
+                    .append("\n     * collection the request replaced against the rows it had - the ones it")
+                    .append("\n     * no longer holds deleted, the ones it still holds updated, new ones inserted.")
                     .append("\n     */")
                     .append(String.format(
                             "\n    protected open fun writeMembers(entity: %s, before: Array<Any?>?) {", entity));
@@ -405,17 +435,29 @@ public class MyBatisServiceFileRules implements CodeRules {
                 EntitySpec target = e.related(f.coreItemType());
                 String mapper = syntax.getter("helper", RuleText.uncapital(target.getName()));
                 String list = syntax.getter("entity", f.name());
-                // As in Java: a member kept when deleted (@deleted) is purged when replaced.
-                String replace = io.elasticore.base.model.pub.rules.base.SoftDelete.applies(target)
-                        ? "purgeAllBy"
-                        : "deleteAllBy";
+                // As in Java: against the rows it had, so a member that stays keeps its row.
+                FieldSpec mpk = target.pkField();
+                String item = target.getName();
+                String mKey = syntax.getter("m", mpk.name());
                 FieldSpec backId = MyBatisSql.joinedBy(target, back);
                 methods.append(nl)
                         .append(String.format("if (before == null || %s !== before[%d]) {", list, i))
                         .append(n2)
+                        .append(String.format("val held = HashSet<%s>()", syntax.typeName(mpk.typeName())))
+                        .append(n2)
+                        .append("if (before != null) {")
+                        .append(n3)
                         .append(String.format(
-                                "if (before != null) %s.%s%s(%s)",
-                                mapper, replace, RuleText.capital(back.name()), syntax.getter("entity", pk.name())))
+                                "for (was in before[%d] as? List<*> ?: emptyList<Any>()) %s?.let { held.add(it) }",
+                                i, syntax.getter("(was as " + item + ")", mpk.name())))
+                        .append(n3)
+                        .append("val gone = HashSet(held)")
+                        .append(n3)
+                        .append(String.format("for (m in %s ?: emptyList()) gone.remove(%s)", list, mKey))
+                        .append(n3)
+                        .append(String.format("for (key in gone) %s.deleteById(key)", mapper))
+                        .append(n2)
+                        .append("}")
                         .append(n2)
                         .append(String.format("for (m in %s ?: emptyList()) {", list))
                         .append(n3)
@@ -423,7 +465,23 @@ public class MyBatisServiceFileRules implements CodeRules {
                                 backId != null
                                         ? syntax.setter("m", backId.name(), syntax.getter("entity", pk.name()))
                                         : syntax.setter("m", back.name(), "entity"));
-                FieldSpec mpk = target.pkField();
+                StringBuilder inserted = new StringBuilder();
+                StringBuilder updated = new StringBuilder();
+                stamps(syntax, target, "m", n3 + "    ", new StringBuilder(), updated);
+                stamps(syntax, target, "m", n3, inserted, new StringBuilder());
+                methods.append(n3)
+                        .append(String.format("if (%s in held) {", mKey))
+                        .append(updated);
+                if (MyBatisSql.hasColumnsToUpdate(target)) {
+                    methods.append(n3)
+                            .append(String.format("    if (%s.update(m) == 0)", mapper))
+                            .append(n3)
+                            .append(String.format(
+                                    "        throw OptimisticLockingFailureException(\"%s \" + %s"
+                                            + " + \" was changed by someone else; read it again\")",
+                                    item, mKey));
+                }
+                methods.append(n3).append("    continue").append(n3).append("}");
                 if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
                     methods.append(n3).append(syntax.setter("m", mpk.name(), "null"));
                 }
@@ -438,10 +496,7 @@ public class MyBatisServiceFileRules implements CodeRules {
                 if (mVersion != null && !mVersion.hasDslAny("primitive", "prim")) {
                     methods.append(n3).append(syntax.setter("m", mVersion.name(), "null"));
                 }
-                // A member is inserted afresh each time: what a create stamps.
-                StringBuilder memberStamps = new StringBuilder();
-                stamps(syntax, target, "m", n3, memberStamps, new StringBuilder());
-                methods.append(memberStamps);
+                methods.append(inserted);
                 methods.append(n3)
                         .append(String.format("%s.insert(m)", mapper))
                         .append(n2)

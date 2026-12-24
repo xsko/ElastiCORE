@@ -111,6 +111,9 @@ public class MyBatisDddRules implements CodeRules {
         c.template("mybatis_port_service");
         c.slot("deriveBeforeSave");
         for (String slot : io.elasticore.base.model.pub.rules.base.HtmlRules.SLOTS) c.slot(slot);
+        // The adapter draws a @genid itself, just before it writes the row: here only a key the database generates is
+        // cleared.
+        if (MyBatisSql.genIdExpression(e.pkField()) != null) c.var("createIdReset", "");
         String root = e.getName();
         c.var("readBackOpen", "readBack(").var("readBackClose", ")");
         if (c.syntax() == Syntax.KOTLIN) {

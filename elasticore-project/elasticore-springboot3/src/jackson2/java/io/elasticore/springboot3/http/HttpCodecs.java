@@ -25,6 +25,7 @@ import org.springframework.util.MultiValueMap;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Iterator;
 
 /**
@@ -54,6 +55,18 @@ final class HttpCodecs {
             .setNodeFactory(new JsonNodeFactory(true))
             .setAnnotationIntrospector(new WriteOnlyAsReadWrite());
 
+    /**
+     * What a GET's query is read from: the JSON's names and values, a date as text. A WRITE_ONLY property stays out,
+     * as the JSON leaves it out: an address is logged where a body is not, and a password has no place in it.
+     */
+    private static final ObjectMapper QUERY = JSON.copy()
+            .registerModule(new JavaTimeModule())
+            .registerModule(new Jdk8Module())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
+            .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+            .setNodeFactory(new JsonNodeFactory(true));
+
     /** Writes a form value's JSON text, a decimal in plain digits: a money of 12350 is 12350, not 1.235E+4. */
     private static final ObjectWriter FORM_TEXT = FORM.writer().with(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN);
 
@@ -81,6 +94,36 @@ final class HttpCodecs {
         for (Iterator<String> names = tree.fieldNames(); names.hasNext(); ) {
             String name = names.next();
             add(form, name, tree.get(name));
+        }
+    }
+
+    /**
+     * Adds a query parameter for each property the JSON of a GET's object holds, as a form field is added: a list is
+     * one parameter for each element, and null is no parameter. A value with no property names is refused. An object
+     * inside the object has no query form: it is refused, or left out where the caller always left it out.
+     */
+    static void addQueryParams(MultiValueMap<String, String> query, Object source, boolean leaveOutObjects) {
+        JsonNode tree = QUERY.valueToTree(source);
+        if (!tree.isObject()) {
+            throw new IllegalArgumentException("A GET sends its object as query parameters, and "
+                    + source.getClass().getName() + " has no named values. Put it in a DTO.");
+        }
+        for (Iterator<String> names = tree.fieldNames(); names.hasNext(); ) {
+            String name = names.next();
+            addQueryParam(query, name, tree.get(name), leaveOutObjects);
+        }
+    }
+
+    private static void addQueryParam(
+            MultiValueMap<String, String> query, String name, JsonNode value, boolean leaveOutObjects) {
+        for (JsonNode element : value.isArray() ? value : Collections.singletonList(value)) {
+            if (!element.isObject() && !element.isArray()) {
+                add(query, name, element);
+            } else if (!leaveOutObjects) {
+                throw new IllegalArgumentException("A GET sends its object as query parameters, and '" + name
+                        + "' holds an object or a nested list."
+                        + " Send it with @post, or as fields of the DTO itself.");
+            }
         }
     }
 

@@ -64,7 +64,24 @@ entity:
       qty: int
       # Markup on a member: the order's service cleans it with the order.
       note: html
+      # An update changes the line an entry names by its key where it stands: what no request carries, and a text shown
+      # masked and sent back so, stay (OrderMembersTest).
+      packedBy: string(20) @readonly
+      contact: string(100) @env:maskemail
+      gifts: List<LineGift> @OneToMany(mappedBy="line") @dtype(List<LineGiftDTO>)
+
+  # A member of a member, in the same document and by the same rules.
+  LineGift:
+    meta: entity -- gift packed with a line
+    fields:
+      giftId: long @id @sequence
+      line: OrderLine @ManyToOne
+      text: string(50)
+      packedBy: string(20) @readonly
 
 dto:
   OrderLineDTO:
     meta: dto @template(OrderLine)
+
+  LineGiftDTO:
+    meta: dto @template(LineGift)

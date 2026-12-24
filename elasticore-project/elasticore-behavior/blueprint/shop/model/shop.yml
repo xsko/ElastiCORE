@@ -1,0 +1,170 @@
+entity:
+  Address:
+    meta: entity @embeddable -- a value object with a masked part
+    fields:
+      city: string(50)
+      tel:  string(20) @env:maskphone
+
+  Goods:
+    meta: entity @root @editable @expose(20) -- defaults, dates, a masked field
+    fields:
+      goodsId: long @id @sequence
+      name:    string(50)!
+      price:   int
+      stock:   int! @default(5)
+      active:  boolean @default(true)
+      soldOn:  date @search(between)
+      soldAt:  datetime @search(between)
+      tel:     string(20) @env:maskphone
+      version: long @jpa:Version
+
+  Order:
+    meta: entity @root @expose(20) @table(orders) -- members with generated keys
+    fields:
+      orderId: long @id @sequence
+      memo:    string(100) @editable
+      phone:   string(20) @editable @env:maskphone
+      home:    Address @Embedded @editable
+      lines:   List<OrderLine> @OneToMany(mappedBy="order") @dtype(List<OrderLineDTO>) @editable
+
+  OrderLine:
+    meta: entity @aggregate(Order) @dto
+    fields:
+      lineId:   long @id @sequence
+      order:    Order @ManyToOne
+      goods:    Goods @ManyToOne
+      quantity: int
+      price:    int @snapshot(goods.price)
+      tel:      string(20) @env:maskphone
+
+  Plan:
+    meta: entity @root @editable @expose(20) -- members whose keys the request gives
+    fields:
+      planNo: string(20) @id
+      title:  string(100)
+      steps:  List<PlanStep> @OneToMany(mappedBy="plan") @dtype(List<PlanStepDTO>) @editable
+
+  PlanStep:
+    meta: entity @aggregate(Plan) @dto
+    fields:
+      stepNo: string(20) @id
+      plan:   Plan @ManyToOne
+      text:   string(100)
+
+  Note:
+    meta: entity @root @editable @expose(20) @owner(writerId) @access(read=owner, create=user, update=owner, delete=owner) -- the writer is whoever is signed in
+    fields:
+      noteId:   long @id @sequence
+      writerId: long @readonly
+      text:     string(200)
+
+  Report:
+    meta: entity @root @editable @expose(20) @access(read=MANAGER, create=public) -- read by managers only
+    fields:
+      reportId: long @id @sequence
+      text:     string(200)
+      board:    Board @ManyToOne
+
+  Board:
+    meta: entity @root @editable @expose(20) @access(read=public, create=public, update=public) -- read by anyone, and has reports
+    fields:
+      boardId: long @id @sequence
+      title:   string(100)
+      reports: List<Report> @OneToMany(mappedBy="board") @dtype(List<ReportDTO>)
+
+  Ticket:
+    meta: entity @root @editable @expose(20) @access(read=user, create=user, update=user) -- names a row of another domain
+    fields:
+      ticketId: long @id @sequence
+      title:    string(100)
+      member:   Member @ManyToOne
+
+  Kit:
+    meta: entity @root @editable @expose(20) -- its own fields say no view, its parts' do
+    fields:
+      kitId: long @id @sequence
+      name:  string(50)
+      parts: List<KitPart> @OneToMany(mappedBy="kit") @dtype(List<KitPartDTO>)
+
+  KitPart:
+    meta: entity @aggregate(Kit) @dto @jsonview -- what a create reads of it and what an update does
+    fields:
+      partId:   long @id @sequence
+      kit:      Kit @ManyToOne
+      label:    string(50)
+      serialNo: string(20)! @view(create,read)
+      checked:  string(20) @view(update,read)
+      turns:    int! @primitive @view(create,read)
+
+  Pass:
+    meta: entity @root @editable @expose(20) @jsonview @dynamicupdate(false) -- an update is asked for the whole of it
+    fields:
+      passId: long @id @sequence
+      name:   string(50)!
+      pin:    string(20)! @view(create,read)
+
+  Closed:
+    meta: entity @root @editable @expose(20) @access -- nothing is opened
+    fields:
+      closedId: long @id @sequence
+      text:     string(100)
+
+  Kept:
+    meta: entity @abstract -- what a service guards, inherited
+    fields:
+      pin:    string(255) @password
+      grade:  string(20) @access(admin) @default("BASIC")
+      holder: long
+
+  Locker:
+    meta: entity @root @editable @expose(20) @extend(Kept) @owner(holder) @access(read=owner, create=user, update=owner) -- its DTO takes the guarded fields out
+    fields:
+      lockerId: long @id @sequence
+      label:    string(50)
+      tel:      string(20) @env:maskphone
+      memo:     string(50) @jsonignore
+
+  Booth:
+    meta: entity @root @editable @expose(20) @access(read=user, create=user, update=user) -- which goods it shows is the administrator's to say
+    fields:
+      boothId: long @id @sequence
+      name:    string(50)
+      goods:   Goods @ManyToOne @access(admin)
+      maker:   Goods @ManyToOne @readonly
+
+  Stall:
+    meta: entity @root @editable @expose(20) @access(read=user, create=user, update=user) -- the same, said by a field of its own
+    fields:
+      stallId: long @id @sequence
+      name:    string(50)
+      goodsNo: long @primitive
+      goods:   Goods @ManyToOne @joinBy(goodsNo) @access(admin)
+
+  Badge:
+    meta: entity @root @editable @expose(20) @jsonview -- fields shown on some occasions only
+    fields:
+      badgeId: long @id @sequence
+      label:   string(50)
+      size:    int! @primitive @view(create,read)
+      owner:   string(20) @view(create,read) @forceupdate
+      pin:     string(20) @view(create)
+      code:    string(20) @view(cu)
+      issued:  string(20) @view(read)
+
+dto:
+  # MongoDB searches no value of another document: the derived search of a relation joined on a field asks for one.
+  StallSrchDTO:
+    meta: dto @searchable(entity=Stall,pageSize=20)
+    fields:
+      name: string(50) @search(like)
+
+  LockerDTO:
+    meta: dto @template(Locker)
+    fields:
+      pin: --
+      grade: --
+      holder: --
+      # Written again for a check of its own: still masked.
+      tel: string(20) @length(min=9)
+      # Left out of the JSON on the entity; asked for here, so it has to arrive.
+      memo: string(50) @length(min=2)

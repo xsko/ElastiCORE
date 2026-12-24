@@ -1,0 +1,34 @@
+entity:
+  Pier:
+    meta: entity @root @editable @expose(20) -- two rows held as one, each with a key the request gives, beside a list
+    fields:
+      pierId:  long @id @sequence
+      name:    string(50)
+      permit:  Permit @OneToOne @cascade(ALL) @dtype(PermitDTO)
+      mooring: Mooring @OneToOne @cascade(ALL) @dtype(MooringDTO)
+      # A second relation to the same kind of row: either may be empty.
+      spare:   Permit @OneToOne @cascade(ALL)
+      posts:   List<Post> @OneToMany(mappedBy="pier") @dtype(List<PostDTO>)
+
+  Permit:
+    meta: entity @aggregate(Pier) @dto
+    fields:
+      permitNo: string(40) @id
+      label:    string(50)
+
+  Mooring:
+    meta: entity @aggregate(Pier) @dto
+    fields:
+      mooringNo: string(40) @id
+      label:     string(50)
+      post:      Post @ManyToOne
+      twin:      Mooring @ManyToOne
+
+  Post:
+    meta: entity @aggregate(Pier) @dto
+    fields:
+      postId: long @id @sequence
+      pier:   Pier @ManyToOne
+      label:  string(50)
+      # The pier's own permit, named once more.
+      permit: Permit @ManyToOne

@@ -324,16 +324,30 @@ jobs:
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/notes.md"
-          # English notes; the history, in Korean, keeps every detail and is linked.
-          cp "docs/releases/$VERSION.md" "$notes"
           repository="elasticore-$VERSION-repository.zip"
+          # First where to get it, then the notes; the history keeps every detail and is linked.
+          central="https://central.sonatype.com/artifact"
           {
+            if [ "$STATE" = GITHUB_ONLY ]; then
+              echo "**On GitHub only, not on Maven Central.** \`$repository\`, attached here, holds every signed artifact; how to"
+              echo "add it to a build is at the end of these notes."
+            else
+              echo "**On Maven Central.** The Gradle plugin is there too, so \`mavenCentral()\` goes into"
+              echo "\`pluginManagement { repositories { ... } }\` of \`settings.gradle\` as well."
+              echo
+              echo "- Gradle plugin: \`id 'io.elasticore' version '$VERSION'\`"
+              echo "- [\`io.elasticore:elasticore-base:$VERSION\`]($central/io.elasticore/elasticore-base/$VERSION)"
+              echo "- Spring Boot 4: [\`io.elasticore.springboot4:elasticore-springboot4:$VERSION\`]($central/io.elasticore.springboot4/elasticore-springboot4/$VERSION)"
+              echo "- Spring Boot 3: [\`io.elasticore.springboot3:elasticore-springboot3:$VERSION\`]($central/io.elasticore.springboot3/elasticore-springboot3/$VERSION)"
+            fi
             echo
-            echo "Every change with its reason and the files it touched: [the history](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md) (in Korean)."
+            cat "docs/releases/$VERSION.md"
+            echo
+            echo "Every change with its reason and the files it touched: [the history](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md)."
             echo
             if [ "$STATE" = GITHUB_ONLY ]; then
-              echo "**Not on Maven Central.** This version is released on GitHub only. \`$repository\`, attached here, holds"
-              echo "every signed artifact - the libraries, the Gradle plugin and its marker - as a Maven repository. Unzip it into"
+              echo "**To use it**: \`$repository\`, attached here, holds every signed artifact - the libraries, the Gradle"
+              echo "plugin and its marker - as a Maven repository. Unzip it into"
               echo "\`elasticore-repo\` next to \`settings.gradle\`, and add it before the other repositories:"
               echo
               echo '```groovy'
@@ -358,16 +372,13 @@ jobs:
               echo "SBOM: each artifact's CycloneDX bill of materials, \`<artifactId>-$VERSION-cyclonedx.json\` with its"
               echo "signature (\`.asc\`), is attached here and is in the repository zip next to its jar."
             else
-              echo "Maven Central: \`io.elasticore:elasticore-base:$VERSION\`, \`io.elasticore.springboot3:elasticore-springboot3:$VERSION\`,"
-              echo "\`io.elasticore.springboot4:elasticore-springboot4:$VERSION\`, plugin \`id 'io.elasticore' version '$VERSION'\`"
-              echo
               echo "\`$repository\`, attached here, holds the same signed artifacts as a Maven repository, for a build that"
               echo "cannot reach Maven Central."
               echo
               echo "SBOM: each artifact's CycloneDX bill of materials, \`<artifactId>-$VERSION-cyclonedx.json\` with its"
               echo "signature (\`.asc\`), is attached here and published next to its jar on Maven Central."
             fi
-          } >> "$notes"
+          } > "$notes"
           mv "$RUNNER_TEMP/repository/central-bundle.zip" "$RUNNER_TEMP/$repository"
           assets=("$RUNNER_TEMP"/sbom/*-cyclonedx.json "$RUNNER_TEMP"/sbom/*-cyclonedx.json.asc "$RUNNER_TEMP/$repository")
           # -alpha1, -beta2, -rc1: marked as a pre-release

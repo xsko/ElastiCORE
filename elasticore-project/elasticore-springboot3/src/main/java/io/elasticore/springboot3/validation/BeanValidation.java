@@ -52,6 +52,15 @@ public final class BeanValidation {
     }
 
     /**
+     * Every constraint on what an operation reads by the view (RequestView): a full update's rules. A field the view
+     * leaves out is null whatever the request said, and the row keeps its value - so it is not refused for being null.
+     */
+    public static void validate(Object target, Class<?> view) {
+        if (target == null || !AVAILABLE) return;
+        Checks.all(target, view);
+    }
+
+    /**
      * The validator Spring configured, when the application has one - so
      * constraint validators with injected dependencies, and the application's
      * messages, are the ones used. Set by the application (for example from
@@ -153,7 +162,9 @@ public final class BeanValidation {
      * A value that is itself a DTO, or a collection of them - the members an
      * aggregate is sent with - is checked too: a collection's elements whole,
      * since they replace what was there, and a single member as a partial
-     * update of its own, since it is merged into the member in place.
+     * update of its own, since it is merged into the member in place. So is an
+     * element of a list marked {@link MembersByKey}, whose key names the member
+     * it is merged into; the mapper checks the ones that name none whole.
      */
     public static void validatePresent(Object target) {
         if (target == null || !AVAILABLE) return;
@@ -173,8 +184,9 @@ public final class BeanValidation {
                     if (value == null) continue;
                     present.add(field.getName());
                     if (value instanceof Iterable) {
+                        List<Object> entries = field.isAnnotationPresent(MembersByKey.class) ? nested : nestedWhole;
                         for (Object each : (Iterable<?>) value) {
-                            if (isModel(each)) nestedWhole.add(each);
+                            if (isModel(each)) entries.add(each);
                         }
                     } else if (isModel(value)) {
                         nested.add(value);
@@ -398,6 +410,23 @@ public final class BeanValidation {
             jakarta.validation.Validator v = validator();
             if (v == null) return;
             raise(v.validate(target));
+        }
+
+        static void all(Object target, Class<?> view) {
+            jakarta.validation.Validator v = validator();
+            if (v == null) return;
+            Set<jakarta.validation.ConstraintViolation<Object>> found =
+                    new LinkedHashSet<jakarta.validation.ConstraintViolation<Object>>(v.validate(target));
+            found.removeIf(violation -> leftOut(violation, view));
+            raise(found);
+        }
+
+        private static boolean leftOut(jakarta.validation.ConstraintViolation<?> violation, Class<?> view) {
+            Object bean = violation.getLeafBean();
+            if (bean == null || violation.getInvalidValue() != null) return false;
+            String property = null;
+            for (jakarta.validation.Path.Node node : violation.getPropertyPath()) property = node.getName();
+            return io.elasticore.springboot3.view.RequestView.leavesOut(bean.getClass(), property, view);
         }
 
         static void properties(Object target, List<String> names) {

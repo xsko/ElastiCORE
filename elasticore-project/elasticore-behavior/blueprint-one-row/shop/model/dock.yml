@@ -1,0 +1,15 @@
+entity:
+  Dock:
+    meta: entity @root @editable @expose(20) -- says no view itself; the row it holds does
+    fields:
+      dockId: long @id @sequence
+      name:   string(50)
+      crane:  Crane @OneToOne @cascade(ALL) @dtype(CraneDTO)
+
+  Crane:
+    meta: entity @aggregate(Dock) @dto @jsonview
+    fields:
+      craneId:    long @id @sequence
+      label:      string(50)
+      serialNo:   string(20)! @view(create,read)
+      approvedBy: string(20) @view(read)

@@ -1,0 +1,31 @@
+entity:
+  Harbor:
+    meta: entity @root @expose(20) -- one row held by a to-one relation, behind a DTO that is written out
+    fields:
+      harborId: long @id @sequence
+      name:     string(50) @editable
+      office:   Office @OneToOne @cascade(ALL) @dtype(OfficeDTO) @editable
+      licence:  Licence @OneToOne @cascade(ALL) @dtype(LicenceDTO) @editable
+
+  Office:
+    meta: entity @aggregate(Harbor) @dto
+    fields:
+      officeId: long @id @sequence
+      label:    string(50)
+      tel:      string(20) @env:maskphone
+      seen:     string(20) @readonly @default("no")
+
+  # Its key is the request's to give.
+  Licence:
+    meta: entity @aggregate(Harbor) @dto
+    fields:
+      licenceNo: string(20) @id
+      label:     string(50)
+      seen:      string(20) @readonly @default("no")
+
+dto:
+  # Takes both from the entity: neither is named again.
+  HarborDTO:
+    meta: dto @template(Harbor)
+    fields:
+      remark: string(50)

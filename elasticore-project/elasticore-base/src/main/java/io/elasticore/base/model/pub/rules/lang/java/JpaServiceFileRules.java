@@ -185,12 +185,33 @@ public class JpaServiceFileRules implements CodeRules {
              .varLine("dependencyList", "}");
         }
         c.var("cmdRef", repository)
-         .var("qryRef", repository)
-         .var("emRef", syntax.getter("helper", "entityManager"))
-         // What a saved row is passed through before the reply is made from
-         // it: nothing, unless a rule set needs the row read back.
-         .var("readBackOpen", "")
-         .var("readBackClose", "");
+                .var("qryRef", repository)
+                .var("emRef", syntax.getter("helper", "entityManager"))
+                // What a saved row is passed through before the reply is made from
+                // it: nothing, unless a rule set needs the row read back.
+                .var("readBackOpen", "")
+                .var("readBackClose", "")
+                // What is said to JPA of new members before the root is saved: nothing, unless their keys are
+                // the request's (DddCollectionRules).
+                .var("insertMembers", "")
+                .var("insertMembersUpdate", "")
+                .var("insertMembersEach", "");
+    }
+
+    /**
+     * The one row a save cascades to is inserted first where the request gives its key (MembersByKey). After the
+     * domain rules' own (41), which say it for the members of an aggregate.
+     */
+    @Rule(value = "service-insert-cascaded", target = "service", order = 42)
+    void insertCascadedRow(EntitySpec e) {
+        SourceCode c = ctx(e);
+        String said = c.varValue("insertMembers");
+        if (c.compatible() || said == null || !said.isEmpty()) return;
+        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return;
+        if (io.elasticore.base.model.pub.rules.base.MembersByKey.cascadesToAGivenKey(e)) {
+            io.elasticore.base.model.pub.rules.ddd.DddCollectionRules.insertFirst(c);
+        }
     }
 
     /**
@@ -246,8 +267,7 @@ public class JpaServiceFileRules implements CodeRules {
         Syntax syntax = c.syntax();
         boolean kotlin = syntax == Syntax.KOTLIN;
 
-        c.var("validateUpdate", isSkipNull
-                ? "BeanValidation.validatePresent(dto)" : "BeanValidation.validate(dto)");
+        c.var("validateUpdate", io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull));
 
         FieldSpec version = null;
         for (FieldSpec f : e.allFields()) {

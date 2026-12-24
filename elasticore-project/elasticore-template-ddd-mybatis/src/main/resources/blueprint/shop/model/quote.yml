@@ -1,0 +1,47 @@
+# A quote and its lines, sent and changed together. In an update an entry with the key of a line the quote has changes
+# that line where it stands, any other is a new line, and one no entry names leaves (DomainOnDatabase). The JPA side of
+# the same is the board's Meetup (elasticore-template-ddd).
+entity:
+  # What a line is priced from.
+  Offer:
+    meta: entity @root @editable @expose(20)
+    fields:
+      offerId: long @id @sequence
+      name: string(100)!
+      price: bigdecimal(12.2)!
+
+  Quote:
+    meta: entity @root @expose(20) @invariant(lines.size > 0, 'a quote has a line')
+    fields:
+      quoteId: long @id @sequence
+      title: string(100) @editable
+      lines: List<QuoteLine> @OneToMany(mappedBy="quote") @dtype(List<QuoteLineDTO>) @editable
+      labels: List<QuoteLabel> @OneToMany(mappedBy="quote") @dtype(List<QuoteLabelDTO>) @editable
+
+  QuoteLine:
+    meta: entity @aggregate(Quote)
+    fields:
+      lineId: long @id @sequence
+      quote: Quote @ManyToOne
+      offer: Offer! @ManyToOne
+      price: bigdecimal(12.2) @snapshot(offer.price)     # as it was when the line was quoted
+      quantity: int! @min(1)
+      phone: string(20) @env:maskphone                   # shown masked; sent back as shown, it is kept
+      checkedBy: string(20) @readonly                    # written by the shop, by no request
+
+  # A member whose key the request gives: one another quote has is refused (409).
+  QuoteLabel:
+    meta: entity @aggregate(Quote)
+    fields:
+      labelNo: string(20) @id
+      quote: Quote @ManyToOne
+      text: string(50)
+
+dto:
+  QuoteLineDTO:
+    meta: dto @template(QuoteLine)
+    fields:
+      offerId: long @ref(offer.offerId)
+
+  QuoteLabelDTO:
+    meta: dto @template(QuoteLabel)

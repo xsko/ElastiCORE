@@ -218,10 +218,8 @@ final class DddMongoPorts {
         c.addImport("io.elasticore.springboot3.mybatis.Rows");
         c.addImport("%s.%s", e.pkg("entity"), root);
         c.addImport("%s.%s", e.pkg("dto"), srch);
-        for (FieldSpec f : members(e)) {
-            EntitySpec target = e.related(f.coreItemType());
-            if (target != null && target.pkg("entity") != null)
-                c.addImport("%s.%s", target.pkg("entity"), target.getName());
+        for (EntitySpec target : memberEntities(e)) {
+            if (target.pkg("entity") != null) c.addImport("%s.%s", target.pkg("entity"), target.getName());
         }
         String repositoryPkg = e.pkg("repository");
         String adapterPkg = DddRepositoryPortRules.adapterPackage(e);
@@ -304,8 +302,19 @@ final class DddMongoPorts {
         b.add("    }")
                 .add("    prepareMembers(%s);", var)
                 .add("    %s saved = created ? repository.insert(%s) : repository.save(%s);", root, var, var)
-                .add("    if (created) Lifecycle.of(saved).afterInsert();")
-                .add("    publish(life);")
+                .add("    if (created) Lifecycle.of(saved).afterInsert();");
+        for (FieldSpec f : members(e)) {
+            if (!e.isSplitForBehavior(f.coreItemType())) continue;
+            String held = syntax.getter("saved", f.name());
+            // Stored now, so it keeps what it was made with.
+            b.add(
+                    f.isList()
+                            ? "    if (%1$s != null) for (%2$s m : %1$s) Lifecycle.of(m).afterInsert();"
+                            : "    if (%1$s != null) Lifecycle.of(%1$s).afterInsert();",
+                    held,
+                    f.coreItemType());
+        }
+        b.add("    publish(life);")
                 .add("    return saved;")
                 .add("}")
                 .add("")
@@ -500,6 +509,25 @@ final class DddMongoPorts {
         return out;
     }
 
+    /** The entities the document holds: its members, and theirs - each once. */
+    static List<EntitySpec> memberEntities(EntitySpec e) {
+        List<EntitySpec> out = new ArrayList<EntitySpec>();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        seen.add(e.getName());
+        List<EntitySpec> todo = new ArrayList<EntitySpec>();
+        todo.add(e);
+        while (!todo.isEmpty()) {
+            EntitySpec holder = todo.remove(0);
+            for (FieldSpec f : members(holder)) {
+                EntitySpec target = holder.related(f.coreItemType());
+                if (!seen.add(target.getName())) continue;
+                out.add(target);
+                todo.add(target);
+            }
+        }
+        return out;
+    }
+
     /** The field of a member that points back at the document holding it, or null. */
     static FieldSpec backOf(EntitySpec e, EntitySpec member) {
         for (FieldSpec f : MyBatisSql.fields(member)) {
@@ -513,17 +541,15 @@ final class DddMongoPorts {
         return null;
     }
 
-    private static boolean membersSequenced(EntitySpec e) {
-        for (FieldSpec f : members(e)) {
-            EntitySpec target = e.related(f.coreItemType());
+    static boolean membersSequenced(EntitySpec e) {
+        for (EntitySpec target : memberEntities(e)) {
             if (target.pkField() != null && MongoDocs.sequenced(target.pkField())) return true;
         }
         return false;
     }
 
-    private static boolean membersRecordAuditor(EntitySpec e) {
-        for (FieldSpec f : members(e)) {
-            EntitySpec target = e.related(f.coreItemType());
+    static boolean membersRecordAuditor(EntitySpec e) {
+        for (EntitySpec target : memberEntities(e)) {
             for (FieldSpec mf : MyBatisSql.fields(target)) {
                 if (MyBatisSql.isValue(target, mf) && (MyBatisSql.createdBy(mf) || MyBatisSql.lastModifiedBy(mf)))
                     return true;
@@ -545,44 +571,59 @@ final class DddMongoPorts {
     }
 
     /** The members the document holds: a key for a new one, its creation stamps then, its modification stamps always. */
-    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
-    @SuppressWarnings("StringSplitter")
     private static void prepareMembers(Lines b, Syntax syntax, EntitySpec e, String var) {
         b.add("")
                 .add(
                         "/** The members the document holds: a key and the creation stamps for a new one, the modification stamps for each. */")
                 .add("private void prepareMembers(%s %s) {", e.getName(), var);
-        for (FieldSpec f : members(e)) {
-            EntitySpec target = e.related(f.coreItemType());
+        List<String> path = new ArrayList<String>();
+        path.add(e.getName());
+        prepareMembers(b, syntax, e, var, "    ", path);
+        b.add("}");
+    }
+
+    /** Those of one holder, and the ones they hold in turn - a member below one of its own kind ends there. */
+    // Empty parts, trailing ones included, are skipped or dropped anyway: split as it is.
+    @SuppressWarnings("StringSplitter")
+    private static void prepareMembers(
+            Lines b, Syntax syntax, EntitySpec holder, String ref, String indent, List<String> path) {
+        String n = path.size() == 1 ? "" : String.valueOf(path.size());
+        String m = "m" + n;
+        for (FieldSpec f : members(holder)) {
+            EntitySpec target = holder.related(f.coreItemType());
+            if (path.contains(target.getName())) continue;
             FieldSpec mpk = target.pkField();
             String item = target.getName();
-            String held = syntax.getter(var, f.name());
+            String held = syntax.getter(ref, f.name());
             if (f.isList()) {
-                b.add("    if (%s != null) for (%s m : %s) {", held, item, held);
+                b.add("%sif (%s != null) for (%s %s : %s) {", indent, held, item, m, held);
             } else {
-                b.add("    {").add("        %s m = %s;", item, held).add("        if (m != null) {");
+                b.add("%s{", indent)
+                        .add("%s    %s %s = %s;", indent, item, m, held)
+                        .add("%s    if (%s != null) {", indent, m);
             }
-            String in = f.isList() ? "        " : "            ";
+            String in = indent + (f.isList() ? "    " : "        ");
             String nextKey = keyExpression(mpk, MongoDocs.collection(target));
-            if (mpk != null) {
-                b.add("%sboolean added = %s == null;", in, syntax.getter("m", mpk.name()));
-                if (nextKey != null) b.add("%sif (added) Rows.set(m, \"%s\", %s);", in, mpk.name(), nextKey);
+            // A key the request gives says nothing about when the member came: its creation stamps fill an empty one.
+            if (nextKey != null) {
+                b.add("%sboolean added%s = %s == null;", in, n, syntax.getter(m, mpk.name()));
+                b.add("%sif (added%s) Rows.set(%s, \"%s\", %s);", in, n, m, mpk.name(), nextKey);
             }
             StringBuilder created = new StringBuilder();
             StringBuilder updated = new StringBuilder();
-            MyBatisServiceFileRules.stamps(syntax, target, "m", "\n", created, updated);
+            MyBatisServiceFileRules.stamps(syntax, target, m, "\n", created, updated);
             for (String line : NEWLINE.split(created.toString())) {
                 if (line.trim().isEmpty()) continue;
-                String set = DddMyBatisPorts.setterToRows(line.trim(), "m");
-                b.add("%s%s%s", in, mpk != null && !updated.toString().contains(line.trim()) ? "if (added) " : "", set);
+                String set = DddMyBatisPorts.setterToRows(line.trim(), m);
+                boolean once = nextKey != null && !updated.toString().contains(line.trim());
+                b.add("%s%s%s", in, once ? "if (added" + n + ") " : "", set);
             }
-            if (f.isList()) {
-                b.add("    }");
-            } else {
-                b.add("        }").add("    }");
-            }
+            path.add(item);
+            prepareMembers(b, syntax, target, m, in, path);
+            path.remove(path.size() - 1);
+            if (!f.isList()) b.add("%s    }", indent);
+            b.add("%s}", indent);
         }
-        b.add("}");
     }
 
     /** The documents read, each told it was loaded, its members handed the way back to it. */
@@ -597,20 +638,40 @@ final class DddMongoPorts {
                 .add("}")
                 .add("")
                 .add("private %s loaded(%s row) {", root, root);
-        for (FieldSpec f : members(e)) {
-            EntitySpec target = e.related(f.coreItemType());
-            FieldSpec back = backOf(e, target);
-            if (back == null) continue;
-            String held = syntax.getter("row", f.name());
-            if (f.isList()) {
-                b.add(
-                        "    if (%s != null) for (%s m : %s) Rows.set(m, \"%s\", row);",
-                        held, target.getName(), held, back.name());
-            } else {
-                b.add("    if (%s != null) Rows.set(%s, \"%s\", row);", held, held, back.name());
-            }
-        }
+        List<String> path = new ArrayList<String>();
+        path.add(root);
+        loadedMembers(b, syntax, e, "row", "    ", path);
         b.add("    Lifecycle.of(row).afterLoad();").add("    return row;").add("}");
+    }
+
+    /** What one member is told when its document was read, and the members it holds in turn. */
+    private static void loadedMembers(
+            Lines b, Syntax syntax, EntitySpec holder, String ref, String indent, List<String> path) {
+        String m = path.size() == 1 ? "m" : "m" + path.size();
+        for (FieldSpec f : members(holder)) {
+            EntitySpec target = holder.related(f.coreItemType());
+            if (path.contains(target.getName())) continue;
+            String held = syntax.getter(ref, f.name());
+            String it = f.isList() ? m : held;
+            Lines each = new Lines();
+            FieldSpec back = backOf(holder, target);
+            if (back != null) each.add("Rows.set(%s, \"%s\", %s);", it, back.name(), ref);
+            if (holder.isSplitForBehavior(target.getName())) each.add("Lifecycle.of(%s).afterLoad();", it);
+            path.add(target.getName());
+            loadedMembers(each, syntax, target, it, "", path);
+            path.remove(path.size() - 1);
+            if (each.lines.isEmpty()) continue;
+            String head = f.isList()
+                    ? String.format("if (%s != null) for (%s %s : %s)", held, target.getName(), m, held)
+                    : String.format("if (%s != null)", held);
+            if (each.lines.size() == 1) {
+                b.add("%s%s %s", indent, head, each.lines.get(0));
+                continue;
+            }
+            b.add("%s%s {", indent, head);
+            for (String line : each.lines) b.add("%s    %s", indent, line);
+            b.add("%s}", indent);
+        }
     }
 
     /** Lines of a class body, written with format arguments. */

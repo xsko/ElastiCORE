@@ -29,6 +29,8 @@ class ServiceAccessRulesTest {
         EntitySpec entity = new EntitySpec("Coverage")
                 .knownEntity("Product")
                 .addField(loader.parse("product", "Product @ManyToOne"))
+                // The entity is said here, so a model another test left behind is not asked for it.
+                .addAllField(loader.parse("coverageId", "long @id"))
                 .config(ServiceAccessRules.NESTED_ROWS, nestedRows);
 
         if (holderRead != null) {

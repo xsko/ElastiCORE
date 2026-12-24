@@ -81,9 +81,21 @@ class HttpServiceProxyFactoryTest {
             UserResponse expectedResponse = new UserResponse("user123", "John Doe", "john@test.com");
             ResponseEntity<UserResponse> responseEntity = ResponseEntity.ok(expectedResponse);
 
-            mockedHttpClient.when(() -> HttpApiClient.exchangeResponseEntity(
-                    any(), any(), any(), any(), any(), any(), any(), any(),
-                    anyBoolean(), any(), anyInt(), any()))
+            mockedHttpClient
+                    .when(() -> HttpApiClient.exchangeResponseEntity(
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            anyInt(),
+                            any()))
                     .thenReturn(Mono.just(responseEntity));
 
             // when
@@ -104,9 +116,21 @@ class HttpServiceProxyFactoryTest {
             UserResponse expectedResponse = new UserResponse("newuser", "John Doe", "john@test.com");
             ResponseEntity<UserResponse> responseEntity = ResponseEntity.ok(expectedResponse);
 
-            mockedHttpClient.when(() -> HttpApiClient.exchangeResponseEntity(
-                    any(), any(), any(), any(), any(), any(), any(), any(),
-                    anyBoolean(), any(), anyInt(), any()))
+            mockedHttpClient
+                    .when(() -> HttpApiClient.exchangeResponseEntity(
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            anyInt(),
+                            any()))
                     .thenReturn(Mono.just(responseEntity));
 
             // when
@@ -130,9 +154,21 @@ class HttpServiceProxyFactoryTest {
                     java.util.List.of(new UserResponse("1", "John Doe", "john@test.com")), 1);
             ResponseEntity<SearchResponse> responseEntity = ResponseEntity.ok(expectedResponse);
 
-            mockedHttpClient.when(() -> HttpApiClient.exchangeResponseEntity(
-                    any(), any(), any(), any(), any(), any(), any(), any(),
-                    anyBoolean(), any(), anyInt(), any()))
+            mockedHttpClient
+                    .when(() -> HttpApiClient.exchangeResponseEntity(
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            anyInt(),
+                            any()))
                     .thenReturn(Mono.just(responseEntity));
 
             // when
@@ -154,9 +190,21 @@ class HttpServiceProxyFactoryTest {
             UserResponse expectedResponse = new UserResponse("user123", "John Doe", "john@test.com");
             ResponseEntity<UserResponse> responseEntity = ResponseEntity.ok(expectedResponse);
 
-            mockedHttpClient.when(() -> HttpApiClient.exchangeResponseEntity(
-                    any(), any(), any(), any(), any(), any(), any(), any(),
-                    anyBoolean(), any(), anyInt(), any()))
+            mockedHttpClient
+                    .when(() -> HttpApiClient.exchangeResponseEntity(
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            anyInt(),
+                            any()))
                     .thenReturn(Mono.just(responseEntity));
 
             // when
@@ -193,6 +241,7 @@ class HttpServiceProxyFactoryTest {
 
             mockedHttpClient
                     .when(() -> HttpApiClient.exchangeResponseEntity(
+                            any(),
                             any(),
                             any(),
                             any(),

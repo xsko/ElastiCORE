@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.mask;
 
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -55,15 +56,21 @@ public final class Masks {
      * the caller.
      */
     public static UnaryOperator<String> of(Class<?> type, String property) {
+        return of(type, property, "");
+    }
+
+    /** The same of a part of the value object the property holds ({@link Mask#part()}). */
+    public static UnaryOperator<String> of(Class<?> type, String property, String part) {
         Map<String, UnaryOperator<String>> byName = BY_PROPERTY.get(type);
-        UnaryOperator<String> found = byName.get(property);
+        String name = part.isEmpty() ? property : property + "." + part;
+        UnaryOperator<String> found = byName.get(name);
         if (found == null) {
-            Mask mask = find(type, property);
+            Mask mask = find(type, property, part);
             if (mask == null) {
-                throw new IllegalArgumentException(type.getName() + "." + property + " has no @Mask");
+                throw new IllegalArgumentException(type.getName() + "." + name + " has no @Mask");
             }
             found = of(mask);
-            byName.put(property, found);
+            byName.put(name, found);
         }
         return found;
     }
@@ -100,11 +107,11 @@ public final class Masks {
         }
     }
 
-    private static Mask find(Class<?> type, String property) {
+    private static Mask find(Class<?> type, String property, String part) {
         for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
             try {
                 Field field = c.getDeclaredField(property);
-                Mask mask = field.getAnnotation(Mask.class);
+                Mask mask = ofPart(field, part);
                 if (mask != null) return mask;
             } catch (NoSuchFieldException notHere) {
                 // the class above may declare it
@@ -115,11 +122,18 @@ public final class Masks {
         for (String getter : new String[] {"get" + name, "is" + name}) {
             try {
                 Method method = type.getMethod(getter);
-                Mask mask = method.getAnnotation(Mask.class);
+                Mask mask = ofPart(method, part);
                 if (mask != null) return mask;
             } catch (NoSuchMethodException notThis) {
                 // the other form
             }
+        }
+        return null;
+    }
+
+    private static Mask ofPart(AnnotatedElement element, String part) {
+        for (Mask mask : element.getAnnotationsByType(Mask.class)) {
+            if (mask.part().equals(part)) return mask;
         }
         return null;
     }

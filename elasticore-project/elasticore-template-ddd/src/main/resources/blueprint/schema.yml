@@ -101,6 +101,16 @@ entities:
       parent: Comment @foreignKey(parent_comment_id) -- Comment entity relationship
       status: string(3) @Column(name = "status", length = 3) -- 후보값( VIS=Visible, HID=Hidden)
 
+  Cover:
+    meta: entity @dto @java(io.elasticore.sample.ddd.board.domain.model.Cover)
+    table: brd_cover
+    java: io.elasticore.sample.ddd.board.domain.model.Cover
+    fields:
+      coverId: Long @Column(name = "cover_id") @Id @GeneratedValue
+      title: string(50) @Column(name = "title", length = 50)
+      code: string(20) @Column(name = "code", length = 20)
+      approvedBy: string(50) @Column(name = "approved_by", length = 50)
+
   Customer:
     meta: entity @extend(AuditEntity) @java(io.elasticore.sample.ddd.shop.domain.model.Customer)
     table: shop_customer
@@ -133,6 +143,48 @@ entities:
       title: string(100) @Column(name = "title", length = 100)
       status: string(3) @Column(name = "status", length = 3) -- 후보값( OPN=Open, MVD=Moved)
 
+  Folder:
+    meta: entity @java(io.elasticore.sample.ddd.board.domain.model.Folder)
+    table: brd_folder
+    java: io.elasticore.sample.ddd.board.domain.model.Folder
+    fields:
+      folderId: Long @Column(name = "folder_id") @Id @GeneratedValue
+      name: string(50) @Column(name = "name", length = 50)
+      cover: Cover @foreignKey(cover_cover_id) -- Cover entity relationship @Cascade
+
+  Guest:
+    meta: entity @embeddable @java(io.elasticore.sample.ddd.board.domain.model.Guest)
+    table: brd_guest
+    java: io.elasticore.sample.ddd.board.domain.model.Guest
+    fields:
+      name: string(50) @Column(name = "name", length = 50)
+      phone: string(20) @Column(name = "phone", length = 20)
+
+  Invite:
+    meta: entity @java(io.elasticore.sample.ddd.board.domain.model.Invite)
+    table: brd_invite
+    java: io.elasticore.sample.ddd.board.domain.model.Invite
+    fields:
+      inviteId: Long @Column(name = "invite_id") @Id @GeneratedValue
+      code: string(20) @Column(name = "code", length = 20)
+      inviter: string(50) @Column(name = "inviter", length = 50)
+      reply: string(100) @Column(name = "reply", length = 100)
+      opened: Integer @Column(name = "opened")
+      note: string(100) @Column(name = "note", length = 100)
+      guest: Guest @Embedded
+      topics: List<InviteTopic> @relation(mappedBy="invite") -- List<InviteTopic> entity relationship
+      status: string(3) @Column(name = "status", length = 3) -- 후보값( SNT=Sent, ACC=Accepted)
+
+  InviteTopic:
+    meta: entity @dto @java(io.elasticore.sample.ddd.board.domain.model.InviteTopic)
+    table: brd_invite_topic
+    java: io.elasticore.sample.ddd.board.domain.model.InviteTopic
+    fields:
+      topicId: Long @Column(name = "topic_id") @Id @GeneratedValue
+      invite: Invite @foreignKey(invite_invite_id) -- Invite entity relationship
+      title: string(100) @Column(name = "title", length = 100)
+      weight: Integer @Column(name = "weight")
+
   Loan:
     meta: entity @java(io.elasticore.sample.ddd.catalog.entity.Loan) -- a book lent
     table: cat_loan
@@ -143,6 +195,39 @@ entities:
       status: string(3) @Column(name = "status", length = 3) -- 후보값( REQ=Requested, LNT=Lent, RET=Returned, REF=Refused)
       lentAt: java.time.Instant @Column(name = "lent_at")
       closedAt: java.time.Instant @Column(name = "closed_at")
+
+  Meetup:
+    meta: entity @java(io.elasticore.sample.ddd.board.domain.model.Meetup)
+    table: brd_meetup
+    java: io.elasticore.sample.ddd.board.domain.model.Meetup
+    fields:
+      meetupId: Long @Column(name = "meetup_id") @Id @GeneratedValue
+      place: string(100) @Column(name = "place", length = 100)
+      guests: List<MeetupGuest> @relation(mappedBy="meetup") -- List<MeetupGuest> entity relationship
+      host: MeetupGuest @foreignKey(host_guest_id) -- MeetupGuest entity relationship
+      tables: List<MeetupTable> @relation(mappedBy="meetup") -- List<MeetupTable> entity relationship
+
+  MeetupGuest:
+    meta: entity @dto @java(io.elasticore.sample.ddd.board.domain.model.MeetupGuest)
+    table: brd_meetup_guest
+    java: io.elasticore.sample.ddd.board.domain.model.MeetupGuest
+    fields:
+      guestId: Long @Column(name = "guest_id") @Id @GeneratedValue
+      meetup: Meetup @foreignKey(meetup_meetup_id) -- Meetup entity relationship
+      subscriber: Subscriber @foreignKey(subscriber_subscriber_id) -- Subscriber entity relationship
+      nickname: string(50) @Column(name = "nickname", length = 50)
+      seats: Integer @Column(name = "seats")
+      email: string(100) @Column(name = "email", length = 100)
+      cameAt: Date @Column(name = "came_at")
+
+  MeetupTable:
+    meta: entity @dto @java(io.elasticore.sample.ddd.board.domain.model.MeetupTable)
+    table: brd_meetup_table
+    java: io.elasticore.sample.ddd.board.domain.model.MeetupTable
+    fields:
+      tableNo: string(10) @Column(name = "table_no", length = 10) @Id
+      meetup: Meetup @foreignKey(meetup_meetup_id) -- Meetup entity relationship
+      spot: string(50) @Column(name = "spot", length = 50)
 
   Member:
     meta: entity @java(io.elasticore.sample.ddd.forum.domain.model.Member)
@@ -355,6 +440,35 @@ entities:
       supplierId: string(10) @Column(name = "supplier_id", length = 10) @Id
       name: string(50) @Column(name = "name", length = 50)
 
+  Survey:
+    meta: entity @java(io.elasticore.sample.ddd.board.domain.model.Survey)
+    table: brd_survey
+    java: io.elasticore.sample.ddd.board.domain.model.Survey
+    fields:
+      surveyId: Long @Column(name = "survey_id") @Id @GeneratedValue
+      title: string(100) @Column(name = "title", length = 100)
+      questions: List<SurveyQuestion> @relation(mappedBy="survey") -- List<SurveyQuestion> entity relationship
+
+  SurveyOption:
+    meta: entity @dto @java(io.elasticore.sample.ddd.board.domain.model.SurveyOption)
+    table: brd_survey_option
+    java: io.elasticore.sample.ddd.board.domain.model.SurveyOption
+    fields:
+      optionId: Long @Column(name = "option_id") @Id @GeneratedValue
+      question: SurveyQuestion @foreignKey(question_question_id) -- SurveyQuestion entity relationship
+      text: string(100) @Column(name = "text", length = 100)
+      votes: Long @Column(name = "votes")
+
+  SurveyQuestion:
+    meta: entity @dto @java(io.elasticore.sample.ddd.board.domain.model.SurveyQuestion)
+    table: brd_survey_question
+    java: io.elasticore.sample.ddd.board.domain.model.SurveyQuestion
+    fields:
+      questionId: Long @Column(name = "question_id") @Id @GeneratedValue
+      survey: Survey @foreignKey(survey_survey_id) -- Survey entity relationship
+      text: string(200) @Column(name = "text", length = 200)
+      options: List<SurveyOption> @relation(mappedBy="question") -- List<SurveyOption> entity relationship
+
   Topic:
     meta: entity @java(io.elasticore.sample.ddd.forum.domain.model.Topic)
     table: frm_topic
@@ -425,6 +539,15 @@ enumeration:
       DUE: DUE,Due
       PAID: PAD,Paid
       REFUNDED: REF,Refunded
+
+  InviteStatus:
+    meta: enum
+    fields:
+      code: string(3) @Column(name = "code", length = 3)
+      label: string(20) @Column(name = "label", length = 20)
+    enum:
+      SENT: SNT,Sent
+      ACCEPTED: ACC,Accepted
 
   LoanStatus:
     meta: enum -- loan status

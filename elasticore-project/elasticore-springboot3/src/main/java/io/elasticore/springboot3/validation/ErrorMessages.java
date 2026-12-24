@@ -6,7 +6,6 @@ import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.context.support.ResourceBundleMessageSource;
-import org.springframework.util.ClassUtils;
 import org.springframework.validation.FieldError;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -76,9 +75,6 @@ public final class ErrorMessages {
 
     /** Hibernate Validator's own bundle of built-in messages. */
     private static final String PROVIDER_MESSAGES = "org.hibernate.validator.ValidationMessages";
-
-    /** Whether a bundle has a file of its own for a locale, by loader, bundle and locale. */
-    private static final Map<String, Boolean> OWN_FILE = new ConcurrentHashMap<String, Boolean>();
 
     private final QuietBundles source = new QuietBundles();
 
@@ -419,7 +415,7 @@ public final class ErrorMessages {
         } catch (RuntimeException | LinkageError ignore) {
             // Not a servlet request (or no servlet API): the resolver's answer stands.
         }
-        return LocaleContextHolder.getLocale();
+        return known(LocaleContextHolder.getLocale());
     }
 
     /** By the header, when the application uses Spring MVC's default resolver; else null. */
@@ -436,8 +432,9 @@ public final class ErrorMessages {
         String header = request.getHeader("Accept-Language");
         if (header == null || header.trim().isEmpty()) return fallback;
         List<Locale> wanted = Collections.list(request.getLocales());
-        for (Locale each : wanted) {
-            if (each == null || each.getLanguage().isEmpty()) continue;
+        for (Locale asked : wanted) {
+            Locale each = known(asked);
+            if (each.getLanguage().isEmpty()) continue;
             // English is the generated bundles' own wording: asked for, it is
             // there whatever the default is.
             if (each.getLanguage().equals(fallback.getLanguage()) || "en".equals(each.getLanguage())
@@ -446,6 +443,56 @@ public final class ErrorMessages {
             }
         }
         return fallback;
+    }
+
+    /**
+     * The locale as far as the JVM or a file of the application knows it: a region, a variant or an
+     * extension a client made up is left out, and a language nobody knows is Locale.ROOT. Whatever is
+     * asked for, an answer is in one of a fixed number of locales, so what it is given to on the way -
+     * the application's MessageSource, Bean Validation, the JDK's bundles - has a fixed number to keep.
+     */
+    private Locale known(Locale asked) {
+        if (asked == null) return Locale.ROOT;
+        String language = asked.getLanguage();
+        if (!BundleFiles.Jvm.LANGUAGES.contains(language) && !spoken(language)) return Locale.ROOT;
+        Locale plain = asked.stripExtensions();
+        if (isKnown(plain)) return plain;
+        Locale withoutVariant = locale(language, plain.getScript(), plain.getCountry());
+        if (isKnown(withoutVariant)) return withoutVariant;
+        // From here on as ResourceBundle looks for a file: without the region, then without the script.
+        Locale withoutRegion = locale(language, plain.getScript(), "");
+        if (hasFile(withoutRegion)) return withoutRegion;
+        Locale withoutScript = locale(language, "", plain.getCountry());
+        if (hasFile(withoutScript)) return withoutScript;
+        return new Locale(language);
+    }
+
+    private static Locale locale(String language, String script, String country) {
+        // The builder takes only what a language tag can say. A Locale made by hand may hold more, but no script.
+        if (script.isEmpty()) return new Locale(language, country);
+        return new Locale.Builder()
+                .setLanguage(language)
+                .setScript(script)
+                .setRegion(country)
+                .build();
+    }
+
+    private boolean isKnown(Locale locale) {
+        return BundleFiles.Jvm.LOCALES.contains(locale) || hasFile(locale);
+    }
+
+    private boolean hasFile(Locale locale) {
+        for (String basename : translations) {
+            if (BundleFiles.of(source.loader(), basename).has(locale)) return true;
+        }
+        return false;
+    }
+
+    private boolean spoken(String language) {
+        for (String basename : translations) {
+            if (BundleFiles.of(source.loader(), basename).speaks(language)) return true;
+        }
+        return false;
     }
 
     private Locale normalized(Locale chosen) {
@@ -458,7 +505,7 @@ public final class ErrorMessages {
     boolean translated(Locale locale) {
         if (locale.getLanguage().isEmpty()) return false;
         for (String basename : translations) {
-            if (hasOwnFile(basename, locale)) return true;
+            if (hasOwnFile(source.loader(), basename, locale)) return true;
         }
         return false;
     }
@@ -468,33 +515,23 @@ public final class ErrorMessages {
      * the provider or the application has that language; else the bundles'
      * own wording, since a bundle without it falls back to the machine's language.
      */
-    private static Locale validationLocale(Locale language) {
+    private Locale validationLocale(Locale language) {
         if (Locale.ROOT.equals(language)) return language;
-        if (hasOwnFile(PROVIDER_MESSAGES, language) || hasOwnFile("ValidationMessages", language)) return language;
+        if (hasOwnFile(source.loader(), PROVIDER_MESSAGES, language)
+                || hasOwnFile(source.loader(), "ValidationMessages", language)) return language;
         return Locale.ROOT;
     }
 
     /**
      * A {@code _<lang>} file of the bundle, never the base file and never the
-     * machine's language: the thread's class loader, as Spring's own message
-     * sources use, so an application restarted by DevTools is seen.
+     * machine's language: in the class loader the messages are read from, so
+     * an application restarted by DevTools is seen.
      */
-    static boolean hasOwnFile(String basename, Locale locale) {
-        ClassLoader loader = ClassUtils.getDefaultClassLoader();
-        String key = System.identityHashCode(loader) + "\u0000" + basename + "\u0000" + locale;
-        Boolean known = OWN_FILE.get(key);
-        if (known != null) return known;
-        boolean own;
-        try {
-            ResourceBundle bundle = ResourceBundle.getBundle(basename, locale,
-                    loader != null ? loader : ErrorMessages.class.getClassLoader(),
-                    ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT));
-            own = locale.getLanguage().equals(bundle.getLocale().getLanguage());
-        } catch (MissingResourceException | IllegalArgumentException | UnsupportedOperationException none) {
-            own = false;
-        }
-        OWN_FILE.put(key, own);
-        return own;
+    static boolean hasOwnFile(ClassLoader loader, String basename, Locale locale) {
+        BundleFiles files = BundleFiles.of(loader, basename);
+        if (!files.speaks(locale.getLanguage())) return false;
+        List<Locale> found = files.leadingFrom(locale);
+        return !found.isEmpty() && locale.getLanguage().equals(found.get(0).getLanguage());
     }
 
     /**
@@ -567,6 +604,11 @@ public final class ErrorMessages {
         private final Map<String, ResourceBundle> found = new ConcurrentHashMap<>();
         private final Set<String> missing = ConcurrentHashMap.newKeySet();
 
+        /** Where the bundles are read from: the class loader of the thread the messages were made in. */
+        ClassLoader loader() {
+            return getBundleClassLoader();
+        }
+
         @Override
         protected String resolveCodeWithoutArguments(String code, Locale locale) {
             for (String basename : getBasenameSet()) {
@@ -627,19 +669,45 @@ public final class ErrorMessages {
             return null;
         }
 
+        /** Made each time: Spring's own cache holds one for every locale a message was said in. */
+        @Override
+        protected MessageFormat getMessageFormat(ResourceBundle bundle, String code, Locale locale) {
+            String sentence = getStringOrNull(bundle, code);
+            return sentence == null ? null : createMessageFormat(sentence, locale);
+        }
+
+        /** Kept by the files the locale leads to, not by the locale: no more bundles than there are files. */
         @Override
         protected ResourceBundle getResourceBundle(String basename, Locale locale) {
-            String key = basename + '\u0000' + locale;
+            List<Locale> files = BundleFiles.of(loader(), basename).leadingFrom(locale);
+            String key = basename + '\u0000' + files;
             ResourceBundle bundle = found.get(key);
             if (bundle != null) return bundle;
             if (missing.contains(key)) return null;
             try {
-                bundle = doGetBundle(basename, locale);
+                bundle = doGetBundle(basename, files.isEmpty() ? Locale.ROOT : locale);
                 found.put(key, bundle);
                 return bundle;
             } catch (MissingResourceException ex) {
                 missing.add(key);
                 return null;
+            }
+        }
+
+        /**
+         * Read as ResourceBundle itself reads a file, which is how a translation always was: UTF-8, or
+         * ISO-8859-1 where it is not that, and _iw for he. Spring's own reading knows UTF-8 and _he.
+         */
+        @Override
+        protected ResourceBundle doGetBundle(String basename, Locale locale) {
+            try {
+                return ResourceBundle.getBundle(
+                        basename,
+                        locale,
+                        getBundleClassLoader(),
+                        ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT));
+            } catch (UnsupportedOperationException onTheModulePath) {
+                return super.doGetBundle(basename, locale);
             }
         }
     }

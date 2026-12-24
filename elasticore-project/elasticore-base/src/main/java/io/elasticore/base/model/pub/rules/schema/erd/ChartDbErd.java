@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A schema as a ChartDB diagram (elcoreErd): the file ChartDB's "Import -
+ * A schema as a ChartDB diagram (elcoreDdl --erd): the file ChartDB's "Import -
  * JSON" opens as an ERD.
  *
  * It is written from the {@link Schema} the DDL is written from, so its

@@ -39,7 +39,7 @@ public class ${className} {
     @Operation(summary = "Create a new ${entityClassName}")
 ${createMethodJsonView}    @PostMapping
     public ${dtoClassName} create(${createParamJsonView}@Valid @RequestBody ${dtoClassName} inputDto) {
-        return ${entityName}Service.save(inputDto);
+        return ${entityName}Service.save(${createViewOpen}inputDto${createViewClose});
     }
 
     @Operation(summary = "Retrieve a ${entityClassName} by ID")
@@ -59,13 +59,13 @@ ${searchMethodJsonView}    @PostMapping("/search")
     @Operation(summary = "Update an existing ${entityClassName}")
 ${updateMethodJsonView}    @PutMapping
     public ResponseEntity<${dtoClassName}> update(${updateParamJsonView}@RequestBody ${dtoClassName} updateDto) {
-        return ResponseEntity.ok(${entityName}Service.update(updateDto));
+        return ResponseEntity.ok(${entityName}Service.update(${updateViewOpen}updateDto${updateViewClose}));
     }
 
     @Operation(summary = "Batch update multiple ${entityClassName} entities")
     @PutMapping("/batch")
     public ResponseEntity<Void> batchUpdate(${batchParamJsonView}@RequestBody List<${dtoClassName}> updateDtoList) {
-        ${entityName}Service.batchUpdate(updateDtoList);
+        ${entityName}Service.batchUpdate(${updateViewOpen}updateDtoList${updateViewClose});
         return ResponseEntity.ok().build();
     }
 

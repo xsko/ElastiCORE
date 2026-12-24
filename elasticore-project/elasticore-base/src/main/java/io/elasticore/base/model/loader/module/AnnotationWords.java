@@ -92,6 +92,7 @@ public final class AnnotationWords {
             "embedded",
             "encrypt",
             "event",
+            "entity",
             "example",
             "expose",
             "extend",

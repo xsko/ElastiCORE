@@ -74,6 +74,15 @@ entities:
       vipProfile: VipProfile @foreignKey(vip_profile_profile_id) -- VipProfile entity relationship @Cascade
       orders: List<Order> @relation(mappedBy="customer") -- List<Order> entity relationship
 
+  Offer:
+    meta: entity @java(io.elasticore.sample.dddmybatis.shop.domain.model.Offer)
+    table: shop_offer
+    java: io.elasticore.sample.dddmybatis.shop.domain.model.Offer
+    fields:
+      offerId: Long @Column(name = "offer_id") @Id @GeneratedValue
+      name: string(100) @Column(name = "name", length = 100)
+      price: BigDecimal @Column(name = "price")
+
   Order:
     meta: entity @extend(AuditEntity) @java(io.elasticore.sample.dddmybatis.shop.domain.model.Order)
     table: shop_order
@@ -136,6 +145,38 @@ entities:
       category: Category @foreignKey(category_cat_id) -- Category entity relationship
       orderItems: List<OrderItem> @relation(mappedBy="product") -- List<OrderItem> entity relationship
 
+  Quote:
+    meta: entity @java(io.elasticore.sample.dddmybatis.shop.domain.model.Quote)
+    table: shop_quote
+    java: io.elasticore.sample.dddmybatis.shop.domain.model.Quote
+    fields:
+      quoteId: Long @Column(name = "quote_id") @Id @GeneratedValue
+      title: string(100) @Column(name = "title", length = 100)
+      lines: List<QuoteLine> @relation(mappedBy="quote") -- List<QuoteLine> entity relationship
+      labels: List<QuoteLabel> @relation(mappedBy="quote") -- List<QuoteLabel> entity relationship
+
+  QuoteLabel:
+    meta: entity @java(io.elasticore.sample.dddmybatis.shop.domain.model.QuoteLabel)
+    table: shop_quote_label
+    java: io.elasticore.sample.dddmybatis.shop.domain.model.QuoteLabel
+    fields:
+      labelNo: string(20) @Column(name = "label_no", length = 20) @Id
+      quote: Quote @foreignKey(quote_quote_id) -- Quote entity relationship
+      text: string(50) @Column(name = "text", length = 50)
+
+  QuoteLine:
+    meta: entity @java(io.elasticore.sample.dddmybatis.shop.domain.model.QuoteLine)
+    table: shop_quote_line
+    java: io.elasticore.sample.dddmybatis.shop.domain.model.QuoteLine
+    fields:
+      lineId: Long @Column(name = "line_id") @Id @GeneratedValue
+      quote: Quote @foreignKey(quote_quote_id) -- Quote entity relationship
+      offer: Offer @foreignKey(offer_offer_id) -- Offer entity relationship
+      price: BigDecimal @Column(name = "price")
+      quantity: Integer @Column(name = "quantity")
+      phone: string(20) @Column(name = "phone", length = 20)
+      checkedBy: string(20) @Column(name = "checked_by", length = 20)
+
   Reading:
     meta: entity @java(io.elasticore.sample.dddmybatis.catalog.entity.Reading) -- 측정값 (모든 값 타입)
     table: cat_reading
@@ -170,6 +211,15 @@ entities:
       receiptId: Long @Column(name = "receipt_id") @Id @GeneratedValue -- 영수증 번호
       orderId: string(36) @Column(name = "order_id", length = 36) -- 주문 ID (shop 의 주문)
       amount: BigDecimal @Column(name = "amount") -- 청구 금액
+
+  Remark:
+    meta: entity @java(io.elasticore.sample.dddmybatis.shop.domain.model.Remark) -- remark
+    table: shop_remark
+    java: io.elasticore.sample.dddmybatis.shop.domain.model.Remark
+    fields:
+      remarkId: Long @Column(name = "remark_id") @Id @GeneratedValue
+      writerId: Long @Column(name = "writer_id")
+      text: string(200) @Column(name = "text", length = 200)
 
   Shipment:
     meta: entity @java(io.elasticore.sample.dddmybatis.shop.domain.model.Shipment) -- 배송

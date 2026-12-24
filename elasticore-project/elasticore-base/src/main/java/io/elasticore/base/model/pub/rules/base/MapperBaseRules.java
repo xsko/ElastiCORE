@@ -70,9 +70,20 @@ public class MapperBaseRules implements CodeRules {
                 namesOf(e.allFields().isEmpty() ? e.fields() : e.allFields());
         java.util.Set<String> dtoNames = namesOf(e.dtoFields());
 
+        // A row held through a cascade is changed where it stands (emitOneRow), and no service of its own puts a text
+        // back that the answer showed masked. A member's mapping says it for itself (DddMapperRules).
+        if (!code.compatible() && e.isHeldByACascade(e.getName()) && keptByNoRule(code, e))
+            MembersByKey.keepShown(code, e);
+
         forwardPass(code, e, entityNames);
         reversePass(code, e, dtoNames);
         reverseRefPass(code, e);
+    }
+
+    private static boolean keptByNoRule(SourceCode code, EntitySpec e) {
+        return (!code.hasRule("ddd-mapper-members") || e.aggregateRoot())
+                && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                && !io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e);
     }
 
     private static java.util.Set<String> namesOf(java.util.List<FieldSpec> list) {
@@ -101,6 +112,8 @@ public class MapperBaseRules implements CodeRules {
             if (ref != null && ref.contains(".") && !ownColumn) {
                 String relation = refRelation(e, f, code.compatible());
                 if (relation == null) continue;
+                // Write-only, as below: said here or on the related row's field.
+                if (!code.compatible() && f.hasDslAny("password", "writeonly", "nooutput")) continue;
                 String[] path = ref.split("\\.");
                 Syntax syntax = code.syntax();
                 String relRead = syntax.getter("from", relation);
@@ -168,14 +181,22 @@ public class MapperBaseRules implements CodeRules {
             // carries it over) is written when the row has none - on create -
             // and kept after: a review stays on its item.
             String once = !code.compatible() && f.hasDsl("idof") && "false".equals(f.dslValue("updatable"))
-                    ? code.syntax().getter("to", f.name()) : null;
+                    ? code.syntax().getter("to", f.name()) + " == null"
+                    : null;
+            if (once == null) once = code.writeCondition(f.name());
+
+            if (oneRowOf(code, e, f)) {
+                emitOneRow(code, REV_BODY, e, f, false);
+                emitOneRow(code, REV_BODY_EM, e, f, true);
+                continue;
+            }
 
             // The 2.x-compatible output copies an embedded value toward the DTO only, as 2.x.
             FieldSpec read = code.compatible() ? f : heldAsDto(e, f);
             String merged = once == null && !f.hasDsl("forceupdate") ? mergedInto(code, e, f, read) : null;
             if (merged != null) {
-                emitMerge(code, REV_BODY, f, merged, false);
-                emitMerge(code, REV_BODY_EM, f, merged, true);
+                emitMerge(code, REV_BODY, f, read, merged, false);
+                emitMerge(code, REV_BODY_EM, f, read, merged, true);
                 continue;
             }
             Conversion plain = conversion(e, read, false, false);
@@ -206,7 +227,7 @@ public class MapperBaseRules implements CodeRules {
      * Whether the type is an @embeddable of any loaded domain. A DTO spec registers its own domain's alone, and a
      * value may be declared in another (common's Address in shop's Shipment).
      */
-    private static boolean embeddable(EntitySpec e, String typeName) {
+    static boolean embeddable(EntitySpec e, String typeName) {
         if (typeName == null) return false;
         if (e.isEmbeddableType(typeName)) return true;
         try {
@@ -236,28 +257,143 @@ public class MapperBaseRules implements CodeRules {
 
     /**
      * When the request sends the value, the row's value - made when it has none - takes its sub-values:
-     * mapping(from.getAddr(), to.getAddr(), isSkipNull, c), with the EntityManager in its overload.
+     * mapping(from.getAddr(), to.getAddr(), isSkipNull, c), with the EntityManager in its overload. One made here is a
+     * new value: it is given its DTO's defaults, and read as a create reads it (@view).
      */
     private static void emitMerge(
-            SourceCode code, String block, FieldSpec f, String mapper, boolean withEntityManager) {
+            SourceCode code, String block, FieldSpec f, FieldSpec read, String mapper, boolean withEntityManager) {
         Syntax syntax = code.syntax();
         String sent = syntax.getter("from", f.name());
         String held = syntax.getter("to", f.name());
         String child = syntax == Syntax.KOTLIN ? "c?.getChild()" : "c!=null?c.getChild():null";
+        String made = syntax.statement(syntax.setter("to", f.name(), syntax.newInstance(f.typeName(), "")));
+        String readAsNew = JsonViews.readAsNew(read.dslValue("dtype"), sent);
+        boolean defaults = DtoDefaults.hasCreateDefaults(read.dslValue("dtype"), f.typeName());
         code.line(block, "        if(c==null || c.fd(%s).checkEnable()){", RuleText.quote(f.name()))
-                .line(block, "            if(%s != null){", sent)
-                .line(
-                        block,
-                        "                if(%s == null) %s",
-                        held,
-                        syntax.statement(syntax.setter("to", f.name(), syntax.newInstance(f.typeName(), ""))))
-                .line(
+                .line(block, "            if(%s != null){", sent);
+        if (readAsNew == null && !defaults) {
+            code.line(block, "                if(%s == null) %s", held, made);
+        } else {
+            code.line(block, "                if(%s == null){", held);
+            if (readAsNew != null) code.line(block, "                    %s", syntax.statement(readAsNew));
+            if (defaults) {
+                String given = syntax == Syntax.KOTLIN ? sent + "!!" : sent;
+                code.line(block, "                    %s", syntax.statement(mapper + "createDefaults(" + given + ")"));
+            }
+            code.line(block, "                    %s", made).line(block, "                }");
+        }
+        code.line(
                         block,
                         "                %s",
                         syntax.statement(String.format(
                                 "%smapping(%s, %s, isSkipNull, %s%s)",
                                 mapper, sent, held, child, withEntityManager ? ", em" : "")))
                 .line(block, "            }")
+                .line(block, "        }");
+    }
+
+    /**
+     * One row the save goes on to - profile: Profile @OneToOne @cascade(ALL) - in the layered JPA code. The request
+     * carries it as a DTO with a key, and made into an entity with that key, the save's merge wrote the row that has
+     * it, whoever holds it. The domain rules write a member of the aggregate themselves (DddMapperRules).
+     */
+    private static boolean oneRowOf(SourceCode code, EntitySpec e, FieldSpec f) {
+        if (code.compatible() || f.isList() || !f.hasDsl("onetoone") || f.hasDsl("forceupdate")) return false;
+        if (!MembersByKey.savedThrough(f)
+                || io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return false;
+        return !MembersByKey.keyOf(e, f.coreItemType()).isEmpty();
+    }
+
+    /**
+     * The key field of the DTO that points the relation at a row, or null: it points without writing the row. Not
+     * where the DTO has the relation with its cascade: there the reverse pass leaves the key alone.
+     */
+    private static String pointsAtTheRow(EntitySpec e, FieldSpec f, String key) {
+        if (hasCascade(e, f.name())) return null;
+        // The other row holds the key of this relation: a key sent for it points at nothing (reverseRefPass).
+        if (JpaEntityAnnotationRules.inverseOneToOne(e, f) != null) return null;
+        for (FieldSpec d : e.dtoFields()) {
+            String ref = d.dslValue("ref");
+            if (ref != null && ref.endsWith("." + key) && f.name().equals(refRelation(e, d, false))) return d.name();
+        }
+        return null;
+    }
+
+    /**
+     * The row held now is changed where it stands, and a holder without one gets a new row: the key in the nested DTO
+     * chooses no other. Where the DTO also carries the relation's key (profileProfileId) and the request sends it, the
+     * relation points at that row and the nested DTO writes nothing, as before (reverseRefPass).
+     */
+    private void emitOneRow(SourceCode code, String block, EntitySpec e, FieldSpec f, boolean withEntityManager) {
+        Conversion made = conversion(e, f, false, withEntityManager);
+        if (made.skip || made.func == null || !"toEntity".equals(made.method)) {
+            if (!made.skip) emitSetter(code, block, f, made, code.mapperTarget(f.name()), null);
+            return;
+        }
+        Syntax s = code.syntax();
+        boolean kotlin = s == Syntax.KOTLIN;
+        String row = f.coreItemType();
+        java.util.List<FieldSpec> key = MembersByKey.keyOf(e, row);
+        boolean given = MembersByKey.given(key);
+        String sent = s.getter("from", f.name());
+        String mapper = made.func.substring(0, made.func.indexOf("toEntity("));
+        String more = withEntityManager ? ", c, em)" : ", c)";
+        String points = pointsAtTheRow(e, f, key.get(0).name());
+
+        code.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()));
+        code.line(
+                block,
+                "        if(hasValue(%s)%s){",
+                sent,
+                points == null ? "" : " && !hasValue(" + s.getter("from", points) + ")");
+        code.line(block, "            // The row held now, or a new one: the key sent with it chooses no other.");
+        code.line(
+                        block,
+                        "            %s",
+                        kotlin
+                                ? "var row = " + s.getter("to", f.name())
+                                : row + " row = " + s.getter("to", f.name()) + ";")
+                .line(block, "            %s", kotlin ? "val held = row != null" : "boolean held = row != null;");
+        for (int i = 0; i < key.size(); i++) {
+            String name = key.get(i).name();
+            code.line(
+                    block,
+                    "            %s",
+                    kotlin
+                            ? String.format("val key%d = row?.%s", i, name)
+                            : String.format(
+                                    "%s key%d = held ? %s : null;",
+                                    s.nullableType(key.get(i).typeName()), i, s.getter("row", name)));
+        }
+        FieldSpec carried = dtoFieldNamed(e, f.name());
+        String newRow = JsonViews.newMember(JsonViews.carriedType((carried == null ? f : carried).raw()), sent);
+        if (newRow != null)
+            code.line(block, "            %s%s", kotlin ? "if (!held) " : "if(!held) ", s.statement(newRow));
+        String into = String.format("%smapping(%s, row, isSkipNull%s", mapper, sent, more);
+        String anew = String.format("%stoEntity(%s%s", mapper, sent, more);
+        code.line(
+                block,
+                "            %s",
+                kotlin
+                        ? String.format("if (row != null) %s else row = %s", into, anew)
+                        : String.format("if(held) %s; else row = %s;", into, anew));
+        // toEntity answers none where the nesting ends (MappingContext).
+        String some = kotlin ? "" : "if(row != null) ";
+        for (int i = 0; i < key.size(); i++) {
+            String set = kotlin
+                    ? String.format("row?.%s = key%d", key.get(i).name(), i)
+                    : s.setter("row", key.get(i).name(), "key" + i) + ";";
+            code.line(block, "            %s%s", given ? (kotlin ? "if (held) " : "if(held) ") : some, set);
+        }
+        String back = f.dslProperty("onetoone", "mappedBy");
+        if (back != null && !back.trim().isEmpty()) {
+            code.line(
+                    block,
+                    "            %s",
+                    kotlin ? "row?." + back.trim() + " = to" : some + s.setter("row", back.trim(), "to") + ";");
+        }
+        code.line(block, "            %s", s.statement(s.setter(code.mapperTarget(f.name()), f.name(), "row")))
                 .line(block, "        }");
     }
 
@@ -269,10 +405,10 @@ public class MapperBaseRules implements CodeRules {
         emitSetter(code, block, f, conv, target, null);
     }
 
-    /** With unsetOnly, the field is written only while the target's value is null. */
-    private void emitSetter(SourceCode code, String block, FieldSpec f, Conversion conv, String target, String unsetOnly) {
-        if (unsetOnly != null) {
-            code.line(block, "        if((c==null || c.fd(%s).checkEnable()) && %s == null)", RuleText.quote(f.name()), unsetOnly);
+    /** With a condition, the field is written only where it holds: while the target's value is null, say. */
+    private void emitSetter(SourceCode code, String block, FieldSpec f, Conversion conv, String target, String onlyIf) {
+        if (onlyIf != null) {
+            code.line(block, "        if((c==null || c.fd(%s).checkEnable()) && %s)", RuleText.quote(f.name()), onlyIf);
         } else {
             code.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()));
         }
@@ -287,7 +423,7 @@ public class MapperBaseRules implements CodeRules {
         Syntax syntax = code.syntax();
         String read = syntax.getter("from", f.name());
 
-        if (f.hasDsl("forceupdate")) {
+        if (f.hasDsl("forceupdate") && (FWD_BODY.equals(block) || code.compatible() || forced(code.getEntity(), f))) {
             String value = conv.method == null ? read : String.format("%s(%s)", conv.method, read);
             // A value converted on the way (BaseTypeDtype), null staying null.
             if (conv.method == null && conv.func != null) {
@@ -368,6 +504,8 @@ public class MapperBaseRules implements CodeRules {
             // any output, which ForcedRefCheck says once, for both generators.)
             String owningField = compatibleOrNull(code, readOnlyJoinOwner(e, relField));
             if (pk != null && pk.equals(childField) && owningField != null) {
+                // Neither the relation nor the field it is joined on is a request's to set.
+                if (code.isWrittenByRoot(relField) && code.isSystemManaged(owningField)) continue;
                 if (!owningField.equals(f.name())) {
                     String write = code.syntax().setterRef(code.mapperTarget(owningField), owningField);
                     for (String block : new String[]{REV_TAIL, REV_TAIL_EM}) {
@@ -377,6 +515,9 @@ public class MapperBaseRules implements CodeRules {
                 }
             } else if (pk != null && pk.equals(childField)) {
                 if (inverseKey) continue;
+                // A member held as the root's own is written through its DTO, and its key is never the request's:
+                // it would hand the root another root's row, to be written next.
+                if (code.isWrittenByRoot(relField)) continue;
                 // An abstract entity cannot be made to hold the key: only a real proxy points at one.
                 boolean noStub = !code.compatible() && abstractEntityNamed(e, relType);
                 pkRefWriteBack(code, REV_TAIL, f, relField, childField, relType, false, noStub);
@@ -388,10 +529,12 @@ public class MapperBaseRules implements CodeRules {
                 if (code.isRefReadOnly(f.name())) continue;
 
                 String read = syntax.getter("from", f.name());
+                String shown = code.compatible() || path.length != 2
+                        ? ""
+                        : MaskedFields.unlessShown(syntax, e, f, syntax.getter(relRead, childField), read);
                 for (String block : new String[]{REV_TAIL, REV_TAIL_EM}) {
-                    code.line(block, "        if(hasValue(%s) && hasValue(%s))", read, relRead)
-                        .line(block, "            %s", syntax.statement(
-                                syntax.setter(relRead, childField, read)));
+                    code.line(block, "        if(hasValue(%s) && hasValue(%s)%s)", read, relRead, shown)
+                            .line(block, "            %s", syntax.statement(syntax.setter(relRead, childField, read)));
                 }
             }
         }
@@ -417,6 +560,16 @@ public class MapperBaseRules implements CodeRules {
         String assign = syntax.statement(syntax.setter("t", childField, read));
         String target = code.mapperTarget(relField);
         String attach = syntax.statement(syntax.setter(target, relField, "t"));
+        // A member with a behaviour class takes a relation when it is made; one that is changed where it stands
+        // (MembersByKey) keeps it, and the row it names already is not one to refuse.
+        String another = "";
+        if (!code.getEntity().aggregateRoot() && !"to".equals(target)) {
+            String current = syntax.getter("to", relField);
+            String named = syntax.getter(current, childField);
+            another = syntax == Syntax.KOTLIN
+                    ? String.format(" && %s != %s", named, read)
+                    : String.format(" && (%s == null || !%s.equals(%s))", current, read, named);
+        }
         // Nothing to make a stub of, and leaving it unset would lose the relation without a word.
         String refuse = syntax.statement("throw "
                 + syntax.newInstance(
@@ -424,8 +577,7 @@ public class MapperBaseRules implements CodeRules {
                         "\"" + relField + " is the abstract entity " + relType
                                 + ": writing it needs an EntityManager\""));
 
-        code.line(block, "        ").line(block, "        ")
-            .line(block, "        if(hasValue(%s)){", read);
+        code.line(block, "        ").line(block, "        ").line(block, "        if(hasValue(%s)%s){", read, another);
 
         if (withEntityManager) {
             code.line(block, "            if(em != null){")
@@ -456,8 +608,8 @@ public class MapperBaseRules implements CodeRules {
         code.line(block, "        }");
         // @forceupdate: no id takes the relation away - on a full update only, since a PATCH skips what it
         // does not send. As MapperSrcPublisher writes it.
-        if (f.hasDsl("forceupdate")) {
-            code.line(block, "        else if(!isSkipNull){")
+        if (code.compatible() ? f.hasDsl("forceupdate") : forced(code.getEntity(), f)) {
+            code.line(block, "        else if(!isSkipNull%s){", another.isEmpty() ? "" : " && !hasValue(" + read + ")")
                     .line(block, "            %s", syntax.statement(syntax.setter(target, relField, "null")))
                     .line(block, "        }");
         }
@@ -585,7 +737,7 @@ public class MapperBaseRules implements CodeRules {
         return code.compatible() ? null : value;
     }
 
-    private boolean hasCascade(EntitySpec e, String fieldName) {
+    private static boolean hasCascade(EntitySpec e, String fieldName) {
         for (FieldSpec f : e.fields()) {
             if (f.name().equals(fieldName)) return f.hasDsl("cascade");
         }
@@ -687,6 +839,16 @@ public class MapperBaseRules implements CodeRules {
         return Conversion.SKIP;
     }
 
+    /**
+     * Whether a field that comes without a value takes the stored one away (@forceupdate). Not one an update does not
+     * read (@view): it comes without a value whatever the request says.
+     */
+    public static boolean forced(EntitySpec e, FieldSpec f) {
+        if (!f.hasDsl("forceupdate")) return false;
+        FieldSpec sent = dtoFieldNamed(e, f.name());
+        return JsonViews.in(JsonViews.UPDATE, e, sent == null ? f : sent);
+    }
+
     /** The DTO's field of that name, or null. */
     private static FieldSpec dtoFieldNamed(EntitySpec e, String name) {
         for (FieldSpec d : e.dtoFields()) {
@@ -749,7 +911,7 @@ public class MapperBaseRules implements CodeRules {
         }
     }
 
-    private static String globalPkOf(String entityName) {
+    static String globalPkOf(String entityName) {
         if (entityName == null) return null;
         try {
             io.elasticore.base.ECoreModelContext ctx =

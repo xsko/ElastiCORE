@@ -110,6 +110,90 @@ abstract class DomainOnDatabase {
                 order.getOrderId())).isZero();
     }
 
+    private JsonNode quote(int status, String method, String body) throws Exception {
+        org.springframework.mock.web.MockHttpServletResponse res = mvc.perform(
+                        ("PUT".equals(method) ? put("/api/v1/shop/quote") : post("/api/v1/shop/quote"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                .andReturn()
+                .getResponse();
+        assertThat(res.getStatus()).as(res.getContentAsString()).isEqualTo(status);
+        return json.readTree(res.getContentAsString());
+    }
+
+    private long offer(int price) throws Exception {
+        org.springframework.mock.web.MockHttpServletResponse res = mvc.perform(post("/api/v1/shop/offer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"quoted\",\"price\":" + price + "}"))
+                .andReturn()
+                .getResponse();
+        assertThat(res.getStatus()).as(res.getContentAsString()).isEqualTo(200);
+        return json.readTree(res.getContentAsString()).path("offerId").asLong();
+    }
+
+    private List<java.util.Map<String, Object>> quoteLines(long quote) {
+        return jdbc.queryForList("select * from shop_quote_line where quote_quote_id = ? order by line_id", quote);
+    }
+
+    @Test
+    @DisplayName("a request changes the quote's own lines by their key, and reaches no other quote's")
+    void theMembersOfARequest() throws Exception {
+        long offer = offer(10);
+        String line = "{\"offerId\":" + offer + ",\"quantity\":%d,\"phone\":\"010-1234-5678\"}";
+        long mine = quote(200, "POST", "{\"title\":\"a\",\"lines\":[" + String.format(line, 1) + "," + String.format(line, 2)
+                + "]}").path("quoteId").asLong();
+        long theirs = quote(200, "POST", "{\"title\":\"b\",\"lines\":[" + String.format(line, 3) + "]}").path("quoteId").asLong();
+        jdbc.update("update shop_quote_line set checked_by = 'kim'");
+        List<java.util.Map<String, Object>> before = quoteLines(mine);
+        List<java.util.Map<String, Object>> others = quoteLines(theirs);
+
+        // Read, its title changed, sent back whole - after the offer's price has changed.
+        jdbc.update("update shop_offer set price = 99 where offer_id = ?", offer);
+        com.fasterxml.jackson.databind.node.ObjectNode read =
+                (com.fasterxml.jackson.databind.node.ObjectNode) read("/api/v1/shop/quote/" + mine);
+        quote(200, "PUT", read.put("title", "changed").toString());
+        assertThat(quoteLines(mine)).isEqualTo(before);
+
+        // The first line changed, the second gone, one with the other quote's key: that is a new line here.
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"lines\":[{\"lineId\":" + before.get(0).get("LINE_ID") + ",\"offerId\":"
+                + offer(500) + "},{\"lineId\":" + others.get(0).get("LINE_ID") + ",\"offerId\":" + offer + ",\"quantity\":7}]}");
+        assertThat(quoteLines(theirs)).isEqualTo(others);
+        List<java.util.Map<String, Object>> after = quoteLines(mine);
+        assertThat(after).hasSize(2);
+        assertThat(after.get(0).get("LINE_ID")).isEqualTo(before.get(0).get("LINE_ID"));
+        assertThat(((Number) after.get(0).get("QUANTITY")).intValue()).isEqualTo(1);
+        assertThat(((BigDecimal) after.get(0).get("PRICE")).intValue()).as("the price of the offer it names now").isEqualTo(500);
+        assertThat(after.get(0).get("CHECKED_BY")).isEqualTo("kim");
+        assertThat(((Number) after.get(1).get("QUANTITY")).intValue()).isEqualTo(7);
+        assertThat(after.get(1).get("LINE_ID")).isNotEqualTo(others.get(0).get("LINE_ID"));
+
+        quote(422, "PUT", "{\"quoteId\":" + mine + ",\"lines\":[]}");
+        assertThat(quoteLines(mine)).isEqualTo(after);
+    }
+
+    @Test
+    @DisplayName("a member's key the request gives: the quote's own is changed, another's is 409")
+    void aGivenMemberKey() throws Exception {
+        String t = Long.toString(System.nanoTime(), 36);
+        String lines = "\"lines\":[{\"offerId\":" + offer(1) + ",\"quantity\":1}]";
+        long mine = quote(200, "POST", "{" + lines + ",\"labels\":[{\"labelNo\":\"" + t + "-1\",\"text\":\"a\"}]}")
+                .path("quoteId").asLong();
+        quote(200, "POST", "{" + lines + ",\"labels\":[{\"labelNo\":\"" + t + "-2\",\"text\":\"b\"}]}");
+        String labels = "select text from shop_quote_label where label_no like '" + t + "%' order by label_no";
+
+        quote(409, "PUT", "{\"quoteId\":" + mine + ",\"labels\":[{\"labelNo\":\"" + t + "-1\",\"text\":\"x\"},{\"labelNo\":\"" + t
+                + "-2\",\"text\":\"x\"}]}");
+        quote(409, "POST", "{" + lines + ",\"labels\":[{\"labelNo\":\"" + t + "-2\",\"text\":\"x\"}]}");
+        quote(409, "PUT", "{\"quoteId\":" + mine + ",\"labels\":[{\"labelNo\":\"" + t + "-1\"},{\"labelNo\":\"" + t + "-1\"}]}");
+        assertThat(jdbc.queryForList(labels, String.class)).containsExactly("a", "b");
+
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"labels\":[{\"labelNo\":\"" + t + "-3\",\"text\":\"c\"},{\"labelNo\":\"" + t
+                + "-1\",\"text\":\"changed\"}]}");
+        assertThat(jdbc.queryForList(labels, String.class)).containsExactly("changed", "b", "c");
+        quote(200, "PUT", "{\"quoteId\":" + mine + ",\"labels\":[]}");
+        assertThat(jdbc.queryForList(labels, String.class)).containsExactly("b");
+    }
+
     @Test
     @DisplayName("a stale copy is not deleted, and the version counts up with each save")
     void aStaleDeleteIsRefused() {

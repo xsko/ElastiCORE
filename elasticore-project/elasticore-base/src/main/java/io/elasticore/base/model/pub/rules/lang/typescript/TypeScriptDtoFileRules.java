@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.rules.lang.typescript;
 
 import io.elasticore.base.model.pub.rules.base.DtoBaseRules;
+import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
@@ -162,9 +163,12 @@ public class TypeScriptDtoFileRules implements CodeRules {
 
         // One interface is the request and the reply alike, and a write-only
         // value - a password - is in no reply. Declared required, a page
-        // reading the reply was promised a field that is never there.
+        // reading the reply was promised a field that is never there. Nor
+        // is one a create does not read (@view) for a page that makes one.
         for (FieldSpec f : e.fields()) {
-            if (f.hasDslAny("writeonly", "nooutput", "password")) c.field(f).optional();
+            if (f.hasDslAny("writeonly", "nooutput", "password")
+                    || !JsonViews.in(JsonViews.READ, f)
+                    || !JsonViews.in(JsonViews.CREATE, f)) c.field(f).optional();
         }
 
         // Render first: what the file imports is what it ended up mentioning,

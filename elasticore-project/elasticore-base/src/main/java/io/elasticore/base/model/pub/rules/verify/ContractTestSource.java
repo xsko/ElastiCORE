@@ -9,6 +9,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.base.AccessExpression;
 import io.elasticore.base.model.pub.rules.base.ControllerBaseRules;
 import io.elasticore.base.model.pub.rules.base.DtoBaseRules;
+import io.elasticore.base.model.pub.rules.base.DtoDefaults;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
 import io.elasticore.base.model.pub.rules.base.FieldDoc;
 import io.elasticore.base.model.pub.rules.base.MaskedFields;
@@ -40,7 +41,8 @@ import java.util.Set;
  *                      moved, a @stamp set) and refused from a state it does not
  *                      (409, code state.Entity.field.command); a new row starts in
  *                      the initial state
- *   !                  required: sent as null, refused (400, the field, NotNull)
+ *   !                  required: sent as null, refused (400, the field, NotNull) - not a field
+ *                      with a default, which a create may leave out
  *   string(n), length  the length passes, one past it is refused (400, Size)
  *   min, max           the bound passes, one past it is refused (400, Min/Max or
  *                      DecimalMin/DecimalMax)
@@ -743,7 +745,12 @@ final class ContractTestSource {
         if (m != null && m.getDataTransferModels() != null) {
             io.elasticore.base.model.dto.DataTransfer d =
                     m.getDataTransferModels().findByName(e.dtoClassName());
-            if (d != null) found = SpecFactory.fromDto(d, m, m.getInternalDomainName());
+            if (d != null) {
+                EntitySpec made = SpecFactory.fromDto(d, m, m.getInternalDomainName());
+                // A list left out for the @access of its rows is in no request: nothing to send, nothing to check.
+                made.fields().removeIf(f -> ServiceAccessRules.listLeftOut(made, f));
+                found = made;
+            }
         }
         dtos.put(e, found);
         return found;
@@ -1245,6 +1252,16 @@ final class ContractTestSource {
             this.s = s;
         }
 
+        /** Whether @view keeps a field a request may write out of a create, an update or the answers (JsonViews). */
+        private boolean narrowed(EntitySpec dto) {
+            for (FieldSpec f : dto.fields()) {
+                if (f.hasDslAny("id", "pk", "writeonly", "nooutput", "password") || !writable(e, f)) continue;
+                java.util.Set<String> views = io.elasticore.base.model.pub.rules.base.JsonViews.of(dto, f);
+                if (views != null && views.size() < 3) return true;
+            }
+            return false;
+        }
+
         /** Plans the tests; false when there are none to write. */
         boolean plan() {
             dto = dto(e);
@@ -1259,7 +1276,7 @@ final class ContractTestSource {
                     skip(e.getName() + ": its API takes no create (@expose methods), so no row is made to test");
                 return false;
             }
-            if (dto.jsonView() || e.jsonView()) {
+            if (dto.jsonView() || e.jsonView() || narrowed(dto)) {
                 skip(e.getName() + ": jsonview - what a create reads depends on the views");
                 return false;
             }
@@ -2002,7 +2019,8 @@ final class ContractTestSource {
                 if (pk != null && f.name().equals(pk.name()) && ServiceAccessRules.keyGenerated(pk)) continue;
                 if (byPut && pk != null && f.name().equals(pk.name())) continue;
                 String name = json(f);
-                if (f.required() && (ref != null || writable(e, f))) {
+                // Not one whose row starts with a default: a create may leave that out.
+                if (f.required() && !DtoDefaults.mayBeLeftOut(dto, f, false) && (ref != null || writable(e, f))) {
                     if (byPut) {
                         skip(e.getName() + "." + f.name() + " is required: an update keeps what it does not send, so"
                                 + " it is checked by a create - " + noCreate);
@@ -2064,11 +2082,14 @@ final class ContractTestSource {
                 return;
             }
             if (blank) {
+                // With a default the field may be missing, which @NotBlank refuses: a @Pattern stands for it
+                // (dto-validation).
+                String code = DtoDefaults.mayBeLeftOut(dto, f, false) ? "Pattern" : "NotBlank";
                 Test t = fieldTest(
-                        f.name() + "NotBlank", f.name() + ": text passes, blank text is refused (400 NotBlank)");
+                        f.name() + "NotBlank", f.name() + ": text passes, blank text is refused (400 " + code + ")");
                 t.lines.add(lang.stmt(taken(sending(pathConstant, name, passes))));
                 t.lines.add(lang.stmt("assertFieldError(" + sending(pathConstant, name, "\"   \"") + ", "
-                        + lang.string(f.name()) + ", \"NotBlank\")"));
+                        + lang.string(f.name()) + ", " + lang.string(code) + ")"));
             }
             if (!email) return;
             if (f.hasDsl("pattern")) {
@@ -4521,6 +4542,8 @@ final class ContractTestSource {
             if (f.hasDsl("password")) out.password = f.name();
         }
         FieldSpec role = ServiceAccessRules.roleField(p);
+        // One the DTO leaves out is in no request and in no session.
+        if (role != null && p.leftOutOfDto(role.name())) role = null;
         String admin = p.config("adminRole");
         if (admin == null || admin.trim().isEmpty()) admin = "ADMIN";
         out.admin = admin.trim();

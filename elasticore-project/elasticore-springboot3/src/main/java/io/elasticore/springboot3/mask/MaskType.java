@@ -1,41 +1,45 @@
 package io.elasticore.springboot3.mask;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * How a value is masked in a response. Separators (dashes, spaces, dots) are kept where they stand; only the
- * characters that identify the person are replaced with '*'.
+ * characters that identify the person are replaced with '*'. A digit is a digit in any script (a full-width one
+ * too), and a blank any blank (a no-break space too): a value written another way is masked all the same.
  */
 public enum MaskType {
 
     /**
-     * A phone number: written in three groups, the middle one masked - 010-1234-5678 becomes 010-****-5678 and
-     * 02-123-4567 02-***-4567; without separators, the first three and the last four digits kept.
+     * A phone number: written in three groups of digits, the middle one masked - 010-1234-5678 becomes
+     * 010-****-5678 and 02-123-4567 02-***-4567; written any other way, the first three and the last four digits
+     * kept, fewer of the first where less than three would be hidden, none of seven digits or less.
      */
     PHONE {
         @Override
         public String apply(String value) {
-            String[] groups = value.split("[- .]", -1);
-            if (groups.length == 3) {
-                int start = groups[0].length() + 1;
-                int end = start + groups[1].length();
-                StringBuilder sb = new StringBuilder(value);
-                for (int i = start; i < end; i++) {
-                    char c = sb.charAt(i);
-                    if (c >= '0' && c <= '9') sb.setCharAt(i, '*');
-                }
-                return sb.toString();
+            List<Integer> groups = digitGroups(value);
+            // A first or last group longer than a phone number's holds the number itself (82 10 12345678).
+            if (groups.size() == 3 && groups.get(0) <= 4 && groups.get(2) <= 4) {
+                return maskRange(value, groups.get(0), groups.get(0) + groups.get(1));
             }
-            return maskDigits(value, 3, 4);
+            int digits = countDigits(value);
+            return digits <= 7 ? maskRange(value, 0, digits) : maskDigits(value, Math.min(3, digits - 7), 4);
         }
     },
 
-    /** An e-mail address: the first two characters of the local part and the domain kept - ho*****@example.com. */
+    /**
+     * An e-mail address: the first two characters of the local part and the domain kept - ho*****@example.com; the
+     * first alone of two, none of one.
+     */
     EMAIL {
         @Override
         public String apply(String value) {
+            // Nothing before the @ is no address with a domain to show: a handle, masked as a text without one.
             int at = value.lastIndexOf('@');
-            if (at < 0) return keepFirst(value, 2);
-            String local = value.substring(0, at);
-            return keepFirst(local, local.codePointCount(0, local.length()) > 2 ? 2 : 1) + value.substring(at);
+            String local = at < 0 || countLetters(value.substring(0, at)) == 0 ? value : value.substring(0, at);
+            int letters = countLetters(local);
+            return keepFirst(local, letters > 2 ? 2 : letters - 1) + value.substring(local.length());
         }
     },
 
@@ -46,14 +50,12 @@ public enum MaskType {
     NAME {
         @Override
         public String apply(String value) {
-            int[] cps = value.codePoints().toArray();
-            int letters = 0;
-            for (int cp : cps) if (!Character.isWhitespace(cp)) letters++;
+            int letters = countLetters(value);
             if (letters <= 1) return maskAll(value);
             int seen = 0;
             StringBuilder sb = new StringBuilder();
-            for (int cp : cps) {
-                if (Character.isWhitespace(cp)) {
+            for (int cp : value.codePoints().toArray()) {
+                if (isBlank(cp)) {
                     sb.appendCodePoint(cp);
                     continue;
                 }
@@ -137,25 +139,43 @@ public enum MaskType {
     static String maskRange(String value, int from, int to) {
         StringBuilder sb = new StringBuilder(value.length());
         int seen = 0;
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c >= '0' && c <= '9') {
-                sb.append(seen >= from && seen < to ? '*' : c);
-                seen++;
-            } else {
-                sb.append(c);
-            }
+        for (int cp : value.codePoints().toArray()) {
+            boolean digit = Character.isDigit(cp);
+            if (digit && seen >= from && seen < to) sb.append('*');
+            else sb.appendCodePoint(cp);
+            if (digit) seen++;
         }
         return sb.toString();
     }
 
     private static int countDigits(String value) {
-        int n = 0;
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c >= '0' && c <= '9') n++;
+        return (int) value.codePoints().filter(Character::isDigit).count();
+    }
+
+    /** How many digits each run of digits has, in order: 3, 4, 4 for 010-1234-5678 - and for (010) 1234 - 5678. */
+    private static List<Integer> digitGroups(String value) {
+        List<Integer> groups = new ArrayList<>();
+        int run = 0;
+        for (int cp : value.codePoints().toArray()) {
+            if (Character.isDigit(cp)) {
+                run++;
+            } else if (run > 0) {
+                groups.add(run);
+                run = 0;
+            }
         }
-        return n;
+        if (run > 0) groups.add(run);
+        return groups;
+    }
+
+    /** A blank of any kind: Character.isWhitespace leaves the no-break ones out. */
+    private static boolean isBlank(int cp) {
+        return Character.isWhitespace(cp) || Character.isSpaceChar(cp);
+    }
+
+    /** The characters that are no blank. */
+    private static int countLetters(String value) {
+        return (int) value.codePoints().filter(cp -> !isBlank(cp)).count();
     }
 
     private static String keepFirst(String value, int keep) {
@@ -170,29 +190,40 @@ public enum MaskType {
 
     /**
      * The first {@code keep} parts of the value, split at {@code separator}, kept; the rest masked but its white space,
-     * the separators kept. An empty separator makes the value one part.
+     * the separators kept. An empty separator makes the value one part. A blank one is any blank: the same name written
+     * with a no-break space has the same parts.
      */
     static String maskParts(String value, String separator, int keep) {
         if (separator == null || separator.isEmpty()) return keep > 0 ? value : maskAll(value);
+        boolean blank = separator.length() == 1 && isBlank(separator.charAt(0));
         StringBuilder sb = new StringBuilder(value.length());
         int part = 0;
         int from = 0;
         while (true) {
-            int at = value.indexOf(separator, from);
+            int at = blank ? indexOfBlank(value, from) : value.indexOf(separator, from);
             String piece = at < 0 ? value.substring(from) : value.substring(from, at);
             sb.append(part < keep ? piece : maskAll(piece));
             if (at < 0) break;
-            sb.append(separator);
-            from = at + separator.length();
+            int next = at + separator.length();
+            sb.append(value, at, next);
+            from = next;
             part++;
         }
         return sb.toString();
     }
 
+    /** Every blank is one char: there is none beyond the first plane. */
+    private static int indexOfBlank(String value, int from) {
+        for (int i = from; i < value.length(); i++) {
+            if (isBlank(value.charAt(i))) return i;
+        }
+        return -1;
+    }
+
     static String maskAll(String value) {
         StringBuilder sb = new StringBuilder();
         value.codePoints().forEach(cp -> {
-            if (Character.isWhitespace(cp)) sb.appendCodePoint(cp);
+            if (isBlank(cp)) sb.appendCodePoint(cp);
             else sb.append('*');
         });
         return sb.toString();

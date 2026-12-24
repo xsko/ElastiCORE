@@ -101,7 +101,7 @@ final class DdlRun {
         this.dry = instead;
     }
 
-    /** Set (elcoreErd): each group's schema is written as ChartDB diagrams into this directory, and no DDL. */
+    /** Set (elcoreDdl --erd): each group's schema is written as ChartDB diagrams into this directory, and no DDL. */
     private File erdDir;
 
     private String erdName;
@@ -132,6 +132,31 @@ final class DdlRun {
             this.root = root;
             this.dir = dir;
         }
+    }
+
+    /**
+     * The migrations not committed yet made into one for each database, in each group that writes them
+     * (elcoreDdl --squash). From the states alone: no table is read, and no DDL is written.
+     */
+    void squash(DdlConfig project) throws IOException {
+        MigrationSquash squash = new MigrationSquash(new File(projectRoot), version());
+        boolean any = false;
+        for (Group g : groups(project).values()) {
+            if (!g.migration) continue;
+            any = true;
+            squash.plan(migrationDir(g), g.name);
+        }
+        if (!any) {
+            problems.add("[elcore3] ddl: no migration is written for this project (elasticore { ddl { migration ="
+                    + " 'flyway' } }) - there is nothing to squash");
+        }
+        squash.apply();
+        problems.addAll(squash.problems());
+        messages.addAll(squash.messages());
+    }
+
+    private static File migrationDir(Group g) {
+        return new File(g.root, "src/main/resources/" + g.dir + "/migration");
     }
 
     void run(DdlConfig project) throws IOException {
@@ -523,7 +548,7 @@ final class DdlRun {
         }
         if (!g.migration) return;
 
-        File dir = new File(g.root, "src/main/resources/" + g.dir + "/migration");
+        File dir = migrationDir(g);
         File stateFile = new File(dir, "schema-state.json");
         Schema state = new Schema();
         if (stateFile.isFile()) {
@@ -628,22 +653,11 @@ final class DdlRun {
                     return;
                 }
                 // A database the history has not started for starts from what the model is now.
-                planned.put(
-                        new File(vendorDir, "V" + version + "__init.sql"),
-                        "-- The tables of " + g.name + ", for " + db.title(schema.oracleVersion())
-                                + ": the first migration of its history.\n"
-                                + "-- Written by ElastiCORE; yours from now on - it is never written again.\n\n"
-                                + SchemaWriter.body(schema, db) + "\n");
+                planned.put(new File(vendorDir, initName(version)), initText(g.name, schema, db));
             } else if (!SchemaDiff.on(changes, db).isEmpty()) {
                 // A change for other databases only is not in this one's history.
                 List<SchemaDiff.Change> mine = SchemaDiff.on(changes, db);
-                planned.put(
-                        new File(vendorDir, "V" + version + "__" + SchemaDiff.summary(mine) + ".sql"),
-                        SchemaDiff.render(
-                                mine,
-                                db,
-                                schema.oracleVersion(),
-                                "The change of " + g.name + "'s model since the last migration"));
+                planned.put(new File(vendorDir, changeName(version, mine)), changeText(g.name, mine, schema, db));
             }
         }
         if (planned.isEmpty() && state.databases().equals(idSet(g.databases))) return;
@@ -660,6 +674,7 @@ final class DdlRun {
                 }
             }
         }
+        String before = MigrationSquash.stateHash(stateFile);
         // Every migration, then the state: a run that stops between leaves no migration the state does not follow.
         List<File> written = new ArrayList<File>();
         if (dry != null) {
@@ -685,20 +700,50 @@ final class DdlRun {
             for (File f : written) Files.deleteIfExists(f.toPath());
             throw e;
         }
+        // What was written, and from which state: elcoreDdl --squash tells by it what it may replace.
+        MigrationSquash.record(new File(projectRoot), stateFile, before, planned);
+        if (!planned.isEmpty()) messages.addAll(reviews(changes, g.databases, relative(dir), version));
+    }
+
+    /** The first migration of a database's history: its name, and every table as the model has it. */
+    static String initName(String version) {
+        return "V" + version + "__init.sql";
+    }
+
+    static String initText(String name, Schema schema, Database db) {
+        return "-- The tables of " + name + ", for " + db.title(schema.oracleVersion())
+                + ": the first migration of its history.\n"
+                + "-- Written by ElastiCORE; yours from now on - it is never written again.\n\n"
+                + SchemaWriter.body(schema, db) + "\n";
+    }
+
+    /** A later one: its name, and the changes this database takes. */
+    static String changeName(String version, List<SchemaDiff.Change> changes) {
+        return "V" + version + "__" + SchemaDiff.summary(changes) + ".sql";
+    }
+
+    static String changeText(String name, List<SchemaDiff.Change> changes, Schema schema, Database db) {
+        return SchemaDiff.render(
+                changes, db, schema.oracleVersion(), "The change of " + name + "'s model since the last migration");
+    }
+
+    /** What a run's migrations leave to review, one line for each change that waits. */
+    static List<String> reviews(
+            List<SchemaDiff.Change> changes, java.util.Collection<Database> databases, String dir, String version) {
+        List<String> out = new ArrayList<String>();
         for (SchemaDiff.Change c : changes) {
-            if (planned.isEmpty()) break;
             if (!c.safe) {
-                messages.add(String.format("[elcore3] ddl: REVIEW %s/*/V%s: %s", relative(dir), version, c.description));
+                out.add(String.format("[elcore3] ddl: REVIEW %s/*/V%s: %s", dir, version, c.description));
                 continue;
             }
             // Waiting on some databases only (SQL Server's drop-and-make-again of a name taken over).
-            for (Database db : g.databases) {
+            for (Database db : databases) {
                 if (!c.safeOn(db)) {
-                    messages.add(String.format(
-                            "[elcore3] ddl: REVIEW %s/%s/V%s: %s", relative(dir), db.id, version, c.description));
+                    out.add(String.format("[elcore3] ddl: REVIEW %s/%s/V%s: %s", dir, db.id, version, c.description));
                 }
             }
         }
+        return out;
     }
 
     /** -PddlBaseline: the state starts from the model over a Flyway history the project wrote itself. */
@@ -747,7 +792,12 @@ final class DdlRun {
     private void startFromTheModel(File stateFile, Schema schema, Group g) throws IOException {
         // From these databases' histories: one added later starts from the model, by its names.
         schema.takeOverKeysAndIndexes(idSet(g.databases));
+        String before = MigrationSquash.stateHash(stateFile);
         writeState(stateFile, schema, g);
+        if (dry == null) {
+            MigrationSquash.record(
+                    new File(projectRoot), stateFile, before, java.util.Collections.<File, String>emptyMap());
+        }
     }
 
     /**

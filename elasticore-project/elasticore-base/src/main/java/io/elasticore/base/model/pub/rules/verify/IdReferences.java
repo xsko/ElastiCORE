@@ -140,6 +140,10 @@ final class IdReferences {
                 if ("false".equalsIgnoreCase(String.valueOf(f.getAnnotationValue("updatable")).trim())) {
                     line.append(" @updatable(false)");
                 }
+                // And whose it is to write: which row the relation points at is what the identity says.
+                if (GuardMarks.adminOnly(f)) line.append(" @access(admin)");
+                // The identity is what the DTO carries of the relation, so a relation never answered is not told by it.
+                if (f.hasAnnotation("writeonly", "nooutput")) line.append(" @writeonly");
                 Field id = parser.parse(idName, line.toString(), entity);
                 entity.addDerivedField(id);
 
