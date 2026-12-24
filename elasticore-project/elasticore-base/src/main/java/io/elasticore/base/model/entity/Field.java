@@ -17,6 +17,17 @@ import java.util.Properties;
 @Getter
 public class Field implements ModelComponent {
 
+    /**
+     * The column the build's naming dictionary gave the field (elasticore { naming }). The generator's own mark: the
+     * DSL cannot write a name with a $ in it.
+     */
+    public static final String PHYSICAL_COLUMN = "naming$column";
+
+    /**
+     * The table a collection is kept in, as the naming dictionary names it: the properties name, owner (the column of
+     * its owner's key) and target (the other entity's key, or the code).
+     */
+    public static final String PHYSICAL_TABLE = "naming$table";
 
     private ComponentIdentity identity;
 
@@ -151,6 +162,10 @@ public class Field implements ModelComponent {
 
     public String getDbColumnName() {
 
+        // The naming dictionary's name, an enum's too.
+        String physical = getAnnotationValue(PHYSICAL_COLUMN);
+        if (physical != null) return physical;
+
         if(!this.typeInfo.isBaseType())
             return null;
 
@@ -161,7 +176,11 @@ public class Field implements ModelComponent {
         return StringUtils.camelToSnake(name);
     }
 
-
+    /** What follows the prefix in the column of an embedded value: ship_zip_code for @embedded(ship). */
+    public String getEmbeddedColumn() {
+        String physical = getAnnotationValue(PHYSICAL_COLUMN);
+        return physical != null ? physical : StringUtils.camelToSnake(name);
+    }
 
     private boolean isPrimaryKey = false;
 

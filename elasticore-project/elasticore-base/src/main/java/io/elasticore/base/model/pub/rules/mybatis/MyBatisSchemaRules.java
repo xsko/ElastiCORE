@@ -50,6 +50,7 @@ public class MyBatisSchemaRules implements CodeRules {
         for (EntitySpec e : d.entities()) {
             if (MyBatisTables.tableOf(e)) warnReserved(e);
         }
+        if (MyBatisSql.upperCase()) schema = schema.upperCase();
         c.var("domainName", d.className())
          .var("database", Database.H2.title)
          .var("body", SchemaWriter.body(schema, Database.H2));
@@ -85,13 +86,13 @@ public class MyBatisSchemaRules implements CodeRules {
         String table = MyBatisSql.table(e);
         String bare = table.indexOf('.') >= 0 ? table.substring(table.indexOf('.') + 1) : table;
         List<String[]> found = new ArrayList<String[]>();
-        if (RESERVED.contains(bare)) found.add(new String[] {"table", bare});
+        if (reserved(bare)) found.add(new String[] {"table", bare});
         for (FieldSpec f : MyBatisSql.fields(e)) {
-            if (MyBatisSql.isValue(e, f) && RESERVED.contains(MyBatisSql.column(f))) {
+            if (MyBatisSql.isValue(e, f) && reserved(MyBatisSql.column(f))) {
                 found.add(new String[] {"column", MyBatisSql.column(f)});
             } else if (MyBatisSql.isEmbedded(e, f)) {
                 for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
-                    if (RESERVED.contains(p.column)) found.add(new String[] {"column", p.column});
+                    if (reserved(p.column)) found.add(new String[] {"column", p.column});
                 }
             }
         }
@@ -100,5 +101,9 @@ public class MyBatisSchemaRules implements CodeRules {
         String said = io.elasticore.base.model.pub.rules.schema.ReservedWords.warning(
                 e.domainClassName(), e.getName(), found);
         if (said != null) SourceCode.dslWarnOnce(said);
+    }
+
+    private static boolean reserved(String name) {
+        return RESERVED.contains(name.toLowerCase(java.util.Locale.ROOT));
     }
 }

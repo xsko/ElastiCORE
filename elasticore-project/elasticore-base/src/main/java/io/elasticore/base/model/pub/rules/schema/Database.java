@@ -141,6 +141,18 @@ public enum Database {
         }
     }
 
+    /** The longest name of a table or a column: Oracle's from 12.2 on. */
+    public int nameLimit() {
+        switch (this) {
+            case POSTGRESQL:
+                return 63;
+            case H2:
+                return 256;
+            default:
+                return 128;
+        }
+    }
+
     // ---- what a migration changes -------------------------------------------
 
     public String addColumn(String table, Column c, int oracleVersion) {

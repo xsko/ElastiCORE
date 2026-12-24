@@ -1,0 +1,91 @@
+# The naming dictionary of the combinations that say ext.naming (README.md): every word of the model.
+area:
+  shop: SH
+  account: AC
+
+words:
+  active: ACTV
+  address: ADDR
+  approved by: APRV_USR
+  badge: BDG
+  berth: BRTH
+  board: BRD
+  booth: BTH
+  buddy: BDDY
+  cabin: CBN
+  card number: CARD_NO
+  card: CARD
+  checked: CHK
+  city: CITY
+  clerk: CLRK
+  closed: CLSD
+  crane: CRN
+  crew: CREW
+  dock: DCK
+  email: EML
+  goods: GDS
+  grade: GRD
+  hand: HND
+  harbor: HRBR
+  holder: HLDR
+  issued: ISSU
+  kit: KIT
+  label: LBL
+  lead: LEAD
+  licence: LIC
+  line: LN
+  locker: LCKR
+  login: LGN
+  maker: MKR
+  mate: MATE
+  member: MBR
+  memo: MEMO
+  mooring: MRNG
+  note: NOTE
+  office: OFC
+  order: ORD
+  origin: ORGN
+  owner: OWNR
+  part: PRT
+  pass: PASS
+  password: PSWD
+  permit: PRMT
+  phone: PHN
+  pier: PIER
+  pin: PIN
+  plan: PLN
+  post: POST
+  price: PRC
+  quantity: QTY
+  report: RPT
+  role: ROLE
+  secret: SCRT
+  seen: SEEN
+  serial: SRL
+  ship: SHIP
+  size: SZ
+  sold: SOLD
+  spare: SPR
+  stall: STL
+  step: STP
+  stock: STCK
+  tel: TEL
+  text: TXT
+  ticket: TCKT
+  title: TTL
+  turns: TRN
+  twin: TWIN
+  version: VER
+  writer: WRTR
+
+classes:
+  id: ID
+  no: NO(string, long, int)
+  name: NM(string)
+  code: CD(string, enum)
+  on: DT(date)
+  at: DTM(datetime, timestamp)
+  flag: YN(boolean)
+
+defaults:
+  boolean: YN

@@ -759,7 +759,7 @@ public final class OssieSemanticModelExporter {
             if (f.getTypeInfo().isList()) continue;
             EnumModel en = enumOf(f);
             if (!f.getTypeInfo().isBaseType() && en == null) continue;
-            String column = prefix != null ? prefix + "_" + StringUtils.camelToSnake(f.getName()) : columnOf(f);
+            String column = prefix != null ? prefix + "_" + f.getEmbeddedColumn() : columnOf(f);
             // A @sensitive value leaves out every column it is stored in, as one of its fields marked does.
             boolean marked = hidden || markedSensitive(f);
             if (marked) anySensitive = true;

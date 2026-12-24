@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,11 @@ public class DdlMigrationTest {
         DdlConfig.COMMENTS,
         DdlConfig.ORACLE_VERSION,
         "elasticore.ddl.now",
+        DdlRun.BASELINE,
+        DdlConfig.ERD,
+        PhysicalNames.DICTIONARY,
+        PhysicalNames.TABLE,
+        PhysicalNames.LETTER_CASE,
         "elasticore.architecture",
         "elasticore.language"
     };
@@ -158,6 +164,98 @@ public class DdlMigrationTest {
             assertTrue(columnSize(md, "VISIT", "MEMO") > 0);
             // The dropped column waits for review: it is still there.
             assertTrue(columnSize(md, "CUSTOMER", "NICKNAME") > 0);
+        }
+    }
+
+    @Test
+    public void aNamingDictionaryOverAHistoryIsRefusedUntilTheTablesAreRenamed() throws Exception {
+        File project = project(V1);
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        File migration = new File(project, "src/main/resources/db/migration");
+        File h2 = new File(migration, "h2");
+        File state = new File(migration, "schema-state.json");
+        String had = read(state);
+
+        // The tables of the history under other names: it says which, and writes no empty ones beside them.
+        File words = new File(project, "meta/words.yml");
+        assertTrue(words.getParentFile().mkdirs());
+        Files.write(
+                words.toPath(),
+                String.join(
+                                "\n",
+                                "area:",
+                                "  dgshop: DG",
+                                "words:",
+                                "  customer: CUST",
+                                "  nickname: NICK",
+                                "  grade: GRD",
+                                "  email: EML",
+                                "classes:",
+                                "  name: NM",
+                                "  id: ID")
+                        .getBytes(StandardCharsets.UTF_8));
+        System.setProperty(PhysicalNames.DICTIONARY, words.getAbsolutePath());
+        System.setProperty(PhysicalNames.TABLE, "{area}_{words}");
+        System.setProperty("elasticore.ddl.now", "20260102000000");
+        String refused = run(project, 1);
+        assertTrue(
+                refused.contains(
+                        "[elcore3] ddl: the naming dictionary renames tables and columns src/main/resources/db/migration/"
+                                + "schema-state.json holds: customer -> dg_cust (customer_id -> cust_id, name -> nm,"
+                                + " nickname -> nick, grade -> grd) - a migration from it would make them again, empty"),
+                refused);
+        assertEquals(1, h2.list().length, Arrays.toString(h2.list()));
+        assertEquals(had, read(state));
+
+        // Renamed by hand, and the state started again from the model: the next change is a migration as ever.
+        Files.write(
+                new File(h2, "V20260103000000__names.sql").toPath(),
+                String.join(
+                                "\n",
+                                "ALTER TABLE customer RENAME TO dg_cust;",
+                                "ALTER TABLE dg_cust ALTER COLUMN customer_id RENAME TO cust_id;",
+                                "ALTER TABLE dg_cust ALTER COLUMN name RENAME TO nm;",
+                                "ALTER TABLE dg_cust ALTER COLUMN nickname RENAME TO nick;",
+                                "ALTER TABLE dg_cust ALTER COLUMN grade RENAME TO grd;")
+                        .getBytes(StandardCharsets.UTF_8));
+        Files.delete(state.toPath());
+        System.setProperty(DdlRun.BASELINE, "true");
+        System.setProperty("elasticore.ddl.now", "20260104000000");
+        run(project);
+        assertEquals(2, h2.list().length, Arrays.toString(h2.list()));
+        System.clearProperty(DdlRun.BASELINE);
+        String change = change(project, V1 + "      email: string(100)\n", "20260105000000");
+        assertTrue(change.contains("ALTER TABLE dg_cust ADD COLUMN eml VARCHAR(100);"), change);
+
+        // The case they are written in is no change of the tables.
+        System.setProperty(PhysicalNames.LETTER_CASE, "upper");
+        System.setProperty("elasticore.ddl.now", "20260106000000");
+        run(project);
+        assertEquals(3, h2.list().length, Arrays.toString(h2.list()));
+        String schema = read(new File(project, "src/main/resources/db/schema-h2.sql"));
+        assertTrue(schema.contains("CREATE TABLE DG_CUST (") && schema.contains("    EML VARCHAR(100)"), schema);
+        change = change(project, V1 + "      email: string(120)\n", "20260107000000");
+        assertTrue(change.contains("ALTER TABLE DG_CUST ALTER COLUMN EML SET DATA TYPE VARCHAR(120);"), change);
+        assertTrue(read(state).contains("\"dg_cust\""), read(state));
+        // An abbreviation changed later is a column of another name: added, and the old one left for review.
+        Files.write(words.toPath(), read(words).replace("EML", "MAIL").getBytes(StandardCharsets.UTF_8));
+        change = change(project, V1 + "      email: string(120)\n", "20260108000000");
+        assertTrue(change.contains("\nALTER TABLE DG_CUST ADD COLUMN MAIL VARCHAR(120);"), change);
+        assertTrue(change.contains("-- ALTER TABLE DG_CUST DROP COLUMN EML;"), change);
+        System.setProperty(DdlConfig.ERD, "true");
+        run(project);
+        String erd = read(new File(project, "build/elasticore/erd/" + project.getName() + "/h2.json"));
+        assertTrue(erd.contains("\"DG_CUST\"") && erd.contains("\"MAIL\""), erd);
+
+        try (Connection c =
+                DriverManager.getConnection("jdbc:h2:mem:names" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+            File[] all = h2.listFiles();
+            Arrays.sort(all);
+            for (File f : all) execute(c, read(f));
+            assertEquals(120, columnSize(c.getMetaData(), "DG_CUST", "EML"));
         }
     }
 

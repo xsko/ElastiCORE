@@ -263,7 +263,9 @@ public final class JpaSchemaReader {
             switch (x.getTagName()) {
                 case "column": f.annos.add(columnAnno("Column", x)); break;
                 case "join-column": f.annos.add(columnAnno("JoinColumn", x)); break;
-                case "join-table": f.annos.add(anno("JoinTable", "name", x.getAttribute("name"))); break;
+                case "join-table":
+                    f.annos.add(joinTableAnno(x));
+                    break;
                 case "collection-table": f.annos.add(anno("CollectionTable", "name", x.getAttribute("name"))); break;
                 case "order-column": f.annos.add(anno("OrderColumn", "name", x.getAttribute("name"))); break;
                 case "generated-value": f.annos.add(anno("GeneratedValue", "strategy", "GenerationType." + x.getAttribute("strategy"))); break;
@@ -289,6 +291,20 @@ public final class JpaSchemaReader {
                 default: break;
             }
         }
+    }
+
+    /** The join table with the columns it names for each side. */
+    private static OrmMapping.Anno joinTableAnno(org.w3c.dom.Element x) {
+        OrmMapping.Anno t = anno("JoinTable", "name", x.getAttribute("name"));
+        List<Object> owner = new ArrayList<Object>();
+        List<Object> other = new ArrayList<Object>();
+        for (org.w3c.dom.Element c : children(x)) {
+            if (c.getTagName().equals("join-column")) owner.add(columnAnno("JoinColumn", c));
+            if (c.getTagName().equals("inverse-join-column")) other.add(columnAnno("JoinColumn", c));
+        }
+        if (!owner.isEmpty()) t.args.put("joinColumns", owner);
+        if (!other.isEmpty()) t.args.put("inverseJoinColumns", other);
+        return t;
     }
 
     private static OrmMapping.Anno tableAnno(org.w3c.dom.Element x) {
@@ -973,7 +989,8 @@ public final class JpaSchemaReader {
                 // the other: the attribute and the target's key.
                 String back = m2m ? inverseOf(target, x, f.name) : null;
                 for (Mapped k : keyColumns(c)) {
-                    String col = physical((back != null ? back : entityName(c)) + "_" + k.column.name);
+                    String col = joinColumn(
+                            jt, "joinColumns", pk.size(), (back != null ? back : entityName(c)) + "_" + k.column.name);
                     t.column(k.column.named(col).nullable(false));
                     pk.add(col);
                     t.foreignKey(new Table.ForeignKey(Table.constraintName("fk_", name, entityName(c)),
@@ -981,7 +998,7 @@ public final class JpaSchemaReader {
                 }
                 List<String> other = new ArrayList<String>();
                 for (Mapped k : keyColumns(target)) {
-                    String col = physical(f.name + "_" + k.column.name);
+                    String col = joinColumn(jt, "inverseJoinColumns", other.size(), f.name + "_" + k.column.name);
                     t.column(k.column.named(col).nullable(false));
                     other.add(col);
                     if (noTableOfItsOwn(target)) continue;
@@ -998,6 +1015,14 @@ public final class JpaSchemaReader {
                 if (audited(c) && !f.has("NotAudited")) auditCollection(t, s);
             }
         }
+    }
+
+    /** A column of a join table: the one its side names (@JoinTable(joinColumns = ...)), or Hibernate's. */
+    private static String joinColumn(OrmMapping.Anno table, String side, int at, String otherwise) {
+        List<?> given = table == null ? Collections.emptyList() : list(table.arg(side));
+        Object column = at < given.size() ? given.get(at) : null;
+        String name = column instanceof OrmMapping.Anno ? text(((OrmMapping.Anno) column).arg("name"), null) : null;
+        return physical(name != null ? name : otherwise);
     }
 
     /** The target's attribute mapped by the owner's many-to-many, or null when the relation is one way. */

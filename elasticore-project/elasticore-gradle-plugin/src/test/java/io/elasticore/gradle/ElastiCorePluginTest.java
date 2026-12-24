@@ -276,6 +276,51 @@ public class ElastiCorePluginTest {
     }
 
     @Test
+    @DisplayName("the naming dictionary is passed to every task that runs the rule engine, and watched")
+    public void theNamingIsPassed() throws IOException {
+        String report = "tasks.register('reportNaming') {\n"
+                + "    doLast {\n"
+                + "        ['elcore', 'elcore3', 'elcore3ts', 'elcoreDdl', 'elcoreMigrationCheck', 'elcoreValidate'].each"
+                + " { n ->\n"
+                + "            def t = tasks.getByName(n)\n"
+                + "            def p = t.systemProperties.findAll { k, v -> k.startsWith('elasticore.naming.') }\n"
+                + "            println '<<<' + n + ':' + p.collect { k, v -> k.substring(18) + '='"
+                + " + v.toString().replace('\\\\', '/') }.sort().join(';') + '>>>'\n"
+                + "            println '<<<' + n + ':watched ' + t.inputs.files.files.any { it.name == 'words.yml' } + '>>>'\n"
+                + "        }\n"
+                + "    }\n"
+                + "}";
+        // The generator's classpath is an input too; a jar named here keeps it off any repository.
+        String jar = "dependencies { elasticore files('elasticore-base.jar') }";
+        String naming = "naming { dictionary = 'meta/words.yml'; table = '{area}_{words}'; unknownWord = 'warn';"
+                + " letterCase = 'upper' }";
+        writeSettings("single");
+        writeBuild("plugins { id 'io.elasticore' }", jar, "elasticore { " + naming + " }", report);
+        String reported = run("reportNaming").getOutput();
+        String words = projectDir.toRealPath().toString().replace('\\', '/') + "/meta/words.yml";
+        for (String task :
+                new String[] {"elcore3", "elcore3ts", "elcoreDdl", "elcoreMigrationCheck", "elcoreValidate"}) {
+            assertTrue(
+                    reported.contains("<<<" + task + ":dictionary=" + words + ";letterCase=upper;table={area}_{words};"
+                            + "unknownWord=warn>>>"),
+                    task + ": " + reported);
+            assertTrue(reported.contains("<<<" + task + ":watched true>>>"), task + ": " + reported);
+        }
+        assertTrue(reported.contains("<<<elcore:>>>"), reported);
+
+        // The code 2.x generates keeps its names: said once, and no task is told.
+        writeBuild("plugins { id 'io.elasticore' }", jar, "elasticore { output = 'v2'; " + naming + " }", report);
+        reported = run("reportNaming").getOutput();
+        assertTrue(reported.contains("naming is ignored"), reported);
+        assertTrue(reported.contains("<<<elcore3:>>>") && reported.contains("<<<elcoreDdl:>>>"), reported);
+
+        // Unset, nothing is passed.
+        writeBuild("plugins { id 'io.elasticore' }", jar, report);
+        reported = run("reportNaming").getOutput();
+        assertTrue(reported.contains("<<<elcore3:>>>") && !reported.contains("naming is ignored"), reported);
+    }
+
+    @Test
     @DisplayName("ddl comments are passed when they are on, and not otherwise")
     public void theDdlCommentsArePassedWhenOn() throws IOException {
         writeSettings("single");

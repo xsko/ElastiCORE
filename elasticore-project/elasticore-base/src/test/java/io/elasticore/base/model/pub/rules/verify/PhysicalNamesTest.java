@@ -1,0 +1,534 @@
+package io.elasticore.base.model.pub.rules.verify;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
+import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * Table and column names from a naming dictionary (elasticore { naming }, issue 326): the same project as one whose
+ * model names everything with @table and @column.
+ */
+public class PhysicalNamesTest {
+
+    private static final String[] KEYS = {
+        PhysicalNames.DICTIONARY,
+        PhysicalNames.TABLE,
+        PhysicalNames.UNKNOWN_WORD,
+        PhysicalNames.LETTER_CASE,
+        DdlConfig.DATABASES,
+        "elasticore.publisher.rules.add"
+    };
+
+    private static final String WORDS = String.join(
+            "\n",
+            "area:",
+            "  crm: CR",
+            "words:",
+            "  product: PRDT",
+            "  policy: PLCY",
+            "  quote: QUOT",
+            "  phone number: PHONE_NO",
+            "  inception: INCP",
+            "  total: TOT",
+            "  premium: PREM",
+            "  role: ROLE",
+            "  roles: ROLE",
+            "  tag: TAG",
+            "  tags: TAG",
+            "  created: CRT",
+            "  parent: PRNT",
+            "  line: LN",
+            "  memo: MEMO",
+            "  home: HM",
+            "  city: CITY",
+            "  zip: ZIP",
+            "classes:",
+            "  number: NO(string, long, int)",
+            "  name: NM(string)",
+            "  code: CD(string, enum)",
+            "  date: DT(date)",
+            "  at: DTM(datetime, timestamp)",
+            "  amount: AMT(money, decimal)",
+            "  id: ID",
+            "defaults:",
+            "  date: DT",
+            "  money: AMT",
+            "  enum: CD",
+            "");
+
+    private static final String ENUM = String.join(
+            "\n",
+            "enumeration:",
+            "  UserRole:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code: string(10)",
+            "      name: string(50)",
+            "    enum:",
+            "      ADMIN: A,Administrator",
+            "      USER: U,User",
+            "");
+
+    /** The model with a name for the table and the column of each place marked, or without. */
+    private static String model(boolean explicit) {
+        String[][] names = {
+            {"T1", "table(cr_prdt)"},
+            {"T2", "table(cr_plcy_quot)"},
+            {"T3", "table(cr_quot_ln)"},
+            {"C1", "column(crt_dtm)"},
+            {"C2", "column(prdt_cd)"},
+            {"C3", "column(nm)"},
+            {"C4", "column(quot_id)"},
+            {"C5", "column(phone_no)"},
+            {"C6", "column(incp_dt)"},
+            {"C7", "column(tot_prem_amt)"},
+            {"C8", "column(prnt_quot_id)"},
+            {"C9", "column(ln_no)"},
+            {"CA", "column(memo)"},
+            {"CB", "column(zip_cd)"},
+            {"CC", "column(city)"},
+        };
+        String text = String.join(
+                "\n",
+                "entity:",
+                "  Audit:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      createdAt: datetime @C1",
+                "  Address:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      zipCode: string(10) @CB",
+                "      city: string(50) @CC",
+                "  Product:",
+                "    meta: entity @root @expose(20) @access(*=public) @T1",
+                "    fields:",
+                "      productCode: string(20) @id @C2",
+                "      name: string(100)! @C3",
+                "  PolicyQuote:",
+                "    meta: entity @root @editable @expose(20) @access(*=public) @extend(Audit) @T2"
+                        + " @Index(name=\"ix_quote\", columnList=\"phone_no, incp_dt DESC, prdt_cd\")",
+                "    fields:",
+                "      quoteId: long @id @sequence @C4",
+                "      product: Product @ManyToOne @C2",
+                "      phoneNumber: string(20) @search(eq) @unique @C5",
+                "      inceptionDate: date! @search(between) @C6",
+                "      totalPremium: money(15.0) @C7",
+                "      site: Address @Embedded",
+                "      parent: PolicyQuote @ManyToOne @C8",
+                "      secret: string(20) @encrypt @search(eq) @column(secret_cn)",
+                "      lines: List<QuoteLine> @OneToMany(mappedBy=\"quote\") @cascade(ALL) @dtype(List<QuoteLineDTO>) @editable",
+                "  QuoteLine:",
+                "    meta: entity @aggregate(PolicyQuote) @dto @T3",
+                "    fields:",
+                "      lineNumber: long @id @sequence @C9",
+                "      quote: PolicyQuote @ManyToOne @C4",
+                "      memo: string(100) @CA",
+                "repository:",
+                "  Product:",
+                "    methods:",
+                // Its parameter and what it answers are the entity the table is of.
+                "      - id: named",
+                "        nativeQuery: true",
+                "        query: \"SELECT * FROM cr_prdt WHERE nm = :name\"",
+                "");
+        for (String[] n : names) text = text.replace(" @" + n[0], explicit ? " @" + n[1] : "");
+        // Without the dictionary an index names the columns as the table has them.
+        return explicit
+                ? text
+                : text.replace(
+                        "phone_no, incp_dt DESC, prdt_cd", "phone_number, inceptionDate DESC, product_product_code");
+    }
+
+    @TempDir
+    Path dir;
+
+    @BeforeEach
+    @AfterEach
+    void unset() {
+        for (String k : KEYS) System.clearProperty(k);
+    }
+
+    private void naming(String words, String... settings) throws IOException {
+        Path file = dir.resolve("words.yml");
+        Files.write(file, words.getBytes(StandardCharsets.UTF_8));
+        System.setProperty(PhysicalNames.DICTIONARY, file.toString());
+        System.setProperty(PhysicalNames.TABLE, "{area}_{words}");
+        for (int i = 0; i < settings.length; i += 2) System.setProperty(settings[i], settings[i + 1]);
+    }
+
+    /** What was written, by its path, without the model itself. */
+    private static Map<String, String> written(GeneratedProject p) throws IOException {
+        Map<String, String> out = new TreeMap<String, String>(p.files());
+        out.keySet().removeIf(f -> f.endsWith("/model.yml") || f.endsWith(".md") || f.endsWith(".zip"));
+        return out;
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "jpa, java, layered",
+        "jpa, java, hexagonal",
+        "jpa, kotlin, layered",
+        "jpa, kotlin, ddd",
+        "mybatis, java, layered",
+        "mybatis, java, ddd",
+        "mybatis, kotlin, layered",
+        "mybatis, kotlin, hexagonal"
+    })
+    @DisplayName("the dictionary writes what @table and @column on everything write, file for file")
+    public void theDictionaryIsTheNamesWritten(String mode, String language, String architecture) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2,oracle");
+        System.setProperty("elasticore.publisher.rules.add", "ossie-export");
+        Map<String, String> explicit;
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", model(true))) {
+            explicit = written(p);
+        }
+        naming(WORDS);
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", model(false))) {
+            Map<String, String> named = written(p);
+            assertEquals(explicit.keySet(), named.keySet());
+            for (Map.Entry<String, String> en : explicit.entrySet()) {
+                assertEquals(en.getValue(), named.get(en.getKey()), en.getKey());
+            }
+            assertTrue(p.named("schema-h2.sql").contains("    prdt_cd VARCHAR(20),"), p.named("schema-h2.sql"));
+            assertTrue(p.named("schema.yml").contains("@Column(name = \"phone_no\""), p.named("schema.yml"));
+            String repository =
+                    p.file(p.file("ProductRepository") == null ? "ProductJpaRepository" : "ProductRepository");
+            assertTrue(repository.contains("named(") && repository.contains("name"), repository);
+            assertTrue(p.named("semantic_model.yml").contains("name: tot_prem_amt"), p.named("semantic_model.yml"));
+        }
+    }
+
+    private static final String APART = String.join(
+            "\n",
+            "entity:",
+            "  Address:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      zipCode: string(10) @encrypt",
+            "      city: string(50)",
+            "  Tag:",
+            "    meta: entity @root @expose(20) @access(*=public)",
+            "    fields:",
+            "      tagId: long @id @sequence",
+            "      name: string(100)!",
+            "  CrmQuote:",
+            "    meta: entity @root @editable @expose(20) @access(*=public)",
+            "    fields:",
+            "      quoteId: long @id @sequence",
+            "      role: UserRole @search(eq)",
+            "      phone: string(20) @column(TEL_NO)",
+            "      home: Address @embedded(home)",
+            "      zipCode: string(10) @encrypt @search(eq)",
+            "      tags: List<Tag> @ManyToMany",
+            "      roles: List<UserRole>",
+            "      parent: List<CrmQuote> @ManyToMany",
+            "",
+            ENUM);
+
+    @Test
+    @DisplayName("JPA: a code, a prefix, a join table and a list of codes; the DDL has them as the entity does")
+    public void whatOnlyTheDictionaryNames() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        naming(WORDS);
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", APART)) {
+            String entity = p.file("CrmQuote");
+            // The area code says the domain: crm is not said again.
+            assertTrue(entity.contains("@Table(name = \"cr_quot\", indexes = "), entity);
+            assertTrue(entity.contains("@Column(name = \"role_cd\", length = 10)"), entity);
+            assertTrue(entity.contains("@Column(name = \"TEL_NO\", length = 20)"), entity);
+            assertTrue(entity.contains("column = @Column(name = \"hm_zip_cd\", length = 95)"), entity);
+            assertTrue(entity.contains("@Column(name = \"zip_cd_bidx\", length = 22)"), entity);
+            assertTrue(
+                    entity.contains(
+                            "@JoinTable(name = \"cr_quot_tag\", joinColumns = {@JoinColumn(name = \"quot_id\")},"
+                                    + " inverseJoinColumns = {@JoinColumn(name = \"tag_id\")})"),
+                    entity);
+            assertTrue(
+                    entity.contains(
+                            "@JoinTable(name = \"cr_quot_prnt\", joinColumns = {@JoinColumn(name = \"quot_id\")},"
+                                    + " inverseJoinColumns = {@JoinColumn(name = \"prnt_quot_id\")})"),
+                    entity);
+            assertTrue(
+                    entity.contains("@CollectionTable(name = \"cr_quot_role\", joinColumns = @JoinColumn(name ="
+                            + " \"quot_id\"))"),
+                    entity);
+            String ddl = p.named("schema-h2.sql");
+            for (String part : new String[] {
+                "CREATE TABLE cr_quot (",
+                "    role_cd VARCHAR(10)",
+                "    tel_no VARCHAR(20)",
+                "    hm_zip_cd VARCHAR(95)",
+                "    hm_city VARCHAR(50)",
+                "    zip_cd_bidx VARCHAR(22)",
+                "CREATE TABLE cr_quot_tag (\n    quot_id BIGINT NOT NULL,\n    tag_id BIGINT NOT NULL\n);",
+                "CREATE TABLE cr_quot_prnt (\n    quot_id BIGINT NOT NULL,\n    prnt_quot_id BIGINT NOT NULL\n);",
+                "CREATE TABLE cr_quot_role (\n    quot_id BIGINT NOT NULL,\n    role_cd "
+            }) assertTrue(ddl.contains(part), part + "\n" + ddl);
+            assertTrue(p.named("schema.yml").contains("role: string(10) @Column(name = \"role_cd\""), "schema.yml");
+        }
+        try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", "jpa", "", APART)) {
+            String entity = p.file("CrmQuote");
+            assertTrue(
+                    entity.contains("@JoinTable(name = \"cr_quot_tag\", joinColumns = [JoinColumn(name = \"quot_id\")],"
+                            + " inverseJoinColumns = [JoinColumn(name = \"tag_id\")])"),
+                    entity);
+            assertTrue(entity.contains("joinColumns = [JoinColumn(name = \"quot_id\")])"), entity);
+        }
+    }
+
+    @Test
+    @DisplayName("mapping: xml: orm.xml has the names, the join table's columns too, and the DDL those")
+    public void inOrmXml() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        naming(WORDS);
+        String model = APART.replaceAll("      (roles|parent): .*\n", "");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "    mapping: xml\n", model)) {
+            String xml = p.named("orm.xml");
+            assertTrue(xml.contains("<join-table name=\"cr_quot_tag\">"), xml);
+            assertTrue(xml.contains("<inverse-join-column name=\"tag_id\"/>"), xml);
+            String ddl = p.named("schema-h2.sql");
+            assertTrue(
+                    ddl.contains(
+                            "CREATE TABLE cr_quot_tag (\n    quot_id BIGINT NOT NULL,\n    tag_id BIGINT NOT NULL\n);"),
+                    ddl);
+        }
+    }
+
+    @Test
+    @DisplayName("upper case: the DDL, the mapper and the entity, a name the DSL gives too")
+    public void inUpperCase() throws Exception {
+        naming(WORDS, PhysicalNames.LETTER_CASE, "upper");
+        String model = APART.replaceAll("      (tags|roles|parent): .*\n", "");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "mybatis", "", model)) {
+            String xml = p.named("CrmQuoteRepository.xml");
+            assertTrue(xml.contains("<result property=\"role\" column=\"ROLE_CD\""), xml);
+            assertTrue(xml.contains("INSERT INTO CR_QUOT"), xml);
+            assertTrue(xml.contains("t.ZIP_CD_BIDX = #{"), xml);
+            assertFalse(xml.contains("t.tel_no") || xml.contains("quot_id"), xml);
+            // No ddl { databases }: MyBatis's own H2 schema.
+            String ddl = p.named("crm-schema.sql");
+            assertTrue(
+                    ddl.contains(
+                            "CREATE TABLE CR_QUOT (\n    QUOT_ID BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,"),
+                    ddl);
+            assertTrue(ddl.contains("    HM_ZIP_CD VARCHAR(95)") && ddl.contains("    TEL_NO VARCHAR(20)"), ddl);
+        }
+        System.setProperty(DdlConfig.DATABASES, "oracle");
+        System.setProperty(DdlConfig.COMMENTS, "true");
+        try (GeneratedProject p = GeneratedProject.ok(
+                "layered",
+                "java",
+                "jpa",
+                "    table:\n      prefix: x_\n",
+                model.replace("@column(TEL_NO)", "@column(tel_no) -- Telephone"))) {
+            String entity = p.file("CrmQuote");
+            assertTrue(entity.contains("@Column(name = \"TEL_NO\", length = 20)"), entity);
+            assertTrue(entity.contains("@Column(name = \"ZIP_CD_BIDX\", length = 22)"), entity);
+            String ddl = p.named("schema-oracle.sql");
+            assertTrue(
+                    ddl.contains(
+                            "CREATE TABLE X_CR_QUOT (\n    QUOT_ID NUMBER(19) GENERATED BY DEFAULT ON NULL AS IDENTITY"),
+                    ddl);
+            assertTrue(ddl.contains("COMMENT ON COLUMN X_CR_QUOT.TEL_NO IS 'Telephone'"), ddl);
+        } finally {
+            System.clearProperty(DdlConfig.COMMENTS);
+        }
+    }
+
+    @Test
+    @DisplayName("every unknown word is said in one run, with its field; warn and snake keep the name")
+    public void theUnknownWords() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Shipment:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields:",
+                "      shipmentId: long @id @sequence",
+                "      grossWeight: int",
+                "      memo: string(100)",
+                "      tag: Tag @ManyToOne",
+                "      carrier: Tag @ManyToOne",
+                "      dockCode: string(10) @column(DCK_CD)",
+                "  Tag:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields:",
+                "      tagId: long @id @sequence",
+                "");
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        naming(WORDS);
+        String file = dir.resolve("words.yml").toString().replace('\\', '/');
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", model)) {
+            assertEquals(1, p.code, p.log);
+            assertEquals(
+                    Arrays.asList(
+                            at(5) + "[crm] Shipment.shipmentId: 'shipment' is not in " + file
+                                    + " - add it under words:, or give the name with @column",
+                            at(6) + "[crm] Shipment.grossWeight: 'gross', 'weight' are not in " + file
+                                    + " - add them under words:, or give the name with @column",
+                            at(9) + "[crm] Shipment.carrier: 'carrier' is not in " + file
+                                    + " - add it under words:, or give the name with @column",
+                            at(2) + "[crm] Shipment: 'shipment' is not in " + file
+                                    + " - add it under words:, or give the name with @table"),
+                    p.failures);
+            assertTrue(p.log.contains("4 word(s) are not in " + file + ": carrier, gross, shipment, weight"), p.log);
+            assertNull(p.named("schema-h2.sql"), "no DDL of half the names");
+        }
+        for (String setting : new String[] {"warn", "snake"}) {
+            System.setProperty(PhysicalNames.UNKNOWN_WORD, setting);
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+                String ddl = p.named("schema-h2.sql");
+                assertTrue(ddl.contains("CREATE TABLE shipment (") && ddl.contains("CREATE TABLE cr_tag ("), ddl);
+                // The whole name stays, not the unknown word alone; the key behind a relation is the target's.
+                assertTrue(ddl.contains("    shipment_id ") && ddl.contains("    gross_weight INTEGER"), ddl);
+                assertTrue(ddl.contains("    carrier_tag_id BIGINT") && ddl.contains("    tag_id BIGINT,"), ddl);
+                assertTrue(ddl.contains("    dck_cd VARCHAR(10)"), ddl);
+                String warning = "[crm] Shipment.grossWeight: 'gross', 'weight' are not in " + file
+                        + " - the name stays as it is without the dictionary";
+                assertEquals(setting.equals("warn"), p.log.contains(warning), p.log);
+            }
+        }
+    }
+
+    /** Where a refusal points: the line of the model it is about. */
+    private static String at(int line) {
+        return "src/main/resources/blueprint/crm/model/model.yml:" + line + ": ";
+    }
+
+    private List<String> refused(String... fields) throws Exception {
+        String model = "entity:\n  PolicyQuote:\n    meta: entity @root @expose(20) @access(*=public)\n    fields:\n"
+                + "      quoteId: long @id @sequence\n      " + String.join("\n      ", fields) + "\n" + ENUM;
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", model)) {
+            assertEquals(p.failures.isEmpty() ? 0 : 1, p.code, p.log);
+            return p.failures;
+        }
+    }
+
+    @Test
+    @DisplayName("a class word is for its types")
+    public void aClassWordOnAnotherType() throws Exception {
+        naming(WORDS);
+        String file = dir.resolve("words.yml").toString().replace('\\', '/');
+        assertEquals(
+                Arrays.asList(
+                        at(6) + "[crm] PolicyQuote.inceptionDate: a name ending in 'date' (DT) is for date in " + file
+                                + ", and the field is string - name or type it otherwise, or name its column with @column"),
+                refused("inceptionDate: string(8)"));
+        assertEquals(
+                Arrays.asList(),
+                refused(
+                        "inceptionDate: string(8) @column(INCP_YMD)",
+                        "roleCode: UserRole",
+                        "totalAmount: decimal(10.2)",
+                        "createdAt: timestamp",
+                        "memo: text"));
+        System.setProperty(PhysicalNames.UNKNOWN_WORD, "warn");
+        assertEquals(Arrays.asList(), refused("inceptionDate: string(8)"));
+    }
+
+    @Test
+    @DisplayName("two names that became one, and a name a database does not take, are refused with both")
+    public void whatTheDatabaseWouldRefuse() throws Exception {
+        naming(WORDS);
+        assertEquals(
+                Arrays.asList(at(6)
+                        + "[crm] PolicyQuote.tag and PolicyQuote.tags are both the column tag - name one of them with"
+                        + " @column, or, for a relation and the field that holds its key, write @joinBy on the"
+                        + " relation"),
+                refused("tag: string(10)", "tags: string(10)"));
+        assertEquals(Arrays.asList(), refused("tag: string(10)", "tags: string(10) @column(TAGS)"));
+
+        String two = "entity:\n  Tag:\n    meta: entity @root @expose(20) @access(*=public)\n    fields:\n"
+                + "      tagId: long @id @sequence\n  Tags:\n    meta: entity @root @expose(20) @access(*=public)\n"
+                + "    fields:\n      tagId: long @id @sequence\n";
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "mybatis", "3", "", two)) {
+            assertEquals(
+                    Arrays.asList(
+                            at(6) + "[crm] Tags and Tag are both the table cr_tag - name one of them with @table"),
+                    p.failures);
+        }
+        String longWords = WORDS.replace("MEMO", "M123456789012345678901234567890123456789012345678901234567890123");
+        naming(longWords);
+        assertEquals(
+                Arrays.asList(at(6)
+                        + "[crm] PolicyQuote.memo: m123456789012345678901234567890123456789012345678901234567890123 is"
+                        + " 64 characters, and PostgreSQL takes 63 - shorten an abbreviation, or give the name with"
+                        + " @column; if the project does not use it, name its databases in ddl { }"),
+                refused("memo: string(10)"));
+        System.setProperty(DdlConfig.DATABASES, "oracle");
+        assertEquals(Arrays.asList(), refused("memo: string(10)"));
+    }
+
+    @Test
+    @DisplayName("an area the dictionary has not, and settings that are none")
+    public void theSettings() throws Exception {
+        naming(WORDS.replace("  crm: CR", "  other: CR"));
+        String file = dir.resolve("words.yml").toString().replace('\\', '/');
+        assertEquals(
+                Arrays.asList("[crm] naming: " + file + " has no area for the domain - area: crm: ..."), refused());
+        // No area asked for: the words alone.
+        System.clearProperty(PhysicalNames.TABLE);
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String model = model(false).replace("cr_prdt", "prdt");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "mybatis", "", model)) {
+            assertTrue(p.named("schema-h2.sql").contains("CREATE TABLE plcy_quot ("), p.named("schema-h2.sql"));
+        }
+        String[][] wrong = {
+            {PhysicalNames.TABLE, "{area}_{word}", "naming: table = '{area}_{word}' - {words}, with {area} before it"},
+            {PhysicalNames.UNKNOWN_WORD, "stop", "naming: unknownWord = 'stop' - fail, warn or snake"},
+            {PhysicalNames.LETTER_CASE, "camel", "naming: letterCase = 'camel' - upper or lower"},
+            {PhysicalNames.DICTIONARY, dir.resolve("none.yml").toString(), "naming: there is no dictionary at"},
+            {PhysicalNames.DICTIONARY, "", "naming: no dictionary is named - dictionary = 'meta/words.yml'"}
+        };
+        for (String[] w : wrong) {
+            naming(WORDS, w[0], w[1]);
+            try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", model(false))) {
+                assertEquals(1, p.code);
+                assertTrue(p.log.contains("[elcore3] " + w[2]) && p.log.contains("No source was written"), p.log);
+                assertNull(p.file("PolicyQuote"));
+            }
+            System.clearProperty(PhysicalNames.UNKNOWN_WORD);
+            System.clearProperty(PhysicalNames.LETTER_CASE);
+        }
+    }
+
+    @Test
+    @DisplayName("a MongoDB domain keeps the names of the model, and says so")
+    public void mongoKeepsItsNames() throws Exception {
+        String model = "entity:\n  PolicyQuote:\n    meta: entity @root @expose(20) @access(*=public)\n    fields:\n"
+                + "      quoteId: long @id @sequence\n      phoneNumber: string(20) @search(eq)\n";
+        Map<String, String> without;
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "mongo", "", model)) {
+            without = written(p);
+            assertFalse(p.log.contains("naming"), p.log);
+        }
+        naming(WORDS, PhysicalNames.LETTER_CASE, "upper");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "mongo", "", model)) {
+            assertEquals(without, written(p));
+            assertTrue(
+                    p.log.contains("[crm] elasticore { naming } names tables and columns - the documents of a MongoDB"
+                            + " domain keep the names of the model"),
+                    p.log);
+        }
+    }
+}

@@ -158,4 +158,12 @@ public abstract class ElastiCoreExtension {
     public void ddl(org.gradle.api.Action<? super DdlSpec> action) {
         action.execute(getDdl());
     }
+
+    /** The table and column names, from a naming dictionary (see {@link NamingSpec}); the model's own unless said. */
+    @org.gradle.api.tasks.Nested
+    public abstract NamingSpec getNaming();
+
+    public void naming(org.gradle.api.Action<? super NamingSpec> action) {
+        action.execute(getNaming());
+    }
 }

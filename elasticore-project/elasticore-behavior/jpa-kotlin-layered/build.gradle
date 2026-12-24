@@ -18,4 +18,5 @@ allOpen {
 }
 
 ext.store = 'jpa'
+ext.naming = 'upper'
 apply from: '../behavior.gradle'

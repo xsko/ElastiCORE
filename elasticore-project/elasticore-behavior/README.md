@@ -11,6 +11,7 @@ blueprint-encrypt/  encrypted columns, which MongoDB refuses: not in its combina
 tests/java/         the tests: requests, answers, and what is stored
 tests/sql, mongo/   how "what is stored" is read
 behavior.gradle     what the combinations share
+words.yml           the naming dictionary of the four that say ext.naming
 <store>-<language>-<architecture>/build.gradle     the combination: three words
 ```
 
@@ -28,6 +29,7 @@ without either its tests are skipped. Everything under a combination's `src/` is
   same test runs in Kotlin.
 - Send what a client should not: another row's key, a field left out, `null`, an empty list, the same key twice.
 - Add to the model before adding a model. A field or an entity here is generated in every combination, which is the point.
+  Its words go in `words.yml`: the build says which are missing.
 - Where the guides state that a combination does something else, ask for the capability by name (`membersAreWritten()`), with the
   sentence of the guide. A difference the guides do not state is a defect, not a capability.
 - A defect fixed anywhere in the generator gets its test here if a request can show it.

@@ -64,6 +64,9 @@ final class MigrationSquash {
     private final File projectRoot;
     private final String version;
     private final List<Written> record;
+    /** Whether the migrations write their names in upper case; the states never do. */
+    private final boolean upperCase;
+
     private final List<String> problems = new ArrayList<String>();
     private final List<String> messages = new ArrayList<String>();
 
@@ -74,7 +77,8 @@ final class MigrationSquash {
 
     private final List<Written> toRecord = new ArrayList<Written>();
 
-    MigrationSquash(File projectRoot, String version) throws IOException {
+    MigrationSquash(File projectRoot, String version, boolean upperCase) throws IOException {
+        this.upperCase = upperCase;
         this.projectRoot = projectRoot.getAbsoluteFile();
         this.version = version;
         this.record = readRecord(this.projectRoot);
@@ -123,6 +127,10 @@ final class MigrationSquash {
         try {
             now = Schema.fromJson(read(stateFile));
             if (was != null) base = Schema.fromJson(was);
+            if (upperCase) {
+                now = now.upperCase();
+                base = base.upperCase();
+            }
         } catch (RuntimeException e) {
             refuse(String.format("%s cannot be read (%s)", relative(stateFile), e.getMessage()));
             return;

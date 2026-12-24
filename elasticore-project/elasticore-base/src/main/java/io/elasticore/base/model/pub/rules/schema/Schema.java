@@ -166,6 +166,48 @@ public final class Schema {
         }
     }
 
+    /**
+     * The same schema with every name in upper case, as naming { letterCase = 'upper' } writes it. The state
+     * keeps the names in lower case, so turning the setting on or off is no change of the schema.
+     */
+    public Schema upperCase() {
+        Schema out = new Schema().oracleVersion(oracleVersion);
+        out.databases.addAll(databases);
+        out.takenOver.addAll(upper(takenOver));
+        out.takenOverOn.addAll(takenOverOn);
+        for (Table t : tables.values()) {
+            Table copy = new Table(upper(t.name), t.source).comments(t.comments());
+            for (Column c : t.columns()) {
+                // named() is for a key another table holds; here it is the same column.
+                copy.column(c.named(upper(c.name))
+                        .identity(c.identity)
+                        .nativeKey(c.nativeKey)
+                        .comment(c.comment));
+            }
+            copy.primaryKey(upper(t.primaryKey()));
+            for (Table.ForeignKey fk : t.foreignKeys()) {
+                copy.foreignKey(
+                        new Table.ForeignKey(upper(fk.name), upper(fk.columns), upper(fk.table), upper(fk.referenced)));
+            }
+            for (Table.Index i : t.indexes()) copy.index(new Table.Index(upper(i.name), upper(i.columns), i.unique));
+            out.tables.put(copy.name, copy);
+        }
+        for (Sequence s : sequences.values()) {
+            out.sequence(new Sequence(upper(s.name), s.start, s.increment, s.nativeOnly));
+        }
+        return out;
+    }
+
+    private static String upper(String name) {
+        return name.toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private static List<String> upper(java.util.Collection<String> names) {
+        List<String> out = new ArrayList<String>();
+        for (String n : names) out.add(upper(n));
+        return out;
+    }
+
     // ---- as JSON -------------------------------------------------------------
 
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);

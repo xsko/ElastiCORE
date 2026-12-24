@@ -4121,6 +4121,10 @@ public final class SpecFactory {
                 if (fields.get(j).hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT)) {
                     spec.knownEncryptedPart(candidate.getIdentity().getName(), fields.get(j));
                 }
+                spec.knownEmbeddedColumn(
+                        candidate.getIdentity().getName(),
+                        fields.get(j).getName(),
+                        fields.get(j).getEmbeddedColumn());
             }
             spec.knownEmbeddable(candidate.getIdentity().getName(), names);
         }

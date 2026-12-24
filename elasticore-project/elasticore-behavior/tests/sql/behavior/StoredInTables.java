@@ -3,16 +3,16 @@ package behavior;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** The tables of JPA and MyBatis: {@code goodsId} is the column {@code goods_id}. */
+/** The tables of JPA and MyBatis: {@code goodsId} is the column {@code goods_id}, or what the naming dictionary says. */
 @Component
 class StoredInTables implements Stored {
 
     private final JdbcTemplate jdbc;
+    private final NamesInTables names = NamesInTables.ofTheCombination();
 
     StoredInTables(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -21,18 +21,18 @@ class StoredInTables implements Stored {
     @Override
     public Map<String, Object> row(String table, String keyField, Object key) {
         List<Map<String, Object>> rows =
-                jdbc.queryForList("SELECT * FROM " + table + " WHERE " + column(keyField) + " = ?", key);
-        return rows.isEmpty() ? null : byField(rows.get(0));
+                jdbc.queryForList("SELECT * FROM " + names.table(table) + " WHERE " + names.column(table, keyField) + " = ?", key);
+        return rows.isEmpty() ? null : byField(table, rows.get(0));
     }
 
     @Override
     public List<Map<String, Object>> linesOf(Object orderId) {
-        return list("SELECT * FROM order_line WHERE order_order_id = ? ORDER BY line_id", orderId);
+        return list("order_line", "orderOrderId", orderId, "lineId");
     }
 
     @Override
     public List<Map<String, Object>> stepsOf(Object planNo) {
-        return list("SELECT * FROM plan_step WHERE plan_plan_no = ? ORDER BY step_no", planNo);
+        return list("plan_step", "planPlanNo", planNo, "stepNo");
     }
 
     @Override
@@ -40,25 +40,17 @@ class StoredInTables implements Stored {
         return row(table, keyField, key);
     }
 
-    private List<Map<String, Object>> list(String sql, Object key) {
+    private List<Map<String, Object>> list(String table, String rootField, Object root, String keyField) {
+        String sql = "SELECT * FROM " + names.table(table) + " WHERE " + names.column(table, rootField)
+                + " = ? ORDER BY " + names.column(table, keyField);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : jdbc.queryForList(sql, key)) out.add(byField(row));
+        for (Map<String, Object> row : jdbc.queryForList(sql, root)) out.add(byField(table, row));
         return out;
     }
 
-    private static String column(String field) {
-        return field.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
-    }
-
-    private static Map<String, Object> byField(Map<String, Object> row) {
+    private Map<String, Object> byField(String table, Map<String, Object> row) {
         Map<String, Object> out = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> e : row.entrySet()) {
-            StringBuilder name = new StringBuilder();
-            for (String part : e.getKey().toLowerCase(Locale.ROOT).split("_")) {
-                name.append(name.length() == 0 ? part : Character.toUpperCase(part.charAt(0)) + part.substring(1));
-            }
-            out.put(name.toString(), e.getValue());
-        }
+        row.forEach((column, value) -> out.put(names.field(table, column), value));
         return out;
     }
 }

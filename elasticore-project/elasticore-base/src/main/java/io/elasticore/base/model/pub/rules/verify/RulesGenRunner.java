@@ -601,6 +601,7 @@ public final class RulesGenRunner {
         SpecFactory.applicationSignIns(-1, null);
         io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.forgetOutboxes();
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.aggregateBoundaries(null);
+        io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(false);
 
         // The generation the build chose: -Pv3 / output = 'v3', or -Pv2 /
         // output = 'v2' for the code 2.x generates. Neither is the default -
@@ -636,6 +637,14 @@ public final class RulesGenRunner {
         RuntimePackages runtimePackages;
         try {
             runtimePackages = RuntimePackages.fromSystemProperties();
+        } catch (IllegalArgumentException e) {
+            io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] " + e.getMessage() + ". No source was written.");
+            return 1;
+        }
+        // elasticore { naming }: the dictionary is read before the model too.
+        io.elasticore.base.model.pub.rules.naming.PhysicalNames physicalNames;
+        try {
+            physicalNames = io.elasticore.base.model.pub.rules.naming.PhysicalNames.configured();
         } catch (IllegalArgumentException e) {
             io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] " + e.getMessage() + ". No source was written.");
             return 1;
@@ -1142,8 +1151,19 @@ public final class RulesGenRunner {
         for (String p : io.elasticore.base.model.pub.rules.graphql.GraphQlSettings.problems(allModels)) {
             io.elasticore.base.model.pub.rules.ModelCheck.fail(p);
         }
-        // After the context map, which reads the model as the DSL wrote it.
+        // After the context map, which reads the model as the DSL wrote it. The naming dictionary first: the
+        // identity of a reference and a blind index are kept in columns named after others. A client names no
+        // column, but its run writes schema.yml and the semantic model as the server's does.
+        if (physicalNames != null && (v3 || kotlin)) {
+            runner.physicalNames = physicalNames;
+            System.out.println("[elcore3] naming    : " + physicalNames.describe());
+            physicalNames.apply(allModels);
+        } else if (physicalNames != null && !typescript) {
+            io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] naming is ignored: it names the tables of the"
+                    + " 3.0 code, and this build writes the code 2.x generates");
+        }
         runner.shapeReferences(allModels);
+        if (runner.physicalNames != null) physicalNames.settle(allModels);
         io.elasticore.base.extract.ModelExtractor.validateListedNames(
                 new ArrayList<io.elasticore.base.ECoreModelContext>(
                         loader.contexts().values()),
@@ -1225,6 +1245,8 @@ public final class RulesGenRunner {
             }
             runner.generate(domainDirName, loader.modelsOf(en.getKey()), allModels);
         }
+        // The DDL reads its names as the tables have them, and writes them in the case the build asks for.
+        io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(false);
         // twoXBases wanted the files' texts only: nothing after this writes for it.
         if (captured != null) return runner.succeeded() ? 0 : 1;
         if (checking) return finishMigrationCheck(runner, basePath, shown);
@@ -1835,6 +1857,9 @@ public final class RulesGenRunner {
             if (!generatedModels.add(model)) continue;
             packageModuleMap = model.getNamespaceModuleRedirectMap();
             currentModel = model;
+            io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(physicalNames != null
+                    && physicalNames.upperCase()
+                    && io.elasticore.base.model.pub.rules.naming.PhysicalNames.appliesTo(model));
             // One session per application: @signin is counted over every
             // domain whose controllers land in the same one.
             sayApplication(model);
@@ -2907,6 +2932,9 @@ public final class RulesGenRunner {
 
     // ---- the project's DDL ------------------------------------------------------------
 
+    /** The names of the build's elasticore { naming }; null without one, and for the code 2.x generates. */
+    private io.elasticore.base.model.pub.rules.naming.PhysicalNames physicalNames;
+
     /** The project's DDL setting (the build's elasticore { ddl }), read once. */
     private io.elasticore.base.model.pub.rules.schema.DdlConfig projectDdl;
     private final List<DdlRun.Part> ddlParts = new ArrayList<DdlRun.Part>();
@@ -3063,6 +3091,7 @@ public final class RulesGenRunner {
             if (d != null) generatedDirs.add(d);
             write(String.format("    %-12s %s", "ddl", out.relativePath()), out, content);
         });
+        run.names(physicalNames);
         // In the build directory; elcoreValidate and the migration check write none.
         if (erd && preview == null) {
             String dir = System.getProperty(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD_DIR);
@@ -7853,6 +7882,11 @@ public final class RulesGenRunner {
             "elasticore.rules.list",
             // the bases are what 2.x wrote, with its own package names
             RuntimePackages.PROPERTY,
+            // and with its own table and column names
+            io.elasticore.base.model.pub.rules.naming.PhysicalNames.DICTIONARY,
+            io.elasticore.base.model.pub.rules.naming.PhysicalNames.TABLE,
+            io.elasticore.base.model.pub.rules.naming.PhysicalNames.UNKNOWN_WORD,
+            io.elasticore.base.model.pub.rules.naming.PhysicalNames.LETTER_CASE,
             // a migration check's: the bases are the 2.x code, generated as the 2.x code
             PROP_MIGRATION_CHECK,
             PROP_VALIDATE,

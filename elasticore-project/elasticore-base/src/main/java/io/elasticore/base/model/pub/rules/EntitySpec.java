@@ -2116,6 +2116,20 @@ public final class EntitySpec {
         return this;
     }
 
+    /** The columns of an @embeddable's fields, without the prefix a relation puts before them: type.field -> column. */
+    private final java.util.Map<String, String> embeddedColumns = new java.util.HashMap<String, String>();
+
+    public EntitySpec knownEmbeddedColumn(String typeName, String fieldName, String column) {
+        embeddedColumns.put(typeName + "." + fieldName, column);
+        return this;
+    }
+
+    /** What follows an @embedded prefix in the column of an @embeddable's field. */
+    public String embeddedColumn(String typeName, String fieldName) {
+        String column = embeddedColumns.get(typeName + "." + fieldName);
+        return column != null ? column : io.elasticore.base.util.StringUtils.camelToSnake(fieldName);
+    }
+
     public boolean isEmbeddableType(String typeName) {
         return embeddables.containsKey(typeName);
     }

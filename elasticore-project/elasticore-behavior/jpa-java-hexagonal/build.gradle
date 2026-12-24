@@ -10,4 +10,5 @@ elasticore {
 }
 
 ext.store = 'jpa'
+ext.naming = 'lower'
 apply from: '../behavior.gradle'

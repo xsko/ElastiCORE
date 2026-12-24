@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
@@ -211,6 +212,7 @@ public class JpaEntityBaseRules implements CodeRules {
             ctx(e).addImport(JPA, "FetchType");
             ctx(e).field(f).ensure(AnnoCode.raw(String.format(JPA, relationType),
                     "@%s(fetch = FetchType.%s %s)", relationType, fetch, ext));
+            joinTable(e, f);
             return;
         }
 
@@ -234,6 +236,24 @@ public class JpaEntityBaseRules implements CodeRules {
         } else {
             ctx(e).field(f).ensure(AnnoCode.of(JPA, relationType));
         }
+    }
+
+    /** The join table as the naming dictionary names it (PhysicalNames); without one Hibernate names it. */
+    private void joinTable(EntitySpec e, FieldSpec f) {
+        String name = f.dslProperty(Field.PHYSICAL_TABLE, "name");
+        if (name == null) return;
+        String owner = f.dslProperty(Field.PHYSICAL_TABLE, "owner");
+        String item = f.dslProperty(Field.PHYSICAL_TABLE, "target");
+        ctx(e).addImport(JPA, "JoinColumn");
+        ctx(e).field(f)
+                .ensure(AnnoCode.of(JPA, "JoinTable")
+                        .val("name", name)
+                        .val("joinColumns", AnnoCode.AnnoList.of(joinColumn(owner)))
+                        .val("inverseJoinColumns", AnnoCode.AnnoList.of(joinColumn(item))));
+    }
+
+    private static AnnoCode joinColumn(String name) {
+        return AnnoCode.of(JPA, "JoinColumn").val("name", name);
     }
 
     /** @embedded(prefix) renames every column of the embedded type. */
@@ -265,7 +285,7 @@ public class JpaEntityBaseRules implements CodeRules {
      */
     private AnnoCode attributeOverride(EntitySpec e, String typeName, String fieldName, String prefix) {
         AnnoCode column = AnnoCode.of(JPA, "Column")
-                .val("name", String.format("%s_%s", prefix, StringUtils.camelToSnake(fieldName)));
+                .val("name", String.format("%s_%s", prefix, e.embeddedColumn(typeName, fieldName)));
         FieldSpec encrypted = e.encryptedPart(typeName, fieldName);
         if (encrypted != null && !ctx(e).compatible() && encrypted.isStringType()) {
             if (EncryptRules.longText(encrypted)) columnDefinition(column, encrypted);
@@ -501,10 +521,17 @@ public class JpaEntityBaseRules implements CodeRules {
 
         String table = String.format("%s_%s",
                 StringUtils.camelToSnake(e.getName()), StringUtils.camelToSnake(f.name()));
+        String owner = "map_seq";
+        // The naming dictionary's names, where the build has one (PhysicalNames).
+        String named = f.dslProperty(Field.PHYSICAL_TABLE, "name");
+        if (named != null) {
+            table = named;
+            owner = f.dslProperty(Field.PHYSICAL_TABLE, "owner");
+        }
 
         ctx(e).addImport(JPA, "FetchType");
         ctx(e).addImport(JPA, "JoinColumn");
-        String joinColumn = AnnoCode.of(JPA, "JoinColumn").val("name", "map_seq").render();
+        String joinColumn = joinColumn(owner).render();
         // joinColumns is an array of annotations. Java takes the one as it is; Kotlin writes the array in
         // brackets and the annotation in it as a constructor call - joinColumns = [JoinColumn(name = "map_seq")].
         // Over JPA only: MyBatis and MongoDB take the jakarta annotations off, and their entities stay as they were.
@@ -526,6 +553,10 @@ public class JpaEntityBaseRules implements CodeRules {
                       .val("name", table)
                       .valRaw("joinColumns", joinColumn))
               .ensure(AnnoCode.of(JPA, "Column").val("name", "code"));
+        if (named != null) {
+            String code = f.dslProperty(Field.PHYSICAL_TABLE, "target");
+            ctx(e).field(f).merge(AnnoCode.of(JPA, "Column").val("name", code));
+        }
     }
 
     // ---- 45. @NotAudited ----

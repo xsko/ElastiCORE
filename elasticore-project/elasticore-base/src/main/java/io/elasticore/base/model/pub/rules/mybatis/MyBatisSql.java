@@ -81,6 +81,19 @@ public final class MyBatisSql {
         return schema != null && !schema.isEmpty() ? springName(schema) + "." + name : name;
     }
 
+    /** Set while a domain is written whose names the build has in upper case: naming { letterCase = 'upper' }. */
+    private static volatile boolean upperCase;
+
+    /** Whether the names of the domain being written are in upper case (PhysicalNames); lower case otherwise. */
+    public static void upperCase(boolean on) {
+        upperCase = on;
+    }
+
+    /** Whether the names are written in upper case now. */
+    static boolean upperCase() {
+        return upperCase;
+    }
+
     /** A column name as Spring Boot's JPA naming writes it from a property name. */
     public static String springName(String name) {
         StringBuilder sb = new StringBuilder(name.replace('.', '_'));
@@ -90,7 +103,8 @@ public final class MyBatisSql {
                 sb.insert(i++, '_');
             }
         }
-        return sb.toString().toLowerCase(Locale.ROOT);
+        String snake = sb.toString();
+        return upperCase ? snake.toUpperCase(Locale.ROOT) : snake.toLowerCase(Locale.ROOT);
     }
 
     /** The column of a field that holds a value (not a relation). */
@@ -235,7 +249,7 @@ public final class MyBatisSql {
         for (FieldSpec p : type.fields()) {
             if (p.hasDsl("formula") || p.hasDsl("transient")) continue;
             String column = prefix != null && !prefix.isEmpty()
-                    ? springName(prefix + "_" + io.elasticore.base.util.StringUtils.camelToSnake(p.name()))
+                    ? springName(prefix + "_" + p.raw().getEmbeddedColumn())
                     : column(p);
             out.add(new Part(p, column));
         }

@@ -1823,6 +1823,7 @@ V..183010__add_order_remark.sql                    one, and no memo in it
 | `schema-state.json` cannot be read (merge conflict markers) | Two branches each wrote migrations. Keep both sets of migrations, take the later one's state, and build again |
 | You put back a DB that you had removed from `databases` | Bring that DB folder's history up to the current model by hand, then add that DB to `databases` in the state file |
 | A file with this build's version (`V{timestamp}__`) already exists | Build again (the timestamp changes) |
+| A naming dictionary gives the tables of the history other names (section 9-3) | Rename them in a migration of your own, delete `schema-state.json`, build once with `-PddlBaseline` |
 
 For a DB removed from `databases`, only a warning appears, and that DB's migrations stop there.
 
@@ -1952,6 +1953,80 @@ and below it the list of files that still have markers.
   in the base and differ from what is generated now - delete the files you want to get as generated. If you delete the whole `.elasticore/`
   folder, it is treated as a project merging for the first time, and `orm.xml` and the message files, which were always overwritten, are written anew as before.
 - The merge is line by line, so it counts as a conflict even when both sides edit **directly adjacent lines** (same as git).
+
+---
+
+## 9-3. Table and column names from a naming dictionary (`naming`, 3.1)
+> **Works in:** JPA and MyBatis domains - Java and Kotlin, layered, ddd, hexagonal · **Not in:** MongoDB domains (the documents keep the names of the model; a warning when no other domain has tables); 2.x-compatible output (output = 'v2') (ignored, with a warning)
+
+Where a data dictionary fixes the names of tables and columns, the model keeps its readable names and the build writes the
+registered ones, with no `@table` and `@column` on every entity and field. Since: 3.1.0
+
+```gradle
+elasticore {
+    naming {
+        dictionary = 'meta/words.yml'   // a YAML file of the project
+        table = '{area}_{words}'        // {words} (the default): no area code
+        unknownWord = 'fail'            // the default; warn, snake: below
+        letterCase = 'upper'            // lower (the default)
+    }
+}
+```
+
+```yaml
+# meta/words.yml
+area:                      # the code a domain's tables start with: {area}
+  policy: PL
+words:                     # a word, or several, and the registered abbreviation
+  quote: QUOT
+  phone number: PHONE_NO
+  inception: INCP
+  total: TOT
+  premium: PREM
+  product: PRDT
+  role: ROLE
+classes:                   # the word a column's name ends in, and the DSL types it is for (none said: any)
+  code: CD(string, enum)
+  date: DT(date)
+  amount: AMT(money, decimal)
+  id: ID
+defaults:                  # what a name that ends in no class word gets from its type
+  money: AMT
+  enum: CD
+```
+
+| Model (domain `policy`) | Database | Why |
+|---|---|---|
+| `PolicyQuote` | `PL_QUOT` | The area code stands for the domain, so the domain's own name in front is left out |
+| `phoneNumber: string(20)` | `PHONE_NO` | The longest entry first: `phone number` before `phone` |
+| `inceptionDate: date` | `INCP_DT` | A word each |
+| `totalPremium: money(15.0)` | `TOT_PREM_AMT` | No class word in the name: the one of its type |
+| `role: UserRole` | `ROLE_CD` | The same, for an enumeration |
+| `product: Product @ManyToOne`, its key `productCode` | `PRDT_CD` | The relation's words, then the key's column; what both say is written once |
+
+- **Words** begin at a capital letter or after `_`; an acronym is one word (`customerID` is `customer id`). A digit belongs to the
+  word before it: `address1` is `ADDR1` where `address` is `ADDR`, unless `address1` has an entry of its own.
+- **Everything reads the same names**: the JPA annotations or `orm.xml`, the mapper XML, the DDL and migrations, `schema.yml`, the diagrams
+  and the semantic model. Also named: the prefix of `@embedded(ship)`, and the table of a `@ManyToMany` or a list of
+  codes (the owner's table, then the field). The outbox and the tables of Envers keep their own names.
+- **`@table` and `@column` win.** An `@Index` names the fields (`columnList="phoneNumber"`) or the columns as they are without a
+  dictionary (`phone_number`). SQL you write yourself (`@formula`, a native query) has to use the names of the database.
+- **`unknownWord`**: `fail` stops the build and lists every field with its missing words in one run. With `warn` such a name stays whole,
+  as it is without a dictionary, and a DSL warning says so; with `snake` nothing is said. The same holds for a domain with no `area`.
+- **The build also stops** when a class word is not for the field's type (`inceptionDate: string(8)`; a warning under `warn` and
+  `snake`), when two fields become one column or two entities one table - it names both - and when a name is longer than a database of
+  `ddl.databases` takes (PostgreSQL 63, Oracle and SQL Server 128, H2 256; without `ddl.databases`, PostgreSQL's 63).
+- **`letterCase = 'upper'`** writes every table and column in upper case, those of `@table` and `@column` too. The names are not quoted,
+  so to the database it is the same table; only what a DBA reads changes.
+
+**In a project that has tables, turning it on renames them**, and nothing renames them in the database for you:
+
+- With `ddl { migration = 'flyway' }` the build stops, lists each old and new name, and writes no migration: one would create every table
+  again, empty, beside the one with the rows. (1) Write a migration that renames them (`ALTER TABLE ... RENAME ...`) in
+  `db/migration/{db}/` of each DB, the sequences of `@sequence(SEQUENCE)` keys (`{table}_seq`) too. (2) Delete `schema-state.json`. (3) Build once
+  with `-PddlBaseline`. The next change of the model is a migration as before. A dictionary entry changed later is not
+  recognized: its column is added as a new one, and the old one waits for review.
+- With `ddl-auto: update` Hibernate would create the new tables empty beside the old: rename them first.
 
 ---
 

@@ -537,6 +537,35 @@ public class JpaSchemaReaderTest {
     }
 
     @Test
+    public void aJoinTableNamesTheColumnsOfEachSide() throws Exception {
+        dir = Files.createTempDirectory("jpa-reader-join");
+        source(
+                "acme/Tag.java",
+                "package acme;\nimport jakarta.persistence.*;\n@Entity public class Tag { @Id private Long tagId; }\n");
+        String[] body = {
+            "package acme;",
+            "import jakarta.persistence.*;",
+            "import java.util.*;",
+            "@Entity public class Note {",
+            "    @Id private Long noteId;",
+            "    @JoinTable(name = \"note_tag\", joinColumns = {@JoinColumn(name = \"note_no\")},",
+            "        inverseJoinColumns = {@JoinColumn(name = \"tag_no\")})",
+            "    @ManyToMany private List<Tag> tags;",
+            "    @ManyToMany private List<Tag> marks;",
+            "}"
+        };
+        source("acme/Note.java", String.join("\n", body));
+        Schema s = read("acme.Note", "acme.Tag");
+        assertNotNull(s.table("note_tag").column("note_no"), s.toJson());
+        assertNotNull(s.table("note_tag").column("tag_no"), s.toJson());
+        assertEquals(
+                "tag_id", s.table("note_tag").foreignKeys().get(1).referenced.get(0));
+        // Without names, Hibernate's.
+        assertNotNull(s.table("note_marks").column("marks_tag_id"), s.toJson());
+        assertNotNull(s.table("note_marks").column("note_note_id"), s.toJson());
+    }
+
+    @Test
     public void kotlinEntitiesAreReadToo() throws Exception {
         dir = Files.createTempDirectory("jpa-reader-kt");
         File f = new File(dir.toFile(), "src/main/kotlin/acme/Order.kt");

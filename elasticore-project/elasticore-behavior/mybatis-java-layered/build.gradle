@@ -10,4 +10,5 @@ elasticore {
 }
 
 ext.store = 'mybatis'
+ext.naming = 'upper'
 apply from: '../behavior.gradle'

@@ -1823,6 +1823,7 @@ V..183010__add_order_remark.sql                    하나이고, memo 는 없음
 | `schema-state.json` 을 읽을 수 없다 (병합 충돌 표시) | 두 브랜치가 각자 마이그레이션을 썼습니다. 마이그레이션은 둘 다 두고, 상태는 나중 것의 것을 택한 뒤 다시 빌드합니다 |
 | `databases` 에서 뺐던 DB 를 다시 넣었다 | 그 DB 폴더의 이력을 손으로 지금 모델까지 맞춘 뒤, 상태 파일의 `databases` 에 그 DB 를 더합니다 |
 | 이번 빌드의 버전(`V{시각}__`)인 파일이 이미 있다 | 다시 빌드합니다 (시각이 바뀝니다) |
+| 명명 사전이 이력에 있는 테이블의 이름을 바꾼다 (9-3 절) | 이름을 바꾸는 마이그레이션을 직접 쓰고, `schema-state.json` 을 지운 뒤 `-PddlBaseline` 으로 한 번 빌드합니다 |
 
 `databases` 에서 뺀 DB 는 경고만 나오고, 그 DB 의 마이그레이션은 거기서 멈춥니다.
 
@@ -1952,6 +1953,80 @@ DSL 이 바꾸지 않은 파일(두 번째 줄)은 블록까지 그대로 남습
   없는 파일 중 지금 생성되는 것과 다른 것을 모두 건드리지 않고 알립니다 - 생성된 그대로 받을 파일은 지웁니다. `.elasticore/`
   폴더째 지우면 처음 병합하는 프로젝트로 보아, 늘 덮어쓰던 `orm.xml` 과 메시지 파일은 전처럼 새로 씁니다.
 - 줄 단위 병합이라, 양쪽이 **바로 이웃한 줄**을 고쳐도 충돌로 봅니다(git 과 같음).
+
+---
+
+## 9-3. 명명 사전으로 정하는 테이블·컬럼 이름 (`naming`, 3.1)
+> **동작:** JPA·MyBatis 도메인 - Java 와 Kotlin, layered, ddd, hexagonal · **안 됨:** MongoDB 도메인 (문서는 모델의 이름을 그대로 씀; 테이블이 있는 도메인이 하나도 없으면 경고); 2.x-compatible output (output = 'v2') (무시하고 경고)
+
+테이블과 컬럼 이름을 데이터 사전이 정하는 곳에서는, 모델에는 읽기 쉬운 이름을 두고 빌드가 등록된 이름을 씁니다.
+엔티티와 필드마다 `@table`, `@column` 을 적지 않아도 됩니다. Since: 3.1.0
+
+```gradle
+elasticore {
+    naming {
+        dictionary = 'meta/words.yml'   // 프로젝트 안의 YAML 파일
+        table = '{area}_{words}'        // {words} (기본): 업무 영역 코드 없음
+        unknownWord = 'fail'            // 기본값; warn, snake 는 아래에
+        letterCase = 'upper'            // lower (기본)
+    }
+}
+```
+
+```yaml
+# meta/words.yml
+area:                      # 도메인의 테이블 이름 앞에 붙는 코드: {area}
+  policy: PL
+words:                     # 단어(여러 단어도 됨)와 등록된 약어
+  quote: QUOT
+  phone number: PHONE_NO
+  inception: INCP
+  total: TOT
+  premium: PREM
+  product: PRDT
+  role: ROLE
+classes:                   # 컬럼 이름 끝에 오는 분류어와 쓸 수 있는 DSL 타입 (적지 않으면 모든 타입)
+  code: CD(string, enum)
+  date: DT(date)
+  amount: AMT(money, decimal)
+  id: ID
+defaults:                  # 이름이 분류어로 끝나지 않을 때 타입에 따라 붙는 분류어
+  money: AMT
+  enum: CD
+```
+
+| 모델 (도메인 `policy`) | 데이터베이스 | 이유 |
+|---|---|---|
+| `PolicyQuote` | `PL_QUOT` | 영역 코드가 도메인을 뜻하므로 앞에 온 도메인 이름은 뺍니다 |
+| `phoneNumber: string(20)` | `PHONE_NO` | 긴 항목부터 찾습니다: `phone` 보다 `phone number` |
+| `inceptionDate: date` | `INCP_DT` | 단어마다 하나씩 |
+| `totalPremium: money(15.0)` | `TOT_PREM_AMT` | 이름에 분류어가 없으면 타입의 분류어 |
+| `role: UserRole` | `ROLE_CD` | enum 도 같습니다 |
+| `product: Product @ManyToOne`, 키는 `productCode` | `PRDT_CD` | 관계의 단어 뒤에 키의 컬럼. 겹치는 부분은 한 번만 씁니다 |
+
+- **단어**는 대문자나 `_` 에서 나뉘고, 이어진 대문자 약자는 한 단어입니다(`customerID` 는 `customer id`). 숫자는 앞 단어에
+  붙습니다: `address` 가 `ADDR` 이면 `address1` 은 `ADDR1` 입니다. `address1` 항목이 따로 있으면 그것을 씁니다.
+- **모두 같은 이름을 씁니다**: JPA 어노테이션이나 `orm.xml`, 매퍼 XML, DDL 과 마이그레이션, `schema.yml`, 다이어그램, 시맨틱
+  모델. `@embedded(ship)` 의 접두사, `@ManyToMany` 와 코드 목록의 테이블(소유한 쪽 테이블 이름 뒤에 필드)에도
+  적용됩니다. 아웃박스와 Envers 의 테이블은 원래 이름을 유지합니다.
+- **`@table` 과 `@column` 이 우선입니다.** `@Index` 에는 필드 이름(`columnList="phoneNumber"`)이나 사전이 없을 때의 컬럼 이름
+  (`phone_number`)을 적습니다. 직접 쓰는 SQL(`@formula`, 네이티브 쿼리)에는 데이터베이스의 이름을 써야 합니다.
+- **`unknownWord`**: `fail` 은 빌드를 멈추고, 사전에 없는 단어를 필드마다 한 번에 모두 알려 줍니다. `warn` 이면 그 이름은 전체가 사전이 없을
+  때 그대로 남고 DSL 경고가 나옵니다. `snake` 는 알리지 않습니다. `area` 가 없는 도메인도 같습니다.
+- **빌드가 멈추는 다른 경우**: 분류어가 필드의 타입에 맞지 않을 때(`inceptionDate: string(8)`; `warn` 과 `snake` 에서는 경고), 두
+  필드가 한 컬럼이 되거나 두 엔티티가 한 테이블이 될 때(둘 다 알려 줍니다), 이름이 `ddl.databases` 의 DB 가 받는 길이를 넘을
+  때(PostgreSQL 63, Oracle·SQL Server 128, H2 256; `ddl.databases` 가 없으면 PostgreSQL 의 63).
+- **`letterCase = 'upper'`** 는 모든 테이블과 컬럼을 대문자로 씁니다. `@table`, `@column` 에 적은 이름도 마찬가지입니다. 이름에 따옴표를
+  쓰지 않으므로 데이터베이스에는 같은 테이블이고, DBA 가 읽는 글자만 달라집니다.
+
+**이미 테이블이 있는 프로젝트에서 켜면 이름이 바뀝니다.** 데이터베이스의 이름을 대신 바꿔 주지는 않습니다.
+
+- `ddl { migration = 'flyway' }` 이면 빌드가 멈추고, 옛 이름과 새 이름을 모두 알려 주며 마이그레이션은 쓰지 않습니다. 쓴다면 행이 있는
+  테이블 옆에 빈 테이블을 모두 새로 만들게 되기 때문입니다. (1) 이름을 바꾸는 마이그레이션(`ALTER TABLE ... RENAME ...`)을 DB 마다
+  `db/migration/{db}/` 에 직접 씁니다. `@sequence(SEQUENCE)` 키의 시퀀스(`{table}_seq`)도 바꿉니다. (2) `schema-state.json` 을 지웁니다. (3) `-PddlBaseline` 으로
+  한 번 빌드합니다. 그다음 모델 변경부터는 전처럼 마이그레이션이 됩니다. 나중에 사전의 약어를 고친 경우는 알아보지
+  못합니다: 새 컬럼으로 더해지고, 옛 컬럼은 검토 대상으로 남습니다.
+- `ddl-auto: update` 이면 Hibernate 가 옛 테이블 옆에 빈 테이블을 새로 만듭니다. 이름을 먼저 바꾸세요.
 
 ---
 

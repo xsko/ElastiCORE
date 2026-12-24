@@ -146,6 +146,18 @@ final class GeneratedProject implements AutoCloseable {
         }
     }
 
+    /** Every file of the project, by its path in it. */
+    Map<String, String> files() throws IOException {
+        Map<String, String> out = new HashMap<String, String>();
+        try (Stream<Path> all = Files.walk(project.toPath())) {
+            for (Path p : (Iterable<Path>) all.filter(Files::isRegularFile)::iterator) {
+                String text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8).replace("\r\n", "\n");
+                out.put(project.toPath().relativize(p).toString().replace('\\', '/'), text);
+            }
+        }
+        return out;
+    }
+
     /** The annotations above a field, a line each, without the ones that only document it. */
     List<String> annotations(String className, String field) throws IOException {
         List<String> found = new ArrayList<String>();

@@ -157,6 +157,20 @@ public class SqlQueryInfo {
             }
         }
 
+        setTarget();
+    }
+
+    /**
+     * Looks the table of a native query up again: the naming dictionary gives the entities their tables after they
+     * were loaded (PhysicalNames), and the query says the tables by the names the database has.
+     */
+    public void tablesNamed(io.elasticore.base.model.entity.EntityModels entities) {
+        if (!this.isNativeQuery || this.targetEntity != null || this.targetTableName == null) return;
+        this.targetEntity = entities.findByTableName(this.targetTableName);
+        setTarget();
+    }
+
+    private void setTarget() {
         if(this.targetEntity==null)
             return;
 

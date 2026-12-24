@@ -47,6 +47,19 @@ elasticore {
 	}
 }
 
+// Half of the relational combinations take their names from a dictionary, so that each store, language and
+// architecture is run with it and without: ext.naming, the case the names are written in.
+def naming = project.ext.has('naming')
+if (naming) {
+	elasticore.naming {
+		dictionary = file("$shared/words.yml").path
+		table = '{area}_{words}'
+		// A word added to the model and not to the dictionary is said, and stops no test.
+		unknownWord = 'warn'
+		letterCase = project.ext.naming as String
+	}
+}
+
 dependencyManagement {
 	imports {
 		mavenBom('org.springframework.boot:spring-boot-dependencies:3.5.16') {
@@ -114,6 +127,7 @@ sourceSets {
 test {
 	systemProperty 'behavior.store', store
 	systemProperty 'behavior.architecture', elasticore.architecture.get()
+	systemProperty 'behavior.naming', naming
 	systemProperty 'spring.profiles.active', store
 	jvmArgs '-Duser.language=ko', '-Duser.country=KR'
 	if (store == 'mongo') {

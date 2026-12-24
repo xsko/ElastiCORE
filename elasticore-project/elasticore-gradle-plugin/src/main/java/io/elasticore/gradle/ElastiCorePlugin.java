@@ -164,6 +164,12 @@ public class ElastiCorePlugin implements Plugin<Project> {
                         .warn("[elasticore] runtimePackages is ignored: it rewrites the 3.0 code, and"
                                 + " this build keeps the code 2.x generates (output = 'v2')");
             }
+            if (named(extension) && keepsTwoX(extension)) {
+                evaluated
+                        .getLogger()
+                        .warn("[elasticore] naming is ignored: it names the tables of the 3.0 code, and"
+                                + " this build keeps the code 2.x generates (output = 'v2')");
+            }
             elcore.configure(task -> {
                 arguments(task, evaluated, extension);
 
@@ -484,10 +490,46 @@ public class ElastiCorePlugin implements Plugin<Project> {
         if (runtime != null && !keepsTwoX(extension)) {
             task.systemProperty(RUNTIME_PACKAGES, runtime);
         }
+        if (named(extension) && !keepsTwoX(extension)) naming(task, project, extension.getNaming());
         // -Pmode=<property>:<value>: the 2.x generator takes it apart itself, the rule engine reads no mode.
         String mode = modeOf(project);
         int colon = mode == null ? -1 : mode.indexOf(':');
         if (colon > 0) task.systemProperty(mode.substring(0, colon), mode.substring(colon + 1));
+    }
+
+    /** Whether the build says anything in elasticore { naming { } }. */
+    private static boolean named(ElastiCoreExtension extension) {
+        NamingSpec naming = extension.getNaming();
+        return naming.getDictionary().isPresent()
+                || naming.getTable().isPresent()
+                || naming.getUnknownWord().isPresent()
+                || naming.getLetterCase().isPresent();
+    }
+
+    /**
+     * The naming dictionary and what goes with it, as the generator takes them (PhysicalNames). The file is an
+     * input as the blueprint's are: a continuous build writes the names again when a word is added.
+     */
+    private static void naming(JavaExec task, Project project, NamingSpec naming) {
+        if (naming.getDictionary().isPresent()) {
+            File dictionary = project.file(naming.getDictionary().get());
+            task.systemProperty("elasticore.naming.dictionary", dictionary.getAbsolutePath());
+            task.getInputs()
+                    .files(dictionary)
+                    .withPropertyName("namingDictionary")
+                    .withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE);
+        }
+        if (naming.getTable().isPresent()) {
+            task.systemProperty("elasticore.naming.table", naming.getTable().get());
+        }
+        if (naming.getUnknownWord().isPresent()) {
+            task.systemProperty(
+                    "elasticore.naming.unknownWord", naming.getUnknownWord().get());
+        }
+        if (naming.getLetterCase().isPresent()) {
+            task.systemProperty(
+                    "elasticore.naming.letterCase", naming.getLetterCase().get());
+        }
     }
 
     /**
