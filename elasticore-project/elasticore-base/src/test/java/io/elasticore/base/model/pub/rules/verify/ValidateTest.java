@@ -435,6 +435,35 @@ public class ValidateTest {
                 "validate.md as before");
     }
 
+    /** The merge of two branches that each add an entity of one name in a file of their own. */
+    @Test
+    public void anEntityInTwoFilesFailsOnlyWhenStrict() throws Exception {
+        File project = project("elcore-validate-twice", MODEL);
+        File second = new File(project, "src/main/resources/blueprint/shop/model/second.yml");
+        Files.write(
+                second.toPath(),
+                MODEL.replace("name: string(40)", "title: string(40)").getBytes(StandardCharsets.UTF_8));
+        String[] log = new String[1];
+        assertEquals(0, run(project, false, false, log), log[0]);
+        String entity =
+                new String(Files.readAllBytes(find(project, "VdItem.java").toPath()), StandardCharsets.UTF_8);
+        assertTrue(entity.contains("String title;") && !entity.contains("String name;"), entity);
+        assertEquals(0, run(project, true, false, log), log[0]);
+
+        assertEquals(1, run(project, true, true, log), log[0]);
+        List<JsonNode> warnings = findings(json(project), "dslWarning");
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertEquals(
+                "src/main/resources/blueprint/shop/model/model.yml",
+                warnings.get(0).get("file").asText());
+        assertEquals(2, warnings.get(0).get("line").asInt());
+        String said = "[shop] entity VdItem is declared twice, here and in"
+                + " src/main/resources/blueprint/shop/model/second.yml:2 - the entity is the one in second.yml, without the"
+                + " fields of this one; rename one, or write them as one";
+        assertEquals(said, warnings.get(0).get("message").asText());
+        assertTrue(report(project).contains("model/model.yml:2: " + said), report(project));
+    }
+
     @Test
     public void aStaleFileIsAFindingThatFails() throws Exception {
         File project = project("elcore-validate-json-stale", MODEL);

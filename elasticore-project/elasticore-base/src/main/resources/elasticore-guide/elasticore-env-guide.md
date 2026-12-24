@@ -25,7 +25,8 @@ elasticore:
 ```
 
 **Required settings:**
-- `domainName`: the domain identifier. It is used for the package name of the generated code and for the API path
+- `domainName`: the domain identifier. It is used for the package name of the generated code and for the API path.
+  Each domain has its own: two folders with one name and one package write the same files (a DSL warning from 3.1.0)
 - `framework`: the target framework (`springboot3`)
 - `mode`: the code generation mode
 - `j2ee`: the Jakarta EE version (`17` or higher; javax is deprecated)
@@ -2189,6 +2190,8 @@ config:
 - By a byte comparison, if the content is identical the file write is skipped (avoids unnecessary I/O)
 - HTTP redirects (301, 302, 307, 308) are handled automatically
 - Useful when several domains share a common model
+- A name the domain's own files declare as well is not extended: it is declared twice (a DSL warning from 3.1.0), and the shared
+  one is used
 
 ---
 

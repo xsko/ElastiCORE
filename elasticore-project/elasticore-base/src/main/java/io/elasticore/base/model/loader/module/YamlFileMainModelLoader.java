@@ -113,7 +113,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
         for (int i = 0; i < fileSources.size(); i++) {
             fileSources.set(i, shaped(context.getDomainId(), fileSources.get(i)));
         }
-        DslLocations.loaded(context.getDomainId(), context.getBaseFilePath(), fileSources);
+        DslLocations.loaded(context, fileSources);
 
         io.elasticore.base.model.loader.ModelLoader<Entity> entityModelLoader = new EntityModelLoader();
         io.elasticore.base.model.loader.ModelLoader<EnumModel> enumerationModelLoader = new EnumerationModelLoader();

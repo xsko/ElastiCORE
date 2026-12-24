@@ -340,6 +340,9 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   with the project DDL: the DDL had Hibernate's default names, so the database it made lacked the columns the application uses. It
   has them now, and with `ddl { migration }` the next migration adds them. Where you added them by hand to make the application
   start, that `ADD COLUMN` fails: take the statements for that table out of the migration, and keep `schema-state.json`.
+- A name declared twice in a domain is a DSL warning with both places, so `elcoreValidate -Pstrict` fails on it: an entity in
+  two files, a `fields:` or a field written twice in one. One of the two was dropped before too, without a word; the generated
+  code does not change. Put the two together, or rename one (`elasticore-dsl-guide.md`, chapter 1).
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

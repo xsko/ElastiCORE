@@ -68,9 +68,13 @@ public class DomainLevelModelLoader extends AbstractModelLoader implements Const
             if (e.getKey() == null || e.getValue() == null) continue;
             String name = String.valueOf(e.getKey()).trim();
             if (ctx.getMetrics().containsKey(name)) {
-                ConsoleLog.storeLog(
-                        "DSL_WARN",
-                        String.format("[%s] metric %s is declared twice; the first is kept.", ctx.getDomainId(), name));
+                // The 3.0 code says it with both places, as it does for every name (DeclaredTwice).
+                if (!io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) {
+                    ConsoleLog.storeLog(
+                            "DSL_WARN",
+                            String.format(
+                                    "[%s] metric %s is declared twice; the first is kept.", ctx.getDomainId(), name));
+                }
                 continue;
             }
             ctx.getMetrics().put(name, String.valueOf(e.getValue()).trim());

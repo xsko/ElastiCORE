@@ -75,6 +75,13 @@ DSL 이 잘못되면 생성기가 **한 문장으로** 무엇이 틀렸고 어�
 - 파일 위치: `src/main/resources/blueprint/{domain}/`
 - 파일 확장자: `.yml`
 - 파일 구성: 모델 타입별 분리 권장 (entity.yml, dto.yml 등)
+- **한 이름은 도메인 안에서, 어느 파일이든, 한 번만 선언합니다.** 같은 엔티티가 두 파일에 있어도 합쳐지지 않습니다. 하나만
+  쓰이고 다른 하나의 필드는 생성되지 않습니다. 두 브랜치가 각자 파일에 `Order:` 를 추가하고 충돌 없이 병합되면 이렇게 됩니다.
+  DTO, enum, 포트, 리포지토리, 지표도 같고, 한 파일에서 같은 키를 두 번 쓴 경우(`fields:`, 필드, 상수)도 같습니다.
+  3.1.0 부터 빌드가 두 위치를 함께 DSL 경고로 알려 줍니다
+  (`elcoreValidate -Pstrict` 는 실패하고, 2.x 코드의 빌드는 출력만 하고 계속합니다):
+  `.../shop/a.yml:12: [shop] entity Order is declared twice, here and in .../shop/b.yml:30 - the entity is the one in b.yml, without the fields of this one; rename one, or write them as one`
+- 한 패키지(`namespace.base` 의 구성)에 같은 이름의 엔티티와 enum 이 있으면 클래스가 하나이므로, 이것도 경고합니다.
 - 빌드 명령: `./gradlew build` 또는 `./gradlew elcore`
 - 환경설정: `env.yml` (상세는 elasticore-env-guide.md 참조)
 

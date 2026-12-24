@@ -75,6 +75,13 @@ and fixes it right away.
 - File location: `src/main/resources/blueprint/{domain}/`
 - File extension: `.yml`
 - File layout: splitting by model type is recommended (entity.yml, dto.yml and so on)
+- **A name is declared once in a domain, in whichever file.** Two files with one entity are not merged: one of the two is
+  used and the fields of the other are not generated - what is left when two branches each add an `Order:` in a file of their
+  own and merge without a conflict. The same for a DTO, an enum, a port, a repository or a metric, and for a key written twice
+  in one file (`fields:`, a field, a constant). From 3.1.0 the build says it with both places, as a DSL warning
+  (`elcoreValidate -Pstrict` fails on it; the 2.x code prints it and goes on):
+  `.../shop/a.yml:12: [shop] entity Order is declared twice, here and in .../shop/b.yml:30 - the entity is the one in b.yml, without the fields of this one; rename one, or write them as one`
+- An entity and an enum of one name in one package (the layout of `namespace.base`) are one class, so that is said too.
 - Build command: `./gradlew build` or `./gradlew elcore`
 - Settings: `env.yml` (see elasticore-env-guide.md for details)
 
