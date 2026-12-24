@@ -54,6 +54,9 @@ public final class LeftOutModules {
         /** Relative to the project, with '/' at the end; "" for the project itself, null outside it. */
         final String prefix;
 
+        /** The folder it had when the base was written, where that is another one. */
+        String was;
+
         final List<Domain> domains = new ArrayList<Domain>();
 
         Module(File dir, String prefix) {
@@ -67,6 +70,7 @@ public final class LeftOutModules {
             if (prefix != null && path.startsWith(prefix + "src/")) {
                 return !prefix.isEmpty() || !path.startsWith("src/main/resources/db/");
             }
+            if (was != null && path.startsWith(was + "src/")) return true;
             for (Domain d : domains) if (d.wroteElsewhere(path, text)) return true;
             return false;
         }
@@ -267,6 +271,35 @@ public final class LeftOutModules {
         return true;
     }
 
+    /**
+     * The folder a module of the run had when the base was written, or null: one with neither a blueprint nor any of
+     * its generated files any more, while the module's folder, which the base does not know, has them at the same
+     * paths. Both as the base names them, with '/' at the end.
+     */
+    String renamedFrom(String module) {
+        if (base == null) return null;
+        Map<String, List<String>> files = new java.util.TreeMap<String, List<String>>();
+        for (String path : base) {
+            if (path.startsWith(module)) return null;
+            int src = path.indexOf("/src/");
+            if (src < 0) continue;
+            String folder = path.substring(0, src + 1);
+            if (!files.containsKey(folder)) files.put(folder, new ArrayList<String>());
+            files.get(folder).add(path.substring(src + 1));
+        }
+        for (Map.Entry<String, List<String>> en : files.entrySet()) {
+            if (new File(project, en.getKey() + ConstantParam.PROPERTY_ELCORE_HOME).isDirectory()) continue;
+            int here = 0;
+            int there = 0;
+            for (String path : en.getValue()) {
+                if (new File(project, en.getKey() + path).isFile()) there++;
+                if (new File(project, module + path).isFile()) here++;
+            }
+            if (there == 0 && here * 2 > en.getValue().size()) return en.getKey();
+        }
+        return null;
+    }
+
     // ---- finding them --------------------------------------------------------
 
     private List<Module> modules() {
@@ -290,6 +323,7 @@ public final class LeftOutModules {
             if (told.contains(dir)) continue;
             Module m = read(dir, relative(dir));
             if (m.domains.isEmpty()) continue;
+            if (m.prefix != null && !m.prefix.isEmpty()) m.was = renamedFrom(m.prefix);
             if (generated(m)) modules.add(m);
         }
         return modules;

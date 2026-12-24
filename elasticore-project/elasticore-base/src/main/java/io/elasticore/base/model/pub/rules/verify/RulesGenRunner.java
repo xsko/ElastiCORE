@@ -1143,6 +1143,7 @@ public final class RulesGenRunner {
             try {
                 runner.cache = GeneratedCache.load(new File(basePath));
                 runner.baseHeld = runner.cache.paths();
+                runner.followRenamedModules();
                 // A run that writes nothing saves nothing - also one refused before its preview began.
                 runner.readOnly = checking || validating || Boolean.getBoolean("elasticore.rules.list");
                 merging = runner;
@@ -1856,6 +1857,22 @@ public final class RulesGenRunner {
             if (!merged) out.add(root);
         }
         return out;
+    }
+
+    /** A module's folder that was renamed takes the base of its files along: what was edited in them goes on merging. */
+    private void followRenamedModules() {
+        for (String root : told) {
+            String now = cacheKey(new File(root, "src"));
+            if (now == null || now.equals("src")) continue;
+            now = now.substring(0, now.length() - "src".length());
+            String was = leftOut().renamedFrom(now);
+            if (was == null) continue;
+            int moved = cache.move(was, now);
+            baseHeld = cache.paths();
+            leftOut = null;
+            System.out.println("[elcore3] renamed   : " + was + " is " + now + " now - the base of its " + moved
+                    + " generated file(s) goes with it");
+        }
     }
 
     /** Whether a file an earlier run wrote is of such a module - then it stays, and the base goes on holding it. */

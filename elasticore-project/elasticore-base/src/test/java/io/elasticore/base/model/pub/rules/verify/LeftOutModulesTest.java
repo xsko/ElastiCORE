@@ -294,6 +294,32 @@ public class LeftOutModulesTest {
     }
 
     @Test
+    public void aModuleWhoseFolderIsRenamedTakesItsBaseAlong() throws Exception {
+        File project = project("jpa", "", "");
+        run(project, 0, "core", "app");
+        edit(find(project, "app", "MemberCoreService.java"));
+        assertTrue(new File(project, "app").renameTo(new File(project, "store")));
+        put(
+                project,
+                "store/" + BLUEPRINT + "shop/model/model.yml",
+                MEMBER.replace(
+                        "(20)\n    fields:\n      memberId",
+                        "(20) @access(delete=admin)\n    fields:\n      memberId"));
+
+        // Left out in the same go: nothing of it is the run's to forget.
+        String log = run(project, 0, "core");
+        assertTrue(state(project).contains("\"name\" : \"member\""), log);
+
+        log = run(project, 0, "core", "store");
+        assertTrue(log.contains("renamed   : app/ is store/ now"), log);
+        String merged = read(find(project, "store", "MemberCoreService.java"));
+        assertTrue(merged.contains("written by hand") && merged.contains("admin"), merged);
+        assertEquals(1, migrations(project).size(), log);
+        for (String path : snapshot(project).keySet()) assertFalse(path.startsWith("base:app/"), path);
+        assertEquals(0, count(run(project, 0, "core", "store"), "renamed   :"));
+    }
+
+    @Test
     public void twoModulesOfOneFolderNameAreBothOfTheRun() throws Exception {
         File project = project("jpa", "", "");
         Files.createDirectories(new File(project, "shop").toPath());

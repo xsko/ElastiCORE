@@ -2340,7 +2340,7 @@ A run can also be told of a part of the modules: a subproject that is not includ
 ```
 
 The blueprint on disk is what tells a module that is left out from one that is gone. Delete the domain's blueprint folder, and the
-next run cleans up its files.
+next run cleans up its files. A module's folder can be renamed: the base of its files goes with it (`[elcore3] renamed   : app/ is store/ now`).
 
 A module that has a build of its own now, and keeps its blueprint, is still left out here. To have this project's files without it, delete
 `schema.yml`, `semantic_model.yml` and `context-map.md`; take its tables out of `schema-state.json`, or, without migrations, delete `db/schema-{db}.sql`.

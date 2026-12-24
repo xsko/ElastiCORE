@@ -2340,7 +2340,7 @@ Maven 프로젝트에서는 `mvn elasticore:generate -Delasticore.domain=hr,bbs`
 ```
 
 빠진 모듈인지 없어진 모듈인지는 디스크에 blueprint 가 있는지로 구분한다. 도메인의 blueprint 폴더를 지우면 다음 실행이
-그 파일을 정리한다.
+그 파일을 정리한다. 모듈 폴더의 이름은 바꿔도 된다. 병합 기준이 파일을 따라간다(`[elcore3] renamed   : app/ is store/ now`).
 
 따로 빌드하게 된 모듈도 blueprint 가 남아 있으면 여기서는 빠진 모듈로 본다. 그 모듈을 뺀 내용으로 다시 쓰게 하려면
 `schema.yml`, `semantic_model.yml`, `context-map.md` 를 지우고, `schema-state.json` 에서 그 테이블을 뺀다. 마이그레이션을 쓰지 않으면 `db/schema-{db}.sql` 을 지운다.
