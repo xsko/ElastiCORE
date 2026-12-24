@@ -293,6 +293,56 @@ public class MapperBaseRules implements CodeRules {
                 .line(block, "        }");
     }
 
+    /** The rule that says the value objects of the domain have no setters (DddValueObjectRules). */
+    public static final String MADE_WHOLE = "ddd-mapper-value-object";
+
+    /** Whether the entity is a value object without setters: made by its constructor, and written into by nobody. */
+    static boolean madeWhole(SourceCode code, EntitySpec e) {
+        return code.hasRule(MADE_WHOLE) && e.isEmbeddableType(e.getName());
+    }
+
+    /**
+     * The value made from its DTO, every field through the constructor that takes them all: in the order the class has
+     * them, those it inherits last (DddValueObjectRules.values). What the DTO does not say - a field it leaves out, one
+     * the server sets, a @default the request gives nothing for - is what an empty value has.
+     */
+    static void makeWhole(SourceCode code, String block, EntitySpec e, boolean withEntityManager) {
+        Syntax syntax = code.syntax();
+        java.util.Set<String> dtoNames = namesOf(e.dtoFields());
+        java.util.List<FieldSpec> values = e.allFields().isEmpty() ? e.fields() : e.allFields();
+        java.util.List<String> args = new java.util.ArrayList<String>();
+        for (FieldSpec f : values) {
+            String unsaid = syntax.getter("none", f.name());
+            Conversion conv = (f.dslValue("ref") != null && !refIgnoredForOwnColumn(e, f, false))
+                            || !dtoNames.contains(f.name())
+                            || code.isSystemManaged(f.name())
+                            || f.hasDsl("formula")
+                            || ServiceAccessRules.nestedNotWritten(e, f)
+                    ? Conversion.SKIP
+                    : conversion(e, f, false, withEntityManager);
+            if (conv.skip) {
+                args.add(unsaid);
+                continue;
+            }
+            String sent = syntax.getter("from", f.name());
+            if (conv.func != null) {
+                sent = String.format(
+                        "java.util.Optional.ofNullable(%s).map(%s).orElse(null)", sent, syntax.lambda("e", conv.func));
+            }
+            String asked = String.format("c==null || c.fd(%s).checkEnable()", RuleText.quote(f.name()));
+            if (f.dslValue("default") != null)
+                asked = String.format("hasValue(%s) && (%s)", syntax.getter("from", f.name()), asked);
+            args.add(String.format("%s ? %s : %s", asked, sent, unsaid));
+        }
+        code.line(block, "        // A value object has no setters: it is made whole.")
+                .line(block, "        %s none = new %s();", e.getName(), e.getName())
+                .line(block, "        %s to = new %s(", e.getName(), e.getName());
+        for (int i = 0; i < args.size(); i++) {
+            code.line(block, "            %s%s", args.get(i), i < args.size() - 1 ? "," : ");");
+        }
+        code.line(block, "        checkPermission(from, to);");
+    }
+
     /**
      * One row the save goes on to - profile: Profile @OneToOne @cascade(ALL) - in the layered JPA code. The request
      * carries it as a DTO with a key, and made into an entity with that key, the save's merge wrote the row that has
@@ -785,7 +835,7 @@ public class MapperBaseRules implements CodeRules {
      * an enum copies straight across as well; anything else has no mapping and
      * drops out of the method entirely.
      */
-    private Conversion conversion(EntitySpec e, FieldSpec f, boolean toDto, boolean withEntityManager) {
+    private static Conversion conversion(EntitySpec e, FieldSpec f, boolean toDto, boolean withEntityManager) {
         if (f.isBaseType()) {
             // A @dtype of another base type the 3.0 code honours is converted, both ways (BaseTypeDtype). The DTO's
             // field says it: the way back walks the entity's fields, which may not carry the DTO's @dtype.

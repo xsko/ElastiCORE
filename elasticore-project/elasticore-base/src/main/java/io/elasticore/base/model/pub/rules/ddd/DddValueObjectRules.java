@@ -4,10 +4,12 @@ import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.ValuePart;
+import io.elasticore.base.model.pub.rules.base.MapperBaseRules;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -36,6 +38,26 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * Ordered before the file shell, which renders the class annotations at 90.
  */
 public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.pub.rules.ImmutableValueObjects {
+
+    /**
+     * What it says to the mapper, by running for it: a value object has no setters, so its DTO is made into one by the
+     * constructor (MapperBaseRules.makeWhole). A reference in it is set by its key alone, after the value is made - by
+     * a setter there is none of - so its DTO cannot send one.
+     */
+    @Rule(value = MapperBaseRules.MADE_WHOLE, target = "mapper", order = 5)
+    void madeWhole(EntitySpec e) {
+        if (!e.isEmbeddableType(e.getName())) return;
+        for (FieldSpec f : e.dtoFields()) {
+            String relation = f.dslValue("ref") == null ? null : MapperBaseRules.refRelation(e, f, false);
+            if (relation == null) continue;
+            ModelCheck.fail(String.format(
+                    "[%s] %s.%s: %s refers to another entity, and a value object of ddd and hexagonal is made whole from"
+                            + " its DTO, which cannot set a reference - put the reference on the entity that holds the"
+                            + " value, or leave @dto off %s: the DTOs carry the value itself",
+                    e.domainClassName(), e.getName(), relation, e.dtoClassName(), e.getName()));
+            return;
+        }
+    }
 
     @Rule(value = "ddd-value-object", target = "entity", order = 80, phase = Rule.Phase.TAIL)
     void valueObject(EntitySpec e) {

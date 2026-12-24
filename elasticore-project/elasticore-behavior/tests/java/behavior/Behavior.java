@@ -194,6 +194,14 @@ abstract class Behavior {
         Assumptions.assumeFalse("mongo".equals(STORE), "@encrypt stops the build under mode: mongo");
     }
 
+    /**
+     * A value object inside a value object is written over JPA and MongoDB; MyBatis stops the build (annotation guide,
+     * {@code @embeddable}): blueprint-nested-values is not in those combinations.
+     */
+    static void valuesHoldValues() {
+        Assumptions.assumeFalse("mybatis".equals(STORE), "a value object inside a value object stops the build under mode: mybatis");
+    }
+
     /** {@code @snapshot} and {@code @invariant} are the domain model's: ddd and hexagonal. */
     static void domainRulesHold() {
         Assumptions.assumeFalse(LAYERED, "@snapshot and @invariant are not in the layered bundles");

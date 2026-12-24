@@ -1,0 +1,21 @@
+entity:
+  Geo:
+    meta: entity @embeddable @dto
+    fields:
+      lat:  decimal(9.6)
+      mark: string(10)
+
+  Halt:
+    meta: entity @embeddable @dto -- a value object with another inside, twice
+    fields:
+      street: string(50)
+      geo:    Geo @Embedded
+      exit:   Geo @embedded(exit)
+
+  Route:
+    meta: entity @root @editable @expose(20) -- and that one twice
+    fields:
+      routeId: long @id @sequence
+      name:    string(50)!
+      first:   Halt @embedded(first)
+      last:    Halt @embedded(last)

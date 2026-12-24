@@ -471,6 +471,46 @@ public class ValueObjectFieldsTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"ddd, jpa", "hexagonal, jpa", "hexagonal, mybatis", "ddd, mongo"})
+    @DisplayName("Java: a value without setters is made from its DTO by the constructor, what it inherits included")
+    public void aValueIsMadeWhole(String architecture, String mode) throws Exception {
+        String model = extending(" @dto")
+                .replace("mongo".equals(mode) ? " @encrypt" : "\0", "")
+                .replace("city: string(50)", "city: string(50) @default(\"Seoul\")");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", model)) {
+            String place = p.file("Place");
+            assertTrue(place.contains("@EqualsAndHashCode(callSuper = false)\n"), place);
+            assertTrue(
+                    place.contains(
+                            "public Place(String city, String code, java.math.BigDecimal rate, String phone) {\n\t    super(code, rate, phone);\n\t    this.city = city;"),
+                    place);
+            assertTrue(
+                    place.contains(
+                            "@EqualsAndHashCode.Include\n\tprivate Object[] inheritedValues() {\n\t    return new Object[] {this.getCode(), this.getRate(), this.getPhone()};"),
+                    place);
+            assertTrue(
+                    place.contains(
+                            "@Override\n\tpublic Place withCode(String code) {\n\t    return new Place(this.city, code, this.getRate(), this.getPhone());"),
+                    place);
+            // A value of its own is written as it was.
+            assertFalse(
+                    p.file("Spot").contains("inheritedValues") || p.file("Spot").contains("callSuper"), p.file("Spot"));
+
+            String mapper = p.file("CrmMapper");
+            assertTrue(
+                    mapper.contains(String.join(
+                            "\n",
+                            "        Place none = new Place();",
+                            "        Place to = new Place(",
+                            "            hasValue(from.getCity()) && (c==null || c.fd(\"city\").checkEnable()) ? from.getCity() : none.getCity(),",
+                            "            c==null || c.fd(\"code\").checkEnable() ? from.getCode() : none.getCode(),")),
+                    mapper);
+            assertFalse(mapper.contains("mapping(PlaceDTO from, Place to"), mapper);
+            assertFalse(mapper.contains("to::setCity") && !mapper.contains("PlaceDTO to"), mapper);
+        }
+    }
+
     @Test
     @DisplayName("Kotlin: two values are the same where what they inherit is, too")
     public void kotlinComparesWhatIsInherited() throws Exception {
@@ -478,6 +518,38 @@ public class ValueObjectFieldsTest {
             String place = p.file("Place");
             assertTrue(place.contains("rate == other.rate"), place);
             assertTrue(place.contains("java.util.Objects.hash(city, code, rate, phone)"), place);
+        }
+    }
+
+    @Test
+    @DisplayName("ddd and hexagonal Java refuse the DTO of a value that refers to an entity, and say what to write")
+    public void aReferenceInAValueWithADto() throws Exception {
+        String model = lines(
+                "entity:",
+                "  Clerk:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      clerkId: long @id @sequence",
+                "      name: string(50)",
+                "  Place:",
+                "    meta: entity @embeddable @dto",
+                "    fields:",
+                "      city: string(50)",
+                "      clerk: Clerk @ManyToOne",
+                "  Store:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      storeId: long @id @sequence",
+                "      place: Place @Embedded");
+        try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", model)) {
+            assertNotEquals(0, p.code);
+            assertTrue(
+                    p.failures.toString().contains("[Crm] Place.clerk: PlaceDTO refers to another entity"),
+                    p.failures.toString());
+        }
+        try (GeneratedProject p =
+                GeneratedProject.ok("hexagonal", "java", "jpa", "", model.replace("@embeddable @dto", "@embeddable"))) {
+            assertNull(p.file("PlaceDTO"));
         }
     }
 
