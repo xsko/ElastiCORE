@@ -30,7 +30,8 @@ import java.util.regex.Pattern;
  * ANSI, in two forms (core spec, "Metric Scoping"): on the dataset's fields by
  * their own names, as a metric of that dataset says them - SUM(amount) - and
  * on fields named with their dataset, as a model-root metric says them -
- * SUM(orders.amount).
+ * SUM(orders.amount). There a metric that a dataset has can be read by name too,
+ * AGG(orders.revenue) (apache/ossie #703).
  *
  * A line that cannot be read is said and left out - the export never guesses.
  */
@@ -67,6 +68,8 @@ final class OssieMetrics {
         final String name;
         /** On fields named with their dataset: PurchaseOrder.total. */
         final String sql;
+        /** The same with each metric a dataset has read by name: AGG(PurchaseOrder.revenue) - 1. */
+        final String byName;
         /** The same on its dataset's fields by their own names - total - for a metric that reads one dataset. */
         final String local;
 
@@ -77,9 +80,13 @@ final class OssieMetrics {
         /** The datasets it aggregates over, also through the metrics it is made of. */
         final List<String> datasets;
 
+        /** What AGG calls it by, PurchaseOrder.revenue, once its dataset has it; null for any other metric. */
+        String measure;
+
         Metric(
                 String name,
                 String sql,
+                String byName,
                 String local,
                 String datatype,
                 String label,
@@ -88,6 +95,7 @@ final class OssieMetrics {
                 List<String> datasets) {
             this.name = name;
             this.sql = sql;
+            this.byName = byName;
             this.local = local;
             this.datatype = datatype;
             this.label = label;
@@ -195,9 +203,11 @@ final class OssieMetrics {
         if ("COUNT".equals(fn)) datatype = "Integer";
         else if ("AVG".equals(fn)) datatype = "Float".equals(model.datatype(entity, field)) ? "Float" : "Decimal";
         else datatype = model.datatype(entity, field);
+        String sql = sql(fn, distinct, entity, column, condition, ds + ".");
         return new Metric(
                 name,
-                sql(fn, distinct, entity, column, condition, ds + "."),
+                sql,
+                sql,
                 sql(fn, distinct, entity, column, local, ""),
                 datatype,
                 label,
@@ -378,12 +388,14 @@ final class OssieMetrics {
         }
         String[] sides = {m.group(1), m.group(3)};
         String[] sql = new String[2];
+        String[] byName = new String[2];
         String[] local = new String[2];
         String[] types = new String[2];
         List<String> datasets = new ArrayList<String>();
         for (int i = 0; i < 2; i++) {
             if (sides[i].matches("\\d+(\\.\\d+)?")) {
                 sql[i] = sides[i];
+                byName[i] = sides[i];
                 local[i] = sides[i];
                 types[i] = sides[i].contains(".") ? "Decimal" : "Integer";
                 continue;
@@ -391,6 +403,7 @@ final class OssieMetrics {
             Metric other = done.get(sides[i]);
             if (other == null) return fail(name, sides[i] + " is not a metric declared before it");
             sql[i] = "(" + other.sql + ")";
+            byName[i] = other.measure != null ? "AGG(" + other.measure + ")" : "(" + other.byName + ")";
             local[i] = "(" + other.local + ")";
             types[i] = other.datatype;
             for (String ds : other.datasets) if (!datasets.contains(ds)) datasets.add(ds);
@@ -401,7 +414,15 @@ final class OssieMetrics {
         String datatype = "/".equals(op) ? ("Float".equals(types[0]) || "Float".equals(types[1]) ? "Float" : "Decimal")
                 : ("Integer".equals(types[0]) && "Integer".equals(types[1]) ? "Integer" : "Decimal");
         return new Metric(
-                name, combined(sql, op, whole), combined(local, op, whole), datatype, label, terms, line, datasets);
+                name,
+                combined(sql, op, whole),
+                combined(byName, op, whole),
+                combined(local, op, whole),
+                datatype,
+                label,
+                terms,
+                line,
+                datasets);
     }
 
     private static String combined(String[] sides, String op, boolean whole) {

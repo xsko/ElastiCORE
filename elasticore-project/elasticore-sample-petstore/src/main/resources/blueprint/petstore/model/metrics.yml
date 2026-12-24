@@ -8,6 +8,8 @@ metrics:
   shippedOrders:   count(PurchaseOrder) where status = SHIPPED -- 배송된 주문 수
   cancelledOrders: count(PurchaseOrder) where status = CANCELLED -- 취소된 주문 수
   customerCount:   count(Customer) where role = USER @terms(members, 회원 수) -- 고객 수 (관리자 제외)
+  # Over two entities: the model's metric, which reads each by name - AGG(PurchaseOrder.orderCount).
+  ordersPerCustomer: orderCount / customerCount -- 고객 1명당 주문 수
   # By a list, so a status added later is not counted until it is named here.
   liveOrders:      count(PurchaseOrder) where status in (PLACED, SHIPPED) -- 취소되지 않은 주문 수 (상태 목록)
   otherOrders:     count(PurchaseOrder) where status not in (CANCELLED) -- 취소 외 상태의 주문 수

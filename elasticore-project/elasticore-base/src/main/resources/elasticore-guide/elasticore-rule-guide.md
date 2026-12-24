@@ -2075,7 +2075,7 @@ relationships:
 | Fields of `@extend(Parent)` | `fields` of the child dataset | Because the inherited columns are also in that table |
 | `@Embedded` value object | Its columns (`deliveryAddress.city`) | `prefix_city` if `@embedded(prefix)` |
 | enum field | `datatype: String` + `ai_context: "Codes: PLC = Placed, ..."`, and as data in the extension: `{"enumeration": "OrderStatus", "codes": {"PLC": "Placed", ...}}`. With label columns per language (`label_en`, DSL guide "An enumeration's labels in other languages"): `PLC = Placed (ja: 注文済み, ko: 주문됨)` in `ai_context`, and `"code_labels": {"PLC": {"ja": "注文済み", "ko": "주문됨"}, ...}` beside `codes` | The table holds only codes, so the meaning goes with them - a sentence for a reader, an object for a program |
-| Reference to another entity | `relationships[]` + join column field | The actual join column (`customer_id` if `referenceColumn: short`) |
+| Reference to another entity | `relationships[]` + join column field | The actual join column (`customer_id` if `referenceColumn: short`). A `@OneToOne` reference has `cardinality: OneToOne` and its join column in `unique_keys`. Every other one is `ManyToOne`, Ossie's default, and is not written (from 3.1.0-rc6) |
 | `@password`, `@writeonly` | **Not exported** | Values the application does not read back either. Recorded in `omitted_columns` |
 | `@sensitive` | **Not exported** | A value the application reads, but a BI or AI tool writing queries from the model is not to be offered (an email, a provider's account id, an API key). Recorded in `omitted_columns`, and the model's `ai_context` says such columns are left out. On an `@Embedded` value: all its columns. On a reference: its join column and its relationship (a separate `customerId` field keeps its own marks); a reference that joins on a `@sensitive` field is not exported as a relationship either, with a warning. A metric over it is refused, as one over a column the dataset lacks. Ignored with a warning on an `@id` (the key and the relationships to it need the column) and on a collection (no column of its own). It changes nothing else: DTOs, responses, access, DDL and the Kotlin/TypeScript output are as without it |
 | `states:`, `@access`, `@owner`, `@event` | `nonportable_extensions` (`ELASTICORE`) | Ossie has no vocabulary for them |
@@ -2089,6 +2089,7 @@ the portable form, written in `OSSIE_SQL_2026`, the only dialect whose meaning t
 (`core-spec/expression_language.md` - column references, arithmetic, comparison and logical operators, `CASE WHEN`, aggregates, functions such as `COALESCE`, `NULLIF` and `CAST`).
 If both are present, `sql` wins. The dialect name in `nonportable_dialects` is a free string, so a consumer **may ignore** an entry such as `ANSI_SQL`.
 That is why field expressions that are column names and metric expressions built from `metrics:` are all exported as the top-level `sql`.
+The `where` of a metric is `CASE WHEN` inside the aggregate and not the `FILTER (WHERE …)` that language also has, because SQL Server does not take `FILTER`.
 `@formula` splits by expression:
 
 ```yaml
@@ -2113,7 +2114,7 @@ Up to 3.0.261027-rc2, every expression was exported as a `dialects` list (a port
 that entity's metrics, such as `averageOrder: revenue / orderCount` - belongs to that entity's dataset. It is written in the dataset's `metrics`,
 names the dataset's fields without the dataset (`total`, not `PurchaseOrder.total`), and a consumer names it `PurchaseOrder.revenue`.
 The relational interface (Layer 2) exposes it as a measure of its dataset. Only arithmetic over the metrics of two or more entities spans datasets.
-It stays in the model's `metrics`, on fields named with their dataset, and a name two domains both use there still gets the domain before it:
+It stays in the model's `metrics` and reads each metric it is made of by name, `AGG(PurchaseOrder.orderCount)`. A name two domains both use there still gets the domain before it:
 
 ```yaml
 datasets:
@@ -2125,10 +2126,15 @@ datasets:
           sql: "SUM(CASE WHEN status <> 'CAN' THEN total END)"
         datatype: Decimal
 metrics:
-  - name: ordersPerCustomer          # orderCount / customerCount: two entities (not in the Pet Store)
+  - name: ordersPerCustomer          # orderCount / customerCount: two entities
     expression:
-      sql: "CAST((COUNT(CASE WHEN PurchaseOrder.status <> 'CAN' THEN 1 END)) AS DECIMAL(38, 10)) / NULLIF((COUNT(CASE WHEN Customer.role = 'U' THEN 1 END)), 0)"
+      sql: "CAST(AGG(PurchaseOrder.orderCount) AS DECIMAL(38, 10)) / NULLIF(AGG(Customer.customerCount), 0)"
 ```
+
+Where a dataset is a table, Ossie allows `AGG` only there and only for a dataset's metric (apache/ossie #703). So these are written out in full: a metric made of its own
+dataset's metrics (`averageOrder`), one made of another metric of the model, and one made of a metric its dataset refused (below). A column or an entity named by a word
+of a query, `merge` or `update`, cannot be in a portable expression: such a metric is an `ANSI_SQL` entry, written out too, for no database has `AGG`.
+3.1.0-rc5 and earlier wrote out every metric of two entities. A consumer that reads its SQL text has to take `AGG` after the upgrade. One that names metrics sees no change.
 
 A dataset's fields and its metrics share one set of names, in any case. A metric named like a field of its dataset (`total`, `Status`), or like a metric
 another domain already put there, is left out with a warning, not renamed:
@@ -2143,7 +2149,7 @@ and that answer is this model's answer.
 **Verification**: `SemanticModelTest` in `elasticore-sample-petstore` and `elasticore-template-ddd` checks on every build that every exported
 table, column, primary key and join column exists in the real DB. Validating the two files with Ossie's `ossie-schema.json`
 gave 0 errors (2026-10-03), and after the switch to the top-level `sql`, validating the two files and the
-subquery `@formula` form with Ossie's `validation/validate.py` also passed (2026-10-28) - both were run by hand and are not in the build tests. The earlier output (a `semantic_model:` array, no `expression`, `money` -> String, enum and embedded columns
+subquery `@formula` form with Ossie's `validation/validate.py` also passed (2026-10-28), as did the four samples' files with `AGG` and `cardinality` (2026-12-25) - all run by hand and not in the build tests. The earlier output (a `semantic_model:` array, no `expression`, `money` -> String, enum and embedded columns
 missing, 2.x-style join columns, password columns included) did not match the spec - this was fixed in 3.0.260925.
 
 A failed export degrades only the export, not the build. It is a sidecar of the same kind as schema.yml: it is always

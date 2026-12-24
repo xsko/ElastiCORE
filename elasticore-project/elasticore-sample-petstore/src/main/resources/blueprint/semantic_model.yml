@@ -675,6 +675,15 @@ relationships:
     to: CaseNote
     from_columns: [note_note_id]
     to_columns: [note_id]
+metrics:
+  - name: ordersPerCustomer
+    expression:
+      sql: "CAST(AGG(PurchaseOrder.orderCount) AS DECIMAL(38, 10)) / NULLIF(AGG(Customer.customerCount), 0)"
+    description: "고객 1명당 주문 수"
+    datatype: Decimal
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"domain": "petstore", "declared": "orderCount / customerCount -- 고객 1명당 주문 수"}
 nonportable_extensions:
   - vendor_name: ELASTICORE
     data: {"generator": "ElastiCORE", "domains": ["petstore", "refdata"]}

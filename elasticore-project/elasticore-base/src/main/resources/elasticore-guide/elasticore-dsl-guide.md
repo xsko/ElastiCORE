@@ -810,6 +810,7 @@ metrics:
   averageOrder:    revenue / orderCount @terms(AOV, 객단가) -- Average amount per order
   shippedOrders:   count(PurchaseOrder) where status = SHIPPED -- Shipped order count
   customerCount:   count(Customer) where role = USER -- Customer count (administrators excluded)
+  ordersPerCustomer: orderCount / customerCount -- Orders per customer (two entities)
   liveOrders:      count(PurchaseOrder) where status in (PLACED, SHIPPED) -- Orders in a listed status: one added later is not counted until it is listed
   otherOrders:     count(PurchaseOrder) where status not in (CANCELLED) -- Orders in any other status
   finishedOrders:  count(PurchaseOrder) where status = SHIPPED or status = CANCELLED -- Finished orders
@@ -822,13 +823,13 @@ metrics:
 | How to write | Meaning | Ossie SQL |
 |---|---|---|
 | `sum(Entity.field)` / `avg` / `min` / `max` | Aggregate a field of one entity | `SUM(total)` |
-| `count(Entity)` / `count(Entity.field)` | Number of rows / number of rows with a value | `COUNT(order_id)` (the key column, never null - in a metric of two entities it still says which dataset is counted) / `COUNT(total)` |
+| `count(Entity)` / `count(Entity.field)` | Number of rows / number of rows with a value | `COUNT(order_id)` (the key column, never null) / `COUNT(total)` |
 | `count(distinct Entity.field)` | Number of different values, nulls not counted. `distinct` goes only with `count` and needs a field; `sum(distinct …)` is refused | `COUNT(DISTINCT customer_id)`, with `where` `COUNT(DISTINCT CASE WHEN … THEN customer_id END)` |
 | `… where field != value and field >= value` | Conditions (`=`, `!=`, `<`, `<=`, `>`, `>=`), joined with `and` | `SUM(CASE WHEN … THEN … END)` |
 | `… where field in (A, B)` / `not in (A, B)` | A list of values, each read as a single value is | `status IN ('PLC', 'SHP')` |
 | `… where a = 1 or b = 2`, `(a = 1 or b = 2) and c = 3`, `not (a = 1)` | `or`, with `and` binding tighter as in SQL. Parentheses group, and `not` goes before a parenthesis | `(… OR …) AND …`, `NOT (…)` |
 | Value | A number, `'text'` (a `'` inside is `''`), `true`/`false`, **an enum constant name** (converted to the stored value: the `@db` code `'CAN'`, the name if `@jpa:Enumerated(STRING)`, the ordinal `2` if neither) | |
-| `metricA / metricB` (`+ - * /`) | Calculate between metrics declared earlier. Division never divides by 0, and count / count gives a decimal | `(…) / NULLIF((…), 0)` |
+| `metricA / metricB` (`+ - * /`) | Calculate between metrics declared earlier. Division never divides by 0, and count / count gives a decimal | Of one entity `(…) / NULLIF((…), 0)`, of two `AGG(PurchaseOrder.revenue) / NULLIF(AGG(Customer.customerCount), 0)` |
 | `@terms(sales, 매출액)` | Business terms and synonyms | `ai_context.synonyms` |
 | `-- Revenue` | Description | `description` |
 
@@ -839,7 +840,8 @@ metrics:
   `ratio: "shippedOrders / orderCount -- Shipped ratio: shipped / total"`.
 - A metric over one entity, also arithmetic over that entity's metrics, goes in that entity's dataset and names its columns alone, as the table shows:
   a BI or AI tool names it `PurchaseOrder.revenue`. Arithmetic over the metrics of two entities (`orderCount / customerCount`) goes in the model's
-  `metrics`, on columns named with their dataset (`PurchaseOrder.order_id`). See "Where a metric goes" in the rule guide.
+  `metrics` and reads each one by that name, `AGG(PurchaseOrder.orderCount)`, so what an order count is stays written once. See "Where a metric goes" in the rule guide.
+- `AGG(…)` is from 3.1.0-rc6. Earlier versions repeated both metrics in full there. The numbers are the same.
 - A line that cannot be read (an entity or field that does not exist, a constant the enum does not have, a metric declared later, an unquoted value on a field that is not an enum, parentheses that do not balance, an empty `in ()`, an `or` or `and` with nothing on one side, `sum(distinct …)`) is dropped at generation
   with the warning `[ossie] [domain] metric name: … ; it is left out.` - it does not guess and export. So is a metric over one entity named like
   a column of that entity, in any case (`total`, `Status`): rename the metric.

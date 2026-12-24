@@ -579,7 +579,8 @@ page.append('''
         <li><code>@terms(…)</code> 는 업무에서 부르는 이름·동의어입니다. 엔티티(<code>주문 = order, purchase, 구매</code>)·필드(<code>가격</code>)·지표에 붙입니다.</li>
         <li>애플리케이션 코드는 만들지 않습니다. Apache Ossie 시맨틱 모델의 <code>metrics</code> 와 <code>ai_context.synonyms</code> 로 나가서,
           BI·AI 도구가 "매출" 을 물으면 이 정의를 씁니다. 엔티티 하나를 세는 지표는 그 dataset 의 <code>metrics</code> 에 들어가
-          <code>PurchaseOrder.revenue</code> 로 부릅니다. 두 엔티티의 지표를 계산하는 지표만 모델의 <code>metrics</code> 에 남습니다.</li>
+          <code>PurchaseOrder.revenue</code> 로 부릅니다. 두 엔티티의 지표를 계산하는 지표(<code>ordersPerCustomer</code>)만 모델의 <code>metrics</code> 에 남아,
+          주문 수를 <code>AGG(PurchaseOrder.orderCount)</code> 로 읽습니다.</li>
       </ul>
       ''' + code('ossie-metric') + '''
       <p><b>확인:</b> <code>MetricsTest</code> 가 주문을 접수·배송·취소한 뒤, 내보낸 지표 SQL 을 실제 DB 에서 실행한 값과 엔티티로 직접 계산한 값이
@@ -650,7 +651,7 @@ page.append('''
       <p>빌드할 때마다 같은 DSL 에서 <code>blueprint/semantic_model.yml</code> 이 만들어집니다 (<a href="https://github.com/apache/ossie">Apache Ossie</a> core spec 0.3.0.dev0).
         분석·BI·AI 도구가 이 파일로 테이블의 뜻을 압니다: 컬럼의 타입, 조인, 상태 코드의 뜻(<code>PLC = Placed</code>), 그리고 비밀번호·카드 번호 컬럼은 <b>내보내지 않습니다</b>.
         내보낸 모든 테이블·컬럼·키·조인이 실제 DB 에 있는지 빌드할 때마다 테스트(<code>SemanticModelTest</code>)가 확인합니다.
-        Ossie 공식 스키마(<code>ossie-schema.json</code>)로 직접 검증한 결과 오류는 0 이었습니다(2026-10-03).</p>
+        Ossie 공식 검증기(<code>validation/validate.py</code>)로 직접 검증한 결과 오류는 0 이었습니다(2026-12-25).</p>
       ''' + code('ossie') + '''
 
       <h2 id="all-dsl">전체 DSL</h2>

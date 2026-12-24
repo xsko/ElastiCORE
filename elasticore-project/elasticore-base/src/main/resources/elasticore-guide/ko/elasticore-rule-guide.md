@@ -2075,7 +2075,7 @@ relationships:
 | `@extend(Parent)` 의 필드 | 자식 dataset 의 `fields` | 상속된 컬럼도 그 테이블에 있으므로 |
 | `@Embedded` 값 객체 | 그 컬럼들 (`deliveryAddress.city`) | `@embedded(prefix)` 면 `prefix_city` |
 | enum 필드 | `datatype: String` + `ai_context: "Codes: PLC = Placed, ..."`, 그리고 확장에 데이터로: `{"enumeration": "OrderStatus", "codes": {"PLC": "Placed", ...}}`. 언어별 라벨 컬럼(`label_en`, DSL 가이드 "enumeration 의 다른 언어 라벨")이 있으면 `ai_context` 에 `PLC = Placed (ja: 注文済み, ko: 주문됨)`, `codes` 옆에 `"code_labels": {"PLC": {"ja": "注文済み", "ko": "주문됨"}, ...}` | 테이블에는 코드만 있으므로 뜻을 함께 - 사람에게는 문장, 프로그램에게는 객체 |
-| 다른 엔티티 참조 | `relationships[]` + 조인 컬럼 필드 | 실제 조인 컬럼 (`referenceColumn: short` 면 `customer_id`) |
+| 다른 엔티티 참조 | `relationships[]` + 조인 컬럼 필드 | 실제 조인 컬럼 (`referenceColumn: short` 면 `customer_id`). `@OneToOne` 참조에는 `cardinality: OneToOne` 이 붙고 조인 컬럼이 `unique_keys` 에 들어감. 나머지는 모두 Ossie 의 기본값인 `ManyToOne` 이라 쓰지 않음 (3.1.0-rc6 부터) |
 | `@password`, `@writeonly` | **내보내지 않음** | 애플리케이션도 읽어 주지 않는 값. `omitted_columns` 에 기록 |
 | `@sensitive` | **내보내지 않음** | 애플리케이션은 읽지만, 모델을 보고 쿼리를 쓰는 BI·AI 도구에는 내놓지 않을 값 (이메일, 로그인 제공자의 계정 id, API 키). `omitted_columns` 에 기록하고, 모델의 `ai_context` 가 그런 컬럼을 뺐다고 알림. `@Embedded` 값 객체에 붙이면 그 컬럼 전부. 참조에 붙이면 조인 컬럼과 그 relationship (따로 있는 `customerId` 필드는 그 필드의 표시대로). `@sensitive` 필드로 조인하는 참조도 relationship 으로 내보내지 않고 경고. 그 필드를 읽는 지표는 dataset 에 없는 컬럼을 읽는 지표처럼 거절. `@id` (키와 그 키로 오는 relationship 에 컬럼이 필요)와 컬렉션(자기 컬럼이 없음)에서는 경고하고 무시. 그 밖에는 바뀌는 것이 없음: DTO, 응답, 접근 규칙, DDL, Kotlin/TypeScript 출력은 붙이지 않았을 때와 같음 |
 | `states:`, `@access`, `@owner`, `@event` | `nonportable_extensions` (`ELASTICORE`) | Ossie 에 해당 어휘가 없음 |
@@ -2089,6 +2089,7 @@ relationships:
 (`core-spec/expression_language.md` - 컬럼 참조, 산술·비교·논리 연산, `CASE WHEN`, 집계, `COALESCE`·`NULLIF`·`CAST`
 같은 함수). 둘 다 있으면 `sql` 이 우선합니다. `nonportable_dialects` 의 dialect 이름은 자유 문자열이라 `ANSI_SQL` 같은 항목은 소비자가
 **무시해도 됩니다**. 그래서 컬럼 이름인 필드 식과 `metrics:` 에서 만든 지표 식은 모두 최상위 `sql` 로 내보냅니다.
+지표의 `where` 는 집계 안의 `CASE WHEN` 으로 씁니다. 이 언어에는 `FILTER (WHERE …)` 도 있지만 SQL Server 가 `FILTER` 를 받지 않아 쓰지 않습니다.
 `@formula` 는 식에 따라 갈립니다:
 
 ```yaml
@@ -2113,7 +2114,7 @@ expression:
 지표끼리 계산한 `averageOrder: revenue / orderCount` 도 - 그 엔티티의 dataset 에 속합니다. dataset 의 `metrics` 에 쓰이고,
 dataset 의 필드를 dataset 이름 없이 부르며(`PurchaseOrder.total` 이 아니라 `total`), 읽는 쪽은 `PurchaseOrder.revenue` 로 부릅니다.
 관계형 인터페이스(Layer 2)는 이것을 그 dataset 의 measure 로 보여 줍니다. 두 엔티티 이상의 지표를 계산하는 지표만 dataset 을 넘나듭니다.
-이것은 모델의 `metrics` 에 남아 필드를 dataset 이름과 함께 부르고, 두 도메인이 같이 쓰는 이름에는 전처럼 도메인이 앞에 붙습니다:
+이것은 모델의 `metrics` 에 남고, 계산에 쓰는 지표를 이름으로 읽습니다(`AGG(PurchaseOrder.orderCount)`). 두 도메인이 같이 쓰는 이름에는 전처럼 도메인이 앞에 붙습니다:
 
 ```yaml
 datasets:
@@ -2125,10 +2126,15 @@ datasets:
           sql: "SUM(CASE WHEN status <> 'CAN' THEN total END)"
         datatype: Decimal
 metrics:
-  - name: ordersPerCustomer          # orderCount / customerCount: 두 엔티티 (Pet Store 에는 없음)
+  - name: ordersPerCustomer          # orderCount / customerCount: 두 엔티티
     expression:
-      sql: "CAST((COUNT(CASE WHEN PurchaseOrder.status <> 'CAN' THEN 1 END)) AS DECIMAL(38, 10)) / NULLIF((COUNT(CASE WHEN Customer.role = 'U' THEN 1 END)), 0)"
+      sql: "CAST(AGG(PurchaseOrder.orderCount) AS DECIMAL(38, 10)) / NULLIF(AGG(Customer.customerCount), 0)"
 ```
+
+dataset 이 테이블이면 Ossie 는 `AGG` 를 이 자리에서만, 그것도 dataset 의 지표에만 허용합니다(apache/ossie #703). 그래서 자기 dataset 의 지표로 만든 지표(`averageOrder`),
+모델의 다른 지표로 만든 지표, dataset 이 받지 않은 지표(아래)로 만든 지표는 식을 모두 풀어 씁니다. 컬럼이나 엔티티 이름이 `merge`, `update` 처럼 쿼리에 쓰는 단어면
+이식 가능한 식에 넣을 수 없습니다. 그런 지표는 `ANSI_SQL` 항목으로 나가고, `AGG` 가 있는 데이터베이스는 없으므로 역시 식을 풀어 씁니다.
+3.1.0-rc5 까지는 두 엔티티의 지표를 모두 풀어 썼습니다. 그 SQL 문장을 직접 읽는 도구는 업그레이드 뒤 `AGG` 를 처리해야 하고, 지표를 이름으로 부르는 도구는 달라지는 것이 없습니다.
 
 dataset 의 필드와 지표는 대소문자 구분 없이 이름 하나를 같이 씁니다. dataset 의 필드와 같은 이름(`total`, `Status`)이거나 다른 도메인이 이미
 넣은 지표와 같은 이름인 지표는 이름을 바꾸지 않고 경고 후 빠집니다:
@@ -2143,7 +2149,7 @@ ElastiCORE 3.0.261106-rc11 까지는 모든 지표를 모델의 `metrics` 에 �
 **검증**: `elasticore-sample-petstore` 와 `elasticore-template-ddd` 의 `SemanticModelTest` 가 내보낸 모든
 테이블·컬럼·기본 키·조인 컬럼이 실제 DB 에 있는지 빌드마다 확인합니다. 두 파일을 Ossie 의 `ossie-schema.json` 으로
 검증한 결과는 오류 0 이었고 (2026-10-03), 최상위 `sql` 로 바꾼 뒤 Ossie 의 `validation/validate.py` 로 두 파일과
-서브쿼리 `@formula` 형태를 검증한 결과도 통과였습니다 (2026-10-28) - 둘 다 직접 실행, 빌드 테스트에는 없음. 이전 출력(`semantic_model:` 배열, `expression` 없음, `money` → String, enum·임베디드 컬럼
+서브쿼리 `@formula` 형태를 검증한 결과(2026-10-28), 샘플 네 개의 파일을 `AGG`·`cardinality` 와 함께 검증한 결과(2026-12-25)도 통과였습니다 - 모두 직접 실행, 빌드 테스트에는 없음. 이전 출력(`semantic_model:` 배열, `expression` 없음, `money` → String, enum·임베디드 컬럼
 누락, 2.x 식 조인 컬럼, 비밀번호 컬럼 포함)은 스펙에 맞지 않았습니다 - 3.0.260925 에서 고쳤습니다.
 
 내보내기 실패는 빌드가 아니라 내보내기만 저하시킵니다. schema.yml 과 같은 성격의 사이드카로, 항상

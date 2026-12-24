@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Each metric in its scope (core spec, "Metric Scoping"). One over one entity
  * is that dataset's measure: in its metrics, on its fields by their own names.
  * Only arithmetic over metrics of two entities spans datasets, and stays at
- * the model root as before.
+ * the model root, where it reads each of them by name: AGG(PurchaseOrder.revenue).
  */
 public class OssieMetricScopeTest {
 
@@ -119,7 +119,7 @@ public class OssieMetricScopeTest {
     }
 
     @Test
-    @DisplayName("arithmetic over the metrics of two entities stays at the root, on fields named with their dataset")
+    @DisplayName("arithmetic over the metrics of two entities stays at the root and reads each as its dataset's metric")
     public void aCompositeOverTwoEntitiesStaysAtTheRoot() throws Exception {
         String[] out = export(
                 "shop",
@@ -132,7 +132,7 @@ public class OssieMetricScopeTest {
         assertEquals(Arrays.asList("ordersPerCustomer"), names(root));
         Map<String, Object> ratio = named(root, "ordersPerCustomer");
         assertEquals(
-                "CAST((COUNT(PurchaseOrder.order_id)) AS DECIMAL(38, 10)) / NULLIF((COUNT(Customer.customer_id)), 0)",
+                "CAST(AGG(PurchaseOrder.orderCount) AS DECIMAL(38, 10)) / NULLIF(AGG(Customer.customerCount), 0)",
                 sql(ratio));
         assertEquals("Orders per customer", ratio.get("description"));
         assertEquals("shop", extension(ratio).get("domain"));
@@ -211,17 +211,92 @@ public class OssieMetricScopeTest {
                 said.group(2),
                 extension(named(metricsOf(doc, "PurchaseOrder"), "orders")).get("domain"));
         assertTrue(out[1].contains("metric customers: Customer already has a metric customers, from domain "), out[1]);
+
+        // The names in the datasets are the other domain's: the metric made of the refused ones writes them out.
+        assertEquals(
+                "CAST(AGG(PurchaseOrder.orders) AS DECIMAL(38, 10)) / NULLIF(AGG(Customer.customers), 0)",
+                sql(named(list(doc, "metrics"), said.group(2) + "_perCustomer")));
+        assertEquals(
+                "CAST((COUNT(PurchaseOrder.order_id)) AS DECIMAL(38, 10)) / NULLIF((COUNT(Customer.customer_id)), 0)",
+                sql(named(list(doc, "metrics"), said.group(1) + "_perCustomer")));
+    }
+
+    @Test
+    @DisplayName("AGG names only a metric a dataset has: one of the root or one refused is written out")
+    public void onlyADatasetsMetricIsReadByAgg() throws Exception {
+        Map<String, Object> doc = parse(export(
+                "shop",
+                shop(
+                        "  revenue: sum(PurchaseOrder.total) where status != CANCELLED",
+                        "  orderCount: count(PurchaseOrder)",
+                        "  averageOrder: revenue / orderCount",
+                        "  customerCount: count(Customer)",
+                        "  total: sum(PurchaseOrder.total) where status = PLACED",
+                        "  spread: averageOrder - customerCount",
+                        "  doubled: spread * 2",
+                        "  perCustomer: total / customerCount"))[0]);
+        List<Map<String, Object>> root = list(doc, "metrics");
+        assertEquals(Arrays.asList("spread", "doubled", "perCustomer"), names(root));
+        // A dataset's own arithmetic is a metric like any other.
+        String spread = "AGG(PurchaseOrder.averageOrder) - AGG(Customer.customerCount)";
+        assertEquals(spread, sql(named(root, "spread")));
+        // AGG of a metric of the model root is not Ossie: what it is made of stands there.
+        assertEquals("(" + spread + ") * 2", sql(named(root, "doubled")));
+        // total is a field of PurchaseOrder, so the metric of that name is not in the dataset.
+        assertEquals(
+                "(SUM(CASE WHEN PurchaseOrder.status = 'PLC' THEN PurchaseOrder.total END))"
+                        + " / NULLIF(AGG(Customer.customerCount), 0)",
+                sql(named(root, "perCustomer")));
+    }
+
+    /** An entity and a field whose names are words of a query: the export writes what holds them under ANSI_SQL. */
+    private static final String UPDATE = String.join(
+            "\n",
+            "",
+            "  Update:",
+            "    meta: entity @root @expose(20)",
+            "    fields:",
+            "      updateId: long @id @sequence",
+            "      merge: boolean",
+            "");
+
+    @Test
+    @DisplayName("what the Ossie language cannot say goes out under ANSI_SQL written out, for no database has AGG")
+    public void whatIsNotPortableIsWrittenForADatabase() throws Exception {
+        Map<String, Object> doc = parse(export(
+                "shop",
+                SHOP + UPDATE + "\nmetrics:\n"
+                        + String.join(
+                                "\n",
+                                "  merges: count(Update) where merge = true",
+                                "  updates: count(Update) where updateId > 0",
+                                "  customerCount: count(Customer)",
+                                "  select: count(PurchaseOrder) where status = PLACED",
+                                "  perCustomer: updates / customerCount",
+                                "  selected: select / customerCount")
+                        + "\n")[0]);
+        assertEquals("COUNT(CASE WHEN merge = TRUE THEN 1 END)", opaque(named(metricsOf(doc, "Update"), "merges")));
+        assertEquals("COUNT(CASE WHEN update_id > 0 THEN 1 END)", sql(named(metricsOf(doc, "Update"), "updates")));
+        assertEquals(
+                "CAST((COUNT(CASE WHEN Update.update_id > 0 THEN 1 END)) AS DECIMAL(38, 10))"
+                        + " / NULLIF((COUNT(Customer.customer_id)), 0)",
+                opaque(named(list(doc, "metrics"), "perCustomer")));
+        // Only the metric's name is such a word: written out, the expression is in the Ossie language.
+        assertEquals(
+                "CAST((COUNT(CASE WHEN PurchaseOrder.status = 'PLC' THEN 1 END)) AS DECIMAL(38, 10))"
+                        + " / NULLIF((COUNT(Customer.customer_id)), 0)",
+                sql(named(list(doc, "metrics"), "selected")));
     }
 
     // ---- the document --------------------------------------------------------
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> parse(String yaml) throws Exception {
+    static Map<String, Object> parse(String yaml) throws Exception {
         return new ObjectMapper(new YAMLFactory()).readValue(yaml, Map.class);
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> list(Map<String, Object> owner, String key) {
+    static List<Map<String, Object>> list(Map<String, Object> owner, String key) {
         Object v = owner.get(key);
         return v == null ? new ArrayList<Map<String, Object>>() : (List<Map<String, Object>>) v;
     }
@@ -230,7 +305,7 @@ public class OssieMetricScopeTest {
         return list(named(list(doc, "datasets"), dataset), "metrics");
     }
 
-    private static Map<String, Object> named(List<Map<String, Object>> entries, String name) {
+    static Map<String, Object> named(List<Map<String, Object>> entries, String name) {
         for (Map<String, Object> e : entries) if (name.equals(e.get("name"))) return e;
         throw new AssertionError(name + " is not among " + names(entries));
     }
@@ -245,6 +320,15 @@ public class OssieMetricScopeTest {
         return (String) ((Map<?, ?>) metric.get("expression")).get("sql");
     }
 
+    /** The expression of a metric written under ANSI_SQL alone. */
+    private static String opaque(Map<String, Object> metric) {
+        assertNull(sql(metric), metric.toString());
+        Map<?, ?> entry =
+                (Map<?, ?>) ((List<?>) ((Map<?, ?>) metric.get("expression")).get("nonportable_dialects")).get(0);
+        assertEquals(OssieSql.OPAQUE, entry.get("dialect"));
+        return (String) entry.get("expression");
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> extension(Map<String, Object> entry) throws Exception {
         List<Map<String, Object>> extensions = (List<Map<String, Object>>) entry.get("nonportable_extensions");
@@ -257,7 +341,7 @@ public class OssieMetricScopeTest {
      * export, and what the generation said. Each test generates its own: diffMutation runs the
      * tests again on each mutation in one JVM, and a kept export would be the one before it.
      */
-    private static String[] export(String... domains) throws Exception {
+    static String[] export(String... domains) throws Exception {
         File project = Files.createTempDirectory("elcore-ossie-scope").toFile();
         for (int i = 0; i < domains.length; i += 2) {
             File dir = new File(project, "src/main/resources/blueprint/" + domains[i]);

@@ -245,6 +245,8 @@ datasets:
   - name: Folder
     source: brd_folder
     primary_key: [folder_id]
+    unique_keys:
+      - [cover_cover_id]
     fields:
       - name: folder_id
         expression:
@@ -1070,6 +1072,7 @@ datasets:
     primary_key: [customer_id]
     unique_keys:
       - [email]
+      - [vip_profile_profile_id]
     fields:
       - name: customer_id
         expression:
@@ -1401,6 +1404,7 @@ relationships:
     to: Cover
     from_columns: [cover_cover_id]
     to_columns: [cover_id]
+    cardinality: OneToOne
   - name: Bookmark_post
     from: Bookmark
     to: Post
@@ -1481,6 +1485,7 @@ relationships:
     to: VipProfile
     from_columns: [vip_profile_profile_id]
     to_columns: [profile_id]
+    cardinality: OneToOne
   - name: Order_customer
     from: Order
     to: Customer

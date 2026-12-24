@@ -128,9 +128,9 @@
         그리고 <b>DSL 로 아직 표현할 수 없는 것</b>까지 적습니다. "확인한 결과" 열은 실행 중인 애플리케이션에 HTTP 로 요청해서 본 응답입니다.
         DSL 과 생성 코드 발췌는 빌드 결과물에서 그대로 읽어 왔습니다.</p>
       <div class="stats">
-        <div class="stat"><b>172</b><span>DSL 줄 (4개 파일)</span></div>
-        <div class="stat"><b>158 · 12,529</b><span>생성된 Java 파일 · 줄</span></div>
-        <div class="stat"><b>50 · 1,767</b><span>생성된 TypeScript 파일 · 줄</span></div>
+        <div class="stat"><b>174</b><span>DSL 줄 (4개 파일)</span></div>
+        <div class="stat"><b>158 · 13,323</b><span>생성된 Java 파일 · 줄</span></div>
+        <div class="stat"><b>50 · 1,781</b><span>생성된 TypeScript 파일 · 줄</span></div>
         <div class="stat"><b>7 · 228</b><span>손으로 쓴 Java 파일 · 줄</span></div>
         <!-- counted by build_guide.py; line counts leave out blank lines; the screens (web/src) are hand-written too -->
       </div>
@@ -395,7 +395,8 @@
         <li><code>@terms(…)</code> 는 업무에서 부르는 이름·동의어입니다. 엔티티(<code>주문 = order, purchase, 구매</code>)·필드(<code>가격</code>)·지표에 붙입니다.</li>
         <li>애플리케이션 코드는 만들지 않습니다. Apache Ossie 시맨틱 모델의 <code>metrics</code> 와 <code>ai_context.synonyms</code> 로 나가서,
           BI·AI 도구가 "매출" 을 물으면 이 정의를 씁니다. 엔티티 하나를 세는 지표는 그 dataset 의 <code>metrics</code> 에 들어가
-          <code>PurchaseOrder.revenue</code> 로 부릅니다. 두 엔티티의 지표를 계산하는 지표만 모델의 <code>metrics</code> 에 남습니다.</li>
+          <code>PurchaseOrder.revenue</code> 로 부릅니다. 두 엔티티의 지표를 계산하는 지표(<code>ordersPerCustomer</code>)만 모델의 <code>metrics</code> 에 남아,
+          주문 수를 <code>AGG(PurchaseOrder.orderCount)</code> 로 읽습니다.</li>
       </ul>
       <pre class="code" data-lang="yaml" data-src="ossie-metric"></pre>
       <p><b>확인:</b> <code>MetricsTest</code> 가 주문을 접수·배송·취소한 뒤, 내보낸 지표 SQL 을 실제 DB 에서 실행한 값과 엔티티로 직접 계산한 값이
@@ -462,7 +463,7 @@
       <p>빌드할 때마다 같은 DSL 에서 <code>blueprint/semantic_model.yml</code> 이 만들어집니다 (<a href="https://github.com/apache/ossie">Apache Ossie</a> core spec 0.3.0.dev0).
         분석·BI·AI 도구가 이 파일로 테이블의 뜻을 압니다: 컬럼의 타입, 조인, 상태 코드의 뜻(<code>PLC = Placed</code>), 그리고 비밀번호·카드 번호 컬럼은 <b>내보내지 않습니다</b>.
         내보낸 모든 테이블·컬럼·키·조인이 실제 DB 에 있는지 빌드할 때마다 테스트(<code>SemanticModelTest</code>)가 확인합니다.
-        Ossie 공식 스키마(<code>ossie-schema.json</code>)로 직접 검증한 결과 오류는 0 이었습니다(2026-10-03).</p>
+        Ossie 공식 검증기(<code>validation/validate.py</code>)로 직접 검증한 결과 오류는 0 이었습니다(2026-12-25).</p>
       <pre class="code" data-lang="yaml" data-src="ossie"></pre>
 
       <h2 id="all-dsl">전체 DSL</h2>
@@ -880,6 +881,8 @@ metrics:
   shippedOrders:   count(PurchaseOrder) where status = SHIPPED -- 배송된 주문 수
   cancelledOrders: count(PurchaseOrder) where status = CANCELLED -- 취소된 주문 수
   customerCount:   count(Customer) where role = USER @terms(members, 회원 수) -- 고객 수 (관리자 제외)
+  # Over two entities: the model's metric, which reads each by name - AGG(PurchaseOrder.orderCount).
+  ordersPerCustomer: orderCount / customerCount -- 고객 1명당 주문 수
   # By a list, so a status added later is not counted until it is named here.
   liveOrders:      count(PurchaseOrder) where status in (PLACED, SHIPPED) -- 취소되지 않은 주문 수 (상태 목록)
   otherOrders:     count(PurchaseOrder) where status not in (CANCELLED) -- 취소 외 상태의 주문 수
@@ -916,6 +919,7 @@ datasets:
       prefix: ps_
     referenceColumn: short      # 다른 애그리거트 참조 컬럼: category_id (기본은 2.x 식 category_category_id)
     labelLanguage: ko           # "--" 라벨은 한국어: 한국어 응답의 거절 문장이 그 라벨로 필드·엔티티를 부른다
+    schemaInfo: model           # GET .../schema/info answers from the model (SchemaInfoTest): labels, kinds, limits, refs
     annotations:
       genid: "genid(io.elasticore.springboot3.util.IdUtils.newId)"
   namespace:

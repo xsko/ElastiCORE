@@ -22,9 +22,11 @@ import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -62,6 +64,8 @@ class MetricsTest {
             model = new Yaml().load(in);
         }
         Map<String, BigDecimal> measured = new HashMap<String, BigDecimal>();
+        // PurchaseOrder.orderCount -> that metric as a query on its dataset's table.
+        Map<String, String> queries = new HashMap<String, String>();
         for (Map<String, Object> ds : (List<Map<String, Object>>) model.get("datasets")) {
             if (!ds.containsKey("metrics")) continue;
             for (Map<String, Object> m : (List<Map<String, Object>>) ds.get("metrics")) {
@@ -69,11 +73,20 @@ class MetricsTest {
                 // The portable form: a metric is always in the Ossie language.
                 String sql = (String) expression.get("sql");
                 assertThat(expression).as((String) m.get("name")).containsKey("sql").doesNotContainKey("nonportable_dialects");
-                measured.put((String) m.get("name"), run(sql, (String) ds.get("source")));
+                String query = "SELECT " + sql + " AS measured FROM " + ds.get("source");
+                queries.put(ds.get("name") + "." + m.get("name"), query);
+                measured.put((String) m.get("name"), run(query));
             }
         }
-        // Each reads one entity, so each is its dataset's: none is left at the model root.
-        assertThat(model).doesNotContainKey("metrics");
+        // Each reads one entity, so each is its dataset's; the one over two entities is the model's,
+        // and reads the datasets' own metrics by name: AGG(PurchaseOrder.orderCount).
+        List<Map<String, Object>> ofModel = (List<Map<String, Object>>) model.get("metrics");
+        assertThat(ofModel).extracting(m -> m.get("name")).containsExactly("ordersPerCustomer");
+        String perCustomer = (String) ((Map<String, Object>) ofModel.get(0).get("expression")).get("sql");
+        assertThat(perCustomer)
+                .isEqualTo("CAST(AGG(PurchaseOrder.orderCount) AS DECIMAL(38, 10))"
+                        + " / NULLIF(AGG(Customer.customerCount), 0)");
+        measured.put("ordersPerCustomer", run(evaluated(perCustomer, queries)));
 
         // The same, from the entities.
         List<PurchaseOrder> orders = entityManager.createQuery("select o from PurchaseOrder o", PurchaseOrder.class).getResultList();
@@ -104,6 +117,8 @@ class MetricsTest {
         assertThat(measured.get("shippedOrders")).isEqualByComparingTo(BigDecimal.valueOf(shippedCount));
         assertThat(measured.get("cancelledOrders")).isEqualByComparingTo(BigDecimal.valueOf(cancelledCount));
         assertThat(measured.get("customerCount")).isEqualByComparingTo(BigDecimal.valueOf(customers));
+        assertThat(measured.get("ordersPerCustomer").setScale(4, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(BigDecimal.valueOf(kept).divide(BigDecimal.valueOf(customers), 4, RoundingMode.HALF_UP));
 
         // Written with a list, an or, a group, a not: the same numbers a second way.
         assertThat(placedCount).as("every state has a row").isPositive();
@@ -213,12 +228,26 @@ class MetricsTest {
     }
 
     /**
+     * A metric of the model as a query, with each AGG(dataset.metric) as Ossie defines it: that dataset's
+     * metric over that dataset's own rows - one row each, joined.
+     */
+    static String evaluated(String expression, Map<String, String> queries) {
+        List<String> from = new ArrayList<String>();
+        String select = Pattern.compile("AGG\\((\\w+\\.\\w+)\\)").matcher(expression).replaceAll(agg -> {
+            String each = "m" + (from.size() + 1);
+            from.add("(" + queries.get(agg.group(1)) + ") " + each);
+            return each + ".measured";
+        });
+        return "SELECT " + select + " FROM " + String.join(" CROSS JOIN ", from);
+    }
+
+    /**
      * A dataset's metric names its fields by their own names, and each field here is the column of
      * the same name: on the database it is a query on the dataset's table as written.
      */
-    private BigDecimal run(String expression, String table) throws Exception {
+    private BigDecimal run(String query) throws Exception {
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
-             ResultSet rs = s.executeQuery("SELECT " + expression + " FROM " + table)) {
+             ResultSet rs = s.executeQuery(query)) {
             rs.next();
             BigDecimal value = rs.getBigDecimal(1);
             return value == null ? BigDecimal.ZERO : value;

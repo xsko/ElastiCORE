@@ -346,6 +346,7 @@ public final class OssieSemanticModelExporter {
         // The fields, keyed by column: a column is in a table once.
         Map<String, String> fields = new LinkedHashMap<String, String>();
         List<String> omitted = new ArrayList<String>();
+        List<List<String>> oneToOnes = new ArrayList<List<String>>();
         integerColumns = integerColumnsOf(all);
         // The columns of the value fields marked @sensitive: a reference that joins on one is not exported either.
         Set<String> sensitiveColumns = new HashSet<String>();
@@ -373,10 +374,14 @@ public final class OssieSemanticModelExporter {
             } else if (target != null && target.getMetaInfo().hasMetaAnnotation("embeddable")) {
                 embedded(fields, f, target, omitted, hidden);
             } else if (target != null && isTable(target)) {
-                reference(fields, entity, f, target, all, hidden ? omitted : null, sensitiveColumns);
+                List<String> join =
+                        reference(fields, entity, f, target, all, hidden ? omitted : null, sensitiveColumns);
+                if (join != null) oneToOnes.add(join);
             }
         }
-        List<List<String>> unique = withoutLeftOut(entity, uniqueKeys(entity, all), omitted);
+        List<List<String>> declared = uniqueKeys(entity, all);
+        for (List<String> join : oneToOnes) if (!holdsAKey(join, pk, declared)) declared.add(join);
+        List<List<String>> unique = withoutLeftOut(entity, declared, omitted);
         if (!unique.isEmpty()) {
             StringBuilder keys = new StringBuilder("    unique_keys:\n");
             for (List<String> key : unique)
@@ -624,6 +629,13 @@ public final class OssieSemanticModelExporter {
         return keys;
     }
 
+    /** Whether the columns hold a key the dataset says already, so that they are unique without a key of their own. */
+    private static boolean holdsAKey(List<String> columns, List<String> primaryKey, List<List<String>> keys) {
+        if (!primaryKey.isEmpty() && columns.containsAll(primaryKey)) return true;
+        for (List<String> key : keys) if (columns.containsAll(key)) return true;
+        return false;
+    }
+
     /**
      * The unique keys without those that hold a column the field list left out (omitted): such a key
      * is dropped as a whole, and said. It would name a column that is not a field, and the rest of it
@@ -781,8 +793,13 @@ public final class OssieSemanticModelExporter {
      * holds the same identity on its own (customerId) is its own field, and is
      * exported or not by its own marks; when that field is @sensitive (its
      * column in sensitiveColumns), no relationship names its column either.
+     *
+     * A @OneToOne says so as the relationship's cardinality (apache/ossie #794);
+     * absent, it is ManyToOne, which every other one is.
+     *
+     * @return the join columns of a one-to-one it wrote, which no two rows share; null for anything else
      */
-    private void reference(
+    private List<String> reference(
             Map<String, String> fields,
             Entity from,
             Field f,
@@ -790,16 +807,17 @@ public final class OssieSemanticModelExporter {
             List<Field> all,
             List<String> omitted,
             Set<String> sensitiveColumns) {
-        if (f.hasAnnotation("onetomany") || f.hasAnnotation("manytomany")) return;
+        if (f.hasAnnotation("onetomany") || f.hasAnnotation("manytomany")) return null;
         Annotation oneToOne = f.getAnnotation("onetoone");
-        if (oneToOne != null && oneToOne.getProperties() != null
-                && oneToOne.getProperties().getProperty("mappedBy") != null) return;
+        if (oneToOne != null
+                && oneToOne.getProperties() != null
+                && oneToOne.getProperties().getProperty("mappedBy") != null) return null;
 
         List<Field> keys = new ArrayList<Field>();
         for (Field k : new ArrayList<Field>(target.getAllFieldListMap().values())) {
             if (isKey(k) && k.getTypeInfo().isBaseType()) keys.add(k);
         }
-        if (keys.isEmpty()) return;
+        if (keys.isEmpty()) return null;
 
         List<String> fromColumns = new ArrayList<String>();
         List<String> toColumns = new ArrayList<String>();
@@ -819,7 +837,7 @@ public final class OssieSemanticModelExporter {
             // JPA's own default: the field's name and the key's column.
             for (Field k : keys) fromColumns.add(StringUtils.camelToSnake(f.getName()) + "_" + k.getDbColumnName());
         }
-        if (fromColumns.size() != toColumns.size()) return;
+        if (fromColumns.size() != toColumns.size()) return null;
         if (omitted != null) {
             // Only a join column of its own: one a field maps (customerId, @joinBy) is that field's to export or not.
             if (idField == null && (joinBy == null || joinBy.isEmpty())) {
@@ -829,14 +847,14 @@ public final class OssieSemanticModelExporter {
                     anySensitive = true;
                 }
             }
-            return;
+            return null;
         }
         // A join on a column a @sensitive field holds would offer that column again, as a field or a relationship.
         for (String column : fromColumns) {
             if (!sensitiveColumns.contains(column)) continue;
             ConsoleLog.printDslWarn("[ossie] " + from.getIdentity().getName() + "." + f.getName() + " joins on "
                     + column + ", which is @sensitive - the relationship is not exported.");
-            return;
+            return null;
         }
 
         // The join column as a field, where no field already maps it (@joinBy reuses another's).
@@ -848,14 +866,16 @@ public final class OssieSemanticModelExporter {
         }
 
         String to = datasetNames.get(target);
-        if (to == null) return;
+        if (to == null) return null;
         StringBuilder r = new StringBuilder();
         r.append("  - name: ").append(datasetNames.get(from)).append('_').append(f.getName()).append('\n');
         r.append("    from: ").append(datasetNames.get(from)).append('\n');
         r.append("    to: ").append(to).append('\n');
         r.append("    from_columns: [").append(join(plain(fromColumns), ", ")).append("]\n");
         r.append("    to_columns: [").append(join(plain(toColumns), ", ")).append("]\n");
+        if (oneToOne != null) r.append("    cardinality: OneToOne\n");
         relationships.add(r.toString());
+        return oneToOne != null ? fromColumns : null;
     }
 
     /** The field that holds the reference by its identity - item's itemId - if the entity has one. */
@@ -891,7 +911,9 @@ public final class OssieSemanticModelExporter {
      * names, so a metric named like one is refused and said, never renamed;
      * no domain is put before it. Only arithmetic over metrics of more than
      * one entity spans datasets and stays at the model root, where a name two
-     * domains both use is qualified with its domain, as a dataset name is.
+     * domains both use is qualified with its domain, as a dataset name is. It
+     * reads a metric its dataset has as AGG(PurchaseOrder.revenue) (apache/ossie
+     * #703); one that was refused is written out.
      */
     private void metrics(List<Written> datasets, Map<String, List<String>> ofDataset, List<String> ofModel) {
         Map<String, Written> byName = new LinkedHashMap<String, Written>();
@@ -926,6 +948,7 @@ public final class OssieSemanticModelExporter {
                     continue;
                 }
                 named.get(ds).put(m.name.toLowerCase(java.util.Locale.ROOT), new String[] {m.name, u.domain});
+                m.measure = ds + "." + m.name;
                 if (!ofDataset.containsKey(ds)) ofDataset.put(ds, new ArrayList<String>());
                 ofDataset.get(ds).add(metric("      ", m.name, u, m, m.local));
             }
@@ -934,7 +957,9 @@ public final class OssieSemanticModelExporter {
         for (int i = 0; i < root.size(); i++) {
             OssieMetrics.Metric m = root.get(i);
             Unit u = rootDomains.get(i);
-            ofModel.add(metric("  ", seen.get(m.name) > 1 ? u.domain + "_" + m.name : m.name, u, m, m.sql));
+            // An ANSI_SQL entry is run as it is, and no database has AGG: there each metric is written out.
+            String sql = OssieSql.portable(m.byName) ? m.byName : m.sql;
+            ofModel.add(metric("  ", seen.get(m.name) > 1 ? u.domain + "_" + m.name : m.name, u, m, sql));
         }
     }
 
@@ -960,7 +985,7 @@ public final class OssieSemanticModelExporter {
         String in = indent + "  ";
         StringBuilder b = new StringBuilder();
         b.append(indent).append("- name: ").append(plain(name)).append('\n');
-        // Aggregates, CASE WHEN, CAST, NULLIF and comparisons: all of
+        // Aggregates, AGG, CASE WHEN, CAST, NULLIF and comparisons: all of
         // it in the Ossie language, so declared as such.
         b.append(expression(in, sql));
         if (m.label != null && !m.label.isEmpty())

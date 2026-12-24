@@ -74,6 +74,38 @@ class SemanticModelTest {
         assertThat(problems).isEmpty();
     }
 
+    /** A relationship that says OneToOne is one: no two rows hold the same key, which the database sees to. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aOneToOneIsUniqueInTheDatabase() throws Exception {
+        Map<String, Object> model;
+        try (InputStream in = getClass().getResourceAsStream("/blueprint/semantic_model.yml")) {
+            model = new Yaml().load(in);
+        }
+        Map<String, Map<String, Object>> datasets = new java.util.HashMap<String, Map<String, Object>>();
+        for (Map<String, Object> ds : (List<Map<String, Object>>) model.get("datasets")) {
+            datasets.put((String) ds.get("name"), ds);
+        }
+        List<String> ones = new ArrayList<String>();
+        try (Connection c = dataSource.getConnection()) {
+            for (Map<String, Object> r : (List<Map<String, Object>>) model.get("relationships")) {
+                if (!r.containsKey("cardinality")) continue;
+                assertThat(r.get("cardinality")).isEqualTo("OneToOne");
+                ones.add((String) r.get("name"));
+                Map<String, Object> from = datasets.get(r.get("from"));
+                List<String> columns = (List<String>) r.get("from_columns");
+                assertThat((List<List<String>>) from.get("unique_keys")).contains(columns);
+                Set<String> unique = new LinkedHashSet<String>();
+                String table = ((String) from.get("source")).toUpperCase();
+                try (ResultSet rs = c.getMetaData().getIndexInfo(null, null, table, true, false)) {
+                    while (rs.next()) unique.add(rs.getString("COLUMN_NAME").toLowerCase());
+                }
+                assertThat(unique).as(table).containsAll(columns);
+            }
+        }
+        assertThat(ones).containsExactlyInAnyOrder("Folder_cover", "Customer_vipProfile");
+    }
+
     private static Set<String> columns(DatabaseMetaData md, String table) throws Exception {
         Set<String> out = new LinkedHashSet<String>();
         try (ResultSet rs = md.getColumns(null, null, table.toUpperCase(), null)) {

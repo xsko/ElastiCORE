@@ -320,6 +320,7 @@ datasets:
     primary_key: [customer_id]
     unique_keys:
       - [email]
+      - [vip_profile_profile_id]
     fields:
       - name: customer_id
         expression:
@@ -635,6 +636,7 @@ relationships:
     to: VipProfile
     from_columns: [vip_profile_profile_id]
     to_columns: [profile_id]
+    cardinality: OneToOne
   - name: Order_customer
     from: Order
     to: Customer

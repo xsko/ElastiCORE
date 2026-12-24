@@ -30,6 +30,7 @@ public class OssieSqlTest {
             "COUNT(CASE WHEN Offer.status IN ('PND', 'AWD') THEN 1 END)",
             "COUNT(CASE WHEN Offer.status NOT IN ('CAN') OR NOT (Offer.total > 0) THEN 1 END)",
             "COUNT(DISTINCT CASE WHEN Login.ok = TRUE THEN Login.user_id END)",
+            "CAST(AGG(PurchaseOrder.orderCount) AS DECIMAL(38, 10)) / NULLIF(AGG(Customer.customerCount), 0)",
             // A word of a query inside a string literal, or inside a name, is not a query.
             "CASE WHEN note = 'select one' THEN 1 END",
             "select_flag",
