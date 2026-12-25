@@ -1,0 +1,20 @@
+### Tests (the generator - what holds for every model)
+
+#### Rules every run of the generator in a test is held to
+- Why: a defect was found by the test written for it, and the same one in another model by a user. A test looked at what it was about, and nothing else its run had written.
+- Now each of the 1391 tests that build a model goes through `CheckedRun`: no source file is written twice with two texts (names compared without case, as Windows and macOS keep them), unless a
+  warning says that the two are one file, and nothing ends in a stack trace. A test calls `CheckedRun.run()` where it called `RulesGenRunner.run`; one that goes past it fails `CheckedRunTest`.
+
+#### Models made at random
+- `RandomColumnsTest`: the column of each field - own, inherited, in a value, in a value in a value - by the rule of the annotation guide, compared with the class or `orm.xml`, the mapper XML, the
+  tables and indexes on H2, `schema.yml` and the semantic model. A field may be named as another's column, and two may change places.
+- `RandomHistoriesTest`, `MigrationHistoriesTest`: a project the last release built goes on with this generator. The migrations are run on H2 over a row with a value of its own in every
+  field: the value is where the code now reads it, and the tables end as those of a new database. The release is the published one, `elasticoreReleasedVersion`, so it moves on with each release.
+  Without a network that ever had it the tests are skipped and say so; on CI they fail.
+- The seeds are the same in every build, and new ones each night. A failure prints the smallest model that shows it, and the line that runs the seed again.
+
+#### At night
+- `ModuleLivesTest`: a project of three modules lived twice, once with modules left out of some builds; the two have to end the same.
+- `DamagedModelsTest`: a model with one thing wrong in it is built, or refused with its file and line.
+- `ELCORE_BUILD_TWICE=true`: every build of every test is repeated without a change. Nothing may be written, `elcoreValidate` finds nothing, and the DDL runs on H2.
+- Files: tests of `elasticore-base`, its `build.gradle`.

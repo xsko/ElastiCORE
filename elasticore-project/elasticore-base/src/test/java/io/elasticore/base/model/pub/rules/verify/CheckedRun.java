@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -33,7 +34,9 @@ final class CheckedRun {
          */
         NO_FILE_TWICE,
         /** Nothing ends in a stack trace: what is wrong in a model is said with its file and what to write. */
-        NO_STACK_TRACE
+        NO_STACK_TRACE,
+        /** Built again without a change, a project stays as it is (SecondBuild): asked in the nightly run alone. */
+        SECOND_BUILD_CHANGES_NOTHING
     }
 
     private CheckedRun() {}
@@ -67,6 +70,17 @@ final class CheckedRun {
             System.setErr(err);
         }
         List<String> broken = broken(log.toString(), rules);
+        if (code == 0 && rules.contains(Rule.SECOND_BUILD_CHANGES_NOTHING) && SecondBuild.fits()) {
+            try {
+                PrintStream none = new Copy(new PrintStream(new ByteArrayOutputStream()), new StringBuffer());
+                System.setOut(none);
+                System.setErr(none);
+                broken.addAll(SecondBuild.wrong(() -> RulesGenRunner.run(new String[0])));
+            } finally {
+                System.setOut(out);
+                System.setErr(err);
+            }
+        }
         if (!broken.isEmpty()) throw new AssertionError(String.join("\n", broken) + "\n" + model());
         return code;
     }
@@ -154,7 +168,9 @@ final class CheckedRun {
         for (Path f : files) {
             if (out.length() > 6000) return out.append("\n...").toString();
             try {
-                out.append("\n--- ").append(new File(base).toPath().relativize(f)).append('\n');
+                out.append("\n--- ")
+                        .append(new File(base).toPath().relativize(f))
+                        .append('\n');
                 out.append(new String(Files.readAllBytes(f), StandardCharsets.UTF_8));
             } catch (IOException e) {
                 out.append(e);
