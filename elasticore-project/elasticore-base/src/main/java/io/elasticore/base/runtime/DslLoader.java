@@ -2,7 +2,11 @@ package io.elasticore.base.runtime;
 
 import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.loader.ModelLoaderContext;
+import io.elasticore.base.model.loader.NotReadException;
+import io.elasticore.base.model.loader.RootEnv;
+import io.elasticore.base.model.loader.module.LineText;
 import io.elasticore.base.model.loader.module.YamlFileMainModelLoader;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -13,6 +17,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -35,6 +41,12 @@ import java.util.concurrent.ConcurrentMap;
  *     List<Map<String,Object>> rows = EntityConverter.toMap(entity, inputRows);
  *
  * The loader never touches the build-time blueprint directory.
+ *
+ * The text after "--" is read as the build reads it: it is a description, whatever it holds, and no annotation in it is
+ * read. A domain that keeps the code 2.x generates ({@code publisher.rules: jpa-springboot} in the env.yml of the file's
+ * folder or of one of the three above it, the nearest that says rules) has annotations read there, as 2.x does. A file
+ * without such an env.yml, and one from a URL, is read as the 3.0 code reads it - also where only the build says
+ * {@code output = 'v2'}, which no file tells.
  */
 public final class DslLoader {
 
@@ -106,10 +118,14 @@ public final class DslLoader {
         ModelLoaderContext ctx = ModelLoaderContext.createForRuntime("runtime", parent);
         YamlFileMainModelLoader loader = new YamlFileMainModelLoader(yaml.getAbsolutePath());
         ECoreModel model;
+        boolean before = LineText.description();
+        LineText.description(!keepsTheCodeOfTwoX(uri, yaml));
         try {
             model = loader.load(ctx);
         } catch (RuntimeException re) {
             throw new RuntimeException("Failed to load DSL from " + uri + ": " + re.getMessage(), re);
+        } finally {
+            LineText.description(before);
         }
         // A build stops on a file that was not read; here the caller has to.
         if (!loader.notRead().isEmpty()) {
@@ -117,6 +133,56 @@ public final class DslLoader {
                     "Failed to load DSL from " + uri + ": " + String.join("; ", loader.notRead()));
         }
         return model;
+    }
+
+    /** How many folders, the file's own among them, are looked in for an env.yml: domain/model/part/file.yml has it. */
+    private static final int FOLDERS = 4;
+
+    /** Whether the nearest env.yml that says publisher.rules names the bundle of the code 2.x generates. */
+    private boolean keepsTheCodeOfTwoX(String uri, File yaml) {
+        if (uri.startsWith("http://") || uri.startsWith("https://")) return false;
+        String resource = uri.startsWith("classpath:") ? uri.substring("classpath:".length()) : null;
+        File folder = yaml.getAbsoluteFile().getParentFile();
+        for (int i = 0; i < FOLDERS; i++) {
+            File env = null;
+            if (resource != null) {
+                int slash = resource.lastIndexOf('/');
+                resource = slash < 0 ? "" : resource.substring(0, slash);
+                String name = (resource.startsWith("/") ? resource.substring(1) : resource) + "/" + RootEnv.FILE_NAME;
+                if (name.startsWith("/")) name = name.substring(1);
+                if (classLoader().getResource(name) != null) env = copyClasspathToTemp(name);
+                if (slash < 0) i = FOLDERS;
+            } else if (folder != null) {
+                env = RootEnv.fileIn(folder);
+                folder = folder.getParentFile();
+            }
+            String rules = env == null ? null : rulesOf(env);
+            if (rules != null) {
+                List<String> named = RulesConfig.configuredList(rules);
+                return named != null && named.contains(RulesConfig.DEFAULT_BUNDLE);
+            }
+        }
+        return false;
+    }
+
+    /** config.publisher.rules of an env.yml as written, or null where it says none or is not one of ElastiCORE's. */
+    private static String rulesOf(File env) {
+        Object at;
+        try {
+            at = RootEnv.read(env).settings();
+        } catch (NotReadException e) {
+            return null;
+        }
+        for (String key : new String[] {"config", "publisher", "rules"}) {
+            if (!(at instanceof Map)) return null;
+            at = ((Map<?, ?>) at).get(key);
+        }
+        return at == null ? null : String.valueOf(at);
+    }
+
+    private static ClassLoader classLoader() {
+        ClassLoader cl = Thread.currentThread().getContextClassLoader();
+        return cl == null ? DslLoader.class.getClassLoader() : cl;
     }
 
     private File resolveToFile(String uri) {

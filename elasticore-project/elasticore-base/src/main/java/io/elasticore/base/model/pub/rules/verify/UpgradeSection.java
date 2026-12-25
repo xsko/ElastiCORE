@@ -31,6 +31,7 @@ final class UpgradeSection {
     static final String ONE_TO_ONE = "@OneToOne(mappedBy) under JPA: the inverse column";
     static final String COLUMN = "@column on an enumeration field";
     static final String ENUM_KEY = "A key that is an enumeration";
+    static final String TEXT = "The text after -- is a description";
     static final String LIFECYCLE = "Layered states: commands and read-only fields";
     static final String NESTED = "Nested rows for the holder's readers";
     static final String EMBEDDED = "Embedded values in layered JPA DTOs";
@@ -63,6 +64,9 @@ final class UpgradeSection {
     /** What enumKeys says of the project; null where no row is kept by the number of a constant. */
     String enumKeys;
 
+    /** The lines whose text after "--" names annotations that were read there (LineText). */
+    final List<String> texts = new ArrayList<String>();
+
     final Map<String, String> lifecycles = new LinkedHashMap<String, String>();
     final Map<String, String> wordsSearches = new LinkedHashMap<String, String>();
     final Map<String, String> grpcClients = new LinkedHashMap<String, String>();
@@ -84,6 +88,7 @@ final class UpgradeSection {
                 || !inverseOneToOnes.isEmpty()
                 || !namedColumns.isEmpty()
                 || enumKeys != null
+                || !texts.isEmpty()
                 || !lifecycles.isEmpty()
                 || !wordsSearches.isEmpty()
                 || !grpcClients.isEmpty()
@@ -142,6 +147,8 @@ final class UpgradeSection {
                 renamedColumns(namedColumns));
 
         if (enumKeys != null) b.append('\n').append(enumKeys);
+
+        item(b, TEXT, TEXT_SAYS, texts);
 
         List<String> moves = new ArrayList<String>();
         for (Map.Entry<String, String> en : lifecycles.entrySet()) {
@@ -239,6 +246,27 @@ final class UpgradeSection {
                 .append(SMALLER)
                 .append(": contract tests (`testCode: contract`) gain cases; fewer search"
                         + " warnings under MyBatis and MongoDB.\n");
+        return b.toString();
+    }
+
+    /** The warnings of LineText among those of the run. */
+    static List<String> texts(List<String> warned) {
+        List<String> out = new ArrayList<String>();
+        for (String w : warned) {
+            if (w.contains(io.elasticore.base.model.loader.module.LineText.SAID)) out.add(w.trim());
+        }
+        return out;
+    }
+
+    /** What the list of those lines says first. */
+    static final String TEXT_SAYS = "An annotation named in the text after `--` was read as if it stood before it. The"
+            + " 3.0 code reads none there, so what it did is\ngone: an API, a guard, a column. Write it before the"
+            + " `--` where it is meant, or without the `@`:";
+
+    /** The same as a section of its own, for a project that 2.x generated. */
+    static String textSection(List<String> texts) {
+        StringBuilder b = new StringBuilder();
+        item(b, TEXT, TEXT_SAYS, texts);
         return b.toString();
     }
 

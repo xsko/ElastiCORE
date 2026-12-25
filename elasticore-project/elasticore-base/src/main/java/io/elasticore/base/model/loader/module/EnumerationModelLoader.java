@@ -58,6 +58,8 @@ public class EnumerationModelLoader extends AbstractModelLoader implements Const
     protected EnumModel loadEnumModel(ModelLoaderContext ctx,String enumName, Map<String, Object> entityMap) {
 
         Map fields = (Map) entityMap.get(PROPERTY_FIELDS);
+        checkText(enumName + " meta", entityMap.get(PROPERTY_META));
+        checkTexts(enumName, fields);
         Items<Field> fieldItems = null;
         if (fields != null)
             fieldItems = parseField(fields);

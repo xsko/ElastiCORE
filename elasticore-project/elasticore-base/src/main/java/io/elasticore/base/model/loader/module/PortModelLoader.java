@@ -153,6 +153,10 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
         return MetaInfo.creat(infoAnnotation, metaAnnotation, desc);
     }
 
+    @Override
+    protected String domainOfTheWarning() {
+        return ctx == null ? null : ctx.getDomainId();
+    }
 
     protected Port loadPort(String portAdapterName, Map<String, Object> entityMap, String sqlSource) {
 
@@ -166,6 +170,7 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
         Items<Method> methodItems = Items.create(Method.class);
 
         port = portAdapterName;
+        checkText(portAdapterName + " meta", entityMap.get(PROPERTY_META));
         methods.forEach((methodName, value) -> {
             Method methodInfo = loadMethodInfo(methodName, value);
             methodItems.addItem(methodInfo);
@@ -181,6 +186,10 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
      */
     private Method loadMethodInfo(String rootObjName, Map<String, Object> map) {
 
+        if (map != null) {
+            checkText(port + "." + rootObjName + " meta", map.get(PROPERTY_META));
+            checkTexts(port + "." + rootObjName, map.get("params"));
+        }
         MetaInfo metaInfo = parseMetaInfoObject(map, ConstantParam.KEYNAME_METHOD, rootObjName);
 
         MapWrapper mapWrapper = new MapWrapper(map);

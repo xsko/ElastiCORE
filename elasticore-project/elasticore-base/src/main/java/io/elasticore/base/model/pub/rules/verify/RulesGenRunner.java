@@ -6,6 +6,7 @@ import io.elasticore.base.extract.FileBasedSourceFileAccessFactory;
 import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.ModelComponentItems;
 import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.loader.module.LineText;
 import io.elasticore.base.model.pub.rules.ArtifactTarget;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.RuleCatalog;
@@ -602,6 +603,7 @@ public final class RulesGenRunner {
             return generateAll(args);
         } finally {
             io.elasticore.base.model.loader.DslLocations.stop();
+            LineText.description(false);
             SpecFactory.exposedSearchPerRun(false);
             // A run that ended on an exception has still written what it
             // wrote: the cache follows the files (a no-op when it already has).
@@ -761,6 +763,8 @@ public final class RulesGenRunner {
                 + (declared.isAsWritten() ? "as written" : declared.describe()));
 
         io.elasticore.base.model.loader.DslLocations.start(basePath);
+        // The text after "--" is a description in the 3.0 code; the code 2.x generates reads it as 2.x does.
+        LineText.description(!v2Asked);
         BlueprintLoader loader;
         try {
             loader = (modulePaths != null && !modulePaths.trim().isEmpty())
@@ -1060,6 +1064,18 @@ public final class RulesGenRunner {
                 why = "the default";
             }
         }
+        // The model says itself that it keeps the 2.x code: a text 2.x reads otherwise is read as 2.x reads it.
+        if (!v3 && !v2Asked && !kotlin) {
+            boolean again = LineText.readOtherwise();
+            LineText.description(false);
+            if (again) {
+                io.elasticore.base.model.loader.DslLocations.start(basePath);
+                loader = (modulePaths != null && !modulePaths.trim().isEmpty())
+                        ? BlueprintLoader.loadModules(modulePaths)
+                        : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
+                RulesConfig.settleSpringBoot(loader.contexts().values());
+            }
+        }
         // MyBatis code is 3.0 code, and a run writes one generation: a domain
         // that keeps 2.x's code (jpa-springboot) beside one that is MyBatis
         // would be rewritten if this run took the 3.0 side for it.
@@ -1181,6 +1197,7 @@ public final class RulesGenRunner {
                     // own, never shaped for 3.0: this one generates from a load
                     // of its own again, as a run without the upgrade would.
                     io.elasticore.base.model.loader.DslLocations.start(basePath);
+                    LineText.description(true);
                     loader = (modulePaths != null && !modulePaths.trim().isEmpty())
                             ? BlueprintLoader.loadModules(modulePaths)
                             : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
@@ -1195,6 +1212,9 @@ public final class RulesGenRunner {
             }
         }
         List<ECoreModel> allModels = loader.allModels();
+        for (String warning : LineText.warnings()) {
+            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(warning);
+        }
         for (String key : loader.contexts().keySet()) {
             String root = loader.moduleRootOf(key) == null ? basePath : loader.moduleRootOf(key);
             for (ECoreModel m : loader.modelsOf(key)) runner.placeOf.put(m, new String[] {key, root});
@@ -7731,6 +7751,8 @@ public final class RulesGenRunner {
                 "DSL_WARN", "[elcore3] DSL validation warnings:", "  ", true);
         RemovedDsl.print();
         DeprecatedDsl.print();
+        List<String> texts = UpgradeSection.texts(warned);
+        preview.texts(texts.size());
         // A project 2.x generated gets its first 3.0 build; one 3.x generated is told what 3.1 changes (issue 406).
         if (runner.upgradeBases != null) {
             preview.firstThreeZeroBuild();
@@ -7741,7 +7763,9 @@ public final class RulesGenRunner {
                         + " in the database before it runs, and in SQL you wrote yourself (" + UpgradeSection.GUIDE
                         + ", \"" + UpgradeSection.COLUMN + "\") - " + String.join("; ", columns) + ".");
             }
-            if (keys != null) preview.upgrade("\n" + UpgradeSection.enumKeys(keys.toString(), runner.enumKeySql(keys)));
+            String changes = texts.isEmpty() ? "" : UpgradeSection.textSection(texts);
+            if (keys != null) changes += "\n" + UpgradeSection.enumKeys(keys.toString(), runner.enumKeySql(keys));
+            if (!changes.isEmpty()) preview.upgrade(changes);
         } else {
             try {
                 UpgradeSection section = runner.upgradeSection(basePath, warned, notices);
@@ -7762,6 +7786,7 @@ public final class RulesGenRunner {
         for (Map.Entry<String, Integer> en : done.counts().entrySet()) {
             System.out.println("  " + en.getKey() + ": " + en.getValue());
         }
+        if (!texts.isEmpty()) System.out.println("  " + MigrationPreview.TEXTS + texts.size());
         if (done.isStopped()) {
             System.out.println(
                     "  removed, and used by your code: not checked - the run stopped; files losing an import: "
@@ -7885,6 +7910,7 @@ public final class RulesGenRunner {
                 io.elasticore.base.model.pub.rules.UpgradeNotes.of(
                         io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.GRPC_CLIENT),
                 preview.statuses()));
+        s.texts.addAll(UpgradeSection.texts(warned));
         for (String w : warned) {
             if (w.contains(UpgradeSection.UNKNOWN_ANNOTATION)) s.unknownAnnotations.add(w.trim());
         }

@@ -196,6 +196,18 @@ ALTER TABLE topic ADD PRIMARY KEY (kind);
 그 뒤의 마이그레이션에는 나오지 않습니다. `ddl-auto: update` 로는 해결되지 않습니다. Hibernate 6.6 은 시작할 때 컬럼을 글자 타입으로 바꾸고 번호는
 그대로 둡니다. 숫자 컬럼용 SQL 은 이 상태에도 맞습니다. **3.0 의 동작:** 되돌리는 설정은 없습니다.
 
+### `--` 뒤의 텍스트는 설명 (The text after -- is a description)
+
+**누구:** 엔티티, DTO, enum, 포트, 메서드, 파라미터의 줄에서 `--` 뒤 텍스트에 DSL 어노테이션이 있는 모델: `note: string(60) -- not @readonly`,
+`meta: entity -- was @expose once`. 가이드의 설명과 달리, `@` 가 있는 텍스트는 2.x 와 3.1.0-rc5 까지 줄의 나머지처럼 어노테이션으로 읽혔습니다. **해당 없음:** 주소
+(`admin@acme.com`)처럼 DSL 단어가 아닌 `@`, 2.x 가 생성하는 코드(`output = 'v2'`).
+**보이는 것:** 그런 줄마다 DSL 경고가 나오고, 이제 무엇이 아닌지 알려 줍니다: `[shop] Item meta: the text after -- is a description: @expose in it is not read (it was until 3.1.0-rc5), so Item
+has no REST API by it. If it is meant, write it before the --, else without the @`. 그 단어가 하던 일은 코드에서 사라집니다: API, 가드, 컬럼. `elcoreMigrationCheck` 는 새 코드를 쓰기 전에
+그 줄들을 나열하고, `elcoreValidate -Pstrict` 는 이 경고로 실패합니다.
+**할 일:** 줄마다 확인합니다. 뜻한 어노테이션이면 `--` 앞에 씁니다 - 막거나 숨기는 것부터: `@access`, `@owner`, `@password`, `@encrypt`, `@readonly`,
+`@writeonly`. 설명이면 `@` 없이 쓰면 경고도 없어집니다. `@` 가 있는 텍스트도 이제 다른 텍스트처럼 라벨입니다. 전에는 라벨이 아니었습니다.
+**3.0 의 동작:** 되돌리는 설정은 없습니다.
+
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 
 **누구:** `states:` 와 서비스(`@expose` 또는 `@service`)가 있는 레이어드 엔티티(JPA, MyBatis, MongoDB; Java, Kotlin)

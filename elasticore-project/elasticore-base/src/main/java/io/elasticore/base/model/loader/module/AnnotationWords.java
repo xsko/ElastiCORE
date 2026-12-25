@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * one domain, the names its env.yml annotations: setting declares. Never
  * warned about: a name with ':' or '.', which is written through to the code
  * or reads a property ({@code @jpa:Version}, {@code @dto:a.b.Mask(...)}, {@code @entity:Convert},
- * {@code @env:maskphone}, {@code @rollup.target}); a word in the "--" text; an '@' inside a
+ * {@code @env:maskphone}, {@code @rollup.target}); a word in the "--" text, which LineText looks at; an '@' inside a
  * word (an e-mail address). A project that adds rule sets of its own reads
  * words ElastiCORE cannot know (a team marker such as @secret), so its words
  * are not checked at all.

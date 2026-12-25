@@ -111,12 +111,42 @@ public class AbstractModelLoader implements ConstantParam {
         if (!io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) return;
         Map<String, Object> config = modelLoaderContext == null ? null : modelLoaderContext.getConfigMap();
         String domain = modelLoaderContext == null ? null : modelLoaderContext.getDomainId();
+        checkText(where, line, ((String) line).trim().startsWith("entity"));
         // A bracket left open loses the arguments whoever reads the word (issue 449): said for a team's own too.
         List<String> warnings = new ArrayList<String>(AnnotationWords.unclosedWarnings(domain, where, (String) line));
         if (!AnnotationWords.teamRules(config)) {
             warnings.addAll(AnnotationWords.warnings(domain, where, (String) line, AnnotationWords.declared(config)));
         }
         storeOnce(warnings);
+    }
+
+    /** A line whose text after "--" names annotations, which the 3.0 code does not read there, is said (LineText). */
+    protected void checkText(String where, Object line) {
+        checkText(where, line, false);
+    }
+
+    private void checkText(String where, Object line, boolean entity) {
+        // A build says it; a model an application loads says nothing.
+        if (!io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) return;
+        LineText.check(
+                domainOfTheWarning(),
+                where,
+                line,
+                AnnotationWords.declared(modelLoaderContext == null ? null : modelLoaderContext.getConfigMap()),
+                entity);
+    }
+
+    /** The same of the fields of an enumeration, or the parameters of a method. */
+    protected void checkTexts(String where, Object lines) {
+        if (!(lines instanceof Map)) return;
+        for (Map.Entry<?, ?> each : ((Map<?, ?>) lines).entrySet()) {
+            checkText(where + "." + each.getKey(), each.getValue());
+        }
+    }
+
+    /** The domain a warning of this loader names. */
+    protected String domainOfTheWarning() {
+        return modelLoaderContext == null ? null : modelLoaderContext.getDomainId();
     }
 
     /**
@@ -543,7 +573,11 @@ public class AbstractModelLoader implements ConstantParam {
      */
     protected Map<String, Annotation> loadAnnotationMap(String fieldLine) {
 
-        fieldLine = replaceEnvVariables(fieldLine);
+        // The text is a description in the 3.0 code, whatever it holds: only what is before it is read (LineText).
+        LineText.read(fieldLine);
+        String text = LineText.text(fieldLine);
+        boolean described = LineText.description();
+        fieldLine = replaceEnvVariables(LineText.annotations(fieldLine)) + text;
 
         boolean chk = false;
         // The "--" text, as written: the label and, after " | ", the description.
@@ -553,7 +587,10 @@ public class AbstractModelLoader implements ConstantParam {
         String commentLabel = null;
         String commentDesc = null;
         int p0 = fieldLine.indexOf(" --");
-        if(p0<0) {
+        if (described) {
+            p0 = text.isEmpty() ? -1 : fieldLine.length() - text.length();
+            chk = text.startsWith("--");
+        } else if (p0 < 0) {
             p0 = fieldLine.indexOf("--");
             if(p0!=0) {
                 p0 = -1;
@@ -568,7 +605,7 @@ public class AbstractModelLoader implements ConstantParam {
                 comment = fieldLine.substring(p0+2).trim();
             else
                 comment = fieldLine.substring(p0+3).trim();
-            if(!comment.isEmpty() && comment.indexOf("@")<0) {
+            if (!comment.isEmpty() && (described || comment.indexOf("@") < 0)) {
                 fieldLine = fieldLine.substring(0,p0);
 
                 String label = comment;

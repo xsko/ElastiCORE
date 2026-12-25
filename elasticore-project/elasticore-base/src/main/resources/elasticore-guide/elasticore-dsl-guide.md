@@ -113,6 +113,8 @@ entity:
   title, and the build names it.
 - The text is taken as written, whatever it holds: `=`, `,` and parentheses are part of it, never parameters.
   `-- term in months (1 = to the same day of the next month, or its last day)` is that whole label.
+- An annotation stands before the `--`. In the text it is a word like any other: `-- not @expose` exposes nothing (3.0 code, from 3.1.0). Until 3.1.0-rc5 it was read there, and the 2.x
+  code still reads it, so the build names each such line: write the annotation before the `--` where you mean it, or the word without the `@`.
 - **YAML reads the line before the DSL does.** Two things in a label break it unless the whole value is quoted:
   - `": "` (a colon and a space) starts a mapping: the file does not load - `LOAD ERROR`, `mapping values are not allowed here`,
     and `the label of versionNo contains ': ' - quote the whole value or reword it`.
@@ -356,7 +358,7 @@ entity:
       title: string(200)! @search(like) -- Title
       content: text -- Body
       price: bigdecimal(10.2) @search(between) -- Price (precision 10, scale 2)
-      board: Board @fetchjoin -- Parent board (@ManyToOne applied automatically)
+      board: Board @fetchjoin -- Parent board (ManyToOne applied automatically)
 ```
 
 ### Business commands (`commands:`) - DDD bundle

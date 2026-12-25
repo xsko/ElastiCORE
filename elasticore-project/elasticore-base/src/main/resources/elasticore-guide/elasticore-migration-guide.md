@@ -196,6 +196,18 @@ form for a number alone, since it would refuse the shorter one. With
 no later one shows it. `ddl-auto: update` does not do it: Hibernate 6.6 makes the column a text at the start and leaves the number in it,
 which the form for a number takes too. **The 3.0 behaviour:** there is no setting for it.
 
+### The text after -- is a description
+
+**Who:** a model with an annotation of the DSL in the text after `--`, on a line of an entity, a DTO, an enumeration, a port, a method or a parameter: `note: string(60) -- not @readonly`,
+`meta: entity -- was @expose once`. A text with an `@` was read for annotations as the rest of the line, in 2.x and up to 3.1.0-rc5, whatever the guide said. **Not concerned:** an address
+(`admin@acme.com`), any other `@` that is no word of the DSL; the code 2.x generates (`output = 'v2'`).
+**What you see:** a DSL warning for each such line, with what is no longer so: `[shop] Item meta: the text after -- is a description: @expose in it is not read (it was until 3.1.0-rc5), so Item
+has no REST API by it. If it is meant, write it before the --, else without the @`. What the word did is gone from the code: an API, a guard, a column. `elcoreMigrationCheck` lists the lines
+before the new code is written, and `elcoreValidate -Pstrict` fails on them.
+**What to do:** look at each line. Write the annotation before the `--` where it is meant - first of all one that guards or hides: `@access`, `@owner`, `@password`, `@encrypt`, `@readonly`,
+`@writeonly`. Else write the word without the `@`, and the warning is gone. A text with an `@` is the label now, as any other: it was none before.
+**The 3.0 behaviour:** there is no setting for it.
+
 ### Layered states: commands and read-only fields
 
 **Who:** a layered entity (JPA, MyBatis or MongoDB; Java or Kotlin) with `states:` and a service (`@expose` or `@service`)
