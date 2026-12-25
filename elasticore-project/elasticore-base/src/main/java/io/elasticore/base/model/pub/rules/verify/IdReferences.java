@@ -66,6 +66,21 @@ final class IdReferences {
         // for author: Member, and parent_id for a root's reference to its own kind.
         boolean fieldColumns = "field".equalsIgnoreCase(referenceColumn);
 
+        // The keys first, until none is left to do: a root may be keyed by a reference to a root keyed by one.
+        boolean more = true;
+        while (more) more = apply(model, entities, parser, shortColumns, fieldColumns, true);
+        apply(model, entities, parser, shortColumns, fieldColumns, false);
+    }
+
+    /** Rewrites the references in the keys, or all; whether there was one. */
+    private static boolean apply(
+            ECoreModel model,
+            List<Entity> entities,
+            Parser parser,
+            boolean shortColumns,
+            boolean fieldColumns,
+            boolean keys) {
+        boolean any = false;
         for (Entity entity : entities) {
             if (entity.getMetaInfo().hasMetaAnnotation("embeddable")
                     || entity.getMetaInfo().hasMetaAnnotation("abstract")) continue;
@@ -80,6 +95,8 @@ final class IdReferences {
             for (Field f : own) {
                 Entity target = target(f, model);
                 if (target == null) continue;
+                boolean key = f.isPrimaryKey() || f.hasAnnotation("pk");
+                if (keys && !key) continue;
                 if (f.hasAnnotation("cascade") || f.hasAnnotation("embedded") || f.hasAnnotation("joinby")
                         || f.hasAnnotation("joinfield") || f.hasAnnotation("objectref")) continue;
                 if (f.hasAnnotation("onetomany") || f.hasAnnotation("manytomany")) continue;
@@ -144,17 +161,85 @@ final class IdReferences {
                 if (GuardMarks.adminOnly(f)) line.append(" @access(admin)");
                 // The identity is what the DTO carries of the relation, so a relation never answered is not told by it.
                 if (f.hasAnnotation("writeonly", "nooutput")) line.append(" @writeonly");
-                // A reference in the key is there by the identity: the relation is read-only, and a row could not be
-                // saved.
-                boolean key = f.isPrimaryKey() || f.hasAnnotation("pk");
+                // A reference in the key is there by the identity, in the relation's place: the order of a key is that
+                // of its path, of its class and of the table's key. The relation is read-only.
                 if (key) line.append(" @id");
                 Field id = parser.parse(idName, line.toString(), entity);
-                entity.addDerivedField(id);
-                if (key) f.getAnnotationMap().keySet().removeAll(java.util.Arrays.asList("id", "pk"));
+                if (key) entity.addDerivedKey(f, id);
+                else entity.addDerivedField(id);
+                any = true;
 
                 f.getAnnotationMap().put("joinby", Annotation.create("joinby", idName));
                 f.getAnnotationMap().put("idref", Annotation.create("idref", idName));
             }
+        }
+        return any;
+    }
+
+    /**
+     * Says of a reference no request can write: the row it points at has a key of several fields, or one that is a relation
+     * itself. The DTO shows what it can of it, and the mapper writes none.
+     */
+    static void sayNotWritten(ECoreModel model) {
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity entity = all.get(i);
+            String name = entity.getIdentity().getName();
+            if (!entity.getMetaInfo().hasMetaAnnotation("dto")
+                    && !entity.getMetaInfo().hasMetaAnnotation("expose")
+                    && !entity.getMetaInfo().hasMetaAnnotation("service")) continue;
+            io.elasticore.base.model.core.ListMap<String, Field> fields = entity.getAllFieldListMap();
+            for (Field f : fields.getList()) {
+                Entity target = target(f, model);
+                if (target == null
+                        || f.isPrimaryKey()
+                        || f.hasAnnotation("joinby", "joinfield", "cascade", "embedded", "transient")) continue;
+                if (f.hasAnnotation("onetomany", "manytomany")
+                        || (f.getAnnotation("onetoone") != null
+                                && f.getAnnotation("onetoone").getProperties() != null
+                                && f.getAnnotation("onetoone").getProperties().getProperty("mappedBy") != null))
+                    continue;
+                // The root a member belongs to is set where the root writes it.
+                if (target.getIdentity().getName().equals(rootOf(name, model))) continue;
+                List<Field> key = keyOf(target);
+                if (key.isEmpty() || (key.size() == 1 && target(key.get(0), model) == null)) continue;
+                List<String> values = new ArrayList<String>();
+                values(f.getName(), target, model, values, 0);
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s: %s is keyed by %s, and a request cannot point at such a row: what it sends for %s is"
+                                + " not written. Keep the key in fields of %s's own in its place (%s), or set it in your service.",
+                        model.getInternalDomainName(),
+                        name,
+                        f.getName(),
+                        target.getIdentity().getName(),
+                        key.size() == 1 ? "the relation " + key.get(0).getName() : key.size() + " fields",
+                        f.getName(),
+                        name,
+                        String.join(", ", values)));
+            }
+        }
+    }
+
+    private static List<Field> keyOf(Entity target) {
+        List<Field> key = new ArrayList<Field>();
+        io.elasticore.base.model.core.ListMap<String, Field> fields = target.getAllFieldListMap();
+        for (Field f : fields.getList()) if (f.isPrimaryKey() || f.hasAnnotation("pk")) key.add(f);
+        return key;
+    }
+
+    /** The values of a key as fields of the one that refers to it: lineBillId: long, lineSeq: int. */
+    private static void values(String prefix, Entity target, ECoreModel model, List<String> out, int depth) {
+        for (Field f : keyOf(target)) {
+            String name = prefix
+                    + Character.toUpperCase(f.getName().charAt(0))
+                    + f.getName().substring(1);
+            Entity through = target(f, model);
+            if (through != null && depth < 5) {
+                values(name, through, model, out, depth + 1);
+                continue;
+            }
+            String type = dslType(f);
+            out.add(name + ": " + (type == null ? f.getTypeInfo().getCoreItemType() : type));
         }
     }
 

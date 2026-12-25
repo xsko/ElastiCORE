@@ -1468,7 +1468,8 @@ and the controller did not compile. The 3.0 code stops the build there:
 
 Key it by the value (`orderId: long @id` and `itemSeq: int @id`, a composite key as in the DSL guide's "Composite key"),
 or leave the entity unexposed. The same holds for `@service`, and for a relation that is the whole key (`person: Person @id @OneToOne`), there with `@repository` too: write `personId: long @id` and `person: Person @OneToOne @joinBy(personId)`.
-Without them such a key is written: in `OrderItemIdentity` the relation is its row's key (`Long order`).
+Without them such a key is written: in `OrderItemIdentity` the relation is its row's key (`Long order`). In ddd and hexagonal a reference to another aggregate in a key is held by its id and stands in its place: `order: Order @id` beside `itemSeq: int @id` gives `/{orderId}/{itemSeq}`, with these annotations too.
+A request cannot point at a row whose key has several fields, or is a relation in the layered code (`item: OrderItem @ManyToOne`): what it sends is not written, and from 3.1.0 a DSL warning says so with the fields to write in its place (`itemOrderId: long, itemItemSeq: int`).
 
 No field, constant, command, method, parameter or class can be called by a word of the language the code is written in: `long`, `default`, `return` ... in Java, `object`, `in`, `when` ... in Kotlin. From 3.1.0 the build stops there
 (before, the code did not compile): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.

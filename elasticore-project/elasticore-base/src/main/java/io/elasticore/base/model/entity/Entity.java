@@ -30,6 +30,14 @@ public class Entity extends AbstractDataModel implements MetaInfoModel, DataMode
         if (this.items != null) this.items.addItem(field);
     }
 
+    /** The same for a key, in the place of the one declared: the order of a key is that of its path and of its class. */
+    public void addDerivedKey(Field declared, Field field) {
+        if (this.items != null) this.items.addItemBefore(declared, field);
+        declared.takeOutOfKey();
+        // Read again when it is asked for.
+        this.pkField = null;
+    }
+
     /**
      * The lifecycles the DSL declares ("states:"): the field that holds the
      * state, and for it the initial state and each command's move -

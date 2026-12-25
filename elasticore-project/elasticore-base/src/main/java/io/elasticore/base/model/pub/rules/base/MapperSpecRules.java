@@ -170,9 +170,15 @@ public class MapperSpecRules implements CodeRules {
                     "sp=setSpec(sp, %s, %s)", RuleText.quote(entityFieldNm),
                     c.syntax().getter("searchDTO", fieldNm))));
         } else if (!joinSingle && !isBetween) {
-            c.line(BLOCK, "%s%s", I2, c.syntax().localVar(type, fieldNm,
-                            c.syntax().getter("searchDTO", fieldNm)))
-             .line(BLOCK, "%sif(hasValue(%s)){", I2, fieldNm);
+            String property = fieldNm;
+            // Only the value's name: the column and the property are the field's.
+            if (!c.compatible()) fieldNm = RuleText.local(e, fieldNm, OWN);
+            c.line(
+                            BLOCK,
+                            "%s%s",
+                            I2,
+                            c.syntax().localVar(type, fieldNm, c.syntax().getter("searchDTO", property)))
+                    .line(BLOCK, "%sif(hasValue(%s)){", I2, fieldNm);
         }
 
         if (isAuto) {
@@ -203,12 +209,12 @@ public class MapperSpecRules implements CodeRules {
         if (paths.isEmpty()) return;
         StringBuilder quoted = new StringBuilder();
         for (String path : paths) quoted.append(", ").append(RuleText.quote(path));
-        String name = f.name();
+        String name = c.compatible() ? f.name() : RuleText.local(e, f.name(), OWN);
         c.line(
                         BLOCK,
                         "%s%s",
                         I2,
-                        c.syntax().localVar(f.typeName(), name, c.syntax().getter("searchDTO", name)))
+                        c.syntax().localVar(f.typeName(), name, c.syntax().getter("searchDTO", f.name())))
                 .line(BLOCK, "%sif(hasValue(%s)){", I2, name);
         and(c, e.getName(), "io.elasticore.springboot3.mapper.Words.match(r, q, c, %s%s)", nn(c, name), quoted);
         c.line(BLOCK, "%s}", I2);
@@ -248,7 +254,9 @@ public class MapperSpecRules implements CodeRules {
             }
             return;
         }
-        c.line(BLOCK, "%s%s", I2, c.syntax().localVar(type, fieldNm, c.syntax().getter("searchDTO", fieldNm)))
+        String property = fieldNm;
+        if (!c.compatible()) fieldNm = RuleText.local(e, fieldNm, OWN);
+        c.line(BLOCK, "%s%s", I2, c.syntax().localVar(type, fieldNm, c.syntax().getter("searchDTO", property)))
                 .line(BLOCK, "%sif(hasValue(%s)){", I2, fieldNm);
         and(
                 c,
@@ -259,6 +267,10 @@ public class MapperSpecRules implements CodeRules {
                 nn(c, fieldNm));
         c.line(BLOCK, "%s}", I2);
     }
+
+    /** What toSpec calls something of its own. */
+    private static final java.util.List<String> OWN =
+            java.util.Arrays.asList("r", "q", "c", "sp", "searchDTO", "join", "root", "query", "criteriaBuilder");
 
     // ------------------------------------------------------------------
 

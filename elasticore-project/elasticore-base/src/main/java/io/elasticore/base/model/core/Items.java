@@ -25,6 +25,16 @@ public final class Items<T extends ModelComponent> {
         return this;
     }
 
+    /** Adds an item where another one stands, before it; at the end where that one is not here. */
+    public Items<T> addItemBefore(T other, T item) {
+        Map<ComponentIdentity, T> all = new LinkedHashMap<>();
+        for (Map.Entry<ComponentIdentity, T> each : itemMap.entrySet()) {
+            if (each.getValue() == other) all.put(item.getIdentity(), item);
+            all.put(each.getKey(), each.getValue());
+        }
+        this.itemMap = all;
+        return addItem(item);
+    }
 
     public int size() {
         return this.itemMap.size();

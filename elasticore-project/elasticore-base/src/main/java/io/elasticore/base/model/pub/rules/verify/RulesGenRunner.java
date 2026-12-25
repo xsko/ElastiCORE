@@ -2410,6 +2410,7 @@ public final class RulesGenRunner {
                 currentModel = model;
                 if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model);
                 else if (!typescript) warnReferenceColumnUnused(model);
+                if (!typescript) IdReferences.sayNotWritten(model);
                 if (!typescript) LanguageWords.checked(model, kotlin);
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);

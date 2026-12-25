@@ -1,0 +1,19 @@
+entity:
+  Resort:
+    meta: entity @root @editable @expose(20) -- what the keys below refer to
+    fields:
+      resortId: long @id @sequence
+      name: string(50)!
+
+  Charter:
+    meta: entity @root @editable @expose(20) -- one for each resort, keyed by it
+    fields:
+      resort: Resort @id @OneToOne
+      grade: string(10)
+
+  Checkup:
+    meta: entity @root @editable @expose(20) -- refers to a row whose key is a reference itself
+    fields:
+      checkupId: long @id @sequence
+      charter: Charter @ManyToOne @s(eq)
+      note: string(50)

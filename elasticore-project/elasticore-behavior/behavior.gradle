@@ -38,6 +38,12 @@ if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
 // blueprint-inheritance/ is what JPA alone maps: an entity that extends one with rows of its own, a relation in a key.
 if (store == 'jpa') models << file("$shared/blueprint-inheritance")
+// blueprint-reference-key/ and -keys/ are what ddd and hexagonal hold by its id: a key that refers to another aggregate. One
+// of several fields is JPA's alone.
+if (elasticore.architecture.get() != 'layered') {
+	models << file("$shared/blueprint-reference-key")
+	if (store == 'jpa') models << file("$shared/blueprint-reference-keys")
+}
 models.each { model ->
 	fileTree(model).each { f ->
 		def target = file("src/main/resources/blueprint/${model.toPath().relativize(f.toPath())}")

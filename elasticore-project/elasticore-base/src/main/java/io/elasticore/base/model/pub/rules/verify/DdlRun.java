@@ -247,9 +247,15 @@ final class DdlRun {
             Schema schema = new Schema().oracleVersion(project.oracleVersion);
             Map<String, String> domains = new LinkedHashMap<String, String>();
             for (Part p : g.parts) {
-                Schema part = p.mybatis != null
-                        ? io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(p.mybatis)
-                        : reader.schema(entitiesOf.get(p));
+                Schema part;
+                try {
+                    part = p.mybatis != null
+                            ? io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(p.mybatis)
+                            : reader.schema(entitiesOf.get(p));
+                } catch (IllegalArgumentException e) {
+                    problems.add("[elcore3] ddl: " + p.domain + "." + e.getMessage());
+                    return;
+                }
                 // A MyBatis domain's outbox has no entity to read its table off: the outbox rules name it.
                 String outbox = p.mybatis == null ? null
                         : io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.outboxOf(p.domain);

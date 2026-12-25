@@ -21,7 +21,10 @@ words:
   card: CARD
   card number: CARD_NO
   census: CNSS
+  chalet: CHLT
+  charter: CHTR
   checked: CHK
+  checkup: CHKP
   city: CITY
   clerk: CLRK
   clipper: CLPR
@@ -33,6 +36,7 @@ words:
   crew: CREW
   deck: DECK
   decks: DCKS
+  depth: DPTH
   desk: DSK
   diesel: DSL
   dock: DCK
@@ -44,6 +48,7 @@ words:
   favorite: FAV
   feast: FST
   ferry: FRRY
+  finish: FNSH
   flagged: FLGD
   found: FND
   gauge: GAUG
@@ -104,11 +109,13 @@ words:
   profile: PRFL
   pupil: PUPL
   purse: PRS
+  pylon: PYLN
   quantity: QTY
   ratio: RTO
   reading: RDNG
   refused: RFSD
   report: RPT
+  resort: RSRT
   rigging: RGNG
   role: ROLE
   rotor: RTR
@@ -124,7 +131,9 @@ words:
   sold: SOLD
   spare: SPR
   speed: SPD
+  spot: SPT
   stall: STL
+  start: STRT
   state: STT
   step: STP
   stock: STCK
@@ -136,6 +145,7 @@ words:
   ticket: TCKT
   title: TTL
   tool: TOOL
+  trail: TRL
   turbo: TRB
   turns: TRN
   twin: TWIN

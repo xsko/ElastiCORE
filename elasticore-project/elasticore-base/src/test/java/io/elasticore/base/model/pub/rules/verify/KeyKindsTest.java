@@ -526,7 +526,7 @@ public class KeyKindsTest {
             String key = p.file("LineIdentity");
             // Another aggregate's root is held by its id there: the id is in the key, and the relation is read-only.
             assertTrue(key.contains("var billId: Long? = null"), key);
-            assertTrue(key.contains("constructor(grade: Level?, seq: Int?, billId: Long?)"), key);
+            assertTrue(key.contains("constructor(billId: Long?, grade: Level?, seq: Int?)"), key);
             String line = p.file("Line");
             assertTrue(
                     line.matches("(?s).*@Id\\s+@Column\\(name = \"bill_bill_id\"\\)\\s+var billId: Long\\?.*"), line);
