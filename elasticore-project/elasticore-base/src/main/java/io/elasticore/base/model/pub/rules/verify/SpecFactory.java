@@ -221,6 +221,21 @@ public final class SpecFactory {
         return false;
     }
 
+    /** Tells the spec which enumerations are the key of an entity (SourceCode.withKeyEnums). */
+    private static void teachKeyEnums(EntitySpec spec, Entity entity) {
+        io.elasticore.base.model.core.ListMap<String, Field> fields =
+                entity == null ? null : entity.getAllFieldListMap();
+        if (fields == null) return;
+        for (Field f : fields.getList()) {
+            if (!f.hasAnnotation(EntityAnnotation.META_ID, "pk")
+                    || f.getTypeInfo().isBaseType()) continue;
+            String type = f.getTypeInfo().getCoreItemType();
+            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            if (ctx != null && ctx.findModelComponent(type, io.elasticore.base.model.enums.EnumModel.class) != null)
+                spec.keyEnum(type);
+        }
+    }
+
     private static void teachAggregates(EntitySpec spec, ECoreModel model) {
         ModelComponentItems<Entity> all = model.getEntityModels().getItems();
         while (all.hasNext()) {
@@ -251,6 +266,7 @@ public final class SpecFactory {
                 spec.rootWithInvariants(entityName);
                 if (limitsMembers(entity)) spec.rootLimitingMembers(entityName);
             }
+            teachKeyEnums(spec, entity);
             String owner = ownersOf(model).get(entityName);
             if (owner != null) spec.knownOwnerField(entityName, owner);
             if (splitsForBehavior(entity, model)) spec.entitySplitForBehavior(entityName);
@@ -276,6 +292,12 @@ public final class SpecFactory {
                 }
                 if (!key.isEmpty()) spec.knownEntityKey(entityName, key.get(0).getName());
                 teachMemberRelations(spec, entity, holder == null ? entityName : holder, fields, model);
+                for (Field f : fields.getList()) {
+                    String type = f.getTypeInfo() == null || f.getTypeInfo().isBaseType()
+                            ? null
+                            : f.getTypeInfo().getCoreItemType();
+                    if (type != null && ofAnotherDomain(type, entity)) teachKeyEnums(spec, globalEntity(type));
+                }
                 for (Field f : fields.getList()) {
                     if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType() || !f.hasAnnotation("onetoone"))
                         continue;

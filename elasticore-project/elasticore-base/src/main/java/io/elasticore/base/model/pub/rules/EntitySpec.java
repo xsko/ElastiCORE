@@ -2264,6 +2264,19 @@ public final class EntitySpec {
         return !enumDbLength.isEmpty();
     }
 
+    /** The enumerations that are a key of an entity of the domain, or of one it points at in another. */
+    private final Set<String> keyEnums = new java.util.LinkedHashSet<String>();
+
+    /** Registers an enumeration that is an entity's key. */
+    public EntitySpec keyEnum(String typeName) {
+        keyEnums.add(typeName);
+        return this;
+    }
+
+    public Set<String> keyEnums() {
+        return keyEnums;
+    }
+
     public boolean isKnownEnum(String typeName) {
         return enumDbLength.containsKey(typeName);
     }

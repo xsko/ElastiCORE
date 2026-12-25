@@ -693,22 +693,31 @@ public final class SourceCode {
                 : rendered;
     }
 
+    /** Comments and texts: a type named there needs no import. */
+    private static final java.util.regex.Pattern NO_CODE =
+            java.util.regex.Pattern.compile("/\\*(?s:.*?)\\*/|//[^\\n]*|\"(?:[^\"\\\\\\n]|\\\\.)*+\"");
+
     /**
      * A key of an enumeration is a parameter in the controller, the use case, the repository, the ports and their
-     * adapter, whose skeletons import what every model has and no enumeration: the file that names it imports it.
+     * adapter, whose skeletons import what every model has and no enumeration: the file that names it imports it. The
+     * key may be another entity's: that of a row this one points at, or of its aggregate's root or members.
      */
     private String withKeyEnums(String rendered) {
-        java.util.List<String> types = new java.util.ArrayList<String>();
+        java.util.Set<String> keys = new java.util.LinkedHashSet<String>(entity.keyEnums());
         for (FieldSpec key : entity.pkFieldsOrInherited()) {
-            String type = key.typeName();
-            if (!entity.isKnownEnum(type)) continue;
+            if (entity.isKnownEnum(key.typeName())) keys.add(key.typeName());
+        }
+        if (keys.isEmpty()) return rendered;
+        String code = NO_CODE.matcher(rendered).replaceAll(" ");
+        java.util.List<String> types = new java.util.ArrayList<String>();
+        for (String type : keys) {
             String pkg = io.elasticore.base.model.pub.rules.base.RuleText.componentPackage(type);
             if (pkg == null) pkg = entity.pkg("enumeration");
             if (pkg == null
                     || rendered.startsWith("package " + pkg + (templateSet.syntax() == Syntax.JAVA ? ";" : "\n")))
                 continue;
-            if (java.util.regex.Pattern.compile("\\b" + type + "\\b")
-                    .matcher(rendered)
+            if (java.util.regex.Pattern.compile("(?<![.\\w])" + type + "\\b")
+                    .matcher(code)
                     .find()) types.add(pkg + "." + type);
         }
         return types.isEmpty()

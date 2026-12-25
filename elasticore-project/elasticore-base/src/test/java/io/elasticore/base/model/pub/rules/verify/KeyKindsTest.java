@@ -143,6 +143,49 @@ public class KeyKindsTest {
         }
     }
 
+    @Test
+    @DisplayName(
+            "a file that names another entity's enum key imports it: a row's it points at, its root's, its member's")
+    public void anotherEntitysEnumKeyIsImported() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                entity("Grade", "level: Level @id")
+                        + entity("Pupil", "pupilId: long @id\n      grade: Grade @ManyToOne")
+                        + entity(
+                                "Book",
+                                "bookId: long @id\n      marks: List<Mark> @OneToMany(mappedBy=\"book\") @dtype(List<MarkDTO>)")
+                        + "  Mark:\n    meta: entity @aggregate(Book) @dto @expose(20)\n    fields:\n      kept: Level @id\n"
+                        + "      book: Book @ManyToOne",
+                entity(
+                                "Form",
+                                "shape: Level @id\n      lines: List<Line> @OneToMany(mappedBy=\"form\") @dtype(List<LineDTO>)")
+                        + "  Line:\n    meta: entity @aggregate(Form) @dto @expose(20)\n    fields:\n"
+                        + "      lineId: long @id @sequence\n      form: Form @ManyToOne",
+                LEVELS.substring(LEVELS.indexOf("enumeration:")));
+        for (String mode : MODES) {
+            for (String architecture : new String[] {"layered", "ddd"}) {
+                for (String language : new String[] {"java", "kotlin"}) {
+                    String at = mode + " " + architecture + " " + language + "\n";
+                    try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", model)) {
+                        String pkg = p.file("Level").replaceFirst("(?s).*?package ([\\w.]+).*", "$1");
+                        for (java.util.Map.Entry<String, String> file :
+                                p.files().entrySet()) {
+                            if (!file.getKey().matches(".*\\.(java|kt)")) continue;
+                            String code = file.getValue()
+                                    .replaceAll("(?s)/\\*.*?\\*/", "")
+                                    .replaceAll("//[^\n]*|\"[^\"\n]*\"", "")
+                                    .replaceAll("(?m)^import .*$|\\." + "Level\\b", "");
+                            if (!code.matches("(?s).*\\bLevel\\b.*")) continue;
+                            assertTrue(
+                                    known(file.getValue(), pkg, "Level"), at + file.getKey() + "\n" + file.getValue());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /** Whether a line of the file's body names the type. */
     private static boolean names(String text, String type) {
         for (String line : text.split("\n", -1)) {
@@ -330,6 +373,7 @@ public class KeyKindsTest {
         }
     }
 
+
     private static final String INHERITED = String.join(
             "\n",
             "entity:",
@@ -361,14 +405,16 @@ public class KeyKindsTest {
                     String at = mode + " " + key + "\n" + p.log;
                     assertNull(p.file("KeylessCoreService"), at);
                     assertTrue(
-                            p.log.contains("[Crm] Keyless: @service gives it no repository, service or controller: it has no"
-                                    + " key (@id)"),
+                            p.log.contains(
+                                    "[Crm] Keyless: @service gives it no repository, service or controller: it has no"
+                                            + " key (@id)"),
                             at);
                     // One that inherits its key is served over JPA, and named by its own warning over the others.
                     assertEquals("jpa".equals(mode), p.file("ChildController") != null, at);
                     assertEquals(
                             !"jpa".equals(mode),
-                            p.log.contains("[Child] @expose gives it no repository, service or controller over mode: " + mode),
+                            p.log.contains(
+                                    "[Child] @expose gives it no repository, service or controller over mode: " + mode),
                             at);
                     assertFalse(p.log.contains("Quiet: @") || p.log.contains("Base: @"), at);
                 }
