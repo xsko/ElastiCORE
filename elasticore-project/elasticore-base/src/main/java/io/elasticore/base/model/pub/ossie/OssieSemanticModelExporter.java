@@ -14,6 +14,7 @@ import io.elasticore.base.model.enums.EnumConstant;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.pub.rules.EntityTable;
 import io.elasticore.base.model.pub.rules.EnumLabelColumns;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.util.ConsoleLog;
@@ -101,6 +102,9 @@ public final class OssieSemanticModelExporter {
     /** The columns each dataset leaves out, with what does: a metric reads none of them. */
     private final IdentityHashMap<Entity, Map<String, String>> leftOutOf =
             new IdentityHashMap<Entity, Map<String, String>>();
+    /** The fields of a JOINED subclass whose columns are in a table above its own, with the entity it extends. */
+    private final IdentityHashMap<Entity, Map<String, Entity>> inParentsTable =
+            new IdentityHashMap<Entity, Map<String, Entity>>();
     /** The datasets whose rows a filter limits: a metric over one says so. */
     private final Set<String> filtered = new HashSet<String>();
     /** Whether a column was left out for @sensitive: the model's instructions then say so. */
@@ -382,11 +386,15 @@ public final class OssieSemanticModelExporter {
         // What the model says about the entity beside its label: desc:, or the text after " | " (issue 569).
         String described = entity.getMetaInfo().describedAs();
         if (described != null) description = description == null ? described : description + " - " + described;
-        String filter = and(holder.equals(entity) ? null : rowsOf(entity, holder), rowFilter(entity));
-        warnOfParentFilter(entity);
+        String filter = and(holder.equals(entity) ? null : rowsOf(entity, holder), rowFilter(entity, pk));
         if (filter != null) {
             filtered.add(name);
             description = (description == null ? "" : description + " ") + "(rows only where: " + filter + ")";
+        }
+        List<String> apart = inTablesOfTheirOwn(entity);
+        if (!apart.isEmpty()) {
+            description = (description == null ? "" : description + " ") + "(without the rows of " + join(apart, ", ")
+                    + ", each in a table of its own)";
         }
         if (description != null)
             b.append("    description: ").append(yaml(description)).append('\n');
@@ -466,17 +474,56 @@ public final class OssieSemanticModelExporter {
      * The rows of the table the application reads, as the entity's class says:
      * the Hibernate SQLRestriction or Where the DSL hands to it, as in
      * {@code @jpa:Where(clause = "delete_yn = 'N'")}. Read as Hibernate reads
-     * it: on the entity's own class (a parent's is warnOfParentFilter's), and
-     * SQLRestriction over Where. Null when there is none, or when the clause
-     * is not one string literal; that is said.
+     * it: in a hierarchy the filter of the entity it starts with holds for every
+     * entity of it, and one that extends it has none of its own - under each
+     * strategy, from Hibernate 6.4 to 7. Null when there is none. What is not
+     * exported is said.
+     *
+     * @param key the key the dataset is exported with
      */
-    private String rowFilter(Entity entity) {
+    private String rowFilter(Entity entity, List<String> key) {
+        String mode = model.getConfig("mode", "jpa");
+        if (RulesConfig.mybatis(mode) || RulesConfig.mongo(mode)) {
+            warnOfFilterNoStatementHas(entity, RulesConfig.mybatis(mode) ? "MyBatis" : "MongoDB");
+            return null;
+        }
+        warnOfParentFilter(entity);
+        Entity root = EntityTable.root(entity, model, ctx);
+        if (root.equals(entity)) return clauseOf(entity, entity);
+        String self = entity.getIdentity().getName();
+        for (Matcher a : rowFilterAnnotations(entity)) {
+            warn("[ossie] " + self + ": @" + a.group(1) + "(" + a.group(2) + ") is not exported - Hibernate takes the"
+                    + " row filter of a hierarchy from the entity it starts with, "
+                    + root.getIdentity().getName() + ", and reads none on " + self + ".");
+        }
+        String clause = clauseOf(root, entity);
+        if (clause == null || !"JOINED".equals(EntityTable.strategy(root))) return clause;
+        // The columns the clause names are in the table of the entity above, which this dataset is not over.
+        String above = table(root, models.containsKey(root) ? models.get(root) : model);
+        if (key.isEmpty()) {
+            warn("[ossie] " + self + ": the row filter of "
+                    + root.getIdentity().getName() + ", " + clause + ", reads the table " + above
+                    + ", and without " + self + "'s key nothing joins the two - it is left out of the dataset.");
+            return null;
+        }
+        List<String> columns = new ArrayList<String>();
+        for (String column : key) columns.add(OssieSql.column(column));
+        String joined = join(columns, ", ");
+        return (columns.size() == 1 ? joined : "(" + joined + ")") + " IN (SELECT " + joined + " FROM "
+                + OssieSql.table(above) + " WHERE " + clause + ")";
+    }
+
+    /** The clause on the class of an entity, SQLRestriction over Where; none, and said, where it is not one literal. */
+    private String clauseOf(Entity entity, Entity dataset) {
         Map<String, String> clauses = new TreeMap<String, String>();
         for (Matcher a : rowFilterAnnotations(entity)) {
             Matcher literal = LITERAL.matcher(a.group(2));
             if (!literal.matches()) {
-                warn("[ossie] " + entity.getIdentity().getName() + ": @" + a.group(1) + "(" + a.group(2)
-                        + ") is not one string literal - its row filter is left out of the dataset.");
+                String of = entity.equals(dataset)
+                        ? ""
+                        : " of " + entity.getIdentity().getName();
+                warn("[ossie] " + dataset.getIdentity().getName() + ": @" + a.group(1) + "(" + a.group(2) + ")" + of
+                        + " is not one string literal - its row filter is left out of the dataset.");
                 continue;
             }
             // The SQL the literal holds: a quote or a backslash in it is escaped in Java.
@@ -500,20 +547,34 @@ public final class OssieSemanticModelExporter {
     }
 
     /**
-     * Hibernate reads a parent's filter for its children only when the parent
+     * Hibernate reads the filter of a plain abstract parent only when the parent
      * is an entity, and the code generated from this model decides that: 2.x
-     * writes an @abstract with a key or a @discriminator as one, and anything
+     * writes one with a key or a discriminator as an entity, and anything
      * else as a MappedSuperclass, whose filter filters nothing. The export does
      * not guess; it says so.
      */
     private void warnOfParentFilter(Entity entity) {
         for (Entity parent : EntityTable.above(entity, model, ctx)) {
-            if (rowFilterAnnotations(parent).isEmpty()) continue;
+            if (!EntityTable.isFrame(parent) || rowFilterAnnotations(parent).isEmpty()) continue;
             String self = entity.getIdentity().getName();
             String of = parent.getIdentity().getName();
             warn("[ossie] " + self + ": its parent " + of + " has a row filter on its class,"
                     + " which Hibernate applies to " + self + " only if " + of + " is written as an entity,"
                     + " not as a MappedSuperclass - it is not exported for " + self + ".");
+            return;
+        }
+    }
+
+    /** Over MyBatis and MongoDB no statement has Hibernate's filter: the rows it hides are read. */
+    private void warnOfFilterNoStatementHas(Entity entity, String store) {
+        List<Entity> all = new ArrayList<Entity>(Collections.singletonList(entity));
+        all.addAll(EntityTable.above(entity, model, ctx));
+        for (Entity at : all) {
+            if (rowFilterAnnotations(at).isEmpty()) continue;
+            String of =
+                    at.equals(entity) ? "" : " its parent " + at.getIdentity().getName() + " has";
+            warn("[ossie] " + entity.getIdentity().getName() + ": the row filter" + of + " on its class is"
+                    + " Hibernate's, and the code over " + store + " reads every row - it is not exported.");
             return;
         }
     }
@@ -524,26 +585,44 @@ public final class OssieSemanticModelExporter {
      * entity it extends; the other columns are in the tables above it. Elsewhere, all of them.
      */
     private List<Field> inItsTable(Entity entity, List<Field> all) {
-        java.util.Set<String> own = new java.util.HashSet<String>();
+        // What each entity of the chain declares is in its table, with the frames between it and the next.
+        Map<String, Entity> tableOf = new LinkedHashMap<String, Entity>();
+        Entity holder = entity;
         Entity above = null;
         List<Entity> chain = new ArrayList<Entity>(Collections.singletonList(entity));
         chain.addAll(EntityTable.above(entity, model, ctx));
         for (Entity at : chain) {
             if (!at.equals(entity) && !EntityTable.isFrame(at)) {
-                above = at;
-                break;
+                holder = at;
+                if (above == null) above = at;
             }
-            io.elasticore.base.model.ModelComponentItems<Field> items = at.getItems();
-            for (int i = 0; items != null && i < items.size(); i++)
-                own.add(items.get(i).getName());
+            ModelComponentItems<Field> items = at.getItems();
+            for (int i = 0; items != null && i < items.size(); i++) {
+                String name = items.get(i).getName();
+                if (!tableOf.containsKey(name)) tableOf.put(name, holder);
+            }
         }
         // JOINED is said by the topmost entity of the hierarchy (@jpa:Inheritance).
         if (above == null || !"JOINED".equals(EntityTable.strategy(EntityTable.root(above, model, ctx)))) return all;
         List<Field> out = new ArrayList<Field>();
+        Map<String, Entity> elsewhere = new LinkedHashMap<String, Entity>();
         for (Field f : all) {
-            if (own.contains(f.getName()) || isKey(f)) out.add(f);
+            Entity in = tableOf.get(f.getName());
+            if (entity.equals(in) || isKey(f)) out.add(f);
+            else elsewhere.put(f.getName(), in == null ? above : in);
         }
+        inParentsTable.put(entity, elsewhere);
         return out;
+    }
+
+    /** Under TABLE_PER_CLASS, the entities that extend this one: the application reads theirs as its rows too. */
+    private List<String> inTablesOfTheirOwn(Entity entity) {
+        List<String> found = new ArrayList<String>();
+        if (!"TABLE_PER_CLASS".equals(EntityTable.strategy(EntityTable.root(entity, model, ctx)))) return found;
+        for (Entity other : models.keySet()) {
+            if (EntityTable.above(other, model, ctx).contains(entity)) found.add(datasetNames.get(other));
+        }
+        return found;
     }
 
     /** The conditions both, or the one there is. */
@@ -1266,11 +1345,27 @@ public final class OssieSemanticModelExporter {
             public String column(String entity, String field) {
                 Field f = field(entity, field);
                 if (f == null || f.getTypeInfo().isList()) return null;
+                if (parentWith(entity, field) != null) return null;
                 // Only what the dataset exports: no transient, password, write-only or @sensitive column.
                 if (f.hasAnnotation("transient") || leftOut(f)) return null;
                 if (leftOutBy(columnOf(f), leftOutOf.get(entity(entity))) != null) return null;
                 if (!f.getTypeInfo().isBaseType() && enumOf(f) == null) return null;
                 return OssieSql.column(columnOf(f));
+            }
+
+            @Override
+            public String noColumn(String entity, String field) {
+                Entity parent = parentWith(entity, field);
+                if (parent == null) return OssieMetrics.Model.super.noColumn(entity, field);
+                String of = parent.getIdentity().getName();
+                return entity + "." + field + " is a column of " + of + "'s table and not of " + entity
+                        + "'s (JOINED), and a metric reads the one table of its dataset"
+                        + (isTable(parent) ? " - write " + of + "." + field : "");
+            }
+
+            private Entity parentWith(String entity, String field) {
+                Map<String, Entity> elsewhere = inParentsTable.get(entity(entity));
+                return elsewhere == null ? null : elsewhere.get(field);
             }
 
             public String datatype(String entity, String field) {

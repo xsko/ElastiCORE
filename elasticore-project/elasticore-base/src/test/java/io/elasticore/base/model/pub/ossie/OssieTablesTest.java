@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.ossie;
 
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.exportOf;
+import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.exportOver;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.extension;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.list;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.named;
@@ -133,7 +134,7 @@ public class OssieTablesTest {
                         "    fields:",
                         "      crane: string(20) @unique",
                         "  Huge:",
-                        "    meta: entity @extend(Heavy) @rollup @jpa:SQLRestriction(\"gone = 0\")",
+                        "    meta: entity @extend(Heavy) @rollup",
                         "    fields:",
                         "      gone: int",
                         "  Loose:",
@@ -158,7 +159,7 @@ public class OssieTablesTest {
 
         Map<String, Object> huge = named(datasets, "Huge");
         assertEquals("goods", huge.get("source"));
-        assertEquals("dtype = 'Huge' AND (gone = 0)", extension(huge).get("row_filter"));
+        assertEquals("dtype = 'Huge'", extension(huge).get("row_filter"));
         assertEquals("goods", named(datasets, "Loose").get("source"));
         assertEquals("dtype = 'it''s'", extension(named(datasets, "Loose")).get("row_filter"));
     }
@@ -233,6 +234,168 @@ public class OssieTablesTest {
         Map<String, Object> heavy = named(list(parse(out[0]), "datasets"), "Heavy");
         assertEquals("heavy", heavy.get("source"));
         assertFalse(extension(heavy).containsKey("row_filter"), out[0]);
+    }
+
+    // ---- a row filter in a hierarchy ----------------------------------------------------
+
+    /** A hierarchy kept that way: a root with a filter, an entity that extends it, and one with a filter of its own. */
+    private static String filtered(String strategy) {
+        return model(
+                "  Doc:",
+                "    meta: entity @jpa:Inheritance(strategy = InheritanceType." + strategy + ")"
+                        + " @jpa:SQLRestriction(\"gone = 0\")",
+                "    fields:",
+                "      docId: long @id @sequence",
+                "      size: int",
+                "      gone: int",
+                "  Letter:",
+                "    meta: entity @extend(Doc) @rollup",
+                "    fields:",
+                "      stamps: int",
+                "  Memo:",
+                "    meta: entity @extend(Letter) @rollup @jpa:Where(clause = \"pages > 1\")",
+                "    fields:",
+                "      pages: int",
+                "metrics:",
+                "  letterStamps: sum(Letter.stamps)",
+                "  memoSize: sum(Memo.size)",
+                "  memoStamps: sum(Memo.pages) where stamps > 1");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "SINGLE_TABLE | dtype IN ('Letter', 'Memo') AND (gone = 0) | dtype = 'Memo' AND (gone = 0)",
+                "TABLE_PER_CLASS | gone = 0 | gone = 0",
+                "JOINED | doc_id IN (SELECT doc_id FROM doc WHERE gone = 0) | doc_id IN (SELECT doc_id FROM doc WHERE"
+                        + " gone = 0)",
+            })
+    @DisplayName("the filter of the entity a hierarchy starts with is that of each entity in it, and no other's is")
+    public void aHierarchyHasTheFilterOfItsRoot(String strategy, String letter, String memo) throws Exception {
+        String[] out = exportOf("layered", "shop", filtered(strategy));
+        List<Map<String, Object>> datasets = list(parse(out[0]), "datasets");
+        assertEquals("gone = 0", extension(named(datasets, "Doc")).get("row_filter"));
+        assertEquals(letter, extension(named(datasets, "Letter")).get("row_filter"));
+        assertEquals(memo, extension(named(datasets, "Memo")).get("row_filter"));
+        assertEquals(
+                true,
+                extension(named(list(named(datasets, "Letter"), "metrics"), "letterStamps"))
+                        .get("dataset_row_filter"));
+        assertTrue(
+                out[1].contains("[ossie] Memo: @Where(clause = \"pages > 1\") is not exported - Hibernate takes the row"
+                        + " filter of a hierarchy from the entity it starts with, Doc, and reads none on Memo."),
+                out[1]);
+        assertFalse(out[1].contains("is written as an entity"), "Doc and Letter are entities: " + out[1]);
+        assertEquals("(rows only where: " + memo + ")", named(datasets, "Memo").get("description"));
+        assertEquals(
+                "(rows only where: gone = 0)"
+                        + (strategy.equals("TABLE_PER_CLASS")
+                                ? " (without the rows of Letter, Memo, each in a table of its own)"
+                                : ""),
+                named(datasets, "Doc").get("description"));
+    }
+
+    @Test
+    @DisplayName("a metric on a column of a JOINED parent's table is left out, and the entity that has it is named")
+    public void aMetricReadsTheTableOfItsDataset() throws Exception {
+        String[] out = exportOf("layered", "shop", filtered("JOINED"));
+        List<Map<String, Object>> datasets = list(parse(out[0]), "datasets");
+        assertEquals(Arrays.asList("stamps", "doc_id"), names(list(named(datasets, "Letter"), "fields")));
+        assertTrue(list(named(datasets, "Memo"), "metrics").isEmpty(), out[0]);
+        String why = "'s (JOINED), and a metric reads the one table of its dataset - write ";
+        assertTrue(
+                out[1].contains("[ossie] [shop] metric memoSize: Memo.size is a column of Doc's table and not of Memo"
+                        + why + "Doc.size; it is left out."),
+                out[1]);
+        assertTrue(
+                out[1].contains("metric memoStamps: Memo.stamps is a column of Letter's table and not of Memo" + why
+                        + "Letter.stamps; it is left out."),
+                out[1]);
+
+        // In one table each entity has every column.
+        String[] single = exportOf("layered", "shop", filtered("SINGLE_TABLE"));
+        assertEquals(
+                Arrays.asList("memoSize", "memoStamps"),
+                names(list(named(list(parse(single[0]), "datasets"), "Memo"), "metrics")));
+    }
+
+    @Test
+    @DisplayName("the filter of an @abstract(entity) and a composite key: the rows the two tables share by the key")
+    public void aFilterInAnotherTableIsReachedByTheKey() throws Exception {
+        String[] out = exportOf(
+                "layered",
+                "shop",
+                model(
+                        "  Doc:",
+                        "    meta: entity @abstract(entity) @table(docs) @jpa:Inheritance(strategy ="
+                                + " InheritanceType.JOINED) @jpa:Where(clause = \"gone = 0\")",
+                        "    fields:",
+                        "      area: string(5) @id",
+                        "      no: int @id",
+                        "      gone: int",
+                        "  Letter:",
+                        "    meta: entity @extend(Doc)",
+                        "    fields:",
+                        "      stamps: int",
+                        "  Open:",
+                        "    meta: entity @abstract(entity) @jpa:Inheritance(strategy = InheritanceType.JOINED)"
+                                + " @jpa:Where(clause = Filters.LIVE)",
+                        "    fields:",
+                        "      openId: long @id @sequence",
+                        "  Bill:",
+                        "    meta: entity @extend(Open)",
+                        "    fields:",
+                        "      total: int",
+                        "metrics:",
+                        "  gone: sum(Letter.gone)"));
+        List<Map<String, Object>> datasets = list(parse(out[0]), "datasets");
+        assertEquals(
+                "(area, no) IN (SELECT area, no FROM docs WHERE gone = 0)",
+                extension(named(datasets, "Letter")).get("row_filter"));
+        assertFalse(extension(named(datasets, "Bill")).containsKey("row_filter"), out[0]);
+        assertTrue(
+                out[1].contains("[ossie] Bill: @Where(clause = Filters.LIVE) of Open is not one string literal"),
+                out[1]);
+        // Doc has no dataset to take the field of.
+        assertTrue(
+                out[1].contains(
+                        "Letter.gone is a column of Doc's table and not of Letter's (JOINED), and a metric reads"
+                                + " the one table of its dataset; it is left out."),
+                out[1]);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"mybatis,MyBatis", "mongo,MongoDB"})
+    @DisplayName("over MyBatis and MongoDB no statement has Hibernate's filter: it is not exported, and that is said")
+    public void aFilterNobodyReadsIsNotExported(String mode, String store) throws Exception {
+        String[] out = exportOver(
+                mode,
+                "shop",
+                model(
+                        "  Note:",
+                        "    meta: entity @jpa:Where(clause = \"hidden = 0\")",
+                        "    fields:",
+                        "      noteId: string(20) @id",
+                        "      hidden: int",
+                        "  Kept:",
+                        "    meta: entity @abstract @jpa:Where(clause = \"gone = 0\")",
+                        "    fields:",
+                        "      gone: int",
+                        "  Card:",
+                        "    meta: entity @extend(Kept)",
+                        "    fields:",
+                        "      cardId: string(20) @id",
+                        "  Free:",
+                        "    meta: entity",
+                        "    fields:",
+                        "      freeId: string(20) @id"));
+        assertFalse(out[0].contains("row_filter") || out[0].contains("rows only where"), out[0]);
+        String why =
+                " on its class is Hibernate's, and the code over " + store + " reads every row - it is not exported.";
+        assertTrue(out[1].contains("[ossie] Note: the row filter" + why), out[1]);
+        assertTrue(out[1].contains("[ossie] Card: the row filter its parent Kept has" + why), out[1]);
+        assertFalse(out[1].contains("[ossie] Free"), out[1]);
     }
 
     // ---- the key ---------------------------------------------------------------------

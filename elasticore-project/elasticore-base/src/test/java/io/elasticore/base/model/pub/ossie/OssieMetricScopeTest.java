@@ -347,6 +347,15 @@ public class OssieMetricScopeTest {
 
     /** As export, of the code of that architecture: layered or hexagonal. */
     static String[] exportOf(String architecture, String... domains) throws Exception {
+        return export(architecture, "jpa", domains);
+    }
+
+    /** As export, of the layered code over that store: mybatis or mongo. */
+    static String[] exportOver(String mode, String... domains) throws Exception {
+        return export("layered", mode, domains);
+    }
+
+    private static String[] export(String architecture, String mode, String[] domains) throws Exception {
         File project = Files.createTempDirectory("elcore-ossie-scope").toFile();
         for (int i = 0; i < domains.length; i += 2) {
             File dir = new File(project, "src/main/resources/blueprint/" + domains[i]);
@@ -358,7 +367,7 @@ public class OssieMetricScopeTest {
                     "  config:",
                     "    domainName: " + domains[i],
                     "    framework: springboot",
-                    "    mode: jpa",
+                    "    mode: " + mode,
                     "    j2ee: jakarta",
                     "    publisher:",
                     "layered".equals(architecture)

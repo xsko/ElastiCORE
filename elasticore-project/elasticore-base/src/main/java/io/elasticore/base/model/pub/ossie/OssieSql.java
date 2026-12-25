@@ -60,6 +60,12 @@ final class OssieSql {
         return "\"" + bare.replace("\"", "\"\"") + "\"";
     }
 
+    /** A table in a query, "schema.table" too: each part as a column is. */
+    static String table(String name) {
+        int dot = name.indexOf('.');
+        return dot < 0 ? column(name) : column(name.substring(0, dot)) + "." + column(name.substring(dot + 1));
+    }
+
     /** Whether the expression stays inside the Ossie language: no query word outside its string literals. */
     static boolean portable(String sql) {
         if (sql == null) return true;
