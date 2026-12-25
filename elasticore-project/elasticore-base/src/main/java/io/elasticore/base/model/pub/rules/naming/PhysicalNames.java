@@ -381,7 +381,8 @@ public final class PhysicalNames {
         if (target == null && !codes && !plain) return;
         if ((target != null || plain) && !holdsKey(f)) return;
         if (!hasTable(e)) {
-            sayCollection(place(e, f), e);
+            // The rows a value refers to are named in each place it is held (nameCollectionsIn).
+            if (!refersToRows(f) || !aboveValuesAlone(e)) sayCollection(place(e, f), e);
             return;
         }
         Field key = keyOf(e);
@@ -449,8 +450,28 @@ public final class PhysicalNames {
         String message = place + ": the table of a collection of "
                 + (frame(e) ? "an @abstract class" : "a @rollup entity")
                 + " keeps the names JPA gives it and its columns, not the dictionary's - declare the collection on"
-                + (frame(e) ? " the entities that extend it" : " the parent") + " where they matter";
+                + (!frame(e)
+                        ? " the parent"
+                        : aboveValuesAlone(e) ? " the entity that holds the value" : " the entities that extend it")
+                + " where they matter";
         if (said.add(message)) ConsoleLog.storeLog("DSL_WARN", message);
+    }
+
+    /** Whether value objects take over what an @abstract class declares, and no entity does. */
+    private boolean aboveValuesAlone(Entity frame) {
+        boolean values = false;
+        for (Entity e : entities.values()) {
+            if (e == null || frame(e)) continue;
+            boolean below = false;
+            Entity at = parentOf(e);
+            for (int i = 0; at != null && !below && i < 50; i++) {
+                below = nameOf(at).equals(nameOf(frame));
+                at = parentOf(at);
+            }
+            if (below && !embeddable(e)) return false;
+            values |= below;
+        }
+        return values;
     }
 
     /**

@@ -2154,7 +2154,7 @@ defaults:                  # what a name that ends in no class word gets from it
 - **Everything reads the same names**: the JPA annotations or `orm.xml`, the mapper XML, the DDL and migrations, `schema.yml`, the diagrams
   and the semantic model. Also named: the prefix of `@embedded(ship)`, and the table of a `@ManyToMany`, a list of codes or
   one of value objects (the owner's table, then the field). An audit table is named after its table (`pl_quot_aud`). The outbox and `revinfo` keep their own names, and so does
-  the table of a collection declared in an `@abstract` class or a `@rollup` entity: a DSL warning says so.
+  the table of a collection declared in an `@abstract` class or a `@rollup` entity: a DSL warning says so. Of the lists a value object has, those of references are named.
 - **`@table` and `@column` win.** An `@Index` names the fields (`columnList="phoneNumber"`) or the columns as they are without a
   dictionary (`phone_number`). SQL you write yourself (`@formula`, a native query) has to use the names of the database.
 - **`unknownWord`**: `fail` stops the build and lists every field with its missing words in one run. With `warn` such a name stays whole,

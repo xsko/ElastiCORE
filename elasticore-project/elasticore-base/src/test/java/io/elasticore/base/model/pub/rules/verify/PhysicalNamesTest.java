@@ -903,6 +903,41 @@ public class PhysicalNamesTest {
     }
 
     @Test
+    @DisplayName(
+            "of an @abstract class above a value object the dictionary names the lists of references, and the build says the others")
+    public void theCollectionsAboveAValue() throws Exception {
+        naming(WORDS);
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String model = "entity:\n  Line:\n    meta: entity @abstract\n    fields:\n      roles: List<UserRole>\n"
+                + "      tags: List<Tag> @ManyToMany\n"
+                + "  Tag:\n    meta: entity @root\n    fields:\n      tagId: long @id @sequence\n"
+                + "  Place:\n    meta: entity @embeddable @extend(Line)\n    fields:\n      city: string(20)\n"
+                + "  Product:\n    meta: entity @root @expose(20) @access(*=public)\n    fields:\n"
+                + "      productId: long @id @sequence\n      home: Place @embedded(home)\n%s" + ENUM;
+        String above =
+                "Line.%s: the table of a collection of an @abstract class keeps the names JPA gives it and its columns,"
+                        + " not the dictionary's - declare the collection on the ";
+        String tags = String.format(above, "tags");
+        String roles = String.format(above, "roles");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", String.format(model, ""))) {
+            assertTrue(p.log.contains(roles + "entity that holds the value where they matter"), p.log);
+            assertFalse(p.log.contains(tags), p.log);
+            String ddl = p.named("schema-h2.sql");
+            assertTrue(
+                    ddl.replaceAll("\\s+", " ")
+                            .contains("CREATE TABLE cr_prdt_tag ( prdt_id BIGINT NOT NULL, tag_id BIGINT NOT NULL )"),
+                    ddl);
+        }
+        // An entity that takes them over too has a table of its own for each.
+        String policy =
+                "  Policy:\n    meta: entity @root @extend(Line)\n    fields:\n      policyId: long @id @sequence\n";
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", String.format(model, policy))) {
+            for (String list : new String[] {tags, roles})
+                assertTrue(p.log.contains(list + "entities that extend it where they matter"), p.log);
+        }
+    }
+
+    @Test
     @DisplayName("a MongoDB domain keeps the names of the model, and says so")
     public void mongoKeepsItsNames() throws Exception {
         String model = "entity:\n  PolicyQuote:\n    meta: entity @root @expose(20) @access(*=public)\n    fields:\n"
