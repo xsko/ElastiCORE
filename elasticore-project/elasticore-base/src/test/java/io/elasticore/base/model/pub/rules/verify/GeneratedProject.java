@@ -125,7 +125,7 @@ final class GeneratedProject implements AutoCloseable {
             }
             SourceCode.resetWarnings();
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
-            int code = RulesGenRunner.run(new String[0]);
+            int code = CheckedRun.run();
             List<String> failures = ModelCheck.failures();
             String log = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
             return new GeneratedProject(project, architecture, language, code, log, failures);
