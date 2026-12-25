@@ -752,9 +752,10 @@ public class JpaEntityBaseRules implements CodeRules {
                 // stays raw to keep byte-identical output.
                 .ensure(AnnoCode.raw(
                         String.format(JPA, "ElementCollection"), "@ElementCollection( fetch = FetchType.EAGER)"));
-        // One table by the name of a class several entities have in their rows would be the table of them all, and a
-        // foreign key to each refuses every row: without the name JPA gives each entity its own.
-        if (ctx(e).compatible() || named != null || !e.inSeveralTables(e.getName())) {
+        // One table by the name of a class that is in several places would be the table of them all. Without the name
+        // JPA
+        // gives each entity its own, and ValueLists names one for each place of a value in an entity.
+        if (ctx(e).compatible() || named != null || !e.inSeveralPlaces(e.getName())) {
             ctx(e).addImport(JPA, "JoinColumn");
             ctx(e).field(f)
                     .ensure(AnnoCode.of(JPA, "CollectionTable")

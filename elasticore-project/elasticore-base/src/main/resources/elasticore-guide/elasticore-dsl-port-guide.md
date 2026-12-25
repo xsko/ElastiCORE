@@ -331,7 +331,9 @@ port:
   value, `description` above, goes in the query.
 - An object is taken apart: its fields are the parts, and they are the fields a form of the same object has (2.2). A `@writeonly` field is sent, a
   `@jsonignore` field and a null are not, and a date, a decimal and an enum are the text a form has. A list is one part for each element, an object
-  inside the object is its JSON (`application/json`), and a file in the object is sent as the file.
+  inside the object is JSON (`application/json`), and a file in the object is sent as the file.
+- The objects inside are the request too, in a form and here: their `@writeonly`, `@password` and `@nooutput` fields are sent as the body's own are. An
+  entity a value object refers to (`clerk: Clerk @ManyToOne`) is not: of it only the key and the plain fields are sent.
 - The part is called as the field is in the DSL, also where `@json(other_name)` gives the field another name in JSON and in a form. The build says so.
 - Of several objects the last one alone is sent. Write `@contentType` on one of them, and each is a part of its own, as below.
 

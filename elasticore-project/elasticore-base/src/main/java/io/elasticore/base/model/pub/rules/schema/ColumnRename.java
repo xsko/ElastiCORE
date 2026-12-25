@@ -167,7 +167,7 @@ public final class ColumnRename {
         return out;
     }
 
-    private static String between(String name, Set<String> there, Collection<String> reserved) {
+    static String between(String name, Set<String> there, Collection<String> reserved) {
         String end = name.equals(name.toUpperCase(Locale.ROOT)) ? "_WAS" : "_was";
         // PostgreSQL cuts a name at 63.
         String out = (name.length() > 55 ? name.substring(0, 55) : name) + end;

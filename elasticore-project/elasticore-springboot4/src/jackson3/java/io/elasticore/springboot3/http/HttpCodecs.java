@@ -14,13 +14,11 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.exc.StreamWriteException;
-import tools.jackson.databind.BeanDescription;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JacksonModule;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectWriter;
-import tools.jackson.databind.SerializationConfig;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.cfg.MapperConfig;
 import tools.jackson.databind.introspect.Annotated;
@@ -30,15 +28,12 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.node.POJONode;
-import tools.jackson.databind.ser.BeanPropertyWriter;
-import tools.jackson.databind.ser.ValueSerializerModifier;
 import tools.jackson.databind.ser.std.StdSerializer;
 import tools.jackson.dataformat.xml.XmlMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -59,10 +54,8 @@ final class HttpCodecs {
      * What a form's fields are read from: the JSON mapper, with WRITE_ONLY read as read-write
      * (WriteOnlyAsReadWrite). The JSON mapper itself, which writes a JSON body, is left as it is.
      */
-    private static final JsonMapper FORM = JSON.rebuild()
-            .annotationIntrospector(new WriteOnlyAsReadWrite())
-            .addModule(new SimpleModule("elasticore-own-fields").setSerializerModifier(new OwnFields()))
-            .build();
+    private static final JsonMapper FORM =
+            JSON.rebuild().annotationIntrospector(new WriteOnlyAsReadWrite()).build();
 
     /** What the parts of a multipart body are read from: the form's mapper, which keeps a file as it is. */
     private static final JsonMapper PARTS =
@@ -92,40 +85,6 @@ final class HttpCodecs {
         public JsonProperty.Access findPropertyAccess(MapperConfig<?> config, Annotated annotated) {
             JsonProperty.Access access = super.findPropertyAccess(config, annotated);
             return access == JsonProperty.Access.WRITE_ONLY ? JsonProperty.Access.READ_WRITE : access;
-        }
-    }
-
-    /**
-     * A WRITE_ONLY property in a request: written where it is the request's own object's, and not in an object inside
-     * that one, which is its JSON.
-     */
-    private static final class OwnField extends BeanPropertyWriter {
-
-        OwnField(BeanPropertyWriter property) {
-            super(property);
-        }
-
-        @Override
-        public void serializeAsProperty(Object bean, JsonGenerator tree, SerializationContext context)
-                throws Exception {
-            if (tree.streamWriteContext().getParent().inRoot()) {
-                super.serializeAsProperty(bean, tree, context);
-            }
-        }
-    }
-
-    private static final class OwnFields extends ValueSerializerModifier {
-
-        @Override
-        public List<BeanPropertyWriter> changeProperties(
-                SerializationConfig config, BeanDescription.Supplier bean, List<BeanPropertyWriter> properties) {
-            properties.replaceAll(property -> {
-                JsonProperty said = property.getAnnotation(JsonProperty.class);
-                return said != null && said.access() == JsonProperty.Access.WRITE_ONLY
-                        ? new OwnField(property)
-                        : property;
-            });
-            return properties;
         }
     }
 

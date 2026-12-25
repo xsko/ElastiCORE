@@ -1243,7 +1243,10 @@ public final class RulesGenRunner {
             EncryptedMethods.check(allModels);
             File last = new File(schemaRootOf(basePath, modulePaths), "schema.yml");
             runner.namedColumns = NamedColumns.read(allModels, last.isFile() ? readText(last) : null);
-            if (!runner.namedColumns.renames().isEmpty()) runner.findHistories(loader);
+            boolean lists = ListTables.any(allModels);
+            if (lists || !runner.namedColumns.renames().isEmpty()) runner.findHistories(loader);
+            // Before a class is written over: the names the last build gave the tables of lists.
+            if (lists) runner.listsBefore = ListTables.of(runner.rootsWithSources(basePath));
             runner.enumCodes = EnumKeys.codes(allModels);
         }
         // After the context map, which reads the model as the DSL wrote it. The naming dictionary first: the
@@ -1472,6 +1475,7 @@ public final class RulesGenRunner {
         }
         runner.sayRenamedColumns(new File(schemaRootOf(basePath, modulePaths), "schema.yml"), written);
         if (runner.succeeded()) runner.sayEnumKeys();
+        runner.sayRenamedLists(basePath);
         final BlueprintLoader all = loader;
         final String base = basePath;
         final String modules = modulePaths;
@@ -1823,6 +1827,35 @@ public final class RulesGenRunner {
         } finally {
             deleteTree(overlay);
         }
+    }
+
+    /** The tables of the lists as the classes of the last build have them; null where no list can have moved. */
+    private Map<String, io.elasticore.base.model.pub.rules.schema.Table> listsBefore;
+
+    private java.util.Set<String> rootsWithSources(String basePath) {
+        java.util.Set<String> roots = new java.util.LinkedHashSet<String>();
+        roots.add(basePath);
+        roots.addAll(moduleRoots.values());
+        return roots;
+    }
+
+    /** Said by the build that calls the tables otherwise, and by no later one: its classes have the new names. */
+    private void sayRenamedLists(String basePath) {
+        if (listsBefore == null || listsBefore.isEmpty()) return;
+        java.util.Set<String> migrated = new java.util.HashSet<String>();
+        for (ECoreModel m : histories) {
+            ModelComponentItems<Entity> all = m.getEntityModels().getItems();
+            for (int i = 0; i < all.size(); i++)
+                migrated.add(all.get(i).getIdentity().getName());
+        }
+        List<String> lists =
+                ListTables.changed(listsBefore, ListTables.of(rootsWithSources(basePath)), migrated::contains);
+        if (lists.isEmpty()) return;
+        io.elasticore.base.util.ConsoleLog.printWarn(
+                "[elcore3] This build keeps these lists in tables called otherwise - "
+                        + String.join("; ", lists)
+                        + ". Rename each with its columns in the database before the new code runs, or its"
+                        + " rows are not read (elasticore-migration-guide.md, 3.0 -> 3.1).");
     }
 
     /** Whether the server's code is generated into this project, and not a client of it alone. */
@@ -2519,8 +2552,8 @@ public final class RulesGenRunner {
     /** The value types some entity of the run embeds without requiring them; worked out once, on first use. */
     private java.util.Set<String> optionalEmbeddables;
 
-    /** The classes without a table whose fields the rows of several entities have (SpecFactory.inSeveralTables). */
-    private java.util.Set<String> inSeveralTables;
+    /** The classes without a table that are in more than one place (SpecFactory.inSeveralPlaces). */
+    private java.util.Set<String> inSeveralPlaces;
 
     /** Models already emitted, by identity: the shared context re-offers them. */
     private final java.util.Set<ECoreModel> generatedModels =
@@ -3764,8 +3797,8 @@ public final class RulesGenRunner {
         // the value type's class, whichever domain writes it.
         if (optionalEmbeddables == null) optionalEmbeddables = SpecFactory.optionalEmbeddables(allModels);
         SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
-        if (inSeveralTables == null) inSeveralTables = SpecFactory.inSeveralTables(allModels);
-        SpecFactory.knownInSeveralTables(spec, inSeveralTables);
+        if (inSeveralPlaces == null) inSeveralPlaces = SpecFactory.inSeveralPlaces(allModels);
+        SpecFactory.knownInSeveralPlaces(spec, inSeveralPlaces);
         SpecFactory.registerParentReferencing(spec, model, allModels);
         return spec;
     }

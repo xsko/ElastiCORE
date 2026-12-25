@@ -170,6 +170,14 @@ public enum Database {
         return "ALTER TABLE " + table + " DROP COLUMN " + column;
     }
 
+    /** The table under another name, in the schema it is in: its rows stay, and its keys keep the names they have. */
+    public String renameTable(String table, String name) {
+        String bare = name.substring(name.lastIndexOf('.') + 1);
+        return this == SQLSERVER
+                ? "EXEC sp_rename '" + table + "', '" + bare + "'"
+                : "ALTER TABLE " + table + " RENAME TO " + bare;
+    }
+
     /** The column under another name: its values, its type and its NOT NULL stay. */
     public String renameColumn(String table, String column, String name) {
         switch (this) {

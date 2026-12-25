@@ -601,16 +601,16 @@ public final class EntitySpec {
         return ofEntityAbove.contains(field);
     }
 
-    private final java.util.Set<String> inSeveralTables = new java.util.HashSet<String>();
+    private final java.util.Set<String> inSeveralPlaces = new java.util.HashSet<String>();
 
-    /** Registers a class without a table - a value object, an @abstract one - that the rows of several entities have. */
-    public EntitySpec knownInSeveralTables(String className) {
-        inSeveralTables.add(className);
+    /** Registers a class without a table - a value object, an @abstract one - that is in more than one place. */
+    public EntitySpec knownInSeveralPlaces(String className) {
+        inSeveralPlaces.add(className);
         return this;
     }
 
-    public boolean inSeveralTables(String className) {
-        return inSeveralTables.contains(className);
+    public boolean inSeveralPlaces(String className) {
+        return inSeveralPlaces.contains(className);
     }
 
     /** Declares a business command; its parameters are parsed like fields. */

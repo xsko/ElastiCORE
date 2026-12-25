@@ -1497,6 +1497,288 @@ public class DdlMigrationTest {
         assertFalse(change.contains("DROP COLUMN"), change);
     }
 
+    /** A list in a class the entities take over, and one in a value object: %s is what more the model has. */
+    private static String lists(String store, String more) {
+        return String.join(
+                        "\n",
+                        "enumeration:",
+                        "  Role:",
+                        "    meta: enum @db(code)",
+                        "    fields:",
+                        "      code: string(3)",
+                        "    enum:",
+                        "      ADMIN: ADM",
+                        "entity:",
+                        "  Clerk:",
+                        "    meta: entity @expose(20)",
+                        "    fields:",
+                        "      clerkId: long @id @sequence",
+                        "      name: string(20)",
+                        "  Frame:",
+                        "    meta: entity @abstract",
+                        "    fields:",
+                        "      grades: List<Role>",
+                        "  Place:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      city: string(20)",
+                        "      helpers: List<Clerk> @ManyToMany",
+                        "      roles: List<Role>",
+                        "  Store:",
+                        "    meta: entity @expose(20) @audited" + (store.contains("Frame") ? " @extend(Frame)" : ""),
+                        "    fields:",
+                        "      storeId: long @id @sequence",
+                        "      name: string(20)")
+                + "\n" + store.replace("Frame\n", "") + more;
+    }
+
+    private static String desk(String extend, String fields) {
+        return "  Desk:\n    meta: entity @expose(20)" + extend + "\n    fields:\n      deskId: long @id @sequence\n"
+                + fields;
+    }
+
+    private static List<String> rows(Connection c, String table) throws Exception {
+        List<String> out = new ArrayList<String>();
+        try (Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery("SELECT * FROM " + table)) {
+            int n = rs.getMetaData().getColumnCount();
+            while (rs.next()) {
+                StringBuilder row = new StringBuilder();
+                for (int i = 1; i <= n; i++) row.append(i > 1 ? " " : "").append(rs.getString(i));
+                out.add(row.toString());
+            }
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    /**
+     * The table of a list is named after the class that declares it, or the entity, and otherwise once the class is in a
+     * second place: the rows were the first one's, and stay its own. There and back again.
+     */
+    @Test
+    public void theRowsOfAListGoWithItsTable() throws Exception {
+        String home = "      home: Place @embedded(home)\n";
+        String work = "      work: Place @embedded(work)\n";
+        String[][] steps = {
+            // the model before, the model after, the tables with the rows before and after
+            {lists("Frame\n", ""), lists("Frame\n", desk(" @extend(Frame)", "")), "frame_grades", "store_grades"},
+            {lists(home, ""), lists(home, desk("", home)), "place_roles", "store_roles"},
+            {lists(home, ""), lists(home, desk("", home)), "store_helpers", "store_helpers"},
+            {lists(home, ""), lists(home + work, ""), "store_helpers", "store_home_helpers"},
+            {lists(home, ""), lists(home + work, ""), "place_roles", "store_home_roles"},
+            // The entity takes a list of the name itself: the value's gives way, and takes its rows along.
+            {
+                lists(home, ""),
+                lists(home + "      helpers: List<Clerk> @ManyToMany\n", ""),
+                "store_helpers",
+                "store_home_helpers"
+            },
+        };
+        System.setProperty(DdlConfig.DATABASES, "h2,postgresql,oracle,sqlserver");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        for (String[] step : steps) {
+            for (boolean older : new boolean[] {false, true}) {
+                // What a state of before does not say is whose the rows are where the entity has both.
+                if (older && !step[2].startsWith("frame") && !step[3].equals("store_roles")) continue;
+                File project = project(step[0], "jpa");
+                System.setProperty("elasticore.ddl.now", "20260101000000");
+                run(project);
+                File state = state(project);
+                String said = read(state);
+                assertTrue(said.contains("\"list\" : \""), said);
+                if (older)
+                    Files.write(
+                            state.toPath(),
+                            said.replaceAll("(?m)^ *\"list\" : .*\\R", "").getBytes(StandardCharsets.UTF_8));
+                String change = change(project, step[1], "20260102000000");
+                try (Connection c = DriverManager.getConnection("jdbc:h2:mem:lists" + System.nanoTime())) {
+                    execute(c, read(new File(project, "src/main/resources/db/migration/h2/" + migrations(project)[0])));
+                    try (Statement st = c.createStatement()) {
+                        st.execute("INSERT INTO clerk (name) VALUES ('a')");
+                        st.execute("INSERT INTO store (name) VALUES ('s')");
+                        st.execute("INSERT INTO " + step[2] + " VALUES (1, "
+                                + (step[2].endsWith("helpers") ? "1" : "'ADM'") + ")");
+                    }
+                    List<String> had = rows(c, step[2]);
+                    assertEquals(1, had.size());
+                    execute(c, change);
+                    assertEquals(had, rows(c, step[3]), change);
+                    // The database is the one the model makes new.
+                    try (Connection now = DriverManager.getConnection("jdbc:h2:mem:now" + System.nanoTime())) {
+                        execute(now, read(new File(project, "src/main/resources/db/schema-h2.sql")));
+                        assertEquals(columns(now), columns(c), change);
+                    }
+                    if (!step[2].equals(step[3])) {
+                        assertTrue(change.contains("ALTER TABLE " + step[2] + " RENAME TO " + step[3] + ";"), change);
+                        assertFalse(change.contains("DROP TABLE " + step[2]), change);
+                        assertTrue(
+                                change.contains("ALTER TABLE " + step[2] + "_aud RENAME TO " + step[3] + "_aud;"),
+                                change);
+                        String file = migrations(project)[1];
+                        String sqlServer = read(new File(project, "src/main/resources/db/migration/sqlserver/" + file));
+                        assertTrue(
+                                sqlServer.contains("EXEC sp_rename '" + step[2] + "', '" + step[3] + "';"), sqlServer);
+                        for (String db : new String[] {"postgresql", "oracle"}) {
+                            String other =
+                                    read(new File(project, "src/main/resources/db/migration/" + db + "/" + file));
+                            assertTrue(other.contains("ALTER TABLE " + step[2] + " RENAME TO " + step[3] + ";"), other);
+                        }
+                    }
+                    if (older) continue;
+                    String back = change(project, step[0], "20260103000000");
+                    execute(c, back);
+                    assertEquals(had, rows(c, step[2]), back);
+                    // The entity's own list was beside it by that name: out of the way, and its rows are kept.
+                    if (step[1].contains(
+                            "storeId: long @id @sequence\n      name: string(20)\n" + home + "      helpers"))
+                        assertTrue(back.contains("ALTER TABLE store_helpers RENAME TO store_helpers_was;"), back);
+                }
+            }
+        }
+    }
+
+    /**
+     * A table whose name another list takes is out of the way first: lists that change names with one another, and one the
+     * model has no more, whose rows are kept. The rows follow each list.
+     */
+    @Test
+    public void aTableWhoseNameAnotherListTakesIsOutOfTheWay() throws Exception {
+        String place = "      %s: Place @embedded(%s)\n";
+        String home = String.format(place, "home", "home");
+        String three = home + String.format(place, "work", "work") + String.format(place, "yard", "yard");
+        String[][] steps = {
+            // the model before and after, the rows before (table, clerk) and where they are after
+            {
+                lists(home + String.format(place, "work", "work"), ""),
+                lists(String.format(place, "home", "work") + String.format(place, "work", "home"), ""),
+                "store_home_helpers 1, store_work_helpers 2",
+                "store_work_helpers 1, store_home_helpers 2"
+            },
+            {
+                lists(three, ""),
+                lists(
+                        String.format(place, "home", "work")
+                                + String.format(place, "work", "yard")
+                                + String.format(place, "yard", "home"),
+                        ""),
+                "store_home_helpers 1, store_work_helpers 2, store_yard_helpers 3",
+                "store_work_helpers 1, store_yard_helpers 2, store_home_helpers 3"
+            },
+            {
+                lists(home + "      helpers: List<Clerk> @ManyToMany\n", ""),
+                lists(home, ""),
+                "store_home_helpers 1, store_helpers 2",
+                "store_helpers 1, store_helpers_was 2"
+            },
+        };
+        System.setProperty(DdlConfig.DATABASES, "h2,postgresql,oracle,sqlserver");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        for (String[] step : steps) {
+            File project = project(step[0], "jpa");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            String change = change(project, step[1], "20260102000000");
+            assertTrue(change.contains("_was"), change);
+            assertFalse(change.contains("null"), change);
+            try (Connection c = DriverManager.getConnection("jdbc:h2:mem:aside" + System.nanoTime())) {
+                execute(c, read(new File(project, "src/main/resources/db/migration/h2/" + migrations(project)[0])));
+                try (Statement st = c.createStatement()) {
+                    for (int i = 1; i < 4; i++) st.execute("INSERT INTO clerk (name) VALUES ('c" + i + "')");
+                    st.execute("INSERT INTO store (name) VALUES ('s')");
+                    for (String row : step[2].split(", ")) {
+                        String[] of = row.split(" ");
+                        st.execute("INSERT INTO " + of[0] + " VALUES (1, " + of[1] + ")");
+                    }
+                }
+                execute(c, change);
+                for (String row : step[3].split(", ")) {
+                    String[] of = row.split(" ");
+                    assertEquals(
+                            java.util.Collections.singletonList("1 " + of[1]), rows(c, of[0]), of[0] + "\n" + change);
+                }
+                // The database is the one the model makes new, but for what the model has no more.
+                try (Connection now = DriverManager.getConnection("jdbc:h2:mem:now" + System.nanoTime())) {
+                    execute(now, read(new File(project, "src/main/resources/db/schema-h2.sql")));
+                    List<String> has = columns(c);
+                    has.removeIf(column -> column.contains("_WAS"));
+                    assertEquals(columns(now), has, change);
+                }
+            }
+        }
+    }
+
+    /** One table kept the rows of two entities' lists, and does not say whose each is: the statements are for review. */
+    @Test
+    public void rowsOfTwoOwnersAreCopiedByHand() throws Exception {
+        String both = lists("Frame\n", desk(" @extend(Frame)", ""));
+        File project = project(both, "jpa");
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        // As a release before had it: one table, with a key to each.
+        File state = state(project);
+        String said = read(state).replaceAll("(?m)^ *\"list\" : .*\\R", "");
+        int desk = said.indexOf("\n    \"name\" : \"desk_grades\"");
+        int next = said.indexOf("\n    \"name\" : ", desk + 10);
+        String deskKey = "{\n      \"name\" : \"fk_frame_grades_desk\",\n      \"columns\" : [ \"map_seq\" ],\n"
+                + "      \"table\" : \"desk\",\n      \"referenced\" : [ \"desk_id\" ]\n    }";
+        assertTrue(desk > 0 && next > desk, said);
+        said = said.substring(0, desk) + said.substring(next);
+        said = said.replace("\"store_grades\"", "\"frame_grades\"")
+                .replace("store_store_id", "map_seq")
+                .replace("fk_store_grades_store", "fk_frame_grades_store");
+        int key = said.indexOf("fk_frame_grades_store");
+        int end = said.indexOf("} ]", key);
+        said = said.substring(0, end + 1) + ", " + deskKey + said.substring(end + 1);
+        Files.write(state.toPath(), said.getBytes(StandardCharsets.UTF_8));
+        String change = change(project, both, "20260102000000");
+        assertTrue(
+                change.contains("CREATE TABLE store_grades (") && change.contains("CREATE TABLE desk_grades ("),
+                change);
+        assertTrue(
+                change.contains(
+                        "-- INSERT INTO store_grades (store_store_id, code) SELECT DISTINCT map_seq, code FROM frame_grades"
+                                + " WHERE map_seq IN (SELECT store_id FROM store);"),
+                change);
+        assertTrue(change.contains("-- INSERT INTO desk_grades (desk_desk_id, code) SELECT"), change);
+        assertTrue(
+                change.contains("drop it once its rows are in store_grades and desk_grades")
+                        || change.contains("drop it once its rows are in desk_grades and store_grades"),
+                change);
+        assertFalse(change.contains("RENAME"), change);
+    }
+
+    /** Without migrations the build that calls the table of a list otherwise says so, and no later one. */
+    @Test
+    public void aBuildWithoutMigrationsSaysOnceWhichListHasMoved() throws Exception {
+        String said = "This build keeps these lists in tables called otherwise - ";
+        String one = lists("Frame\n", "");
+        String two = lists("Frame\n", desk(" @extend(Frame)", ""));
+        for (boolean ddl : new boolean[] {false, true}) {
+            if (ddl) System.setProperty(DdlConfig.DATABASES, "h2");
+            File project = project(one, "jpa");
+            assertFalse(run(project).contains(said));
+            assertFalse(run(project).contains(said));
+            model(project, two);
+            String log = run(project);
+            assertTrue(
+                    log.contains(said + "`Store.grades`: `frame_grades` (map_seq, code) is now `store_grades`"
+                            + " (store_store_id, code). Rename each with its columns"),
+                    log);
+            assertFalse(run(project).contains(said));
+            assertFalse(run(project(two, "jpa")).contains(said));
+        }
+        // Where a migration renames it there is nothing to do by hand.
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        File project = project(one, "jpa");
+        run(project);
+        change(project, two, "20260102000000");
+        assertFalse(lastLog.contains(said), lastLog);
+    }
+
     /**
      * A database no migration changes: the build that calls the columns otherwise says so, and no later one. A client's
      * run before it writes schema.yml too, and no column: it leaves the word to the server's.

@@ -1,0 +1,48 @@
+enumeration:
+  Shape:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(3)
+      name: string(20)
+    enum:
+      ROUND:  RND,Round
+      SQUARE: SQR,Square
+
+entity:
+  Nook:
+    meta: entity @embeddable @dto
+    fields:
+      side: string(9)
+
+  Whole:
+    meta: entity @abstract -- a field of every type, each with a rule the value over it says on its getter, for a build to compile
+    fields:
+      wText:   string(20) @readonly
+      wLong:   longtext @readonly
+      wInt:    int @readonly
+      wBig:    long @readonly
+      wFlag:   boolean @readonly
+      wMoney:  money @readonly
+      wRate:   decimal(9.3) @readonly
+      wDay:    date @readonly
+      wAt:     datetime @readonly
+      wTime:   time @readonly
+      wShape:  Shape @readonly
+      wMood:   Mood @readonly
+      wNook:   Nook @embedded(nook) @readonly
+      wTags:   List<string> @jpa:ElementCollection @readonly
+      wShapes: List<Shape> @readonly
+      wNooks:  List<Nook> @readonly
+      wWarden: Warden @ManyToOne
+      wGuards: List<Warden> @ManyToMany
+
+  Part:
+    meta: entity @embeddable @dto @extend(Whole)
+    fields:
+      city: string(9)
+
+  Lot:
+    meta: entity @root @editable @expose(20)
+    fields:
+      lotId: long @id @sequence
+      part:  Part @embedded(part)

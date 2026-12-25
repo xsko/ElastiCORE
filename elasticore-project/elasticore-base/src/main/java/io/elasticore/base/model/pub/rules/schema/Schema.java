@@ -207,7 +207,7 @@ public final class Schema {
                         new Table.ForeignKey(upper(fk.name), upper(fk.columns), upper(fk.table), upper(fk.referenced)));
             }
             for (Table.Index i : t.indexes()) copy.index(new Table.Index(upper(i.name), upper(i.columns), i.unique));
-            copy.of(t.entity());
+            copy.of(t.entity()).list(t.list());
             for (Map.Entry<String, String> r : t.rows().entrySet())
                 copy.rows(upper(t.discriminator()), r.getKey(), r.getValue());
             for (Table.Move m : t.moves()) copy.moved(m.entity, upper(m.was), upper(m.now), m.fresh);
@@ -265,6 +265,14 @@ public final class Schema {
         return out;
     }
 
+    /** The same schema with these tables in place of its own. */
+    Schema withTables(java.util.Collection<Table> others) {
+        Schema out = with(java.util.Collections.<String, Table>emptyMap());
+        out.tables.clear();
+        for (Table t : others) out.tables.put(t.name, t);
+        return out;
+    }
+
     private static String upper(String name) {
         return name.toUpperCase(java.util.Locale.ROOT);
     }
@@ -313,6 +321,7 @@ public final class Schema {
             ObjectNode tn = ts.addObject();
             tn.put("name", t.name);
             tn.put("source", t.source);
+            if (t.list() != null) tn.put("list", t.list());
             ArrayNode cs = tn.putArray("columns");
             for (Column c : t.columns()) {
                 ObjectNode cn = cs.addObject();
@@ -387,7 +396,8 @@ public final class Schema {
             s.withoutNaming.put(n.getKey(), new LinkedHashSet<String>(texts(n.getValue())));
         }
         for (JsonNode tn : root.path("tables")) {
-            Table t = new Table(tn.path("name").asText(), tn.path("source").asText(""));
+            Table t = new Table(tn.path("name").asText(), tn.path("source").asText(""))
+                    .list(tn.hasNonNull("list") ? tn.get("list").asText() : null);
             for (JsonNode cn : tn.path("columns")) {
                 t.column(new Column(
                         cn.path("name").asText(),

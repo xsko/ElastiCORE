@@ -60,7 +60,10 @@ public class ValueObjectBoundaryRules implements CodeRules {
     @Rule(value = "value-object-inherited", target = "entity", order = 88, phase = Rule.Phase.TAIL)
     void inheritedImports(EntitySpec e) {
         // Before the file shell, which writes the imports.
-        for (FieldSpec f : fromAbstract(e)) rulesOf(e, f);
+        for (FieldSpec f : fromAbstract(e)) {
+            if (rulesOf(e, f).isEmpty()) continue;
+            RuleText.registerFieldTypeImport(ctx(e), e, f, e.pkg("entity"));
+        }
         // Kotlin overrides what is open alone, and only a JPA build opens the classes itself.
         if (ctx(e).syntax() != Syntax.KOTLIN || ctx(e).compatible()) return;
         if (e.hasMeta("abstract") && e.isAboveValue()) {

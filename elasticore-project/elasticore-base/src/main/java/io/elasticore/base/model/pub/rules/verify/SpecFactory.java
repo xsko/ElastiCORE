@@ -3495,15 +3495,15 @@ public final class SpecFactory {
     private static final class ModelFacts {
         final java.util.Set<String> referencing;
         final java.util.Set<String> optionalEmbeddables;
-        final java.util.Set<String> inSeveralTables;
+        final java.util.Set<String> inSeveralPlaces;
 
         ModelFacts(
                 java.util.Set<String> referencing,
                 java.util.Set<String> optionalEmbeddables,
-                java.util.Set<String> inSeveralTables) {
+                java.util.Set<String> inSeveralPlaces) {
             this.referencing = referencing;
             this.optionalEmbeddables = optionalEmbeddables;
-            this.inSeveralTables = inSeveralTables;
+            this.inSeveralPlaces = inSeveralPlaces;
         }
     }
 
@@ -3521,7 +3521,7 @@ public final class SpecFactory {
             modelFacts = new ModelFacts(
                     referencing(model),
                     optionalEmbeddables(model),
-                    inSeveralTables(java.util.Collections.singletonList(model)));
+                    inSeveralPlaces(java.util.Collections.singletonList(model)));
             factsModel = model;
             factsFingerprint = fingerprint;
         }
@@ -3721,32 +3721,30 @@ public final class SpecFactory {
      */
     static void registerOptionalEmbeddables(EntitySpec spec, ECoreModel model) {
         for (String name : facts(model).optionalEmbeddables) spec.knownOptionalEmbeddable(name);
-        knownInSeveralTables(spec, facts(model).inSeveralTables);
+        knownInSeveralPlaces(spec, facts(model).inSeveralPlaces);
     }
 
     /**
-     * The classes without a table whose fields the rows of more than one entity have, over every model of the run: a
-     * value object two entities embed, an @abstract class two extend. What such a class names - a table for a list - is
-     * one for them all.
+     * The classes without a table that are in more than one place, over every model of the run: a value object two entities
+     * embed or one embeds twice, an @abstract class two extend. What such a class names - a table for a list - is one for
+     * them all.
      */
-    public static java.util.Set<String> inSeveralTables(java.util.List<ECoreModel> models) {
-        final java.util.Map<String, Entity> all = new java.util.HashMap<String, Entity>();
+    public static java.util.Set<String> inSeveralPlaces(java.util.List<ECoreModel> models) {
+        java.util.Map<String, Entity> all = new java.util.HashMap<String, Entity>();
         for (Entity e : entitiesOf(models)) all.put(e.getIdentity().getName(), e);
-        java.util.Map<String, String> rowOf = new java.util.HashMap<String, String>();
+        java.util.Set<String> once = new java.util.HashSet<String>();
         java.util.Set<String> several = new java.util.HashSet<String>();
         for (Entity e : all.values()) {
             if (withoutTable(e)) continue;
-            java.util.Set<String> classes = new java.util.HashSet<String>();
+            java.util.Set<String> above = new java.util.HashSet<String>();
             for (Entity x = e;
                     x != null
                             && (x == e || withoutTable(x))
-                            && classes.add(x.getIdentity().getName()); ) {
-                for (Field f : fieldsOf(x)) embedded(f, all, classes);
+                            && above.add(x.getIdentity().getName()); ) {
+                if (x != e && !once.add(x.getIdentity().getName()))
+                    several.add(x.getIdentity().getName());
+                for (Field f : fieldsOf(x)) placed(f, all, above, once, several);
                 x = all.get(String.valueOf(extendOf(x)));
-            }
-            for (String name : classes) {
-                String had = rowOf.put(name, e.getIdentity().getName());
-                if (had != null && !had.equals(e.getIdentity().getName())) several.add(name);
             }
         }
         return several;
@@ -3756,20 +3754,28 @@ public final class SpecFactory {
         return e.getMetaInfo().hasMetaAnnotation("embeddable") || isFrame(e);
     }
 
-    /** Adds the value object the field holds, those it extends and those inside it. */
-    private static void embedded(Field f, java.util.Map<String, Entity> all, java.util.Set<String> classes) {
-        if (f.getTypeInfo() == null || f.getTypeInfo().isList()) return;
+    /** Counts the value object the field holds, those it extends and those inside it; {@code around}: those it is in. */
+    private static void placed(
+            Field f,
+            java.util.Map<String, Entity> all,
+            java.util.Set<String> around,
+            java.util.Set<String> once,
+            java.util.Set<String> several) {
+        if (f.getTypeInfo() == null || f.getTypeInfo().isList() || f.hasAnnotation("transient")) return;
+        java.util.Set<String> inside = new java.util.HashSet<String>(around);
         Entity value = all.get(f.getTypeInfo().getBaseTypeName());
         while (value != null
                 && value.getMetaInfo().hasMetaAnnotation("embeddable")
-                && classes.add(value.getIdentity().getName())) {
-            for (Field inside : fieldsOf(value)) embedded(inside, all, classes);
+                && inside.add(value.getIdentity().getName())) {
+            if (!once.add(value.getIdentity().getName()))
+                several.add(value.getIdentity().getName());
+            for (Field part : fieldsOf(value)) placed(part, all, inside, once, several);
             value = all.get(String.valueOf(extendOf(value)));
         }
     }
 
-    public static void knownInSeveralTables(EntitySpec spec, java.util.Set<String> names) {
-        for (String name : names) spec.knownInSeveralTables(name);
+    public static void knownInSeveralPlaces(EntitySpec spec, java.util.Set<String> names) {
+        for (String name : names) spec.knownInSeveralPlaces(name);
     }
 
     /**

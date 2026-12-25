@@ -7,6 +7,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.elasticore.runtime.port.ExternalService;
 import io.elasticore.runtime.port.HttpEndpoint;
 import io.elasticore.springboot3.bean.ApplicationContextProvider;
+import io.elasticore.springboot3.mask.Mask;
+import io.elasticore.springboot3.mask.MaskType;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -45,11 +47,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 public class PortMultipartBodyTest {
 
-    /** Another entity a value object refers to: its key and its plain fields are what the JSON has of it. */
+    /** Another entity a value object refers to, with every mark: its key and its plain fields are what is said of it. */
     public static class Clerk {
         private Long clerkId = 1L;
         private String name = "Kim";
         private String shift = "of the entity alone";
+
+        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+        private String password = "its hash";
+
+        @JsonIgnore
+        private String note = "left out";
+
+        @Mask(MaskType.PHONE)
+        private String phone = "010-1234-5678";
+
+        public String getPassword() {
+            return password;
+        }
+
+        public String getNote() {
+            return note;
+        }
+
+        public String getPhone() {
+            return phone;
+        }
 
         public Long getClerkId() {
             return clerkId;
@@ -74,7 +97,7 @@ public class PortMultipartBodyTest {
         private String memo = "not in the JSON";
 
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-        private String door = "not in the JSON either";
+        private String door = "1204";
 
         public String getCity() {
             return city;
@@ -275,18 +298,48 @@ public class PortMultipartBodyTest {
         String form(Holder body);
     }
 
-    public static class Holder {
+    /** A value object with a part of its own that no answer shows, and a reference to an entity. */
+    public static class Place {
         private Address address = new Address();
 
+        @JsonIncludeProperties({"clerkId", "name"})
+        private Clerk clerk = new Clerk();
+
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-        private String token = "t";
+        private String gate = "G1";
+
+        @JsonIgnore
+        private String memo = "left out";
+
+        @JsonIncludeProperties({"clerkId", "name"})
+        private List<Clerk> helpers = Collections.singletonList(new Clerk());
 
         public Address getAddress() {
             return address;
         }
 
-        public String getToken() {
-            return token;
+        public String getGate() {
+            return gate;
+        }
+
+        public String getMemo() {
+            return memo;
+        }
+
+        public Clerk getClerk() {
+            return clerk;
+        }
+
+        public List<Clerk> getHelpers() {
+            return helpers;
+        }
+    }
+
+    public static class Holder {
+        private Place place = new Place();
+
+        public Place getPlace() {
+            return place;
         }
     }
 
@@ -367,10 +420,13 @@ public class PortMultipartBodyTest {
                         "isUrgent = true",
                         "token = sent, as in a form",
                         "clerk as JSON = {\"clerkId\":1,\"name\":\"Kim\"}",
-                        "address as JSON = {\"city\":\"Seoul\",\"post_code\":\"04524\"}",
-                        "stops as JSON = {\"city\":\"Seoul\",\"post_code\":\"04524\"}",
-                        "stops as JSON = {\"city\":\"Seoul\",\"post_code\":\"04524\"}");
+                        "address as JSON = " + ADDRESS,
+                        "stops as JSON = " + ADDRESS,
+                        "stops as JSON = " + ADDRESS);
     }
+
+    /** The @writeonly field of an object inside is sent as the body's own is: the whole of it is the request. */
+    private static final String ADDRESS = "{\"city\":\"Seoul\",\"door\":\"1204\",\"post_code\":\"04524\"}";
 
     @Test
     public void aFileInTheBodyIsSentAsItIs() throws Exception {
@@ -402,7 +458,7 @@ public class PortMultipartBodyTest {
     public void theKeysOfAMapAreItsParts() throws Exception {
         Map<String, Object> body = Collections.singletonMap("address", new Address());
         port.sendAny(body);
-        assertThat(received()).containsExactly("address as JSON = {\"city\":\"Seoul\",\"post_code\":\"04524\"}");
+        assertThat(received()).containsExactly("address as JSON = " + ADDRESS);
     }
 
     @Test
@@ -412,12 +468,23 @@ public class PortMultipartBodyTest {
                 .hasMessageContaining("Put it in a DTO");
     }
 
-    /** A form's own WRITE_ONLY field is sent, and an object inside the form is the object's JSON. */
+    /**
+     * A request is its own objects, whole, at every depth: what no answer shows of them is sent. An entity one of them
+     * refers to is none of them, and goes as its key and plain fields, whatever marks its others have.
+     */
     @Test
-    public void anObjectInsideAFormIsItsJson() throws Exception {
+    public void theObjectsOfARequestAreSentWholeAndAReferredEntityIsNot() throws Exception {
+        String clerk = "{\"clerkId\":1,\"name\":\"Kim\"}";
+        String place =
+                "{\"address\":" + ADDRESS + ",\"clerk\":" + clerk + ",\"gate\":\"G1\",\"helpers\":[" + clerk + "]}";
+        port.sendAny(new Holder());
+        assertThat(received()).containsExactly("place as JSON = " + place);
+
+        server.enqueue(
+                new MockResponse().setHeader("Content-Type", "application/json").setBody("\"ok\""));
         port.form(new Holder());
         assertThat(java.net.URLDecoder.decode(
                         server.takeRequest(5, TimeUnit.SECONDS).getBody().readUtf8(), StandardCharsets.UTF_8))
-                .isEqualTo("address={\"city\":\"Seoul\",\"post_code\":\"04524\"}&token=t");
+                .isEqualTo("place=" + place);
     }
 }

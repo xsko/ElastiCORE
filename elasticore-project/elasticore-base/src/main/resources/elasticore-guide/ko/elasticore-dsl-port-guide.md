@@ -332,6 +332,8 @@ port:
 - 객체는 필드마다 파트가 됩니다. 나가는 필드는 같은 객체를 form 으로 보낼 때와 같습니다(2.2). `@writeonly` 필드는 보내고, `@jsonignore` 필드와
   null 은 보내지 않습니다. 날짜, 소수, enum 은 form 과 같은 문자열입니다. 리스트는 원소마다 파트 하나, 객체 안의 객체는
   JSON(`application/json`), 객체 안의 파일은 파일 그대로 보냅니다.
+- 안쪽 객체도 요청의 일부입니다. form 과 multipart 모두 안쪽 객체의 `@writeonly`, `@password`, `@nooutput` 필드를 본문의 필드와 똑같이 보냅니다.
+  값 객체가 가리키는 엔티티(`clerk: Clerk @ManyToOne`)는 요청의 일부가 아니므로 키와 일반 필드만 보냅니다.
 - 파트 이름은 DSL 의 필드 이름입니다. `@json(other_name)` 으로 JSON 과 form 의 이름을 바꾼 필드도 파트는 필드 이름으로 나가고, 빌드가 알려 줍니다.
 - 객체가 여럿이면 마지막 하나만 보냅니다. 그중 하나에 `@contentType` 을 쓰면 아래처럼 각각 파트가 됩니다.
 

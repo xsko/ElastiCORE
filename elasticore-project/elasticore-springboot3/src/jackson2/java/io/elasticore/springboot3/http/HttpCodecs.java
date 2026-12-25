@@ -7,13 +7,11 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamWriteFeature;
 import com.fasterxml.jackson.core.exc.StreamWriteException;
-import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.Module;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
-import com.fasterxml.jackson.databind.SerializationConfig;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.introspect.Annotated;
@@ -24,8 +22,6 @@ import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.node.BinaryNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.POJONode;
-import com.fasterxml.jackson.databind.ser.BeanPropertyWriter;
-import com.fasterxml.jackson.databind.ser.BeanSerializerModifier;
 import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
@@ -41,7 +37,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -69,8 +64,7 @@ final class HttpCodecs {
             .disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
             .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
             .setNodeFactory(new JsonNodeFactory(true))
-            .setAnnotationIntrospector(new WriteOnlyAsReadWrite())
-            .registerModule(new SimpleModule("elasticore-own-fields").setSerializerModifier(new OwnFields()));
+            .setAnnotationIntrospector(new WriteOnlyAsReadWrite());
 
     /** What the parts of a multipart body are read from: the form's mapper, which keeps a file as it is. */
     private static final ObjectMapper PARTS = FORM.copy().registerModule(filesKept());
@@ -105,41 +99,6 @@ final class HttpCodecs {
         public JsonProperty.Access findPropertyAccess(Annotated annotated) {
             JsonProperty.Access access = super.findPropertyAccess(annotated);
             return access == JsonProperty.Access.WRITE_ONLY ? JsonProperty.Access.READ_WRITE : access;
-        }
-    }
-
-    /**
-     * A WRITE_ONLY property in a request: written where it is the request's own object's, and not in an object inside
-     * that one, which is its JSON.
-     */
-    private static final class OwnField extends BeanPropertyWriter {
-        private static final long serialVersionUID = 1L;
-
-        OwnField(BeanPropertyWriter property) {
-            super(property);
-        }
-
-        @Override
-        public void serializeAsField(Object bean, JsonGenerator tree, SerializerProvider provider) throws Exception {
-            if (tree.getOutputContext().getParent().inRoot()) {
-                super.serializeAsField(bean, tree, provider);
-            }
-        }
-    }
-
-    private static final class OwnFields extends BeanSerializerModifier {
-        private static final long serialVersionUID = 1L;
-
-        @Override
-        public List<BeanPropertyWriter> changeProperties(
-                SerializationConfig config, BeanDescription bean, List<BeanPropertyWriter> properties) {
-            properties.replaceAll(property -> {
-                JsonProperty said = property.getAnnotation(JsonProperty.class);
-                return said != null && said.access() == JsonProperty.Access.WRITE_ONLY
-                        ? new OwnField(property)
-                        : property;
-            });
-            return properties;
         }
     }
 

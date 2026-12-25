@@ -712,7 +712,7 @@ final class DdlRun {
                 }
             }
             if (dropped) {
-                Table copy = new Table(t.name, t.source).comments(t.comments());
+                Table copy = new Table(t.name, t.source).comments(t.comments()).list(t.list());
                 for (io.elasticore.base.model.pub.rules.schema.Column c : t.columns()) copy.column(c);
                 copy.primaryKey(t.primaryKey());
                 for (Table.ForeignKey fk : keep) copy.foreignKey(fk);

@@ -216,13 +216,47 @@ public class ValueListTablesTest {
 
     @ParameterizedTest
     @CsvSource({
-        "roles: List<Role>",
-        "tags: List<String> @jpa:ElementCollection",
-        "spots: List<Spot>",
+        "java, '', roles: List<Role>, 'roles VARCHAR(5)'",
+        "kotlin, '', roles: List<Role>, 'roles VARCHAR(5)'",
+        "java, xml, roles: List<Role>, 'roles VARCHAR(5)'",
+        "java, '', tags: List<String> @jpa:ElementCollection, 'tags VARCHAR(255)'",
+        "kotlin, xml, tags: List<String> @jpa:ElementCollection, 'tags VARCHAR(255)'",
+        "java, '', spots: List<Spot>, 'lat INTEGER'",
+        "kotlin, '', spots: List<Spot>, 'lat INTEGER'"
+    })
+    @DisplayName("a list of codes, of plain values and of value objects is a table for each place as well")
+    public void listsOfValues(String language, String mapping, String list, String column) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String name = list.substring(0, list.indexOf(':'));
+        String config = mapping.isEmpty() ? "" : "    mapping: xml\n";
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", config, model(list, TWICE))) {
+            TreeSet<String> each = new TreeSet<String>();
+            for (String place : new String[] {"home", "work"}) {
+                // Under the prefix the entity names the column of a plain value or a code, not a value object's.
+                String under = column.startsWith(name) ? place + "_" + column : column;
+                each.add("store_" + place + "_" + name + ": store_store_id BIGINT, " + under);
+            }
+            assertEquals(each, tables(p, name));
+            // A table the class of the value names would come before the one of the place.
+            assertFalse(p.file("Place").contains("CollectionTable"), p.file("Place"));
+        }
+        // Held once, a list of codes is in the table of the class, as it was.
+        String once = model(list, entity("Store", "", "home: Place @embedded"));
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", config, once)) {
+            String expected = name.equals("roles")
+                    ? "[place_roles: map_seq BIGINT, code VARCHAR(5)]"
+                    : "[store_" + name + ": store_store_id BIGINT, " + column + "]";
+            assertEquals(expected, tables(p, name).toString());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'tags: List<String> @jpa:ElementCollection @jpa:CollectionTable(name=\"place_tags\")'",
         "'crew: List<Clerk> @OneToMany @jpa:JoinColumn(name=\"place_id\")'"
     })
-    @DisplayName("a list JPA names no table for stops the build where two would be one, and goes on where it is one")
-    public void whatJpaCannotTellApart(String list) throws Exception {
+    @DisplayName("a list whose table the DSL names on the value stops the build where two would be one")
+    public void whatTheDslNamesOnce(String list) throws Exception {
         String name = list.substring(0, list.indexOf(':'));
         String said = "Store: home." + name + " and work." + name + " would be one table";
         try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", model(list, TWICE))) {
@@ -237,6 +271,23 @@ public class ValueListTablesTest {
         try (GeneratedProject p = GeneratedProject.ok(
                 "hexagonal", "java", "mongo", "", model(list.replaceAll(" @(jpa|OneToMany).*", ""), TWICE))) {
             assertFalse(p.log.contains("would be one table"), p.log);
+        }
+    }
+
+    @Test
+    @DisplayName("Hibernate 7 reads one table of a value's lists from orm.xml: two stop the build on Spring Boot 4")
+    public void severalListsInOrmXmlOnSpringBoot4() throws Exception {
+        String xml = "    mapping: xml\n";
+        String two = REFERENCES + "\n      roles: List<Role>";
+        String said = "Store: home.helpers and home.roles need a table each, and Hibernate 7";
+        try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "4", xml, model(two, TWICE))) {
+            assertTrue(p.failures.toString().contains(said), p.failures + p.log);
+        }
+        for (String[] fine : new String[][] {{"4", xml, REFERENCES}, {"4", "", two}, {"3", xml, two}}) {
+            try (GeneratedProject p =
+                    GeneratedProject.of("hexagonal", "java", "jpa", fine[0], fine[1], model(fine[2], TWICE))) {
+                assertEquals("[]", p.failures.toString(), p.log);
+            }
         }
     }
 
@@ -305,6 +356,15 @@ public class ValueListTablesTest {
             } else {
                 assertTrue(p.file("Frame").contains("open var helpers: MutableList<Clerk>? = null"), p.file("Frame"));
                 assertTrue(p.file("Place").contains("override var helpers: MutableList<Clerk>?"), p.file("Place"));
+            }
+        }
+        // In layered Java no constructor names the type: the override of the getter does.
+        String layered = model.replace("@embeddable @extend(Frame)", "@embeddable @dto @extend(Frame)")
+                .replace(" @root @editable", "");
+        try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", layered)) {
+            if ("java".equals(language)) {
+                assertTrue(p.file("Place").contains("public List<Clerk> getHelpers()"), p.file("Place"));
+                assertTrue(p.file("Place").contains("import java.util.List;"), p.file("Place"));
             }
         }
         // No value extends it: the list is written by no class below.

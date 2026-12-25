@@ -84,8 +84,9 @@ public final class SchemaDiff {
 
     public static List<Change> between(Schema state, Schema after) {
         List<Change> out = new ArrayList<Change>();
-        // The columns first: what follows compares by name, and a name may have gone from one to another.
-        Schema before = renamed(state, after, out);
+        // The names first: what follows compares by name, and a name may have gone from one to another.
+        Map<String, List<Table>> divided = new java.util.LinkedHashMap<String, List<Table>>();
+        Schema before = renamed(lists(state, after, divided, out), after, out);
         int now = after.oracleVersion();
 
         for (Schema.Sequence s : after.sequences()) {
@@ -212,9 +213,16 @@ public final class SchemaDiff {
 
         enumKeys(before, after, out);
 
+        for (Map.Entry<String, List<Table>> rows : divided.entrySet()) {
+            for (Table t : rows.getValue()) out.add(copied(before.table(rows.getKey()), t, rows.getValue()));
+        }
         for (Table t : before.tables()) {
             if (after.table(t.name) != null) continue;
-            Change c = new Change("table " + t.name + " is no longer in the model - drop it once its rows are not needed", false);
+            List<Table> into = divided.get(t.name);
+            Change c = new Change(
+                    "table " + t.name + " is no longer in the model - drop it once its rows are "
+                            + (into == null ? "not needed" : "in " + named(into)),
+                    false);
             for (Database db : Database.values()) c.sql(db, db.dropTable(t.name));
             out.add(c);
         }
@@ -395,6 +403,197 @@ public final class SchemaDiff {
     }
 
     /**
+     * The state with the tables of lists called as the model calls them, and the renames that make it so. A list has a
+     * table of its own, which is named after the class that declares it or the entity, and by the prefix of a value object
+     * where the entity has it twice: with a second entity on the class, or a second place for the value, the name is
+     * another one and the rows are the list's as before. {@code divided}: the tables that kept the rows of several lists,
+     * each with the tables of the model that are to have them.
+     */
+    private static Schema lists(Schema state, Schema after, Map<String, List<Table>> divided, List<Change> out) {
+        Map<String, List<Table>> claims = new java.util.LinkedHashMap<String, List<Table>>();
+        for (Table t : after.tables()) {
+            if (t.list() == null || t.list().endsWith(AUDIT)) continue;
+            Table same = state.table(t.name);
+            if (same != null && (same.list() == null || same.list().equals(t.list()))) continue;
+            for (Table old : state.tables()) {
+                if (!sameList(old, t) || old.name.equals(t.name)) continue;
+                Table now = after.table(old.name);
+                // A name that is still in the model is the other list's only where the state says whose it was.
+                if (now != null && (old.list() == null || old.list().equals(now.list()))) continue;
+                if (!claims.containsKey(old.name)) claims.put(old.name, new ArrayList<Table>());
+                claims.get(old.name).add(t);
+            }
+        }
+        Map<String, Table> renamed = new java.util.LinkedHashMap<String, Table>();
+        for (Map.Entry<String, List<Table>> claim : claims.entrySet()) {
+            Table old = state.table(claim.getKey());
+            if (claim.getValue().size() == 1
+                    && owners(old).size() < 2
+                    && samePlaces(old, claim.getValue().get(0))) {
+                renamed.put(old.name, claim.getValue().get(0));
+            } else if (after.table(old.name) == null) {
+                divided.put(old.name, claim.getValue());
+            }
+        }
+        // The history of a list goes with it (Envers).
+        for (Map.Entry<String, Table> list : new java.util.LinkedHashMap<String, Table>(renamed).entrySet()) {
+            Table old = audited(state, state.table(list.getKey()));
+            Table now = audited(after, list.getValue());
+            if (old != null && now != null && !old.name.equals(now.name) && samePlaces(old, now))
+                renamed.put(old.name, now);
+        }
+        if (renamed.isEmpty()) return state;
+        // The tables as they are called step by step: a name is taken once the table that has it has its own.
+        Map<String, Table> tables = new java.util.LinkedHashMap<String, Table>();
+        for (Table t : state.tables()) tables.put(t.name, t);
+        while (!renamed.isEmpty()) {
+            String from = null;
+            for (Map.Entry<String, Table> each : renamed.entrySet())
+                if (from == null && !tables.containsKey(each.getValue().name)) from = each.getKey();
+            if (from != null) {
+                Table now = renamed.remove(from);
+                tables.put(now.name, called(tables.remove(from), now, state, out));
+                continue;
+            }
+            // One that is another list's, which the model has no more, or one of two that change names: aside.
+            String name = renamed.values().iterator().next().name;
+            String free = ColumnRename.between(name, tables.keySet(), names(after));
+            Change c = new Change("table " + name + " gives its name to another list: " + free, true);
+            for (Database db : Database.values()) c.sql(db, db.renameTable(name, free));
+            out.add(c);
+            Table was = called(tables.remove(name), java.util.Collections.<String, String>emptyMap(), free);
+            tables.put(free, keeping(was, java.util.Collections.<Table.ForeignKey>emptyList(), state, out));
+            if (renamed.containsKey(name)) renamed.put(free, renamed.remove(name));
+        }
+        return state.withTables(tables.values());
+    }
+
+    private static Set<String> names(Schema schema) {
+        Set<String> out = new LinkedHashSet<String>();
+        for (Table t : schema.tables()) out.add(t.name);
+        return out;
+    }
+
+    private static final String AUDIT = " (audit)";
+
+    /** Whether a table of the state is that of a list of the model: by its path, or by what a state of before says of it. */
+    private static boolean sameList(Table old, Table t) {
+        String entity = t.source.substring(0, Math.max(0, t.source.lastIndexOf('.')));
+        String field = t.source.substring(t.source.lastIndexOf('.') + 1);
+        if (old.list() != null) return old.list().equals(t.list()) && old.source.equals(t.source);
+        // The table of the class that declares the list, one for all that have it: named after the first of them alone.
+        String[] had = old.source.split("\\.");
+        if (had.length < 3 || !had[had.length - 1].equals(field)) return false;
+        return old.source.equals(entity + "." + field) || !java.util.Collections.disjoint(owners(old), owners(t));
+    }
+
+    /** The tables of the entities whose lists it keeps: those the key it begins with points at. */
+    private static Set<String> owners(Table t) {
+        Set<String> out = new LinkedHashSet<String>();
+        List<String> key = t.foreignKeys().isEmpty() ? null : t.foreignKeys().get(0).columns;
+        for (Table.ForeignKey fk : t.foreignKeys()) if (fk.columns.equals(key)) out.add(fk.table);
+        return out;
+    }
+
+    /**
+     * Whether the columns of two tables of a list stand for the same: the key of the entity, then the values. The values
+     * may have another type now, as those of an enumeration that is kept by its code do: the change of it is any column's.
+     */
+    private static boolean samePlaces(Table old, Table t) {
+        List<Column> had = old.columns();
+        List<Column> has = t.columns();
+        int key = old.foreignKeys().isEmpty()
+                ? 1
+                : old.foreignKeys().get(0).columns.size();
+        if (had.size() != has.size() || key > had.size()) return false;
+        for (int i = 0; i < key; i++) if (had.get(i).type != has.get(i).type) return false;
+        return true;
+    }
+
+    private static Table audited(Schema schema, Table list) {
+        for (Table t : schema.tables()) {
+            if (!t.source.equals(list.source + AUDIT)) continue;
+            if (list.list() == null || t.list() == null || t.list().equals(list.list() + AUDIT)) return t;
+        }
+        return null;
+    }
+
+    /**
+     * The table and its columns called as the model's, by their places in it. A key that is named after the table goes at
+     * once, for another table may have the name by now; the model's own is made with the rest of the diff.
+     */
+    private static Table called(Table old, Table t, Schema state, List<Change> out) {
+        Change table = new Change("table " + old.name + " is now called " + t.name + ", and has its rows", true);
+        for (Database db : Database.values()) table.sql(db, db.renameTable(old.name, t.name));
+        out.add(table);
+        Map<String, String> due = new java.util.LinkedHashMap<String, String>();
+        Map<String, String> calls = new java.util.HashMap<String, String>();
+        for (int i = 0; i < old.columns().size(); i++) {
+            String was = old.columns().get(i).name;
+            String now = t.columns().get(i).name;
+            calls.put(was, now);
+            if (!was.equals(now)) due.put(now, was);
+        }
+        for (String[] step : ColumnRename.steps(due, calls.keySet(), due.keySet())) {
+            Change c = new Change(String.format("%s.%s is now called %s", t.name, step[0], step[1]), true);
+            for (Database db : Database.values()) c.sql(db, db.renameColumn(t.name, step[0], step[1]));
+            out.add(c);
+        }
+        return keeping(called(old, calls, t.name).list(t.list()), t.foreignKeys(), state, out);
+    }
+
+    /** The table with these of its keys alone; the others are dropped, and give their names. */
+    private static Table keeping(Table t, List<Table.ForeignKey> keys, Schema state, List<Change> out) {
+        Table made = new Table(t.name, t.source).comments(t.comments()).list(t.list());
+        for (Column c : t.columns()) made.column(c);
+        made.primaryKey(t.primaryKey());
+        for (Table.Index i : t.indexes()) made.index(i);
+        for (Table.ForeignKey fk : t.foreignKeys()) {
+            if (keys.contains(fk)) {
+                made.foreignKey(fk);
+            } else if (canBeThere(fk, state)) {
+                Change c = byName("drop foreign key " + fk.name, takenOverOn(state, fk.name), state);
+                for (Database db : Database.values()) c.sql(db, db.dropConstraint(t.name, fk.name));
+                out.add(c);
+            }
+        }
+        return made;
+    }
+
+    /** The rows of one list out of a table that had those of several: said, for no one can tell whose they are. */
+    private static Change copied(Table old, Table t, List<Table> all) {
+        Change c = new Change(
+                String.format(
+                        "%s: an earlier release kept the rows of %s in the one table %s, and does not say whose each is."
+                                + " Copy them into each, then take out of each what is not its own",
+                        t.name, named(all), old.name),
+                false);
+        List<String> to = new ArrayList<String>();
+        List<String> from = new ArrayList<String>();
+        for (Column column : t.columns()) to.add(column.name);
+        for (Column column : old.columns()) from.add(column.name);
+        if (!samePlaces(old, t)) return c;
+        Table.ForeignKey key =
+                t.foreignKeys().isEmpty() ? null : t.foreignKeys().get(0);
+        String mine = key == null || key.columns.size() != 1 || owners(old).size() < 2
+                ? ""
+                : " WHERE " + from.get(0) + " IN (SELECT " + key.referenced.get(0) + " FROM " + key.table + ")";
+        for (Database db : Database.values()) {
+            c.sql(
+                    db,
+                    "INSERT INTO " + t.name + " (" + String.join(", ", to) + ") SELECT DISTINCT "
+                            + String.join(", ", from) + " FROM " + old.name + mine);
+        }
+        return c;
+    }
+
+    private static String named(List<Table> tables) {
+        List<String> names = new ArrayList<String>();
+        for (Table t : tables) names.add(t.name);
+        return String.join(" and ", names);
+    }
+
+    /**
      * The state with its columns called as the model calls them (ColumnRename), and the renames that make it so: the
      * values, NOT NULL and the indexes stay with a column. Said of the table as it is, so an index on it is compared by
      * the column it is on.
@@ -428,7 +627,7 @@ public final class SchemaDiff {
                     if (en.getValue().equals(step[0])) en.setValue(step[1]);
                 }
             }
-            Table made = called(old, calls);
+            Table made = called(old, calls, old.name);
             copies(plan, made, t, after.oracleVersion(), out);
             for (Map.Entry<String, String> left : plan.left.entrySet())
                 made.left(calls.get(left.getKey()), left.getValue());
@@ -485,12 +684,12 @@ public final class SchemaDiff {
         }
     }
 
-    /** The table with each column called as said. */
-    private static Table called(Table old, Map<String, String> calls) {
-        Table out = new Table(old.name, old.source).comments(old.comments());
+    /** The table under the name, with each column called as said; one that is not said keeps its name. */
+    private static Table called(Table old, Map<String, String> calls, String name) {
+        Table out = new Table(name, old.source).comments(old.comments()).list(old.list());
         for (Column c : old.columns()) {
             // named() is for a key another table holds; here it is the same column.
-            out.column(c.named(calls.get(c.name))
+            out.column(c.named(calls.containsKey(c.name) ? calls.get(c.name) : c.name)
                     .identity(c.identity)
                     .nativeKey(c.nativeKey)
                     .comment(c.comment));
