@@ -279,6 +279,7 @@ public class DdlMigrationTest {
             {jpa, "home: Club @ManyToOne", "home: Member @ManyToOne", "ADD COLUMN hm_mbr_id BIGINT"},
             {jpa, "clubs: List<Club> @ManyToMany", "clubs: List<Member> @ManyToMany", "ADD COLUMN clbs_mbr_id BIGINT"},
             {jpa, "roles: List<Role>", "roles: List<Club> @ManyToMany", "ADD COLUMN clb_id BIGINT"},
+            {jpa, "club: Club @ManyToOne", "club: Member @ManyToOne", "ADD COLUMN spt_clb_mbr_id BIGINT"},
             {jpa, "clubId: long @id @sequence", "title: string(9) @id", "ADD COLUMN ttl VARCHAR(9)"},
             {jpa, "note: string(30)", "note: string(30) @column(remark)", "ADD COLUMN remark VARCHAR(30)"},
         };
@@ -339,6 +340,11 @@ public class DdlMigrationTest {
             "    fields:",
             "      clubId: long @id @sequence @C1",
             "      title: string(30) @C2",
+            "  Spot:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      note: string(40)",
+            "      club: Club @ManyToOne",
             "  Member:",
             "    meta: entity @expose(20) @access(*=public) @audited @TM",
             "    fields:",
@@ -347,6 +353,8 @@ public class DdlMigrationTest {
             "      home: Club @ManyToOne",
             "      clubs: List<Club> @ManyToMany",
             "      roles: List<Role>",
+            "      spot: Spot @embedded(spot)",
+            "      spots: List<Spot>",
             "  Guest:",
             "    meta: entity @expose(20) @access(*=public) @extend(Member) @rollup",
             "    fields:",
@@ -370,7 +378,7 @@ public class DdlMigrationTest {
 
     private static final String WORDS =
             "words:\n  member: MBR\n  club: CLB\n  clubs: CLBS\n  roles: ROLS\n  title: TTL\n  phone: PHN\n  home: HM\n"
-                    + "  note: NTE\n  guest: GST\nclasses:\n  id: ID\n";
+                    + "  note: NTE\n  guest: GST\n  spot: SPT\n  spots: SPTS\nclasses:\n  id: ID\n";
 
     private static void naming(File project, String words) throws Exception {
         System.clearProperty(PhysicalNames.DICTIONARY);
@@ -396,7 +404,8 @@ public class DdlMigrationTest {
                 .replace("TTL", "TL")
                 .replace("PHN", "PH")
                 .replace("HM", "HOM")
-                .replace("NTE", "NT");
+                .replace("NTE", "NT")
+                .replace("SPT", "SP");
         // Two tables, two columns of one, and two collections that change names with each other.
         String swapped = WORDS.replace("MBR", "X")
                 .replace("CLB\n", "MBR\n")
@@ -440,6 +449,12 @@ public class DdlMigrationTest {
                 assertEquals(!given, list.contains("phone_bidx -> phn_bidx"), list);
                 assertTrue(
                         list.contains(given ? "member_roles -> tb_member_rols (" : "member_roles -> mbr_rols ("), list);
+                assertTrue(
+                        list.contains((given ? "member_spots -> tb_member_spts (" : "member_spots -> mbr_spts (")
+                                + "member_member_id -> " + (given ? "mbr_member_id" : "mbr_id")
+                                + ", note -> nte, club_"),
+                        list);
+                assertTrue(list.contains("spot_club -> spt_clb_"), list);
                 assertTrue(
                         list.contains((given ? "tb_member_clubs_aud -> tb_member_clbs_aud" : "member_aud -> mbr_aud")),
                         list);

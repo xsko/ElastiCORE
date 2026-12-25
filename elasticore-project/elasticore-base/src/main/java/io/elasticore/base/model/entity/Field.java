@@ -23,9 +23,12 @@ public class Field implements ModelComponent {
      */
     public static final String PHYSICAL_COLUMN = "naming$column";
 
+    /** The same for the column of a relation, which is no column of the field's own: kpr_id. */
+    public static final String PHYSICAL_KEY = "naming$key";
+
     /**
      * The table a collection is kept in, as the naming dictionary names it: the properties name, owner (the column of
-     * its owner's key) and target (the other entity's key, or the code).
+     * its owner's key) and target (the other entity's key, or the code; a list of value objects has none).
      */
     public static final String PHYSICAL_TABLE = "naming$table";
 
@@ -184,6 +187,7 @@ public class Field implements ModelComponent {
     /** What follows the prefix in the column of an embedded value: ship_zip_code for @embedded(ship). */
     public String getEmbeddedColumn() {
         String physical = getAnnotationValue(PHYSICAL_COLUMN);
+        if (physical == null) physical = getAnnotationValue(PHYSICAL_KEY);
         return physical != null ? physical : StringUtils.camelToSnake(name);
     }
 

@@ -5,6 +5,7 @@ area:
   depot: DP
   yard: YD
 
+# The parts of a value object keep their words (day, turn, rank): Stored.set names them as they are.
 words:
   active: ACTV
   address: ADDR
@@ -13,17 +14,21 @@ words:
   approved by: APRV_USR
   badge: BDG
   barrel: BRRL
+  behavior: BHVR
   berth: BRTH
   bin: BIN
   board: BRD
   boat: BOAT
   body: BDY
   booth: BTH
+  box: BOX
   breaker: BRKR
   buddy: BDDY
+  c: C
   cabin: CBN
   card: CARD
   card number: CARD_NO
+  care: CARE
   census: CNSS
   chalet: CHLT
   charter: CHTR
@@ -37,12 +42,14 @@ words:
   content: CTNT
   counted: CNTD
   craft: CRFT
+  coupon: CPN
   crane: CRN
   crate: CRT
   crew: CREW
   cupboard: CPBD
   cut: CT
   cuts: CTS
+  day: DAY
   deck: DECK
   decks: DCKS
   degree: DGR
@@ -53,9 +60,11 @@ words:
   door: DOOR
   dose: DOSE
   drill: DRLL
+  dto: DTO
   e: E
   email: EML
   engine: ENG
+  entity: ENTT
   exact: EXCT
   fare: FAR
   favorite: FAV
@@ -74,12 +83,17 @@ words:
   hand: HND
   harbor: HRBR
   held: HLD
+  helper: HLPR
   hidden: HDN
   holder: HLDR
   hook: HOOK
   huge: HUGE
+  hush: HUSH
   ingot: INGT
+  io: IO
   issued: ISSU
+  java: JAVA
+  keeper: KPR
   kind: KIND
   kit: KIT
   label: LBL
@@ -105,12 +119,15 @@ words:
   mint: MINT
   mooring: MRNG
   motif: MTF
+  night: NIGHT
   note: NOTE
   office: OFC
   open: OPN
   order: ORD
+  org: ORG
   origin: ORGN
   owner: OWNR
+  p: P
   paper: PPR
   part: PRT
   pass: PASS
@@ -131,7 +148,11 @@ words:
   pupil: PUPL
   purse: PRS
   pylon: PYLN
+  q: Q
   quantity: QTY
+  query: QRY
+  r: R
+  rank: RANK
   ratio: RTO
   reach: RCH
   reading: RDNG
@@ -140,6 +161,7 @@ words:
   resort: RSRT
   rigging: RGNG
   role: ROLE
+  root: ROOT
   rotor: RTR
   sample: SMPL
   score: SCR
@@ -147,12 +169,15 @@ words:
   seen: SEEN
   serial: SRL
   share: SHR
+  shift: SHFT
   ship: SHIP
   side: SIDE
+  sign: SIGN
   signal: SGNL
   size: SZ
   slot: SLOT
   sold: SOLD
+  sp: SP
   spare: SPR
   speed: SPD
   stall: STL
@@ -162,6 +187,7 @@ words:
   stock: STCK
   storey: STRY
   summed: SMD
+  tags: TAGS
   talk: TALK
   tel: TEL
   text: TXT
@@ -172,12 +198,14 @@ words:
   tool: TOOL
   trail: TRL
   turbo: TRB
+  turn: TURN
   turns: TRN
   twin: TWIN
   version: VER
   vessel: VSSL
   voyage: VYG
   weight: WGHT
+  word: WORD
   worth: WRTH
   writer: WRTR
   zone: ZN

@@ -183,8 +183,10 @@ public class JpaEntityBaseRules implements CodeRules {
         if (f.hasDsl("embedded") || e.isEmbeddableType(f.coreItemType())) {
             ctx(e).field(f).ensure(AnnoCode.of(JPA, "Embedded"));
             // A list of values is a table of its own, which JPA asks to be told.
-            if (f.isList() && !ctx(e).compatible() && !says(f, "ElementCollection"))
-                ctx(e).field(f).ensure(AnnoCode.of(JPA, "ElementCollection"));
+            if (f.isList() && !ctx(e).compatible()) {
+                if (!says(f, "ElementCollection")) ctx(e).field(f).ensure(AnnoCode.of(JPA, "ElementCollection"));
+                collectionTable(e, f);
+            }
             attributeOverrides(e, f);
             return;
         }
@@ -262,6 +264,19 @@ public class JpaEntityBaseRules implements CodeRules {
                         .val("name", name)
                         .val("joinColumns", AnnoCode.AnnoList.of(joinColumn(owner)))
                         .val("inverseJoinColumns", AnnoCode.AnnoList.of(joinColumn(item))));
+    }
+
+    /** The table of a list of value objects as the naming dictionary names it; without one Hibernate names it. */
+    private void collectionTable(EntitySpec e, FieldSpec f) {
+        String name = f.dslProperty(Field.PHYSICAL_TABLE, "name");
+        if (name == null) return;
+        ctx(e).addImport(JPA, "JoinColumn");
+        ctx(e).field(f)
+                .ensure(AnnoCode.of(JPA, "CollectionTable")
+                        .val("name", name)
+                        .val(
+                                "joinColumns",
+                                AnnoCode.AnnoList.of(joinColumn(f.dslProperty(Field.PHYSICAL_TABLE, "owner")))));
     }
 
     private static AnnoCode joinColumn(String name) {

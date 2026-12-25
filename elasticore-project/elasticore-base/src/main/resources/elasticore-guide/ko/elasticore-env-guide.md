@@ -2152,7 +2152,7 @@ defaults:                  # 이름이 분류어로 끝나지 않을 때 타입�
 - **단어**는 대문자나 `_` 에서 나뉘고, 이어진 대문자 약자는 한 단어입니다(`customerID` 는 `customer id`). 숫자는 앞 단어에
   붙습니다: `address` 가 `ADDR` 이면 `address1` 은 `ADDR1` 입니다. `address1` 항목이 따로 있으면 그것을 씁니다.
 - **모두 같은 이름을 씁니다**: JPA 어노테이션이나 `orm.xml`, 매퍼 XML, DDL 과 마이그레이션, `schema.yml`, 다이어그램, 시맨틱
-  모델. `@embedded(ship)` 의 접두사, `@ManyToMany` 와 코드 목록의 테이블(소유한 쪽 테이블 이름 뒤에 필드)에도
+  모델. `@embedded(ship)` 의 접두사, `@ManyToMany` 와 코드 목록, 값 객체 목록의 테이블(소유한 쪽 테이블 이름 뒤에 필드)에도
   적용됩니다. 감사 테이블은 원본 테이블의 이름을 따라갑니다(`pl_quot_aud`). 아웃박스와 `revinfo`, 그리고 `@abstract` 클래스나
   `@rollup` 엔티티에 선언한 컬렉션의 테이블은 원래 이름을 유지합니다. 이런 컬렉션은 DSL 경고로 알려 줍니다.
 - **`@table` 과 `@column` 이 우선입니다.** `@Index` 에는 필드 이름(`columnList="phoneNumber"`)이나 사전이 없을 때의 컬럼 이름
