@@ -209,6 +209,10 @@ public class SqlQueryInfo {
         return this.isSelectQuery;
     }
 
+    /** Whether the DSL says what the query answers (return:). */
+    public boolean isReturnTypeSet() {
+        return this.isReturnTypeSet;
+    }
 
     public int getSelectColumnCount() {
         return this.selectColumnCount;

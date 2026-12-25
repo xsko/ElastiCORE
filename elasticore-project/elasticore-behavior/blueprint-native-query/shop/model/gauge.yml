@@ -16,3 +16,9 @@ repository:
         return: List<Gauge>
         query: "SELECT * FROM gauges WHERE reading < :most ORDER BY reading"
         nativeQuery: true
+      # A clause the parser of the generator does not know. Without return: it answers the entity's rows, as any native query.
+      - id: heldBelow
+        params:
+          most: int
+        query: "SELECT * FROM gauges WHERE reading < :most ORDER BY reading FOR UPDATE SKIP LOCKED"
+        nativeQuery: true

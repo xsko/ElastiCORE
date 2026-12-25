@@ -648,4 +648,67 @@ public class FieldKindsTest {
         }
     }
 
+    @Test
+    @DisplayName("a SELECT the parser gives up on answers rows; what changes them is told by its first word too")
+    public void aSelectTheParserCannotRead() throws Exception {
+        String lock = "FROM thing WHERE title = :title FOR UPDATE SKIP LOCKED";
+        String model = thing("@editable @expose(20)", "title: string(20)")
+                + String.join(
+                        "\n",
+                        "repository:",
+                        "  Thing:",
+                        "    methods:",
+                        query("next", "List<Thing>", "/* +hint */ SELECT * " + lock),
+                        query("nextOnes", null, "SELECT * " + lock),
+                        query("nextId", "long", "-- the oldest\\nSELECT thing_id " + lock),
+                        query(
+                                "chosen",
+                                "List<Thing>",
+                                "WITH merge AS (DELETE FROM x), b(i) AS (SELECT 1) SELECT * " + lock),
+                        query(
+                                "taken",
+                                "int",
+                                "WITH a AS (SELECT 1 " + lock + ") UPDATE thing SET title = 'x' WHERE title = :title"
+                                        + " AND thing_id IN (SELECT * FROM a)"),
+                        "");
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String arch : new String[] {"layered", "ddd"}) {
+                for (String lang : new String[] {"java", "kotlin"}) {
+                    try (GeneratedProject p = GeneratedProject.ok(arch, lang, mode, "", model)) {
+                        String at = mode + " " + arch + " " + lang;
+                        if ("mybatis".equals(mode)) {
+                            String xml = p.named("ThingRepository.xml");
+                            for (String id : new String[] {"nextRows", "nextOnesRows", "nextId", "chosenRows"}) {
+                                has(xml, "<select id=\"" + id + "\"", at);
+                            }
+                            has(xml, "<update id=\"taken\"", at);
+                            continue;
+                        }
+                        String repository = p.file("ThingRepository");
+                        assertEquals(
+                                1,
+                                repository.split("@org.springframework.data.jpa.repository.Modifying").length - 1,
+                                at);
+                        assertEquals(1, repository.split("@jakarta.transaction.Transactional").length - 1, at);
+                        String taken = repository.substring(repository.indexOf("Modifying"));
+                        assertTrue(taken.contains("taken(") && !taken.contains("chosen("), at + "\n" + repository);
+                        boolean kt = "kotlin".equals(lang);
+                        has(
+                                repository,
+                                kt
+                                        ? "fun nextOnes(@Param(\"title\") title: String): List<Thing>"
+                                        : "List<Thing> nextOnes(@Param(\"title\") String title)",
+                                at);
+                        has(repository, kt ? "import org" : "import java.util.List;", at);
+                    }
+                }
+            }
+        }
+    }
+
+    private static String query(String id, String answers, String sql) {
+        return "      - id: " + id + "\n        params:\n          title: string\n"
+                + (answers == null ? "" : "        return: " + answers + "\n")
+                + "        nativeQuery: true\n        query: \"" + sql + "\"";
+    }
 }

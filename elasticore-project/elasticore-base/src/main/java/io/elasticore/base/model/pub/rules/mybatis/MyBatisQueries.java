@@ -119,7 +119,7 @@ public final class MyBatisQueries {
                 q.params.add(new Param(f.getName(), f.getTypeInfo().getDefaultTypeName()));
             }
         }
-        String declared = m.getReturnType();
+        String declared = RepositoryBaseRules.answers(e.getName(), m);
         if (declared == null || declared.trim().isEmpty()) declared = "void";
         String query = m.getQuery();
         boolean hasQuery = query != null && !query.trim().isEmpty();
@@ -148,7 +148,7 @@ public final class MyBatisQueries {
 
         if (hasQuery) {
             q.sql = query.trim();
-            boolean select = m.getQueryInfo() == null || m.getQueryInfo().isSelectQuery();
+            boolean select = RepositoryBaseRules.reads(m);
             if (!select) {
                 if (!isCount(declared) && !"void".equals(declared)) {
                     fail(e, q, "changes rows; it answers how many (int, long) or nothing (void), not " + declared);

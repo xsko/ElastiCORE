@@ -131,7 +131,9 @@ public class RepositoryBaseRules implements CodeRules {
         for (Method method : e.queryMethods()) {
             if (!method.isEnable()) continue;
 
-            boolean isSelect = method.getQueryInfo() == null || method.getQueryInfo().isSelectQuery();
+            boolean isSelect = c.compatible()
+                    ? method.getQueryInfo() == null || method.getQueryInfo().isSelectQuery()
+                    : reads(method);
             if (!isSelect) {
                 c.varLine("methodList", "@org.springframework.data.jpa.repository.Modifying");
             }
@@ -184,9 +186,46 @@ public class RepositoryBaseRules implements CodeRules {
      */
     private String returnType(EntitySpec e, io.elasticore.base.model.repo.Method method) {
         boolean compatible = ctx(e).compatible();
-        String declared = method.getReturnType();
+        String declared = compatible ? method.getReturnType() : answers(e.getName(), method);
         if (!compatible) declared = pageableOrList(e, method, declared);
         return projectionType(e, declared, compatible);
+    }
+
+    /** What a statement begins with, its hints, comments and opening parentheses left out. */
+    private static final java.util.regex.Pattern FIRST_WORD =
+            java.util.regex.Pattern.compile("^(?:\\s++|\\(|--[^\\n]*+|/\\*(?s:.*?)\\*/)*+(\\w+)");
+
+    /** The statement a WITH leads to: the first of these words outside its parentheses that is no name (merge AS (...)). */
+    private static final java.util.regex.Pattern AFTER_WITH =
+            java.util.regex.Pattern.compile("\\b(select|insert|update|delete|merge)\\b(?!\\s+as\\b)");
+
+    /**
+     * Whether the method answers rows rather than changing them; one without a query always does. The parser says it,
+     * and where it gave up on a statement - FOR UPDATE SKIP LOCKED, a word of one database - the statement's first
+     * word does: SELECT, or a WITH that leads to one. SqlQueryInfo.isSelectQuery is the parser's answer alone, which
+     * the 2.x output is written by.
+     */
+    public static boolean reads(Method method) {
+        if (method.getQueryInfo() == null || method.getQueryInfo().isSelectQuery()) return true;
+        String sql = method.getQuery() == null ? "" : method.getQuery().toLowerCase(java.util.Locale.ROOT);
+        java.util.regex.Matcher first = FIRST_WORD.matcher(sql);
+        if (!first.find()) return false;
+        if (!"with".equals(first.group(1))) return "select".equals(first.group(1));
+        java.util.regex.Matcher then = AFTER_WITH.matcher(
+                io.elasticore.base.model.pub.rules.mybatis.MyBatisPortRules.topLevel(sql.substring(first.start(1))));
+        return then.find() && "select".equals(then.group(1));
+    }
+
+    /**
+     * What the method answers: its return:, and without one what the loader takes from the query. For a SELECT the
+     * parser could not read that is the count a write answers, so there it is the rows of the entity, as for any
+     * native query.
+     */
+    public static String answers(String entity, Method method) {
+        boolean unread = method.getQueryInfo() != null
+                && !method.getQueryInfo().isSelectQuery()
+                && !method.getQueryInfo().isReturnTypeSet();
+        return unread && reads(method) ? "List<" + entity + ">" : method.getReturnType();
     }
 
     /**

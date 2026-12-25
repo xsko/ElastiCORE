@@ -2055,7 +2055,7 @@ public final class EntitySpec {
             // A conditional query (/* if: */) is assembled at runtime: the
             // repository declares no method for it, so none is listed.
             if (m.getQuery() != null && m.isNeedQueryAnnotation() && m.getQuery().indexOf("/* if:") > 0) continue;
-            out.add(QuerySpec.of(m));
+            out.add(QuerySpec.of(name, m));
         }
         out.addAll(declaredQueries);
         return out;

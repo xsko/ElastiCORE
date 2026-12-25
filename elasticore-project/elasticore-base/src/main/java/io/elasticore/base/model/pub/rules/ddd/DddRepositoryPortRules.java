@@ -602,7 +602,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
             Declared q = new Declared();
             q.syntax = syntax;
             q.name = m.getName();
-            String declared = m.getReturnType();
+            String declared = io.elasticore.base.model.pub.rules.base.RepositoryBaseRules.answers(root, m);
             String item = io.elasticore.base.model.pub.rules.base.RepositoryBaseRules.typeArgument(declared);
             // The repository returns a DTO projection as named rows; the port
             // says the DTO, and the adapter maps the rows (TupleMapper).
@@ -639,7 +639,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
             q.params = params.toString();
             q.args = args.toString();
 
-            boolean select = m.getQueryInfo() == null || m.getQueryInfo().isSelectQuery();
+            boolean select = io.elasticore.base.model.pub.rules.base.RepositoryBaseRules.reads(m);
             q.domain = select && !pageable && (root.equals(declared)
                     || ("Optional<" + root + ">").equals(declared)
                     || ("List<" + root + ">").equals(declared));

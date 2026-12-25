@@ -29,18 +29,21 @@ class NativeQueryTest extends Behavior {
             post(VISITOR, "/shop/gauge", of("name", "g" + reading, "reading", reading)).is(200);
         }
 
-        assertThat(readingBelow(-10))
-                .extracting(gauge -> ReflectionTestUtils.<Object>invokeMethod(gauge, "getReading"))
-                .containsExactly(-30, -20);
+        for (String query : new String[] {"readingBelow", "heldBelow"}) {
+            assertThat(found(query, -10))
+                    .extracting(gauge -> ReflectionTestUtils.<Object>invokeMethod(gauge, "getReading"))
+                    .as(query)
+                    .containsExactly(-30, -20);
+        }
     }
 
     /** The repository's method, or where it has none - MyBatis in Kotlin - the mapper's extension function. */
-    private List<Object> readingBelow(int most) throws ClassNotFoundException {
+    private List<Object> found(String query, int most) throws ClassNotFoundException {
         Object repository = context.getBean("gaugeRepository");
-        if (ReflectionUtils.findMethod(repository.getClass(), "readingBelow", (Class<?>[]) null) != null) {
-            return ReflectionTestUtils.invokeMethod(repository, "readingBelow", most);
+        if (ReflectionUtils.findMethod(repository.getClass(), query, (Class<?>[]) null) != null) {
+            return ReflectionTestUtils.invokeMethod(repository, query, most);
         }
         Class<?> extensions = Class.forName(repository.getClass().getInterfaces()[0].getName() + "Kt");
-        return ReflectionTestUtils.invokeMethod(extensions, "readingBelow", repository, most);
+        return ReflectionTestUtils.invokeMethod(extensions, query, repository, most);
     }
 }
