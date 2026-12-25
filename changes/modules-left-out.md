@@ -23,10 +23,12 @@
   module left out still uses is kept, as in a full build. The migration of a change made in them comes with the next build of
   all modules. `elcoreDdl --erd` draws the modules of the run and says whose tables are missing. The code 2.x generates
   (`output = 'v2'`) leaves the same files of the whole project alone.
-- A domain or a module whose blueprint is gone, or that says `enable: false`, is cleaned up as before. So is one this project
-  never generated: a module with a build of its own.
-- The Maven plugin now generates the modules of every `<profile>`, also of one that is off, in the root POM and in the POMs below it. It
-  knew those of the active profiles only, and `mvn` typed in the folder of a module of another profile generated it alone.
+- A domain or a module whose blueprint is gone, or that says `enable: false`, is cleaned up as before. A blueprint this project never
+  generated is none of its modules: an example with a build of its own, or a copy of the project inside it (a git worktree, a backup).
+- Two modules may hold the same domain, one built at a time. Where their entities differ, `ddl.separate: true` in both gives each its
+  own migrations: no build knows all the tables of a database they share, and its migrations would wait for good.
+- The Maven plugin: a module of a `<profile>` that is off is one left out. `mvn` typed in its folder generated it alone, as a project of its
+  own; now it is a build of the root project with that profile. A profile of a POM below the root was never seen; the ones that are on are.
 - A module that is left out for good and keeps its blueprint goes on being left alone: section 12.6 of the env guide says how to have
   `schema.yml` and the DDL written without it.
 - When upgrading: nothing to do, and a build that has all its modules writes what it wrote. If a build with 3.1.0-rc5 or
@@ -38,5 +40,6 @@
   The same comparison was made by hand for JPA and MyBatis, layered, ddd and hexagonal, Kotlin, the TypeScript client, `mapping: xml`,
   GraphQL, the Ossie export, contract tests and `runtimePackages`, MongoDB in Java and Kotlin, and in a Gradle build whose
   `settings.gradle` leaves the subproject out: no file changes in the build without the module. `GeneratorMojoTest` and `MavenBuildTest` have a module in a profile that is off.
+  Tables of entities whose names start in lower case or are not English are kept too.
 - Files: `LeftOutModules` (new), `RulesGenRunner`, `DdlRun`, `BlueprintLoader`, `OrmMapping`, `SchemaCodePublisher`, `GraphQlSettings`,
   `ModelExtractor`, `GeneratorMojo`; the env guide's sections 1-2 and 12.6, the rule guide (en, ko); the tests above.

@@ -276,6 +276,111 @@ public class LeftOutModulesTest extends ModulesProject {
     }
 
     @Test
+    public void aCopyOfTheProjectInsideItIsNoneOfItsModules() throws Exception {
+        // app writes its controllers into core, so the copies of app write files the base has.
+        File project = project("jpa", "", "");
+        File env = new File(project, "app/" + BLUEPRINT + "shop/env.yml");
+        put(env, read(env).replace("control: ", "control: core://"));
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", MEMBER + ROOM);
+        run(project, 0, "core", "app");
+        for (Map.Entry<String, String> en : snapshot(project).entrySet()) {
+            // A git worktree, and a backup of one module.
+            if (en.getKey().matches("(core|app)/.*")) put(project, "wt/feature/" + en.getKey(), en.getValue());
+            if (en.getKey().startsWith("app/")) put(project, "old/" + en.getKey(), en.getValue());
+        }
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", MEMBER);
+
+        // The tables are read off the sources, and the first run removes the entity's.
+        String log = run(project, 0, "core", "app") + run(project, 0, "core", "app");
+
+        assertEquals(0, count(log, "left alone"), log);
+        assertFalse(exists(project, "core", "RoomController.java"), log);
+        assertTrue(migrations(project).get(1).contains("-- DROP TABLE room"), log);
+        // app itself left out: it is the one named, not its copies.
+        log = run(project, 0, "core");
+        assertTrue(log.contains(" - app (shop) has a blueprint"), log);
+    }
+
+    @Test
+    public void withoutABaseABlueprintOfTheSameDomainsOrOfAnotherBuildIsNoneOfItsModules() throws Exception {
+        File project = project("jpa", "", "");
+        LeftOutModules modules = new LeftOutModules(project, roots(project, "core"), null);
+        assertTrue(modules.declares("Member"));
+
+        // What the run has itself: a copy, or another module for the same domain.
+        put(project, "examples/core/" + BLUEPRINT + "base/env.yml", env("base", "jpa", ""));
+        put(project, "examples/core/" + BLUEPRINT + "base/model/model.yml", "entity:\n" + ROOM);
+        modules = new LeftOutModules(project, roots(project, "core"), null);
+        assertFalse(modules.declares("Room"));
+
+        // A domain of its own: one of the project's as far as anyone can tell, but for a base of its own.
+        put(project, "examples/core/" + BLUEPRINT + "demo/env.yml", env("demo", "jpa", ""));
+        put(project, "examples/core/" + BLUEPRINT + "demo/model/model.yml", "entity:\n" + ROOM);
+        modules = new LeftOutModules(project, roots(project, "core"), null);
+        assertTrue(modules.declares("Room"));
+        put(project, "examples/.elasticore/generated-base.zip", "");
+        modules = new LeftOutModules(project, roots(project, "core"), null);
+        assertFalse(modules.declares("Room"));
+        assertTrue(modules.declares("Member"));
+    }
+
+    @Test
+    public void aTableIsKeptWhateverItsEntityIsCalled() throws Exception {
+        for (String name : new String[] {"shelf", "\uace0\uac1d"}) {
+            for (String mode : new String[] {"jpa", "mybatis"}) {
+                File project = project(mode, "", "");
+                put(
+                        project,
+                        "app/" + BLUEPRINT + "shop/model/model.yml",
+                        "entity:\n" + ROOM.replace("Room", name).replace("roomId", "shelfId"));
+                run(project, 0, "core", "app");
+                Map<String, String> whole = snapshot(project);
+                assertTrue(state(project).contains("\"name\" : \"" + name + "\""), state(project));
+                assertUnchanged(whole, project, run(project, 0, "core"));
+                assertUnchanged(whole, project, run(project, 0, "core", "app"));
+            }
+        }
+    }
+
+    @Test
+    public void twoModulesHoldOneDomainOneAtATime() throws Exception {
+        // As two Maven profiles, or two Gradle builds, have it: each its own shop, with a database of its own.
+        File project = project("jpa", "", "    ddl:\n      separate: true\n");
+        put(
+                project,
+                "shop-b/" + BLUEPRINT + "shop/env.yml",
+                read(new File(project, "app/" + BLUEPRINT + "shop/env.yml")));
+        put(project, "shop-b/" + BLUEPRINT + "shop/model/model.yml", MEMBER + "      phone: string(20)\n" + ROOM);
+        run(project, 0, "core", "app");
+        String log = run(project, 0, "core", "shop-b");
+        assertTrue(log.contains(" - app (shop) has a blueprint"), log);
+        Map<String, String> both = snapshot(project);
+        assertTrue(
+                both.get("shop-b/src/main/java/io/acme/shop/dto/MemberDTO.java").contains("phone"), log);
+        assertFalse(
+                both.get("app/src/main/java/io/acme/shop/dto/MemberDTO.java").contains("phone"), log);
+
+        assertUnchanged(both, project, run(project, 0, "core", "app"));
+        assertUnchanged(both, project, run(project, 0, "core", "shop-b"));
+
+        // Room, which the module left out has too, goes: from the code, and from the history of its own that app has.
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", MEMBER + ROOM);
+        run(project, 0, "core", "app");
+        put(
+                project,
+                "app/src/main/java/io/acme/own/Uses.java",
+                "package io.acme.own;\n\nimport io.acme.shop.dto.RoomDTO;\n\nclass Uses {\n    RoomDTO room;\n}\n");
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", MEMBER);
+        log = run(project, 0, "core", "app") + run(project, 0, "core", "app");
+        assertFalse(exists(project, "app", "Room.java"), log);
+        String state = read(new File(project, "app/src/main/resources/db/shop/migration/schema-state.json"));
+        assertFalse(state.contains("\"name\" : \"room\""), state);
+        // But not what app's own code uses: the other module's is not there for it.
+        assertTrue(exists(project, "app", "RoomDTO.java"), log);
+        assertTrue(exists(project, "shop-b", "Room.java"), log);
+    }
+
+    @Test
     public void theFilesOfTheWholeProjectAreNotWrittenFromAPart() throws Exception {
         String context = "    context:\n      uses: %s\n";
         File project = project("jpa", String.format(context, "[]"), String.format(context, "base"));

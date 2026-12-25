@@ -281,6 +281,8 @@ final class DdlRun {
      */
     private boolean holdsLeftOut(Group g, Schema schema, DdlConfig project) throws IOException {
         if (leftOut == null) return false;
+        // A database of its own is under the domain's own module (ddl.separate): only the project's holds another's.
+        if (!g.dir.equals("db")) return false;
         for (Table t : schema.tables()) if (ofLeftOut(t.source)) return true;
         File stateFile = new File(migrationDir(g), "schema-state.json");
         if (stateFile.isFile()) {
@@ -293,9 +295,8 @@ final class DdlRun {
             for (Table t : state.tables()) if (ofLeftOut(t.source)) return true;
             return false;
         }
-        String separate = g.dir.equals("db") ? null : g.name;
         // Started from the model over a database that is there: from a part of it, the rest would be created again.
-        if (g.migration && baseline() && leftOut.known()) return leftOut.writesDdl(project, separate);
+        if (g.migration && baseline() && leftOut.known()) return leftOut.writesDdl(project);
         for (Database db : g.databases) {
             File file = new File(g.root, "src/main/resources/" + g.dir + "/" + schemaName(db) + ".sql");
             if (!file.isFile()) continue;
@@ -303,7 +304,7 @@ final class DdlRun {
             java.util.regex.Matcher m = CREATE_TABLE.matcher(text);
             while (m.find()) {
                 String table = m.group(1).toLowerCase(Locale.ROOT);
-                if (schema.table(table) == null) return leftOut.writesDdl(project, separate);
+                if (schema.table(table) == null) return leftOut.writesDdl(project);
             }
         }
         return false;
@@ -315,10 +316,18 @@ final class DdlRun {
     /** Whether a table's source - com.acme.shop.Member.phones, or Shop.Member with the domain first - is of theirs. */
     private boolean ofLeftOut(String source) {
         String[] words = source.split("[. ]+", -1);
-        for (int i = words.length > 1 ? 1 : 0; i < words.length; i++) {
+        int first = words.length > 1 ? 1 : 0;
+        boolean told = false;
+        for (int i = first; i < words.length; i++) {
             if (words[i].isEmpty() || !Character.isUpperCase(words[i].charAt(0))) continue;
+            told = true;
             for (Part p : parts) if (p.entities.contains(words[i])) return false;
             if (leftOut.declares(words[i])) return true;
+        }
+        // No word starts with a capital: the entity's name does not - from the end, the packages come last.
+        for (int i = words.length - 1; i >= first && !told; i--) {
+            for (Part p : parts) if (p.entities.contains(words[i])) return false;
+            if (leftOut.declaresEntity(words[i])) return true;
         }
         return false;
     }

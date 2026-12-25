@@ -1886,7 +1886,7 @@ public final class RulesGenRunner {
     /** Whether a file an earlier run wrote is of such a module - then it stays, and the base goes on holding it. */
     private boolean leftAlone(String path, String text) {
         // The project's schema, in a run whose own domains write none.
-        if (path.matches("src/main/resources/db/schema-\\w+\\.sql") && leftOut().writesDdl(projectDdl(), null)) {
+        if (path.matches("src/main/resources/db/schema-\\w+\\.sql") && leftOut().writesDdl(projectDdl())) {
             leftWhole.add(DDL_LEFT);
             return true;
         }
@@ -7338,7 +7338,7 @@ public final class RulesGenRunner {
                     if (!word.matcher(t).find()) continue;
                     boolean sees = pkg.equals(packageOf(t))
                             || (!pkg.isEmpty() && (t.contains(pkg + "." + cls) || t.contains("import " + pkg + ".*")));
-                    if (!sees) continue;
+                    if (!sees || hasItsOwn(s, f)) continue;
                     // Kept: and from now on a source that can keep others.
                     used.put(f, s);
                     going.remove(f);
@@ -7353,6 +7353,19 @@ public final class RulesGenRunner {
             if (user != null) byGiven.put(f, user);
         }
         return byGiven;
+    }
+
+    /**
+     * Whether the source is of another module, which has the class at the same place itself: then it means that one.
+     * Two modules may each hold the same domain, one built at a time.
+     */
+    private boolean hasItsOwn(File source, File file) {
+        String path = relative(source);
+        int src = ("/" + path).indexOf("/src/");
+        if (src < 0) return false;
+        File own = new File(path.substring(0, src) + belowItsModule(file));
+        if (!own.isAbsolute()) own = new File(projectRoot, own.getPath());
+        return own.isFile() && !canonical(own).equals(canonical(file));
     }
 
     /**

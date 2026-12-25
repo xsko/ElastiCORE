@@ -20,6 +20,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -35,7 +36,8 @@ import java.util.regex.Pattern;
  * included, a shorter elasticore { modules }. What an earlier run wrote for them is not stale - this one only did not
  * read the DSL that produces it. So it is left as it is, and so is a file that holds the whole project and a part of
  * theirs with it: a run of one domain (-Pdomain) leaves the others' alone the same way. A module or a domain whose
- * blueprint is gone is none of these: what it left is cleaned up.
+ * blueprint is gone is none of these: what it left is cleaned up. Nor is a copy of the project inside it - a git
+ * worktree, a backup - or an example with a build of its own.
  *
  * Looked for once something an earlier run wrote is not this run's; a run that is told of every module does not walk
  * the project's folders for it.
@@ -66,13 +68,18 @@ public final class LeftOutModules {
 
         /** Whether a run told about this module would have written the file. */
         boolean wrote(String path, String text) {
+            if (holds(path)) return true;
+            for (Domain d : domains) if (d.wroteElsewhere(path, text)) return true;
+            return false;
+        }
+
+        /** Whether the file is under the module's own folder. */
+        boolean holds(String path) {
             // The project's DDL is under the project itself, whichever modules it is of.
             if (prefix != null && path.startsWith(prefix + "src/")) {
                 return !prefix.isEmpty() || !path.startsWith("src/main/resources/db/");
             }
-            if (was != null && path.startsWith(was + "src/")) return true;
-            for (Domain d : domains) if (d.wroteElsewhere(path, text)) return true;
-            return false;
+            return was != null && path.startsWith(was + "src/");
         }
 
         String describe() {
@@ -91,6 +98,7 @@ public final class LeftOutModules {
         final ModelLoaderContext env;
 
         private Set<String> names;
+        private Set<String> entities;
 
         Domain(File folder, ModelLoaderContext env) {
             this.folder = folder;
@@ -103,11 +111,20 @@ public final class LeftOutModules {
 
         /** Whether a type of this name - an entity, an enumeration - is declared here. */
         boolean declares(String type) {
-            if (names == null) {
-                names = new HashSet<String>();
-                collect(folder, names);
-            }
+            read();
             return names.contains(type);
+        }
+
+        boolean declaresEntity(String name) {
+            read();
+            return entities.contains(name);
+        }
+
+        private void read() {
+            if (names != null) return;
+            names = new HashSet<String>();
+            entities = new HashSet<String>();
+            collect(folder, names, entities);
         }
 
         /**
@@ -133,8 +150,8 @@ public final class LeftOutModules {
             return false;
         }
 
-        /** Whether its tables are in the project's DDL, or, with a name, in the one of that domain (ddl.separate). */
-        boolean writesDdl(DdlConfig project, String separate) {
+        /** Whether its tables are in the project's DDL: those of ddl.separate are under its own module. */
+        boolean writesDdl(DdlConfig project) {
             if (env == null) return true;
             if (RulesConfig.mongo(env.getConfig("mode"))) return false;
             DdlConfig ddl;
@@ -143,9 +160,7 @@ public final class LeftOutModules {
             } catch (IllegalArgumentException e) {
                 return true;
             }
-            return ddl.enabled()
-                    && ddl.separate == (separate != null)
-                    && (separate == null || separate.equals(folder.getName()));
+            return ddl.enabled() && !ddl.separate;
         }
     }
 
@@ -189,10 +204,21 @@ public final class LeftOutModules {
         return false;
     }
 
-    /** Whether one of them has its tables in the project's DDL - in that of a domain with one of its own (separate). */
-    boolean writesDdl(DdlConfig project, String separate) {
+    /**
+     * The same of an entity whose name says no more than a package's part does (io.acme.shop.shelf): only what is
+     * declared under entity: counts.
+     */
+    boolean declaresEntity(String name) {
         for (Module m : modules()) {
-            for (Domain d : m.domains) if (d.writesDdl(project, separate)) return left(m);
+            for (Domain d : m.domains) if (d.declaresEntity(name)) return left(m);
+        }
+        return false;
+    }
+
+    /** Whether one of them has its tables in the project's DDL. */
+    boolean writesDdl(DdlConfig project) {
+        for (Module m : modules()) {
+            for (Domain d : m.domains) if (d.writesDdl(project)) return left(m);
         }
         return false;
     }
@@ -305,13 +331,7 @@ public final class LeftOutModules {
     private List<Module> modules() {
         if (modules != null) return modules;
         modules = new ArrayList<Module>();
-        Set<File> dirs = new LinkedHashSet<File>();
-        if (base != null) {
-            for (String path : base) {
-                int src = ("/" + path).indexOf("/src/");
-                if (src >= 0) dirs.add(canonical(new File(project, path.substring(0, Math.max(0, src - 1)))));
-            }
-        }
+        Set<File> dirs = folders();
         walk(project, dirs);
         // Modules beside the project's folder (../core): the ones next to them.
         for (File t : told) {
@@ -319,21 +339,75 @@ public final class LeftOutModules {
             File[] beside = FileOrder.list(t.getParentFile() == null ? t : t.getParentFile());
             if (beside != null) for (File f : beside) dirs.add(canonical(f));
         }
+        List<Module> others = new ArrayList<Module>();
         for (File dir : dirs) {
             if (told.contains(dir)) continue;
             Module m = read(dir, relative(dir));
             if (m.domains.isEmpty()) continue;
             if (m.prefix != null && !m.prefix.isEmpty()) m.was = renamedFrom(m.prefix);
-            if (generated(m)) modules.add(m);
+            if (base != null && holdsAny(m)) modules.add(m);
+            else if (!hasBuildOfItsOwn(dir)) others.add(m);
+        }
+        // A copy of the project inside it - a git worktree, a backup - has the domains the project has, and so do the
+        // files they write into another module. Of two copies the one nearest to the project is the project's.
+        others.sort(Comparator.comparingInt((Module m) -> m.dir.toPath().getNameCount()));
+        Set<String> known = new HashSet<String>();
+        for (File root : told) known.addAll(domainsIn(root));
+        for (Module m : modules) known.addAll(domainsIn(m.dir));
+        for (Module m : others) {
+            List<Domain> own = new ArrayList<Domain>();
+            for (Domain d : m.domains) if (!known.contains(d.folder.getName())) own.add(d);
+            if (own.isEmpty()) continue;
+            known.addAll(domainsIn(m.dir));
+            if (generated(m, own)) modules.add(m);
         }
         return modules;
     }
 
-    /** Whether this project generated the module: its base holds a file of it. Unknown, it may have. */
-    private boolean generated(Module m) {
-        if (base == null || m.prefix == null) return true;
-        for (String path : base) if (m.wrote(path, "")) return true;
+    /** The folders the base holds files of. */
+    private Set<File> folders() {
+        Set<String> prefixes = new LinkedHashSet<String>();
+        if (base != null) {
+            for (String path : base) {
+                int src = ("/" + path).indexOf("/src/");
+                if (src >= 0) prefixes.add(path.substring(0, Math.max(0, src - 1)));
+            }
+        }
+        Set<File> dirs = new LinkedHashSet<File>();
+        for (String prefix : prefixes) dirs.add(canonical(new File(project, prefix)));
+        return dirs;
+    }
+
+    /** Whether a merge base is in the folder, or in one between it and the project: another build generates it. */
+    private boolean hasBuildOfItsOwn(File dir) {
+        boolean inside = dir.toPath().startsWith(project.toPath());
+        for (File d = dir; d != null && !d.equals(project); d = inside ? d.getParentFile() : null) {
+            if (new File(d, GeneratedCache.pathIn(d)).isFile()) return true;
+        }
         return false;
+    }
+
+    private boolean holdsAny(Module m) {
+        for (String path : base) if (m.holds(path)) return true;
+        return false;
+    }
+
+    /** Whether this project generated these domains of a module, into others. Unknown, it may have. */
+    private boolean generated(Module m, List<Domain> domains) {
+        if (base == null || m.prefix == null) return true;
+        for (String path : base) {
+            for (Domain d : domains) if (d.wroteElsewhere(path, "")) return true;
+        }
+        return false;
+    }
+
+    private static Set<String> domainsIn(File module) {
+        Set<String> out = new HashSet<String>();
+        File[] folders = FileOrder.list(new File(module, ConstantParam.PROPERTY_ELCORE_HOME));
+        if (folders != null) {
+            for (File folder : folders) if (new File(folder, "env.yml").isFile()) out.add(folder.getName());
+        }
+        return out;
     }
 
     private static void walk(final File project, final Set<File> dirs) {
@@ -404,25 +478,38 @@ public final class LeftOutModules {
 
     // ---- reading ---------------------------------------------------------------
 
-    private static final Pattern KEY = Pattern.compile("^\\s+[\"']?([A-Za-z_]\\w*)[\"']?\\s*:.*");
+    /** A key of a YAML file: how deep it is, and its name, in any script. */
+    private static final Pattern KEY = Pattern.compile("^(\\s*)[\"']?([\\p{L}_$][\\p{L}\\p{M}\\p{N}_$]*)[\"']?\\s*:.*");
 
-    private static final Pattern TYPE = Pattern.compile("(?m)^  (\\w+):\\s*$");
+    /** A type of schema.yml, in quotes where YAML reads its name as something else (YamlText). */
+    private static final Pattern TYPE = Pattern.compile("(?m)^  \"?([\\p{L}\\p{M}\\p{N}_$]+)\"?:\\s*$");
 
     private static final Pattern JAVA_PACKAGE = Pattern.compile("java_package\\s*=\\s*\"([^\"]+)\"");
 
-    /** The keys of every YAML file under a domain's folder. */
-    private static void collect(File file, Set<String> names) {
+    /** The keys of every YAML file under a domain's folder, and the entities among them. */
+    private static void collect(File file, Set<String> names, Set<String> entities) {
         File[] files = FileOrder.list(file);
         if (files != null) {
-            for (File f : files) collect(f, names);
+            for (File f : files) collect(f, names, entities);
             return;
         }
         if (!file.getName().endsWith(".yml") && !file.getName().endsWith(".yaml")) return;
         String text = read(file);
         if (text == null) return;
+        String section = "";
+        int depth = 0;
         for (String line : text.split("\n", -1)) {
             Matcher m = KEY.matcher(line);
-            if (m.matches()) names.add(m.group(1));
+            if (!m.matches()) continue;
+            int indent = m.group(1).length();
+            if (indent == 0) {
+                section = m.group(2);
+                depth = 0;
+                continue;
+            }
+            names.add(m.group(2));
+            if (depth == 0) depth = indent;
+            if (indent == depth && section.equals(ConstantParam.KEYNAME_ENTITY)) entities.add(m.group(2));
         }
     }
 

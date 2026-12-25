@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.apache.maven.model.Activation;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
@@ -101,34 +102,50 @@ class GeneratorMojoTest {
         MavenProject root = project("", null, "web", "core", "../beside");
         write("web/pom.xml", "<project><modules><module>admin</module><module>../core</module></modules></project>");
         write("core/pom.xml", "<project/>");
-        assertEquals(List.of("core", "web", "../beside", "web/admin"), modulesOf(root));
+        assertEquals(List.of("core", "web", "../beside", "web/admin"), modulesOf(root, root));
     }
 
     @Test
-    @DisplayName(
-            "a module of a profile that is off is one of the project's, at every depth, and the root still its holder")
+    @DisplayName("a module of a profile that is off is not told of, unless mvn is typed in its folder")
     void theModulesOfProfiles() throws Exception {
-        MavenProject root = project("", null, "core");
-        root.getModel().addProfile(profile("app"));
-        // The profile that is on: Maven has its modules among the project's own, and once.
-        root.getModel().addProfile(profile("core"));
+        // Maven has the modules of the profiles that are on among the project's own: shop-a is on by default.
+        MavenProject root = project("", null, "core", "extra", "shop-a");
+        root.setOriginalModel(new Model());
+        root.getOriginalModel().addModule("core");
+        Profile extra = profile("extra");
+        Profile byDefault = profile("shop-a");
+        byDefault.setActivation(new Activation());
+        byDefault.getActivation().setActiveByDefault(true);
+        for (Profile p : List.of(extra, byDefault, profile("shop-b")))
+            root.getOriginalModel().addProfile(p);
+        root.setActiveProfiles(List.of(extra, byDefault));
+        hold(root);
+        assertEquals(List.of("core", "extra", "shop-a"), modulesOf(root, root));
+
+        // In the folder of a module that is on: the same, each of the project's modules.
+        assertEquals(List.of("core", "extra", "shop-a"), modulesOf(root, project("shop-a", root)));
+
+        // In the folder of the one that is off: as mvn -Pshop-b would, and the root's run, not one of it alone.
+        MavenProject shopB = project("shop-b", root, "web");
+        hold(shopB);
+        assertSame(root, GeneratorMojo.holderOf(shopB, PLUGIN));
+        assertEquals(List.of("core", "extra", "shop-b", "shop-b/web"), modulesOf(root, shopB));
+        MavenProject web = project("shop-b/web", shopB);
+        assertSame(root, GeneratorMojo.holderOf(web, PLUGIN));
+        assertEquals(List.of("core", "extra", "shop-b", "shop-b/web"), modulesOf(root, web));
+    }
+
+    @Test
+    @DisplayName("the profiles of a POM below the root are on as Maven read them in this run")
+    void theProfilesOfAModule() throws Exception {
+        MavenProject root = project("", null, "app");
         write(
                 "app/pom.xml",
-                "<project><profiles><profile><id>w</id><modules><module>web</module>"
-                        + "<module>${where}</module></modules></profile></profiles></project>");
-        assertEquals(List.of("app", "core", "app/${where}", "app/web"), modulesOf(root));
-
-        // As the POM is written, too: the model Maven worked out may no longer have its profiles.
-        MavenProject read = project("", null, "core");
-        read.setOriginalModel(new Model());
-        read.getOriginalModel().addProfile(profile("app"));
-        assertEquals(List.of("app", "core", "app/${where}", "app/web"), modulesOf(read));
-
-        // mvn in the module's own folder, its profile off: the root's run, not one of the module alone.
-        MavenProject app = project("app", root);
-        hold(app);
-        hold(root);
-        assertSame(root, GeneratorMojo.holderOf(app, PLUGIN));
+                "<project><modules><module>one</module></modules><profiles><profile><id>w</id><modules>"
+                        + "<module>two</module></modules></profile></profiles></project>");
+        assertEquals(List.of("app", "app/one"), modulesOf(root, root));
+        MavenProject app = project("app", root, "one", "two");
+        assertEquals(List.of("app", "app/one", "app/two"), modulesOf(root, root, app));
     }
 
     @Test
@@ -219,8 +236,8 @@ class GeneratorMojoTest {
 
     // ---- the projects
 
-    private List<String> modulesOf(MavenProject project) throws Exception {
-        return GeneratorMojo.modulesOf(project).stream()
+    private List<String> modulesOf(MavenProject holder, MavenProject current, MavenProject... run) throws Exception {
+        return GeneratorMojo.modulesOf(holder, current, List.of(run)).stream()
                 .map(f -> dir.resolve("root").relativize(f.toPath()).toString().replace('\\', '/'))
                 .collect(Collectors.toList());
     }
