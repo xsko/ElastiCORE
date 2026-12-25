@@ -111,7 +111,11 @@ tasks.register('dbTest', Test) {
 	useJUnitPlatform {
 		includeTags 'database'
 	}
-	testLogging { events 'passed', 'skipped', 'failed' }
+	// The whole message of a failure: what a database answered is known from the CI's log alone.
+	testLogging {
+		events 'passed', 'skipped', 'failed'
+		exceptionFormat 'full'
+	}
 }
 
 test {
