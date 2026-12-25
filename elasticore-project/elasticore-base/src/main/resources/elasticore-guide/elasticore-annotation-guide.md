@@ -531,7 +531,7 @@ email: string(100) @notnull
 ```
 
 #### @updatable(false)
-A field that cannot be changed. Generates `@Column(updatable = false)`.
+A field that cannot be changed. Generates `@Column(updatable = false)`, on a relation `@JoinColumn(updatable = false)`.
 ```yaml
 createdDate: datetime @updatable(false)   # in an entry of a list of value objects, which has no key, another value is another entry
 item:        Item @ManyToOne @updatable(false)   # a review stays with the item it was first set to
@@ -1025,7 +1025,7 @@ private String batchBatchId;         // for save/update input (FK id)
 - **FK id field (`batchBatchId`)**: The input field that sets the relationship on save/update
   (named `field name + referenced entity @id field name`, linked internally with `em.getReference()`).
   If the key of the referenced entity is `id`, the name is `batchId`.
-- A relationship marked `@writeonly` is sent and never answered: neither the nested DTO nor the FK id field is in a response.
+- A relationship marked `@writeonly` is sent and never answered: neither the nested DTO nor the FK id field is in a response. One marked `@jsonignore` is neither answered nor taken, by its row or by its key; what Jackson's own annotations say on the relation (`@dto:...JsonIgnore`, `JsonProperty(access = ...)`) counts the same (3.1.0).
 - To exclude the nested DTO from generation, declare the DTO yourself in `dto.yml` with `@template`
   (relationship fields are excluded automatically; declare only the fields you need, flattened with `@ref(relationField.targetField)` -
   see `EmployeeDTO` in blueprint `hr/model/dto.yml`).

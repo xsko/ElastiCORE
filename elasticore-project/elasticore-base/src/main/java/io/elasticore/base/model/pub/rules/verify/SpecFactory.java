@@ -2523,7 +2523,7 @@ public final class SpecFactory {
                 }
                 io.elasticore.base.model.core.Annotation label = f.getAnnotation("label");
                 if (label != null) put(anno, label);
-                keepWriteOnly(f, anno);
+                keepAccess(f, anno);
                 // The response carries the relation; the request sets it through
                 // the flattened id, so the schema documents it as read-only.
                 put(anno, io.elasticore.base.model.core.Annotation.create(
@@ -2545,21 +2545,17 @@ public final class SpecFactory {
     }
 
     /**
-     * A relation marked @writeonly is sent and never answered, one marked @readonly answered and never taken: neither the
-     * row nor its key. The fields written into the DTO for it carry the mark, in the 3.0 output (whose references are
-     * required by their key); 2.x drops it. Joined on a field (@joinBy), that field says itself what is taken; not on the
-     * identity a DDD reference is held by, which says what the relation does (IdReferences).
+     * A relation marked @writeonly is sent and never answered, one marked @readonly answered and never taken, one
+     * marked @jsonignore neither: not the row, and not its key. The fields written into the DTO for it carry what its
+     * marks and Jackson's own annotations say together (FieldAccess), in the 3.0 output (whose references are required by
+     * their key); 2.x drops it. Joined on a field (@joinBy), that field says itself what is taken; not on the identity a DDD
+     * reference is held by, which says what the relation does (IdReferences).
      */
-    private static void keepWriteOnly(
+    private static void keepAccess(
             Field relation, java.util.Map<String, io.elasticore.base.model.core.Annotation> anno) {
-        if (referenceRequiredByKey && relation.hasAnnotation("writeonly", "nooutput")) {
-            put(anno, io.elasticore.base.model.core.Annotation.create("writeonly"));
-        }
-        if (referenceRequiredByKey
-                && relation.hasAnnotation("readonly", "noinput")
-                && (relation.hasAnnotation("idref") || !relation.hasAnnotation("joinby", "joinfield"))) {
-            put(anno, io.elasticore.base.model.core.Annotation.create("readonly"));
-        }
+        if (!referenceRequiredByKey) return;
+        io.elasticore.base.model.pub.rules.base.FieldAccess.handOn(relation, anno);
+        if (relation.hasAnnotation("joinby", "joinfield") && !relation.hasAnnotation("idref")) anno.remove("readonly");
     }
 
     /**
@@ -2631,9 +2627,7 @@ public final class SpecFactory {
             Entity target = SortablePaths.entityNamed(relation.getTypeInfo().getDefaultTypeName(), model);
             if (target == null || target.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
             String name = relation.getName();
-            boolean byIdentity = false;
-            for (Field f : stored.getList()) byIdentity |= name.equals(f.getAnnotationValue("idof"));
-            if (byIdentity) continue;
+            if (GuardMarks.identityOf(entity, relation) != null) continue;
             Field row = shown.get(name);
             for (String key : SortablePaths.keysOf(target, model, 0)) {
                 for (Field f : shown.getList()) {
@@ -5114,7 +5108,7 @@ public final class SpecFactory {
                     "ref", baseFieldNm + "." + entityField.getName()));
             put(anno, io.elasticore.base.model.core.Annotation.create(
                     io.elasticore.base.model.dto.DataTransferAnnotation.META_SEARCHABLE, "eq"));
-            keepWriteOnly(relation, anno);
+            keepAccess(relation, anno);
             // One of several that no request can name the row by: shown, and not taken.
             if (referenceRequiredByKey
                     && !dto.getMetaInfo()

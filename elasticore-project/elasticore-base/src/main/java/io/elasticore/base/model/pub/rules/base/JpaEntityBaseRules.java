@@ -411,6 +411,10 @@ public class JpaEntityBaseRules implements CodeRules {
         } else {
             columns.add(joinColumn(name));
         }
+        // Set with the value: not updated, as the column of any other of its fields (columnBehind).
+        if ((by == null || by.isEmpty()) && !ctx(e).compatible() && "false".equals(f.dslValue("updatable"))) {
+            for (AnnoCode column : columns) column.valRaw("updatable", "false");
+        }
         // The override replaces the relation's own @JoinColumn, and what it says.
         if (lifted) for (AnnoCode column : columns) column.valRaw("nullable", "true");
         else if (requiredAndFiltered(e, f, true)) for (AnnoCode column : columns) column.valRaw("nullable", "false");
@@ -533,6 +537,14 @@ public class JpaEntityBaseRules implements CodeRules {
 
         // An optional value's columns are nullable, a relation's too (column), but to an entity with a row filter.
         boolean required = f.required() && (!optionalValue(e) || requiredAndFiltered(e, f, false));
+        // Set when the row is made: the column is not updated, as any other field's (column). Not beside a definition
+        // of
+        // the developer's own, and a key of several columns has no one to say it on: the mapper keeps those
+        // (keepSetOnce).
+        boolean once = !readOnly
+                && MapperBaseRules.setOnce(ctx(e), e, f)
+                && !definesItsColumn(f)
+                && keyColumns(e, f.coreItemType(), 0).size() < 2;
         // One @JoinColumn does not say the columns of a key of several fields, and Hibernate does not start with it:
         // they have the names it gives them, and are required by the relation.
         java.util.List<String> key =
@@ -569,8 +581,11 @@ public class JpaEntityBaseRules implements CodeRules {
                 ctx(e).field(f)
                         .merge(AnnoCode.of(JPA, f.hasDsl("onetoone") ? "OneToOne" : "ManyToOne")
                                 .valRaw("optional", "false"));
-            } else if (required && !saidByItsKey(e, f)) {
-                ctx(e).field(f).ensure(AnnoCode.of(JPA, "JoinColumn").valRaw("nullable", "false"));
+            } else if ((required && !saidByItsKey(e, f)) || once) {
+                AnnoCode join = AnnoCode.of(JPA, "JoinColumn");
+                if (required && !saidByItsKey(e, f)) join.valRaw("nullable", "false");
+                if (once) join.valRaw("updatable", "false");
+                ctx(e).field(f).ensure(join);
             }
             return;
         }
@@ -578,13 +593,15 @@ public class JpaEntityBaseRules implements CodeRules {
         if (required) {
             AnnoCode join = AnnoCode.of(JPA, "JoinColumn").val("name", joinName);
             if (!saidByItsKey(e, f)) join.valRaw("nullable", "false");
-            if (readOnly) join.valRaw("insertable", "false").valRaw("updatable", "false");
+            if (readOnly) join.valRaw("insertable", "false");
+            if (readOnly || once) join.valRaw("updatable", "false");
             ctx(e).field(f).ensure(join);
         } else {
             // 2.x's own irregular spacing here - "name = \"x\" ," rather than
             // "name = \"x\", " - is a genuine template quirk, not a typo, so
             // this one stays a raw line rather than AnnoCode's uniform ", " join.
-            String extra = readOnly ? ", insertable = false, updatable = false" : "";
+            String extra =
+                    readOnly ? ", insertable = false, updatable = false" : once ? ", updatable = false" : "";
             ctx(e).field(f).ensure(AnnoCode.raw(String.format(JPA, "JoinColumn"),
                     "@JoinColumn(name = %s %s)", RuleText.quote(joinName), extra));
         }
@@ -638,6 +655,13 @@ public class JpaEntityBaseRules implements CodeRules {
 
     private static AnnoCode readOnly(AnnoCode column) {
         return column.valRaw("insertable", "false").valRaw("updatable", "false");
+    }
+
+    /** Whether the DSL has the join column written as it is: @join(definition), or an annotation of JPA's. */
+    private static boolean definesItsColumn(FieldSpec f) {
+        boolean defined = f.hasDsl("join");
+        for (String line : f.nativeAnnotationLines()) defined |= line.contains("JoinColumn");
+        return defined;
     }
 
     // ---- 30. setFieldColumnAnnotation: @Column and @Formula ----

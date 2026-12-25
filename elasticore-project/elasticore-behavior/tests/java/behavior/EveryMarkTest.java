@@ -116,6 +116,15 @@ class EveryMarkTest extends Behavior {
                 .updated();
     }
 
+    /** What the marks of a relation let a create and an update set, for RelationWordsTest: the same as of a field. */
+    static boolean created(String field) {
+        return says(field, false).created();
+    }
+
+    static boolean updated(String field) {
+        return says(field, false).updated();
+    }
+
     /** Whether an answer shows the field, and everywhere as it is. */
     static boolean asItIs(String field) {
         return says(field, true).shown() == Shown.AS_IT_IS;

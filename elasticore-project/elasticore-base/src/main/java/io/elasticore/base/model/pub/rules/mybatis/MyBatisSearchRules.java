@@ -49,6 +49,7 @@ public class MyBatisSearchRules implements CodeRules {
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.searchedByTheIdentity(e, f)) return;
         if (SearchDtoBaseRules.wholeNobodyAsked(e, f)) return;
+        if (SearchDtoBaseRules.keyOfAHiddenRelation(f)) return;
         SourceCode c = ctx(e);
         // A @formula is JPA's SELECT expression, not a column of the table:
         // MyBatis cannot search by it. Left out of the conditions, it also

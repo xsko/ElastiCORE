@@ -305,6 +305,31 @@ class DeclaredBesideInheritedTest {
         }
     }
 
+    /** The warning names what a PUT sets, an administrator's where the word says so, and nothing a word closes. */
+    @ParameterizedTest
+    @CsvSource({"hexagonal,java,jpa", "ddd,java,mybatis", "hexagonal,kotlin,jpa", "hexagonal,java,mongo"})
+    void theWarningNamesWhatAPutSets(String architecture, String language, String mode) throws Exception {
+        String[] closed = {
+            "@readonly", "@noinput", "@view(read)", "@view(create,read)", "@updatable(false)", "@jsonignore", "@behavior",
+            "@dto:" + JACKSON + "JsonIgnore",
+            "@dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.READ_ONLY)"
+        };
+        StringBuilder fields = new StringBuilder();
+        for (int i = 0; i < closed.length; i++) {
+            fields.append(String.format("      shut%d: string(9) %s\n", i, closed[i]))
+                    .append(String.format("      held%d: Buyer @ManyToOne %s\n", i, closed[i]));
+        }
+        fields.append("      note: string(9) @writeonly\n      buyer: Buyer @ManyToOne @nooutput\n")
+                .append("      rank: string(9) @access(admin)\n      boss: Buyer @ManyToOne @access(admin)\n");
+        String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
+                + "  Heir:\n    meta: entity @root @dto @expose(20) @jsonview @extend(Base)\n    fields:\n"
+                + "      saleId: long @id @sequence\n      name: string(9) @editable\n";
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", CONFIG, model)) {
+            assertEquals("[]", p.failures.toString());
+            assertTrue(p.log.contains("Heir: PUT sets note, buyer, rank, boss of the @abstract class above, which"), p.log);
+        }
+    }
+
     /** The fields a mapping from the DTO writes into the row itself; those of its creation go to its creation writer. */
     private static String setByAPut(GeneratedProject p, String name) throws Exception {
         String text = p.file("CrmMapper");
@@ -320,6 +345,120 @@ class DeclaredBesideInheritedTest {
         }
         set.remove("saleId");
         return String.join(" ", set);
+    }
+
+    // ---- what a word means: two that are wrong alike agree with each other
+
+    private static final String JACKSON = "com.fasterxml.jackson.annotation.";
+    private static final String OUT = "@JsonProperty(access=JsonProperty.Access.READ_ONLY)";
+    private static final String IN = "@JsonProperty(access=JsonProperty.Access.WRITE_ONLY)";
+
+    /** The words on a field, and what the JSON of a DTO says then: shown and taken, only the one, or neither. */
+    private static final String[][] MEANS = {
+        {"", ""},
+        {"@readonly", OUT},
+        {"@noinput", OUT},
+        {"@writeonly", IN},
+        {"@nooutput", IN},
+        {"@jsonignore", "@JsonIgnore"},
+        {"@writeonly @readonly", "@JsonIgnore"},
+        {"@view(create,update)", IN},
+        {"@view(create,update) @readonly", "@JsonIgnore"},
+        {"@view(read)", ""},
+        {"@updatable(false)", ""},
+        {"@env:hide", "@JsonIgnore"},
+        {"@dto:" + JACKSON + "JsonIgnore", "@JsonIgnore"},
+        {"@dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.READ_ONLY)", OUT},
+        {"@dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.WRITE_ONLY)", IN},
+        {"@readonly @dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.WRITE_ONLY)", "@JsonIgnore"}
+    };
+
+    /** A DTO that declares the key of a relation, by the name it has or by one of its own, shows what the relation shows. */
+    @ParameterizedTest
+    @CsvSource({"layered,java,jpa", "hexagonal,java,jpa", "layered,java,mybatis", "layered,kotlin,jpa", "layered,java,mongo"})
+    void theKeyTheDtoDeclaresItselfStandsForTheRelation(String architecture, String language, String mode) throws Exception {
+        String model = HEAD + "  Sale:\n    meta: entity @root @editable @expose(20) @jsonview\n    fields:\n"
+                + "      saleId: long @id @sequence\n      agent: Buyer @ManyToOne @writeonly\n"
+                + "      maker: Buyer @ManyToOne @nooutput\n      owner: Buyer @ManyToOne @view(read)\n"
+                + "      giver: Buyer @ManyToOne @jsonignore\n      taker: Buyer @ManyToOne\n"
+                + "dto:\n  SaleDTO:\n    meta: dto @template(Sale)\n    fields:\n"
+                + "      agentBuyerId: long @ref(agent.buyerId)\n      makerNo: long @ref(maker.buyerId)\n"
+                + "      ownerNo: long @ref(owner.buyerId)\n      giverNo: long @ref(giver.buyerId)\n"
+                + "      takerNo: long @ref(taker.buyerId)\n      agentTitle: string(9) @ref(agent.title)\n";
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", CONFIG, model)) {
+            assertEquals("[]", p.failures.toString());
+            assertTrue(p.annotations("SaleDTO", "agentBuyerId").contains(IN), p.file("SaleDTO"));
+            assertTrue(p.annotations("SaleDTO", "makerNo").contains(IN), p.file("SaleDTO"));
+            assertTrue(p.annotations("SaleDTO", "ownerNo").toString().contains("Views.Read"), p.file("SaleDTO"));
+            for (String own : new String[] {"giverNo", "takerNo", "agentTitle"}) {
+                String said = p.annotations("SaleDTO", own).toString();
+                assertTrue(!said.contains("JsonProperty") && !said.contains("JsonView") && !said.contains("Ignore"), own + said);
+            }
+            assertTrue(p.log.contains("SaleDTO.giverNo shows a value giver leaves out of the JSON (@jsonignore)"), p.log);
+        }
+    }
+
+    /** What @writeonly hides is searched where the model says @search, the key of a relation as a field. */
+    @ParameterizedTest
+    @CsvSource({"layered,java,jpa", "hexagonal,java,jpa", "layered,java,mybatis", "layered,kotlin,mongo"})
+    void whatIsNeverAnsweredIsSearchedWhereItSaysSo(String architecture, String language, String mode) throws Exception {
+        String fields = "      note: string(9) @writeonly\n      agent: Buyer @ManyToOne @writeonly\n      told: string(9) @nooutput\n"
+                + "      maker: Buyer @ManyToOne @nooutput\n      code: string(9) @writeonly @search(eq)\n"
+                + "      owner: Buyer @ManyToOne @writeonly @search(eq)\n      hid: string(9) @jsonignore\n"
+                + "      giver: Buyer @ManyToOne @jsonignore\n";
+        String head = "    meta: entity @root @editable @dto @expose(20)%s\n    fields:\n      saleId: long @id @sequence\n";
+        String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
+                + "  Heir:\n" + String.format(head, " @extend(Base)")
+                + "  Sale:\n" + String.format(head, "") + fields;
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", CONFIG, model)) {
+            assertEquals("[]", p.failures.toString());
+            for (String dto : new String[] {"SaleSrchDTO", "HeirSrchDTO"}) {
+                String text = p.file(dto);
+                for (String name : "code ownerBuyerId hid giverBuyerId".split(" "))
+                    assertTrue(text.matches("(?s).*\\b" + name + "\\b.*"), dto + " " + name + "\n" + text);
+                for (String name : "note agentBuyerId told makerBuyerId".split(" "))
+                    assertTrue(!text.matches("(?s).*\\b" + name + "\\b.*"), dto + " " + name + "\n" + text);
+            }
+        }
+    }
+
+    /** On a plain field, on the row a relation shows and on the key it is sent by; declared, and from a class above. */
+    @ParameterizedTest
+    @CsvSource({
+        "layered,java,jpa",
+        "hexagonal,java,jpa",
+        "layered,java,mybatis",
+        "hexagonal,java,mongo",
+        "layered,kotlin,jpa",
+        "hexagonal,kotlin,mybatis"
+    })
+    void aWordMeansTheSameWhereverItStands(String architecture, String language, String mode) throws Exception {
+        StringBuilder fields = new StringBuilder();
+        List<String> expected = new ArrayList<String>();
+        for (int i = 0; i < MEANS.length; i++) {
+            fields.append(String.format("      note%d: string(9) %s\n", i, MEANS[i][0]))
+                    .append(String.format("      agent%d: Buyer @ManyToOne %s\n", i, MEANS[i][0]));
+            for (String name : new String[] {"note" + i, "agent" + i, "agent" + i + "BuyerId"}) {
+                expected.add(name + " " + MEANS[i][0] + ": " + MEANS[i][1]);
+            }
+        }
+        String head = "    meta: entity @root @editable @dto @expose(20) @jsonview%s\n    fields:\n      saleId: long @id @sequence\n";
+        String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
+                + "  Heir:\n" + String.format(head, " @extend(Base)")
+                + "  Sale:\n" + String.format(head, "") + fields;
+        String config = CONFIG + "      hide: \"@dto:" + JACKSON + "JsonIgnore\"\n";
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", config, model)) {
+            assertEquals("[]", p.failures.toString());
+            for (String dto : new String[] {"SaleDTO", "HeirDTO"}) {
+                List<String> said = new ArrayList<String>();
+                for (String line : expected) {
+                    List<String> found = p.annotations(dto, line.substring(0, line.indexOf(' ')));
+                    found.removeIf(l -> !l.contains("JsonProperty") && !l.contains("JsonIgnore"));
+                    said.add(line.substring(0, line.indexOf(": ") + 2) + String.join(" ", found));
+                }
+                assertEquals(String.join("\n", expected), String.join("\n", said), dto);
+            }
+        }
     }
 
     // ---- the two models

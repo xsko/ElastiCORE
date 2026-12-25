@@ -531,7 +531,7 @@ email: string(100) @notnull
 ```
 
 #### @updatable(false)
-수정 불가 필드. `@Column(updatable = false)` 생성.
+수정 불가 필드. `@Column(updatable = false)` 생성, 관계에는 `@JoinColumn(updatable = false)`.
 ```yaml
 createdDate: datetime @updatable(false)   # 값 객체 목록의 항목은 키가 없으므로, 값이 다르면 다른 항목으로 봄
 item:        Item @ManyToOne @updatable(false)   # 리뷰는 처음 정한 상품에 남는다
@@ -1025,7 +1025,7 @@ private String batchBatchId;         // 저장/수정 입력용 (FK id)
 - **FK id 필드(`batchBatchId`)**: 저장/수정 시 관계를 지정하는 입력 필드입니다
   (`필드명 + 참조엔티티 @id 필드명` 네이밍, 내부적으로 `em.getReference()`로 연결).
   참조 엔티티의 키가 `id`이면 `batchId`가 됩니다.
-- `@writeonly`를 붙인 관계는 받기만 하고 응답에 싣지 않습니다. 중첩 DTO도 FK id 필드도 응답에 나오지 않습니다.
+- `@writeonly`를 붙인 관계는 받기만 하고 응답에 싣지 않습니다. 중첩 DTO도 FK id 필드도 응답에 나오지 않습니다. `@jsonignore` 를 붙인 관계는 중첩 DTO 로도 키로도 응답에 나오지 않고 요청에서 받지도 않습니다. 관계에 붙인 Jackson 어노테이션(`@dto:...JsonIgnore`, `JsonProperty(access = ...)`)도 같은 뜻으로 적용됩니다(3.1.0).
 - 중첩 DTO 자체를 생성에서 제외하려면 `dto.yml`에 `@template`로 DTO를 직접 선언하세요
   (관계 필드는 자동 제외되며, 필요한 필드만 `@ref(관계필드.대상필드)`로 평탄화 선언 —
   blueprint `hr/model/dto.yml`의 `EmployeeDTO` 참고).

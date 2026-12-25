@@ -77,6 +77,7 @@ public class MapperBaseRules implements CodeRules {
 
         forwardPass(code, e, entityNames);
         if (!code.compatible()) keepRelated(code, e);
+        keepSetOnce(code, e);
         reversePass(code, e, dtoNames);
         reverseRefPass(code, e);
     }
@@ -286,6 +287,39 @@ public class MapperBaseRules implements CodeRules {
         }
     }
 
+    /** Whether the row a relation points at is said when the holder is made and kept (@updatable(false)). 2.x drops it. */
+    static boolean setOnce(SourceCode code, EntitySpec e, FieldSpec f) {
+        return !code.compatible()
+                && "false".equals(f.dslValue("updatable"))
+                && f.isEntityRef()
+                && !f.isList()
+                && !embeddable(e, f.typeName())
+                // Held by an identity, which carries the word, or written whole, where it stands.
+                && f.dslValue("idref") == null
+                && !hasCascade(e, f.name());
+    }
+
+    /** The relations set once that a DTO names, and what says that the row had none before anything was set. */
+    private final java.util.Map<String, String> unset = new java.util.HashMap<String, String>();
+
+    /** A review stays on its item: a relation set once is written, by its key and by its row, where there is none. */
+    private void keepSetOnce(SourceCode code, EntitySpec e) {
+        unset.clear();
+        for (FieldSpec f : e.allFields()) {
+            if (!setOnce(code, e, f) || code.isSystemManaged(f.name()) || code.isWrittenByRoot(f.name())) continue;
+            if (joinedOn(code, e, f.name()) != null || keysOfTheRelation(code, e, f.name()).isEmpty()) continue;
+            unset.put(f.name(), f.name() + "Unset");
+            Syntax s = code.syntax();
+            for (String block : new String[] {REV_BODY, REV_BODY_EM}) {
+                code.line(block, "        // An update keeps the %s the row was made with.", f.name())
+                        .line(
+                                block,
+                                "        %s",
+                                s.localVar("boolean", unset.get(f.name()), s.getter("to", f.name()) + " == null"));
+            }
+        }
+    }
+
     /**
      * Every way the DTO names the row of the relation: what is there when it does, the key it says, and the one of the
      * row before.
@@ -450,7 +484,7 @@ public class MapperBaseRules implements CodeRules {
             // and kept after: a review stays on its item.
             String once = !code.compatible() && f.hasDsl("idof") && "false".equals(f.dslValue("updatable"))
                     ? code.syntax().getter("to", f.name()) + " == null"
-                    : null;
+                    : unset.get(f.name());
             if (once == null) once = code.writeCondition(f.name());
 
             if (oneRowOf(code, e, f)) {
@@ -1303,7 +1337,10 @@ public class MapperBaseRules implements CodeRules {
                         "\"" + relField + " is the abstract entity " + relType
                                 + ": writing it needs an EntityManager\""));
 
-        code.line(block, "        ").line(block, "        ").line(block, "        if(hasValue(%s)%s){", read, another);
+        String once = unset.containsKey(relField) ? unset.get(relField) + " && " : "";
+        code.line(block, "        ")
+                .line(block, "        ")
+                .line(block, "        if(%shasValue(%s)%s){", once, read, another);
 
         if (withEntityManager) {
             code.line(block, "            if(em != null){")
@@ -1333,7 +1370,11 @@ public class MapperBaseRules implements CodeRules {
         // @forceupdate: no id takes the relation away - on a full update only, since a PATCH skips what it
         // does not send. As MapperSrcPublisher writes it.
         if (code.compatible() ? f.hasDsl("forceupdate") : forced(code.getEntity(), f)) {
-            code.line(block, "        else if(!isSkipNull%s){", another.isEmpty() ? "" : " && !hasValue(" + read + ")")
+            code.line(
+                            block,
+                            "        else if(%s!isSkipNull%s){",
+                            once,
+                            another.isEmpty() ? "" : " && !hasValue(" + read + ")")
                     .line(block, "            %s", syntax.statement(syntax.setter(target, relField, "null")));
             // A hidden row is taken away as well: the reference is none already, and its key goes.
             if (withEntityManager

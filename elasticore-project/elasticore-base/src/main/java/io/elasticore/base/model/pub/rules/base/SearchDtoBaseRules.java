@@ -402,6 +402,8 @@ public class SearchDtoBaseRules implements CodeRules {
         // writes @idof, so the 2.x output never reaches this.
         if (searchedByTheIdentity(e, f)) return new Decision(null);
 
+        if (!c.compatible() && keyOfAHiddenRelation(f)) return new Decision(null);
+
         // Nor is a collection of them.
         if (listOfRows(e, f)) return new Decision(null);
 
@@ -789,6 +791,14 @@ public class SearchDtoBaseRules implements CodeRules {
                 && derived(f)
                 && f.isEntityRef()
                 && RulesConfig.persistenceOfMode(e.config("mode")) != RulesConfig.Persistence.JPA;
+    }
+
+    /**
+     * Whether a field is the key of a @writeonly relation that carries no @search: what no answer shows is searched by
+     * where the model says so (derivedCondition). Shared by the search DTO and what reads it.
+     */
+    public static boolean keyOfAHiddenRelation(FieldSpec f) {
+        return f.flattenedUnsearched() && f.hasDslAny("writeonly", "nooutput");
     }
 
     /**

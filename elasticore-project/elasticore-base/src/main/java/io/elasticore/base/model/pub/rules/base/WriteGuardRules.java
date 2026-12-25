@@ -69,6 +69,7 @@ public class WriteGuardRules implements CodeRules {
             java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
             String[] path = String.valueOf(f.dslValue("ref")).split("\\.", -1);
             boolean related = false;
+            if (!through.isEmpty() && holderIsClosed(e, f, through.get(0))) c.refReadOnly(f.name());
             for (int i = 0; i < through.size(); i++) {
                 io.elasticore.base.model.entity.Entity at = through.get(i);
                 related |= !at.getMetaInfo().hasMetaAnnotation("embeddable");
@@ -80,6 +81,20 @@ public class WriteGuardRules implements CodeRules {
                 else if (!own.takes(next, true)) c.refOnce(f.name());
             }
         }
+    }
+
+    /**
+     * Whether the first step of a @ref is kept from requests by its own marks: a value object no request sets, a relation
+     * no answer shows. Then a field the DTO shows of it under a name of its own is no way to write it either.
+     */
+    private static boolean holderIsClosed(EntitySpec e, FieldSpec f, io.elasticore.base.model.entity.Entity first) {
+        String name = MapperBaseRules.refRelation(e, f, false);
+        for (FieldSpec holder : e.allFields()) {
+            if (!holder.name().equals(name)) continue;
+            FieldAccess access = FieldAccess.of(holder, JsonViews.of(e, holder));
+            return first.getMetaInfo().hasMetaAnnotation("embeddable") ? !access.set : !access.shown;
+        }
+        return false;
     }
 
     /**

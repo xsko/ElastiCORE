@@ -208,12 +208,12 @@ final class IdReferences {
                 if (f.hasAnnotation("behavior")) line.append(" @behavior");
                 // And whose it is to write: which row the relation points at is what the identity says.
                 if (GuardMarks.adminOnly(f)) line.append(" @access(admin)");
-                // The identity is what the DTO carries of the relation, so a relation never answered is not told by it.
-                if (f.hasAnnotation("writeonly", "nooutput")) line.append(" @writeonly");
                 // A reference in the key is there by the identity, in the relation's place: the order of a key is that
                 // of its path, of its class and of the table's key. The relation is read-only.
                 if (key) line.append(" @id");
                 Field id = parser.parse(idName, line.toString(), entity);
+                // The identity is what the DTO carries of the relation: what hides that or closes it holds for this too.
+                io.elasticore.base.model.pub.rules.base.FieldAccess.handOn(f, id.getAnnotationMap());
                 if (key) entity.addDerivedKey(f, id);
                 else entity.addDerivedField(id);
                 any = true;

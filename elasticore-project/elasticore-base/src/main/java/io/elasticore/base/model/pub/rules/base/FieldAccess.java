@@ -1,5 +1,7 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.model.core.Annotation;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
@@ -30,7 +32,7 @@ import java.util.regex.Pattern;
  * {@code @ref} ({@link WriteGuardRules}) are read off these two. The create and update views are not among them: a request
  * is read by its view (JsonViews), and a value object the DTO holds itself is sent whole.
  */
-final class FieldAccess {
+public final class FieldAccess {
 
     /** Whether an answer may show the field - masked or as it is. */
     final boolean shown;
@@ -66,6 +68,23 @@ final class FieldAccess {
             set &= !out && !access.endsWith("READ_ONLY");
         }
         return new FieldAccess(shown, set);
+    }
+
+    /**
+     * Says the two of what stands for the field elsewhere: the key and the nested row of a relation. Its views are not
+     * in it. Hidden by Jackson's annotation alone, it is that one: a search goes on by such a field, and not by one that
+     * says @writeonly.
+     */
+    public static void handOn(Field f, Map<String, Annotation> to) {
+        FieldAccess access = of(new EntitySpec(f.getName()).specOf(f), null);
+        if (f.hasAnnotation("writeonly", "nooutput")) put(to, Annotation.create("writeonly"));
+        else if (!access.shown && access.set)
+            put(to, Annotation.create("dto:" + PROPERTY, "@" + PROPERTY + "(access = " + PROPERTY + ".Access.WRITE_ONLY)"));
+        if (!access.set) put(to, Annotation.create(access.shown ? "readonly" : "jsonignore"));
+    }
+
+    private static void put(Map<String, Annotation> to, Annotation said) {
+        to.put(said.getName(), said);
     }
 
     /** Whether the line is one of the two annotations of Jackson's that writeOn writes for the field. */

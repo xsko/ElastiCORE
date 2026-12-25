@@ -3,6 +3,8 @@ package io.elasticore.base.model.pub.rules.verify;
 import io.elasticore.base.extract.ModelExtractor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -211,6 +213,47 @@ public class RefForceUpdateTest {
                 log.contains("RfTitleDTO.titleKey @ref(title.employeeId) @forceupdate does nothing: title is no"
                         + " relation of RfTicket to an entity"),
                 log);
+    }
+
+    /** And it does keep it: the column of the relation is not updated, named or not, required or not. */
+    @Test
+    public void aRelationSetOnceIsNotUpdated() throws Exception {
+        String once = "      assignee: RfEmployee @ManyToOne @updatable(false)\n      first: RfEmployee! @ManyToOne @updatable(false)\n"
+                + "      named: RfEmployee @ManyToOne @db(who) @updatable(false)\n"
+                + "      last: RfEmployee! @ManyToOne @db(whom) @updatable(false)\n"
+                + "      own: RfEmployee @ManyToOne @updatable(false) @jpa:jakarta.persistence.JoinColumn(name = \"o\")";
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered", "java", "jpa", "3", "", DESK.replace("      assignee: RfEmployee @ManyToOne", once))) {
+            assertEquals("[]", p.failures.toString());
+            for (String name : new String[] {"assignee", "first", "named", "last"}) {
+                assertTrue(
+                        String.join(" ", p.annotations("RfTicket", name)).replace(" ", "").contains("updatable=false"),
+                        name + " " + p.annotations("RfTicket", name));
+            }
+            // A definition of the developer's own stays the only one; the mapper keeps that relation too.
+            assertEquals(
+                    1, String.join("|", p.annotations("RfTicket", "own")).split("JoinColumn", -1).length - 1, p.file("RfTicket"));
+        }
+    }
+
+    /** What an update sends for it, its key or its row, is written only where the row has none, in every form. */
+    @ParameterizedTest
+    @CsvSource({"layered,java,jpa", "layered,kotlin,jpa", "layered,java,mybatis", "layered,kotlin,mybatis", "layered,java,mongo"})
+    public void aRelationSetOnceIsWrittenWhereThereIsNone(String architecture, String language, String mode) throws Exception {
+        String once = "      assignee: RfEmployee @ManyToOne @updatable(false)\n      first: RfEmployee! @ManyToOne @updatable(false)\n"
+                + "      other: RfEmployee @ManyToOne";
+        try (GeneratedProject p = GeneratedProject.of(
+                architecture, language, mode, "3", "", DESK.replace("      assignee: RfEmployee @ManyToOne", once))) {
+            assertEquals("[]", p.failures.toString());
+            String mapper = p.file("CrmMapper");
+            boolean kt = "kotlin".equals(language);
+            for (String name : new String[] {"assignee", "first"}) {
+                String getter = kt ? "to." + name : "to.get" + Character.toUpperCase(name.charAt(0)) + name.substring(1) + "()";
+                assertTrue(mapper.contains((kt ? "val " : "boolean ") + name + "Unset = " + getter + " == null"), mapper);
+                assertTrue(mapper.contains("if(" + name + "Unset && hasValue("), mapper);
+            }
+            assertTrue(!mapper.contains("otherUnset"), mapper);
+        }
     }
 
     /** Issue 479: an entity field whose @ref starts with an entity's name, not with a relation of the entity. */

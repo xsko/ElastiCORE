@@ -413,7 +413,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 
 **할 일:** diff 에서 이런 엔티티의 DTO 를 보고, API 에 두지 않을 관계에 표시를 하십시오(`@readonly`, `@access(admin)`, 또는
 직접 쓴 DTO 에 `buyer: --`). 빌드가 `PUT` 이 바꾸는 필드를 알려 주면, 계속 받으려면 `Base` 의 그 필드에 `@editable` 을, 막으려면 `@readonly`
-를 붙입니다. 직접 쓴 코드는 그대로 컴파일되고 동작합니다: `getBuyer()`, `buyer` 를 쓰는 JPQL 이나 `Specification`, `buyerId` 도 함께 넣는 `setBuyer(buyer)`. 이
+를 붙입니다. 통과하던 `-Pstrict` 빌드는 이 경고를 해결할 때까지 멈춥니다. layered 에서 `@abstract` 클래스에 `@snapshot` 이나 `@compute` 가
+있을 때도 그렇습니다: 이 둘은 `ddd` 와 `hexagonal` 만 계산합니다. 직접 쓴 코드는 그대로 컴파일되고 동작합니다: `getBuyer()`, `buyer` 를 쓰는 JPQL 이나 `Specification`, `buyerId` 도 함께 넣는 `setBuyer(buyer)`. 이
 메서드는 deprecated 이고 3.1 다음에 없어집니다: `setBuyerId(buyer.getBuyerId())` 를 쓰십시오. `setBuyerId` 로 다른 키를 넣으면
 행을 다시 읽을 때까지 `getBuyer()` 는 `null` 입니다. 애그리거트마다 다르게 보이는 관계(`Base` 가
 그 buyer 의 구성원의 부모이기도 할 때)는 `@objectref` 처럼 객체로 남습니다. 직접 쓴 DTO 가 키를 이름으로 적은 관계(`buyerBuyerId: long
@@ -523,6 +524,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   줍니다(env 가이드, MongoDB).
 - 다른 루트로 가는 관계의 `@editable` 과 `@behavior` 가, `ddd` 와 `hexagonal` 에서 그 관계를 보관하는 식별자에도 적용됩니다:
   `@editable` 이면 `PUT` 이 `buyerId` 를 바꾸고(전에는 거절했습니다), `@behavior` 면 생성을 포함한 어떤 요청도 넣지 못합니다.
+- 관계에 붙인 `@jsonignore` 와 Jackson 어노테이션(`@dto:...JsonIgnore`, `JsonProperty(access = ...)`)이 `@writeonly`, `@readonly` 처럼 그
+  관계의 키와 중첩된 행에도 적용됩니다. 이런 관계를 읽거나 키를 보내던 클라이언트는 이제 그럴 수 없습니다. 계속 필요하다면
+  관계에서 그 표시를 빼십시오. JPA 를 쓰는 `layered` 에서는 `@updatable(false)` 를 붙인 관계가 `PUT` 으로 바뀌지 않으며(응답은 200, 행은 그대로), `@writeonly` 관계의
+  키는 관계에 `@search` 를 붙였을 때만 검색 조건이 됩니다.
 - 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
   찾지 못했습니다. 단어 목록에서 그 필드를 빼고, 필드 자신의 `@search(eq)` 로 찾습니다.
 - `@encrypt` 필드를 이름으로 찾는 저장소 메서드(`existsByPhone`)는 DSL 경고이고, `-Pstrict` 빌드는 멈춥니다. 그런 메서드는 행을 찾은 적이

@@ -295,6 +295,15 @@ final class GuardMarks {
                 model);
     }
 
+    /** The name of the identity field the entity holds a relation by (IdReferences), or null. */
+    static String identityOf(Entity entity, Field relation) {
+        ListMap<String, Field> all = entity.getAllFieldListMap();
+        for (Field f : all.getList()) {
+            if (relation.getName().equals(f.getAnnotationValue("idof"))) return f.getName();
+        }
+        return null;
+    }
+
     private static void dto(DataTransfer dto, ECoreModel model) {
         MetaInfo meta = dto.getMetaInfo();
         // One the loader derives holds the entity's own fields.
@@ -321,11 +330,15 @@ final class GuardMarks {
             String at = at(dto.getIdentity().getDomainId(), name, f);
             fieldAccess(f, at);
             Field stored = null;
+            Field relation = null;
+            Entity holder = null;
             boolean related = false;
             String of = null;
             for (Entity entity : entities) {
+                holder = entity;
                 Field read = through(entity, f, model);
                 related = read != null;
+                relation = related && read.hasAnnotation("id", "pk") ? through(entity, f, 1, model) : null;
                 stored = related ? read : entityField(entity, f.getName());
                 of = related
                         ? f.getAnnotationValue("ref").trim()
@@ -349,10 +362,16 @@ final class GuardMarks {
             if (related) {
                 // Read through a relation: written only, whichever mark says so.
                 if (!marked(f) && marked(stored)) mark(f, "writeonly");
-                continue;
+                if (relation == null) continue;
+                // Held by an identity, the relation has that in the DTO in place of a key the DTO names otherwise.
+                String identity = identityOf(holder, relation);
+                if (identity != null && !identity.equals(f.getName())) continue;
+                // Its key says which row that is: it stands for the relation, by whatever name.
+                stored = relation;
+                of = of.substring(0, of.lastIndexOf('.'));
             }
             if (answers) {
-                masked(f, stored);
+                if (!related) masked(f, stored);
                 if (stored.hasAnnotation(IGNORED)
                         && !marked(stored)
                         && !SortablePaths.hidden(f, JsonViews.mode(dto, model))) {
@@ -366,6 +385,7 @@ final class GuardMarks {
             for (String m : WRITE_ONLY) {
                 if (stored.hasAnnotation(m) && !f.hasAnnotation(m)) mark(f, m);
             }
+            if (related) continue;
             if (adminOnly(stored) && !f.hasAnnotation("access")) {
                 f.getAnnotationMap().put("access", Annotation.create("access", "admin"));
             }
@@ -404,6 +424,11 @@ final class GuardMarks {
 
     /** The field a dotted @ref reads: its first part a relation of the entity, as the 3.0 mapper reads it. */
     private static Field through(Entity entity, Field f, ECoreModel model) {
+        return through(entity, f, 0, model);
+    }
+
+    /** The same, so many steps before the last. */
+    private static Field through(Entity entity, Field f, int before, ECoreModel model) {
         String ref = f.getAnnotationValue("ref");
         if (ref == null || ref.indexOf('.') < 0) return null;
         String[] path = DOTS.split(ref.trim(), -1);
@@ -414,7 +439,7 @@ final class GuardMarks {
             if (read == null && i == 0 && !part.isEmpty()) {
                 read = entityField(at, Character.toLowerCase(part.charAt(0)) + part.substring(1));
             }
-            if (read == null || i == path.length - 1) return read;
+            if (read == null || i == path.length - 1 - before) return read;
             at = rowOf(read, model);
         }
         return null;

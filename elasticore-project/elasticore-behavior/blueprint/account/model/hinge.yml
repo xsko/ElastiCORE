@@ -1,0 +1,59 @@
+# Every word that hides a relation or closes it to requests, declared by one row and taken over by another (RelationWordsTest).
+entity:
+  Nut:
+    meta: entity @root @editable @dto @expose(20)
+    fields:
+      nutId: long @id @sequence
+      title: string(40)
+
+  Hinge:
+    meta: entity @abstract
+    fields:
+      pl:    Nut @ManyToOne
+      ro:    Nut @ManyToOne @readonly
+      ni:    Nut @ManyToOne @noinput
+      wo:    Nut @ManyToOne @writeonly
+      nt:    Nut @ManyToOne @nooutput
+      ji:    Nut @ManyToOne @jsonignore
+      vr:    Nut @ManyToOne @view(r)
+      vw:    Nut @ManyToOne @view(cu)
+      vc:    Nut @ManyToOne @view(cr)
+      fx:    Nut @ManyToOne @updatable(false)
+      ig:    Nut @ManyToOne @env:jsonhide
+      rx:    Nut @ManyToOne @env:jsonshow
+      wx:    Nut @ManyToOne @env:jsontake
+      woro:  Nut @ManyToOne @writeonly @readonly
+      vwro:  Nut @ManyToOne @view(cu) @readonly
+      igro:  Nut @ManyToOne @env:jsonhide @readonly
+      rxwo:  Nut @ManyToOne @env:jsonshow @writeonly
+      wxro:  Nut @ManyToOne @env:jsontake @readonly
+
+  Clasp:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,export") @jsonview -- declares them
+    fields:
+      claspId: long @id @sequence
+      name:    string(50)
+      pl:    Nut @ManyToOne
+      ro:    Nut @ManyToOne @readonly
+      ni:    Nut @ManyToOne @noinput
+      wo:    Nut @ManyToOne @writeonly
+      nt:    Nut @ManyToOne @nooutput
+      ji:    Nut @ManyToOne @jsonignore
+      vr:    Nut @ManyToOne @view(r)
+      vw:    Nut @ManyToOne @view(cu)
+      vc:    Nut @ManyToOne @view(cr)
+      fx:    Nut @ManyToOne @updatable(false)
+      ig:    Nut @ManyToOne @env:jsonhide
+      rx:    Nut @ManyToOne @env:jsonshow
+      wx:    Nut @ManyToOne @env:jsontake
+      woro:  Nut @ManyToOne @writeonly @readonly
+      vwro:  Nut @ManyToOne @view(cu) @readonly
+      igro:  Nut @ManyToOne @env:jsonhide @readonly
+      rxwo:  Nut @ManyToOne @env:jsonshow @writeonly
+      wxro:  Nut @ManyToOne @env:jsontake @readonly
+
+  Latch:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,export") @jsonview @extend(Hinge) -- takes them over
+    fields:
+      latchId: long @id @sequence
+      name:    string(50)

@@ -413,7 +413,8 @@ entity's own fields only, mostly without a word:
 
 **What to do:** look at the DTOs of such entities in the diff, and mark a relation the API is not to have (`@readonly`, `@access(admin)`, or
 `buyer: --` in a DTO of your own). Where the build names fields a `PUT` sets, write `@editable` on them in `Base` to keep it, or `@readonly` to
-close them. Code of yours goes on compiling and working: `getBuyer()`, a JPQL query or a `Specification` over `buyer`, and `setBuyer(buyer)`, which sets `buyerId` too - it is
+close them. A build with `-Pstrict` that passed stops on these warnings until they are answered; so it does, in layered, on an `@abstract` class with
+`@snapshot` or `@compute`, which only `ddd` and `hexagonal` work out. Code of yours goes on compiling and working: `getBuyer()`, a JPQL query or a `Specification` over `buyer`, and `setBuyer(buyer)`, which sets `buyerId` too - it is
 deprecated and goes after 3.1; call `setBuyerId(buyer.getBuyerId())`. After `setBuyerId` with another key
 `getBuyer()` is `null` until the row is read again. A relation several aggregates see differently (`Base` is the parent of a
 member of the buyer too) stays an object, as with `@objectref`; so does one whose key a DTO of yours names (`buyerBuyerId: long
@@ -523,6 +524,10 @@ member of the buyer too) stays an object, as with `@objectref`; so does one whos
   once no two documents share one; the build says so, with the query that finds them (env guide, MongoDB).
 - `@editable` and `@behavior` on a relation to another root hold for the identity it is held by, under `ddd` and `hexagonal`: with
   `@editable` a `PUT` changes `buyerId`, which it refused; with `@behavior` no request sets it, a create included.
+- `@jsonignore` on a relation, and Jackson's own annotations (`@dto:...JsonIgnore`, `JsonProperty(access = ...)`), hold for its key and its
+  nested row as `@writeonly` and `@readonly` do. A client that read such a relation or sent its key no longer does; if it should,
+  take the word off the relation. In `layered` over JPA a `PUT` no longer moves a relation marked `@updatable(false)` (it answers 200, and the row stays), and the key of a
+  `@writeonly` relation is searched only where the relation says `@search`.
 - `@search(words:...)` over the entity's own `@encrypt` field stops the build, as the annotation guide says: such a word search found
   nothing. Leave the field out of the words, and search it by its own `@search(eq)`.
 - A repository method by name over an `@encrypt` field (`existsByPhone`) is a DSL warning, and stops a build with `-Pstrict`. It never found a
