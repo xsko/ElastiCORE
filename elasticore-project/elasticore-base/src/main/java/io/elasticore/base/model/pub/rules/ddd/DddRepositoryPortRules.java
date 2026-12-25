@@ -579,7 +579,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         String root = e.getName();
         if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) {
             // The MongoDB repository writes no declared query (MongoRepositoryRules): said, and left off the ports.
-            if (!e.queryMethods().isEmpty() && WARNED.add(e.getName() + ".mongo")) {
+            if (!e.queryMethods().isEmpty() && SourceCode.firstInRun("port query", e.getName() + ".mongo")) {
                 io.elasticore.base.util.ConsoleLog.storeLog(
                         "DSL_WARN",
                         String.format(
@@ -600,7 +600,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
             // would be a second method with the same signature, or clash.
             if (RESERVED.contains(m.getName())) {
                 String key = e.getName() + "." + m.getName();
-                if (WARNED.add(key)) {
+                if (SourceCode.firstInRun("port query", key)) {
                     io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
                             "[%s] repository %s.%s: the ports already have a method of that name; this query is"
                                     + " left off them. Give it a name of its own.",
@@ -668,9 +668,6 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
     /** Method names the ports and the adapter declare themselves. */
     private static final java.util.Set<String> RESERVED = new java.util.HashSet<String>(
             java.util.Arrays.asList("findById", "save", "delete", "existsById", "findAll", "count"));
-
-    private static final java.util.Set<String> WARNED =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
     private static void addType(Declared q, String type) {
         if (type == null) return;

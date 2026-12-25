@@ -248,9 +248,6 @@ public final class RuleEngine {
         return any;
     }
 
-    private static final java.util.Set<String> NEVER_CALLED =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
-
     /** Dispatches the rules of a whole-model artifact, in declared order. */
     private void runSingle(Class<?> specType, String target, Object spec) {
         List<RuleMethod> rules = new ArrayList<RuleMethod>();
@@ -266,7 +263,7 @@ public final class RuleEngine {
                     rules.add(new RuleMethod(rs, m, meta, index));
                 } else if (p.length >= 1 && p[0] == EntitySpec.class
                         && !rs.getClass().getName().startsWith("io.elasticore.")
-                        && NEVER_CALLED.add(rs.getClass().getName() + "#" + m.getName())) {
+                        && SourceCode.firstInRun("never called", rs.getClass().getName() + "#" + m.getName())) {
                     // A project's rule written for an entity on a file made once
                     // per domain: it would never run, and nothing would say so.
                     io.elasticore.base.util.ConsoleLog.printWarn(String.format(

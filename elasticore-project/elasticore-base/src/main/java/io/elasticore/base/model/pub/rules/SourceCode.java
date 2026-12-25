@@ -1103,12 +1103,26 @@ public final class SourceCode {
     public static void resetWarnings() {
         REMOVAL_WARNED.clear();
         DSL_WARNED.clear();
+        SAID.clear();
         DeclarationText.resetWarnings();
         io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.resetWarnings();
     }
 
     private static final java.util.Set<String> DSL_WARNED =
             java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    private static final java.util.Set<String> SAID =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /**
+     * Whether the run comes to say this for the first time. A rule that keeps a set of its own for it never forgets
+     * the runs before in the same JVM, and what they said is not said again.
+     *
+     * @param rule what the key is of, apart from the keys of other rules
+     */
+    public static boolean firstInRun(String rule, String key) {
+        return SAID.add(rule + " " + key);
+    }
 
     /**
      * A DSL warning said once per run: a rule runs for each artifact of an

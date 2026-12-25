@@ -2064,16 +2064,13 @@ public final class SpecFactory {
         String v = model.getConfig("httpPort");
         if (v == null || !"spring".equalsIgnoreCase(v.trim())) return false;
         if (io.elasticore.base.model.pub.rules.RulesConfig.springBootMajor() >= 4) return true;
-        if (WARNED_HTTP_PORT.add(String.valueOf(model.getConfigDomainName()))) {
+        if (io.elasticore.base.model.pub.rules.SourceCode.firstInRun("httpPort", String.valueOf(model.getConfigDomainName()))) {
             io.elasticore.base.util.ConsoleLog.printWarn(String.format(
                     "[%s] httpPort: spring needs Spring Boot 4 (Spring Framework 7's HTTP service registry);"
                             + " the ports are generated for the ElastiCORE port runtime.", model.getConfigDomainName()));
         }
         return false;
     }
-
-    private static final java.util.Set<String> WARNED_HTTP_PORT =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
     /** A declared timeout, ignored unless it reads as a non-negative count of ms. */
     private static void timeout(io.elasticore.base.model.pub.rules.PortSpec spec,

@@ -57,9 +57,6 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
      * of its own and ask that context through a port (the port DSL), which is
      * where its language is translated into this one.
      */
-    private static final java.util.Set<String> SAID_CROSS_CONTEXT =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
-
     @Rule(value = "ddd-reference-context", target = "entity", order = 3)
     void crossContextReference(EntitySpec e) {
         for (FieldSpec f : e.ownFields()) {
@@ -68,7 +65,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
             // A value object has no identity to keep: it is a value both contexts write the same way.
             if (e.isEmbeddableType(type)) continue;
             String key = e.domainClassName() + "." + e.getName() + "." + f.name();
-            if (!SAID_CROSS_CONTEXT.add(key)) continue;
+            if (!SourceCode.firstInRun("context", key)) continue;
             io.elasticore.base.util.ConsoleLog.printDslWarn(String.format(
                     "[ddd] %s.%s refers to %s of another domain - another bounded context. Keep its identity"
                             + " in a column (e.g. %sId) and reach it through a port, which translates its model"

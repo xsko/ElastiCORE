@@ -56,14 +56,11 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  */
 public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.rules.CommandOnlyRoots {
 
-    private static final java.util.Set<String> WARNED =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
-
     /** Whether the entity's commands can be generated at all. */
     private static boolean applies(EntitySpec e) {
         if (e.commands().isEmpty()) return false;
         if (!serves(e)) {
-            if (WARNED.add(e.domainName() + "." + e.getName())) {
+            if (SourceCode.firstInRun("commands", e.domainName() + "." + e.getName())) {
                 io.elasticore.base.util.ConsoleLog.storeLog(
                         "DSL_WARN",
                         String.format(
@@ -471,7 +468,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
     private static void warnEntityParams(EntitySpec e, CommandSpec cmd) {
         for (FieldSpec p : cmd.params()) {
             if (!p.isEntityRef() && !p.isList()) continue;
-            if (WARNED.add(e.domainName() + "." + e.getName() + "." + cmd.name() + "." + p.name())) {
+            if (SourceCode.firstInRun("commands", e.domainName() + "." + e.getName() + "." + cmd.name() + "." + p.name())) {
                 io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
                         "[%s] %s.%s(%s): a command parameter is a value - pass the other aggregate's"
                                 + " identity (e.g. itemCode: string(20)) and load it in the service.",

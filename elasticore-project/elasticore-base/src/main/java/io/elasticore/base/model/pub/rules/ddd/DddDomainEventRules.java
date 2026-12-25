@@ -390,9 +390,6 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
         return e.events();
     }
 
-    private static final java.util.Set<String> PAYLOAD_WARNED =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
-
     /** The declaration split at the commas that separate events, not those inside one's payload. */
     private static List<String> topLevel(String declared) {
         List<String> parts = new ArrayList<String>();
@@ -441,7 +438,8 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
                 }
                 boolean moment = "occurredOn".equals(fn);
                 if (f == null || f.isList() || f.isEntityRef() || f.hasDslAny("id", "pk") || moment) {
-                    if (!PAYLOAD_WARNED.add(e.domainClassName() + "." + e.getName() + "." + name + "." + fn)) continue;
+                    if (!SourceCode.firstInRun("event", e.domainClassName() + "." + e.getName() + "." + name + "." + fn))
+                        continue;
                     io.elasticore.base.util.ConsoleLog.storeLog(
                             "DSL_WARN",
                             String.format(

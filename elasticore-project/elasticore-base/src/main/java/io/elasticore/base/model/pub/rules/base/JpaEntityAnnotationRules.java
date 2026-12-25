@@ -452,7 +452,7 @@ public class JpaEntityAnnotationRules implements CodeRules {
             warnMappedBy(e, f, written, problem);
             return;
         }
-        if (f.required() && WARNED_MAPPED_BY.add(e.domainClassName() + "." + e.getName() + "." + f.name() + "!")) {
+        if (f.required() && SourceCode.firstInRun("mappedBy", e.domainClassName() + "." + e.getName() + "." + f.name() + "!")) {
             io.elasticore.base.util.ConsoleLog.storeLog(
                     "DSL_WARN",
                     String.format(
@@ -493,7 +493,7 @@ public class JpaEntityAnnotationRules implements CodeRules {
     }
 
     private static void warnMappedBy(EntitySpec e, FieldSpec f, String mappedBy, String problem) {
-        if (WARNED_MAPPED_BY.add(e.domainClassName() + "." + e.getName() + "." + f.name() + "=" + mappedBy)) {
+        if (SourceCode.firstInRun("mappedBy", e.domainClassName() + "." + e.getName() + "." + f.name() + "=" + mappedBy)) {
             io.elasticore.base.util.ConsoleLog.storeLog(
                     "DSL_WARN",
                     String.format(
@@ -509,9 +509,6 @@ public class JpaEntityAnnotationRules implements CodeRules {
                             e.getName()));
         }
     }
-
-    private static final java.util.Set<String> WARNED_MAPPED_BY =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
     /** Why mappedBy names no to-one of the target back to the entity, or null when it does. */
     private static String backReferenceProblem(String entityName, String targetName, String mappedBy) {
