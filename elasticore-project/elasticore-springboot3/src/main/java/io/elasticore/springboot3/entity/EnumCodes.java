@@ -64,12 +64,20 @@ public final class EnumCodes {
      * type is taken in the column's; the others convert a text by themselves.
      */
     public static void bind(PreparedStatement ps, int index, Object code) throws SQLException {
-        if (!(code instanceof String)
-                && "PostgreSQL".equals(ps.getConnection().getMetaData().getDatabaseProductName())) {
+        if (!(code instanceof String) && postgreSql(ps)) {
             ps.setObject(index, text(code), Types.OTHER);
         } else {
             ps.setString(index, text(code));
         }
+    }
+
+    /** Binds null in place of a code of this type, in the same way: as a text, PostgreSQL refuses it for a number column. */
+    public static void bindNull(PreparedStatement ps, int index, Class<?> column) throws SQLException {
+        ps.setNull(index, column != String.class && postgreSql(ps) ? Types.OTHER : Types.VARCHAR);
+    }
+
+    private static boolean postgreSql(PreparedStatement ps) throws SQLException {
+        return "PostgreSQL".equals(ps.getConnection().getMetaData().getDatabaseProductName());
     }
 
     /**

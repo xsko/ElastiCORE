@@ -122,6 +122,8 @@ public abstract class ShopApi {
             assertEquals(1, errands.insertOwn(7L, high));
             assertEquals(20, jdbc.queryForObject("SELECT urgency FROM own_errand", Integer.class));
             assertEquals(List.of(7L), errands.ownOf(high));
+            assertEquals(1, errands.insertOwn(8L, null));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM own_errand WHERE urgency IS NULL", Integer.class));
         } finally {
             jdbc.execute("DROP TABLE own_errand");
         }

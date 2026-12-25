@@ -63,13 +63,16 @@ public class ConvertedEnumTypeHandler<E extends Enum<E>> extends BaseTypeHandler
     }
 
     @Override
+    public void setParameter(PreparedStatement ps, int i, E parameter, JdbcType jdbcType) throws SQLException {
+        if (parameter == null) EnumCodes.bindNull(ps, i, columnType);
+        else super.setParameter(ps, i, parameter, jdbcType);
+    }
+
+    @Override
     public void setNonNullParameter(PreparedStatement ps, int i, E parameter, JdbcType jdbcType) throws SQLException {
         Object value = converter != null ? converter.convertToDatabaseColumn(parameter) : parameter.name();
-        if (value == null) {
-            ps.setNull(i, jdbcType != null ? jdbcType.TYPE_CODE : java.sql.Types.VARCHAR);
-        } else {
-            EnumCodes.bind(ps, i, value);
-        }
+        if (value == null) EnumCodes.bindNull(ps, i, columnType);
+        else EnumCodes.bind(ps, i, value);
     }
 
     @Override

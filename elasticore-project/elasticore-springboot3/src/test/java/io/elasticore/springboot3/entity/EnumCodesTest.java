@@ -2,16 +2,25 @@ package io.elasticore.springboot3.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import io.elasticore.springboot3.mybatis.ConvertedEnumTypeHandler;
 import jakarta.persistence.AttributeConverter;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Types;
+import org.apache.ibatis.type.JdbcType;
 import org.junit.jupiter.api.Test;
 
 /** A column's value as the code of a constant: a driver answers a number in its own width, and Oracle 1 for true. */
 class EnumCodesTest {
 
-    enum Rate {
+    public enum Rate {
         LOW(new BigDecimal("1.5")),
         HIGH(new BigDecimal("2.25"));
 
@@ -21,7 +30,7 @@ class EnumCodesTest {
             this.code = code;
         }
 
-        static class EntityConverter implements AttributeConverter<Rate, BigDecimal> {
+        public static class EntityConverter implements AttributeConverter<Rate, BigDecimal> {
             @Override
             public BigDecimal convertToDatabaseColumn(Rate e) {
                 return e == null ? null : e.code;
@@ -77,5 +86,31 @@ class EnumCodesTest {
                 .isEqualTo("AB");
         assertThat(EnumCodes.as(7, String.class)).isNull();
         assertThat(EnumCodes.as(7, java.time.LocalDate.class)).isNull();
+    }
+
+    private static PreparedStatement on(String database) throws SQLException {
+        PreparedStatement ps = mock(PreparedStatement.class, RETURNS_DEEP_STUBS);
+        when(ps.getConnection().getMetaData().getDatabaseProductName()).thenReturn(database);
+        return ps;
+    }
+
+    /** PostgreSQL takes a value without a type as the column's, whether that is a text or a number. */
+    @Test
+    void aCodeAndNoneFitATextAndANumberColumn() throws SQLException {
+        PreparedStatement postgres = on("PostgreSQL");
+        new ConvertedEnumTypeHandler<>(Rate.class).setParameter(postgres, 1, Rate.HIGH, JdbcType.VARCHAR);
+        new ConvertedEnumTypeHandler<>(Rate.class).setParameter(postgres, 2, null, JdbcType.VARCHAR);
+        new ConvertedEnumTypeHandler<>(Plain.class).setParameter(postgres, 3, Plain.A, JdbcType.VARCHAR);
+        new ConvertedEnumTypeHandler<>(Plain.class).setParameter(postgres, 4, null, JdbcType.VARCHAR);
+        verify(postgres).setObject(1, "2.25", Types.OTHER);
+        verify(postgres).setNull(2, Types.OTHER);
+        verify(postgres).setString(3, "A");
+        verify(postgres).setNull(4, Types.VARCHAR);
+
+        PreparedStatement oracle = on("Oracle");
+        new ConvertedEnumTypeHandler<>(Rate.class).setParameter(oracle, 1, Rate.HIGH, JdbcType.VARCHAR);
+        new ConvertedEnumTypeHandler<>(Rate.class).setParameter(oracle, 2, null, JdbcType.VARCHAR);
+        verify(oracle).setString(1, "2.25");
+        verify(oracle).setNull(2, Types.VARCHAR);
     }
 }
