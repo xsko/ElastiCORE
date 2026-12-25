@@ -996,6 +996,57 @@ public class DdlMigrationTest {
         }
     }
 
+    /** An older schema.yml, of a project that does not commit it: it has no one in the column, so the field is none that is new. */
+    @Test
+    public void anOlderSchemaFileMakesNoFieldNew() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        File project = project(renamedModel("other", ""), "jpa");
+        File yml = new File(project, "src/main/resources/blueprint/schema.yml");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        String older = read(yml).replaceAll("      (role|kind|frame): [^\\n]*\\n", "");
+        assertFalse(older.contains("(name = \"role\""), older);
+        write(yml, older);
+        String change = change(project, renamedModel("other", " @column(X)"), "20260102000000");
+        for (String column : new String[] {"role", "kind", "frame"}) {
+            assertTrue(
+                    change.contains("\nALTER TABLE member ALTER COLUMN " + column + " RENAME TO " + column + "_cd;\n"),
+                    change);
+        }
+        assertFalse(change.contains("DROP COLUMN role"), change);
+    }
+
+    /** A class that says the old column itself keeps it, and the build that names the others says so. */
+    @Test
+    public void aClassThatKeepsItsColumnIsSaid() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        File project = project(renamedModel("other", ""), "jpa");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        // The developer said the column in the class: the DSL's change is on the same line.
+        File entity = new File(project, "src/main/java/io/acme/dgshop/domain/model/Member.java");
+        String mine = read(entity);
+        int column = mine.lastIndexOf("@Column(", mine.indexOf("private Role role;")) + "@Column(".length();
+        write(entity, mine.substring(0, column) + "name = \"role\", " + mine.substring(column));
+        model(project, renamedModel("other", " @column(X)"));
+        System.setProperty("elasticore.ddl.now", "20260102000000");
+        assertTrue(run(project, 1).contains("1 conflict(s)"));
+        assertEquals(1, migrations(project).length, "nothing is written before it is resolved");
+        write(
+                entity,
+                read(entity)
+                        .replaceAll("(?s)<<<<<<< yours[^\\n]*\\n(.*?)=======.*?>>>>>>> elasticore[^\\n]*\\n", "$1"));
+        String log = run(project);
+        assertTrue(read(entity).contains("@Column(name = \"role\""), read(entity));
+        assertTrue(log.contains("ddl: Member.role stayed in the column of before 3.1, since the class says so"), log);
+        assertFalse(log.contains("Addr.kind stayed"), log);
+        System.setProperty("elasticore.ddl.now", "20260103000000");
+        assertFalse(run(project).contains("stayed in the column"));
+        assertEquals(2, migrations(project).length);
+    }
+
     /** A state that starts from the model as it is has the names of now: nothing is renamed behind it. */
     @Test
     public void aBaselineHasTheNamesOfNow() throws Exception {

@@ -488,12 +488,15 @@ final class DdlRun {
         return false;
     }
 
+    /** The fields of the group whose classes have the column of before: {@code Member.role}. */
+    private final Set<String> behind = new java.util.TreeSet<String>();
+
     /**
      * Marks where the enumerations' values were and are (ColumnRename). elcoreDdl as the first run after the upgrade reads
      * classes that have them where they were: a migration by the model's names would be for others, so none is written.
      */
     private boolean classesNamed(Schema schema, Group g) {
-        Set<String> behind = new java.util.TreeSet<String>();
+        behind.clear();
         for (ColumnRename r : renamed) {
             for (Table t : schema.tables()) {
                 if (r.mark(t)) behind.add(r.toString());
@@ -655,6 +658,13 @@ final class DdlRun {
                         + " branch whose migrations are newest and build again; no migration was written",
                         relative(stateFile), e.getMessage()));
                 return;
+            }
+            if (schema.enumColumns() && !state.enumColumns() && !behind.isEmpty()) {
+                messages.add(String.format(
+                        "[elcore3] ddl: %s stayed in the column of before 3.1, since the class says so (an edit of yours?),"
+                                + " and this migration, which gives the others their names, is written once - rename it"
+                                + " yourself when the class changes",
+                        String.join(", ", behind)));
             }
             schema.enumColumnsAsIn(state);
             if (!columnsRead(schema, state, stateFile, g)) return;

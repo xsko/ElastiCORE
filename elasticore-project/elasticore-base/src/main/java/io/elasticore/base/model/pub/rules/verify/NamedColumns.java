@@ -93,17 +93,18 @@ final class NamedColumns {
     private Map<String, String> last = new HashMap<String, String>();
 
     /**
-     * Whether the last build had the entity without the field: a column by the field's name was another's then. An
-     * entity it did not have may be one that is called otherwise now.
+     * Whether the column by the field's name was another field's of the entity in the last build, which did not have this
+     * one. One that has neither is only an older file: a project may keep schema.yml out of version control.
      */
     private boolean fresh(Renamed r) {
-        boolean known = false;
+        boolean taken = false;
         for (String field : r.listed) {
             if (last.containsKey(field)) return false;
             String entity = field.substring(0, field.indexOf('.') + 1);
-            for (String had : last.keySet()) known |= had.startsWith(entity);
+            for (Map.Entry<String, String> had : last.entrySet())
+                taken |= had.getKey().startsWith(entity) && had.getValue().equals(r.was);
         }
-        return known;
+        return taken;
     }
 
     /**
