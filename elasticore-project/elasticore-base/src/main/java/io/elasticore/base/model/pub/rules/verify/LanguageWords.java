@@ -10,9 +10,16 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.enums.EnumConstant;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.port.Port;
+import io.elasticore.base.model.pub.rules.ArtifactTarget;
+import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.ModelCheck;
+import io.elasticore.base.model.pub.rules.QuerySpec;
+import io.elasticore.base.model.pub.rules.base.ServiceStateRules;
+import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
+import io.elasticore.base.model.pub.rules.ddd.DddCommandRules;
+import io.elasticore.base.model.pub.rules.ddd.DddFactoryRules;
+import io.elasticore.base.model.pub.rules.ddd.DddStateRules;
 import io.elasticore.base.model.repo.Method;
-import io.elasticore.base.model.repo.Repository;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -124,14 +131,16 @@ final class LanguageWords {
     }
 
     /**
-     * Stops the build for each name of the domain no code can have.
-     *
-     * @param commands whether the rules write the commands: of a root and its @factory methods
+     * Stops the build for each name of the domain no code can have: the classes, their fields, the constants. What is
+     * written of some entities alone - commands, queries, packages - is said where it is written.
      */
-    static void checked(ECoreModel model, boolean kotlin, boolean commands) {
+    static void checked(ECoreModel model, boolean kotlin) {
         ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
         for (int i = 0; i < entities.size(); i++) {
-            new LanguageWords(entities.get(i).getIdentity().getDomainId(), kotlin).entity(entities.get(i), commands);
+            Entity e = entities.get(i);
+            LanguageWords words = new LanguageWords(e.getIdentity().getDomainId(), kotlin);
+            words.type(e.getIdentity().getName());
+            words.fields(e.getIdentity().getName(), e.getItems(), true);
         }
         if (model.getDataTransferModels() != null) {
             ModelComponentItems<DataTransfer> dtos =
@@ -159,7 +168,7 @@ final class LanguageWords {
                 }
             }
         }
-        if (model.getPortModels() != null) {
+        if (model.getPortModels() != null && model.getNamespace("port") != null) {
             ModelComponentItems<Port> ports = model.getPortModels().getItems();
             for (int i = 0; i < ports.size(); i++) {
                 Port port = ports.get(i);
@@ -170,57 +179,79 @@ final class LanguageWords {
                 words.methods(port.getIdentity().getName(), port.getItems());
             }
         }
-        if (model.getRepositoryModels() != null) {
-            ModelComponentItems<Repository> repositories =
-                    model.getRepositoryModels().getItems();
-            for (int i = 0; i < repositories.size(); i++) {
-                Repository r = repositories.get(i);
-                new LanguageWords(r.getIdentity().getDomainId(), kotlin)
-                        .methods("repository " + r.getIdentity().getName(), r.getItems());
-            }
-        }
-        if (!kotlin) packages(model);
     }
 
-    /** A package's name of a word: Kotlin's are written in backticks, Java has none for them. */
-    private static void packages(ECoreModel model) {
-        for (java.util.Map.Entry<String, String> namespace :
-                model.getNamespaceMap().entrySet()) {
-            for (String part : String.valueOf(namespace.getValue()).split("\\.", -1)) {
-                if (!JAVA.contains(part)) continue;
-                ModelCheck.fail(String.format(
-                        "[%s] namespace.%s (%s): %s is a word of Java, and no part of a package can be called that - give it"
-                                + " another name",
-                        model.getInternalDomainName(), namespace.getKey(), namespace.getValue(), part));
+    /**
+     * The package of a file about to be written: Kotlin's words are written in backticks there, Java has none for them.
+     * A namespace nothing is written to may be called anything. A proto file's is that of the classes protoc writes.
+     */
+    static void packageOf(ECoreModel model, ArtifactTarget file) {
+        String name = file.packageName();
+        if (name == null || !("java".equals(file.scheme()) || "proto".equals(file.scheme()))) return;
+        for (String part : name.split("\\.", -1)) {
+            if (!JAVA.contains(part)) continue;
+            String at = "package " + name;
+            if (model != null) {
+                for (java.util.Map.Entry<String, String> n :
+                        model.getNamespaceMap().entrySet()) {
+                    if (!name.equals(n.getValue())) continue;
+                    at = "namespace." + n.getKey() + " (" + name + ")";
+                    break;
+                }
             }
+            ModelCheck.fail(String.format(
+                    "[%s] %s: %s is a word of Java, and no part of a package can be called that - give it another name",
+                    model == null ? "" : model.getInternalDomainName(), at, part));
         }
     }
 
-    private void entity(Entity e, boolean commands) {
-        String name = e.getIdentity().getName();
-        type(name);
-        fields(name, e.getItems(), true);
-        Set<String> moves = new HashSet<String>();
-        for (java.util.Map.Entry<String, java.util.Map<String, String>> lifecycle :
-                e.getStates().entrySet()) {
-            for (String move : lifecycle.getValue().keySet()) {
-                moves.add(move);
-                name(name + " states." + lifecycle.getKey(), move, "no command", "");
+    /**
+     * The methods written for an entity's moves, its commands and its factories.
+     *
+     * @param moves     whether the rules write the moves of a root with a behaviour class
+     * @param commands  whether they write its commands
+     * @param factories whether they write what @factory names
+     */
+    static void methodsOf(EntitySpec e, boolean kotlin, boolean moves, boolean commands, boolean factories) {
+        LanguageWords words = new LanguageWords(e.domainName(), kotlin);
+        Set<String> said = new HashSet<String>();
+        for (EntitySpec.StateMachine lifecycle : e.stateMachines()) {
+            for (EntitySpec.Move move : lifecycle.moves()) {
+                boolean written = moves && DddBehaviorRules.splits(e)
+                        ? DddStateRules.writesMove(e, move.command())
+                        : ServiceStateRules.writesMove(e, move.command());
+                if (!written || !said.add(move.command())) continue;
+                words.name(e.getName() + " states." + lifecycle.field(), move.command(), "no command", "");
             }
         }
-        if (!commands) return;
-        // A move is a command too, said above; a command's parameters are the fields of its DTO, said with the DTOs.
-        for (String command : e.getCommands().keySet()) {
-            if (!moves.contains(command)) name(name, command, "no command", "");
+        // A command's parameters are the fields of its DTO, said with the DTOs.
+        if (commands && DddCommandRules.serves(e)) {
+            for (EntitySpec.CommandSpec command : e.commands()) {
+                if (said.add(command.name())) words.name(e.getName(), command.name(), "no command", "");
+            }
         }
-        String factories = e.getMetaInfo().getMetaAnnotationValue("factory");
-        for (String factory : factories == null ? new String[0] : factories.split(",", -1)) {
-            name(name + " @factory(" + factories + ")", factory.trim(), "no method", "");
+        if (!factories) return;
+        for (String factory : DddFactoryRules.declaredFactories(e)) {
+            words.name(e.getName() + " @factory(" + e.metaValue("factory") + ")", factory, "no method", "");
+        }
+    }
+
+    /** The queries of repository: as the entity's repository is written with them. */
+    static void queriesOf(EntitySpec e, boolean kotlin) {
+        LanguageWords words = new LanguageWords(e.domainName(), kotlin);
+        for (QuerySpec query : e.queries()) {
+            String owner = "repository " + e.getName();
+            words.name(owner, query.name(), "no method", "");
+            for (String param : query.params().keySet()) {
+                words.name(owner + "." + query.name(), param, "no parameter of a method", "");
+            }
         }
     }
 
     private void fields(String owner, ModelComponentItems<Field> fields, boolean stored) {
         for (int i = 0; fields != null && i < fields.size(); i++) {
+            // "default: --" takes the field out of the DTO.
+            if (fields.get(i).hasAnnotation("disable")) continue;
             String name = fields.get(i).getName();
             name(
                     owner,

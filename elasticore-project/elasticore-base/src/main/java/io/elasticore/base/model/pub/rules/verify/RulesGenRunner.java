@@ -2361,10 +2361,7 @@ public final class RulesGenRunner {
                 currentModel = model;
                 if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model);
                 else if (!typescript) warnReferenceColumnUnused(model);
-                if (!typescript) {
-                    LanguageWords.checked(
-                            model, kotlin, shapes(io.elasticore.base.model.pub.rules.ddd.DddCommandRules.class));
-                }
+                if (!typescript) LanguageWords.checked(model, kotlin);
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);
                 SpecFactory.prepareEncrypt(model);
@@ -5030,6 +5027,14 @@ public final class RulesGenRunner {
         System.out.println("  " + name);
 
         if ((v3 || kotlin) && !typescript) readBehaviorOverrides(spec, model);
+        if ((v3 || kotlin) && !typescript) {
+            LanguageWords.methodsOf(
+                    spec,
+                    kotlin,
+                    shapes(io.elasticore.base.model.pub.rules.ddd.DddStateRules.class),
+                    shapes(io.elasticore.base.model.pub.rules.ddd.DddCommandRules.class),
+                    shapes(io.elasticore.base.model.pub.rules.ddd.DddFactoryRules.class));
+        }
         if ((v3 || kotlin) && !typescript && spec.isAbstractEntity()) checkAbstractEntity(spec, name);
         // An @table that starts with the prefix gets it twice, as 2.x named it - right for a 2.x
         // database, a slip for one made to the name written. Only the database knows which, so the
@@ -5631,6 +5636,12 @@ public final class RulesGenRunner {
                 return false;
             }
             String text = code.render();
+            if ("repository".equals(target)
+                    && (v3 || kotlin)
+                    && !typescript
+                    && persistence() != RulesConfig.Persistence.MONGO) {
+                LanguageWords.queriesOf(spec, kotlin);
+            }
             write(label, out, text);
             recordSchemaInfo(spec, target, out, code, text);
             if (!code.declaredFields().isEmpty()) wrote(out, spec.getName(), text, code.declaredFields());
@@ -9618,6 +9629,7 @@ public final class RulesGenRunner {
         File file = new File(rootFor(out) + "/" + out.relativePath());
         remember(file);
         if (!comesAlong(file)) return;
+        if (v3 || kotlin) LanguageWords.packageOf(currentModel, out);
 
         // elasticore { runtimePackages }: before the style, the merge, the cache
         // and the stamp, so all of them see the text that lands on disk.

@@ -1471,7 +1471,7 @@ entity:
 
 생성되는 코드의 언어가 쓰는 단어는 필드, enum 상수, 명령, 메서드, 매개변수, 클래스의 이름이 될 수 없습니다. Java 는 `long`, `default`, `return` 등, Kotlin 은 `object`, `in`, `when` 등입니다. 3.1.0 부터 여기서 빌드를 멈춥니다
 (그전에는 생성된 코드가 컴파일되지 않았습니다): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.
-다른 이름은 모두 쓸 수 있습니다. 생성된 메서드가 이미 쓰는 이름이면 (키 이름이 `e`, `row`, `found` 등일 때) 매개변수 이름만 `e_` 가 됩니다. 경로, JSON, 컬럼은 `e` 그대로입니다.
+다른 이름은 모두 쓸 수 있고, 그 이름으로 생성되는 코드가 없는 경우(서비스가 없는 엔티티의 상태 이동, 클래스가 없는 namespace)도 쓸 수 있습니다. 생성된 메서드가 이미 쓰는 이름이면 (키 이름이 `e`, `row`, `found` 등일 때) 매개변수 이름만 `e_` 가 됩니다. 경로, JSON, 컬럼은 `e` 그대로입니다.
 
 ### 10.4 @audited와 연관관계 (Relationships with Audited Entities)
 

@@ -172,7 +172,7 @@ public class DddFactoryRules implements CodeRules, ArtifactContributor {
      * reason its event declaration is: an entity moved inside a boundary
      * should not stop generating.
      */
-    private List<String> declaredFactories(EntitySpec e) {
+    public static List<String> declaredFactories(EntitySpec e) {
         if (!e.hasMeta("factory") || !e.aggregateRoot()) return Collections.emptyList();
 
         List<String> out = new ArrayList<String>();

@@ -10,6 +10,7 @@
   `@factory(...)`, the methods and parameters of ports and repositories, the names of entities, DTOs, enumerations and ports, and in Java the parts of a namespace (Kotlin's are written in backticks). Not a proto port.
 - Only what does not compile is refused: the 54 reserved words in Java, the 28 of Kotlin and `_`. The other language's words are free, and so are the words read by their place alone (`record`, `value`, `sealed`,
   `open`); `var`, `yield`, `record`, `sealed` and `permits` name no Java class. The code 2.x generates and its compatible output do not check.
+- Nor is a name refused that nothing is written for: the moves and commands of an entity whose commands the build says it does not write, a namespace without a class, a field a DTO takes out (`default: --`).
 - When upgrading: nothing. The code of such a model did not compile.
-- Checked: each of 113 words in each of these places generated and compiled without the check, Java and Kotlin, and refused or taken with it; `FieldKindsTest.aWordOfTheLanguage`, `aWordOfTheLanguageAnywhere`.
+- Checked: each of 113 words in each of these places generated and compiled without the check, Java and Kotlin, and refused or taken with it; `FieldKindsTest.aWordOfTheLanguage`, `aWordOfTheLanguageAnywhere`, `aWordNothingIsWrittenOf`.
 - Files: `LanguageWords.java`, `RulesGenRunner.java`; DSL guide 10.3 (en and ko).

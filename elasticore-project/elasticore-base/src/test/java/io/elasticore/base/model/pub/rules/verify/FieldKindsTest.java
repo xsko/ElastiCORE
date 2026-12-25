@@ -433,6 +433,60 @@ public class FieldKindsTest {
         }
     }
 
+    @Test
+    @DisplayName("a word is free where the build writes nothing of that name, as before")
+    public void aWordNothingIsWrittenOf() throws Exception {
+        String[][] runs = {
+            // A lifecycle's moves are written for a root with a behaviour class, and layered for one with a service.
+            {"layered", "java", "jpa", "", "", "return"},
+            {"layered", "java", "mybatis", " @repository", "", "return"},
+            {"ddd", "java", "jpa", " @editable @expose(20)", "", "return"},
+            {"hexagonal", "java", "mongo", " @editable @expose(20)", "", "return"},
+            {"ddd", "kotlin", "jpa", " @editable @expose(20)", "", "in"},
+            // Nothing goes to a namespace of ports without a port, nor to one of enumerations without an enumeration.
+            {"layered", "java", "jpa", " @editable @expose(20)", "    port: io.acme.interface.port\n", "back"},
+            {"layered", "java", "jpa", " @editable @expose(20)", "    proto: io.acme.native.grpc\n", "back"},
+        };
+        for (String[] r : runs) {
+            String model = String.join(
+                    "\n",
+                    "entity:",
+                    "  Loan:",
+                    "    meta: entity @root" + r[3],
+                    "    fields:",
+                    "      loanId: long @id @sequence",
+                    "      state: Phase",
+                    "    states:",
+                    "      state:",
+                    "        initial: LENT",
+                    "        " + r[5] + ": LENT -> BACK",
+                    "    commands:",
+                    "      " + (r[3].contains("@editable") ? r[5] : "back") + ":",
+                    // Taken out of the DTO: no field of it.
+                    "dto:",
+                    "  LoanDTO:",
+                    "    meta: dto @template(Loan)",
+                    "    fields:",
+                    "      default: --",
+                    "      object: --",
+                    "enumeration:",
+                    "  Phase:",
+                    "    meta: enum",
+                    "    fields:",
+                    "      label: string",
+                    "    enum:",
+                    "      LENT: L",
+                    "      BACK: B",
+                    "");
+            String config = r[4].isEmpty() ? "" : "  namespace:\n" + r[4];
+            GeneratedProject.ok(r[0], r[1], r[2], config, model).close();
+        }
+        String none =
+                "entity:\n  Loan:\n    meta: entity @root @editable @expose(20)\n    fields:\n      loanId: long @id\n";
+        GeneratedProject.ok("layered", "java", "jpa", "  namespace:\n    enumeration: io.acme.crm.enum\n", none)
+                .close();
+    }
+
     /** Entities of ten searched fields each: with the key and the search of nothing, twelve conditions of a mapper. */
     private static String searched(int entities) {
         StringBuilder model = new StringBuilder("entity:\n");
@@ -573,4 +627,5 @@ public class FieldKindsTest {
             has(p.file("ThingRepository"), "SELECT 1", "jpa");
         }
     }
+
 }
