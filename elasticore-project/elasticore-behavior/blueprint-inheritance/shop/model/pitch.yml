@@ -1,0 +1,14 @@
+entity:
+  Pitch:
+    meta: entity @root @editable @expose(20) -- a row whose key has two fields
+    fields:
+      aisle: int @id
+      place: int @id
+      label: string(10)
+
+  Tent:
+    meta: entity @root @editable @expose(20) -- refers to it by both together
+    fields:
+      tentId: long @id @sequence
+      pitch: Pitch @ManyToOne @s(eq)
+      colour: string(20)

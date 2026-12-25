@@ -9,6 +9,7 @@ area:
 words:
   active: ACTV
   address: ADDR
+  aisle: AISL
   alloy: ALOY
   amount: AMNT
   approved by: APRV_USR
@@ -39,6 +40,7 @@ words:
   clipper: CLPR
   closed: CLSD
   coin: COIN
+  colour: CLOR
   content: CTNT
   counted: CNTD
   craft: CRFT
@@ -139,6 +141,8 @@ words:
   pieces: PCS
   pier: PIER
   pin: PIN
+  pitch: PTCH
+  place: PLCE
   plan: PLN
   plot: PLOT
   post: POST
@@ -190,6 +194,7 @@ words:
   tags: TAGS
   talk: TALK
   tel: TEL
+  tent: TNT
   text: TXT
   textual: TXTL
   ticket: TCKT

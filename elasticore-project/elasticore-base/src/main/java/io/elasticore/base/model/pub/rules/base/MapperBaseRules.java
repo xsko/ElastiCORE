@@ -594,6 +594,13 @@ public class MapperBaseRules implements CodeRules {
                 boolean noStub = !code.compatible() && abstractEntityNamed(e, relType);
                 pkRefWriteBack(code, REV_TAIL, f, relField, childField, relType, false, noStub);
                 pkRefWriteBack(code, REV_TAIL_EM, f, relField, childField, relType, true, noStub);
+            } else if (!code.compatible()
+                    && path.length == 2
+                    && io.elasticore.base.model.pub.rules.verify.SpecFactory.keyFieldsOf(relType).contains(childField)) {
+                // A part of a key of several fields says which row the relation points at, with the others; it is never
+                // written into the row there is.
+                if (inverseKey || code.isWrittenByRoot(relField)) continue;
+                compositeWriteBack(code, e, f, relField, childField, relType);
             } else {
                 // Not the relation's key, so this would edit the related row
                 // rather than point at it. A rule may decline that; nothing
@@ -609,6 +616,95 @@ public class MapperBaseRules implements CodeRules {
                             .line(block, "            %s", syntax.statement(syntax.setter(relRead, childField, read)));
                 }
             }
+        }
+    }
+
+    /**
+     * A reference to a row whose key has several fields, written at the first of them: the DTO has to have every one.
+     * All given, the row is looked up; none leaves the reference, and some are refused (References.named).
+     */
+    private void compositeWriteBack(
+            SourceCode code, EntitySpec e, FieldSpec first, String relField, String childField, String relType) {
+        java.util.List<String> keys = io.elasticore.base.model.pub.rules.verify.SpecFactory.keyFieldsOf(relType);
+        String keyClass = io.elasticore.base.model.pub.rules.verify.SpecFactory.keyClassOf(relType);
+        if (keyClass == null) return;
+        Syntax syntax = code.syntax();
+        java.util.List<String> parts = new java.util.ArrayList<String>();
+        java.util.List<String> values = new java.util.ArrayList<String>();
+        FieldSpec leading = null;
+        for (String key : keys) {
+            FieldSpec sent = null;
+            for (FieldSpec f : e.dtoFields()) {
+                String ref = f.dslValue("ref");
+                if (sent == null
+                        && ref != null
+                        && ref.equals(first.dslValue("ref").replace("." + childField, "." + key))
+                        && !code.isRefHidden(f.name())) sent = f;
+            }
+            if (sent == null) return;
+            if (leading == null) leading = sent;
+            parts.add(RuleText.quote(sent.name()));
+            values.add(syntax.getter("from", sent.name()));
+            parts.add(values.get(values.size() - 1));
+        }
+        if (!leading.name().equals(first.name())) return;
+
+        String target = code.mapperTarget(relField);
+        String asked = "io.elasticore.springboot3.mapper.References.named(" + RuleText.quote(relField) + ", "
+                + String.join(", ", parts) + ")";
+        // As for a single key: a member changed where it stands keeps the row it names already.
+        if (!e.aggregateRoot() && !"to".equals(target)) {
+            StringBuilder same = new StringBuilder();
+            String current = syntax.getter("to", relField);
+            for (int i = 0; i < keys.size(); i++) {
+                String named = syntax.getter(current, keys.get(i));
+                same.append(i == 0 ? "" : " || ")
+                        .append(
+                                syntax == Syntax.KOTLIN
+                                        ? named + " != " + values.get(i)
+                                        : "!" + values.get(i) + ".equals(" + named + ")");
+            }
+            asked += syntax == Syntax.KOTLIN
+                    ? " && (" + same + ")"
+                    : " && (" + current + " == null || " + same + ")";
+        }
+        String row = String.format(
+                "io.elasticore.springboot3.mapper.References.row(em, %s, %s, %s, %s)",
+                syntax.javaClassLiteral(relType),
+                syntax.newInstance(keyClass, String.join(", ", values)),
+                RuleText.quote(e.getName() + "." + relField),
+                String.join(", ", values));
+        io.elasticore.base.model.pub.rules.ErrorCatalog.record(
+                "reference." + e.getName() + "." + relField, relType + " {0} does not exist");
+        boolean noStub = abstractEntityNamed(e, relType);
+        for (String block : new String[] {REV_TAIL, REV_TAIL_EM}) {
+            boolean em = block.equals(REV_TAIL_EM);
+            code.line(block, "        ").line(block, "        ").line(block, "        if(%s){", asked);
+            if (em) {
+                code.line(block, "            if(em != null){")
+                        .line(block, "                %s", syntax.statement(syntax.setter(target, relField, row)))
+                        .line(block, "            }")
+                        .line(block, "            else{");
+            }
+            String in = em ? "                " : "            ";
+            if (noStub) {
+                code.line(
+                        block,
+                        "%s%s",
+                        in,
+                        syntax.statement("throw "
+                                + syntax.newInstance(
+                                        "IllegalStateException",
+                                        RuleText.quote(relField + " is the abstract entity " + relType
+                                                + ": writing it needs an EntityManager"))));
+            } else {
+                code.line(block, "%s%s", in, syntax.localVar(relType, "t", syntax.newInstance(relType, "")));
+                for (int i = 0; i < keys.size(); i++)
+                    code.line(block, "%s%s", in, syntax.statement(syntax.setter("t", keys.get(i), values.get(i))));
+                code.line(block, "%s%s", in, syntax.statement(syntax.setter(target, relField, "t")));
+            }
+            if (em) code.line(block, "            }");
+            code.line(block, "        }");
         }
     }
 

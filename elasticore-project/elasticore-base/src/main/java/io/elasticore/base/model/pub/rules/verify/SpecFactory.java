@@ -583,6 +583,35 @@ public final class SpecFactory {
         return named == null || named[1] == null ? null : named[1] + "." + named[0];
     }
 
+    /** The key fields of an entity, its own and inherited, in their order; empty for a name that is no entity's. */
+    public static java.util.List<String> keyFieldsOf(String entityName) {
+        java.util.List<String> keys = new java.util.ArrayList<String>();
+        Entity entity = entityName == null ? null : globalEntity(entityName);
+        if (entity == null || entity.getAllFieldListMap() == null) return keys;
+        io.elasticore.base.model.core.ListMap<String, Field> fields = entity.getAllFieldListMap();
+        for (Field f : fields.getList()) if (f.hasAnnotation(EntityAnnotation.META_ID, "pk")) keys.add(f.getName());
+        return keys;
+    }
+
+    /**
+     * The class of an entity's key of several fields, by its full name, where a request can say each of them: null for a
+     * single key, and for one that holds a relation (the layered code, JPA), whose value the DTO has no field for.
+     */
+    public static String keyClassOf(String entityName) {
+        java.util.List<String> keys = keyFieldsOf(entityName);
+        if (keys.size() < 2) return null;
+        Entity entity = globalEntity(entityName);
+        ECoreModel model = modelOf(entityName);
+        if (model == null
+                || io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"))
+                        != io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA) return null;
+        for (String key : keys) {
+            Field f = (Field) entity.getAllFieldListMap().get(key);
+            if (!f.getTypeInfo().isBaseType() && globalEntity(f.getTypeInfo().getCoreItemType()) != null) return null;
+        }
+        return keyClassNamed(entity);
+    }
+
     /** The domain's env.yml config, for a rule to read by dotted key. */
     static io.elasticore.base.model.pub.rules.ConfigSource configOf(final ECoreModel model) {
         return new io.elasticore.base.model.pub.rules.ConfigSource() {
@@ -4742,6 +4771,14 @@ public final class SpecFactory {
             put(anno, io.elasticore.base.model.core.Annotation.create(
                     io.elasticore.base.model.dto.DataTransferAnnotation.META_SEARCHABLE, "eq"));
             keepWriteOnly(relation, anno);
+            // One of several that no request can name the row by: shown, and not taken.
+            if (referenceRequiredByKey
+                    && !dto.getMetaInfo()
+                            .hasMetaAnnotation(io.elasticore.base.model.dto.DataTransferAnnotation.META_SEARCHABLE)
+                    && keyFieldsOf(relation.getTypeInfo().getDefaultTypeName()).size() > 1
+                    && keyClassOf(relation.getTypeInfo().getDefaultTypeName()) == null) {
+                put(anno, io.elasticore.base.model.core.Annotation.create("readonly"));
+            }
 
             Field flattened = Field.builder()
                     .name(newFieldNm)

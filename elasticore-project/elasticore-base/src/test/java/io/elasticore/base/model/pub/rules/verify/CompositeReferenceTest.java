@@ -1,0 +1,101 @@
+package io.elasticore.base.model.pub.rules.verify;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * A reference to a row whose key has several fields is written by all of them together, and never into the row it points at.
+ * Over HTTP: CompositeReferenceTest of the behavior tests.
+ */
+public class CompositeReferenceTest {
+
+    private static final String ROOT = "    meta: entity @root @editable @dto @expose(20)";
+
+    private static final String MODEL = String.join(
+            "\n",
+            "entity:",
+            "  Line:",
+            ROOT,
+            "    fields:",
+            "      room: int @id",
+            "      seq: int @id",
+            "      amount: int",
+            "  Note:",
+            ROOT,
+            "    fields:",
+            "      noteId: long @id @sequence",
+            "      line: Line @ManyToOne",
+            "      text: string(20)",
+            "");
+
+    /** Keyed by a relation and a number: the layered DTO has no field for the relation's value. */
+    private static final String HALF = MODEL.replace("      room: int @id\n", "      room: Room @id @ManyToOne\n")
+                    .replace("  Line:\n" + ROOT, "  Line:\n    meta: entity @dto")
+            + String.join("\n", "  Room:", ROOT, "    fields:", "      roomId: long @id @sequence", "");
+
+    private static final String NAMED = "io.elasticore.springboot3.mapper.References.named(\"line\", \"lineRoom\", ";
+
+    @Test
+    public void allTheFieldsNameTheRow() throws Exception {
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", MODEL)) {
+                    String mapper = p.file("CrmMapper");
+                    boolean kotlin = language.equals("kotlin");
+                    String room = kotlin ? "from.lineRoom" : "from.getLineRoom()";
+                    String seq = kotlin ? "from.lineSeq" : "from.getLineSeq()";
+                    String at = architecture + " " + language + "\n" + mapper;
+                    assertTrue(mapper.contains(NAMED + room + ", \"lineSeq\", " + seq + ")"), at);
+                    assertTrue(mapper.contains("LineIdentity(" + room + ", " + seq + "), \"Note.line\", " + room + ", " + seq + ")"), at);
+                    // The key of the row it points at is not a request's to change.
+                    assertFalse(mapper.contains("to.getLine().set") || mapper.contains("to.line?.seq ="), at);
+                    assertFalse(p.log.contains("Note.line:"), p.log);
+                    assertFalse(p.annotations("NoteDTO", "lineSeq").toString().contains("READ_ONLY"), at);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void whatNoRequestCanNameIsShownAlone() throws Exception {
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", HALF)) {
+            assertTrue(p.annotations("NoteDTO", "lineSeq").toString().contains("Access.READ_ONLY"), p.file("NoteDTO"));
+            String mapper = p.file("CrmMapper");
+            assertFalse(mapper.contains("to.getLine().set") || mapper.contains("References"), mapper);
+            assertTrue(p.log.contains("[crm] Note.line: Line is keyed by 2 fields, and a request cannot"), p.log);
+        }
+        try (GeneratedProject p = GeneratedProject.typescript("layered", "jpa", HALF)) {
+            assertTrue(p.file("NoteDTO").contains("lineSeq: { label: \"lineSeq\", readOnly: true }"), p.file("NoteDTO"));
+        }
+        // Held by its id under ddd, the relation has its value in the DTO.
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", HALF)) {
+            assertTrue(p.file("CrmMapper").contains("\"lineRoomId\", from.getLineRoomId(), \"lineSeq\""), p.file("CrmMapper"));
+        }
+    }
+
+    /** A DTO of the project's own that shows a part of the key writes none of it. */
+    @Test
+    public void aPartOfTheKeyInADtoIsShownAlone() throws Exception {
+        String model = MODEL + String.join(
+                "\n",
+                "dto:",
+                "  NoteCardDTO:",
+                "    meta: dto @template(Note)",
+                "    fields:",
+                "      line: --",
+                "      place: int @ref(line.seq)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertFalse(p.file("CrmMapper").contains("to.getLine().set"), p.file("CrmMapper"));
+        }
+    }
+
+    @Test
+    public void theCodeOfTwoXStaysAsItIs() throws Exception {
+        try (GeneratedProject p = GeneratedProject.twoX("jpa", "", MODEL)) {
+            assertFalse(p.file("CrmMapper").contains("References"), p.file("CrmMapper"));
+        }
+    }
+}

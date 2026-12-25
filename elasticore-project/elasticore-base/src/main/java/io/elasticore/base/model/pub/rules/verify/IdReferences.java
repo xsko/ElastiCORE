@@ -205,6 +205,8 @@ final class IdReferences {
                 if (target.getIdentity().getName().equals(rootOf(name, model))) continue;
                 List<Field> key = keyOf(target);
                 if (key.isEmpty() || (key.size() == 1 && target(key.get(0), model) == null)) continue;
+                // One of several values is sent by all of them (MapperBaseRules.compositeWriteBack).
+                if (SpecFactory.keyClassOf(target.getIdentity().getName()) != null) continue;
                 List<String> values = new ArrayList<String>();
                 values(f.getName(), target, model, values, 0);
                 io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(

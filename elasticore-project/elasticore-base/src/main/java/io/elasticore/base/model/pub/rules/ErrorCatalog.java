@@ -88,7 +88,7 @@ public final class ErrorCatalog {
         m.put("page.number-min", "pageNumber must be 0 or more, not {0}");
         m.put("page.size-min", "pageSize must be 1 or more, not {0}");
         m.put("page.size-max", "pageSize must be at most {0}, not {1}");
-        // ReferencedRows.require: a reference without its key, or with a part of it alone.
+        // References.named, ReferencedRows.require: a reference with a part of its key alone.
         m.put("reference-incomplete", "{0} is named by all the fields of its key together; missing: {1}");
         return m;
     }

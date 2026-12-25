@@ -115,11 +115,8 @@ public class ReferenceKeyTest {
                         assertEquals(null, p.file(entity + "ContractTest"), at + entity);
                     }
                     assertTrue(p.file("PassportContractTest").contains("\"billId\", "), at);
-                    assertTrue(
-                            p.log.contains(
-                                    "Note.line: Line is keyed by 2 fields, and a request cannot point at such a row"),
-                            p.log);
-                    assertTrue(p.log.contains("(lineBillId: long, lineSeq: long)"), p.log);
+                    // Named by both fields (CompositeReferenceTest).
+                    assertFalse(p.log.contains("Note.line:"), p.log);
                     assertFalse(p.log.contains("Memo.passport"), p.log);
                 }
             }

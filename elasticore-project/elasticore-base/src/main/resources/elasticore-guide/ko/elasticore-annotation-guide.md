@@ -2027,7 +2027,7 @@ entity:
 
 키를 값으로 두거나(`orderId: long @id` 와 `itemSeq: int @id`, DSL 가이드의 "복합 키"), 엔티티를 노출하지 마세요.
 `@service` 도 같습니다. 관계 하나가 키 전체일 때(`person: Person @id @OneToOne`)는 `@repository` 도 안 됩니다. `personId: long @id` 와 `person: Person @OneToOne @joinBy(personId)` 로 쓰세요. 이 어노테이션들이 없으면 관계가 든 키도 생성됩니다. `OrderItemIdentity` 에는 관계 대신 그 행의 키가 들어갑니다 (`Long order`). ddd 와 hexagonal 에서는 키에 든 다른 애그리거트 참조를 id 로 저장하고, id 는 관계가 있던 자리에 들어갑니다. `order: Order @id` 와 `itemSeq: int @id` 면 경로는 `/{orderId}/{itemSeq}` 이고, 이때는 위 어노테이션을 써도 됩니다.
-키 필드가 여럿인 행, 그리고 레이어드에서 키가 관계인 행은 요청으로 가리킬 수 없습니다(`item: OrderItem @ManyToOne`). 보낸 값은 저장되지 않습니다. 3.1.0 부터 DSL 경고가 이를 알리고 대신 쓸 필드를 보여 줍니다 (`itemOrderId: long, itemItemSeq: int`).
+키 필드가 여럿인 행은 그 필드를 모두 보내 가리킵니다 (3.1.0 부터). `item: OrderItem @ManyToOne` 이면 `itemOrderId` 와 `itemItemSeq` 입니다. 그런 행이 없으면 404, 일부만 보내면 빠진 필드를 알리는 400 이고, 보내지 않은 수정은 참조를 그대로 둡니다. 레이어드에서 키에 관계가 들어 있거나 키가 관계 하나인 행은 가리킬 수 없습니다. 이때 DTO 의 필드는 읽기 전용이고, DSL 경고가 대신 쓸 필드를 보여 줍니다.
 
 ### 8.4 @audited 엔티티와 연관관계
 

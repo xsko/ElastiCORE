@@ -2027,7 +2027,7 @@ and the controller did not compile. The 3.0 code stops the build there:
 Key it by the value (`orderId: long @id` and `itemSeq: int @id`, a composite key as in the DSL guide's "Composite key"),
 or leave the entity unexposed. The same holds for `@service`, and for a relation that is the whole key (`person: Person @id @OneToOne`), there with `@repository` too: write `personId: long @id` and `person: Person @OneToOne @joinBy(personId)`.
 Without them such a key is written: in `OrderItemIdentity` the relation is its row's key (`Long order`). In ddd and hexagonal a reference to another aggregate in a key is held by its id and stands in its place: `order: Order @id` beside `itemSeq: int @id` gives `/{orderId}/{itemSeq}`, with these annotations too.
-A request cannot point at a row whose key has several fields, or is a relation in the layered code (`item: OrderItem @ManyToOne`): what it sends is not written, and from 3.1.0 a DSL warning says so with the fields to write in its place (`itemOrderId: long, itemItemSeq: int`).
+A request points at a row whose key has several fields by all of them together (from 3.1.0): `item: OrderItem @ManyToOne` takes `itemOrderId` and `itemItemSeq`. A row that is not there is a 404, some of them alone a 400 that names the missing ones, and an update without them keeps the reference. In the layered code a key that holds a relation, or is one, cannot be named: the DTO's fields are read-only there, and a DSL warning has the fields to write in its place.
 
 ### 8.4 @audited entities and relationships
 

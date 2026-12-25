@@ -22,8 +22,8 @@
 - Over MyBatis, with the DDL, an entity keyed by a relation that has no repository ended the build with a stack trace (`no column type for OTHER`). The build stops with a sentence now.
 
 #### A reference a request cannot write is said
-- `line: Line @ManyToOne`, where `Line` has a key of several fields, or one that is a relation in the layered code: the DTO shows what it can of it, and the mapper writes none, so a request that sent it was answered 200 without it. That is as it was, and a DSL warning says it now:
-  `[shop] Note.line: Line is keyed by 2 fields, and a request cannot point at such a row: what it sends for line is not written. Keep the key in fields of Note's own in its place (lineBillId: long, lineSeq: int), or mark it @readonly where your service sets it.`
+- In the layered code no request can point at a row whose key is a relation, or holds one: the DTO has no field for its value. That is as it was, and a DSL warning says it now, with the fields to write instead:
+  `[shop] Memo.passport: Passport is keyed by the relation bill, and a request cannot point at such a row: what it sends for passport is not written. Keep the key in fields of Memo's own in its place (passportBillBillId: long), or mark it @readonly where your service sets it.`
   Nothing is said where the model says itself that no request writes it: `@readonly` or `@noinput` on the reference, a `@readonly` entity, `line: --` in its DTO.
 - When upgrading: `elcoreValidate -Pstrict` fails on a DSL warning, and so on this one.
 

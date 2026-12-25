@@ -1620,6 +1620,16 @@ final class ContractTestSource {
                     String keyName = ref.substring(dot + 1);
                     if (keyName.isEmpty() && other.served())
                         keyName = other.servedKey().get(0).name();
+                    // A row named by several fields together: none is made here for one.
+                    if (other.served()
+                            && other.servedKey().size() > 1
+                            && field(other, keyName) != null
+                            && field(other, keyName).hasDsl("id")) {
+                        if (!needed) continue;
+                        into.problem = relation.name() + " names a " + other.getName() + " by "
+                                + other.servedKey().size() + " fields together";
+                        return out;
+                    }
                     // itemName @ref(item.name) shows the row; only its key sets the reference.
                     if (!other.served()
                             || !keyName.equals(other.servedKey().get(0).name())) continue;
