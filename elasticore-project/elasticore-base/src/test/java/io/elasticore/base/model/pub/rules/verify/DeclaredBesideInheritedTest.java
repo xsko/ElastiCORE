@@ -35,6 +35,7 @@ class DeclaredBesideInheritedTest {
         String beside = "";
         String sections = "";
         String only;
+        boolean needsCommands;
 
         Case(String name, String... fields) {
             this.name = name;
@@ -67,6 +68,15 @@ class DeclaredBesideInheritedTest {
         /** The forms that write it: "jpa", "mybatis:hexagonal". */
         Case only(String forms) {
             only = forms;
+            return this;
+        }
+
+        /**
+         * A state is closed where commands move it, and an @editable root of ddd and hexagonal has none. One it declares is
+         * closed there all the same; one it takes over goes on being a request's (InheritedReferenceTest).
+         */
+        Case needsCommands() {
+            needsCommands = true;
             return this;
         }
 
@@ -145,8 +155,13 @@ class DeclaredBesideInheritedTest {
             new Case("index", "note: string(30)").meta("@index(name=ix_@E@, columnList=\"note\")"),
             new Case("editable", "note: string(30) @editable", "memo: string(9)"),
             new Case("behavior", "note: string(30) @behavior").own("memo: string(9) @editable"),
-            new Case("states", "phase: Phase").own("memo: string(9) @editable").sections(LIFECYCLE),
-            new Case("stamp", "phase: Phase", "shutAt: datetime @stamp(SHUT)").sections(LIFECYCLE),
+            new Case("states", "phase: Phase")
+                    .own("memo: string(9) @editable")
+                    .sections(LIFECYCLE)
+                    .needsCommands(),
+            new Case("stamp", "phase: Phase", "shutAt: datetime @stamp(SHUT)")
+                    .sections(LIFECYCLE)
+                    .needsCommands(),
             new Case("compute", "price: int @editable", "count: int @editable", "total: int @compute(price * count)"),
             new Case("compute own", "price: int @editable", "count: int @editable")
                     .own("total: int @compute(price * count)"),
@@ -259,6 +274,54 @@ class DeclaredBesideInheritedTest {
         }
     }
 
+    /**
+     * The one place where the two differ: a root of ddd and hexagonal that has an @editable field of its own. What it
+     * declares beside that without the word is refused by a PUT; what it takes over was taken in every release, and stays
+     * so, with a warning. What a word closes is closed for both.
+     */
+    @ParameterizedTest
+    @CsvSource({"hexagonal,java,jpa", "ddd,java,mybatis", "hexagonal,kotlin,jpa", "hexagonal,java,mongo"})
+    void whatAnHeirWithAnEditableFieldGoesOnTaking(String architecture, String language, String mode) throws Exception {
+        String head = "  %s:\n    meta: entity @root @expose(20)%s\n    fields:\n      saleId: long @id @sequence\n"
+                + "      name: string(9) @editable\n";
+        String fields = "      note: string(9)\n      buyer: Buyer @ManyToOne\n      once: string(9) @updatable(false)\n"
+                + "      shown: string(9) @readonly\n      hid: string(9) @jsonignore\n      own: string(9) @behavior\n"
+                + "      open: string(9) @editable\n";
+        String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
+                + String.format(head, "Heir", " @extend(Base)") + String.format(head, "Sale", "") + fields
+                // Nothing of its own is editable: what the words say, and no more.
+                + "  Quiet:\n    meta: entity @root @expose(20) @extend(Base)\n    fields:\n"
+                + "      saleId: long @id @sequence\n      name: string(9)\n";
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", CONFIG, model)) {
+            assertEquals("[]", p.failures.toString());
+            // The JSON of the DTO takes no hid.
+            assertEquals("buyerId hid name note once open", setByAPut(p, "Heir"));
+            assertEquals("name open", setByAPut(p, "Sale"));
+            assertEquals("open", setByAPut(p, "Quiet"));
+            assertTrue(
+                    p.log.contains("Heir: PUT sets note, buyer of the @abstract class above, which say no @editable"),
+                    p.log);
+            assertEquals(1, p.log.split("of the @abstract class above, which say", -1).length - 1, p.log);
+        }
+    }
+
+    /** The fields a mapping from the DTO writes into the row itself; those of its creation go to its creation writer. */
+    private static String setByAPut(GeneratedProject p, String name) throws Exception {
+        String text = p.file("CrmMapper");
+        Matcher body = Pattern.compile("(?s)mapping\\((?:" + name + "DTO from|from: ?" + name + "DTO)[^)]*\\) ?(?:: Unit ?)?\\{(.*?)\\n    \\}")
+                .matcher(text);
+        TreeSet<String> set = new TreeSet<String>();
+        while (body.find()) {
+            Matcher to = Pattern.compile("\\bto(?:::set|\\.)(\\w+)( = v)?").matcher(body.group(1));
+            while (to.find()) {
+                if (to.group(0).startsWith("to.") && to.group(2) == null) continue;
+                set.add(Character.toLowerCase(to.group(1).charAt(0)) + to.group(1).substring(1));
+            }
+        }
+        set.remove("saleId");
+        return String.join(" ", set);
+    }
+
     // ---- the two models
 
     /** One root for each case; under hexagonal a second one, which its own class changes (no @editable). */
@@ -267,6 +330,7 @@ class DeclaredBesideInheritedTest {
         for (Case c : CASES) {
             if (!c.in(mode, architecture)) continue;
             for (String kind : "layered".equals(architecture) ? new String[] {"E"} : new String[] {"E", "S"}) {
+                if (c.needsCommands && !"layered".equals(architecture) && "E".equals(kind)) continue;
                 StringBuilder n = new StringBuilder();
                 for (String word : c.name.split(" ")) {
                     n.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));

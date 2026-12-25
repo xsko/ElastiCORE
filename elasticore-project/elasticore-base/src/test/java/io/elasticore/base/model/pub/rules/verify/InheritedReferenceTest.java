@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -133,5 +134,90 @@ class InheritedReferenceTest {
         try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", root)) {
             assertTrue(p.file("BaseDTO").contains("private Long buyerBuyerId;"), p.file("BaseDTO"));
         }
+    }
+
+    /**
+     * A row the application's code sets may be new: its key is the one it has when this row is stored, so the getter says
+     * it and each store reads the getter.
+     */
+    @Test
+    void theKeyOfANewRowIsReadWhenItIsStored() throws Exception {
+        String accessor = "@AttributeAccessor(strategy = io.elasticore.springboot3.entity.ReadByGetter.class)";
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", BUYER)) {
+            String base = p.file("Base");
+            assertTrue(p.annotations("Base", "buyerId").contains(accessor), base);
+            assertTrue(base.contains("return buyerId != null || buyer == null ? buyerId : buyer.getBuyerId();"), base);
+            assertTrue(
+                    base.contains("if (buyer != null && !java.util.Objects.equals(buyerId, buyer.getBuyerId()))"
+                            + " this.buyer = null;"),
+                    base);
+        }
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "kotlin", "jpa", "", BUYER)) {
+            String base = p.file("Base");
+            assertTrue(base.contains("get() = field ?: buyer?.buyerId"), base);
+            assertTrue(base.contains("if (buyer != null && buyer?.buyerId != value) buyer = null"), base);
+        }
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "mongo", "", BUYER)) {
+            assertTrue(
+                    p.annotations("Base", "buyerId").contains("@AccessType(value = AccessType.Type.PROPERTY)"),
+                    p.file("Base"));
+        }
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "mybatis", "", BUYER)) {
+            assertEquals(java.util.Collections.emptyList(), p.annotations("Base", "buyerId"));
+        }
+        // The XML mapping says it in JPA's own words, and the class names no Hibernate.
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "    mapping: xml\n", BUYER)) {
+            assertFalse(p.file("Base").contains("hibernate"), p.file("Base"));
+            assertTrue(
+                    p.files().values().stream().anyMatch(f -> f.contains("<basic name=\"buyerId\" access=\"PROPERTY\">")),
+                    p.files().keySet().toString());
+        }
+    }
+
+    /** A state of the class above is the lifecycle's where commands move it; without them a request goes on setting it. */
+    @ParameterizedTest
+    @ValueSource(strings = {" @editable", ""})
+    void aStateIsClosedWhereItsCommandsAre(String editable) throws Exception {
+        String model = String.join(
+                "\n",
+                "enumeration:",
+                "  Phase:",
+                "    meta: enumeration",
+                "    fields:",
+                "      code: string(5)",
+                "    enum:",
+                "      OPEN: open",
+                "      DONE: done",
+                "entity:",
+                "  Base:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      state: Phase",
+                "  Job:",
+                "    meta: entity @root @expose(20) @extend(Base)" + editable,
+                "    fields:",
+                "      jobId: long @id @sequence",
+                "      name: string(9) @editable",
+                "    states:",
+                "      state:",
+                "        initial: OPEN",
+                "        finish: OPEN -> DONE",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", model)) {
+            boolean commands = editable.isEmpty();
+            assertEquals(commands, p.file("JobCoreService").contains("finish("), p.file("JobCoreService"));
+            assertEquals(!commands, writtenFromTheDto(p).contains("to::setState"), writtenFromTheDto(p));
+            assertEquals(!commands, p.log.contains("PUT goes on setting state of the @abstract class above"), p.log);
+        }
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertTrue(p.file("JobCoreService").contains("finish("), p.file("JobCoreService"));
+            assertFalse(writtenFromTheDto(p).contains("to::setState"), writtenFromTheDto(p));
+        }
+    }
+
+    private static String writtenFromTheDto(GeneratedProject p) throws Exception {
+        String mapper = p.file("CrmMapper");
+        int at = mapper.indexOf("mapping(JobDTO from, Job to, boolean isSkipNull, MappingContext c");
+        return mapper.substring(at, mapper.indexOf("\n    }", at));
     }
 }

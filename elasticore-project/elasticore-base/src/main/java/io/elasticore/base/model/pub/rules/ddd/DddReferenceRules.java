@@ -98,6 +98,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                 c.field(f)
                  .merge(AnnoCode.of(JPA, relationOf(f)).valRaw("fetch", "FetchType.LAZY"))
                  .comment("Another aggregate, to read. The reference is %s; change that to point elsewhere.", byId);
+                if (e.isMappedSuperclass()) keyIsReadWhenStored(e, c, byId);
                 if (e.isMappedSuperclass() && c.syntax() == Syntax.KOTLIN) keepSetterKt(e, c, f, byId);
                 else readOnly(c, e, f);
                 continue;
@@ -106,6 +107,32 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
              .merge(AnnoCode.of(JPA, relationOf(f)).valRaw("fetch", "FetchType.LAZY"))
              .comment("Another aggregate: referenced, never written through.");
         }
+    }
+
+    /**
+     * The row the code sets may be a new one, whose key the database gives when it is saved - before this row or after
+     * it. So the key's getter answers with the one the row has by then (keepSetter), and each store reads the getter:
+     * MyBatis does, the other two are told to.
+     */
+    private static void keyIsReadWhenStored(EntitySpec e, SourceCode c, String byId) {
+        FieldSpec id = own(e, byId);
+        if (id == null || io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)) return;
+        if (io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) {
+            c.field(id)
+                    .ensure(AnnoCode.of("org.springframework.data.annotation.AccessType")
+                            .valRaw("value", "AccessType.Type.PROPERTY"));
+            return;
+        }
+        c.field(id)
+                .ensure(AnnoCode.of("org.hibernate.annotations.AttributeAccessor")
+                        .valRaw(
+                                "strategy",
+                                c.syntax().classLiteral("io.elasticore.springboot3.entity.ReadByGetter")));
+    }
+
+    private static FieldSpec own(EntitySpec e, String name) {
+        for (FieldSpec f : e.ownFields()) if (f.name().equals(name)) return f;
+        return null;
     }
 
     /**
@@ -137,6 +164,24 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                             f.name(),
                             cap(e.keyFieldOf(f.coreItemType())))
                     .varLine("fieldList", "}");
+            FieldSpec key = own(e, byId);
+            if (key == null) continue;
+            String given = f.name() + ".get" + cap(e.keyFieldOf(f.coreItemType())) + "()";
+            c.varLine("fieldList", "")
+                    .varLine("fieldList", "/** The key of the %s; of one that was set as an object, the key it has by now. */", f.name())
+                    .varLine("fieldList", "public %s get%s() {", key.typeName(), id)
+                    .varLine("fieldList", "    return %1$s != null || %2$s == null ? %1$s : %3$s;", byId, f.name(), given)
+                    .varLine("fieldList", "}")
+                    .varLine("fieldList", "")
+                    .varLine("fieldList", "public void set%s(%s %s) {", id, key.typeName(), byId)
+                    .varLine("fieldList", "    this.%1$s = %1$s;", byId)
+                    .varLine(
+                            "fieldList",
+                            "    if (%1$s != null && !java.util.Objects.equals(%2$s, %3$s)) this.%1$s = null;",
+                            f.name(),
+                            byId,
+                            given)
+                    .varLine("fieldList", "}");
         }
     }
 
@@ -147,6 +192,14 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                         "    @Deprecated(\"Since 3.1 the reference is %1$s: set that.\")%n    set(value) {%n"
                                 + "        field = value%n        %1$s = value?.%2$s%n    }",
                         byId, e.keyFieldOf(f.coreItemType())));
+        FieldSpec id = own(e, byId);
+        if (id == null) return;
+        // The relation's setter sets the key, so it goes first.
+        c.field(id)
+                .accessor(String.format(
+                        "    get() = field ?: %1$s?.%2$s%n    set(value) {%n"
+                                + "        if (%1$s != null && %1$s?.%2$s != value) %1$s = null%n        field = value%n    }",
+                        f.name(), e.keyFieldOf(f.coreItemType())));
     }
 
     private static String cap(String s) {

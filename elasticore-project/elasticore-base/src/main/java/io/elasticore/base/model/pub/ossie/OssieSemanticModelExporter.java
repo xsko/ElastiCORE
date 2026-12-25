@@ -437,7 +437,7 @@ public final class OssieSemanticModelExporter {
                 if (leftOutBy(columnOf(f), leftOut) == null)
                     field(
                             fields,
-                            io.elasticore.base.model.pub.rules.verify.SpecFactory.asState(entity, f),
+                            io.elasticore.base.model.pub.rules.verify.SpecFactory.asState(entity, f, model),
                             columnOf(f),
                             null,
                             en);

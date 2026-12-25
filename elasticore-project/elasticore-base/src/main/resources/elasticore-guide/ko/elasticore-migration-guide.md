@@ -395,17 +395,21 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - `Base` 의 관계(`buyer: Buyer @ManyToOne`, `@OneToOne`, 구성원 목록)가 DTO, 검색 DTO, 클라이언트에 들어가고, 요청이 보낸
   값이 저장됩니다. 전에는 셋 어디에도 없었습니다: 생성은 200 으로 답하고 컬럼은 `NULL` 로 남았습니다.
 - `states:` 가 `Base` 의 필드를 움직일 수 있고, `Base` 의 `@stamp`, `@snapshot`, `@compute` 가 채워집니다. 전에는 라이프사이클을
-  뺀다는 DSL 경고가 나왔습니다.
+  뺀다는 DSL 경고가 나왔습니다. 이제 상태는 명령으로만 움직입니다: `PUT` 으로 상태를 바꾸던 클라이언트는
+  명령(`POST /sale/1/close`)을 보냅니다. 명령이 없는 루트(`ddd` 와 `hexagonal` 에서 `meta:` 에 `@editable`)는
+  전처럼 `PUT` 으로 상태를 받고, 빌드가 그렇게 알려 줍니다.
 - `@signin` 이 `Base` 의 `@login` 과 `@password` 를 찾고, 로그인하는 엔티티의 테이블에서 로그인 값이 유일합니다.
 - `ddd` 와 `hexagonal` 에서 `Base` 필드의 `@editable` 이 그 필드를 `PUT` 에 엽니다. 전에는 자기 `@editable` 필드가 없는 루트에
-  `PUT` 이 없었습니다(405). `@editable` 이 없는 `Base` 필드는 루트 자신의 메서드로만 바뀝니다: 다른 값을 보내는 `PUT` 은
-  422 로 거절합니다. 전에는 그대로 썼습니다.
+  `PUT` 이 없었습니다(405). 이제 `PUT` 이 생기고, 그런 필드만 받습니다.
+- 자기 `@editable` 필드가 있는 루트는 아무 표시가 없는 `Base` 필드를 관계까지 전처럼 계속 받습니다. 직접 선언한 필드라면 표시가
+  없을 때 거절합니다(422). 빌드가 그런 엔티티마다 한 번씩 필드를 알려 줍니다:
+  `[Shop] Sale: PUT sets note, rank of the @abstract class above, which say no @editable - ...`.
 - `ddd` 와 `hexagonal` 에서 `Base` 가 다른 루트를 가리키는 관계는 엔티티 자신의 관계처럼 식별자로 보관합니다: 엔티티와
   DTO 에 `buyerId`. 컬럼은 그대로입니다. 없는 행을 가리키는 키에는 404 로 답합니다(`reference.Sale.buyer`).
 
 **할 일:** diff 에서 이런 엔티티의 DTO 를 보고, API 에 두지 않을 관계에 표시를 하십시오(`@readonly`, `@access(admin)`, 또는
-직접 쓴 DTO 에 `buyer: --`). `ddd` 와 `hexagonal` 에서 `PUT` 으로 바꾸는 `Base` 필드에는 `@editable` 을 붙입니다. 직접 쓴 코드는
-그대로 컴파일되고 동작합니다: `getBuyer()`, `buyer` 를 쓰는 JPQL 이나 `Specification`, `buyerId` 도 함께 넣는 `setBuyer(buyer)`. 이
+직접 쓴 DTO 에 `buyer: --`). 빌드가 `PUT` 이 바꾸는 필드를 알려 주면, 계속 받으려면 `Base` 의 그 필드에 `@editable` 을, 막으려면 `@readonly`
+를 붙입니다. 직접 쓴 코드는 그대로 컴파일되고 동작합니다: `getBuyer()`, `buyer` 를 쓰는 JPQL 이나 `Specification`, `buyerId` 도 함께 넣는 `setBuyer(buyer)`. 이
 메서드는 deprecated 이고 3.1 다음에 없어집니다: `setBuyerId(buyer.getBuyerId())` 를 쓰십시오. 애그리거트마다 다르게 보이는 관계(`Base` 가
 그 buyer 의 구성원의 부모이기도 할 때)는 `@objectref` 처럼 객체로 남습니다. 직접 쓴 DTO 가 키를 이름으로 적은 관계(`buyerBuyerId: long
 @ref(buyer.buyerId)`)도 객체로 남고, 그 줄은 그대로 동작합니다. `buyerId` 로 바꾸려면 그 줄을 지우십시오.

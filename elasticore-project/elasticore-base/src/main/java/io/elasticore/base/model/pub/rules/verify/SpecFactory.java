@@ -765,7 +765,7 @@ public final class SpecFactory {
         io.elasticore.base.model.core.ListMap<String, Field> everyField = entity.getAllFieldListMap();
         if (everyField != null) {
             for (Field f : everyField.getList()) {
-                spec.addAllField(asState(entity, inJava(f, entity)));
+                spec.addAllField(asState(entity, inJava(f, entity), model));
             }
         }
         classesAbove(spec, entity, model);
@@ -911,7 +911,7 @@ public final class SpecFactory {
         }
         java.util.Set<Entity> seen = new java.util.HashSet<Entity>();
         for (Entity next = withRows(above); next != null && seen.add(next); next = withRows(classesAbove(next, model))) {
-            if (seen.size() == 1) spec.rowsAbove(next.getIdentity().getName());
+            spec.rowsAbove(next.getIdentity().getName());
             for (Field f : ownAndFrameFields(next, model)) {
                 if (answered.add(f.getName())) {
                     spec.answeredAbove(f.getName(), next.getIdentity().getName());
@@ -929,9 +929,13 @@ public final class SpecFactory {
     /**
      * A field as the entity has it: the state its lifecycle moves (states:) is marked where a class above declares it, as
      * the loader marks one of its own. A copy: another entity that extends the class may have no lifecycle.
+     *
+     * Only where the commands that move it are written. A root without a behaviour class has none (DddCommandRules says
+     * so), and a request that set the state in every release would be the last way to change it.
      */
-    public static Field asState(Entity entity, Field f) {
+    public static Field asState(Entity entity, Field f, ECoreModel model) {
         if (!entity.getStates().containsKey(f.getName()) || f.hasAnnotation("statefield")) return f;
+        if (!lifecycleInService(entity) && !splitsForBehavior(entity, model)) return f;
         java.util.Map<String, io.elasticore.base.model.core.Annotation> marked =
                 new java.util.LinkedHashMap<String, io.elasticore.base.model.core.Annotation>();
         if (f.getAnnotationMap() != null) marked.putAll(f.getAnnotationMap());
@@ -1259,7 +1263,7 @@ public final class SpecFactory {
                     entity.getAllFieldListMap();
             if (entityFields != null) {
                 for (Field f : entityFields.getList()) {
-                    spec.addAllField(asState(entity, inJava(f, entity)));
+                    spec.addAllField(asState(entity, inJava(f, entity), model));
                 }
             }
             classesAbove(spec, entity, model);

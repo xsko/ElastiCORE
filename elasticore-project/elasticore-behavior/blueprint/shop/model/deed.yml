@@ -86,6 +86,23 @@ entity:
         initial: OPEN
         close: OPEN -> CLOSED
 
+  # A root with a word of its own on a field of its own, and none on those of the class above.
+  Clause:
+    meta: entity @abstract -- what a Statute takes over
+    fields:
+      issuer: Issuer @ManyToOne
+      note:   string(9)
+      rank:   int @default(1)
+      origin: string(9) @updatable(false)
+      grade:  string(9) @readonly
+      score:  string(9) @behavior
+
+  Statute:
+    meta: entity @root @expose(20) @extend(Clause) -- changes its title, and what it takes over
+    fields:
+      statuteId: long @id @sequence
+      title:     string(30) @editable
+
 enumeration:
   DeedStatus:
     meta: enumeration

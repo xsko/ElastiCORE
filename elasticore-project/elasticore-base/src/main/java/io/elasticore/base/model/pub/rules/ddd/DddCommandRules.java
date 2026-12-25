@@ -66,12 +66,26 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
             if (WARNED.add(e.domainName() + "." + e.getName())) {
                 io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
                         "[%s] %s declares commands, but it has no behaviour class to write them in"
-                                + " (a root that is not @editable, with a single key). The commands are ignored.",
-                        e.domainClassName(), e.getName()));
+                                + " (a root that is not @editable, with a single key). The commands are ignored.%s",
+                        e.domainClassName(), e.getName(), stateStaysOpen(e)));
             }
             return false;
         }
         return true;
+    }
+
+    /** The state of a class above that a request goes on setting, as nothing else would move it. */
+    private static String stateStaysOpen(EntitySpec e) {
+        StringBuilder names = new StringBuilder();
+        for (EntitySpec.StateMachine m : e.stateMachines()) {
+            for (FieldSpec f : e.allFields()) {
+                if (!f.name().equals(m.field()) || !e.takesOver(f) || f.hasDsl("statefield")) continue;
+                names.append(names.length() == 0 ? "" : ", ").append(f.name());
+            }
+        }
+        if (names.length() == 0) return "";
+        return " PUT goes on setting " + names + " of the @abstract class above: take @editable off " + e.getName()
+                + " to have it moved by its commands, or write @readonly on it to close it.";
     }
 
     /**

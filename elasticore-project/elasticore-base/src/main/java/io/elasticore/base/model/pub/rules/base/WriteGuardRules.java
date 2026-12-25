@@ -118,6 +118,11 @@ public class WriteGuardRules implements CodeRules {
         return f.hasDslAny("readonly", "noinput") && !f.hasDslAny("id", "pk");
     }
 
+    /** Whether a request changes a field that no rule of the domain closes: the JSON takes it, and the column is updated. */
+    public static boolean requestsSet(FieldSpec f) {
+        return FieldAccess.of(f, null).set && !"false".equals(f.dslValue("updatable"));
+    }
+
     /** Whether no request says which row a relation points at. */
     private static boolean saidByTheServer(EntitySpec e, FieldSpec relation) {
         String joined = relation.dslValue("idref") != null ? null : relation.dslValueAny("joinby", "joinfield");

@@ -20,10 +20,13 @@ class KotlinInheritedClassTest {
             "    meta: entity @root @expose(20) @extend(Base)",
             "    fields:",
             "      saleId: long @id @sequence",
-            "      name: string(9) @editable",
+            "      name: string(9)",
             "");
 
-    /** rank is an Int, memo a String?: the creation writer hands both a value that may be null. */
+    /**
+     * rank is an Int, memo a String?: the creation writer hands both a value that may be null. It has them where nothing of
+     * the root's own is @editable; one that has such a field goes on taking them in a PUT (DeclaredBesideInheritedTest).
+     */
     @ParameterizedTest
     @ValueSource(strings = {"jpa", "mybatis"})
     void aRequiredFieldWithADefaultIsNotNullable(String mode) throws Exception {

@@ -57,7 +57,7 @@ class OwnFieldsTest {
         may("base/JpaEntityBaseRules.java", 1, CLASS_FILE + ": what a @transient field is annotated with");
         may("base/JpaIdentityRules.java", 2, CLASS_FILE + ": the key class of the entity that declares the key");
         may("ddd/DddCollectionRules.java", 3, CLASS_FILE + ": a list is private to the class that declares it");
-        may("ddd/DddReferenceRules.java", 3, CLASS_FILE + ": how a relation is mapped, and its setter");
+        may("ddd/DddReferenceRules.java", 4, CLASS_FILE + ": how a relation is mapped, its setter and its key");
         may("lang/java/JpaEntityClassRules.java", 2, CLASS_FILE + ", of the 2.x-compatible output");
         may("lang/java/JpaEntityCompatFileRules.java", 1, CLASS_FILE + ", of the 2.x-compatible output");
         may("lang/java/JpaServiceCompatFileRules.java", 1, "2.x fetches the entity's own relations");

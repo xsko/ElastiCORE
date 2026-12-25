@@ -44,9 +44,14 @@ final class OrmMapping {
         CALLBACK_TAGS.put("PostLoad", "post-load");
     }
 
-    /** Hibernate annotations with no XML form that are safe to drop. */
+    /** A field Hibernate reads by its getter (DddReferenceRules): {@code access="PROPERTY"} in the XML, which is JPA's. */
+    private static final String READ_BY_GETTER = "org.hibernate.annotations.AttributeAccessor";
+
+    /** Hibernate annotations with no XML form that are safe to drop, and the one that is an attribute there. */
     private static final Set<String> DROPPED = new HashSet<String>(Arrays.asList(
-            "org.hibernate.annotations.DynamicUpdate", "org.hibernate.annotations.DynamicInsert"));
+            "org.hibernate.annotations.DynamicUpdate",
+            "org.hibernate.annotations.DynamicInsert",
+            READ_BY_GETTER));
 
     /**
      * Hibernate annotations its own orm.xml schema says too: a delete that
@@ -140,6 +145,7 @@ final class OrmMapping {
     static final class Member {
         final String name;
         final List<Anno> annos = new ArrayList<Anno>();
+        boolean readByGetter;
 
         Member(String name) {
             this.name = name;
@@ -457,6 +463,7 @@ final class OrmMapping {
                 return;
             }
             if (!isJpa(a)) {
+                m.readByGetter |= READ_BY_GETTER.equals(a.fqcn);
                 if (a.fqcn != null && (a.fqcn.startsWith("org.hibernate.")) && !DROPPED.contains(a.fqcn)) {
                     warnings.add(String.format("%s.%s: @%s is Hibernate's and stays on the field", cm.fqcn, name, a.simple));
                 }
@@ -1015,6 +1022,7 @@ final class OrmMapping {
     private void writeMember(StringBuilder e, String kind, Member m, ClassMap cm) {
         String ind = "            ";
         e.append(ind).append('<').append(kind).append(" name=\"").append(m.name).append('"');
+        if (m.readByGetter) attr(e, "access", "PROPERTY");
         Anno rel = find(m.annos, relationName(kind));
         if (rel != null && find(m.annos, "Id") != null) attr(e, "id", "true");
         if (rel != null) {
@@ -1228,6 +1236,7 @@ final class OrmMapping {
                 boolean ours = name.startsWith("jakarta.persistence.")
                         || name.startsWith("javax.persistence.")
                         || name.startsWith("org.hibernate.annotations.Dynamic")
+                        || name.equals(READ_BY_GETTER)
                         || HIBERNATE_XML.contains(name);
                 if (ours && !name.endsWith(".*")) {
                     String simple = name.substring(name.lastIndexOf('.') + 1);

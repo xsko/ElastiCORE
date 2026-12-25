@@ -10,6 +10,7 @@ import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules;
+import io.elasticore.base.model.pub.rules.base.WriteGuardRules;
 import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinClass;
 
 import java.util.ArrayList;
@@ -125,8 +126,51 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
      * compare; not what the persistence layer writes (version, audit); not a
      * collection other than the aggregate's own members; and not a field the
      * DSL opened with @editable.
+     *
+     * Nor one of an @abstract class above, where the root says @editable of a field of its own: its PUT took such a
+     * field in every release, and goes on taking it (staysOpen says so).
      */
     public static boolean sealed(EntitySpec e, FieldSpec f) {
+        return closed(e, f) && !(isTakenOver(e, f) && opensOneOfItsOwn(e, e.answeredAbove(f)));
+    }
+
+    /** Whether an @abstract class declares it: the entity takes it over, or the one above that answers for it does. */
+    private static boolean isTakenOver(EntitySpec e, FieldSpec f) {
+        String above = e.answeredAbove(f);
+        return above == null ? e.takesOver(f) : !above.equals(f.declaringName());
+    }
+
+    /** Whether a class, the entity's own (null) or one above it, says @editable of what it does not take over. */
+    private static boolean opensOneOfItsOwn(EntitySpec e, String above) {
+        for (FieldSpec f : e.allFields()) {
+            if (f.hasDsl("editable") && !isTakenOver(e, f) && e.isAtOrAbove(f, above)) return true;
+        }
+        return false;
+    }
+
+    /** What a request sets of a class above although nobody said so: said once, with the word for either answer. */
+    private static void staysOpen(EntitySpec e) {
+        java.util.Set<String> names = new java.util.LinkedHashSet<String>();
+        for (FieldSpec f : e.allFields()) {
+            if (!e.takesOver(f) || !closed(e, f) || sealed(e, f) || !WriteGuardRules.requestsSet(f)) continue;
+            // The identity a relation is held by is written where the relation is.
+            names.add(f.dslValue("idof") == null ? f.name() : f.dslValue("idof").trim());
+        }
+        if (names.isEmpty()) return;
+        String all = String.join(", ", names);
+        io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                "[%s] %s: PUT sets %s of the @abstract class above, which say%s no @editable - %s has an @editable field, and"
+                        + " one it declares itself without the word is refused (422). Write @editable on %s there to keep it,"
+                        + " or @readonly to close it",
+                e.domainClassName(),
+                e.getName(),
+                all,
+                names.size() == 1 ? "s" : "",
+                e.getName(),
+                names.size() == 1 ? "it" : "each"));
+    }
+
+    private static boolean closed(EntitySpec e, FieldSpec f) {
         if (!keeps(e, f) || guarded(f)) return false;
         if (f.hasDsl("editable") || f.hasDslAny("id", "pk") || f.systemManaged()) return false;
         if (f.hasDslAny("transient", "formula")) return false;
@@ -208,6 +252,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     @Rule(value = "ddd-behavior-base", target = "entity", order = 8)
     void baseIsMappedSuperclass(EntitySpec e) {
         if (!splits(e)) return;
+        staysOpen(e);
         SourceCode c = ctx(e);
         for (String fqcn : JpaEntityAnnotationRules.TABLE_LEVEL) {
             c.removeClassAnnotation(fqcn);

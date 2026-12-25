@@ -395,17 +395,21 @@ entity's own fields only, mostly without a word:
 - A relation of `Base` (`buyer: Buyer @ManyToOne`, `@OneToOne`, a list of members) is in the DTO, in the search DTO and in the client,
   and what a request sends for it is stored. It was in none of them: a create answered 200 and the column stayed `NULL`.
 - `states:` may move a field of `Base`; `@stamp`, `@snapshot` and `@compute` of `Base` are filled in. A DSL warning had said that the
-  lifecycle is left out.
+  lifecycle is left out. The state is then moved by its commands alone: a client that set it with
+  `PUT` sends the command, `POST /sale/1/close`. A root that has no commands (`@editable` on its `meta:` under
+  `ddd` and `hexagonal`) goes on taking it in a `PUT`; the build says so.
 - `@signin` finds its `@login` and `@password` in `Base`, and the login is unique in the table of the entity that signs in.
 - Under `ddd` and `hexagonal`, `@editable` on a field of `Base` opens it to `PUT`: with no `@editable` field of its own the root had no
-  `PUT` (405). A field of `Base` without it is changed by the root's own methods alone: a `PUT` that sends another value for it is
-  refused with 422, where it was written before.
+  `PUT` (405), and has one now that takes such fields and no other.
+- A root with an `@editable` field of its own goes on taking the fields of `Base` that say nothing, the relations among them - one it
+  declares itself without the word is refused (422). The build names them once for each such entity:
+  `[Shop] Sale: PUT sets note, rank of the @abstract class above, which say no @editable - ...`.
 - Under `ddd` and `hexagonal`, a relation of `Base` to another root is held by its identity, as one of the entity's own is: `buyerId` in
   the entity and in the DTO. The column stays. A key that names no row answers 404 (`reference.Sale.buyer`).
 
 **What to do:** look at the DTOs of such entities in the diff, and mark a relation the API is not to have (`@readonly`, `@access(admin)`, or
-`buyer: --` in a DTO of your own). Put `@editable` on a field of `Base` that `PUT` changes under `ddd` and `hexagonal`. Code of yours goes on
-compiling and working: `getBuyer()`, a JPQL query or a `Specification` over `buyer`, and `setBuyer(buyer)`, which sets `buyerId` too - it is
+`buyer: --` in a DTO of your own). Where the build names fields a `PUT` sets, write `@editable` on them in `Base` to keep it, or `@readonly` to
+close them. Code of yours goes on compiling and working: `getBuyer()`, a JPQL query or a `Specification` over `buyer`, and `setBuyer(buyer)`, which sets `buyerId` too - it is
 deprecated and goes after 3.1; call `setBuyerId(buyer.getBuyerId())`. A relation several aggregates see differently (`Base` is the parent of a
 member of the buyer too) stays an object, as with `@objectref`; so does one whose key a DTO of yours names (`buyerBuyerId: long
 @ref(buyer.buyerId)`), and that line goes on working. Take the line out to have `buyerId`.

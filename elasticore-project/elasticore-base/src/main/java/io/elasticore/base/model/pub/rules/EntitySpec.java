@@ -1760,6 +1760,11 @@ public final class EntitySpec {
         return answeredAbove.get(f.name());
     }
 
+    /** Whether the class above, or the entity's own (null), has the field: it answers for it, or extends what does. */
+    public boolean isAtOrAbove(FieldSpec f, String above) {
+        return classesWithRowsAbove.indexOf(answeredAbove(f)) >= classesWithRowsAbove.indexOf(above);
+    }
+
     /**
      * The fields the entity's class answers for: its own, then those of the @abstract classes above it. A class above
      * with rows of its own answers for what it declares: its methods are called through super.
@@ -1795,16 +1800,17 @@ public final class EntitySpec {
                 : "this.set" + f.capitalName() + "(" + value + ")";
     }
 
-    /** The first class above with rows of its own, or null. */
-    private String classWithRowsAbove;
+    private final List<String> classesWithRowsAbove = new ArrayList<String>();
 
+    /** A class above with rows of its own, the nearest first. */
     public EntitySpec rowsAbove(String entityName) {
-        this.classWithRowsAbove = entityName;
+        classesWithRowsAbove.add(entityName);
         return this;
     }
 
+    /** The first class above with rows of its own, or null. */
     public String rowsAbove() {
-        return classWithRowsAbove;
+        return classesWithRowsAbove.isEmpty() ? null : classesWithRowsAbove.get(0);
     }
 
     /**
