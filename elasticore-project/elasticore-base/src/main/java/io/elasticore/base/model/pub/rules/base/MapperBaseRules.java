@@ -652,6 +652,11 @@ public class MapperBaseRules implements CodeRules {
         String target = code.mapperTarget(relField);
         String asked = "io.elasticore.springboot3.mapper.References.named(" + RuleText.quote(relField) + ", "
                 + String.join(", ", parts) + ")";
+        // @updatable(false): written when the row has none, and kept after, as an identity is.
+        for (FieldSpec rel : e.allFields()) {
+            if (rel.name().equals(relField) && "false".equals(rel.dslValue("updatable")))
+                asked += " && " + syntax.getter("to", relField) + " == null";
+        }
         // As for a single key: a member changed where it stands keeps the row it names already.
         if (!e.aggregateRoot() && !"to".equals(target)) {
             StringBuilder same = new StringBuilder();

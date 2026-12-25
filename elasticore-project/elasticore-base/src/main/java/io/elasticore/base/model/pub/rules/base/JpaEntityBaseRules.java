@@ -508,6 +508,31 @@ public class JpaEntityBaseRules implements CodeRules {
 
         // An optional value's columns are nullable, a relation's too (column), but to an entity with a row filter.
         boolean required = f.required() && (!optionalValue(e) || requiredAndFiltered(e, f));
+        // One @JoinColumn does not say the columns of a key of several fields, and Hibernate does not start with it:
+        // they have the names it gives them, and are required by the relation.
+        java.util.List<String> key =
+                io.elasticore.base.model.pub.rules.verify.SpecFactory.keyFieldsOf(f.coreItemType());
+        if (!ctx(e).compatible() && key.size() > 1 && !readOnly) {
+            if (joinName != null && !joinName.isEmpty()) {
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s: @column(%s) names one column, and a row of %s is named by %d (%s) - they keep the"
+                                + " names of the field and of the key",
+                        e.domainClassName(),
+                        e.getName(),
+                        f.name(),
+                        joinName,
+                        f.coreItemType(),
+                        key.size(),
+                        String.join(", ", key)));
+            }
+            if (required) {
+                ctx(e).field(f)
+                        .merge(AnnoCode.of(JPA, f.hasDsl("onetoone") ? "OneToOne" : "ManyToOne")
+                                .valRaw("optional", "false"));
+            }
+            return;
+        }
+
         if (joinName == null || joinName.isEmpty()) {
             // No named column: 2.x still enforces NOT NULL on the join.
             if (required

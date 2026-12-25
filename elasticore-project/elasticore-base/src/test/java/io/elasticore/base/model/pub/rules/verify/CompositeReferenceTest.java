@@ -98,4 +98,50 @@ public class CompositeReferenceTest {
             assertFalse(p.file("CrmMapper").contains("References"), p.file("CrmMapper"));
         }
     }
+
+    /** One @JoinColumn names one column, and Hibernate does not start where the key has more. */
+    @Test
+    public void aRequiredReferenceIsRequiredByTheRelation() throws Exception {
+        String model = MODEL.replace(
+                "      line: Line @ManyToOne\n",
+                "      line: Line! @ManyToOne\n      kept: Line @ManyToOne @updatable(false) @column(kept_line)\n");
+        for (String architecture : new String[] {"layered", "ddd"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String at = architecture + " " + language;
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", model)) {
+                    String line = p.annotations(p.file("NoteBase") == null ? "Note" : "NoteBase", "line")
+                            .toString();
+                    assertTrue(line.contains("optional = false"), at + line);
+                    String note = p.file("Note") + p.file("NoteBase");
+                    assertFalse(note.contains("JoinColumn("), at + note);
+                    assertTrue(p.log.contains("Note.kept: @column(kept_line) names one column, and a row of Line is"), p.log);
+                    String mapper = p.file("CrmMapper");
+                    assertTrue(
+                            mapper.contains(
+                                    language.equals("java") ? " && to.getKept() == null)" : " && to.kept == null)"),
+                            at + mapper);
+                    String ddl = p.again("elasticore.ddl.databases=h2").named("schema-h2.sql");
+                    for (String column : new String[] {"line_room INTEGER NOT NULL", "line_seq INTEGER NOT NULL", "kept_room INTEGER,", "kept_seq INTEGER,"})
+                        assertTrue(ddl.contains(column), at + column + ddl);
+                }
+            }
+        }
+    }
+
+    /** The parent is no entity, and a repository keyed by its class does not start where nothing names that. */
+    @Test
+    public void anInheritedKeyIsNamed() throws Exception {
+        String model = MODEL.replace("  Line:\n" + ROOT + "\n", "  Placed:\n    meta: entity @abstract\n")
+                        .replace("      amount: int\n", "")
+                + String.join("\n", "  Line:", ROOT + " @extend(Placed)", "    fields:", "      amount: int", "");
+        for (String architecture : new String[] {"layered", "ddd"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", model)) {
+                    String line = p.file("Line") + p.file("LineBase");
+                    assertTrue(line.contains("@IdClass(PlacedIdentity"), architecture + language + line);
+                    assertTrue(p.file("CrmMapper").contains("PlacedIdentity("), p.file("CrmMapper"));
+                }
+            }
+        }
+    }
 }
