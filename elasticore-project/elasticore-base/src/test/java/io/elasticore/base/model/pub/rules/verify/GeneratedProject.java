@@ -87,18 +87,34 @@ final class GeneratedProject implements AutoCloseable {
         return p;
     }
 
+    /** The same, whatever it answers. */
+    GeneratedProject ran(String... properties) throws Exception {
+        return run(project, architecture, extension.equals(".kt") ? "kotlin" : "java", "3", properties);
+    }
+
+    /** Another domain beside crm, for the next run to read. */
+    GeneratedProject beside(String domain, String model) throws IOException {
+        domain(project, domain, "jpa", "", model);
+        return this;
+    }
+
     private static File project(String mode, String config, String model) throws IOException {
         File project = Files.createTempDirectory("elcore-crm").toFile();
-        File dir = new File(project, "src/main/resources/blueprint/crm");
+        domain(project, "crm", mode, config, model);
+        return project;
+    }
+
+    private static void domain(File project, String name, String mode, String config, String model) throws IOException {
+        File dir = new File(project, "src/main/resources/blueprint/" + name);
         assertTrue(new File(dir, "model").mkdirs());
         write(
                 new File(dir, "env.yml"),
-                "elasticore:\n  enable: true\n  config:\n    domainName: crm\n    framework: springboot\n    mode: "
+                "elasticore:\n  enable: true\n  config:\n    domainName: " + name
+                        + "\n    framework: springboot\n    mode: "
                         + mode + "\n    j2ee: jakarta\n" + config
                         + (config.contains("  namespace:\n") ? "" : "  namespace:\n")
-                        + "    base: io.acme.crm\n");
+                        + "    base: io.acme." + name + "\n");
         write(new File(dir, "model/model.yml"), model);
-        return project;
     }
 
     private static GeneratedProject run(
@@ -178,13 +194,16 @@ final class GeneratedProject implements AutoCloseable {
 
     /** The file of that name, or null where none was written. */
     String named(String fileName) throws IOException {
+        Path hit = path(fileName);
+        return hit == null ? null : new String(Files.readAllBytes(hit), StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
+
+    /** Where the file of that name is, or null. */
+    Path path(String fileName) throws IOException {
         try (Stream<Path> all = Files.walk(project.toPath())) {
-            Path hit = all.filter(p -> p.getFileName().toString().equals(fileName))
+            return all.filter(p -> p.getFileName().toString().equals(fileName))
                     .findFirst()
                     .orElse(null);
-            return hit == null
-                    ? null
-                    : new String(Files.readAllBytes(hit), StandardCharsets.UTF_8).replace("\r\n", "\n");
         }
     }
 

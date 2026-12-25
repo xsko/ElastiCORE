@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The table of each list a value object holds (JPA): one for every place the value is in, said alike by the entity, its
@@ -169,56 +173,191 @@ public class ValueListTablesTest {
         }
     }
 
-    @Test
-    @DisplayName(
-            "two lists the written classes have in one table stop the build, whatever the rules expect of the model")
-    public void theClassesAreAsked() throws Exception {
-        System.setProperty(DdlConfig.DATABASES, "h2");
-        String crew = " @ManyToMany @jpa:JoinTable(name=\"crew\")";
-        String model = model(
-                "helpers: List<Clerk>" + crew + "\n      guards: List<Clerk>" + crew,
-                entity("Store", "", "home: Place @embedded(home)"));
+    /** What the build says of the model: that it stopped, the lists it warns of, or nothing. */
+    private static String said(String model) throws Exception {
         try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", model)) {
-            assertEquals(1, p.code, p.log);
-            assertTrue(
-                    p.failures.toString().contains("is in the table crew, and so is home.")
-                            && p.failures
-                                    .toString()
-                                    .contains("Hold the list on Store itself, or give each place a value"),
-                    p.failures.toString());
+            if (p.code != 0) return "stopped: " + p.failures;
+            TreeSet<String> out = new TreeSet<String>();
+            Matcher m = Pattern.compile("\\[Crm] ([\\w.]+ and [\\w.]+) are the same rows of table (\\w+): give one a"
+                            + " (@jpa:\\w+) or a table of its own")
+                    .matcher(p.log);
+            while (m.find()) out.add(m.group(1) + " in " + m.group(2) + ", " + m.group(3));
+            return out.toString();
         }
-        // A condition tells the rows of the two apart: that is the model's to say.
-        String apart =
-                model.replace("guards: List<Clerk>", "guards: List<Clerk> @jpa:SQLJoinTableRestriction(\"guard = 1\")");
-        try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", apart)) {
-            assertEquals(0, p.code, p.log);
+    }
+
+    private static final String CREW = " @ManyToMany @jpa:JoinTable(name=\"crew\")";
+    private static final String APART = " @jpa:SQLJoinTableRestriction(\"guard = 1\")";
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    @DisplayName(
+            "two lists the generator's own names bring into one table stop the build, with a list in a value or without")
+    public void theClassesAreAsked(boolean value) throws Exception {
+        // store_home_helpers twice: the second place of the value, or a field, and the list of an entity called
+        // StoreHome.
+        String store = value ? TWICE : entity("Store", "", "homeHelpers: List<Clerk> @ManyToMany");
+        String other = entity("StoreHome", "", REFERENCES);
+        String said = said(model(value ? REFERENCES : "note: string(9)", store, other));
+        assertTrue(
+                said.startsWith("stopped: ") && said.contains("is in the table store_home_helpers, and so is "), said);
+        assertTrue(said.contains("itself, or give each place a value type of its own."), said);
+        // The name of the one said in the model does not make the other's place one that was asked for.
+        if (value) {
+            String extra = TWICE + "\n      extra: List<Clerk> @ManyToMany @jpa:JoinTable(name=\"store_home_helpers\")";
+            assertTrue(said(model(REFERENCES, extra)).startsWith("stopped: "));
         }
-        // A table the DSL names for two entities is theirs to share: the owner's key tells their rows apart.
-        String shared = "  Frame:\n    meta: entity @abstract\n    fields:\n      helpers: List<Clerk>" + crew;
-        String two = model(
-                "note: string(9)",
-                shared,
-                entity("Store", " @extend(Frame)", "name: string(9)"),
-                entity("Desk", " @extend(Frame)", "name: string(9)"));
-        try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", two)) {
-            assertEquals(0, p.code, p.log);
-        }
-        // One relation seen from its two ends: the columns of the one are those of the other, the other way round.
-        String ends =
-                " @ManyToMany @jpa:JoinTable(name=\"friendship\", joinColumns=@jakarta.persistence.JoinColumn(name=\"%s\"),"
-                        + " inverseJoinColumns=@jakarta.persistence.JoinColumn(name=\"%s\"))";
-        String friends = model(
-                "note: string(9)",
-                entity(
-                        "Store",
-                        "",
-                        "friends: List<Store>" + String.format(ends, "one_id", "other_id"),
-                        "friendOf: List<Store>" + String.format(ends, "other_id", "one_id")));
-        try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", friends)) {
-            assertEquals(0, p.code, p.log);
+    }
+
+    @Test
+    @DisplayName("one table the model names for two lists is said, and builds as it did before")
+    public void askedFor() throws Exception {
+        String home = entity("Store", "", "home: Place @embedded(home)");
+        String two = "helpers: List<Clerk>" + CREW + "\n      guards: List<Clerk>" + CREW;
+        assertEquals(
+                "[Store.home.helpers and Store.home.guards in crew, @jpa:SQLJoinTableRestriction]",
+                said(model(two, home)));
+        assertEquals("[]", said(model(two + APART, home)));
+        // The same of the entity's own, in a project without a value that has a list, and of codes.
+        assertEquals(
+                "[Store.helpers and Store.sorted in crew, @jpa:SQLJoinTableRestriction]",
+                said(model(
+                        "note: string(9)",
+                        entity(
+                                "Store",
+                                "",
+                                "helpers: List<Clerk>" + CREW,
+                                "sorted: List<Clerk>" + CREW + " @jpa:OrderBy(\"name\")"))));
+        String codes = " @jpa:ElementCollection @jpa:CollectionTable(name=\"marks\")";
+        assertEquals(
+                "[Store.tags and Store.words in marks, @jpa:SQLRestriction]",
+                said(model(
+                        "note: string(9)",
+                        entity("Store", "", "tags: List<String>" + codes, "words: List<String>" + codes))));
+        // The name JPA gives the entity's own list, said on the other.
+        assertEquals(
+                "[Store.helpers and Store.sorted in store_helpers, @jpa:SQLJoinTableRestriction]",
+                said(model(
+                        "note: string(9)",
+                        entity(
+                                "Store",
+                                "",
+                                REFERENCES,
+                                "sorted: List<Clerk> @ManyToMany @jpa:JoinTable(name=\"store_helpers\")"))));
+        // Two entities share it, each by its own key: neither reads a row of the other.
+        String frame = "  Frame:\n    meta: entity @abstract\n    fields:\n      helpers: List<Clerk>" + CREW;
+        assertEquals(
+                "[]",
+                said(model(
+                        "note: string(9)",
+                        frame,
+                        entity("Store", " @extend(Frame)", "name: string(9)"),
+                        entity("Desk", " @extend(Frame)", "name: string(9)"))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SINGLE_TABLE", "JOINED", "TABLE_PER_CLASS"})
+    @DisplayName("a list an entity takes over is one with that of the class above it, and beside its own it is another")
+    public void inAClassFurtherDown(String strategy) throws Exception {
+        String above = entity(
+                "Store",
+                " @jpa:Inheritance(strategy = InheritanceType." + strategy + ")",
+                "helpers: List<Clerk>" + CREW);
+        String below =
+                "  Depot:\n    meta: entity @root @editable @dto @expose(20) @extend(Store)\n    fields:\n      ";
+        assertEquals("[]", said(model("note: string(9)", above, below + "note: string(9)")));
+        String key =
+                " @ManyToMany @jpa:JoinTable(name=\"crew\", joinColumns=@jakarta.persistence.JoinColumn(name=\"store_store_id\"))";
+        String said = said(model("note: string(9)", above, below + "aides: List<Clerk>" + key));
+        Matcher two = Pattern.compile("(\\w+\\.\\w+) and (\\w+\\.\\w+) in crew, @jpa:SQLJoinTableRestriction")
+                .matcher(said);
+        assertTrue(two.find(), said);
+        assertTrue(two.group().contains("Depot.aides") && two.group().contains(".helpers"), said);
+        // Two beside one another: a row is of the one or of the other.
+        String beside = below.replace("Depot", "Desk") + "aides: List<Clerk>" + key.replace("crew", "hands");
+        String hands = below + "aides: List<Clerk>" + key.replace("crew", "hands");
+        if (strategy.equals("SINGLE_TABLE")) assertEquals("[]", said(model("note: string(9)", above, hands, beside)));
+    }
+
+    /** A list in the table ties, from the column one to the column other. */
+    private static String tie(String list, String one, String other) {
+        return String.format(
+                "%s @ManyToMany @jpa:JoinTable(name=\"ties\", joinColumns=@jakarta.persistence.JoinColumn(name=\"%s\"),"
+                        + " inverseJoinColumns=@jakarta.persistence.JoinColumn(name=\"%s\"))",
+                list, one, other);
+    }
+
+    private static final String FRIENDS = tie("friends: List<Store>", "one_id", "other_id");
+    private static final String FRIEND_OF = tie("friendOf: List<Store>", "other_id", "one_id");
+
+    @Test
+    @DisplayName("one relation seen from its two ends is two lists in one table, a third is not")
+    public void theTwoEndsOfARelation() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        try (GeneratedProject p = GeneratedProject.ok(
+                "hexagonal", "java", "jpa", "", model("note: string(9)", entity("Store", "", FRIENDS, FRIEND_OF)))) {
             assertEquals(
-                    "[friendship: one_id BIGINT, other_id BIGINT]",
-                    tables(p, "ship").toString());
+                    "[ties: one_id BIGINT, other_id BIGINT]", tables(p, "ties").toString());
+            assertFalse(p.log.contains("the same rows"), p.log);
+        }
+        String admirers = tie("admirers: List<Store>", "other_id", "one_id");
+        String said = "[Store.friendOf and Store.admirers in ties, @jpa:SQLJoinTableRestriction]";
+        assertEquals(said, said(model("note: string(9)", entity("Store", "", FRIENDS, FRIEND_OF, admirers))));
+        // A condition on the first of three parts it from each, and not the two from one another.
+        assertEquals(said, said(model("note: string(9)", entity("Store", "", FRIENDS + APART, FRIEND_OF, admirers))));
+        // Another entity's field of the name says nothing of this one.
+        String friendOf = "friendOf: List<Clerk> @ManyToMany" + APART;
+        assertEquals(
+                said,
+                said(model(
+                        "note: string(9)",
+                        entity("Store", "", FRIENDS, FRIEND_OF, admirers),
+                        entity("Desk", "", friendOf))));
+    }
+
+    @Test
+    @DisplayName("the columns the other way round are two ends only where each list is of the other's entity")
+    public void theEntitiesAtTheTwoEnds() throws Exception {
+        String clerks = tie("clerks: List<Clerk>", "other_id", "one_id");
+        assertEquals(
+                "[Store.friends and Store.clerks in ties, @jpa:SQLJoinTableRestriction]",
+                said(model("note: string(9)", entity("Store", "", FRIENDS, clerks))));
+        // Of two entities: each is what the other lists.
+        String stores = tie("stores: List<Store>", "one_id", "other_id");
+        String both = model("note: string(9)", entity("Store", "", clerks))
+                .replace("      name: string(50)", "      name: string(50)\n      " + stores);
+        assertEquals("[]", said(both));
+    }
+
+    @Test
+    @DisplayName("a build of one domain asks its own classes, not those of another")
+    public void anotherDomainsClasses() throws Exception {
+        String depot = model(REFERENCES, TWICE)
+                .replace("Clerk", "Porter")
+                .replace("clerkId", "porterId")
+                .replace("Place", "Bay")
+                .replace("Role", "Rank")
+                .replace("Spot", "Point")
+                .replace("Store", "Depot")
+                .replace("storeId", "depotId");
+        String crm = model(REFERENCES, entity("Store", "", "home: Place @embedded(home)"));
+        try (GeneratedProject p =
+                GeneratedProject.ok("hexagonal", "java", "jpa", "", crm).beside("depot", depot)) {
+            GeneratedProject whole = p.again();
+            // One table for both, as it was before each place had its own.
+            File file = whole.path("Depot.java").toFile();
+            String now = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            assertTrue(now.contains("depot_home_helpers") && now.contains("depot_work_helpers"), now);
+            String was =
+                    now.replace("depot_home_helpers", "depot_helpers").replace("depot_work_helpers", "depot_helpers");
+            Files.write(file.toPath(), was.getBytes(StandardCharsets.UTF_8));
+            GeneratedProject one = whole.ran("elasticore.domain=crm");
+            assertEquals(0, one.code, one.log);
+            GeneratedProject other = whole.ran("elasticore.domain=depot");
+            assertEquals(1, other.code, other.log);
+            assertTrue(
+                    other.failures.toString().contains("[Depot] Depot: work.helpers is in the table depot_helpers"),
+                    other.failures.toString());
         }
     }
 

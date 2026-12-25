@@ -11,8 +11,10 @@
 - A list of codes in a value object two entities have, or in an `@abstract` class two extend, was one table named after that class, whose foreign keys to both refused every row (409). Each entity has
   its own now, `store_roles` and `desk_roles`; with one entity the name is what it was, `place_roles`.
 - Under a prefix the DDL has the column the entity says for such a list, `home_roles`; it had `code`, and the application did not start with `validate`.
-- After it wrote the classes the build reads the table of every list off them, as Hibernate does, and stops where two lists are in one: it names both, and says to hold the list on the entity or to give
-  each place a value type of its own. Two lists the model puts in one table itself stay where a condition tells their rows apart (`@jpa:SQLJoinTableRestriction`).
+- After it wrote the classes the build reads the table of every list of theirs off them, as Hibernate does, and stops where the names the generator gives bring two lists into one table: it says both, and
+  to hold the list on the entity or to give each place a value type of its own. It asks the classes of the domains and modules it wrote, not those of the others.
+- Two lists whose table the DSL names itself (`@jpa:JoinTable`, `@jpa:CollectionTable`) build as before. A DSL warning says they are the same rows, `Store.tags and Store.sorted are the same rows of
+  table store_tags`, unless a condition tells the rows apart (`@jpa:SQLJoinTableRestriction`) or they are one relation seen from its two ends, as `friends` and `friendOf` are.
 
 #### The table of a list is renamed, with its rows, when its name changes
 - A second entity on the `@abstract` class, or a second place for the value, gives the table another name. The migration renames it, its columns and its keys, on the four databases, with the audit table of an

@@ -1320,12 +1320,12 @@ public final class JpaSchemaReader {
     }
 
     /**
-     * Each list read so far, {@code Store.home.helpers}: its table, that of the entity, the columns of the entity's key in
-     * it and those of the other end. Two lists in one table are one table of the schema, which says the first alone.
+     * Each list read so far, by its entity and path, {@code Store.home.helpers}. Two lists in one table are one table of
+     * the schema, which says the first alone.
      */
-    private final Map<String, String[]> listsRead = new LinkedHashMap<String, String[]>();
+    private final Map<String, ListTables.Read> listsRead = new LinkedHashMap<String, ListTables.Read>();
 
-    Map<String, String[]> listsRead() {
+    Map<String, ListTables.Read> listsRead() {
         return listsRead;
     }
 
@@ -1395,7 +1395,9 @@ public final class JpaSchemaReader {
             t.column(k.column.named(col).nullable(false));
             other.add(col);
         }
-        listsRead.put(c.simple + "." + held.path, new String[] {name, owner.name, pk.toString(), other.toString()});
+        listsRead.put(
+                c.simple + "." + held.path,
+                new ListTables.Read(name, owner.name, new ArrayList<String>(pk), other, target.simple));
         if (!other.isEmpty() && !inOtherTablesToo(target)) {
             t.foreignKey(new Table.ForeignKey(
                     Table.constraintName("fk_", name, f.name), other, tableName(target), namesOf(targetKeys)));
@@ -1640,8 +1642,10 @@ public final class JpaSchemaReader {
                 : physical(entityName(c) + "_" + f.name);
         Table t = s.table(new Table(name, source(c) + "." + f.name).list(at + f.name))
                 .of(c.simple);
-        listsRead.put(c.simple + "." + at + f.name, new String[] {name, owner.name, "", ""});
         List<String> key = new ArrayList<String>();
+        listsRead.put(
+                c.simple + "." + at + f.name,
+                new ListTables.Read(name, owner.name, key, Collections.<String>emptyList(), null));
         List<Mapped> ownerKeys = keyColumns(c);
         Object jc = ct == null ? null : ct.arg("joinColumns");
         List<?> joinColumns = list(jc);

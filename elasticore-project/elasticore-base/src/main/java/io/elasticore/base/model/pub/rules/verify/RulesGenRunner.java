@@ -1448,6 +1448,20 @@ public final class RulesGenRunner {
             if (stale != null) io.elasticore.base.util.ConsoleLog.printWarn(stale);
         }
 
+        java.util.Set<ECoreModel> written =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
+        for (String key : loader.contexts().keySet()) {
+            // A client's run writes no column, unless the project has the client alone.
+            if (domainFilter == null || domainFilter.contains(loader.domainDirNameOf(key)))
+                if (!typescript || !runner.holdsServerCode()) written.addAll(loader.modelsOf(key));
+        }
+        // Of a model that is refused already, the rules said it.
+        if ((v3 || kotlin)
+                && !typescript
+                && runner.succeeded()
+                && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty())
+            ListTables.check(runner.rootsWithSources(basePath), allModels, written);
+
         // What the DSL validation found, said where the person who can fix it
         // is looking. The extractor prints these; a rule-engine project used
         // to get them stored and never shown.
@@ -1466,25 +1480,9 @@ public final class RulesGenRunner {
         // describes. Every domain is loaded regardless of the filter, so the
         // file reflects the whole project and is safe to regenerate - the same
         // guarantee the extractor gives it.
-        java.util.Set<ECoreModel> written =
-                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
-        for (String key : loader.contexts().keySet()) {
-            // A client's run writes no column, unless the project has the client alone.
-            if (domainFilter == null || domainFilter.contains(loader.domainDirNameOf(key)))
-                if (!typescript || !runner.holdsServerCode()) written.addAll(loader.modelsOf(key));
-        }
         runner.sayRenamedColumns(new File(schemaRootOf(basePath, modulePaths), "schema.yml"), written);
         if (runner.succeeded()) runner.sayEnumKeys();
-        if (runner.listsBefore != null) {
-            Map<String, String[]> lists = new java.util.LinkedHashMap<String, String[]>();
-            Map<String, io.elasticore.base.model.pub.rules.schema.Table> tables =
-                    ListTables.of(runner.rootsWithSources(basePath), lists);
-            // Of a model that is refused already, the rules said it.
-            if (runner.succeeded()
-                    && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty())
-                ListTables.check(lists, allModels);
-            runner.sayRenamedLists(tables);
-        }
+        if (runner.listsBefore != null) runner.sayRenamedLists(ListTables.of(runner.rootsWithSources(basePath)));
         final BlueprintLoader all = loader;
         final String base = basePath;
         final String modules = modulePaths;

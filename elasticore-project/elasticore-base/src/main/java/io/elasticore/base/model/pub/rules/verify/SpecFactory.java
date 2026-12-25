@@ -2925,7 +2925,7 @@ public final class SpecFactory {
     }
 
     /** A plain @abstract: a frame with no table, whose columns are in the table of what extends it. */
-    private static boolean isFrame(Entity entity) {
+    static boolean isFrame(Entity entity) {
         String kind = entity.getMetaInfo().getMetaAnnotationValue("abstract");
         return entity.getMetaInfo().hasMetaAnnotation("abstract")
                 && !(kind != null && "entity".equalsIgnoreCase(kind.trim()));
