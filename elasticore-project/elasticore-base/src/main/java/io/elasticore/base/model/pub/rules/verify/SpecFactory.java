@@ -925,11 +925,7 @@ public final class SpecFactory {
                 // An encrypted field's blind index is the model's own: no request sends it, no response shows it.
                 if (f.hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.INDEX_OF)) continue;
                 if (searchable && searchesEncryptedValue(f, dto, model)) continue;
-                // A value object's encrypted field has no blind index to be searched by: its search DTO has none of it.
-                if (searchable
-                        && entity != null
-                        && f.hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT)
-                        && entity.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
+                if (searchable && encryptedWithoutIndex(f, entity, model)) continue;
                 if (keyRequired && flattensRequiredReference(f, entity, model)) {
                     f = requiredCopyOf(f, dto);
                 }
@@ -2630,6 +2626,9 @@ public final class SpecFactory {
                 }
                 String root = aggregateOf(name, model);
                 if (root != null) {
+                    // What the loader says for an @dto member's field (autosearch) is no search: no index, nothing
+                    // said.
+                    if (io.elasticore.base.model.pub.rules.base.EncryptRules.searchMark(f) == null) continue;
                     io.elasticore.base.model.pub.rules.ModelCheck.fail(at + ": an encrypted field searched by equality"
                             + " keeps a blind index written with its row, and " + name + " is saved through " + root
                             + " (whose MyBatis code writes its members without it) - put the searched field on a root,"
@@ -2812,6 +2811,19 @@ public final class SpecFactory {
             if (f.getName().equals(dto.getItems().get(i).getName())) return true;
         }
         return false;
+    }
+
+    /**
+     * An encrypted field of a value object, or of an aggregate's member, that has no blind index to be searched by: its
+     * search DTO has none of it.
+     */
+    private static boolean encryptedWithoutIndex(Field f, Entity entity, ECoreModel model) {
+        if (entity == null || !f.hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT))
+            return false;
+        if (entity.getMetaInfo().hasMetaAnnotation("embeddable")) return true;
+        String index = io.elasticore.base.model.pub.rules.base.EncryptRules.indexName(f.getName());
+        return aggregateOf(entity.getIdentity().getName(), model) != null
+                && entity.getAllFieldListMap().get(index) == null;
     }
 
     /**

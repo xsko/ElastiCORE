@@ -751,6 +751,85 @@ public class EncryptFieldTest {
                 "EnMember.phone: its blind index is the field phoneBidx, and EnMember already has one of that name");
     }
 
+    /** Three frames: the first and the last keep an index, the entity below keeps one of its own or none. */
+    private static final String FRAMES = String.join(
+            "\n",
+            "entity:",
+            "  EnPerson:",
+            "    meta: entity @abstract",
+            "    fields:",
+            "      phone: string(20) @encrypt @s(eq)",
+            "  EnNamed:",
+            "    meta: entity @abstract @extend(EnPerson)",
+            "    fields:",
+            "      name: string(20)",
+            "  EnVip:",
+            "    meta: entity @abstract @extend(EnNamed)",
+            "    fields:",
+            "      card: string(20) @encrypt(digits) @s(eq)",
+            "  EnGuest:",
+            "    meta: entity @root @editable @expose(20) @extend(EnNamed)",
+            "    fields:",
+            "      guestId: long @id @sequence",
+            "  EnPatron:",
+            "    meta: entity @root @editable @expose(20) @extend(EnVip)",
+            "    fields:",
+            "      patronId: long @id @sequence",
+            "      tel: string(20) @encrypt @s(eq)",
+            "");
+
+    /** An @dto member's fields are searched by the loader's word, not the model's: kept encrypted, with no index. */
+    @Test
+    public void anAggregateMembersFieldIsEncryptedWithoutASearch() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  EnShelf:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      shelfId: long @id @sequence",
+                "      books: List<EnBook> @OneToMany(mappedBy=\"shelf\") @dtype(List<EnBookDTO>)",
+                "  EnBook:",
+                "    meta: entity @aggregate(EnShelf) @dto",
+                "    fields:",
+                "      bookId: long @id @sequence",
+                "      shelf: EnShelf @ManyToOne",
+                "      title: string(50)",
+                "      tel: string(20) @encrypt%s",
+                "");
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String ext = "kotlin".equals(language) ? ".kt" : ".java";
+                String at = mode + "-" + language;
+                String[] log = new String[1];
+                File project = run(
+                        "elcore-enc-dto-member-" + at,
+                        "layered",
+                        language,
+                        mode,
+                        String.format(model, ""),
+                        false,
+                        0,
+                        log);
+                assertFalse(log[0].contains("EnBook.tel"), log[0]);
+                assertTrue(filesNaming(project, "telBidx").isEmpty(), at + filesNaming(project, "telBidx"));
+                // Its search DTO has the plain field and not the encrypted one, which nothing could find.
+                String srch = found(project, "EnBookSrchDTO" + ext);
+                assertTrue(srch.contains("title"), at + "\n" + srch);
+                assertFalse(srch.contains("tel"), at + "\n" + srch);
+                assertTrue(found(project, "EnBookDTO" + ext).contains("tel"), at);
+            }
+        }
+        // A search the model says still stops the build, and names where to put it.
+        for (String said : new String[] {" @s(eq)", " @search"}) {
+            assertRefused(
+                    "elcore-enc-dto-member-said",
+                    String.format(model, said),
+                    "EnBook.tel: an encrypted field searched by equality keeps a blind index written with its row, and"
+                            + " EnBook is saved through EnShelf");
+        }
+    }
+
     @Test
     public void aMemberOrAValueObjectIsRefusedWhereTheServiceCannotIndex() throws Exception {
         String model = String.join(
