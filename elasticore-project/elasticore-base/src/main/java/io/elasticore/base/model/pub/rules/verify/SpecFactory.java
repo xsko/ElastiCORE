@@ -2650,15 +2650,17 @@ public final class SpecFactory {
         if (model.getEnumModels() == null) return;
         ModelComponentItems<io.elasticore.base.model.enums.EnumModel> all =
                 model.getEnumModels().getItems();
-        boolean jpa = io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"))
-                == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
+        io.elasticore.base.model.pub.rules.RulesConfig.Persistence store =
+                io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"));
         for (int i = 0; i < all.size(); i++) {
             io.elasticore.base.model.pub.rules.EnumSpec spec = fromEnum(all.get(i), model);
             io.elasticore.base.model.pub.rules.EnumValues.Room room =
-                    io.elasticore.base.model.pub.rules.EnumValues.room(model.getInternalDomainName(), spec, jpa);
+                    io.elasticore.base.model.pub.rules.EnumValues.room(model.getInternalDomainName(), spec, store);
             if (room == null) continue;
             all.get(i).getFieldItems().findByName(spec.dbFieldName()).takeType(room.type);
-            if (!said) io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(room.warning);
+            if (said) continue;
+            if (room.kept) io.elasticore.base.model.pub.rules.SourceCode.dslNoticeOnce(room.said);
+            else io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(room.said);
         }
     }
 

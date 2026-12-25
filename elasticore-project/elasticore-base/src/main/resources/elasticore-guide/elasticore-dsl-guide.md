@@ -1089,7 +1089,7 @@ enumeration:
 ### Meta annotations
 | Annotation | Description |
 |-----------|------|
-| `@db(field)` | The field used when saving to the DB: a text, a number (`int`, `long`, `decimal(9,4)`) or a `boolean`. Over JPA the column has that type; over MyBatis it is a text, sorted as one. A `decimal` without digits has two behind the point: where a code has more digits than its field, the build takes the type every code fits, and its warning names it: write that one. Each constant has a code of its own: a row of the second of two with one code is read as the first, which the build warns of |
+| `@db(field)` | The field used when saving to the DB: a text, a number (`int`, `long`, `decimal(9,4)`) or a `boolean`. Over JPA the column has that type; over MyBatis it is a text, sorted as one. A `decimal` without digits has two behind the point: where a code has more digits than its field, the build takes the type every code fits and names it: write that one. Each constant has a code of its own: a row of the second of two with one code is read as the first, which the build warns of |
 | `@json(field)` | The field used for JSON serialization, a number as a number (`20`). JSON input that sends the constant's name too: `enumInputByName` (3.0 code, `elasticore-env-guide.md` 6-8) |
 
 ### Field annotations

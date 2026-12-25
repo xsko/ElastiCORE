@@ -210,11 +210,14 @@ public final class EnumValues {
     /** The type a decimal code's field is taken as, where a constant has more digits than it says, and what says so. */
     public static final class Room {
         public final String type;
-        public final String warning;
+        public final String said;
+        /** Whether 3.1.0-rc5 kept such a code: then it is a notice, which -Pstrict does not count. */
+        public final boolean kept;
 
-        private Room(String type, String warning) {
+        private Room(String type, String said, boolean kept) {
             this.type = type;
-            this.warning = warning;
+            this.said = said;
+            this.kept = kept;
         }
     }
 
@@ -222,9 +225,11 @@ public final class EnumValues {
      * The type every constant's code fits, where the field {@code @db} names is a decimal that says fewer digits; null
      * where it has room. A column of fewer rounds the code, and no constant has what is read back. A decimal without
      * digits is Hibernate's numeric(38,2). So was the column of every decimal code until 3.1.0-rc5, which only Java written
-     * out was built with: over JPA the rows of such a code of more than two digits are rounded.
+     * out was built with: over JPA the rows of such a code of more than two digits are rounded. Over MyBatis no row of one
+     * was written, and over MongoDB it had every digit.
      */
-    public static Room room(String domain, EnumSpec e, boolean jpa) {
+    public static Room room(String domain, EnumSpec e, RulesConfig.Persistence store) {
+        boolean jpa = store == RulesConfig.Persistence.JPA;
         FieldSpec f = e.field(e.dbFieldName());
         if (!scaled(f)) return null;
         boolean said = f.hasPrecisionScale();
@@ -237,6 +242,7 @@ public final class EnumValues {
         int whole = before;
         int digits = 0;
         boolean rounded = false;
+        boolean kept = store != RulesConfig.Persistence.MYBATIS;
         for (EnumSpec.Constant c : e.constants()) {
             String value = at < c.values().size() ? c.values().get(at) : null;
             BigDecimal n = value == null ? null : EnumSpec.number(EnumSpec.unquoted(value));
@@ -251,6 +257,7 @@ public final class EnumValues {
             }
             digits = Math.max(digits, before(n));
             rounded |= jpa && behind(n) > 2 && value.indexOf('(') >= 0;
+            if (jpa && (behind(n) > 2 || before(n) > 36)) kept = false;
         }
         if (longest == null && largest == null) return null;
         // A decimal without digits gets five before the point: decimal(9,4) and not decimal(40,4).
@@ -265,7 +272,7 @@ public final class EnumValues {
                 type,
                 String.format(
                         "[%s] enum %s.%s: field '%s' value '%s' has %d digit%s %s the point, and the field keeps %d."
-                                + " It is taken as %s, which every code fits: write %s: %s%s",
+                                + " It is taken as %s, which every code fits: write %s: %s%s%s",
                         domain,
                         e.getName(),
                         c.name(),
@@ -278,10 +285,14 @@ public final class EnumValues {
                         type,
                         f.name(),
                         type,
+                        jpa && whole + most > 38
+                                ? ". Oracle and SQL Server have no column of more than 38 digits: there, shorten the code"
+                                : "",
                         rounded
                                 ? ". Rows JPA stored of such a code are rounded: \"Rows with a rounded decimal code\" in"
                                         + " elasticore-migration-guide.md has the statements"
-                                : ""));
+                                : ""),
+                kept);
     }
 
     private static int behind(BigDecimal n) {

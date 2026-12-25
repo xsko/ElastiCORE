@@ -577,7 +577,8 @@ public class EnumKeyUpgradeTest {
                 "      NARROW: false, Narrow",
                 "");
         // The field of the second says fewer digits than 2.25 has.
-        for (String[] of : new String[][] {{"java", "decimal(5,2)"}, {"java", "decimal(9,1)"}, {"kotlin", "decimal(9,1)"}}) {
+        for (String[] of :
+                new String[][] {{"java", "decimal(5,2)"}, {"java", "decimal(9,1)"}, {"kotlin", "decimal(9,1)"}}) {
             String language = of[0];
             try (GeneratedProject p =
                     GeneratedProject.ok("layered", language, "jpa", "", String.format(model, of[1]))) {

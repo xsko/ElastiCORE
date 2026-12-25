@@ -271,6 +271,14 @@ class EnumCodeTypesTest {
             "8: [crm] enum Kind.ONE: field 'code' value '1' has 1 digit before",
             "0",
             "decimal(3,2)"
+        },
+        {
+            "decimal(5,3)",
+            "1.5",
+            "123456",
+            "9: [crm] enum Kind.TWO: field 'code' value '123456' has 6 digits before",
+            "2",
+            "decimal(9,3)"
         }
     };
 
@@ -295,6 +303,12 @@ class EnumCodeTypesTest {
                             + ". It is taken as " + n[5] + ", which every code fits: write code: " + n[5];
                     assertTrue(p.log.contains(said) && !p.log.contains(said + "."), of + p.log);
                     assertEquals(1, p.log.split("enum Kind", -1).length - 1, of + p.log);
+                    // What 3.1.0-rc5 kept is a notice, which -Pstrict does not count: a column of DECIMAL(38,2), a
+                    // document.
+                    boolean kept = s[2].equals("mongo") || s[2].equals("jpa") && !n[1].contains("0.0125");
+                    assertEquals(kept, below(DeprecatedDsl.HEADER, p.log).contains("enum Kind"), of + p.log);
+                    String warnings = below("[elcore3] DSL validation warnings:", p.log);
+                    assertEquals(!kept, warnings.contains("enum Kind"), of + p.log);
                     taken = written(p);
                 }
                 try (GeneratedProject p = GeneratedProject.ok(s[0], s[1], s[2], s[3], stored(s[2], n[5], n[1], n[2]))) {
@@ -303,6 +317,30 @@ class EnumCodeTypesTest {
                 }
             }
         }
+    }
+
+    @Test
+    @DisplayName(
+            "a JPA column of more than 38 digits is said to be too wide for Oracle and SQL Server, and no other is")
+    void moreDigitsThanOracleHas() throws Exception {
+        String nines = String.join("", java.util.Collections.nCopies(38, "9"));
+        String wide = ". Oracle and SQL Server have no column of more than 38 digits: there, shorten the code";
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String code : new String[] {nines + ".5", nines}) {
+                try (GeneratedProject p =
+                        GeneratedProject.ok("layered", "java", mode, "", stored(mode, "decimal(5,0)", "1", code))) {
+                    String type = code.equals(nines) ? "decimal(38,0)" : "decimal(39,1)";
+                    assertTrue(p.log.contains("write code: " + type), p.log);
+                    assertEquals(mode.equals("jpa") && !code.equals(nines), p.log.contains(type + wide), p.log);
+                }
+            }
+        }
+    }
+
+    /** What a build prints below one of its headings, up to the empty line; nothing where it does not print it. */
+    private static String below(String heading, String log) {
+        int at = log.indexOf(heading);
+        return at < 0 ? "" : log.substring(at).split("\r?\n\r?\n", 2)[0];
     }
 
     /** The model, without its port over MongoDB, which runs no SQL. */
