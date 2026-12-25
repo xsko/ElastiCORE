@@ -47,6 +47,8 @@ abstract class ModulesProject {
         "elasticore.erd.dir",
         "elasticore.runtime.packages",
         "elasticore.springBoot",
+        "elasticore.language",
+        "elasticore.architecture",
         DdlRun.BASELINE,
         DdlConfig.DATABASES,
         DdlConfig.MIGRATION,

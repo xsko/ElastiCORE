@@ -20,3 +20,15 @@
 - Now it is imported where the domain writes an enumeration into it. No other `import x.*` names a package that may be empty: 33 domains without enumerations, DTOs or value objects, in each combination
   of JPA, MyBatis and MongoDB, Java and Kotlin, layered, ddd and hexagonal, compile but for this one.
 - **When upgrading**: such a project did not compile. One with an enumeration in each domain gets the same files.
+
+#### Two values of the model that make one class name in one package are said by the build
+- Why: `shop-order` and `shopOrder` are both `ShopOrder...` in Java, and `Sale @event(LinePlaced)` and `SaleLine @event(Placed)` are both `SaleLinePlacedEvent`. The build wrote one file twice, kept the last and said nothing.
+- Now it names both lines, the class, and what to change. Values in packages of their own are left alone.
+- Domain names: the build stops where the two share `dto` or `repository` (the mapper, the repository helper). Where they share only the package of the error handler, the outbox, the HTTP configuration or the
+  architecture test it is a DSL warning.
+- Events: a DSL warning where both carry the same types, since a listener cannot tell them. Where the types differ the build stops.
+- Two policies whose names make one class name, in two domains of one package, are said by the build.
+- **When upgrading**: the domain names and events that stop the build did not compile before. The DSL warnings are new, and `-Pstrict` counts them.
+- The 2.x generator, the 2.x-compatible output and the TypeScript client are as they were.
+- Checked: `OneClassOfTwoValuesTest`. One of its tests generates a model with each such value twice, in seven outputs, and fails on a file written twice that the build does not name.
+- Files: `RulesGenRunner`, `DddDomainEventRules`; env and annotation guides.

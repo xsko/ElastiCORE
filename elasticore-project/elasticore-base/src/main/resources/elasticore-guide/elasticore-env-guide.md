@@ -27,6 +27,9 @@ elasticore:
 **Required settings:**
 - `domainName`: the domain identifier. It is used for the package name of the generated code and for the API path.
   Each domain has its own: two folders with one name and one package write the same files (a DSL warning from 3.1.0)
+  `shop-order` and `shopOrder` are one name in Java (`ShopOrderMapper`). In packages of their own both are fine. In one package the
+  build names both lines (3.1.0): it stops where they share `dto` or `repository`, whose classes would not compile, and gives a DSL
+  warning where they share only the package of another class named after the domain (`ShopOrderApiErrors`, the outbox).
 - `framework`: the target framework (`springboot3`)
 - `mode`: the code generation mode
 - `j2ee`: the Jakarta EE version (`17` or higher; javax is deprecated)

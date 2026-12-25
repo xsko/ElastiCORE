@@ -467,6 +467,14 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
         return out;
     }
 
+    /** The types an event's constructor takes: the aggregate's key, then what the declaration has it carry. */
+    public String carried(EntitySpec e, String event) {
+        List<String> types = new ArrayList<String>();
+        for (FieldSpec f : e.pkFields()) types.add(f.typeName());
+        for (FieldSpec f : payloadOf(e, event)) types.add(f.typeName());
+        return types.toString();
+    }
+
     static String className(EntitySpec e, String event) {
         return e.eventClassName(event);
     }

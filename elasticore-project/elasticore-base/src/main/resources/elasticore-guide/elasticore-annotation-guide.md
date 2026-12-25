@@ -3140,6 +3140,7 @@ Customer:
   `phone: string(20) @encrypt(digits, policy=phone) @s(eq)`. Each policy is one small generated class that its
   columns name: `NamePolicyEncryptConverter` beside the entities, under MyBatis `NamePolicyEncryptTypeHandler` beside the mappers.
   Without that bean the application does not start: `@encrypt(policy=name): no TextEncryptor bean is named "name"`.
+  Two policies whose names make one class name (`kms-pii`, `kmsPii`) stop the build, in two domains of one package too.
 - `@encrypt(length=400)` (3.1.0): the length of the column, for a cipher whose texts are longer than the built-in one's. Without it the
   length is the one above. It is in the entity, the DDL and the migrations; the DTO still checks the declared length. Policy and length
   hold for a value object's field too, in each place the value is embedded.
@@ -3359,6 +3360,8 @@ Write **fields of the root** in the parentheses after the event name, and the ev
 - The receiver (a listener, an Outbox consumer) does not need to read the sales order again.
 - What it can carry: columns, enums, value objects. References to other aggregates and collections are dropped after a DSL warning
   (carry another aggregate by its identifier column), and so is a field called `occurredOn`: every event has one, the moment it was raised.
+- `SaleLine @event(Placed)` and `Sale @event(LinePlaced)` are both `SaleLinePlacedEvent`. In one package the build names both lines
+  (3.1.0): a DSL warning where the two carry the same types, since a listener cannot tell them, and it stops where they do not.
 
 ### Sending outside - Outbox
 

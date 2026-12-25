@@ -27,6 +27,9 @@ elasticore:
 **필수 설정 항목:**
 - `domainName`: 도메인 식별자. 생성 코드의 패키지명과 API 경로에 사용.
   도메인마다 달라야 합니다. 두 폴더의 이름과 패키지가 같으면 같은 파일에 덮어씁니다(3.1.0 부터 DSL 경고)
+  `shop-order` 와 `shopOrder` 는 Java 에서 같은 이름입니다(`ShopOrderMapper`). 패키지가 따로면 둘 다 써도 됩니다. 패키지가 같으면
+  빌드가 두 줄의 위치를 알려 줍니다(3.1.0). `dto` 나 `repository` 가 같으면 컴파일되지 않는 코드가 나오므로 빌드가 멈추고,
+  도메인 이름을 딴 다른 클래스(`ShopOrderApiErrors`, 아웃박스)의 패키지만 같으면 DSL 경고입니다.
 - `framework`: 대상 프레임워크 (`springboot3`)
 - `mode`: 코드 생성 모드
 - `j2ee`: Jakarta EE 버전 (`17` 이상, javax는 deprecated)

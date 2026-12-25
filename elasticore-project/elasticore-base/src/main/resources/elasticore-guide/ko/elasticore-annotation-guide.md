@@ -3140,6 +3140,7 @@ Customer:
   `phone: string(20) @encrypt(digits, policy=phone) @s(eq)`. 정책마다 작은 클래스가 하나씩 생성되고 컬럼이 그 클래스를 가리킵니다:
   엔티티 옆의 `NamePolicyEncryptConverter`, MyBatis 는 매퍼 옆의 `NamePolicyEncryptTypeHandler`. 그 이름의 빈이 없으면
   애플리케이션이 시작하지 않습니다: `@encrypt(policy=name): no TextEncryptor bean is named "name"`.
+  이름은 다르지만 클래스 이름이 같아지는 두 정책(`kms-pii`, `kmsPii`)은 빌드가 멈춥니다. 패키지가 같은 두 도메인에 있어도 같습니다.
 - `@encrypt(length=400)` (3.1.0): 컬럼 길이. 암호문이 내장 암호화보다 긴 제품을 쓸 때 적습니다. 적지 않으면 위의 길이입니다.
   엔티티와 DDL, 마이그레이션에 모두 반영되고, DTO 는 여전히 선언한 길이로 검사합니다. 정책과 길이는
   값 객체의 필드에도, 그 값을 담은 자리마다 똑같이 적용됩니다.
@@ -3359,6 +3360,8 @@ orderRepository.save(order);   // 여기서 발행됩니다
 - 받는 쪽(리스너, Outbox 소비자)이 수주를 다시 조회하지 않아도 됩니다.
 - 실을 수 있는 것: 컬럼, enum, 값 객체. 다른 애그리거트 참조와 컬렉션은 DSL 경고 후 제외됩니다
   (다른 애그리거트는 식별자 컬럼으로 실으세요). `occurredOn` 이라는 필드도 제외됩니다. 이벤트마다 발생 시각이 이 이름으로 이미 있습니다.
+- `SaleLine @event(Placed)` 와 `Sale @event(LinePlaced)` 는 둘 다 `SaleLinePlacedEvent` 입니다. 패키지가 같으면 빌드가 두 줄의
+  위치를 알려 줍니다(3.1.0). 싣는 값의 타입이 같으면 리스너가 구별할 수 없으므로 DSL 경고, 다르면 빌드가 멈춥니다.
 
 ### 밖으로 내보내기 - Outbox
 

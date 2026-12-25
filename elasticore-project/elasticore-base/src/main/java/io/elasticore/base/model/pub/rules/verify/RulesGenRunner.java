@@ -1227,7 +1227,9 @@ public final class RulesGenRunner {
         }
         for (String key : loader.contexts().keySet()) {
             String root = loader.moduleRootOf(key) == null ? basePath : loader.moduleRootOf(key);
-            for (ECoreModel m : loader.modelsOf(key)) runner.placeOf.put(m, new String[] {key, root});
+            File dir = loader.domainDirOf(key);
+            for (ECoreModel m : loader.modelsOf(key))
+                runner.placeOf.put(m, new String[] {key, root, dir == null ? "" : dir.getPath()});
         }
         runner.countSignIns(loader);
 
@@ -1351,6 +1353,9 @@ public final class RulesGenRunner {
             if (domainFilter == null || domainFilter.contains(loader.domainDirNameOf(key)))
                 runner.toGenerate.addAll(loader.modelsOf(key));
         }
+        runner.runModels = allModels;
+        runner.sayNamesOfOneClass();
+        runner.sayDomainsOfOneName();
         for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
             String domainDirName = loader.domainDirNameOf(en.getKey());
             if (domainFilter != null && !domainFilter.contains(domainDirName)) continue;
@@ -4754,21 +4759,255 @@ public final class RulesGenRunner {
      * ({@code @encrypt(policy=name)}, EncryptRules): a class each, once a domain. None without a policy.
      */
     private void emitEncryptPolicies(List<EntitySpec> specs) {
-        boolean mybatis = persistence() == RulesConfig.Persistence.MYBATIS;
         java.util.Set<String> written = new java.util.HashSet<String>();
+        for (Named p : policies(specs)) {
+            if (!written.add(p.type)) continue;
+            ArtifactTarget out = p.target();
+            write(
+                    String.format("    %-12s %s", "cipher", out.relativePath()),
+                    out,
+                    EncryptRules.policySource(p.type, p.value, kotlin));
+        }
+    }
+
+    /** A class that is named from a value of the model - an @encrypt policy, an @event - and what has the value. */
+    private final class Named {
+        /** The class, with its package. */
+        private final String type;
+
+        /** The value: the policy, or the entity and its event. */
+        private final String value;
+
+        /** What the class holds, where the value does not say it: the types an event carries. */
+        private final String holds;
+
+        /** "Ticket.phone: @encrypt(policy=pii)" */
+        private final String said;
+
+        private ECoreModel model;
+
+        private Named(String type, String value, String holds, String said) {
+            this.type = type;
+            this.value = value;
+            this.holds = holds;
+            this.said = said;
+        }
+
+        private ArtifactTarget target() {
+            int dot = type.lastIndexOf('.');
+            return RulesGenRunner.this.target(type.substring(0, dot), type.substring(dot + 1));
+        }
+
+        private String at() {
+            return "[" + domainOf(model) + "] " + said;
+        }
+
+        /** " in shop/model/model.yml:7", or nothing where the line is not known. */
+        private String place() {
+            String located = io.elasticore.base.model.loader.DslLocations.located(at());
+            return located.equals(at()) ? "" : " in " + located.substring(0, located.length() - at().length() - 2);
+        }
+    }
+
+    private List<Named> policies(List<EntitySpec> specs) {
+        boolean mybatis = persistence() == RulesConfig.Persistence.MYBATIS;
+        List<Named> out = new ArrayList<Named>();
         for (EntitySpec e : specs) {
             for (io.elasticore.base.model.pub.rules.FieldSpec f : mybatis ? mappedColumns(e) : e.ownFields()) {
                 String policy = EncryptRules.policy(f.raw());
                 if (policy == null) continue;
-                String type = mybatis ? EncryptRules.handler(e, f) : EncryptRules.converter(e, f);
-                if (!written.add(type)) continue;
-                int dot = type.lastIndexOf('.');
-                ArtifactTarget out = target(type.substring(0, dot), type.substring(dot + 1));
-                write(
-                        String.format("    %-12s %s", "cipher", out.relativePath()),
-                        out,
-                        EncryptRules.policySource(type, policy, kotlin));
+                out.add(new Named(
+                        mybatis ? EncryptRules.handler(e, f) : EncryptRules.converter(e, f),
+                        policy,
+                        null,
+                        e.getName() + "." + f.name() + ": @encrypt(policy=" + policy + ")"));
             }
+        }
+        return out;
+    }
+
+    /** The event classes of a domain: those the selected rules write. */
+    private List<Named> events(List<EntitySpec> specs) {
+        List<Named> out = new ArrayList<Named>();
+        java.util.Set<Class<?>> asked = new java.util.HashSet<Class<?>>();
+        for (String name : contributingRules()) {
+            for (io.elasticore.base.model.pub.rules.CodeRules rs :
+                    RuleCatalog.standard().rulesOf(name)) {
+                if (!(rs instanceof io.elasticore.base.model.pub.rules.ddd.DddDomainEventRules)) continue;
+                if (!asked.add(rs.getClass())) continue;
+                for (EntitySpec e : specs) {
+                    for (String event : e.events()) {
+                        out.add(new Named(
+                                e.eventPackage() + "." + e.eventClassName(event),
+                                e.getName() + " " + event,
+                                ((io.elasticore.base.model.pub.rules.ddd.DddDomainEventRules) rs).carried(e, event),
+                                e.getName() + ": @event(" + event + ")"));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether the models have two policies, or events of two entities: else no two of them are one class. */
+    private boolean severalNamed() {
+        java.util.Set<String> policies = new java.util.HashSet<String>();
+        int raising = 0;
+        for (ECoreModel m : runModels) {
+            if (m == null || m.getEntityModels() == null) continue;
+            ModelComponentItems<Entity> entities = m.getEntityModels().getItems();
+            for (int i = 0; i < entities.size(); i++) {
+                Entity e = entities.get(i);
+                if (e.getMetaInfo() != null && e.getMetaInfo().hasMetaAnnotation("event")) raising++;
+                for (int j = 0; e.getItems() != null && j < e.getItems().size(); j++) {
+                    String policy = EncryptRules.policy(e.getItems().get(j));
+                    if (policy != null) policies.add(policy);
+                }
+            }
+        }
+        return policies.size() > 1 || raising > 1;
+    }
+
+    /**
+     * Two values that are one class name in one package: the policies kms-pii and kmsPii, the event LinePlaced of Order
+     * and Placed of OrderLine. One text is left, and the other's columns or listeners take it for theirs. All loaded
+     * domains are asked, whichever -Pdomain writes.
+     */
+    private void sayNamesOfOneClass() {
+        if (typescript || !(v3 || kotlin) || !severalNamed()) return;
+        Map<String, Named> written = new java.util.HashMap<String, Named>();
+        for (ECoreModel m : runModels) {
+            if (m == null || m.getEntityModels() == null) continue;
+            at(m, () -> {
+                List<EntitySpec> specs = new ArrayList<EntitySpec>();
+                ModelComponentItems<Entity> entities = m.getEntityModels().getItems();
+                for (int i = 0; i < entities.size(); i++) {
+                    specs.add(entitySpec(entities.get(i), domainOf(m), m, runModels));
+                }
+                List<Named> named = events(specs);
+                if (persistence() == RulesConfig.Persistence.JPA || persistence() == RulesConfig.Persistence.MYBATIS)
+                    named.addAll(policies(specs));
+                for (Named n : named) {
+                    n.model = m;
+                    // Without case, as Windows and macOS keep files.
+                    Named other = written.putIfAbsent(fileOf(n.target()).toLowerCase(java.util.Locale.ROOT), n);
+                    if (other != null && !other.value.equals(n.value)) sayOneClass(n, other);
+                }
+                return null;
+            });
+        }
+    }
+
+    /**
+     * Two domain names that are one name in Java, shop-order and shopOrder: a class named after the domain is one file
+     * where the two share its package. The mapper and the repository helper have methods of their own domain, and
+     * without them the project does not compile: that stops the build. Without the others - the error handler, the
+     * outbox, the HTTP configuration - it compiles, and one domain goes without its own: a warning. Two domains of the
+     * same name are DeclaredTwice's.
+     */
+    private void sayDomainsOfOneName() {
+        if (typescript || !(v3 || kotlin)) return;
+        Map<String, List<ECoreModel>> byName = new java.util.LinkedHashMap<String, List<ECoreModel>>();
+        for (ECoreModel m : runModels) {
+            if (m == null) continue;
+            String name = SpecFactory.domainClassNameOf(m, domainOf(m)).toLowerCase(java.util.Locale.ROOT);
+            for (ECoreModel other : byName.computeIfAbsent(name, k -> new ArrayList<ECoreModel>())) {
+                if (!nameOf(m).equals(nameOf(other))) sayOneName(m, other);
+            }
+            byName.get(name).add(m);
+        }
+    }
+
+    private String nameOf(ECoreModel m) {
+        String name = m.getConfigDomainName();
+        return name == null || name.isEmpty() ? domainOf(m) : name;
+    }
+
+    private void sayOneName(ECoreModel m, ECoreModel other) {
+        List<String> classes = new ArrayList<String>();
+        Map<String, String> here = classesOfDomain(m);
+        Map<String, String> there = classesOfDomain(other);
+        for (Map.Entry<String, String> en : here.entrySet()) {
+            if (there.containsKey(en.getKey())) classes.add(en.getValue());
+        }
+        if (classes.isEmpty()) return;
+        String[] names = {"elasticore", "config", "domainName"};
+        File env = new File(placeOf.get(m)[2], "env.yml");
+        File envOfOther = new File(placeOf.get(other)[2], "env.yml");
+        List<String> also = new ArrayList<String>();
+        for (String c : classes.subList(1, classes.size())) also.add(c.substring(c.lastIndexOf('.') + 1));
+        String both = io.elasticore.base.model.loader.DslLocations.place(env, names) + ": domainName " + nameOf(m)
+                + " here and " + nameOf(other) + " in "
+                + io.elasticore.base.model.loader.DslLocations.place(envOfOther, names) + " are written as one file, "
+                + classes.get(0) + ", and only one of them is left; "
+                + (also.isEmpty() ? "" : "the same goes for " + String.join(", ", also) + "; ")
+                + "rename one, or give each domain packages of its own";
+        String first = classes.get(0);
+        if (first.endsWith("Mapper") || first.endsWith("RepositoryHelper"))
+            io.elasticore.base.model.pub.rules.ModelCheck.fail(both);
+        else SourceCode.dslWarnOnce(both);
+    }
+
+    /** The classes named after a domain, by their files: first the mapper and the repository helper. */
+    private Map<String, String> classesOfDomain(ECoreModel m) {
+        return at(m, () -> {
+            Map<String, String> out = new java.util.LinkedHashMap<String, String>();
+            String name = SpecFactory.domainClassNameOf(m, domainOf(m));
+            for (int i = 0;
+                    m.getPortModels() != null
+                            && i < m.getPortModels().getItems().size();
+                    i++) {
+                io.elasticore.base.model.pub.rules.PortSpec port =
+                        SpecFactory.fromPort(m.getPortModels().getItems().get(i), m);
+                if (port.springHttp() && !port.operations().isEmpty()) {
+                    name(
+                            out,
+                            m.getNamespace("port"),
+                            io.elasticore.base.model.pub.rules.base.SpringHttpPorts.configClassName(name));
+                }
+            }
+            if (m.getEntityModels() == null || m.getEntityModels().getItems().size() == 0) return out;
+            Map<String, String> others = out;
+            out = new java.util.LinkedHashMap<String, String>();
+            name(out, m.getNamespace("dto"), name + "Mapper");
+            name(out, m.getNamespace("repository"), name + "RepositoryHelper");
+            out.putAll(others);
+            if ("true".equalsIgnoreCase(m.getConfig("archTest", "false")))
+                name(out, ArchitectureTestSource.basePackage(m), name + "ArchitectureTest");
+            List<EntitySpec> specs = new ArrayList<EntitySpec>();
+            for (int i = 0; i < m.getEntityModels().getItems().size(); i++) {
+                specs.add(entitySpec(m.getEntityModels().getItems().get(i), domainOf(m), m, runModels));
+            }
+            io.elasticore.base.model.pub.rules.DomainSpec domain = SpecFactory.fromDomain(domainOf(m), m, specs);
+            for (String rules : contributingRules()) {
+                for (io.elasticore.base.model.pub.rules.CodeRules rs :
+                        RuleCatalog.standard().rulesOf(rules)) {
+                    if (!(rs instanceof io.elasticore.base.model.pub.rules.DomainArtifactContributor)) continue;
+                    for (io.elasticore.base.model.pub.rules.ContributedArtifact a :
+                            ((io.elasticore.base.model.pub.rules.DomainArtifactContributor) rs).artifactsFor(domain)) {
+                        name(out, namespaceFor(a, m), a.className());
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
+    private void name(Map<String, String> classes, String pkg, String name) {
+        if (pkg == null || pkg.isEmpty()) return;
+        classes.put(fileOf(target(pkg, name)).toLowerCase(java.util.Locale.ROOT), pkg + "." + name);
+    }
+
+    private static void sayOneClass(Named n, Named other) {
+        // Within a domain SpecFactory.prepareEncrypt says a policy.
+        if (n.holds == null && same(other.model, n.model)) return;
+        String both = n.at() + " here and " + other.at() + other.place() + " are written as one file, " + n.type
+                + ", and only one of them is left; ";
+        if (n.holds != null && n.holds.equals(other.holds)) {
+            SourceCode.dslWarnOnce(both + "both raise that class, and a listener cannot tell them: rename one");
+        } else {
+            io.elasticore.base.model.pub.rules.ModelCheck.fail(
+                    both + (n.holds == null ? "name one bean otherwise" : "rename one"));
         }
     }
 
