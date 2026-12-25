@@ -12,5 +12,5 @@
 - **When upgrading:** a request that changed the relation and a related field at once, and a create that set one, no longer change the related row: change it by its own API. MyBatis, MongoDB, ddd and
   hexagonal wrote no related row before either, and the 2.x-compatible output is 2.x's.
 - Checked: `RelatedRowWriteTest`; `elasticore-behavior` `RelatedRowTest` in every combination, where JPA and MyBatis answer alike; over HTTP on H2, layered JPA: a key by `@ref`, a nested DTO, `@joinBy` and
-  `@OneToOne`, each in `PUT`, `PUT /batch` and a create, with the same key, another one, none and `null`.
+  `@OneToOne`, each in `PUT`, `PUT /batch` and a create, with the same key, another one, none and `null`; through GraphQL and an update by a search with the same key and another one.
 - Files: `MapperBaseRules`, `DddReferenceRules`; annotation guide "@ref(fieldPath)", migration guide (en, ko).
