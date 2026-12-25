@@ -85,7 +85,7 @@ final class EnumKeys {
         for (int i = 0; i < all.size(); i++) {
             ListMap<String, Field> fields = all.get(i).getAllFieldListMap();
             for (Field f : fields.getList()) {
-                if (!f.isPrimaryKey() && !f.hasAnnotation("pk") || f.getTypeInfo() == null) continue;
+                if ((!f.isPrimaryKey() && !f.hasAnnotation("pk")) || f.getTypeInfo() == null) continue;
                 EnumModel type = context.findModelComponent(f.getTypeInfo().getCoreItemType(), EnumModel.class);
                 if (type != null && type.getMetaInfo().hasMetaAnnotation("db")) return true;
             }

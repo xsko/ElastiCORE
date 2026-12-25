@@ -9,7 +9,7 @@
 - The generated service test (`testCode: "true"`) asked its repository for `any(Integer::class.javaObjectType) ?: 1`, which is no `Int` either, and for a `LocalDate`, a `BigInteger` ... it did not import; an
   enumeration as a key was given a text. JPA, ddd and hexagonal, and a layered entity with `@deleted`.
 - Now each names `Int`, the test names any other type in full, and an enumeration's sample is its first constant. The Java code is as it was.
-- When upgrading: nothing. A project with such a model did not compile.
+- When upgrading: a project with such a key or event did not compile. One with such a factory did, called with `5 as Integer`: a `<Root>Factory.kt` you have not edited gets the `Int`, so write `5` there; one you have edited stays as it is.
 - Checked: `KeyKindsTest.anIntKeyInKotlinPorts`, `aKeyInAServiceTest`, `FieldKindsTest.anEventAndAFactoryOfAnInt`; `elasticore-behavior` `KindsTest` makes, changes,
   finds, moves and deletes rows with an `int` key in every combination.
 - Files: `DddRepositoryPortRules.java`, `DddMyBatisPortsKt.java`, `DddMongoPortsKt.java`, `DddDomainEventRules.java`, `DddFactoryRules.java`, `ServiceTestBaseRules.java`.
