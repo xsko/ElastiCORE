@@ -1,0 +1,97 @@
+enumeration:
+  CoinState:
+    meta: enum @db(code) @json(code)
+    fields:
+      code:  string(3) @code
+      label: string(20)
+    enum:
+      MINTED: MNT, Minted
+      SPENT:  SPN, Spent
+
+entity:
+  # Rows whose key is no long and no string, each named by another row and holding members with such keys.
+  Coin:
+    meta: entity @root @expose(20) @event(Struck(worth, weight), Spent) -- an int the store counts, with a lifecycle
+    fields:
+      coinId: int @id @sequence
+      worth:  money(12.2) @editable
+      weight: int! @editable
+      state:  CoinState
+      mint:   Mint @embedded(mint) @editable
+      sides:  List<CoinSide> @OneToMany(mappedBy="coin") @dtype(List<CoinSideDTO>) @editable
+    states:
+      state:
+        initial: MINTED
+        spend:   MINTED -> SPENT
+        delete:  SPENT
+
+  Mint:
+    meta: entity @embeddable
+    fields:
+      city: string(30)
+
+  CoinSide:
+    meta: entity @aggregate(Coin) @dto
+    fields:
+      sideNo: int @id
+      coin:   Coin @ManyToOne
+      motif:  string(50)
+
+  Purse:
+    meta: entity @root @editable @expose(20) -- an int the request gives
+    fields:
+      purseNo:  int @id
+      label:    string(50) @s(like)
+      favorite: Coin @ManyToOne @s(eq)
+      mintCity: string(30) @snapshot(favorite.mint.city) -- a part of the coin's value object
+
+  Feast:
+    meta: entity @root @editable @expose(20) -- a date
+    fields:
+      heldOn: date @id
+      label:  string(50)
+
+  Census:
+    meta: entity @root @editable @expose(20) -- a number longer than a long
+    fields:
+      censusNo: biginteger @id
+      label:    string(50)
+
+  # The names the generated code has for things of its own (row, refused, found ...) as fields, one of them as the key, and a
+  # word of the language MyBatis reads its tests in (gt) as one that is searched.
+  Glyph:
+    meta: entity @root @expose(20)
+    fields:
+      e:        string(10) @id
+      row:      string(20) @editable @column(row_no)
+      found:    string(20) @editable
+      gt:       string(20) @editable @s(eq) @column(gt_text)
+      state:    CoinState
+      refused:  timestamp @stamp(SPENT)
+    states:
+      state:
+        initial: MINTED
+        spend:   MINTED -> SPENT
+
+  # A field of every value type: given and not, with a default, and searched by a bare @search.
+  Sample:
+    meta: entity @root @editable @expose(20)
+    fields:
+      sampleId: int @id @sequence
+      textual:  string(40)! @default("none")
+      longer:   text @searchBypass
+      counted:  int! @default(5) @search
+      summed:   long @default(7)
+      huge:     biginteger @default(9) @search
+      pieces:   quantity @default(3)
+      ratio:    decimal(5.2)! @default(1.5) @search
+      amount:   money(12.2) @default(2.5)
+      score:    double @default(0.5)
+      weight:   float @default(0.5)
+      active:   boolean! @primitive @default(true)
+      flagged:  boolean @search
+      heldOn:   date @search
+      openAt:   time
+      localAt:  datetime
+      exactAt:  timestamp
+      kind:     CoinState @default(CoinState.MINTED) @search

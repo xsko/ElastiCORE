@@ -6,6 +6,7 @@ area:
 words:
   active: ACTV
   address: ADDR
+  amount: AMNT
   approved by: APRV_USR
   badge: BDG
   berth: BRTH
@@ -15,13 +16,16 @@ words:
   breaker: BRKR
   buddy: BDDY
   cabin: CBN
-  card number: CARD_NO
   card: CARD
+  card number: CARD_NO
+  census: CNSS
   checked: CHK
   city: CITY
   clerk: CLRK
   clipper: CLPR
   closed: CLSD
+  coin: COIN
+  counted: CNTD
   crane: CRN
   crate: CRT
   crew: CREW
@@ -30,34 +34,49 @@ words:
   diesel: DSL
   dock: DCK
   drill: DRLL
+  e: E
   email: EML
   engine: ENG
+  exact: EXCT
+  favorite: FAV
+  feast: FST
   ferry: FRRY
+  flagged: FLGD
+  found: FND
   gauge: GAUG
+  glyph: GLPH
   gone: GONE
   goods: GDS
   grade: GRD
   hammer: HMMR
   hand: HND
   harbor: HRBR
+  held: HLD
   hidden: HDN
   holder: HLDR
+  huge: HUGE
   issued: ISSU
+  kind: KIND
   kit: KIT
   label: LBL
   lead: LEAD
   licence: LIC
   line: LN
   liner: LNR
+  local: LCL
   locker: LCKR
   login: LGN
+  longer: LNGR
   maker: MKR
   mate: MATE
   member: MBR
   memo: MEMO
+  mint: MINT
   mooring: MRNG
+  motif: MTF
   note: NOTE
   office: OFC
+  open: OPN
   order: ORD
   origin: ORGN
   owner: OWNR
@@ -67,6 +86,7 @@ words:
   password: PSWD
   permit: PRMT
   phone: PHN
+  pieces: PCS
   pier: PIER
   pin: PIN
   plan: PLN
@@ -74,25 +94,34 @@ words:
   price: PRC
   profile: PRFL
   pupil: PUPL
+  purse: PRS
   quantity: QTY
+  ratio: RTO
   reading: RDNG
+  refused: RFSD
   report: RPT
   role: ROLE
   rotor: RTR
+  sample: SMPL
+  score: SCR
   secret: SCRT
   seen: SEEN
   serial: SRL
   ship: SHIP
+  side: SIDE
   size: SZ
   sold: SOLD
   spare: SPR
   speed: SPD
   stall: STL
+  state: STT
   step: STP
   stock: STCK
+  summed: SMD
   talk: TALK
   tel: TEL
   text: TXT
+  textual: TXTL
   ticket: TCKT
   title: TTL
   tool: TOOL
@@ -101,6 +130,8 @@ words:
   twin: TWIN
   version: VER
   vessel: VSSL
+  weight: WGHT
+  worth: WRTH
   writer: WRTR
 
 classes:
