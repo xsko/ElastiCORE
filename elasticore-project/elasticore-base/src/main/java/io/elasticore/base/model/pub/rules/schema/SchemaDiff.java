@@ -189,8 +189,12 @@ public final class SchemaDiff {
                         t.name, String.join(", ", t.primaryKey()), String.join(", ", old.primaryKey())), false));
             }
             for (Table.ForeignKey fk : t.foreignKeys()) {
-                if (!old.foreignKeys().contains(fk))
-                    out.add(addForeignKey(t, fk, takenOverOn(before, fk.name), before));
+                if (old.foreignKeys().contains(fk)) continue;
+                Change c = addForeignKey(t, fk, takenOverOn(before, fk.name), before);
+                // The rows are there and the table they are to point at is not filled: an entity called otherwise.
+                boolean empty = before.table(fk.table) == null && after.table(fk.table) != null;
+                for (String column : fk.columns) empty &= old.column(column) != null;
+                out.add(empty ? waiting(c, fk.table + " is new and empty: move the rows there first") : c);
             }
             for (Table.Index i : t.indexes()) {
                 if (old.indexes().contains(i)) continue;
@@ -615,6 +619,13 @@ public final class SchemaDiff {
         Change c = byName("foreign key " + fk.name, again, before);
         for (Database db : Database.values()) c.sql(db, db.addForeignKey(t.name, fk));
         return c;
+    }
+
+    /** The same change, for review. */
+    private static Change waiting(Change c, String why) {
+        Change out = new Change(c.description + " - " + why, false);
+        for (Database db : Database.values()) for (String s : c.sql(db)) out.sql(db, s);
+        return out;
     }
 
     private static Change createIndex(Table t, Table.Index i, Set<Database> again, Schema before) {

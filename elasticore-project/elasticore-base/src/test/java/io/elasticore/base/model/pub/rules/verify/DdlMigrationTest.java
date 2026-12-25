@@ -1235,6 +1235,94 @@ public class DdlMigrationTest {
         }
     }
 
+    /** The rows of an entity that points at the renamed one point at the old table: the new key waits with its drop. */
+    @Test
+    public void aKeyToATableThatIsNewAndEmptyWaits() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            String model = clubs("Club", "")
+                    + "  Fan:\n    meta: entity @expose(20)\n    fields:\n      fanId: long @id @sequence\n      club: Club @ManyToOne\n";
+            File project = project(model, mode);
+            System.setProperty(DdlConfig.DATABASES, "h2");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            String change = change(project, model.replace("Club", "Team"), "20260102000000");
+            assertTrue(change.contains("\nCREATE TABLE team ("), mode + change);
+            assertTrue(change.contains("\nALTER TABLE fan DROP CONSTRAINT fk_fan_club;\n"), mode + change);
+            assertTrue(
+                    change.contains(
+                            "\n-- foreign key fk_fan_club - team is new and empty: move the rows there first\n"),
+                    mode + change);
+            assertTrue(change.contains("\n-- ALTER TABLE fan ADD CONSTRAINT fk_fan_club FOREIGN KEY"), mode + change);
+            try (Connection c =
+                    DriverManager.getConnection("jdbc:h2:mem:fans" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+                execute(c, read(new File(project, "src/main/resources/db/migration/h2/V20260101000000__init.sql")));
+                try (Statement st = c.createStatement()) {
+                    st.execute("INSERT INTO club (title) VALUES ('one')");
+                    st.execute("INSERT INTO fan (club_no) SELECT no FROM club");
+                }
+                execute(c, change);
+            }
+        }
+    }
+
+    /**
+     * Two branches that each wrote a migration, merged: the migrations of both stay, and the state starts from the model of
+     * both. Going on from the state of one, the build wrote what the other had written once more.
+     */
+    @Test
+    public void twoBranchesGoOnFromTheModelOfBoth() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            System.setProperty(DdlConfig.DATABASES, "h2");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            File mine = project(clubs("Club", ""), mode);
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(mine);
+            File theirs = project(clubs("Club", ""), mode);
+            run(theirs);
+            change(mine, clubs("Club", "\n      memo: string(50)"), "20260102000000");
+            change(theirs, clubs("Club", "\n      nick: string(20)"), "20260103000000");
+            // The merge: the model and the migrations of both.
+            String merged = clubs("Club", "\n      memo: string(50)\n      nick: string(20)");
+            File h2 = new File(mine, "src/main/resources/db/migration/h2");
+            for (File f : new File(theirs, "src/main/resources/db/migration/h2").listFiles()) {
+                write(new File(h2, f.getName()), read(f));
+            }
+            String conflict =
+                    "<<<<<<< HEAD\n" + read(state(mine)) + "=======\n" + read(state(theirs)) + ">>>>>>> theirs\n";
+            // The state of one of them has not what the other wrote: the column is added a second time.
+            write(state(mine), read(state(theirs)));
+            String twice = change(mine, merged, "20260104000000");
+            assertTrue(twice.contains("ADD COLUMN memo"), twice);
+            assertFalse(twice.contains("ADD COLUMN nick"), twice);
+            for (File f : h2.listFiles()) if (f.getName().startsWith("V20260104000000__")) Files.delete(f.toPath());
+            write(state(mine), conflict);
+            assertTrue(run(mine, 1)
+                    .contains("keep the migrations of both, delete the state and build once with -PddlBaseline"));
+            Files.delete(state(mine).toPath());
+            System.setProperty(DdlRun.BASELINE, "true");
+            run(mine);
+            System.clearProperty(DdlRun.BASELINE);
+            String[] all = h2.list();
+            Arrays.sort(all);
+            assertEquals(3, all.length, Arrays.toString(all));
+            // From there on as ever.
+            String next = change(
+                    mine, merged.replace("nick: string(20)", "nick: string(20)\n      since: int"), "20260105000000");
+            assertTrue(next.contains("ADD COLUMN since"), next);
+            assertFalse(next.contains("memo") || next.contains("nick"), next);
+            try (Connection c =
+                    DriverManager.getConnection("jdbc:h2:mem:merged" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+                all = h2.list();
+                Arrays.sort(all);
+                for (String name : all) execute(c, read(new File(h2, name)));
+                try (Statement st = c.createStatement()) {
+                    st.execute("INSERT INTO club (title, memo, nick, since) VALUES ('one', 'm', 'n', 1)");
+                }
+            }
+        }
+    }
+
     /** A class that stays keeps its table: one that was edited, one the project's own code uses, one written by hand. */
     @Test
     public void anEntityThatStaysInTheSourcesKeepsItsTable() throws Exception {

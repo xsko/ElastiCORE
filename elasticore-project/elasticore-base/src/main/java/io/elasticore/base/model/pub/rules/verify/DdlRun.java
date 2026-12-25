@@ -737,8 +737,10 @@ final class DdlRun {
                 state = Schema.fromJson(new String(Files.readAllBytes(stateFile.toPath()), StandardCharsets.UTF_8));
             } catch (RuntimeException e) {
                 // A merge that left its markers in, most likely: two branches each wrote a migration.
-                problems.add(String.format("[elcore3] ddl: %s cannot be read (%s) - after a merge, take the state of the"
-                        + " branch whose migrations are newest and build again; no migration was written",
+                problems.add(String.format(
+                        "[elcore3] ddl: %s cannot be read (%s) - after a merge of two branches that each"
+                                + " wrote migrations, keep the migrations of both, delete the state and build once with -PddlBaseline:"
+                                + " it starts from the model of both; no migration was written",
                         relative(stateFile), e.getMessage()));
                 return;
             }
