@@ -3726,8 +3726,8 @@ public final class SpecFactory {
 
     /**
      * The classes without a table that are in more than one place, over every model of the run: a value object two entities
-     * embed or one embeds twice, an @abstract class two extend. What such a class names - a table for a list - is one for
-     * them all.
+     * embed or one embeds twice, an @abstract class two extend, entities and value objects alike. What such a class names -
+     * a table for a list - is one for them all.
      */
     public static java.util.Set<String> inSeveralPlaces(java.util.List<ECoreModel> models) {
         java.util.Map<String, Entity> all = new java.util.HashMap<String, Entity>();
@@ -3737,17 +3737,35 @@ public final class SpecFactory {
         for (Entity e : all.values()) {
             if (withoutTable(e)) continue;
             java.util.Set<String> above = new java.util.HashSet<String>();
-            for (Entity x = e;
-                    x != null
-                            && (x == e || withoutTable(x))
-                            && above.add(x.getIdentity().getName()); ) {
-                if (x != e && !once.add(x.getIdentity().getName()))
-                    several.add(x.getIdentity().getName());
-                for (Field f : fieldsOf(x)) placed(f, all, above, once, several);
-                x = all.get(String.valueOf(extendOf(x)));
-            }
+            above.add(e.getIdentity().getName());
+            for (Field f : ownFieldsOf(e)) placed(f, all, above, once, several);
+            placedAbove(e, all, above, once, several);
         }
         return several;
+    }
+
+    /** Counts the classes without a table above the one given, and the values each of them holds. */
+    private static void placedAbove(
+            Entity of,
+            java.util.Map<String, Entity> all,
+            java.util.Set<String> around,
+            java.util.Set<String> once,
+            java.util.Set<String> several) {
+        Entity x = all.get(String.valueOf(extendOf(of)));
+        while (x != null && withoutTable(x) && around.add(x.getIdentity().getName())) {
+            if (!once.add(x.getIdentity().getName()))
+                several.add(x.getIdentity().getName());
+            for (Field f : ownFieldsOf(x)) placed(f, all, around, once, several);
+            x = all.get(String.valueOf(extendOf(x)));
+        }
+    }
+
+    /** The fields the class declares itself, without those it takes over from the class above. */
+    private static java.util.List<Field> ownFieldsOf(Entity entity) {
+        java.util.List<Field> own = new java.util.ArrayList<Field>();
+        ModelComponentItems<Field> items = entity.getItems();
+        for (int i = 0; items != null && i < items.size(); i++) own.add(items.get(i));
+        return own;
     }
 
     private static boolean withoutTable(Entity e) {
@@ -3764,14 +3782,13 @@ public final class SpecFactory {
         if (f.getTypeInfo() == null || f.getTypeInfo().isList() || f.hasAnnotation("transient")) return;
         java.util.Set<String> inside = new java.util.HashSet<String>(around);
         Entity value = all.get(f.getTypeInfo().getBaseTypeName());
-        while (value != null
-                && value.getMetaInfo().hasMetaAnnotation("embeddable")
-                && inside.add(value.getIdentity().getName())) {
-            if (!once.add(value.getIdentity().getName()))
-                several.add(value.getIdentity().getName());
-            for (Field part : fieldsOf(value)) placed(part, all, inside, once, several);
-            value = all.get(String.valueOf(extendOf(value)));
-        }
+        if (value == null
+                || !value.getMetaInfo().hasMetaAnnotation("embeddable")
+                || !inside.add(value.getIdentity().getName())) return;
+        if (!once.add(value.getIdentity().getName()))
+            several.add(value.getIdentity().getName());
+        for (Field part : ownFieldsOf(value)) placed(part, all, inside, once, several);
+        placedAbove(value, all, inside, once, several);
     }
 
     public static void knownInSeveralPlaces(EntitySpec spec, java.util.Set<String> names) {
@@ -4265,6 +4282,14 @@ public final class SpecFactory {
         return e != null && e.getMetaInfo().hasMetaAnnotation("embeddable");
     }
 
+    /** The entity whose class is right above the entity's, or null. */
+    static Entity entityAbove(Entity entity) {
+        String above = extendOf(entity);
+        ECoreModel model = modelOf(entity.getIdentity().getName());
+        if ((above == null || above.isEmpty()) && model != null) above = rollupParentOf(entity, model);
+        return above == null || above.isEmpty() ? null : globalEntity(above);
+    }
+
     private static boolean namesAnEntity(Field f, ECoreModel model) {
         if (f.getTypeInfo().isBaseType()) return false;
         for (String alias : new String[]{"dtotype", "dtype", "dto"}) {
@@ -4448,7 +4473,7 @@ public final class SpecFactory {
     }
 
     /** The model of the domain that declares an entity of that name, or null. */
-    private static ECoreModel modelOf(String entityName) {
+    static ECoreModel modelOf(String entityName) {
         try {
             io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
             if (ctx == null) return null;

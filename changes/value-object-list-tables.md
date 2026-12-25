@@ -11,6 +11,8 @@
 - A list of codes in a value object two entities have, or in an `@abstract` class two extend, was one table named after that class, whose foreign keys to both refused every row (409). Each entity has
   its own now, `store_roles` and `desk_roles`; with one entity the name is what it was, `place_roles`.
 - Under a prefix the DDL has the column the entity says for such a list, `home_roles`; it had `code`, and the application did not start with `validate`.
+- After it wrote the classes the build reads the table of every list off them, as Hibernate does, and stops where two lists are in one: it names both, and says to hold the list on the entity or to give
+  each place a value type of its own. Two lists the model puts in one table itself stay where a condition tells their rows apart (`@jpa:SQLJoinTableRestriction`).
 
 #### The table of a list is renamed, with its rows, when its name changes
 - A second entity on the `@abstract` class, or a second place for the value, gives the table another name. The migration renames it, its columns and its keys, on the four databases, with the audit table of an
@@ -19,10 +21,22 @@
 - Without migrations the build that changes the name says so once, with the names of before and now.
 - **When upgrading:** migration guide, 3.0 -> 3.1.
 
+#### `mapping: xml`: the tables of a value from an `@abstract` class are said on the entity
+- Why: an entity with behaviour of its own is two classes, `Store` and the generated `StoreBase`, and `orm.xml` had the overrides on the second, where its schema has none: Hibernate did not read the file.
+- Now they are in the entity's element.
+
+#### Under `TABLE_PER_CLASS` no foreign key refuses the rows of the classes below
+- Why: rows of an entity that others extend with tables of their own lie in those tables too. The generated DDL had a foreign key at the one table for its lists and for a relation to it, which refused a list,
+  or a reference, of an entity further down. Hibernate makes none.
+- Now the DDL has none either; the next migration drops those there are.
+
 #### A value object takes over a list from an `@abstract` class
 - Why: `helpers: List<Clerk> @ManyToMany` in the `@abstract` class a value object extends did not compile in ddd and hexagonal, Java and Kotlin, and in layered Java the type of an inherited list was not imported.
 - Now the Java class lets the classes below set the list, and none else; in Kotlin the value has the type of the class above; and what a value says over an inherited field imports the field's type.
-- Checked: `ValueListTablesTest`, `DdlMigrationTest` (rows on H2 before and after each rename, there and back), `ValueObjectColumnsTest`, `PhysicalNamesTest`; written, read and written again over HTTP on H2 on the
+- Checked: `ListTablesOnHibernateTest` has every form of such a list, 167 for each kind: where it is declared (in the value, one and two classes above it, in a value of the value, three deep) by how it is held
+  (once, twice, in two entities, beside a list of the name, from a class above, in an heir under each strategy, with a key of two fields). On the generated DDL one place is written and every other has to keep
+  its rows, and the build's own words are compared with the tables Hibernate uses: Hibernate 6 and 7, annotations and `orm.xml`. Each build runs a sample of them, `ELCORE_NIGHTLY=true` all.
+- Checked too: `ValueListTablesTest`, `HierarchyDdlTest`, `DdlMigrationTest` (rows on H2 before and after each rename, there and back), `ValueObjectColumnsTest`, `PhysicalNamesTest`; written, read and written again over HTTP on H2 on the
   generated DDL, ddd and hexagonal, Java and Kotlin, annotations and `mapping: xml`, with a naming dictionary and without; the overrides alone on Hibernate 6.4, 6.6, 7.2 and 7.4; `elasticore-behavior`
   `ReferenceInValueTest`, and a value that takes over a field of every type.
 - Files: `ValueLists`, `JpaEntityBaseRules`, `JpaEntityAnnotationRules`, `JpaSchemaReader`, `OrmMapping`, `SchemaDiff`, `Schema`, `Table`, `Database`, `ListTables`, `RulesGenRunner`, `PhysicalNames`, `ValuePart`, `SpecFactory`,

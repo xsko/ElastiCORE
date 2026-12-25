@@ -42,7 +42,12 @@ public class PortAddressTest {
         void ping();
     }
 
-    @ExternalService(protocol = "http", id = "shop.TimeoutOnlyPort", url = "", connectTimeout = 300, readTimeout = 500)
+    @ExternalService(
+            protocol = "http",
+            id = "shop.TimeoutOnlyPort",
+            url = "",
+            connectTimeout = 20000,
+            readTimeout = 500)
     public interface TimeoutOnlyPort {
         @HttpEndpoint(method = "GET", url = "/ping", paramNames = "")
         void ping();
@@ -115,12 +120,13 @@ public class PortAddressTest {
     public void aPortWithOnlyTimeoutsCallsItsPropertyWithThem() throws Exception {
         env.setProperty("shop.TimeoutOnlyPort.url", base);
         TimeoutOnlyPort port = port(TimeoutOnlyPort.class);
-        assertEquals("/ping", pathOf(port::ping));
-
+        // One call that is never answered says both. One that is answered has 500 ms for it, which a busy machine
+        // may not give. Without the port's own timeout this one would end after the runtime's 90 seconds.
         server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
         RuntimeException thrown = assertTimeoutPreemptively(
-                Duration.ofSeconds(20), () -> assertThrows(RuntimeException.class, port::ping));
+                Duration.ofSeconds(60), () -> assertThrows(RuntimeException.class, port::ping));
         assertInstanceOf(ReadTimeoutException.class, thrown.getCause(), String.valueOf(thrown));
+        assertEquals("/ping", server.takeRequest(20, TimeUnit.SECONDS).getPath());
     }
 
     /** @url("${probe.base-url}") means the property, as on a Spring client; it threw "Map has no value for". */

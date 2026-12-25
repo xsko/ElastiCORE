@@ -776,6 +776,16 @@ public final class JpaSchemaReader {
         return c.isAbstract && "TABLE_PER_CLASS".equals(strategy(inheritanceRoot(c)));
     }
 
+    /**
+     * Whether a row of the class may lie in another table than the class's own: in that of a class below it, under
+     * TABLE_PER_CLASS. A foreign key to the one table would refuse the rows of the others; Hibernate makes none either.
+     */
+    private boolean inOtherTablesToo(JClass c) {
+        return noTableOfItsOwn(c)
+                || ("TABLE_PER_CLASS".equals(strategy(inheritanceRoot(c)))
+                        && !entitiesBelow(c).isEmpty());
+    }
+
     /** A column with where it came from: a key, a relation's foreign key. */
     private static final class Mapped {
         final Column column;
@@ -938,7 +948,7 @@ public final class JpaSchemaReader {
                 // Hibernate puts a relation's @Comment on its join column when there is one.
                 if (keys.size() == 1) col = col.comment(comment(f));
                 // Rows of several tables: no one table for a foreign key to point at.
-                String fkTable = noTableOfItsOwn(target) ? null : tableName(target);
+                String fkTable = inOtherTablesToo(target) ? null : tableName(target);
                 out.add(new Mapped(
                         col,
                         f.has("Id"),
@@ -1309,6 +1319,16 @@ public final class JpaSchemaReader {
         return out;
     }
 
+    /**
+     * Each list read so far, {@code Store.home.helpers}: its table, that of the entity, the columns of the entity's key in
+     * it and those of the other end. Two lists in one table are one table of the schema, which says the first alone.
+     */
+    private final Map<String, String[]> listsRead = new LinkedHashMap<String, String[]>();
+
+    Map<String, String[]> listsRead() {
+        return listsRead;
+    }
+
     /** The join tables of the entity's many-to-many and unmapped one-to-many collections. */
     private void joinTables(JClass c, Table owner, Schema s) {
         List<Held> held = new ArrayList<Held>();
@@ -1334,8 +1354,10 @@ public final class JpaSchemaReader {
                 tt.column(k.column.named(col).nullable(true).identity(false));
                 back.add(col);
             }
-            tt.foreignKey(new Table.ForeignKey(
-                    Table.constraintName("fk_", tt.name, f.name), back, owner.name, namesOf(keys)));
+            if (!inOtherTablesToo(c)) {
+                tt.foreignKey(new Table.ForeignKey(
+                        Table.constraintName("fk_", tt.name, f.name), back, owner.name, namesOf(keys)));
+            }
             return;
         }
         if (!m2m && !o2m) return;
@@ -1362,7 +1384,7 @@ public final class JpaSchemaReader {
             t.column(k.column.named(col).nullable(false));
             pk.add(col);
         }
-        if (!pk.isEmpty()) {
+        if (!pk.isEmpty() && !inOtherTablesToo(c)) {
             t.foreignKey(new Table.ForeignKey(
                     Table.constraintName("fk_", name, entityName(c)), pk, owner.name, namesOf(ownKeys)));
         }
@@ -1373,7 +1395,8 @@ public final class JpaSchemaReader {
             t.column(k.column.named(col).nullable(false));
             other.add(col);
         }
-        if (!other.isEmpty() && !noTableOfItsOwn(target)) {
+        listsRead.put(c.simple + "." + held.path, new String[] {name, owner.name, pk.toString(), other.toString()});
+        if (!other.isEmpty() && !inOtherTablesToo(target)) {
             t.foreignKey(new Table.ForeignKey(
                     Table.constraintName("fk_", name, f.name), other, tableName(target), namesOf(targetKeys)));
         }
@@ -1617,6 +1640,7 @@ public final class JpaSchemaReader {
                 : physical(entityName(c) + "_" + f.name);
         Table t = s.table(new Table(name, source(c) + "." + f.name).list(at + f.name))
                 .of(c.simple);
+        listsRead.put(c.simple + "." + at + f.name, new String[] {name, owner.name, "", ""});
         List<String> key = new ArrayList<String>();
         List<Mapped> ownerKeys = keyColumns(c);
         Object jc = ct == null ? null : ct.arg("joinColumns");
@@ -1632,8 +1656,10 @@ public final class JpaSchemaReader {
         }
         List<String> referenced = new ArrayList<String>();
         for (Mapped k : ownerKeys) referenced.add(k.column.name);
-        t.foreignKey(
-                new Table.ForeignKey(Table.constraintName("fk_", name, entityName(c)), key, owner.name, referenced));
+        if (!inOtherTablesToo(c)) {
+            t.foreignKey(new Table.ForeignKey(
+                    Table.constraintName("fk_", name, entityName(c)), key, owner.name, referenced));
+        }
         boolean set = raw.endsWith("Set");
         List<String> values = new ArrayList<String>();
         JField element = new JField();

@@ -243,6 +243,37 @@ public class HierarchyDdlTest {
     }
 
     @Test
+    @DisplayName(
+            "no foreign key points at one table of a class whose rows are in those below it too, as Hibernate makes none")
+    public void rowsInTheTablesBelow() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String quay = "  Quay:\n    meta: entity @expose(20)\n    fields:\n      quayId: long @id @sequence\n"
+                + "      vessel: Vessel @ManyToOne\n      ferry: Ferry @ManyToOne\n      past: List<Vessel> @ManyToMany\n";
+        for (String strategy : new String[] {"TABLE_PER_CLASS", "JOINED"}) {
+            String model = model(2, strategy)
+                    .replace(
+                            "      name: string(20)\n",
+                            "      name: string(20)\n      tags: List<String> @jpa:ElementCollection\n"
+                                    + "      quays: List<Quay> @ManyToMany\n");
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model + quay)) {
+                String ddl = p.named("schema-h2.sql");
+                boolean one = strategy.equals("JOINED");
+                for (String key : new String[] {
+                    "FOREIGN KEY (vessel_vessel_id) REFERENCES vessel (vessel_id)",
+                    "FOREIGN KEY (past_vessel_id) REFERENCES vessel (vessel_id)",
+                    "ALTER TABLE vessel_tags ADD CONSTRAINT",
+                    "FOREIGN KEY (vessel_vessel_id) REFERENCES vessel (vessel_id)"
+                }) {
+                    assertEquals(one, ddl.contains(key), key + "\n" + ddl);
+                }
+                // The rows of the last class are in its own table alone.
+                assertTrue(ddl.contains("FOREIGN KEY (ferry_vessel_id) REFERENCES ferry (vessel_id)"), ddl);
+                assertTrue(ddl.contains("FOREIGN KEY (quays_quay_id) REFERENCES quay (quay_id)"), ddl);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("a root has it too where only a mapped superclass stands between it and the entities below")
     public void aClassBetweenThatIsNoEntity() throws Exception {
         Schema s = read(null, false, "Vessel", "Frame", "Ferry");

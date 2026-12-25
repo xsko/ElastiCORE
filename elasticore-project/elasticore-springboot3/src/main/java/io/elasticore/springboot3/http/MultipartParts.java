@@ -38,11 +38,11 @@ final class MultipartParts {
 
     /** A file as Spring sends one: an uploaded file and an open stream as the Resource of them. */
     static Object file(Object value) {
-        if (value instanceof MultipartFile) {
-            return ((MultipartFile) value).getResource();
+        if (value instanceof MultipartFile upload) {
+            return upload.getResource();
         }
-        if (value instanceof InputStream) {
-            return new InputStreamResource((InputStream) value);
+        if (value instanceof InputStream stream) {
+            return new InputStreamResource(stream);
         }
         return value;
     }

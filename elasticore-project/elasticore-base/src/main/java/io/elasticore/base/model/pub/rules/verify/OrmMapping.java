@@ -153,6 +153,9 @@ final class OrmMapping {
         final List<Member> fields = new ArrayList<Member>();
         final Map<String, String> callbacks = new LinkedHashMap<String, String>();
         Map<String, String> imports;
+
+        /** The class it extends, by the name the declaration has; null for none. */
+        String above;
     }
 
     private final Map<String, ClassMap> classes = new LinkedHashMap<String, ClassMap>();
@@ -252,6 +255,10 @@ final class OrmMapping {
     // ---- reading a class --------------------------------------------------
 
     private static final Pattern CLASS_DECL = Pattern.compile("\\b(?:class|interface|object)\\s+(\\w+)");
+    /** {@code class Store extends StoreBase}, {@code class Store : StoreBase()}. */
+    private static final Pattern CLASS_ABOVE =
+            Pattern.compile("\\bclass\\s+\\w+\\s*(?:\\([^)]*\\)\\s*)?(?:extends\\s+|:\\s*)([\\w.]+)");
+
     private static final Pattern KT_FUN = Pattern.compile("\\bfun\\s+(\\w+)\\s*\\(");
     private static final Pattern JAVA_METHOD = Pattern.compile(
             "^\\s*(?:(?:public|protected|private|static|final|synchronized|abstract|default)\\s+)*"
@@ -331,6 +338,8 @@ final class OrmMapping {
                 if (!topClassSeen && cls.group(1).equals(className)) {
                     topClassSeen = true;
                     classDepth = depth;
+                    Matcher above = CLASS_ABOVE.matcher(t);
+                    if (above.find()) cm.above = above.group(1);
                     applyClass(cm, pending, out);
                 }
                 pending.clear();
@@ -889,9 +898,25 @@ final class OrmMapping {
                 if (method != null) x.append("        <").append(tag).append(" method-name=\"").append(method).append("\"/>\n");
             }
         }
-        if (!"embeddable".equals(cm.kind)) associationOverrides(x, "        ", cm.annos);
+        if ("entity".equals(cm.kind)) associationOverrides(x, "        ", overridesOf(cm));
         writeAttributes(x, cm);
         x.append("    </").append(cm.kind).append(">\n");
+    }
+
+    /**
+     * What an entity says of the values it takes over, and what the class above it says that is no entity: the generated
+     * StoreBase of a Store with behaviour of its own. JPA's schema has such an override on an entity alone.
+     */
+    private List<Anno> overridesOf(ClassMap cm) {
+        List<Anno> out = new ArrayList<Anno>(cm.annos);
+        ClassMap x = cm;
+        for (int i = 0; x.above != null && i < 50; i++) {
+            ClassMap above = classes.get(x.above.indexOf('.') < 0 ? cm.pkg + "." + x.above : x.above);
+            if (above == null || !"mapped-superclass".equals(above.kind)) break;
+            out.addAll(above.annos);
+            x = above;
+        }
+        return out;
     }
 
     private void writeTable(StringBuilder x, Anno table) {

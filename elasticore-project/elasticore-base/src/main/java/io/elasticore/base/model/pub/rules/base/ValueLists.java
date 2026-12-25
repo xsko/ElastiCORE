@@ -154,7 +154,7 @@ final class ValueLists {
                 first = false;
         }
         String prefixed = held.prefixed();
-        if (!shared || prefixed == null && first) return null;
+        if (!shared || (prefixed == null && first)) return null;
         return table(e) + "_"
                 + (prefixed != null
                         ? prefixed
@@ -172,7 +172,7 @@ final class ValueLists {
         if (!a.list.name().equalsIgnoreCase(b.list.name()) || !namedBy(a).equals(namedBy(b))) return false;
         // The table of a list of values is named after the entity that has it, also where another lies in its table.
         EntitySpec e = a.list.entity();
-        return !isValues(a.list) && !isValues(b.list) || e.ofEntityAbove(a.field()) == e.ofEntityAbove(b.field());
+        return (!isValues(a.list) && !isValues(b.list)) || e.ofEntityAbove(a.field()) == e.ofEntityAbove(b.field());
     }
 
     /** What the table is named after beside the entity: "" for nothing else. */
@@ -241,7 +241,7 @@ final class ValueLists {
         List<Held> out = new ArrayList<Held>();
         boolean oneTable = e.tableOf() != null || e.hasMeta("rollup");
         for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
-            if (f.isTransient() || !oneTable && e.ofEntityAbove(f.name())) continue;
+            if (f.isTransient() || (!oneTable && e.ofEntityAbove(f.name()))) continue;
             if (hasTable(f)) {
                 out.add(new Held(null, null, f));
             } else if (!f.isList() && e.isEmbeddableType(f.coreItemType())) {
@@ -268,7 +268,7 @@ final class ValueLists {
         EntitySpec e = f.entity();
         return e.isKnownEnum(f.coreItemType())
                 || e.isEmbeddableType(f.coreItemType())
-                || f.isBaseItemType() && JpaEntityBaseRules.says(f, "ElementCollection");
+                || (f.isBaseItemType() && JpaEntityBaseRules.says(f, "ElementCollection"));
     }
 
     /** Whether the DSL names the table, or the column of the other table, on the list: Hibernate asks no override then. */

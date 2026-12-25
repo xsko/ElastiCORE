@@ -481,6 +481,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   they had (`frame_roles`) refused rows by its two foreign keys. The next migration has the statements that copy its rows, as a comment to review.
 - That table is called otherwise as soon as a second entity extends the class, or the value has a second place: the migration of that build renames it, with its columns
   and keys, and the rows stay the first one's. Without migrations the build says once which table to rename; do it before the new code runs.
+- An entity others extend under `TABLE_PER_CLASS`: the next migration drops the foreign keys of its lists and of the relations to it. They pointed at its own table
+  alone, and refused a list or a reference of an entity below it.
 - An update keeps a `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly` or `@noinput` part of a value object the DTO holds itself (ddd, hexagonal,
   MyBatis, MongoDB): 3.0 emptied it when a row was sent back as read. To empty one, set it in your service.
 - `schema.yml` says the prefix of an embedded value, `home: Site @Embedded(prefix = "home")`.

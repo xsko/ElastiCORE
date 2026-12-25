@@ -188,6 +188,51 @@ public class ValueObjectColumnsTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"layered, java", "hexagonal, java", "ddd, kotlin"})
+    @DisplayName(
+            "a part of the key without a name of its own, an enumeration or a relation, has the column the class gives it")
+    public void aKeyWithAnEnumerationInIt(String architecture, String language) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String model = lines(
+                "enumeration:",
+                "  Grade:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3)",
+                "    enum:",
+                "      A: a1",
+                "entity:",
+                "  Cell:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      topGrade: Grade @id",
+                "      no: long @id @column(CELL_NO)",
+                "  Place:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      cell: Cell @ManyToOne",
+                "  Store:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      storeId: long @id @sequence",
+                "      home: Place @embedded(hm)");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", model)) {
+            String store = p.file("Store");
+            for (String column : new String[] {
+                "JoinColumn(name = \"hm_cell_top_grade\", referencedColumnName = \"top_grade\")",
+                "JoinColumn(name = \"hm_cell_CELL_NO\", referencedColumnName = \"CELL_NO\")"
+            }) {
+                assertTrue(store.contains(column), column + "\n" + store);
+            }
+            assertTrue(
+                    p.named("schema-h2.sql")
+                            .contains(
+                                    "FOREIGN KEY (hm_cell_top_grade, hm_cell_cell_no) REFERENCES cell (top_grade, cell_no)"),
+                    p.named("schema-h2.sql"));
+        }
+    }
+
     /** Required parts and a required relation of an @abstract class above two values, and an entity that extends it too. */
     private static final String REQUIRED = CLERK
             + lines(

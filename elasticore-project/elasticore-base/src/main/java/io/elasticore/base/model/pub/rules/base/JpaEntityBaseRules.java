@@ -376,7 +376,7 @@ public class JpaEntityBaseRules implements CodeRules {
         String mappedBy = f.dslProperty("onetoone", "mappedBy");
         if (f.isList() || (mappedBy != null && !mappedBy.trim().isEmpty())) return null;
         java.util.List<AnnoCode> columns = new java.util.ArrayList<AnnoCode>();
-        java.util.List<String> keys = keyColumns(f.coreItemType());
+        java.util.List<String> keys = keyColumns(e, f.coreItemType(), 0);
         String name = part.prefixed(prefix);
         // Without a prefix it is the relation's own: the one @column names, or the field's name and the key's.
         if (name == null) name = f.dslValueAny("column", "col", "db");
@@ -670,14 +670,26 @@ public class JpaEntityBaseRules implements CodeRules {
         return entity != null && entity.getMetaInfo().hasMetaAnnotation("embeddable");
     }
 
-    /** The key columns of an entity anywhere in the context; none for a type that is no entity. */
-    private static java.util.List<String> keyColumns(String typeName) {
+    /**
+     * The key columns of an entity anywhere in the context; none for a type that is no entity. A part of the key without a
+     * name of its own, as an enumeration is, has the one the class gives it (EntitySpec.columnOf); one that is a relation
+     * has a column for each of the key it points at.
+     */
+    private static java.util.List<String> keyColumns(EntitySpec e, String typeName, int depth) {
         java.util.List<String> out = new java.util.ArrayList<String>();
         io.elasticore.base.model.entity.Entity entity = entityOf(typeName);
         io.elasticore.base.model.core.ListMap<String, Field> fields =
                 entity == null ? null : entity.getAllFieldListMap();
         if (fields == null) return out;
-        for (Field f : fields.getList()) if (f.isPrimaryKey()) out.add(f.getDbColumnName());
+        for (Field f : fields.getList()) {
+            if (!f.isPrimaryKey()) continue;
+            String named = f.getDbColumnName();
+            java.util.List<String> further = named != null || depth > 5
+                    ? java.util.Collections.<String>emptyList()
+                    : keyColumns(e, f.getTypeInfo().getDefaultTypeName(), depth + 1);
+            for (String key : further) out.add(e.columnOf(f) + "_" + key);
+            if (further.isEmpty()) out.add(named != null ? named : e.columnOf(f));
+        }
         return out;
     }
 

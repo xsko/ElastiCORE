@@ -482,8 +482,8 @@ public final class SchemaDiff {
         String field = t.source.substring(t.source.lastIndexOf('.') + 1);
         if (old.list() != null) return old.list().equals(t.list()) && old.source.equals(t.source);
         // The table of the class that declares the list, one for all that have it: named after the first of them alone.
-        String[] had = old.source.split("\\.");
-        if (had.length < 3 || !had[had.length - 1].equals(field)) return false;
+        List<String> had = java.util.Arrays.asList(old.source.split("\\.", -1));
+        if (had.size() < 3 || !had.get(had.size() - 1).equals(field)) return false;
         return old.source.equals(entity + "." + field) || !java.util.Collections.disjoint(owners(old), owners(t));
     }
 

@@ -1475,7 +1475,16 @@ public final class RulesGenRunner {
         }
         runner.sayRenamedColumns(new File(schemaRootOf(basePath, modulePaths), "schema.yml"), written);
         if (runner.succeeded()) runner.sayEnumKeys();
-        runner.sayRenamedLists(basePath);
+        if (runner.listsBefore != null) {
+            Map<String, String[]> lists = new java.util.LinkedHashMap<String, String[]>();
+            Map<String, io.elasticore.base.model.pub.rules.schema.Table> tables =
+                    ListTables.of(runner.rootsWithSources(basePath), lists);
+            // Of a model that is refused already, the rules said it.
+            if (runner.succeeded()
+                    && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty())
+                ListTables.check(lists, allModels);
+            runner.sayRenamedLists(tables);
+        }
         final BlueprintLoader all = loader;
         final String base = basePath;
         final String modules = modulePaths;
@@ -1840,16 +1849,15 @@ public final class RulesGenRunner {
     }
 
     /** Said by the build that calls the tables otherwise, and by no later one: its classes have the new names. */
-    private void sayRenamedLists(String basePath) {
-        if (listsBefore == null || listsBefore.isEmpty()) return;
+    private void sayRenamedLists(Map<String, io.elasticore.base.model.pub.rules.schema.Table> now) {
+        if (listsBefore.isEmpty()) return;
         java.util.Set<String> migrated = new java.util.HashSet<String>();
         for (ECoreModel m : histories) {
             ModelComponentItems<Entity> all = m.getEntityModels().getItems();
             for (int i = 0; i < all.size(); i++)
                 migrated.add(all.get(i).getIdentity().getName());
         }
-        List<String> lists =
-                ListTables.changed(listsBefore, ListTables.of(rootsWithSources(basePath)), migrated::contains);
+        List<String> lists = ListTables.changed(listsBefore, now, migrated::contains);
         if (lists.isEmpty()) return;
         io.elasticore.base.util.ConsoleLog.printWarn(
                 "[elcore3] This build keeps these lists in tables called otherwise - "
