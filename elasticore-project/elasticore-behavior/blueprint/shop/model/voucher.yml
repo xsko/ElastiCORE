@@ -8,6 +8,7 @@ entity:
       series:   string(9) @view(create,read)
       origin:   string(9) @updatable(false)
       score:    string(9) @jsonignore
+      desk:     string(9)! @default("D1")
       memo:     string(30)
 
   Voucher:
@@ -33,3 +34,4 @@ dto:
       issuerOrigin: string(9) @ref(issuer.origin)
       issuerScore:  string(9) @ref(issuer.score)
       issuerMemo:   string(30) @ref(issuer.memo)
+      issuerDesk:   string(9) @ref(issuer.desk)

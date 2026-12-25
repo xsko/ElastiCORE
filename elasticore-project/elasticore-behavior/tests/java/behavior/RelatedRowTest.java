@@ -54,13 +54,14 @@ class RelatedRowTest extends Behavior {
         assertThat(get(VISITOR, "/shop/voucher/" + voucher).is(200).at("issuerSeries").asText()).isEqualTo("S1");
 
         Map<String, Object> sent = of("voucherId", voucher, "name", "B", "issuerTitle", "T2", "issuerGrade", "G2");
-        sent.putAll(of("issuerSeries", "S2", "issuerOrigin", "O2", "issuerMemo", "M2", "issuerScore", "C2"));
+        sent.putAll(of("issuerSeries", "S2", "issuerOrigin", "O2", "issuerMemo", "M2", "issuerScore", "C2", "issuerDesk", "D2"));
         put(VISITOR, "/shop/voucher", sent).is(200);
 
         unchanged(issuer);
         // Annotation guide, "@ref(fieldPath)": what the row's own API takes is written in layered, over JPA alone.
         boolean written = LAYERED && "jpa".equals(STORE);
         assertThat(stored.row("issuer", "issuerId", issuer).get("title")).isEqualTo(written ? "T2" : "T1");
+        assertThat(stored.row("issuer", "issuerId", issuer).get("desk")).isEqualTo(written ? "D2" : "D1");
         Answer read = get(VISITOR, "/shop/voucher/" + voucher).is(200);
         assertThat(read.at("name").asText()).isEqualTo("B");
         assertThat(read.at("issuerTitle").asText()).isEqualTo(written ? "T2" : "T1");

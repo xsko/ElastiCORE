@@ -437,6 +437,11 @@ public final class FieldSpec {
         return hasDsl("notnull") || hasDsl("required") || hasDsl("nn");
     }
 
+    /** Whether its Kotlin property takes no null: a required one that starts with a value (Syntax.declaration). */
+    public boolean neverNull() {
+        return required() && hasDslAny("default", "primitive", "prim");
+    }
+
     /**
      * What the @Schema attribute calls required. Wider than {@link #required()}
      * because 2.x asks EntityAnnotation.NOT_NULL there, and that list names

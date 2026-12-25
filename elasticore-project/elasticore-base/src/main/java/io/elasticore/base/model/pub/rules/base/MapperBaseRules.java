@@ -361,6 +361,20 @@ public class MapperBaseRules implements CodeRules {
         return managedByJpa(e) && !code.hasRule("ddd-mapper-ref") && joinedOn(code, e, relation) != null;
     }
 
+    /** What the DTO sends for a field at the end of a @ref, as that field takes it. The line asks hasValue() first. */
+    private static String forTheField(EntitySpec e, FieldSpec f, Syntax syntax, String sent) {
+        if (syntax != Syntax.KOTLIN) return sent;
+        java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
+        String ref = f.dslValue("ref");
+        if (through.isEmpty() || ref == null) return sent;
+        io.elasticore.base.model.entity.Entity last = through.get(through.size() - 1);
+        io.elasticore.base.model.entity.Field held = last.getAllFieldListMap() == null
+                ? null
+                : (io.elasticore.base.model.entity.Field) last.getAllFieldListMap()
+                        .get(ref.substring(ref.lastIndexOf('.') + 1).trim());
+        return held != null && e.specOf(held).neverNull() ? syntax.notNull(sent) : sent;
+    }
+
     private static boolean managedByJpa(EntitySpec e) {
         return io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(e.config("mode"))
                 == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
@@ -1000,6 +1014,7 @@ public class MapperBaseRules implements CodeRules {
                         ? ""
                         : MaskedFields.unlessShown(syntax, e, f, syntax.getter(relRead, childField), read);
                 String kept = code.compatible() ? null : relatedKept.get(relField);
+                String write = code.compatible() ? read : forTheField(e, f, syntax, read);
                 for (String block : new String[]{REV_TAIL, REV_TAIL_EM}) {
                     code.line(
                                     block,
@@ -1008,7 +1023,7 @@ public class MapperBaseRules implements CodeRules {
                                     read,
                                     relRead,
                                     shown)
-                            .line(block, "            %s", syntax.statement(syntax.setter(relRead, childField, read)));
+                            .line(block, "            %s", syntax.statement(syntax.setter(relRead, childField, write)));
                 }
             }
         }
@@ -1216,7 +1231,7 @@ public class MapperBaseRules implements CodeRules {
         String stored = syntax.getter(holder, part);
         String only = code.isRefOnce(f.name()) ? String.format(" && %s == null", stored) : "";
         only += MaskedFields.unlessShown(syntax, e, f, stored, sent);
-        String write = syntax.statement(syntax.setter(holder, part, sent));
+        String write = syntax.statement(syntax.setter(holder, part, forTheField(e, f, syntax, sent)));
         for (String block : new String[] {REV_TAIL, REV_TAIL_EM}) {
             code.line(block, "        if(%s){", asked);
             for (String line : made) code.line(block, "            %s", line);

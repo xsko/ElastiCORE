@@ -447,6 +447,36 @@ public class RelatedRowWriteTest {
         }
     }
 
+    /** Kotlin: a field that takes no null gets what hasValue() has asked for; Java's takes any. */
+    @ParameterizedTest
+    @CsvSource({"java", "kotlin"})
+    public void aFieldThatTakesNoNullIsWrittenToo(String language) throws Exception {
+        String model = POINTING.replace("      title: string(20)\n", "      title: string(20)! @default(\"t\")\n")
+                .replace("      town: string(20)\n", "      town: string(20)! @default(\"w\")\n")
+                .replace(
+                        sale("Bare", "buyer: Buyer @ManyToOne"),
+                        sale("Bare", "buyer: Buyer @ManyToOne", "own: Place @embedded(own)"))
+                .replace(shown("Bare", ""), shown("Bare", "      own: --\n      ownTown: string(20) @ref(own.town)\n"));
+        boolean java = "java".equals(language);
+        try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", model)) {
+            assertEquals(
+                    java ? "to.getBuyer().setTitle(from.getBuyerTitle());" : "to.buyer?.title = from.buyerTitle!!",
+                    line(p, "Keyed", java ? ".setTitle(" : ".title ="));
+            assertEquals(
+                    java
+                            ? "to.getBuyer().getPlace().setTown(from.getBuyerTown());"
+                            : "to.buyer?.place?.town = from.buyerTown!!",
+                    line(p, "Keyed", java ? ".setTown(" : ".town ="));
+            assertEquals(
+                    java ? "to.getOwn().setTown(from.getOwnTown());" : "to.own?.town = from.ownTown!!",
+                    line(p, "Bare", java ? "getOwn().setTown(" : "own?.town ="));
+        }
+        // Any other field takes what is sent as it is.
+        try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", POINTING)) {
+            assertFalse(line(p, "Keyed", java ? ".setTitle(" : ".title =").contains("!!"), written(p, "Keyed"));
+        }
+    }
+
     /** Where no request writes the row there is nothing to ask: a domain model's mapper, and 2.x's as it is. */
     @Test
     public void nothingIsAskedWhereTheRowIsReadAlone() throws Exception {
