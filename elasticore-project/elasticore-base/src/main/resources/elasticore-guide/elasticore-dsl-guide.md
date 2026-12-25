@@ -1502,7 +1502,7 @@ A request points at a row whose key has several fields by all of them together (
 
 No field, constant, command, method, parameter or class can be called by a word of the language the code is written in: `long`, `default`, `return` ... in Java, `object`, `in`, `when` ... in Kotlin. From 3.1.0 the build stops there
 (before, the code did not compile): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.
-Any other name is free, and so is one nothing is written for (a move of an entity without a service, a namespace without a class). A Kotlin enumeration has a `name` and an `ordinal` of its own (`entries` too with Spring Boot 4), and the build stops at a constant called that. Where a generated method has the name for something of its own (a key called `e`, `row`, `found` ...), its parameter is `e_`; the path, the JSON and the column keep `e`.
+Any other name is free, and so is one nothing is written for (a move of an entity without a service, a namespace without a class). A Kotlin enumeration has a `name` and an `ordinal` of its own (`entries` too with Spring Boot 4), and the build stops at a constant called that. In Java it stops at a constant called as a field of the same enumeration and at a field called `declaringClass`, which an enumeration has already. Where a generated method has the name for something of its own (a key called `e`, `row`, `found` ...), its parameter is `e_`; the path, the JSON and the column keep `e`.
 
 ### 10.4 @audited and relationships (Relationships with Audited Entities)
 

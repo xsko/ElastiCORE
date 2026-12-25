@@ -178,6 +178,11 @@ public class EnumBaseRules implements CodeRules {
         cb.end("");
     }
 
+    /** What a lookup calls the constant it looks at: type, unless its parameter is called that, as the field is. */
+    private String each(EnumSpec e, FieldSpec f) {
+        return "type".equals(f.name()) && !ctx(e).compatible() ? "each" : "type";
+    }
+
     /**
      * The from&lt;Field&gt; lookup, and whichever of the Jackson pair and the
      * JPA converter the caller asked for.
@@ -206,12 +211,13 @@ public class EnumBaseRules implements CodeRules {
         if ("String".equals(type)) {
             cb.line("if(%s.isEmpty()) return null;", fieldName);
         }
-        cb.line("for (%s type : %s.values())", enumName, enumName).block();
+        String item = each(e, f);
+        cb.line("for (%s %s : %s.values())", enumName, item, enumName).block();
         // 1.5 and 1.50, as a DECIMAL column answers it, are one code.
-        String same = v3 && EnumValues.scaled(f) ? "type.%s.compareTo(%s) == 0" : "type.%s.equals(%s)";
+        String same = v3 && EnumValues.scaled(f) ? item + ".%s.compareTo(%s) == 0" : item + ".%s.equals(%s)";
         // A constant without a code is nobody's, and is no end of the look-up.
-        String some = v3 && EnumValues.anyNone(e, f) ? "type." + fieldName + " != null && " : "";
-        cb.line("if (" + some + same + ") return type;", fieldName, fieldName);
+        String some = v3 && EnumValues.anyNone(e, f) ? item + "." + fieldName + " != null && " : "";
+        cb.line("if (" + some + same + ") return " + item + ";", fieldName, fieldName);
         cb.end();
         cb.line("throw new IllegalArgumentException(\"Unknown %s %s: \" + %s);",
                 enumName, fieldName, fieldName);

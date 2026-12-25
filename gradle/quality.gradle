@@ -351,10 +351,12 @@ mutatedModules.each { path ->
             // whole for each combination (KotlinWithoutAGenerationTest, all in elasticore-base), take seconds to
             // minutes each and run nearly every line: as the tests of a mutant they would make the result a matter
             // of time. Without them fewer tests can find a mutation, so the gate asks more of the others, not less.
-            // KotlinConstantNamesTest starts two Kotlin compilers, which the module's test task alone passes.
+            // KotlinConstantNamesTest starts two Kotlin compilers, which the module's test task alone passes, and
+            // EnumerationMembersTest runs javac some thirty times.
             excludedTestClasses = [
                 'io.elasticore.*OnAKoreanServerTest',
                 'io.elasticore.*KotlinConstantNamesTest',
+                'io.elasticore.*EnumerationMembersTest',
                 'io.elasticore.*Random*Test',
                 'io.elasticore.*MigrationHistoriesTest',
                 'io.elasticore.*KotlinWithoutAGenerationTest'

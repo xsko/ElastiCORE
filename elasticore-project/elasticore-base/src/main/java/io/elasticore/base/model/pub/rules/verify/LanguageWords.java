@@ -12,6 +12,8 @@ import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.port.Port;
 import io.elasticore.base.model.pub.rules.ArtifactTarget;
 import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.EnumSpec;
+import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.QuerySpec;
 import io.elasticore.base.model.pub.rules.RulesConfig;
@@ -24,6 +26,8 @@ import io.elasticore.base.model.repo.Method;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A name of the model that is a word of the language the code is written in - default, class, package in Java, object, in,
@@ -279,6 +283,47 @@ final class LanguageWords {
         if (words().contains(name) || (!kotlin && JAVA_CLASSES.contains(name))) refused(name, name, "no class", "");
     }
 
+    /** What is no code of a file: its comments and its text. */
+    private static final Pattern NO_CODE = Pattern.compile("(?s)/\\*.*?\\*/|\"(?:[^\"\\\\]|\\\\.)*+\"");
+
+    /** A type whose member is named: a constant and a field of the class go before it. */
+    private static final Pattern QUALIFIER = Pattern.compile("\\b([A-Z]\\w*)\\.[A-Z]");
+
+    /**
+     * An enumeration of Java as its file is about to be written: a constant or a field that a member of the class itself
+     * keeps from compiling. The types are read off the file, so one the rules add is among them.
+     */
+    static void enumeration(ECoreModel model, EnumSpec e, String file) {
+        LanguageWords words = new LanguageWords(model.getInternalDomainName(), false);
+        Set<String> types = new HashSet<String>();
+        types.add(e.getName());
+        // The class from its name on, without its constants: they end at the first semicolon.
+        String code = NO_CODE.matcher(file).replaceAll("");
+        code = code.substring(code.indexOf("enum ")).replaceFirst("(?s)\\{[^;]*;", "{");
+        Matcher type = QUALIFIER.matcher(code);
+        while (type.find()) types.add(type.group(1));
+        Set<String> fields = new HashSet<String>();
+        for (FieldSpec f : e.fields()) {
+            String name = f.name();
+            fields.add(name);
+            boolean read = name.equals(e.jsonFieldName()) || name.equals(e.dbFieldName());
+            if ("declaringClass".equals(name) || ("allEnumInfo".equals(name) && read)) {
+                words.taken(e.getName(), name, "its class has a get" + f.capitalName() + "() of its own", "no field");
+            } else if (types.contains(name)) {
+                words.taken(e.getName(), name, "its class uses the type " + name, "no field");
+            }
+        }
+        String owner = "enum " + e.getName();
+        for (EnumSpec.Constant c : e.constants()) {
+            String name = c.name();
+            if (fields.contains(name)) {
+                words.taken(owner, name, "it has a field " + name, "no constant");
+            } else if (types.contains(name) && !name.equals(e.getName())) {
+                words.taken(owner, name, "its class uses the type " + name, "no constant");
+            }
+        }
+    }
+
     /**
      * A constant is a member of its class in Kotlin, and every enumeration has a name and an ordinal there; entries stands
      * in its way with the Kotlin of Spring Boot 4 alone.
@@ -288,10 +333,7 @@ final class LanguageWords {
                 || "ordinal".equals(name)
                 || ("entries".equals(name) && RulesConfig.springBootMajor() >= 4);
         if (kotlin && own) {
-            ModelCheck.fail(String.format(
-                    "[%s] %s.%s: every enumeration of Kotlin has a member %s of its own, and no constant can be called"
-                            + " that - give it another name",
-                    domain, owner, name, name));
+            taken(owner, name, "every enumeration of Kotlin has a member " + name + " of its own", "no constant");
         } else {
             name(owner, name, "no constant of an enumeration", "");
         }
@@ -299,6 +341,11 @@ final class LanguageWords {
 
     private void name(String owner, String name, String what, String hint) {
         if (words().contains(name)) refused(owner + "." + name, name, what, hint);
+    }
+
+    private void taken(String owner, String name, String by, String what) {
+        ModelCheck.fail(String.format(
+                "[%s] %s.%s: %s, and %s can be called that - give it another name", domain, owner, name, by, what));
     }
 
     private Set<String> words() {

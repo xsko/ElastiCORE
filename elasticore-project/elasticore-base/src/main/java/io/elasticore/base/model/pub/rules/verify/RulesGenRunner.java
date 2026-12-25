@@ -4766,6 +4766,7 @@ public final class RulesGenRunner {
                             persistencePackage() + "." + name + "Converter");
                 }
             }
+            if (v3 && !kotlin && !typescript) LanguageWords.enumeration(currentModel, spec, rendered);
             write(label, out, rendered);
             Map<String, String> fields = new java.util.LinkedHashMap<String, String>();
             for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) fields.put(f.name(), f.name());
