@@ -64,10 +64,12 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         if (e.commands().isEmpty()) return false;
         if (!serves(e)) {
             if (WARNED.add(e.domainName() + "." + e.getName())) {
-                io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
-                        "[%s] %s declares commands, but it has no behaviour class to write them in"
-                                + " (a root that is not @editable, with a single key). The commands are ignored.%s",
-                        e.domainClassName(), e.getName(), stateStaysOpen(e)));
+                io.elasticore.base.util.ConsoleLog.storeLog(
+                        "DSL_WARN",
+                        String.format(
+                                "[%s] %s declares commands, but it has no behaviour class to write them in"
+                                        + " (a root that is not @editable, with a single key). The commands are ignored.%s",
+                                e.domainClassName(), e.getName(), stateStaysOpen(e)));
             }
             return false;
         }

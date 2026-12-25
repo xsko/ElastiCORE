@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -284,9 +285,10 @@ class DeclaredBesideInheritedTest {
     void whatAnHeirWithAnEditableFieldGoesOnTaking(String architecture, String language, String mode) throws Exception {
         String head = "  %s:\n    meta: entity @root @expose(20)%s\n    fields:\n      saleId: long @id @sequence\n"
                 + "      name: string(9) @editable\n";
-        String fields = "      note: string(9)\n      buyer: Buyer @ManyToOne\n      once: string(9) @updatable(false)\n"
-                + "      shown: string(9) @readonly\n      hid: string(9) @jsonignore\n      own: string(9) @behavior\n"
-                + "      open: string(9) @editable\n";
+        String fields =
+                "      note: string(9)\n      buyer: Buyer @ManyToOne\n      once: string(9) @updatable(false)\n"
+                        + "      shown: string(9) @readonly\n      hid: string(9) @jsonignore\n      own: string(9) @behavior\n"
+                        + "      open: string(9) @editable\n";
         String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
                 + String.format(head, "Heir", " @extend(Base)") + String.format(head, "Sale", "") + fields
                 // Nothing of its own is editable: what the words say, and no more.
@@ -310,7 +312,13 @@ class DeclaredBesideInheritedTest {
     @CsvSource({"hexagonal,java,jpa", "ddd,java,mybatis", "hexagonal,kotlin,jpa", "hexagonal,java,mongo"})
     void theWarningNamesWhatAPutSets(String architecture, String language, String mode) throws Exception {
         String[] closed = {
-            "@readonly", "@noinput", "@view(read)", "@view(create,read)", "@updatable(false)", "@jsonignore", "@behavior",
+            "@readonly",
+            "@noinput",
+            "@view(read)",
+            "@view(create,read)",
+            "@updatable(false)",
+            "@jsonignore",
+            "@behavior",
             "@dto:" + JACKSON + "JsonIgnore",
             "@dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.READ_ONLY)"
         };
@@ -326,21 +334,25 @@ class DeclaredBesideInheritedTest {
                 + "      saleId: long @id @sequence\n      name: string(9) @editable\n";
         try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", CONFIG, model)) {
             assertEquals("[]", p.failures.toString());
-            assertTrue(p.log.contains("Heir: PUT sets note, buyer, rank, boss of the @abstract class above, which"), p.log);
+            assertTrue(
+                    p.log.contains("Heir: PUT sets note, rank, buyer, boss of the @abstract class above, which"),
+                    p.log);
         }
     }
 
     /** The fields a mapping from the DTO writes into the row itself; those of its creation go to its creation writer. */
     private static String setByAPut(GeneratedProject p, String name) throws Exception {
         String text = p.file("CrmMapper");
-        Matcher body = Pattern.compile("(?s)mapping\\((?:" + name + "DTO from|from: ?" + name + "DTO)[^)]*\\) ?(?:: Unit ?)?\\{(.*?)\\n    \\}")
+        Matcher body = Pattern.compile("(?s)mapping\\((?:" + name + "DTO from|from: ?" + name
+                        + "DTO)[^)]*\\) ?(?:: Unit ?)?\\{(.*?)\\n    \\}")
                 .matcher(text);
         TreeSet<String> set = new TreeSet<String>();
         while (body.find()) {
             Matcher to = Pattern.compile("\\bto(?:::set|\\.)(\\w+)( = v)?").matcher(body.group(1));
             while (to.find()) {
                 if (to.group(0).startsWith("to.") && to.group(2) == null) continue;
-                set.add(Character.toLowerCase(to.group(1).charAt(0)) + to.group(1).substring(1));
+                set.add(Character.toLowerCase(to.group(1).charAt(0))
+                        + to.group(1).substring(1));
             }
         }
         set.remove("saleId");
@@ -370,13 +382,23 @@ class DeclaredBesideInheritedTest {
         {"@dto:" + JACKSON + "JsonIgnore", "@JsonIgnore"},
         {"@dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.READ_ONLY)", OUT},
         {"@dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.WRITE_ONLY)", IN},
-        {"@readonly @dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.WRITE_ONLY)", "@JsonIgnore"}
+        {
+            "@readonly @dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.WRITE_ONLY)",
+            "@JsonIgnore"
+        }
     };
 
     /** A DTO that declares the key of a relation, by the name it has or by one of its own, shows what the relation shows. */
     @ParameterizedTest
-    @CsvSource({"layered,java,jpa", "hexagonal,java,jpa", "layered,java,mybatis", "layered,kotlin,jpa", "layered,java,mongo"})
-    void theKeyTheDtoDeclaresItselfStandsForTheRelation(String architecture, String language, String mode) throws Exception {
+    @CsvSource({
+        "layered,java,jpa",
+        "hexagonal,java,jpa",
+        "layered,java,mybatis",
+        "layered,kotlin,jpa",
+        "layered,java,mongo"
+    })
+    void theKeyTheDtoDeclaresItselfStandsForTheRelation(String architecture, String language, String mode)
+            throws Exception {
         String model = HEAD + "  Sale:\n    meta: entity @root @editable @expose(20) @jsonview\n    fields:\n"
                 + "      saleId: long @id @sequence\n      agent: Buyer @ManyToOne @writeonly\n"
                 + "      maker: Buyer @ManyToOne @nooutput\n      owner: Buyer @ManyToOne @view(read)\n"
@@ -388,25 +410,39 @@ class DeclaredBesideInheritedTest {
         try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", CONFIG, model)) {
             assertEquals("[]", p.failures.toString());
             assertTrue(p.annotations("SaleDTO", "agentBuyerId").contains(IN), p.file("SaleDTO"));
-            assertTrue(p.annotations("SaleDTO", "makerNo").contains(IN), p.file("SaleDTO"));
-            assertTrue(p.annotations("SaleDTO", "ownerNo").toString().contains("Views.Read"), p.file("SaleDTO"));
+            // Held by its identity, a relation has that in the DTO, whatever the DTO calls the key; the build says so.
+            boolean byId = "hexagonal".equals(architecture);
+            String key = byId ? "BuyerId" : "No";
+            assertTrue(p.annotations("SaleDTO", "maker" + key).contains(IN), p.file("SaleDTO"));
+            assertTrue(p.annotations("SaleDTO", "owner" + key).toString().contains("Views.Read"), p.file("SaleDTO"));
+            if (byId) {
+                assertTrue(p.annotations("SaleDTO", "giver" + key).contains("@JsonIgnore"), p.file("SaleDTO"));
+                assertFalse(p.log.contains("shows a value giver leaves out"), p.log);
+                return;
+            }
             for (String own : new String[] {"giverNo", "takerNo", "agentTitle"}) {
                 String said = p.annotations("SaleDTO", own).toString();
-                assertTrue(!said.contains("JsonProperty") && !said.contains("JsonView") && !said.contains("Ignore"), own + said);
+                assertTrue(
+                        !said.contains("JsonProperty") && !said.contains("JsonView") && !said.contains("Ignore"),
+                        own + said);
             }
-            assertTrue(p.log.contains("SaleDTO.giverNo shows a value giver leaves out of the JSON (@jsonignore)"), p.log);
+            assertTrue(
+                    p.log.contains("SaleDTO.giverNo shows a value giver leaves out of the JSON (@jsonignore)"), p.log);
         }
     }
 
     /** What @writeonly hides is searched where the model says @search, the key of a relation as a field. */
     @ParameterizedTest
     @CsvSource({"layered,java,jpa", "hexagonal,java,jpa", "layered,java,mybatis", "layered,kotlin,mongo"})
-    void whatIsNeverAnsweredIsSearchedWhereItSaysSo(String architecture, String language, String mode) throws Exception {
-        String fields = "      note: string(9) @writeonly\n      agent: Buyer @ManyToOne @writeonly\n      told: string(9) @nooutput\n"
-                + "      maker: Buyer @ManyToOne @nooutput\n      code: string(9) @writeonly @search(eq)\n"
-                + "      owner: Buyer @ManyToOne @writeonly @search(eq)\n      hid: string(9) @jsonignore\n"
-                + "      giver: Buyer @ManyToOne @jsonignore\n";
-        String head = "    meta: entity @root @editable @dto @expose(20)%s\n    fields:\n      saleId: long @id @sequence\n";
+    void whatIsNeverAnsweredIsSearchedWhereItSaysSo(String architecture, String language, String mode)
+            throws Exception {
+        String fields =
+                "      note: string(9) @writeonly\n      agent: Buyer @ManyToOne @writeonly\n      told: string(9) @nooutput\n"
+                        + "      maker: Buyer @ManyToOne @nooutput\n      code: string(9) @writeonly @search(eq)\n"
+                        + "      owner: Buyer @ManyToOne @writeonly @search(eq)\n      hid: string(9) @jsonignore\n"
+                        + "      giver: Buyer @ManyToOne @jsonignore\n";
+        String head =
+                "    meta: entity @root @editable @dto @expose(20)%s\n    fields:\n      saleId: long @id @sequence\n";
         String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
                 + "  Heir:\n" + String.format(head, " @extend(Base)")
                 + "  Sale:\n" + String.format(head, "") + fields;
@@ -442,7 +478,8 @@ class DeclaredBesideInheritedTest {
                 expected.add(name + " " + MEANS[i][0] + ": " + MEANS[i][1]);
             }
         }
-        String head = "    meta: entity @root @editable @dto @expose(20) @jsonview%s\n    fields:\n      saleId: long @id @sequence\n";
+        String head =
+                "    meta: entity @root @editable @dto @expose(20) @jsonview%s\n    fields:\n      saleId: long @id @sequence\n";
         String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
                 + "  Heir:\n" + String.format(head, " @extend(Base)")
                 + "  Sale:\n" + String.format(head, "") + fields;

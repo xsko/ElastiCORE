@@ -49,9 +49,7 @@ final class OrmMapping {
 
     /** Hibernate annotations with no XML form that are safe to drop, and the one that is an attribute there. */
     private static final Set<String> DROPPED = new HashSet<String>(Arrays.asList(
-            "org.hibernate.annotations.DynamicUpdate",
-            "org.hibernate.annotations.DynamicInsert",
-            READ_BY_GETTER));
+            "org.hibernate.annotations.DynamicUpdate", "org.hibernate.annotations.DynamicInsert", READ_BY_GETTER));
 
     /**
      * Hibernate annotations its own orm.xml schema says too: a delete that

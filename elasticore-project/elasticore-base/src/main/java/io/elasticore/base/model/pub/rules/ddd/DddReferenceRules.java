@@ -125,9 +125,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         }
         c.field(id)
                 .ensure(AnnoCode.of("org.hibernate.annotations.AttributeAccessor")
-                        .valRaw(
-                                "strategy",
-                                c.syntax().classLiteral("io.elasticore.springboot3.entity.ReadByGetter")));
+                        .valRaw("strategy", c.syntax().classLiteral("io.elasticore.springboot3.entity.ReadByGetter")));
     }
 
     private static FieldSpec own(EntitySpec e, String name) {
@@ -168,9 +166,17 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
             if (key == null) continue;
             String given = f.name() + ".get" + cap(e.keyFieldOf(f.coreItemType())) + "()";
             c.varLine("fieldList", "")
-                    .varLine("fieldList", "/** The key of the %s; of one that was set as an object, the key it has by now. */", f.name())
+                    .varLine(
+                            "fieldList",
+                            "/** The key of the %s; of one that was set as an object, the key it has by now. */",
+                            f.name())
                     .varLine("fieldList", "public %s get%s() {", key.typeName(), id)
-                    .varLine("fieldList", "    return %1$s != null || %2$s == null ? %1$s : %3$s;", byId, f.name(), given)
+                    .varLine(
+                            "fieldList",
+                            "    return %1$s != null || %2$s == null ? %1$s : %3$s;",
+                            byId,
+                            f.name(),
+                            given)
                     .varLine("fieldList", "}")
                     .varLine("fieldList", "")
                     .varLine("fieldList", "public void set%s(%s %s) {", id, key.typeName(), byId)

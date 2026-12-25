@@ -52,7 +52,9 @@ class ReadByGetterTest {
         GvBuyer buyer = new GvBuyer();
         GvSale sale = new GvSale();
         tx.executeWithoutResult(s -> work.accept(sale, buyer));
-        assertThat(stored(sale.saleId, GvSale::getBuyerId)).isEqualTo(buyer.buyerId).isNotNull();
+        assertThat(stored(sale.saleId, GvSale::getBuyerId))
+                .isEqualTo(buyer.buyerId)
+                .isNotNull();
         assertThat(stored(sale.saleId, s -> s.getBuyer().buyerId)).isEqualTo(buyer.buyerId);
     }
 
@@ -86,7 +88,8 @@ class ReadByGetterTest {
     void neverSaved() {
         GvSale sale = new GvSale();
         sale.setBuyer(new GvBuyer());
-        assertThatThrownBy(() -> tx.executeWithoutResult(s -> em.persist(sale))).hasRootCauseInstanceOf(Exception.class);
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> em.persist(sale)))
+                .hasRootCauseInstanceOf(Exception.class);
         assertThat(sale.saleId == null || stored(sale.saleId, s -> 1) == null).isTrue();
     }
 

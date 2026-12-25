@@ -600,8 +600,7 @@ public class JpaEntityBaseRules implements CodeRules {
             // 2.x's own irregular spacing here - "name = \"x\" ," rather than
             // "name = \"x\", " - is a genuine template quirk, not a typo, so
             // this one stays a raw line rather than AnnoCode's uniform ", " join.
-            String extra =
-                    readOnly ? ", insertable = false, updatable = false" : once ? ", updatable = false" : "";
+            String extra = readOnly ? ", insertable = false, updatable = false" : once ? ", updatable = false" : "";
             ctx(e).field(f).ensure(AnnoCode.raw(String.format(JPA, "JoinColumn"),
                     "@JoinColumn(name = %s %s)", RuleText.quote(joinName), extra));
         }

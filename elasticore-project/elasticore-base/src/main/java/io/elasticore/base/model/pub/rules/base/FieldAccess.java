@@ -79,7 +79,10 @@ public final class FieldAccess {
         FieldAccess access = of(new EntitySpec(f.getName()).specOf(f), null);
         if (f.hasAnnotation("writeonly", "nooutput")) put(to, Annotation.create("writeonly"));
         else if (!access.shown && access.set)
-            put(to, Annotation.create("dto:" + PROPERTY, "@" + PROPERTY + "(access = " + PROPERTY + ".Access.WRITE_ONLY)"));
+            put(
+                    to,
+                    Annotation.create(
+                            "dto:" + PROPERTY, "@" + PROPERTY + "(access = " + PROPERTY + ".Access.WRITE_ONLY)"));
         if (!access.set) put(to, Annotation.create(access.shown ? "readonly" : "jsonignore"));
     }
 

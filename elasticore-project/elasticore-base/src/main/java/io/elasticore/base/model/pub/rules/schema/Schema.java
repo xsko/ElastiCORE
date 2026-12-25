@@ -206,7 +206,8 @@ public final class Schema {
                 copy.foreignKey(
                         new Table.ForeignKey(upper(fk.name), upper(fk.columns), upper(fk.table), upper(fk.referenced)));
             }
-            for (Table.Index i : t.indexes()) copy.index(new Table.Index(upper(i.name), upper(i.columns), i.unique, i.toReview));
+            for (Table.Index i : t.indexes())
+                copy.index(new Table.Index(upper(i.name), upper(i.columns), i.unique, i.toReview));
             copy.of(t.entity()).list(t.list());
             for (Map.Entry<String, String> r : t.rows().entrySet())
                 copy.rows(upper(t.discriminator()), r.getKey(), r.getValue());

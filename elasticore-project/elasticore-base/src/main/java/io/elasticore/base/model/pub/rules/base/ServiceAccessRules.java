@@ -1119,7 +1119,8 @@ public class ServiceAccessRules implements CodeRules {
         String same = "cb.equal(" + String.format(get, login) + ", " + login + ")";
         // @deleted: a deleted row signs in no more (the MyBatis findAllByLogin says the same).
         if (SoftDelete.applies(e)) {
-            same = "cb.and(" + same + ", cb.isNull(" + String.format(get, SoftDelete.field(e).name()) + "))";
+            same = "cb.and(" + same + ", cb.isNull("
+                    + String.format(get, SoftDelete.field(e).name()) + "))";
         }
         return kt
                 ? query + ".findAll(Specification<" + e.getName() + "> { r, _, cb -> " + same + " })"
@@ -1166,9 +1167,19 @@ public class ServiceAccessRules implements CodeRules {
                     .append(")\n")
                     .append("    }");
         } else {
-            m.append("    public Optional<").append(dto).append("> authenticate(String ").append(loginName).append(", String password) {\n")
-             .append("        if (").append(loginName).append(" == null || password == null) return Optional.empty();\n")
-             .append("        List<").append(entity).append("> found = ").append(byLogin(e, c, false, loginName)).append(";\n");
+            m.append("    public Optional<")
+                    .append(dto)
+                    .append("> authenticate(String ")
+                    .append(loginName)
+                    .append(", String password) {\n")
+                    .append("        if (")
+                    .append(loginName)
+                    .append(" == null || password == null) return Optional.empty();\n")
+                    .append("        List<")
+                    .append(entity)
+                    .append("> found = ")
+                    .append(byLogin(e, c, false, loginName))
+                    .append(";\n");
             m.append("        if (found.size() != 1) {\n")
                     .append("            passwordHasher.hash(password);\n")
                     .append("            return Optional.empty();\n")
@@ -1526,7 +1537,9 @@ public class ServiceAccessRules implements CodeRules {
                                     + " twice, and nobody signs in with it then. Write @unique on %1$s once no two documents"
                                     + " share one: db.%2$s.aggregate([{$group:{_id:\"$%3$s\",n:{$sum:1}}},{$match:{n:{$gt:1}}}])"
                                     + " lists those that do",
-                            login, io.elasticore.base.model.pub.rules.mongo.MongoDocs.collection(e), storedLogin(e, login)));
+                            login,
+                            io.elasticore.base.model.pub.rules.mongo.MongoDocs.collection(e),
+                            storedLogin(e, login)));
         }
         if (!signsIn(e)) return;
         if (SoftDelete.applies(e) && !refreshesPerRequest(e)) {

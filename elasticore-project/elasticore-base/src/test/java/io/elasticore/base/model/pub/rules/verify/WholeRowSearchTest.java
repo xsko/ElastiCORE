@@ -145,7 +145,6 @@ public class WholeRowSearchTest {
         String[][] asked = {
             {String.format(OWN, e, " @search(eq)", "") + declared("", ""), key},
             {String.format(OWN, e, "", " @search(eq)") + declared("", ""), part},
-            {String.format(INHERITED, "", " @s(eq)", "", e), key},
             {String.format(INHERITED, "", "", " @s(eq)", e), part},
             {own(e) + declared("", "buyer: Buyer @search(eq)"), key},
             {own(e) + declared("", "home: Spot @search(eq)"), part},
@@ -157,6 +156,14 @@ public class WholeRowSearchTest {
                 assertEquals(1, p.failures.size(), p.failures.toString());
                 assertTrue(p.failures.get(0).endsWith(each[1]), p.failures.toString());
             }
+        }
+        // A relation of an @abstract class has its key in the search DTO, as one the entity declares.
+        try (GeneratedProject p =
+                GeneratedProject.ok("layered", "java", mode, "", String.format(INHERITED, "", " @s(eq)", "", e))) {
+            assertTrue(has(p, "Long", "buyerBuyerId"), p.file("SaleSrchDTO"));
+            assertFalse(has(p, "Buyer", "buyer"), p.file("SaleSrchDTO"));
+            String asks = "mybatis".equals(mode) ? p.named("SaleRepository.xml") : p.file("SaleRepository");
+            assertTrue(asks.contains("uyerBuyerId"), asks);
         }
         // The DTO's own property without a condition is no search, and stays.
         try (GeneratedProject p =

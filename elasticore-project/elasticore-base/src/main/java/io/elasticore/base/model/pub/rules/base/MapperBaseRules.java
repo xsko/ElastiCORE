@@ -307,7 +307,8 @@ public class MapperBaseRules implements CodeRules {
         unset.clear();
         for (FieldSpec f : e.allFields()) {
             if (!setOnce(code, e, f) || code.isSystemManaged(f.name()) || code.isWrittenByRoot(f.name())) continue;
-            if (joinedOn(code, e, f.name()) != null || keysOfTheRelation(code, e, f.name()).isEmpty()) continue;
+            if (joinedOn(code, e, f.name()) != null
+                    || keysOfTheRelation(code, e, f.name()).isEmpty()) continue;
             unset.put(f.name(), f.name() + "Unset");
             Syntax s = code.syntax();
             for (String block : new String[] {REV_BODY, REV_BODY_EM}) {

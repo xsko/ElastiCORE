@@ -65,7 +65,9 @@ class SignInLoginIndexTest {
             assertFalse(p.file("Member").contains("uk_member_mail"), p.file("Member"));
             assertFalse(p.file("Login").contains("@Indexed"), p.file("Login"));
             assertTrue(p.log.contains(said), p.log);
-            assertTrue(p.log.contains("db.member.aggregate([{$group:{_id:\"$mail\",n:{$sum:1}}},{$match:{n:{$gt:1}}}])"), p.log);
+            assertTrue(
+                    p.log.contains("db.member.aggregate([{$group:{_id:\"$mail\",n:{$sum:1}}},{$match:{n:{$gt:1}}}])"),
+                    p.log);
         }
         try (GeneratedProject p =
                 GeneratedProject.ok("layered", "java", "mongo", "", String.format(MEMBER, "mail", " @unique"))) {
@@ -109,7 +111,11 @@ class SignInLoginIndexTest {
         }
         // Without a sign-in a login is as unique as the model says.
         try (GeneratedProject p = GeneratedProject.ok(
-                architecture, language, mode, "", String.format(MEMBER, "mail", "").replace("@signin ", ""))) {
+                architecture,
+                language,
+                mode,
+                "",
+                String.format(MEMBER, "mail", "").replace("@signin ", ""))) {
             assertFalse(p.file("MemberCoreService").contains("loginIsFree"), p.file("MemberCoreService"));
         }
     }

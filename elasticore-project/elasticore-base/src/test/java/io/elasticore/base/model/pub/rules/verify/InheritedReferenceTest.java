@@ -231,7 +231,8 @@ class InheritedReferenceTest {
         try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "    mapping: xml\n", BUYER)) {
             assertFalse(p.file("Base").contains("hibernate"), p.file("Base"));
             assertTrue(
-                    p.files().values().stream().anyMatch(f -> f.contains("<basic name=\"buyerId\" access=\"PROPERTY\">")),
+                    p.files().values().stream()
+                            .anyMatch(f -> f.contains("<basic name=\"buyerId\" access=\"PROPERTY\">")),
                     p.files().keySet().toString());
         }
     }

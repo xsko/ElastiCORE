@@ -420,7 +420,7 @@ public class GuardedRowsInADtoTest {
         String readers = "    nestedRows: readers\n";
         try (GuardedModel m = new GuardedModel().domain("grshop", "jpa", readers, holder)) {
             m.generated("layered", "java");
-            assertEquals(set("kept", "named"), cleared(m));
+            assertEquals(set("kept", "named", "above"), cleared(m));
             assertTrue(m.names("GrHolderDTO").containsAll(cleared(m)), m.file("GrHolderDTO"));
         }
         String declared =

@@ -910,7 +910,9 @@ public final class SpecFactory {
             if (entity.getItems().findByName(f.getName()) == null) spec.takesOver(f.getName());
         }
         java.util.Set<Entity> seen = new java.util.HashSet<Entity>();
-        for (Entity next = withRows(above); next != null && seen.add(next); next = withRows(classesAbove(next, model))) {
+        for (Entity next = withRows(above);
+                next != null && seen.add(next);
+                next = withRows(classesAbove(next, model))) {
             spec.rowsAbove(next.getIdentity().getName());
             for (Field f : ownAndFrameFields(next, model)) {
                 if (answered.add(f.getName())) {

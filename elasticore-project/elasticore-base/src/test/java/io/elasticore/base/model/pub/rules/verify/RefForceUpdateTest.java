@@ -218,40 +218,59 @@ public class RefForceUpdateTest {
     /** And it does keep it: the column of the relation is not updated, named or not, required or not. */
     @Test
     public void aRelationSetOnceIsNotUpdated() throws Exception {
-        String once = "      assignee: RfEmployee @ManyToOne @updatable(false)\n      first: RfEmployee! @ManyToOne @updatable(false)\n"
-                + "      named: RfEmployee @ManyToOne @db(who) @updatable(false)\n"
-                + "      last: RfEmployee! @ManyToOne @db(whom) @updatable(false)\n"
-                + "      own: RfEmployee @ManyToOne @updatable(false) @jpa:jakarta.persistence.JoinColumn(name = \"o\")";
+        String once =
+                "      assignee: RfEmployee @ManyToOne @updatable(false)\n      first: RfEmployee! @ManyToOne @updatable(false)\n"
+                        + "      named: RfEmployee @ManyToOne @db(who) @updatable(false)\n"
+                        + "      last: RfEmployee! @ManyToOne @db(whom) @updatable(false)\n"
+                        + "      own: RfEmployee @ManyToOne @updatable(false) @jpa:jakarta.persistence.JoinColumn(name = \"o\")";
         try (GeneratedProject p = GeneratedProject.of(
                 "layered", "java", "jpa", "3", "", DESK.replace("      assignee: RfEmployee @ManyToOne", once))) {
             assertEquals("[]", p.failures.toString());
             for (String name : new String[] {"assignee", "first", "named", "last"}) {
                 assertTrue(
-                        String.join(" ", p.annotations("RfTicket", name)).replace(" ", "").contains("updatable=false"),
+                        String.join(" ", p.annotations("RfTicket", name))
+                                .replace(" ", "")
+                                .contains("updatable=false"),
                         name + " " + p.annotations("RfTicket", name));
             }
             // A definition of the developer's own stays the only one; the mapper keeps that relation too.
             assertEquals(
-                    1, String.join("|", p.annotations("RfTicket", "own")).split("JoinColumn", -1).length - 1, p.file("RfTicket"));
+                    1,
+                    String.join("|", p.annotations("RfTicket", "own")).split("JoinColumn", -1).length - 1,
+                    p.file("RfTicket"));
         }
     }
 
     /** What an update sends for it, its key or its row, is written only where the row has none, in every form. */
     @ParameterizedTest
-    @CsvSource({"layered,java,jpa", "layered,kotlin,jpa", "layered,java,mybatis", "layered,kotlin,mybatis", "layered,java,mongo"})
-    public void aRelationSetOnceIsWrittenWhereThereIsNone(String architecture, String language, String mode) throws Exception {
-        String once = "      assignee: RfEmployee @ManyToOne @updatable(false)\n      first: RfEmployee! @ManyToOne @updatable(false)\n"
-                + "      other: RfEmployee @ManyToOne";
-        try (GeneratedProject p = GeneratedProject.of(
-                architecture, language, mode, "3", "", DESK.replace("      assignee: RfEmployee @ManyToOne", once))) {
+    @CsvSource({
+        "layered,java,jpa",
+        "layered,kotlin,jpa",
+        "layered,java,mybatis",
+        "layered,kotlin,mybatis",
+        "layered,java,mongo"
+    })
+    public void aRelationSetOnceIsWrittenWhereThereIsNone(String architecture, String language, String mode)
+            throws Exception {
+        String once =
+                "      assignee: RfEmployee @ManyToOne @updatable(false)\n      first: RfEmployee! @ManyToOne @updatable(false)\n"
+                        + "      other: RfEmployee @ManyToOne";
+        // Each is named by the DTO, and the employee has a service of its own: MyBatis refuses to hold it as a member.
+        String model = DESK.replace("      assignee: RfEmployee @ManyToOne", once)
+                .replace("  RfEmployee:\n    meta: entity\n", "  RfEmployee:\n    meta: entity @expose(20)\n")
+                + "      firstId: string(20) @ref(first.employeeId)\n      otherId: string(20) @ref(other.employeeId)\n";
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", "", model)) {
             assertEquals("[]", p.failures.toString());
             String mapper = p.file("CrmMapper");
             boolean kt = "kotlin".equals(language);
             for (String name : new String[] {"assignee", "first"}) {
-                String getter = kt ? "to." + name : "to.get" + Character.toUpperCase(name.charAt(0)) + name.substring(1) + "()";
-                assertTrue(mapper.contains((kt ? "val " : "boolean ") + name + "Unset = " + getter + " == null"), mapper);
+                String getter =
+                        kt ? "to." + name : "to.get" + Character.toUpperCase(name.charAt(0)) + name.substring(1) + "()";
+                assertTrue(
+                        mapper.contains((kt ? "val " : "boolean ") + name + "Unset = " + getter + " == null"), mapper);
                 assertTrue(mapper.contains("if(" + name + "Unset && hasValue("), mapper);
             }
+            assertTrue(mapper.contains(kt ? "from.otherId" : "from.getOtherId()"), mapper);
             assertTrue(!mapper.contains("otherUnset"), mapper);
         }
     }

@@ -212,7 +212,8 @@ final class IdReferences {
                 // of its path, of its class and of the table's key. The relation is read-only.
                 if (key) line.append(" @id");
                 Field id = parser.parse(idName, line.toString(), entity);
-                // The identity is what the DTO carries of the relation: what hides that or closes it holds for this too.
+                // The identity is what the DTO carries of the relation: what hides that or closes it holds for this
+                // too.
                 io.elasticore.base.model.pub.rules.base.FieldAccess.handOn(f, id.getAnnotationMap());
                 if (key) entity.addDerivedKey(f, id);
                 else entity.addDerivedField(id);

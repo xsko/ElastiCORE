@@ -225,7 +225,8 @@ public final class JsonViews {
         String name = f.getName();
         String ref = f.getAnnotationValue("ref");
         if (ref != null && !ref.trim().isEmpty()) {
-            // Of a relation, its key alone, by whatever name: teamTeamId or teamNo of @ref(team.teamId). Another value of
+            // Of a relation, its key alone, by whatever name: teamTeamId or teamNo of @ref(team.teamId). Another value
+            // of
             // the related row (@ref(team.title)) is a field of its own, declared to be shown.
             String path = ref.trim();
             int dot = path.indexOf('.');

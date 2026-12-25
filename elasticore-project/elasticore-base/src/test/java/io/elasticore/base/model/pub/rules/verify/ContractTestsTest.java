@@ -2136,8 +2136,19 @@ public class ContractTestsTest {
         String log = run(served, "hexagonal", "java");
         String t = read(served, "src/test/java/com/acme/shop/MemberContractTest.java");
         assertTrue(t.contains("void phoneSentBackMaskedKeepsTheStoredValue()"), log + t);
-        File excluded =
-                project(model.replace("@expose(20)", "@expose(20) @restExclude(search)"), "contract", "jpa", MASKS);
+        String unsearched = model.replace("@expose(20)", "@expose(20) @restExclude(search)");
+        // A column of the entity's own table, which the test reads itself.
+        File own = project(unsearched, "contract", "jpa", MASKS);
+        String ownLog = run(own, "hexagonal", "java");
+        String o = read(own, "src/test/java/com/acme/shop/MemberContractTest.java");
+        assertTrue(o.contains("void phoneSentBackMaskedKeepsTheStoredValue()"), ownLog + o);
+        // Of a class with rows of its own, it is in another table.
+        String rows = unsearched
+                .replace(
+                        "entity @abstract\n    fields:\n",
+                        "entity @editable\n    fields:\n      memberId: long @id @sequence\n")
+                .replace("      memberId: long @id @sequence\n      name:", "      name:");
+        File excluded = project(rows, "contract", "jpa", MASKS);
         String excludedLog = run(excluded, "hexagonal", "java");
         String x = read(excluded, "src/test/java/com/acme/shop/MemberContractTest.java");
         assertFalse(x.contains("phoneSentBackMasked"), x);
@@ -2150,8 +2161,7 @@ public class ContractTestsTest {
         run(kotlinServed, "hexagonal", "kotlin");
         assertTrue(read(kotlinServed, "src/test/kotlin/com/acme/shop/MemberContractTest.kt")
                 .contains("fun phoneSentBackMaskedKeepsTheStoredValue()"));
-        File kotlinExcluded =
-                project(model.replace("@expose(20)", "@expose(20) @restExclude(search)"), "contract", "jpa", MASKS);
+        File kotlinExcluded = project(rows, "contract", "jpa", MASKS);
         run(kotlinExcluded, "hexagonal", "kotlin");
         assertFalse(read(kotlinExcluded, "src/test/kotlin/com/acme/shop/MemberContractTest.kt")
                 .contains("phoneSentBackMasked"));

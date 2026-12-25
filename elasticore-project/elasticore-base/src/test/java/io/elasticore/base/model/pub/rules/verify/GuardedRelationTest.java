@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.elasticore.base.model.pub.rules.base.RuleText;
 import java.util.Collections;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -70,7 +71,7 @@ public class GuardedRelationTest {
             "      HIGH: H",
             "");
 
-    /** A relation inherited from a parent: the derived DTO has it where @dtype names the row's DTO, and not otherwise. */
+    /** A relation of an @abstract class: the DTO has the row and its key, as of one the entity declares. */
     private static final String INHERITED = String.join(
             "\n",
             "  RgBase:",
@@ -105,13 +106,9 @@ public class GuardedRelationTest {
     public void neitherTheRowNorItsKeyIsTakenFromAnyoneElse(String architecture, String language, String mode)
             throws Exception {
         boolean kt = "kotlin".equals(language);
-        // MyBatis and MongoDB do not search through a relation of an @abstract parent, and stop the build.
-        boolean inherits = "jpa".equals(mode);
-        try (GuardedModel m =
-                new GuardedModel().domain("rgshop", mode, "", TEAM + OWN + (inherits ? INHERITED : "") + RANK)) {
+        try (GuardedModel m = new GuardedModel().domain("rgshop", mode, "", TEAM + OWN + INHERITED + RANK)) {
             m.generated(architecture, language);
-            for (String entity :
-                    inherits ? new String[] {"RgOwn", "RgMany", "RgChild"} : new String[] {"RgOwn", "RgMany"}) {
+            for (String entity : new String[] {"RgOwn", "RgMany", "RgChild"}) {
                 Set<String> unknown = GuardedModel.used(m.file(entity + "CoreService"), "dto", kt);
                 unknown.removeAll(m.names(entity + "DTO"));
                 assertEquals(Collections.emptySet(), unknown, m.file(entity + "CoreService"));
@@ -166,12 +163,19 @@ public class GuardedRelationTest {
                 assertFalse(stored.contains("team") || stored.contains("teamId"), stored.toString());
                 assertTrue(stored.contains("text"), stored.toString());
             }
-            if (inherits) {
-                Set<String> child = m.names("RgChildDTO");
-                assertTrue(child.contains("boss") && !child.contains("team"), child.toString());
-                assertTrue(
-                        method(m.file("RgChildCoreService"), "accessUpdate", kt).contains(set("boss", "null", kt)),
-                        m.file("RgChildCoreService"));
+            Set<String> child = m.names("RgChildDTO");
+            String kept = method(m.file("RgChildCoreService"), "accessUpdate", kt);
+            for (String relation : new String[] {"team", "boss"}) {
+                // An identity named as the row's key where that says the relation already.
+                String its = byId && "team".equals(relation) ? "teamId" : relation + "TeamId";
+                assertTrue(child.contains(relation) && child.contains(its), child.toString());
+                String held = RuleText.capital(relation);
+                String stored = byId
+                        ? kt ? "entity." + its : "entity.get" + RuleText.capital(its) + "()"
+                        : kt
+                                ? "entity." + relation + "?.teamId"
+                                : "entity.get" + held + "() == null ? null : entity.get" + held + "().getTeamId()";
+                assertTrue(kept.contains(set(relation, "null", kt)) && kept.contains(set(its, stored, kt)), kept);
             }
         }
     }
@@ -299,12 +303,21 @@ public class GuardedRelationTest {
     /** @forceupdate writes what comes without a value, so anyone's update would take the row away. */
     @Test
     public void aForcedRelationWithoutAKeyStopsTheBuild() throws Exception {
-        String forced = TEAM
-                + INHERITED.replace(
-                        "@dtype(RgTeamDTO) @access(admin)", "@dtype(RgTeamDTO) @access(admin) @forceupdate");
+        String forced = TEAM + OWN.replace("@Embedded @access(admin)", "@Embedded @access(admin) @forceupdate") + RANK;
         try (GuardedModel m = new GuardedModel().domain("rgshop", "jpa", "", forced)) {
             String log = m.refused("layered", "java");
-            assertTrue(log.contains("RgChild.boss: @access(admin) cannot be kept with @forceupdate"), log);
+            assertTrue(log.contains("RgOwn.place: @access(admin) cannot be kept with @forceupdate"), log);
+        }
+        // With a key beside it, the stored one is put back: a relation of an @abstract class has one.
+        String above =
+                INHERITED.replace("@dtype(RgTeamDTO) @access(admin)", "@dtype(RgTeamDTO) @access(admin) @forceupdate");
+        try (GuardedModel m = new GuardedModel().domain("rgshop", "jpa", "", TEAM + above)) {
+            m.generated("layered", "java");
+            assertTrue(
+                    method(m.file("RgChildCoreService"), "accessUpdate", false)
+                            .contains(
+                                    "dto.setBossTeamId(entity.getBoss() == null ? null : entity.getBoss().getTeamId());"),
+                    m.file("RgChildCoreService"));
         }
     }
 
@@ -329,13 +342,17 @@ public class GuardedRelationTest {
     /** An update that writes nulls would clear a row the DTO has no key of: the build stops rather than let it. */
     @Test
     public void whatAnUpdateWouldClearStopsTheBuild() throws Exception {
-        String model = TEAM + INHERITED.replace("@extend(RgBase)", "@extend(RgBase) @dynamicupdate(false)");
-        try (GuardedModel m = new GuardedModel().domain("rgshop", "jpa", "", model)) {
+        String nulls = OWN.replaceFirst("@expose\\(20\\)", "@expose(20) @dynamicupdate(false)") + RANK;
+        try (GuardedModel m = new GuardedModel().domain("rgshop", "jpa", "", TEAM + nulls)) {
             String log = m.refused("layered", "java");
-            assertTrue(log.contains("RgChild.boss: @access(admin) cannot be kept with @dynamicupdate(false)"), log);
-            assertFalse(log.contains("RgChild.team: @access(admin) cannot"), log);
+            assertTrue(log.contains("RgOwn.place: @access(admin) cannot be kept with @dynamicupdate(false)"), log);
+            assertFalse(log.contains("RgOwn.team: @access(admin) cannot"), log);
         }
-        // With a key beside it, the stored one is put back.
+        // With a key beside it, the stored one is put back, of a relation of an @abstract class too.
+        String above = INHERITED.replace("@extend(RgBase)", "@extend(RgBase) @dynamicupdate(false)");
+        try (GuardedModel m = new GuardedModel().domain("rgshop", "jpa", "", TEAM + above)) {
+            m.generated("layered", "java");
+        }
         try (GuardedModel m = new GuardedModel()
                 .domain(
                         "rgshop",
