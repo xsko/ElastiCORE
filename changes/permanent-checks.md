@@ -13,6 +13,11 @@
   Without a network that ever had it the tests are skipped and say so; on CI they fail.
 - The seeds are the same in every build, and new ones each night. A failure prints the smallest model that shows it, and the line that runs the seed again.
 
+#### What holds on one machine alone
+- Why: tests that passed on Windows and on a slow machine failed on CI. A folder's files come in the file system's order, and two migrations written within one second have one version.
+- Now `ListingOrderTest` reads the sources and the tests of every module: a file taken out of a listing by its place - the first, the last, a list compared with another - has it sorted before.
+  `CheckedRun` gives each run a second of its own; a test that sets `elasticore.ddl.now` has the time it says.
+
 #### At night
 - `ModuleLivesTest`: a project of three modules lived twice, once with modules left out of some builds; the two have to end the same.
 - `DamagedModelsTest`: a model with one thing wrong in it is built, or refused with its file and line.

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -89,6 +90,14 @@ class CheckedRunTest {
             }
         }
         assertEquals(Collections.emptyList(), past, "these call RulesGenRunner.run: write CheckedRun.run()");
+    }
+
+    @Test
+    @DisplayName("each run has a second of its own, however quick the machine: no two migrations of one version")
+    void aSecondOfItsOwn() {
+        List<String> versions = new ArrayList<String>();
+        for (int i = 0; i < 5; i++) versions.add(CheckedRun.nextSecond());
+        assertEquals(new ArrayList<String>(new TreeSet<String>(versions)), versions);
     }
 
     @Test

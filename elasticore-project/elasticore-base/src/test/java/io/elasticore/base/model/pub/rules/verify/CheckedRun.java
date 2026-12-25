@@ -7,6 +7,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -61,13 +63,17 @@ final class CheckedRun {
         PrintStream err = System.err;
         StringBuffer log = new StringBuffer();
         int code;
+        String given = System.getProperty(NOW);
         try {
+            if (given == null || given.trim().isEmpty()) System.setProperty(NOW, nextSecond());
             System.setOut(new Copy(out, log));
             System.setErr(new Copy(err, log));
             code = RulesGenRunner.run(new String[0]);
         } finally {
             System.setOut(out);
             System.setErr(err);
+            if (given == null) System.clearProperty(NOW);
+            else System.setProperty(NOW, given);
         }
         List<String> broken = broken(log.toString(), rules);
         if (code == 0 && rules.contains(Rule.SECOND_BUILD_CHANGES_NOTHING) && SecondBuild.fits()) {
@@ -75,7 +81,7 @@ final class CheckedRun {
                 PrintStream none = new Copy(new PrintStream(new ByteArrayOutputStream()), new StringBuffer());
                 System.setOut(none);
                 System.setErr(none);
-                broken.addAll(SecondBuild.wrong(() -> RulesGenRunner.run(new String[0])));
+                broken.addAll(SecondBuild.wrong(() -> RulesGenRunner.run(new String[0]), log.toString()));
             } finally {
                 System.setOut(out);
                 System.setErr(err);
@@ -83,6 +89,21 @@ final class CheckedRun {
         }
         if (!broken.isEmpty()) throw new AssertionError(String.join("\n", broken) + "\n" + model());
         return code;
+    }
+
+    /** The time a run writes into a migration's version, for a test. */
+    private static final String NOW = "elasticore.ddl.now";
+
+    private static LocalDateTime last = LocalDateTime.MIN;
+
+    /**
+     * Another second for each run: two within one have one version, and the second migration takes the place of the first
+     * on a machine that is quick enough. A test that says the time itself has the one it says.
+     */
+    static synchronized String nextSecond() {
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        last = now.isAfter(last) ? now : last.plusSeconds(1);
+        return last.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
     }
 
     /** What the log of a run says of the rules: one entry for each place that breaks one. */

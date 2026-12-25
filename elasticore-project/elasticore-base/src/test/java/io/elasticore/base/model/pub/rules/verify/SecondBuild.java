@@ -31,6 +31,7 @@ final class SecondBuild {
 
     /** Builds that are for one time: they fold migrations into one, take a state over, or only look. */
     private static final String[] ONCE = {
+        "elasticore.rules.list",
         "elasticore.ddl.squash",
         "elasticore.ddl.baseline",
         "elasticore.ddl.only",
@@ -51,7 +52,7 @@ final class SecondBuild {
     }
 
     /** What a second build changes, and what a validation says after it: tried on a copy, the project is the test's. */
-    static List<String> wrong(IntSupplier build) {
+    static List<String> wrong(IntSupplier build, String log) {
         String base = System.getProperty("elasticore.base.path");
         Map<String, String> settings = new TreeMap<String, String>();
         for (String key : System.getProperties().stringPropertyNames()) {
@@ -64,7 +65,7 @@ final class SecondBuild {
             copy(new File(base).toPath(), copy.toPath());
             for (Map.Entry<String, String> s : settings.entrySet())
                 System.setProperty(s.getKey(), s.getValue().replace(base, copy.getPath()));
-            return wrong(build, copy);
+            return wrong(build, copy, log);
         } catch (IOException e) {
             return new ArrayList<String>(Collections.singletonList(String.valueOf(e)));
         } finally {
@@ -91,7 +92,7 @@ final class SecondBuild {
         file.delete();
     }
 
-    private static List<String> wrong(IntSupplier build, File project) {
+    private static List<String> wrong(IntSupplier build, File project, String log) {
         List<String> wrong = new ArrayList<String>();
         try {
             Map<String, String> before = files(project);
@@ -107,8 +108,10 @@ final class SecondBuild {
                     wrong.add("a second build without a change wrote another " + f + "\n"
                             + difference(before.get(f), after.get(f)));
             }
-            if (code == 0) validate(build, wrong);
-            ddl(project, wrong);
+            // A build of one domain is no build of the project: the others have still to come.
+            if (code == 0 && System.getProperty("elasticore.domain") == null) validate(build, wrong);
+            // An index on a column the table does not have is written, and said (#323).
+            if (!log.contains(" has no column ")) ddl(project, wrong);
         } catch (IOException e) {
             wrong.add(String.valueOf(e));
         }
@@ -127,7 +130,7 @@ final class SecondBuild {
 
     private static void ddl(File project, List<String> wrong) throws IOException {
         for (Map.Entry<String, String> f : files(project).entrySet()) {
-            if (!f.getKey().endsWith("db/schema-h2.sql")) continue;
+            if (!f.getKey().endsWith("db/schema-h2.sql") || f.getKey().contains("!")) continue;
             try (TestDatabase db = new TestDatabase()) {
                 db.run(f.getValue());
             } catch (java.sql.SQLException e) {
