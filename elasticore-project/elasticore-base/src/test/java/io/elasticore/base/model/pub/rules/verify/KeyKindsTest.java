@@ -186,6 +186,69 @@ public class KeyKindsTest {
         }
     }
 
+    @Test
+    @DisplayName(
+            "MyBatis: a key of an enumeration is bound and read through its handler in every statement that names it")
+    public void anEnumKeyIsBoundAndReadAsItIsKept() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                entity("Grade", "level: Level @id")
+                        + entity("Pupil", "pupilId: long @id\n      grade: Grade @ManyToOne @s(eq)")
+                        + entity("Mark", "markId: long @id\n      pupil: Pupil @ManyToOne"),
+                entity(
+                                "Form",
+                                "shape: Level @id\n      lines: List<Line> @OneToMany(mappedBy=\"form\") @dtype(List<LineDTO>)")
+                        + "  Line:\n    meta: entity @aggregate(Form) @dto\n    fields:\n      kept: Level @id\n"
+                        + "      form: Form @ManyToOne",
+                "repository:",
+                "  Grade:",
+                "    methods:",
+                "      - id: findByLevelIn",
+                "        params:",
+                "          levels: List<Level>",
+                "        return: List<Grade>",
+                "  Pupil:",
+                "    methods:",
+                "      - id: findByGrade",
+                "        params:",
+                "          grade: Grade",
+                "        return: List<Pupil>",
+                "      - id: ofGrade",
+                "        params:",
+                "          grade: Grade",
+                "        return: List<Pupil>",
+                "        nativeQuery: true",
+                "        query: \"SELECT * FROM pupil WHERE grade_level = :grade\"",
+                LEVELS.substring(LEVELS.indexOf("enumeration:")));
+        String handler = "typeHandler=\"io.elasticore.springboot3.mybatis.ConvertedEnumTypeHandler\"";
+        for (String architecture : new String[] {"layered", "ddd"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "mybatis", "", model)) {
+                    int bound = 0;
+                    for (String entity : new String[] {"Grade", "Pupil", "Mark", "Form", "Line"}) {
+                        String xml = p.named(entity + "Repository.xml");
+                        for (String line : xml.split("\n", -1)) {
+                            String at = architecture + " " + language + " " + entity + ": " + line;
+                            // Read: each mapping of a column that keeps a level, the row's or a joined one's.
+                            if (line.matches(".*<(id|result) property=\"(level|shape|kept|grade_?[lL]evel)\".*"))
+                                assertTrue(line.contains(handler), at);
+                            // Bound: each parameter compared with such a column, or written into one.
+                            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                                            "\\b(level|shape|kept|grade_level|form_shape) (?:=|IN <foreach[^>]*>) ?(#\\{[^}]*})")
+                                    .matcher(line);
+                            while (m.find()) {
+                                bound++;
+                                assertTrue(m.group(2).contains("ConvertedEnumTypeHandler"), at);
+                            }
+                        }
+                    }
+                    assertTrue(bound > 15, architecture + " " + language + ": " + bound);
+                }
+            }
+        }
+    }
+
     /** Whether a line of the file's body names the type. */
     private static boolean names(String text, String type) {
         for (String line : text.split("\n", -1)) {

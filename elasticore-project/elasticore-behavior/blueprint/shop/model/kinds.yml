@@ -8,6 +8,16 @@ enumeration:
       MINTED: MNT, Minted
       SPENT:  SPN, Spent
 
+  Metal:
+    meta: enum @db(code) @json(code)
+    fields:
+      code:  string(3) @code
+      label: string(20)
+    enum:
+      GOLD:   GLD, Gold
+      SILVER: SLV, Silver
+      COPPER: CPR, Copper
+
 entity:
   # Rows whose key is no long and no string, each named by another row and holding members with such keys.
   Coin:
@@ -56,6 +66,27 @@ entity:
     fields:
       censusNo: biginteger @id
       label:    string(50)
+
+  Alloy:
+    meta: entity @root @editable @expose(20) -- a constant of an enumeration, which the column and the JSON have by its code
+    fields:
+      metal: Metal @id
+      label: string(50) @s(like)
+
+  Ingot:
+    meta: entity @root @editable @expose(20) -- names such a row, and has members with such a key
+    fields:
+      ingotId: int @id @sequence
+      label:   string(50)
+      alloy:   Alloy @ManyToOne @s(eq)
+      marks:   List<IngotMark> @OneToMany(mappedBy="ingot") @dtype(List<IngotMarkDTO>)
+
+  IngotMark:
+    meta: entity @aggregate(Ingot) @dto
+    fields:
+      metal: Metal @id
+      ingot: Ingot @ManyToOne
+      motif: string(50)
 
   # The names the generated code has for things of its own (row, refused, found ...) as fields, one of them as the key, and a
   # word of the language MyBatis reads its tests in (gt) as one that is searched.

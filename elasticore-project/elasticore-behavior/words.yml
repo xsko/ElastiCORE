@@ -6,6 +6,7 @@ area:
 words:
   active: ACTV
   address: ADDR
+  alloy: ALOY
   amount: AMNT
   approved by: APRV_USR
   badge: BDG
@@ -58,6 +59,7 @@ words:
   holder: HLDR
   hook: HOOK
   huge: HUGE
+  ingot: INGT
   issued: ISSU
   kind: KIND
   kit: KIT
@@ -72,9 +74,12 @@ words:
   login: LGN
   longer: LNGR
   maker: MKR
+  mark: MARK
+  marks: MRKS
   mate: MATE
   member: MBR
   memo: MEMO
+  metal: MTL
   mint: MINT
   mooring: MRNG
   motif: MTF

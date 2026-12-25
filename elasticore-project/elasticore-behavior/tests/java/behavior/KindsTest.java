@@ -3,6 +3,7 @@ package behavior;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,62 @@ class KindsTest extends Behavior {
         send(VISITOR, "DELETE", path, null).is(409);
         assertThat(post(VISITOR, path + "/spend", null).is(200).at("state").asText()).isEqualTo("SPN");
         post(VISITOR, path + "/spend", null).is(409);
+        send(VISITOR, "DELETE", path, null).is(200);
+        get(VISITOR, path).is(404);
+    }
+
+    @Test
+    @DisplayName("a key of an enumeration kept by its code: the row made, read, changed, found, referred to and deleted")
+    void aKeyOfAnEnumeration() {
+        post(VISITOR, "/shop/alloy", of("metal", "GLD", "label", "red gold")).is(200);
+        post(VISITOR, "/shop/alloy", of("metal", "SLV", "label", "sterling")).is(200);
+
+        // The path has the constant's name, the JSON its code.
+        Answer read = get(VISITOR, "/shop/alloy/GOLD").is(200);
+        assertThat(read.at("metal").asText()).isEqualTo("GLD");
+        assertThat(read.at("label").asText()).isEqualTo("red gold");
+        put(VISITOR, "/shop/alloy", of("metal", "GLD", "label", "white gold")).is(200);
+        assertThat(get(VISITOR, "/shop/alloy/GOLD").at("label").asText()).isEqualTo("white gold");
+        assertThat(get(VISITOR, "/shop/alloy/SILVER").at("label").asText()).isEqualTo("sterling");
+
+        for (Map<String, Object> search : List.of(of("metal", "GLD"), of("label", "white"))) {
+            JsonNode found = post(VISITOR, "/shop/alloy/search", search).is(200).at("content");
+            assertThat(found).as(search.toString()).hasSize(1);
+            assertThat(found.get(0).path("metal").asText()).isEqualTo("GLD");
+        }
+
+        long ingot = post(VISITOR, "/shop/ingot", of("label", "a bar", "alloyMetal", "GLD")).is(200).id("ingotId");
+        String path = "/shop/ingot/" + ingot;
+        assertThat(get(VISITOR, path).is(200).at("alloyMetal").asText()).isEqualTo("GLD");
+        assertThat(post(VISITOR, "/shop/ingot/search", of("alloyMetal", "GLD")).is(200).at("content")).hasSize(1);
+        assertThat(post(VISITOR, "/shop/ingot/search", of("alloyMetal", "SLV")).is(200).at("content")).isEmpty();
+        put(VISITOR, "/shop/ingot", of("ingotId", ingot, "label", "a bar", "alloyMetal", "SLV")).is(200);
+        assertThat(get(VISITOR, path).is(200).at("alloyMetal").asText()).isEqualTo("SLV");
+
+        send(VISITOR, "DELETE", path, null).is(200);
+        for (String metal : new String[] {"GOLD", "SILVER"}) {
+            send(VISITOR, "DELETE", "/shop/alloy/" + metal, null).is(200);
+            get(VISITOR, "/shop/alloy/" + metal).is(404);
+        }
+    }
+
+    @Test
+    @DisplayName("a member with a key of an enumeration kept by its code: made, changed and taken out with its root")
+    void aMemberWithAKeyOfAnEnumeration() {
+        membersAreWritten();
+        Map<String, Object> copper = of("metal", "CPR", "motif", "a crown");
+        long id = post(VISITOR, "/shop/ingot", of("label", "marked", "marks", list(copper, of("metal", "GLD", "motif", "a lion"))))
+                .is(200)
+                .id("ingotId");
+        String path = "/shop/ingot/" + id;
+        assertThat(get(VISITOR, path).is(200).at("marks")).hasSize(2);
+
+        copper.put("motif", "a ship");
+        put(VISITOR, "/shop/ingot", of("ingotId", id, "label", "marked", "marks", list(copper))).is(200);
+        JsonNode marks = get(VISITOR, path).is(200).at("marks");
+        assertThat(marks).hasSize(1);
+        assertThat(marks.get(0).path("metal").asText()).isEqualTo("CPR");
+        assertThat(marks.get(0).path("motif").asText()).isEqualTo("a ship");
         send(VISITOR, "DELETE", path, null).is(200);
         get(VISITOR, path).is(404);
     }

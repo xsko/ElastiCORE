@@ -397,7 +397,7 @@ public class MyBatisMapperRules implements CodeRules {
 
         // resultMap - the DTD's order: id, the results, then the associations
         x.append(I).append("<resultMap id=\"row\" type=\"").append(entityType).append("\">\n");
-        x.append(I).append(I).append("<id property=\"").append(pk.name()).append("\" column=\"").append(pkColumn).append("\"/>\n");
+        x.append(I).append(I).append(id(e, pk, pkColumn)).append("\n");
         for (FieldSpec f : MyBatisSql.fields(e)) {
             if (f != pk && MyBatisSql.isValue(e, f)) {
                 x.append(I).append(I).append(result(e, f, MyBatisSql.column(f))).append("\n");
@@ -411,8 +411,11 @@ public class MyBatisMapperRules implements CodeRules {
             x.append(I).append(I).append("<association property=\"").append(jn.field.name())
              .append("\" javaType=\"").append(t.pkg("entity")).append('.').append(t.getName())
              .append("\" columnPrefix=\"").append(jn.prefix).append("\">\n");
-            x.append(I).append(I).append(I).append("<id property=\"").append(t.pkField().name())
-             .append("\" column=\"").append(MyBatisSql.column(t.pkField())).append("\"/>\n");
+            x.append(I)
+                    .append(I)
+                    .append(I)
+                    .append(id(t, t.pkField(), MyBatisSql.column(t.pkField())))
+                    .append("\n");
             for (FieldSpec tf : MyBatisSql.fields(t)) {
                 if (tf != t.pkField() && MyBatisSql.isValue(t, tf)) {
                     x.append(I).append(I).append(I).append(result(t, tf, MyBatisSql.column(tf))).append("\n");
@@ -426,11 +429,26 @@ public class MyBatisMapperRules implements CodeRules {
                     // A relation of the joined row: its key, which is a column of that row.
                     EntitySpec tt = t.related(tf.coreItemType());
                     if (tt == null || tt.pkField() == null) continue;
-                    x.append(I).append(I).append(I).append("<association property=\"").append(tf.name())
-                     .append("\" javaType=\"").append(tt.pkg("entity")).append('.').append(tt.getName()).append("\">\n")
-                     .append(I).append(I).append(I).append(I).append("<id property=\"").append(tt.pkField().name())
-                     .append("\" column=\"").append(MyBatisSql.keyColumn(t, tf, tt)).append("\"/>\n")
-                     .append(I).append(I).append(I).append("</association>\n");
+                    x.append(I)
+                            .append(I)
+                            .append(I)
+                            .append("<association property=\"")
+                            .append(tf.name())
+                            .append("\" javaType=\"")
+                            .append(tt.pkg("entity"))
+                            .append('.')
+                            .append(tt.getName())
+                            .append("\">\n")
+                            .append(I)
+                            .append(I)
+                            .append(I)
+                            .append(I)
+                            .append(id(tt, tt.pkField(), MyBatisSql.keyColumn(t, tf, tt)))
+                            .append("\n")
+                            .append(I)
+                            .append(I)
+                            .append(I)
+                            .append("</association>\n");
                 }
             }
             x.append(I).append(I).append("</association>\n");
@@ -483,7 +501,7 @@ public class MyBatisMapperRules implements CodeRules {
         }
 
         String select = "SELECT <include refid=\"columns\"/> FROM <include refid=\"from\"/>";
-        String pkParam = "#{id," + "jdbcType=" + MyBatisSql.paramJdbcType(e, pk) + "}";
+        String pkParam = param(e, pk, "id");
         // @deleted: a row deleted is kept, and no read of the row's own statements sees it.
         SoftDelete.check(e);
         boolean kept = SoftDelete.applies(e);
@@ -546,7 +564,6 @@ public class MyBatisMapperRules implements CodeRules {
         for (FieldSpec back : inbound(e)) {
             EntitySpec root = e.related(back.coreItemType());
             String fk = MyBatisSql.keyColumn(e, back, root);
-            String keyJdbc = MyBatisSql.paramJdbcType(root, root.pkField());
             String by = RuleText.capital(back.name());
             statement(
                     x,
@@ -554,9 +571,10 @@ public class MyBatisMapperRules implements CodeRules {
                     "findAllBy" + by + "In",
                     "resultMap=\"row\"",
                     select + " WHERE " + MyBatisSql.ROOT + "." + fk
-                            + " IN <foreach collection=\"keys\" item=\"k\" open=\"(\" separator=\",\" close=\")\">#{k,jdbcType="
-                            + keyJdbc + "}</foreach>" + live + " ORDER BY " + MyBatisSql.ROOT + "." + pkColumn);
-            String byKey = fk + " = #{key,jdbcType=" + keyJdbc + "}";
+                            + " IN <foreach collection=\"keys\" item=\"k\" open=\"(\" separator=\",\" close=\")\">"
+                            + param(root, root.pkField(), "k") + "</foreach>" + live + " ORDER BY " + MyBatisSql.ROOT
+                            + "." + pkColumn);
+            String byKey = fk + " = " + param(root, root.pkField(), "key");
             if (kept) {
                 statement(x, "update", "deleteAllBy" + by, "", SoftDelete.update(e, byKey));
             } else {
@@ -1055,11 +1073,34 @@ public class MyBatisMapperRules implements CodeRules {
         return sb.toString();
     }
 
-    /** A result mapping of a value column; an enum, Money or Quantity is read through its handler. */
+    /** A result mapping of a value column. */
     private static String result(EntitySpec e, FieldSpec f, String column) {
-        StringBuilder sb = new StringBuilder("<result property=\"").append(f.name()).append("\" column=\"").append(column).append('"');
+        return "<result" + mapping(e, f, column);
+    }
+
+    /** The mapping of a key's column, of the row or of one it names: read as any other column of that type. */
+    private static String id(EntitySpec e, FieldSpec key, String column) {
+        return "<id" + mapping(e, key, column);
+    }
+
+    /**
+     * How a column's value is read; {@link #param} is how it is bound. An enum, Money, Quantity or an encrypted value
+     * goes through its handler both ways: a statement that names such a column asks the two, and writes no
+     * {@code #{x,jdbcType=...}} of its own - the key of an enumeration kept by its code was written as WOD and looked
+     * for as WOOD.
+     */
+    private static String mapping(EntitySpec e, FieldSpec f, String column) {
+        StringBuilder sb = new StringBuilder(" property=\"")
+                .append(f.name())
+                .append("\" column=\"")
+                .append(column)
+                .append('"');
         if (MyBatisSql.isEnum(e, f)) {
-            sb.append(" javaType=\"").append(enumType(e, f)).append("\" typeHandler=\"").append(MyBatisSql.ENUM_HANDLER).append('"');
+            sb.append(" javaType=\"")
+                    .append(enumType(e, f))
+                    .append("\" typeHandler=\"")
+                    .append(MyBatisSql.ENUM_HANDLER)
+                    .append('"');
         } else if (MyBatisSql.typeHandler(e, f) != null) {
             sb.append(" typeHandler=\"").append(MyBatisSql.typeHandler(e, f)).append('"');
         }
