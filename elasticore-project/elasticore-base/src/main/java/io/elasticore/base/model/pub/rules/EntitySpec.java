@@ -2121,6 +2121,30 @@ public final class EntitySpec {
         return indexes;
     }
 
+    /** The entity whose table this one's rows lie in, a subclass of it with no table of its own; null for any other. */
+    private String tableOf;
+
+    public EntitySpec tableOf(String root) {
+        this.tableOf = root;
+        return this;
+    }
+
+    public String tableOf() {
+        return tableOf;
+    }
+
+    /** The indexes of such subclasses: they are the root's table's, and are said on it. */
+    private final java.util.List<IndexSpec> subclassIndexes = new ArrayList<IndexSpec>();
+
+    public EntitySpec subclassIndex(String name, String columnList, String unique) {
+        subclassIndexes.add(new IndexSpec(name, columnList, unique));
+        return this;
+    }
+
+    public java.util.List<IndexSpec> subclassIndexes() {
+        return subclassIndexes;
+    }
+
     /** Table schema from the entity @schema meta or the env.yml tableSchema config. */
     public EntitySpec schema(String schema) {
         this.schema = schema;

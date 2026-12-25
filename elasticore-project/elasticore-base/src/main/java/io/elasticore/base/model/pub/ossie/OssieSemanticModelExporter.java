@@ -127,6 +127,15 @@ public final class OssieSemanticModelExporter {
     /** What the export says of the model, in its order: printed with the file, counted by elcoreValidate. */
     private final List<String> warnings = new ArrayList<String>();
 
+    /** Whether the domain being read keeps an enumeration without a code by its name: JPA alone has an ordinal. */
+    private boolean byName;
+
+    private void read(Unit u) {
+        ctx = u.ctx;
+        model = u.model;
+        byName = RulesConfig.persistenceOfMode(u.model.getConfig("mode", "jpa")) != RulesConfig.Persistence.JPA;
+    }
+
     private OssieSemanticModelExporter() {
     }
 
@@ -263,8 +272,7 @@ public final class OssieSemanticModelExporter {
         // The datasets first, into their own text: the instructions say whether any column was marked @sensitive.
         List<Written> written = new ArrayList<Written>();
         for (Unit u : units) {
-            ctx = u.ctx;
-            model = u.model;
+            read(u);
             written.add(dataset(u));
         }
 
@@ -1002,7 +1010,7 @@ public final class OssieSemanticModelExporter {
         boolean integerDivision = formula != null && dividesIntegers(formula, integerColumns);
         b.append(integerDivision ? opaque("        ", expression) : expression("        ", expression));
 
-        EnumStorage stored = en == null ? null : storage(f, en);
+        EnumStorage stored = en == null ? null : storage(f, en, byName);
         String type = stored != null ? stored.datatype : ossieType(f);
         if (type != null) b.append("        datatype: ").append(type).append('\n');
 
@@ -1255,7 +1263,7 @@ public final class OssieSemanticModelExporter {
         for (final Unit u : byDomain.values()) {
             Map<String, String> declared = u.model.getMetrics();
             if (declared == null || declared.isEmpty()) continue;
-            ctx = u.ctx;
+            read(u);
             OssieMetrics reader = new OssieMetrics(modelOf(u));
             for (Map.Entry<String, String> d : declared.entrySet()) {
                 OssieMetrics.Metric m = reader.read(d.getKey(), d.getValue());
@@ -1372,13 +1380,13 @@ public final class OssieSemanticModelExporter {
                 Field f = field(entity, field);
                 if (f == null) return null;
                 EnumModel en = enumOf(f);
-                return en != null ? storage(f, en).datatype : ossieType(f);
+                return en != null ? storage(f, en, byName).datatype : ossieType(f);
             }
 
             public String enumLiteral(String entity, String field, String constant) {
                 Field f = field(entity, field);
                 EnumModel en = f == null ? null : enumOf(f);
-                return en == null ? null : storage(f, en).literal.get(constant);
+                return en == null ? null : storage(f, en, byName).literal.get(constant);
             }
 
             public boolean isEnum(String entity, String field) {
@@ -1414,7 +1422,7 @@ public final class OssieSemanticModelExporter {
     /**
      * How an enum field is stored, as the generated entity maps it: by its
      * @db code (a converter), by its name (@jpa:Enumerated(EnumType.STRING)),
-     * or - neither said - by its ordinal, JPA's default.
+     * or - neither said - by its ordinal, JPA's default. MyBatis stores the name where there is no code.
      */
     private static final class EnumStorage {
         String datatype;
@@ -1446,7 +1454,7 @@ public final class OssieSemanticModelExporter {
         }
     }
 
-    private static EnumStorage storage(Field f, EnumModel en) {
+    private static EnumStorage storage(Field f, EnumModel en, boolean named) {
         EnumStorage s = new EnumStorage();
         List<Field> enumFields = en.getFieldItems().getItemList();
         String db = en.getMetaInfo().getMetaAnnotationValue("db");
@@ -1458,7 +1466,10 @@ public final class OssieSemanticModelExporter {
             else if (labelAt < 0 && (n.equalsIgnoreCase("label") || n.equalsIgnoreCase("name") || n.equalsIgnoreCase("desc"))) labelAt = i;
         }
         String enumerated = f.getAnnotationValue("jpa:Enumerated", "jpa:enumerated");
-        boolean byName = codeAt < 0 && enumerated != null && enumerated.toUpperCase().contains("STRING");
+        boolean byName = codeAt < 0
+                && (named
+                        || (enumerated != null
+                                && enumerated.toUpperCase(java.util.Locale.ROOT).contains("STRING")));
         s.datatype = codeAt >= 0 ? ossieType(enumFields.get(codeAt)) : byName ? "String" : "Integer";
         boolean text = "String".equals(s.datatype);
         if (en.getEnumConstantItems() == null) return s;

@@ -1007,6 +1007,7 @@ public final class SourceCode {
         REMOVAL_WARNED.clear();
         DSL_WARNED.clear();
         DeclarationText.resetWarnings();
+        io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.resetWarnings();
     }
 
     private static final java.util.Set<String> DSL_WARNED =

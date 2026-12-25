@@ -661,6 +661,7 @@ public final class SpecFactory {
                         props.getProperty("unique"));
             }
         }
+        teachSubclassTable(spec, entity, model);
         // The blind index of an encrypted field (prepareEncrypt) is what its search reads: indexed.
         // Those of a plain @abstract parent too: it has no table, and its columns are in this one's.
         if (!isFrame(entity)) {
@@ -3965,6 +3966,58 @@ public final class SpecFactory {
             parent = parentOf(above, model);
         }
         return null;
+    }
+
+    /** An entity that extends one with a table, over JPA: its rows lie there, and the indexes it asks for are on it. */
+    private static void teachSubclassTable(EntitySpec spec, Entity entity, ECoreModel model) {
+        if (io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"))
+                != io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA) return;
+        spec.tableOf(tableRootOf(entity, model));
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity below = all.get(i);
+            if (!spec.getName().equals(tableRootOf(below, model))) continue;
+            io.elasticore.base.model.core.Annotation index = below.getMetaInfo().getMetaAnnotation("index");
+            if (index == null || index.getSiblings() == null) continue;
+            for (io.elasticore.base.model.core.Annotation one : index.getSiblings()) {
+                java.util.Properties said = one.getProperties();
+                if (said == null) continue;
+                spec.subclassIndex(
+                        said.getProperty("name"), said.getProperty("columnList"), said.getProperty("unique"));
+            }
+        }
+    }
+
+    /**
+     * The uppermost entity above one, when the rows of both lie in its table: JPA's SINGLE_TABLE, which is what a
+     * hierarchy has that says no other. Null for an entity with a table of its own, and for a @rollup, which says it.
+     */
+    private static String tableRootOf(Entity entity, ECoreModel model) {
+        if (entity.getMetaInfo() == null
+                || entity.getMetaInfo().hasMetaAnnotation("rollup")
+                || entity.getMetaInfo().hasMetaAnnotation("embeddable")
+                || isFrame(entity)) return null;
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        Entity root = null;
+        String parent = parentOf(entity, model);
+        while (parent != null && seen.add(parent)) {
+            Entity above = model.getEntityModels().findByName(parent);
+            if (above == null) above = globalEntity(parent);
+            if (above == null) break;
+            if (!isFrame(above)) root = above;
+            parent = parentOf(above, model);
+        }
+        if (root == null) return null;
+        java.util.Map<String, io.elasticore.base.model.core.Annotation> said =
+                root.getMetaInfo().getMetaAnnotationMap();
+        if (said != null) {
+            for (java.util.Map.Entry<String, io.elasticore.base.model.core.Annotation> en : said.entrySet()) {
+                if (!en.getKey().contains("jpa:") && !en.getKey().contains("entity:")) continue;
+                String line = String.valueOf(en.getValue());
+                if (line.contains("JOINED") || line.contains("TABLE_PER_CLASS")) return null;
+            }
+        }
+        return root.getIdentity().getName();
     }
 
     /**

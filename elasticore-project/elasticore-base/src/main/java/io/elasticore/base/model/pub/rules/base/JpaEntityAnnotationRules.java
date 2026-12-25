@@ -43,6 +43,15 @@ public class JpaEntityAnnotationRules implements CodeRules {
         new JpaEntityAnnotationRules().classAnnotations(e);
     }
 
+    /** The entities whose @table was said to be unused: a split entity's annotations are written twice. */
+    private static final java.util.Set<String> SAID_TABLE =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /** Forgets what was said, for the next run of a JVM. */
+    public static void resetWarnings() {
+        SAID_TABLE.clear();
+    }
+
     /** Persistence class annotations by entity kind (entity/abstract/embeddable). */
     @Rule(value = "v3-class-annotations", order = 5)
     void classAnnotations(EntitySpec e) {
@@ -100,8 +109,21 @@ public class JpaEntityAnnotationRules implements CodeRules {
             if (value == null) value = e.metaValue("rolluptarget");
             if (value == null || value.trim().isEmpty()) value = e.getName();
             c.ensureClassAnnotation(AnnoCode.of("jakarta.persistence.DiscriminatorValue").value(value.trim()));
-        } else {
+        } else if (e.tableOf() == null) {
             classTable(c, e);
+        } else if (e.metaValue("table") != null && SAID_TABLE.add(e.domainClassName() + "." + e.getName())) {
+            io.elasticore.base.util.ConsoleLog.storeLog(
+                    "DSL_WARN",
+                    String.format(
+                            "[%s] %s: @table(%s) is not used - the rows of an entity that extends %s lie in %s's table. Take it"
+                                    + " out, or give each a table of its own with"
+                                    + " @jpa:Inheritance(strategy=InheritanceType.JOINED) on %s",
+                            e.domainClassName(),
+                            e.getName(),
+                            e.metaValue("table"),
+                            e.tableOf(),
+                            e.tableOf(),
+                            e.tableOf()));
         }
 
         if (e.hasMeta("immutable")) {
@@ -177,7 +199,7 @@ public class JpaEntityAnnotationRules implements CodeRules {
         if (e.schema() != null && !e.schema().isEmpty()) {
             table.val("schema", e.schema());
         }
-        if (!e.indexes().isEmpty()) {
+        if (!e.indexes().isEmpty() || !e.subclassIndexes().isEmpty()) {
             // A named array parameter: braced in Java, bracketed in Kotlin.
             boolean kt = ctx(e).syntax() == Syntax.KOTLIN;
             table.valRaw("indexes", kt ? "[%s]" : "{%s}", renderIndexes(e));
@@ -189,7 +211,8 @@ public class JpaEntityAnnotationRules implements CodeRules {
     /** Index list for the clean mode: simple names, one entry per line. */
     private String renderIndexes(EntitySpec e) {
         StringBuilder sb = new StringBuilder();
-        List<EntitySpec.IndexSpec> list = e.indexes();
+        List<EntitySpec.IndexSpec> list = new java.util.ArrayList<EntitySpec.IndexSpec>(e.indexes());
+        list.addAll(e.subclassIndexes());
         for (int i = 0; i < list.size(); i++) {
             EntitySpec.IndexSpec idx = list.get(i);
             StringBuilder attrs = new StringBuilder();

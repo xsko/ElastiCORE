@@ -1090,8 +1090,10 @@ public class SignInAndReferencesTest {
             assertFalse(tape.contains("@Table"), project + ": " + tape);
             assertTrue(tape.contains("@DiscriminatorValue(\"TAPE\")"), project + ": " + tape);
             assertTrue(found(project, "SeItem" + ext).contains("@Table(name = \"se_item\")"), project.toString());
-            // Not rolled up: a table of its own.
-            assertTrue((found(project, "SeDiscBase" + ext) + found(project, "SeDisc" + ext)).contains("@Table("),
+            // Not rolled up: its rows are in the parent's table all the same, and Hibernate refuses to start on an
+            // annotation that names another (SubclassTableTest).
+            assertFalse(
+                    (found(project, "SeDiscBase" + ext) + found(project, "SeDisc" + ext)).contains("@Table("),
                     project.toString());
         }
     }
