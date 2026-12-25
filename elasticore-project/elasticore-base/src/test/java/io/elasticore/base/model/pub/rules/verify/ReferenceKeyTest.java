@@ -163,21 +163,4 @@ public class ReferenceKeyTest {
         }
         GeneratedProject.of("layered", "java", "mybatis", "3", "", layered).close();
     }
-
-    /** toSpec has names of its own, which a searched field may have too. */
-    @Test
-    public void aSearchedFieldCalledAsToSpecCallsSomething() throws Exception {
-        String model = MODEL.replace(
-                "      country: string(20)\n",
-                "      country: string(20)\n      c: int @s(eq)\n      sp: string(5) @s(eq)\n");
-        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", model)) {
-            String mapper = p.file("CrmMapper");
-            assertTrue(mapper.contains("Integer c_ = searchDTO.getC();"), mapper);
-            assertTrue(mapper.contains("c.equal(r.get(\"c\"),c_)"), mapper);
-            assertTrue(mapper.contains("String sp_ = searchDTO.getSp();"), mapper);
-            assertTrue(
-                    mapper.contains("String country") || mapper.contains("\"country\""),
-                    "any other is called as it was");
-        }
-    }
 }

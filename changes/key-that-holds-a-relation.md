@@ -24,13 +24,10 @@
   `[shop] Note.line: Line is keyed by 2 fields, and a request cannot point at such a row: what it sends for line is not written. Keep the key in fields of Note's own in its place (lineBillId: long, lineSeq: int), or set it in your service.`
 - When upgrading: `elcoreValidate -Pstrict` fails on a DSL warning, and so on this one.
 
-#### A searched field may be called `c`, `r`, `q` or `sp`
-- What happened, over JPA: `toSpec` read it into a variable of that name beside its own: `variable c is already defined in method toSpec`. Now the variable is `c_`; the property and the column stay.
-
 #### Upgrading, and what was checked
 - When upgrading: the key class of an entity with a relation in its composite key changes its type, and code that makes one hands over the key (`new LineIdentity(bill.getBillId(), 1)`). No row has to change. In Java the
   code of 3.0.261221 and 3.1.0-rc5 saved none (Hibernate 6.4 and 6.6: `BasicTypeImpl cannot be cast to class EntityType`, or `attempted to assign id from null one-to-one property`). There a table Hibernate made is empty and has the extra
   column, which is `NOT NULL`, and the key as `varbinary`: drop the table, and what refers to it, and let it be made again - before the statements for a key that is an enumeration, where it has one. In Kotlin the rows of a member keyed by its root were saved, and they are read as they are. The code 2.x generates does not change.
 - Checked: `KeyKindsTest.aRelationInACompositeKey`, `EntityChecksTest`; `elasticore-behavior` `InheritanceTest.aRelationInAKey`; relations of relations, and one to a key of an enumeration, started on H2 with Hibernate's tables beside the DDL's. `ReferenceKeyTest`: the order with the
   reference first, in the middle and last, Java, Kotlin and the client; `elasticore-behavior` `ReferenceKeyTest` makes, reads, changes and deletes two rows whose keys have the same numbers the other way round, over HTTP.
-- Files: `JpaIdentityRules.java`, `KotlinIdentityFileRules.java`, `JpaSchemaReader.java`, `EntityChecks.java`, `SpecFactory.java`, `EntitySpec.java`, `RulesGenRunner.java`, `IdReferences.java`, `Entity.java`, `Field.java`, `Items.java`, `MapperSpecRules.java`, `MyBatisTables.java`, `DdlRun.java`; annotation guide 8.3, DSL guide 10.3 (en and ko).
+- Files: `JpaIdentityRules.java`, `KotlinIdentityFileRules.java`, `JpaSchemaReader.java`, `EntityChecks.java`, `SpecFactory.java`, `EntitySpec.java`, `RulesGenRunner.java`, `IdReferences.java`, `Entity.java`, `Field.java`, `Items.java`, `MyBatisTables.java`, `DdlRun.java`; annotation guide 8.3, DSL guide 10.3 (en and ko).
