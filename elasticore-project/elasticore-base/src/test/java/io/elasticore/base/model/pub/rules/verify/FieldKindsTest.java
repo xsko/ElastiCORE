@@ -43,6 +43,25 @@ public class FieldKindsTest {
     }
 
     @Test
+    @DisplayName("MyBatis: a searched field called by a word of OGNL is read by index in a test, a bind and a list")
+    public void aSearchedFieldCalledAsOgnlSays() throws Exception {
+        String model = thing(
+                "@editable @expose(20)",
+                "in: int @s(eq) @column(in_count)",
+                "not: string(20) @s(like) @column(not_text)",
+                "gt: string(20) @s(eq) @column(gt_text)",
+                "inner: int @s(eq)");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "mybatis", "", model)) {
+            String xml = p.named("ThingRepository.xml");
+            has(xml, "<if test=\"s['in'] != null\">AND t.in_count = #{s.in,jdbcType=INTEGER}</if>", "eq");
+            has(xml, "<if test=\"@io.elasticore.springboot3.mapper.Words@hasText(s['not'])\">", "like");
+            has(xml, "Rows@like(s['not'].trim(), ", "like");
+            has(xml, "<if test=\"s.inner != null\">", "no word");
+            assertFalse(xml.matches("(?s).*(test|value|collection)=\"[^\"]*\\bs\\.(in|not|gt)\\b.*"), xml);
+        }
+    }
+
+    @Test
     @DisplayName("an event compares its own o and other, and has one occurredOn")
     public void anEventOfFieldsCalledAsItsOwn() throws Exception {
         String model = thing(

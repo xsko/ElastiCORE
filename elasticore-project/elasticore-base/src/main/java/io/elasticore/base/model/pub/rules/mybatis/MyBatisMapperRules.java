@@ -1121,10 +1121,40 @@ public class MyBatisMapperRules implements CodeRules {
         return out;
     }
 
+    /** The words of OGNL, which reads the XML's tests and binds: s.in is no expression to it. */
+    private static final java.util.Set<String> OGNL_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "in",
+            "not",
+            "or",
+            "and",
+            "eq",
+            "neq",
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "shl",
+            "shr",
+            "ushr",
+            "xor",
+            "band",
+            "bor",
+            "new",
+            "instanceof",
+            "true",
+            "false",
+            "null"));
+
+    /** A property of the search as a test or a bind reads it: s.title, and s['in'] for one called by a word of OGNL. */
+    private static String read(String property) {
+        return OGNL_WORDS.contains(property) ? "s['" + property + "']" : "s." + property;
+    }
+
     /** One condition of the WHERE clause, applied when its property has a value. */
     private static String condition(String[] cond, Path path, String bind) {
         String op = cond[0];
         String prop = "s." + cond[2];
+        String read = read(cond[2]);
         String column = path.column;
         boolean text = "String".equals(RuleText.simpleName(cond[3]));
         String I4 = I + I + I + I;
@@ -1142,11 +1172,11 @@ public class MyBatisMapperRules implements CodeRules {
             // @searchFlag: absent asks nothing, true the condition, false its pair. A boolean column is compared
             // with a bound Boolean, which every database reads: Oracle and SQL Server have no TRUE.
             String flag = MyBatisSearchRules.flagCondition(op);
-            sb.append(I4).append("<if test=\"").append(prop).append(" != null\">");
+            sb.append(I4).append("<if test=\"").append(read).append(" != null\">");
             if (SearchFlags.IS_TRUE.equals(flag)) {
                 sb.append("AND ").append(column).append(" = #{").append(prop).append(",jdbcType=BOOLEAN}");
             } else if (SearchFlags.IS_FALSE.equals(flag)) {
-                sb.append(bindLike(bind, "!" + prop))
+                sb.append(bindLike(bind, "!" + read))
                         .append("AND ")
                         .append(column)
                         .append(" = #{")
@@ -1154,7 +1184,7 @@ public class MyBatisMapperRules implements CodeRules {
                         .append(",jdbcType=BOOLEAN}");
             } else {
                 sb.append("<choose><when test=\"")
-                        .append(prop)
+                        .append(read)
                         .append("\">AND ")
                         .append(flagSql(flag, column))
                         .append("</when><otherwise>AND ")
@@ -1171,8 +1201,8 @@ public class MyBatisMapperRules implements CodeRules {
             return sb.toString();
         }
         String test = "in".equals(op)
-                ? prop + " != null and " + prop + ".size() &gt; 0"
-                : text ? "@io.elasticore.springboot3.mapper.Words@hasText(" + prop + ")" : prop + " != null";
+                ? read + " != null and " + read + ".size() &gt; 0"
+                : text ? "@io.elasticore.springboot3.mapper.Words@hasText(" + read + ")" : read + " != null";
         sb.append(I4).append("<if test=\"").append(test).append("\">");
         String lower = "toLowerCase(@java.util.Locale@ROOT)";
         switch (op) {
@@ -1182,13 +1212,13 @@ public class MyBatisMapperRules implements CodeRules {
             case "lt": sb.append("AND ").append(column).append(" &lt; ").append(value); break;
             case "le": sb.append("AND ").append(column).append(" &lt;= ").append(value); break;
             case "like":
-                sb.append(textLike(bind, column, prop, "%", "%", false));
+                sb.append(textLike(bind, column, read, "%", "%", false));
                 break;
             case "ilike":
-                sb.append(textLike(bind, column, prop, "%", "%", true));
+                sb.append(textLike(bind, column, read, "%", "%", true));
                 break;
             case "ieq":
-                sb.append(bindLike(bind, prop + "." + lower))
+                sb.append(bindLike(bind, read + "." + lower))
                         .append("AND LOWER(")
                         .append(column)
                         .append(") = #{")
@@ -1201,7 +1231,7 @@ public class MyBatisMapperRules implements CodeRules {
                 sb.append(bindLike(
                                 bind,
                                 "@" + io.elasticore.base.model.pub.rules.base.EncryptRules.BIDX
-                                        + ("bidxdigits".equals(op) ? "@ofDigits(" : "@of(") + prop + ")"))
+                                        + ("bidxdigits".equals(op) ? "@ofDigits(" : "@of(") + read + ")"))
                         .append("AND ")
                         .append(column)
                         .append(" = #{")
@@ -1209,23 +1239,23 @@ public class MyBatisMapperRules implements CodeRules {
                         .append(",jdbcType=VARCHAR}");
                 break;
             case "prefix":
-                sb.append(textLike(bind, column, prop, "", "%", false));
+                sb.append(textLike(bind, column, read, "", "%", false));
                 break;
             case "iprefix":
-                sb.append(textLike(bind, column, prop, "", "%", true));
+                sb.append(textLike(bind, column, read, "", "%", true));
                 break;
             case "suffix":
-                sb.append(textLike(bind, column, prop, "%", "", false));
+                sb.append(textLike(bind, column, read, "%", "", false));
                 break;
             case "isuffix":
-                sb.append(textLike(bind, column, prop, "%", "", true));
+                sb.append(textLike(bind, column, read, "%", "", true));
                 break;
             case "in": {
                 String item = searchParam(path, path.leaf != null ? path.leaf.typeName() : cond[3], "v");
                 sb.append("AND ")
                         .append(column)
                         .append(" IN <foreach collection=\"")
-                        .append(prop)
+                        .append(read)
                         .append("\" item=\"v\" open=\"(\" separator=\",\" close=\")\">")
                         .append(item)
                         .append("</foreach>");
@@ -1237,9 +1267,9 @@ public class MyBatisMapperRules implements CodeRules {
                     sb.append("AND ").append(column).append(" LIKE ").append(value);
                 } else if (text) {
                     sb.append("<choose><when test=\"")
-                            .append(prop)
+                            .append(read)
                             .append(".startsWith('%') or ")
-                            .append(prop)
+                            .append(read)
                             .append(".endsWith('%')\">AND ")
                             .append(column)
                             .append(" LIKE ")
@@ -1321,7 +1351,7 @@ public class MyBatisMapperRules implements CodeRules {
     // The paths are non-empty and trimmed (SearchDtoBaseRules.wordsOf): split as they are.
     @SuppressWarnings("StringSplitter")
     private static String words(EntitySpec e, List<Join> joins, String[] cond, String bind) {
-        String prop = "s." + cond[2];
+        String read = read(cond[2]);
         String item = bind + "w";
         StringBuilder any = new StringBuilder();
         int n = 0;
@@ -1331,8 +1361,8 @@ public class MyBatisMapperRules implements CodeRules {
             if (any.length() > 0) any.append(" OR ");
             any.append(term);
         }
-        return I + I + I + I + "<if test=\"" + prop + " != null\">"
-                + bindLike(bind, "@io.elasticore.springboot3.mybatis.Rows@words(" + prop + ", _databaseId)")
+        return I + I + I + I + "<if test=\"" + read + " != null\">"
+                + bindLike(bind, "@io.elasticore.springboot3.mybatis.Rows@words(" + read + ", _databaseId)")
                 + "<foreach collection=\"" + bind + "\" item=\"" + item + "\">AND (" + any + ")</foreach></if>\n";
     }
 
