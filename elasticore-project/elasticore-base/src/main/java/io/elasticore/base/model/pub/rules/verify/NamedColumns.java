@@ -480,7 +480,12 @@ final class NamedColumns {
     private static void taken(Field f, Map<String, String> now) {
         if (f.getTypeInfo() == null || !inOneColumn(f)) return;
         String column = f.getDbColumnName() == null ? f.getName() : f.getDbColumnName();
-        now.remove(MyBatisSql.springName(column).toLowerCase(Locale.ROOT));
+        // Both ways an index may spell it: gradeCode, and the grade_code it is in the table.
+        for (String spelled : new String[] {column, MyBatisSql.springName(column)}) {
+            String key = spelled.toLowerCase(Locale.ROOT);
+            // Its own column under another spelling is no other's: gradeCode @column(GRADECODE).
+            if (!column.equals(now.get(key))) now.remove(key);
+        }
     }
 
     private static <T> T component(String type, Class<T> kind) {

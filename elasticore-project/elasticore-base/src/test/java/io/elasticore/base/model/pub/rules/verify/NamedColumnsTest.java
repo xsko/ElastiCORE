@@ -228,6 +228,31 @@ public class NamedColumnsTest {
     }
 
     @Test
+    @DisplayName(
+            "however the index spells it: gradeCode is the column another field names so, not the field called gradeCode")
+    public void theOldNameSpelledAsAProperty() throws Exception {
+        String model = ENUMS + "entity:\n  Note:\n"
+                + "    meta: entity @expose(20) @Index(name=\"ix_grade\", columnList=\"SPELLED\")"
+                + " @Index(name=\"ix_own\", columnList=\"sideCode\")\n    fields:\n"
+                + "      noteId: long @id @sequence\n"
+                + "      level: string(24) @column(gradeCode)\n"
+                + "      gradeCode: UserRole @column(level)\n"
+                + "      sideCode: UserRole @column(SIDECODE)\n";
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String spelled : new String[] {"gradeCode", "grade_code"}) {
+                try (GeneratedProject p =
+                        GeneratedProject.ok("layered", "java", mode, "", model.replace("SPELLED", spelled))) {
+                    String ddl = p.named("schema-h2.sql");
+                    assertTrue(ddl.contains("    grade_code VARCHAR(24)"), mode + "\n" + ddl);
+                    assertTrue(ddl.contains("INDEX ix_grade ON note (grade_code)"), mode + spelled + "\n" + ddl);
+                    assertTrue(ddl.contains("INDEX ix_own ON note (sidecode)"), mode + "\n" + ddl);
+                }
+            }
+        }
+    }
+
+    @Test
     @DisplayName("an index on a field without a name of its own stays that field's, beside a value's part of the name")
     public void theNameOfAnotherField() throws Exception {
         String model = ENUMS + "entity:\n  Seat:\n    meta: entity @embeddable\n    fields:\n"
