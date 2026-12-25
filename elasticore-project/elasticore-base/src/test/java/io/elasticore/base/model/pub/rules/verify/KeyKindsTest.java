@@ -144,6 +144,29 @@ public class KeyKindsTest {
     }
 
     @Test
+    @DisplayName("a key of an enumeration in the TypeScript client: imported, and the constant's name in the path")
+    public void theClientOfAnEnumKey() throws Exception {
+        // The JSON has the code, or the name itself: the server reads the name in a path either way.
+        for (String model : new String[] {LEVELS, LEVELS.replace(" @json(code)", "")}) {
+            for (String mode : MODES) {
+                for (String architecture : ARCHITECTURES) {
+                    String at = mode + " " + architecture + "\n";
+                    try (GeneratedProject p = GeneratedProject.typescript(architecture, mode, model)) {
+                        String api = p.file("GradeApi");
+                        assertTrue(api.contains("import { Level } from './Level';"), at + api);
+                        assertFalse(api.contains("import type { Level }"), at + api);
+                        assertTrue(
+                                api.contains("seg((Object.keys(Level) as (keyof typeof Level)[])"
+                                        + ".find((k) => Level[k] === level) ?? level)"),
+                                at + api);
+                        assertFalse(api.contains("seg(level)"), at + api);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     @DisplayName(
             "a file that names another entity's enum key imports it: a row's it points at, its root's, its member's")
     public void anotherEntitysEnumKeyIsImported() throws Exception {

@@ -17,6 +17,7 @@
   now and is the constant's name in both directions, as it was already in a member's `_id` and in a reference to the row. Any other field of the enumeration has its code. The rows that are there stay as they are.
   This differs from JPA and MyBatis, where the key's column has the code: Spring Data takes a converter for every field but the id.
 - The path takes the constant's name (`GET /api/shop/grade/HIGH`), as Spring MVC reads an enum, where the JSON has its code (`"H"`).
+- The TypeScript client of an entity whose key is an enumeration imports the enumeration (it named the type without importing it, so `tsc` stopped with "Cannot find name") and puts the name of the constant in the path, also where its value is the code.
 - Checked: `KeyKindsTest.anEnumKeyIsImported`, `anotherEntitysEnumKeyIsImported`; `anEnumKeyIsBoundAndReadAsItIsKept`, `anEnumKeyIsItsNameInADocument`; `AttributeValueConverterTest.anIdIsWrittenPastTheConverterAndAskedThroughIt`, with the mapping of Spring Data itself; `elasticore-behavior` `KindsTest.aKeyOfAnEnumeration`, `aMemberWithAKeyOfAnEnumeration`: such rows made, read,
   changed, found by the key and by the reference and deleted on H2, JPA and MyBatis, Java and Kotlin, layered and hexagonal.
 - **When upgrading**, over JPA: a member of an aggregate and an entity with neither `@expose` nor `@service` did compile and run on Spring Boot 3, so a database can have rows with the constant's number as the key, `0` for `WOD`: in a

@@ -130,7 +130,7 @@ public class TypeScriptApiRules implements CodeRules {
                 .var("apiBase", String.format("%s/%s/%s", e.apiPath(), e.domainName(), e.varName()));
 
         String idParams = idParameters(syntax, pks);
-        String idPath = idPath(pks);
+        String idPath = idPath(syntax, e, pks);
 
         java.util.Set<String> gone = excluded(e);
 
@@ -391,7 +391,7 @@ public class TypeScriptApiRules implements CodeRules {
             c.dontMake();
             return;
         }
-        c.var("importList", imports(syntax, dto, keyDto, srchDto, result, paged, e, uses));
+        c.var("importList", imports(syntax, dto, keyDto, srchDto, result, paged, e, pks, uses));
     }
 
     /** Which of the client's imports its functions read. */
@@ -463,12 +463,32 @@ public class TypeScriptApiRules implements CodeRules {
      * template literal: the skeletons are read by a substituting engine that
      * would take a "${...}" of its own.
      */
-    private String idPath(List<FieldSpec> pks) {
+    private String idPath(Syntax syntax, EntitySpec e, List<FieldSpec> pks) {
         StringBuilder sb = new StringBuilder();
         for (FieldSpec f : pks) {
-            sb.append(String.format(" + '/' + seg(%s)", f.name()));
+            sb.append(String.format(" + '/' + seg(%s)", inThePath(syntax, e, f)));
         }
         return sb.substring(3);
+    }
+
+    /**
+     * What a part of the key is in the path. The server reads an enumeration
+     * in a path by the constant's name, and this client holds what the JSON
+     * has: the value of the field the DSL marked @json, or the name itself. So
+     * the path gets the name of the constant that has the value - the same text
+     * where the JSON has the name.
+     */
+    private String inThePath(Syntax syntax, EntitySpec e, FieldSpec f) {
+        if (!enumeration(e, f)) return f.name();
+        String type = syntax.typeName(f.typeName());
+        return String.format(
+                "(Object.keys(%s) as (keyof typeof %s)[]).find((k) => %s[k] === %s) ?? %s",
+                type, type, type, f.name(), f.name());
+    }
+
+    /** Whether the field's type is an enumeration: a file of its own, which a file that names it imports. */
+    private static boolean enumeration(EntitySpec e, FieldSpec f) {
+        return e.isKnownEnum(f.typeName()) || e.enumSpec(f.typeName()) != null;
     }
 
     private String imports(
@@ -479,6 +499,7 @@ public class TypeScriptApiRules implements CodeRules {
             String result,
             boolean paged,
             EntitySpec e,
+            List<FieldSpec> pks,
             Uses uses) {
         Set<String> models = new LinkedHashSet<String>();
         if (uses.dto) models.add(dto);
@@ -516,6 +537,16 @@ public class TypeScriptApiRules implements CodeRules {
         for (EntitySpec.StateMachine machine : e.stateMachines()) {
             for (FieldSpec f : e.fields()) {
                 if (f.name().equals(machine.field())) states.add(syntax.typeName(f.typeName()));
+            }
+        }
+        // A key that is an enumeration is named by every function that takes the key (the ones that
+        // call seg): its type, and its constants, of which the path takes the name.
+        if (uses.seg) {
+            Set<String> seen = new LinkedHashSet<String>();
+            for (FieldSpec f : pks) {
+                String type = syntax.typeName(f.typeName());
+                if (!enumeration(e, f) || models.contains(type) || states.contains(type) || !seen.add(type)) continue;
+                sb.append(syntax.importLine(type)).append('\n');
             }
         }
         for (String s : states) {
