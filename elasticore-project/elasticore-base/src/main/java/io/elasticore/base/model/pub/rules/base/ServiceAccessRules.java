@@ -787,7 +787,7 @@ public class ServiceAccessRules implements CodeRules {
                     ? String.format(
                             "%sAccessPolicy.`as`(currentUser.id(), %s::class.javaObjectType)", RT, ktId(ownerType))
                     : String.format("%sAccessPolicy.as(currentUser.id(), %s.class)", RT, ownerType);
-            if (claimed == pk) {
+            if (ownerIsKey) {
                 // Keyed by its owner: a visitor has no identity to key it by.
                 if (kt) m.add("    if (!ACCESS.isAdmin(currentUser) && !currentUser.signedIn()) throw %sNotSignedInException(\"Sign in to create %s\")", RT, entity);
                 else m.add("    if (!ACCESS.isAdmin(currentUser) && !currentUser.signedIn()) throw new %sNotSignedInException(\"Sign in to create %s\");", RT, entity);

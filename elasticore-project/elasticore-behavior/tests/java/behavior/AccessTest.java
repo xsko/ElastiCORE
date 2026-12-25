@@ -43,6 +43,17 @@ class AccessTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a row keyed by its owner is made by whoever is signed in, and a visitor has no key to give it")
+    void aVisitorMakesNoRowKeyedByItsOwner() {
+        assertThat(post(VISITOR, "/shop/profile", of("holder", 7, "text", "x")).is(401).text()).contains("not-signed-in");
+        post(VISITOR, "/shop/profile", of("text", "x")).is(401);
+
+        post(user(7), "/shop/profile", of("holder", 8, "text", "mine")).is(200);
+        assertThat(stored.row("profile", "holder", 7L)).containsEntry("text", "mine");
+        assertThat(get(VISITOR, "/shop/profile/7").is(200).text()).contains("mine");
+    }
+
+    @Test
     @DisplayName("a guarded field the DTO leaves out is no request's to write, and the row is still its maker's")
     void whatTheDtoLeavesOutIsNotWritten() {
         long id = post(user(7), "/shop/locker", of("label", "a", "pin", "1234", "grade", "GOLD", "holder", 8)).is(200).id("lockerId");
