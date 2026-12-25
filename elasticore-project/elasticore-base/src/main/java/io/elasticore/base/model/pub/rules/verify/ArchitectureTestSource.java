@@ -245,13 +245,18 @@ final class ArchitectureTestSource {
                     join(domain), "\"org.springframework.web..\", \"jakarta.servlet..\""});
         }
         if (xmlMapping && !domain.isEmpty()) {
-            // Envers has no XML form, so an audited domain keeps its annotations.
+            // Envers has no XML form, so an audited domain keeps its annotations; nor has a key that is an enumeration.
             boolean audited = audited(model);
-            rules.add(new String[]{"domainNamesNoPersistence",
-                    "mapping: xml - the domain names no persistence technology; its mapping is META-INF/orm.xml."
-                            + (audited ? " Envers (@Audited) stays: it has no XML form." : ""),
-                    join(domain), "\"jakarta.persistence..\", \"javax.persistence..\", \"org.hibernate..\"",
-                    audited ? "envers" : ""});
+            boolean coded = EnumKeys.keptOnTheClass(model);
+            rules.add(new String[] {
+                "domainNamesNoPersistence",
+                "mapping: xml - the domain names no persistence technology; its mapping is META-INF/orm.xml."
+                        + (audited ? " Envers (@Audited) stays: it has no XML form." : "")
+                        + (coded ? CODED : ""),
+                join(domain),
+                "\"jakarta.persistence..\", \"javax.persistence..\", \"org.hibernate..\"",
+                (audited ? "envers " : "") + (coded ? "key" : "")
+            });
         }
         // The same words as before where nothing of the project's own was placed.
         String source = " * The hexagon's boundaries, checked on every build. The packages are the\n"
@@ -317,13 +322,15 @@ final class ArchitectureTestSource {
         }
         if (xmlMapping && !entities.isEmpty()) {
             boolean audited = audited(model);
+            boolean coded = EnumKeys.keptOnTheClass(model);
             rules.add(new String[] {
                 "domainNamesNoPersistence",
                 "mapping: xml - the entities name no persistence technology; their mapping is META-INF/orm.xml."
-                        + (audited ? " Envers (@Audited) stays: it has no XML form." : ""),
+                        + (audited ? " Envers (@Audited) stays: it has no XML form." : "")
+                        + (coded ? CODED : ""),
                 join(entities),
                 "\"jakarta.persistence..\", \"javax.persistence..\", \"org.hibernate..\"",
-                audited ? "envers" : ""
+                (audited ? "envers " : "") + (coded ? "key" : "")
             });
         }
         String doc = " * The layers, checked on every build: the web uses the services, the services\n"
@@ -403,18 +410,28 @@ final class ArchitectureTestSource {
         return s.toString();
     }
 
-    /** What the rule forbids depending on: the packages, less Envers where the domain is audited. */
+    private static final String CODED = " A key that is an enumeration stays annotated: an <id> takes no converter.";
+
+    /** What the rule forbids depending on: the packages, less Envers where the domain is audited, and the key's own words. */
     private static String should(String[] r) {
         if (r.length >= 5 && r[4].startsWith("except:")) {
             return "dependOnClassesThat(JavaClass.Predicates.resideInAnyPackage(" + r[3] + ")"
                     + ".and(DescribedPredicate.not(JavaClass.Predicates.resideInAnyPackage("
                     + r[4].substring("except:".length()) + "))))";
         }
-        if (r.length < 5 || !"envers".equals(r[4])) {
+        if (r.length < 5 || r[4].isEmpty()) {
             return "dependOnClassesThat().resideInAnyPackage(" + r[3] + ")";
         }
         return "dependOnClassesThat(JavaClass.Predicates.resideInAnyPackage(" + r[3] + ")"
-                + ".and(DescribedPredicate.not(JavaClass.Predicates.resideInAPackage(\"org.hibernate.envers..\"))))";
+                + (r[4].contains("envers")
+                        ? ".and(DescribedPredicate.not(JavaClass.Predicates.resideInAPackage(\"org.hibernate.envers..\")))"
+                        : "")
+                + (r[4].contains("key")
+                        ? ".and(DescribedPredicate.not(com.tngtech.archunit.core.domain.properties.HasName.Predicates"
+                                + ".nameMatching(\"jakarta[.]persistence[.](Id|Column|Convert)"
+                                + "|org[.]hibernate[.]annotations[.](Type|Parameter)\")))"
+                        : "")
+                + ")";
     }
 
     private static boolean audited(ECoreModel model) {

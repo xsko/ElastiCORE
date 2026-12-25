@@ -651,4 +651,47 @@ public class KeyKindsTest {
             assertFalse(p.failures.toString().contains("baseId: a generated value"), p.log);
         }
     }
+
+    /** With mapping: xml the domain names no persistence, but for such a key: the architecture test knows. */
+    @Test
+    public void theArchitectureTestLetsACodedKeyNameItsWords() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Metal:",
+                "    meta: entity",
+                "    fields:",
+                "      kind: Kind @id",
+                "enumeration:",
+                "  Kind:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(1)",
+                "    enum:",
+                "      A: a",
+                "");
+        String config = "    mapping: xml\n    archTest: true\n";
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String at = architecture + " " + language;
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", config, model)) {
+                    String test = architectureTest(p);
+                    assertTrue(test.contains("jakarta[.]persistence[.](Id|Column|Convert)"), at + test);
+                    assertTrue(test.contains("A key that is an enumeration stays annotated"), at + test);
+                }
+                // One kept by its number has a form in the file, and nothing changes.
+                String numbered = model.replace("enum @db(code)", "enum");
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", config, numbered)) {
+                    assertFalse(architectureTest(p).contains("jakarta[.]"), at);
+                }
+            }
+        }
+    }
+
+    private static String architectureTest(GeneratedProject p) throws Exception {
+        for (java.util.Map.Entry<String, String> f : p.files().entrySet())
+            if (f.getValue().contains("domainNamesNoPersistence") && f.getKey().startsWith("src/test/"))
+                return f.getValue();
+        throw new AssertionError("no architecture test in " + p.files().keySet());
+    }
 }

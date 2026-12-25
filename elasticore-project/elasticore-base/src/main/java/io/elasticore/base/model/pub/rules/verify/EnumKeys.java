@@ -75,6 +75,24 @@ final class EnumKeys {
         return out;
     }
 
+    /** Whether a class of the domain keeps its key's annotations with mapping: xml (OrmMapping): an enumeration with a code. */
+    static boolean keptOnTheClass(ECoreModel model) {
+        ECoreModelContext context = BaseECoreModelContext.getContext();
+        if (context == null
+                || RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) != RulesConfig.Persistence.JPA)
+            return false;
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            ListMap<String, Field> fields = all.get(i).getAllFieldListMap();
+            for (Field f : fields.getList()) {
+                if (!f.isPrimaryKey() && !f.hasAnnotation("pk") || f.getTypeInfo() == null) continue;
+                EnumModel type = context.findModelComponent(f.getTypeInfo().getCoreItemType(), EnumModel.class);
+                if (type != null && type.getMetaInfo().hasMetaAnnotation("db")) return true;
+            }
+        }
+        return false;
+    }
+
     /** The classes that may declare an entity's key: its own and its parents', and the generated half of each. */
     private static Set<String> classesOf(Entity e, ECoreModel model) {
         Set<String> out = new LinkedHashSet<String>();

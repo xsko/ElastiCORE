@@ -1791,6 +1791,7 @@ public final class RulesGenRunner {
             DdlRun run = new DdlRun(ddlParts, projectRoot, read, null);
             run.enumCodes(enumCodes);
             run.without(going);
+            run.leftOut(leftOut());
             io.elasticore.base.model.pub.rules.schema.EnumKeyCodes keys = run.enumKeys(keptByNumber);
             return keys.isEmpty() ? null : keys;
         } catch (IOException e) {
