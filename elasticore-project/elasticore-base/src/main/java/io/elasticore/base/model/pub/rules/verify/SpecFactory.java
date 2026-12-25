@@ -1455,6 +1455,7 @@ public final class SpecFactory {
                 // of them not at all, so neither names a package here - the
                 // same two the search rule drops.
                 if (fs.hasDsl("deferred") && fs.isEntityRef()) continue;
+                if (io.elasticore.base.model.pub.rules.base.SearchDtoBaseRules.leftOutBy2x(spec, fs)) continue;
                 if (fs.isList()
                         && !fs.isBaseItemType()
                         && !spec.isKnownEnum(fs.coreItemType())) continue;

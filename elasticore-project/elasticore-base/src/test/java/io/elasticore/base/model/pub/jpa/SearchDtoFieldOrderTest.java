@@ -4,6 +4,8 @@ import io.elasticore.base.extract.ModelExtractor;
 import io.elasticore.base.model.pub.rules.verify.CheckedRun;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -200,6 +202,57 @@ class SearchDtoFieldOrderTest {
         assertTrue(spec.contains("getCreatedBy()"), spec);
         assertFalse(spec.contains("getMemo()"), spec);
         assertEquals(toSpecOf(found(publisher, "SvcMapper.java"), "MasterServiceName"), spec);
+    }
+
+    /** An entity with a DTO of its own, and a search DTO the developer declares: 2.x searches by what says @search. */
+    @ParameterizedTest
+    @ValueSource(strings = {"@dto @expose(20)", "@dto", "@dto @service", "@expose(20)"})
+    void ruleEngineSearchesADeclaredSearchDtoAs2x(String meta, @TempDir Path tmp) throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Spot:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      city: string(30)",
+                "  Buyer:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      buyerId: long @id @sequence",
+                "  Handed:",
+                "    meta: entity @abstract @dto",
+                "    fields:",
+                "      memo: string(30)",
+                "      mark: string(9) @search(eq)",
+                "  Sale:",
+                "    meta: entity " + meta + " @extend(Handed)",
+                "    fields:",
+                "      saleId: long @id @sequence",
+                "      name: string(30)",
+                "      code: string(9) @search(eq)",
+                "      made: datetime",
+                "      buyer: Buyer @ManyToOne",
+                "      home: Spot @embedded(home)",
+                "");
+        String dto = String.join(
+                "\n",
+                "dto:",
+                "  SaleSrchDTO:",
+                "    meta: dto @searchable(entity=Sale,pageSize=20)",
+                "    fields:",
+                "      name: string(30) @search(like)",
+                "");
+        Path rules = rules(tmp.resolve("rules"), model, dto, RULES_V2);
+        Path publisher = extract(tmp.resolve("publisher"), model, dto);
+
+        String srch = found(rules, "SaleSrchDTO.java");
+        assertEquals(withoutStamp(found(publisher, "SaleSrchDTO.java")), withoutStamp(srch));
+        assertTrue(srch.contains("String name;") && srch.contains("String code;"), srch);
+        assertFalse(srch.contains(" made") || srch.contains(" buyer;") || srch.contains(" home;"), srch);
+
+        String spec = toSpecOf(found(rules, "SvcMapper.java"), "Sale");
+        assertTrue(spec.contains("getCode()"), spec);
+        assertEquals(toSpecOf(found(publisher, "SvcMapper.java"), "Sale"), spec);
     }
 
     @Test

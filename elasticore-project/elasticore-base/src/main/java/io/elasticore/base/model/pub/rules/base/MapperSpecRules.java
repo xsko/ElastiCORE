@@ -74,6 +74,7 @@ public class MapperSpecRules implements CodeRules {
         // The search DTO dropped it; the identity field carries the condition.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
+        if (c.compatible() && SearchDtoBaseRules.leftOutBy2x(e, f)) return;
         // A member's own list, which its entity's @dto marks for the search too: no property carries it.
         if (!c.compatible() && SearchDtoBaseRules.listOfRows(e, f)) return;
         // A @ref path that does not start at a field of the entity as written (issue 479): the 3.0 code

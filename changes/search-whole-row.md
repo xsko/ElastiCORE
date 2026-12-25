@@ -6,7 +6,7 @@
   - the entity, when it says `@dto`: the loader marks each of its fields as searched. So a declared `SaleSrchDTO` with one field stopped the build;
   - the entity, when the declared search DTO says `@expose`;
   - an `@abstract` parent, with no search DTO declared at all: a relation in the parent of an `@expose` entity was enough. (#581 did this for a value object alone.)
-- Now those search DTOs have neither, in Java and Kotlin, layered, ddd and hexagonal, and nothing is said. JPA, which compares a row with a row, keeps both, as in the 2.x-compatible output.
+- Now those search DTOs have neither, in Java and Kotlin, layered, ddd and hexagonal, and nothing is said. JPA, which compares a row with a row, keeps both.
 - What the model does ask for still stops the build - `@search` on the relation or the value, a field of the search DTO with it - and the message ends with what to write:
   `such as its key: declare buyerBuyerId in the search DTO with @search(eq) @ref(buyer.buyerId)`, or `such as a part of it: declare homeCity in the search DTO with @search(eq)
   @ref(home.city)`.
