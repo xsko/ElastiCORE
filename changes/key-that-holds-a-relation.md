@@ -16,6 +16,8 @@
 - Under ddd and hexagonal a reference to another aggregate's root is held by its id, and so it is in a key now: `vesselId` is the key, and `vessel` is there to read. Before, the read-only relation was, and no row could be saved. Such an entity may have `@expose`,
   `@service` and `@repository`. The id stands where the relation does in the model, in the key class, the path, the table's key and the TypeScript client: `GET /line/{billId}/{seq}`. No contract test is written for a key of several fields, as before; one of a
   single such key makes the row it refers to and sends its id.
+- A member keyed by its number and such a reference (`lineNo: int @id` beside `item: Item @id @ManyToOne`) is matched by both: one that stays in an update is changed where it stands and keeps what the server set. No entry said which it was before, so each was
+  inserted, or refused.
 - A reference to a root whose key is such a reference (`passport: Passport @ManyToOne`) is held by its id too, `passportBillId`. Before, the DTO showed it at most, and what a request sent was dropped with a 200.
 - Over MyBatis, with the DDL, an entity keyed by a relation that has no repository ended the build with a stack trace (`no column type for OTHER`). The build stops with a sentence now.
 

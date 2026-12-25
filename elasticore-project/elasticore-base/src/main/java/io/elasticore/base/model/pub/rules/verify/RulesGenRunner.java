@@ -2424,72 +2424,6 @@ public final class RulesGenRunner {
         }
     }
 
-    /**
-     * Says of a root with a behaviour class that a discriminator the DSL gives it by @jpa: is not read, or - once, where it
-     * goes to the class JPA reads in this run - what the rows made before need (JpaEntityAnnotationRules). The second is
-     * told by the files as they are before this run writes one: the superclass with the line, and a class that extends
-     * its entity.
-     */
-    private void sayDiscriminators(ECoreModel model) {
-        if (model.getNamespace("entity") == null || !saysDiscriminator(model)) return;
-        List<EntitySpec> specs = new ArrayList<EntitySpec>();
-        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
-        for (int i = 0; i < all.size(); i++) {
-            specs.add(SpecFactory.fromEntity(all.get(i), model, model.getInternalDomainName()));
-        }
-        for (EntitySpec root : specs) {
-            if (!io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(root) || root.entityAbove() != null)
-                continue;
-            List<EntitySpec> below = new ArrayList<EntitySpec>();
-            boolean there = false;
-            boolean stood = false;
-            for (EntitySpec e : specs) {
-                boolean extending = root.getName().equals(rootAbove(e));
-                if (!extending && e != root) continue;
-                if (extending) below.add(e);
-                there |= extending && entityOnDisk(model, e.getName()) != null;
-                String superclass =
-                        entityOnDisk(model, io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.baseName(e));
-                stood |= superclass != null && superclass.contains("@Discriminator");
-            }
-            String warning =
-                    io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.discriminatorsNotRead(root, below);
-            if (warning != null) io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(warning);
-            String superclass =
-                    entityOnDisk(model, io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.baseName(root));
-            String rows = !there || !stood || superclass == null
-                    ? null
-                    : io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.rowsToldApartAnew(
-                            root, superclass, below);
-            if (rows == null) continue;
-            io.elasticore.base.util.ConsoleLog.printWarn(rows);
-            notes.add(rows);
-        }
-    }
-
-    /** Whether an entity of the domain says @jpa:DiscriminatorColumn or @jpa:DiscriminatorValue. */
-    private static boolean saysDiscriminator(ECoreModel model) {
-        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
-        for (int i = 0; i < all.size(); i++) {
-            java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
-                    all.get(i).getMetaInfo().getMetaAnnotationMap();
-            if (meta == null) continue;
-            for (String name : meta.keySet()) {
-                if (name.toLowerCase(java.util.Locale.ROOT).contains(":discriminator")) return true;
-            }
-        }
-        return false;
-    }
-
-    /** The entity at the top of those with rows of their own above one, or null for none. */
-    private static String rootAbove(EntitySpec e) {
-        String root = null;
-        java.util.Set<String> seen = new java.util.HashSet<String>();
-        for (String above = e.entityAbove(); above != null && seen.add(above); above = e.entityAbove(above))
-            root = above;
-        return root;
-    }
-
     /** The class of the domain's entities as the last run left it, or null. */
     private String entityOnDisk(ECoreModel model, String className) {
         ArtifactTarget file = target(model.getNamespace("entity"), className);
@@ -2642,7 +2576,7 @@ public final class RulesGenRunner {
             // 2.x requires the nested object, which only the response fills.
             SpecFactory.referenceRequiredByKey(shaped);
             if ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.JPA) {
-                sayDiscriminators(model);
+                notes.addAll(Discriminators.said(model, name -> entityOnDisk(model, name)));
             }
             // Over MyBatis, a member of an aggregate the domain rules bound is
             // written by its root, whatever @service it declares - the rules
@@ -5161,12 +5095,7 @@ public final class RulesGenRunner {
 
         if ((v3 || kotlin) && !typescript) readBehaviorOverrides(spec, model);
         if ((v3 || kotlin) && !typescript) {
-            LanguageWords.methodsOf(
-                    spec,
-                    kotlin,
-                    shapes(io.elasticore.base.model.pub.rules.ddd.DddStateRules.class),
-                    shapes(io.elasticore.base.model.pub.rules.ddd.DddCommandRules.class),
-                    shapes(io.elasticore.base.model.pub.rules.ddd.DddFactoryRules.class));
+            LanguageWords.methodsOf(spec, kotlin, this::shapes);
         }
         if ((v3 || kotlin) && !typescript && spec.isAbstractEntity()) checkAbstractEntity(spec, name);
         // An @table that starts with the prefix gets it twice, as 2.x named it - right for a 2.x

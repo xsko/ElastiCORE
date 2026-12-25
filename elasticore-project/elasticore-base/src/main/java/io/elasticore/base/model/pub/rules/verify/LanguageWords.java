@@ -208,11 +208,11 @@ final class LanguageWords {
     /**
      * The methods written for an entity's moves, its commands and its factories.
      *
-     * @param moves     whether the rules write the moves of a root with a behaviour class
-     * @param commands  whether they write its commands
-     * @param factories whether they write what @factory names
+     * @param selected whether a rule set of the kind is among the run's: the one that writes the moves of a root with a
+     *     behaviour class, its commands, what @factory names
      */
-    static void methodsOf(EntitySpec e, boolean kotlin, boolean moves, boolean commands, boolean factories) {
+    static void methodsOf(EntitySpec e, boolean kotlin, java.util.function.Predicate<Class<?>> selected) {
+        boolean moves = selected.test(DddStateRules.class);
         LanguageWords words = new LanguageWords(e.domainName(), kotlin);
         Set<String> said = new HashSet<String>();
         for (EntitySpec.StateMachine lifecycle : e.stateMachines()) {
@@ -225,12 +225,12 @@ final class LanguageWords {
             }
         }
         // A command's parameters are the fields of its DTO, said with the DTOs.
-        if (commands && DddCommandRules.serves(e)) {
+        if (selected.test(DddCommandRules.class) && DddCommandRules.serves(e)) {
             for (EntitySpec.CommandSpec command : e.commands()) {
                 if (said.add(command.name())) words.name(e.getName(), command.name(), "no command", "");
             }
         }
-        if (!factories) return;
+        if (!selected.test(DddFactoryRules.class)) return;
         for (String factory : DddFactoryRules.declaredFactories(e)) {
             words.name(e.getName() + " @factory(" + e.metaValue("factory") + ")", factory, "no method", "");
         }

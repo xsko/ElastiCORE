@@ -133,10 +133,12 @@ public class MembersByKeyTest {
         memberOf = memberOf(mapper(owned), "Line");
         assertTrue(memberOf.contains("held.takeOnce(\"Line\", m->m.getLineNo(), from.getLineNo())"), memberOf);
 
-        // Another aggregate's row in the key: no entry says which member it is, so each is inserted - or refused.
+        // Another aggregate's row in the key is there by its id, and an entry says that too.
         memberOf = memberOf(mapper(line("      lineNo: int @id\n      item: Item @ManyToOne @id\n")), "Line");
-        assertFalse(memberOf.contains("held.take"), memberOf);
-        assertTrue(memberOf.contains("Line to = new Line();"), memberOf);
+        assertTrue(
+                memberOf.contains("held.takeOnce(\"Line\", m->java.util.Arrays.asList(m.getLineNo(), m.getItemId()),"
+                        + " java.util.Arrays.asList(from.getLineNo(), from.getItemId()))"),
+                memberOf);
         assertTrue(service().contains(INSERT), service());
     }
 
