@@ -115,7 +115,9 @@ public final class DslLoader {
         String parent = yaml.getParent();
         if (parent == null) parent = ".";
 
-        ModelLoaderContext ctx = ModelLoaderContext.createForRuntime("runtime", parent);
+        String resource = uri.startsWith("classpath:") ? uri.substring("classpath:".length()) : null;
+        if (resource != null && resource.startsWith("/")) resource = resource.substring(1);
+        ModelLoaderContext ctx = ModelLoaderContext.createForRuntime("runtime", parent, resource);
         YamlFileMainModelLoader loader = new YamlFileMainModelLoader(yaml.getAbsolutePath());
         ECoreModel model;
         boolean before = LineText.description();

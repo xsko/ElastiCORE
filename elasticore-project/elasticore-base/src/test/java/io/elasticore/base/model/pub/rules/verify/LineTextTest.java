@@ -10,6 +10,7 @@ import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.module.LineText;
+import io.elasticore.base.model.port.Port;
 import io.elasticore.base.runtime.DslLoader;
 import java.io.File;
 import java.net.URL;
@@ -228,9 +229,7 @@ public class LineTextTest {
         String asTwoX = "true true null";
         String rules = "    publisher:\n      rules: jpa-springboot\n";
         String file = "src/main/resources/blueprint/crm/model/model.yml";
-        // A port is read from a blueprint folder alone.
-        String naming = NAMING.substring(0, NAMING.indexOf("port:"));
-        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", naming)) {
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", NAMING)) {
             assertNull(p.file("ItemController"), "the build");
             File model = new File(p.project, file);
             assertEquals(text, loaded(model.getPath()));
@@ -247,7 +246,7 @@ public class LineTextTest {
                     new File(alone.getParentFile(), "env.yml").toPath(), "ports: [80".getBytes(StandardCharsets.UTF_8));
             assertEquals(text, loaded(alone.getPath()));
         }
-        try (GeneratedProject p = GeneratedProject.twoX("jpa", rules, naming)) {
+        try (GeneratedProject p = GeneratedProject.twoX("jpa", rules, NAMING)) {
             assertNotNull(p.file("ItemController"), "the build");
             assertEquals(asTwoX, loaded(new File(p.project, file).getPath()));
             ClassLoader before = Thread.currentThread().getContextClassLoader();
@@ -263,6 +262,36 @@ public class LineTextTest {
             }
         }
         assertFalse(LineText.description(), "the reading is the load's alone");
+    }
+
+    @Test
+    @DisplayName(
+            "an application loads a file with a port from anywhere, and the port has the resource the build gives it")
+    public void aFileWithAPortFromAnywhere() throws Exception {
+        String name = "blueprint/crm/model/model.yml";
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", NAMING)) {
+            File model = new File(p.project, "src/main/resources/" + name);
+            assertEquals(name, sqlSource(model.getPath()));
+            File alone = new File(p.project, "model.yml");
+            Files.copy(model.toPath(), alone.toPath());
+            assertNull(sqlSource(alone.getPath()), "it has none");
+            ClassLoader before = Thread.currentThread().getContextClassLoader();
+            URL resources = new File(p.project, "src/main/resources").toURI().toURL();
+            try (URLClassLoader own = new URLClassLoader(new URL[] {resources}, before)) {
+                Thread.currentThread().setContextClassLoader(own);
+                assertEquals(name, sqlSource("classpath:" + name));
+                assertEquals(name, sqlSource("classpath:/" + name));
+            } finally {
+                Thread.currentThread().setContextClassLoader(before);
+            }
+        }
+    }
+
+    private static String sqlSource(String uri) {
+        DslLoader.getInstance().invalidateAll();
+        Port mail = DslLoader.getInstance().load(uri).getPortModels().getItems().findByName("Mail");
+        assertEquals(1, mail.getItems().size());
+        return mail.getMetaInfo().getMetaAnnotationValue("sqlsource");
     }
 
     @Test

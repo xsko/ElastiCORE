@@ -57,7 +57,40 @@ public class ModelLoaderContext {
     // Public factory for runtime-only DSL loading (no env.yml required).
     // Used by DslLoader to parse a standalone YAML into ECoreModel at runtime.
     public static ModelLoaderContext createForRuntime(String domainId, String baseFilePath) {
-        return new ModelLoaderContext(domainId, new java.util.HashMap<String, Object>(), new java.util.HashMap<String, String>(), baseFilePath);
+        return createForRuntime(domainId, baseFilePath, null);
+    }
+
+    /**
+     * The same, for a file read from the class path.
+     *
+     * @param resource its name there (blueprint/shop/model/port.yml), or null for any other file
+     */
+    public static ModelLoaderContext createForRuntime(String domainId, String baseFilePath, String resource) {
+        ModelLoaderContext context = new ModelLoaderContext(
+                domainId,
+                new java.util.HashMap<String, Object>(),
+                new java.util.HashMap<String, String>(),
+                baseFilePath);
+        context.runtime = true;
+        context.resource = resource;
+        return context;
+    }
+
+    /** Whether an application loads one file, and not a build a blueprint. */
+    private boolean runtime;
+
+    private String resource;
+
+    /**
+     * The name on the class path of a model file an application loads, or null where it has none; for a build, whose files are
+     * in a blueprint folder, the caller reads it off the path.
+     */
+    public String resourceOf(String path, java.util.function.Function<String, String> inBlueprint) {
+        if (!runtime) return inBlueprint.apply(path);
+        if (resource != null) return resource;
+        return path != null && path.replace('\\', '/').contains("/resources/blueprint")
+                ? inBlueprint.apply(path)
+                : null;
     }
 
     public String getBaseFilePath() {

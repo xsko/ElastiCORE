@@ -87,7 +87,8 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
 
     public void loadModel(Items<Port> items, Map<String, LinkedHashMap> entityMap, FileSource source) {
 
-        String sqlSource = getResourcePath(source.getFilepath());
+        // Where a generated port reads its SQL from. A file an application loads from elsewhere has no such place.
+        String sqlSource = ctx.resourceOf(source.getFilepath(), PortModelLoader::getResourcePath);
 
         entityMap.forEach((repoName, value) -> {
 
