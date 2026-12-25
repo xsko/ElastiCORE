@@ -307,7 +307,7 @@ final class NamedColumns {
             kept.put(name, new HashSet<String>());
         }
         for (Field f : all.getList()) {
-            if (rows) keep(f, null, name);
+            if (rows) keep(f, name);
             Renamed own = before.get(f);
             if (own != null) {
                 own.listed.add(e.getIdentity().getName() + "." + f.getName());
@@ -315,7 +315,7 @@ final class NamedColumns {
             }
             if (!rows) continue;
             for (ValuePart part : partsOf(f)) {
-                keep(part.field, part, name);
+                keep(part.field, name);
                 Renamed r = before.get(part.field);
                 if (r == null) continue;
                 // 3.0 stored what a value object inherits over JPA alone, and there from an @abstract parent alone.
@@ -348,7 +348,7 @@ final class NamedColumns {
     }
 
     /** Notes the column of a field that is called as ever, in the rows of the entity. */
-    private void keep(Field f, ValuePart part, String entity) {
+    private void keep(Field f, String entity) {
         if (before.containsKey(f) || f.getTypeInfo() == null || !inOneColumn(f)) return;
         String column = f.getDbColumnName() == null ? f.getName() : f.getDbColumnName();
         kept.get(entity).add(MyBatisSql.springName(column).toLowerCase(Locale.ROOT));

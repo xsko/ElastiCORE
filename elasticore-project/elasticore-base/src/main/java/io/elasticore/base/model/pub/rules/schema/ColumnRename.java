@@ -42,6 +42,7 @@ public final class ColumnRename {
         this.tables = new LinkedHashSet<String>(tables);
     }
 
+    @Override
     public String toString() {
         return entity + "." + field;
     }
