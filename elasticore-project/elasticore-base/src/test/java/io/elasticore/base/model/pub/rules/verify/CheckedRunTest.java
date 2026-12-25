@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +28,11 @@ class CheckedRunTest {
     private static final String DTO = "    dto          src/main/java/io/acme/dto/OrderKeyDTO.java  ";
 
     private static List<String> broken(String... lines) {
-        return CheckedRun.broken(String.join("\n", lines) + "\n", EnumSet.allOf(CheckedRun.Rule.class));
+        return broken(Collections.<File>emptyList(), lines);
+    }
+
+    private static List<String> broken(List<File> modules, String... lines) {
+        return CheckedRun.broken(String.join("\n", lines) + "\n", modules, EnumSet.allOf(CheckedRun.Rule.class));
     }
 
     private static void one(String expected, List<String> broken) {
@@ -56,6 +61,31 @@ class CheckedRunTest {
         assertEquals(Collections.emptyList(), broken(DTO + "WROTE", DTO + "UNCHANGED"));
         assertEquals(Collections.emptyList(), broken(DTO + "WROTE", DTO + "SKIP(user-owned)"));
         assertEquals(Collections.emptyList(), broken(DTO + "WROTE", DTO.replace("OrderKey", "Order") + "WROTE"));
+    }
+
+    @Test
+    @DisplayName("each module has a file of its own by one name: the log names it from the module on")
+    void aModuleEach() throws Exception {
+        try (BuiltProject p = new BuiltProject("layered", "java", "jpa")) {
+            List<File> modules = new ArrayList<File>();
+            for (String domain : new String[] {"app/shop", "app/crm", "web/desk", "web/crm"}) {
+                File module = new File(p.dir, domain.split("/")[0]);
+                File env = new File(module, "src/main/resources/blueprint/" + domain.split("/")[1] + "/env.yml");
+                assertTrue(env.getParentFile().mkdirs() && env.createNewFile());
+                if (!modules.contains(module)) modules.add(module);
+            }
+            List<String> none = Collections.emptyList();
+            assertEquals(none, broken(modules, "[shop]", DTO + "WROTE", "[desk]", DTO + "WROTE"));
+            assertEquals(none, broken(modules, "[shop]", DTO + "WROTE", "[crm]", DTO + "UNCHANGED"));
+            // Two domains of one name are of two modules, in the order of the modules.
+            assertEquals(none, broken(modules, "[crm]", DTO + "WROTE", "[crm]", DTO + "WROTE"));
+            one("OrderKeyDTO", broken(modules, "[shop]", DTO + "WROTE", "[crm]", DTO + "WROTE"));
+            one("OrderKeyDTO", broken(modules, "[crm]", "[desk]", DTO + "WROTE", "[crm]", DTO + "WROTE"));
+            // A namespace of shop names web, whose own domain writes the same file.
+            File file = new File(p.dir, "web/" + DTO.trim().split(" +")[1]);
+            assertTrue(file.getParentFile().mkdirs() && file.createNewFile());
+            one("OrderKeyDTO", broken(modules, "[shop]", DTO + "WROTE", "[desk]", DTO + "WROTE"));
+        }
     }
 
     @Test
@@ -157,5 +187,21 @@ class CheckedRunTest {
     @DisplayName("a run without a rule gives its reason")
     void aReason() {
         assertThrows(IllegalArgumentException.class, () -> CheckedRun.runWithout(CheckedRun.Rule.NO_STACK_TRACE, " "));
+    }
+
+    @Test
+    @DisplayName("a run without a rule breaks it: the reason goes with the defect it names")
+    void aReasonThatIsGone() throws Exception {
+        List<File> none = Collections.emptyList();
+        assertFalse(CheckedRun.isKept(CheckedRun.Rule.NO_FILE_TWICE, DTO + "WROTE\n" + DTO + "WROTE", none));
+        assertTrue(CheckedRun.isKept(CheckedRun.Rule.NO_FILE_TWICE, DTO + "WROTE", none));
+        assertFalse(CheckedRun.isKept(CheckedRun.Rule.SECOND_BUILD_CHANGES_NOTHING, DTO + "WROTE", none));
+        BuiltProject.Generator without =
+                () -> CheckedRun.runWithout(CheckedRun.Rule.NO_FILE_TWICE, "a defect that is fixed");
+        try (BuiltProject p = new BuiltProject("layered", "java", "jpa")) {
+            p.domain("shop", "", "entity:\n  Tag:\n    fields:\n      tagId: long @id\n");
+            AssertionError kept = assertThrows(AssertionError.class, () -> p.run(without));
+            assertTrue(kept.getMessage().contains("this run keeps NO_FILE_TWICE"), kept.getMessage());
+        }
     }
 }

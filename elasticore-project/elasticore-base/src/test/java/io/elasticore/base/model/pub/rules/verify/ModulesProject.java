@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -178,12 +179,16 @@ abstract class ModulesProject {
     }
 
     String run(File project, int expected, String... modules) throws Exception {
+        return run(CheckedRun::run, project, expected, modules);
+    }
+
+    String run(IntSupplier generator, File project, int expected, String... modules) throws Exception {
         System.setProperty("elasticore.base.path", project.getAbsolutePath());
         System.setProperty("elasticore.modules", String.join(",", roots(project, modules)));
         System.setProperty("elasticore.ddl.now", String.format("202601010000%02d", ++clock));
         int[] code = new int[1];
         forgetLoaded();
-        String log = heard(() -> code[0] = CheckedRun.run());
+        String log = heard(() -> code[0] = generator.getAsInt());
         assertEquals(expected, code[0], log);
         return log;
     }

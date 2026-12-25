@@ -12,6 +12,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -32,7 +33,8 @@ public final class CheckedRun {
     enum Rule {
         /**
          * No source file is written twice with two texts: the second takes the place of the first, and what that one
-         * declared is gone. Names are compared without case, as Windows and macOS keep files.
+         * declared is gone. Names are compared without case, as Windows and macOS keep files. In a build of several
+         * modules each module has a file of its own by the same name.
          */
         NO_FILE_TWICE,
         /** Nothing ends in a stack trace: what is wrong in a model is said with its file and what to write. */
@@ -52,26 +54,27 @@ public final class CheckedRun {
     }
 
     static int run() {
-        return run(EnumSet.allOf(Rule.class));
+        return run(EnumSet.allOf(Rule.class), null);
     }
 
     /**
-     * A run that breaks a rule for a reason.
+     * A run that breaks a rule for a reason. It has to break it: where a fix has come, the reason goes.
      *
      * @param reason why this model may, said where the test is read; a rule broken without one is a defect
      */
     static int runWithout(Rule rule, String reason) {
         if (reason == null || reason.trim().isEmpty())
             throw new IllegalArgumentException("a reason for a run without " + rule);
-        return run(EnumSet.complementOf(EnumSet.of(rule)));
+        return run(EnumSet.complementOf(EnumSet.of(rule)), rule);
     }
 
-    private static int run(Set<Rule> rules) {
+    private static int run(Set<Rule> rules, Rule without) {
         PrintStream out = System.out;
         PrintStream err = System.err;
         StringBuffer log = new StringBuffer();
         int code;
         String given = System.getProperty(NOW);
+        List<File> modules = modules();
         try {
             if (given == null || given.trim().isEmpty()) System.setProperty(NOW, nextSecond());
             System.setOut(new Copy(out, log));
@@ -83,7 +86,9 @@ public final class CheckedRun {
             if (given == null) System.clearProperty(NOW);
             else System.setProperty(NOW, given);
         }
-        List<String> broken = broken(log.toString(), rules);
+        List<String> broken = broken(log.toString(), modules, rules);
+        if (without != null && isKept(without, log.toString(), modules))
+            broken.add("this run keeps " + without + ": take the line that runs it without the rule away");
         if (code == 0 && rules.contains(Rule.SECOND_BUILD_CHANGES_NOTHING) && SecondBuild.fits()) {
             try {
                 PrintStream none = new Copy(new PrintStream(new ByteArrayOutputStream()), new StringBuffer());
@@ -114,10 +119,24 @@ public final class CheckedRun {
         return last.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
     }
 
+    /** Whether a run that says it breaks a rule did not. What a second build does is not asked of every run. */
+    static boolean isKept(Rule rule, String log, List<File> modules) {
+        return rule != Rule.SECOND_BUILD_CHANGES_NOTHING
+                && broken(log, modules, EnumSet.of(rule)).isEmpty();
+    }
+
+    /** The modules of the build that is to run; none where the project is one. */
+    private static List<File> modules() {
+        List<File> out = new ArrayList<File>();
+        for (String path : System.getProperty("elasticore.modules", "").split(","))
+            if (!path.trim().isEmpty()) out.add(new File(path.trim()));
+        return out;
+    }
+
     /** What the log of a run says of the rules: one entry for each place that breaks one. */
-    static List<String> broken(String log, Set<Rule> rules) {
+    static List<String> broken(String log, List<File> modules, Set<Rule> rules) {
         List<String> out = new ArrayList<String>();
-        if (rules.contains(Rule.NO_FILE_TWICE)) out.addAll(writtenTwice(log));
+        if (rules.contains(Rule.NO_FILE_TWICE)) out.addAll(writtenTwice(log, modules));
         if (rules.contains(Rule.NO_STACK_TRACE)) {
             String trace = stackTrace(log);
             if (trace != null) out.add("the run printed a stack trace:\n" + trace);
@@ -126,18 +145,24 @@ public final class CheckedRun {
     }
 
     /** "    entity       src/main/java/com/acme/Order.java  WROTE": the artifact, the file, what the run did with it. */
-    private static final Pattern ARTIFACT = Pattern.compile("(?m)^\\s{2,}(\\S+) +(\\S+\\.(?:java|kt|ts)) {2}(\\S.*)$");
+    private static final Pattern ARTIFACT = Pattern.compile("\\s{2,}(\\S+) +(\\S+\\.(?:java|kt|ts)) {2}(\\S.*)");
 
-    private static List<String> writtenTwice(String log) {
+    /** "[shop]": what the run writes from here on is of this domain. */
+    private static final Pattern DOMAIN = Pattern.compile("\\[([^\\]\\s]+)]");
+
+    private static List<String> writtenTwice(String log, List<File> modules) {
         Map<String, List<Matcher>> files = new LinkedHashMap<String, List<Matcher>>();
-        Matcher m = ARTIFACT.matcher(log);
-        while (m.find()) {
+        Map<String, Integer> domains = new HashMap<String, Integer>();
+        File module = null;
+        for (String line : log.split("\r?\n", -1)) {
+            Matcher domain = DOMAIN.matcher(line);
+            if (domain.matches())
+                module = moduleOf(domain.group(1), domains.merge(domain.group(1), 1, Integer::sum), modules);
+            Matcher m = ARTIFACT.matcher(line);
             // Not written: the developer's, or not made in this project.
-            if (m.group(3).startsWith("SKIP")) continue;
-            Matcher one = ARTIFACT.matcher(m.group());
-            one.find();
-            files.computeIfAbsent(m.group(2).toLowerCase(Locale.ROOT), k -> new ArrayList<Matcher>())
-                    .add(one);
+            if (!m.matches() || m.group(3).startsWith("SKIP")) continue;
+            String file = place(m.group(2), module, modules) + "!" + m.group(2).toLowerCase(Locale.ROOT);
+            files.computeIfAbsent(file, k -> new ArrayList<Matcher>()).add(m);
         }
         List<String> out = new ArrayList<String>();
         for (List<Matcher> writes : files.values()) {
@@ -152,6 +177,24 @@ public final class CheckedRun {
                     + writes.stream().map(w -> "\n" + w.group()).collect(Collectors.joining()));
         }
         return out;
+    }
+
+    /** The module of a domain; of two modules with a domain of one name the second is the one that comes second. */
+    private static File moduleOf(String domain, int time, List<File> modules) {
+        File module = null;
+        int n = 0;
+        for (File m : modules) {
+            if (!new File(m, "src/main/resources/blueprint/" + domain + "/env.yml").isFile()) continue;
+            if (n++ < time) module = m;
+        }
+        return module;
+    }
+
+    /** Where a file is that the log names from its module on: a namespace of the domain can name another module. */
+    private static String place(String path, File module, List<File> modules) {
+        if (module == null || new File(module, path).isFile()) return String.valueOf(module);
+        for (File m : modules) if (new File(m, path).isFile()) return m.toString();
+        return module.toString();
     }
 
     /** Whether a warning says that the two are one file. */

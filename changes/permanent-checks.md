@@ -2,9 +2,10 @@
 
 #### Rules every run of the generator in a test is held to
 - Why: a defect was found by the test written for it, and the same one in another model by a user. A test looked at what it was about, and nothing else its run had written.
-- Now every test that builds a model, over 1500 of them, goes through `CheckedRun`: no source file is written twice with two texts (names compared without case, as Windows and macOS keep them), unless a
+- Now every test that builds a model, over 1500 of them, goes through `CheckedRun`: no source file is written twice with two texts (names compared without case, as Windows and macOS keep them, and in a build of several modules each module's for itself), unless a
   warning says that the two are one file or 2.x did it (`output = 'v2'` writes the key class of an entity for each of its DTOs), and nothing ends in a stack trace. A test calls `CheckedRun` where it
-  called `RulesGenRunner`, also as the main class of a JVM of its own; one that goes past it fails `CheckedRunTest`.
+  called `RulesGenRunner`, also as the main class of a JVM of its own; one that goes past it fails `CheckedRunTest`. A model that breaks a rule by a known defect names it
+  (`CheckedRun.runWithout`), and that test fails once the defect is fixed, until the exception is taken away.
 
 #### Models made at random
 - `RandomColumnsTest`: the column of each field - own, inherited, in a value, in a value in a value - by the rule of the annotation guide, compared with the class or `orm.xml`, the mapper XML, the
