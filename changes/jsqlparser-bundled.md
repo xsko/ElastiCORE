@@ -13,9 +13,10 @@
 - A JSqlParser the application adds itself, for Spring Data, MyBatis-Plus or its own code, is the only one it sees, in the version it says.
 - The parser is used under the Apache License 2.0: `META-INF/LICENSE` and `META-INF/NOTICE` are in the jar. The SBOMs of `elasticore-base`,
   the two runtime libraries and the Maven plugin still list it, below `elasticore-base`. A release has as many files as before.
-- When upgrading: an `exclude` of JSqlParser added for this can go. A page of a native query with `WITH` or `UNION` needs a `countQuery`,
-  or a JSqlParser the project adds (migration guide, "Smaller changes"); with 4.0 only the page of a `UNION` on Spring Boot 3.2
-  worked, every other page of a native query failed. Generated code does not change.
+- When upgrading: an `exclude` of JSqlParser added for this can go. A page of a native `@Query` of the
+  developer's with `WITH`, `UNION`, `SELECT DISTINCT s.*`, a subquery in its `FROM` or an `ORDER BY` inside a subquery needs a `countQuery`, or a
+  JSqlParser the project adds (migration guide, "Smaller changes"); with 4.0 only the page of a `UNION` on Spring Boot 3.2 worked, every
+  other page of a native query failed. Generated code does not change.
 - Checked: from a repository folder, as a user gets it, an application with a native query of the DSL and one of its own starts and
   answers on Spring Boot 3.2.12, 3.3.2, 3.4.13, 3.5.16 (3.0 and 2.x code), 4.0.10 and 4.1.2 with Gradle, and on 3.5.16 and 4.0.10 with Maven; with
   3.1.0-rc5 those from 3.4.13 on do not start. `NativeQueryTest` runs such a query over JPA and MyBatis in Java and Kotlin, layered and hexagonal, and
