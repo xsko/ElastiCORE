@@ -149,6 +149,83 @@ public class ValidateTest {
         }
     }
 
+    /**
+     * The key DTO is the entity's: written once and from it, however many DTOs are made from the entity and whatever
+     * they say of their own. Written for each, it was the last one's, and a validation after the build failed on it.
+     */
+    @Test
+    public void aBuildWithSeveralDtosOfOneEntityIsUpToDate() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Badge:",
+                "    meta: entity @root @dto @expose(20) @jsonview",
+                "    fields:",
+                "      badgeId: long @id @sequence @view(read)",
+                "      name: string(20)",
+                "  Seal:",
+                "    meta: entity @root",
+                "    fields:",
+                "      sealId: long @id @sequence -- the seal's number",
+                "dto:",
+                "  BadgeBareDTO:",
+                "    meta: dto @template(Badge)",
+                "    fields:",
+                "      badgeId: --",
+                "  BadgeRowDTO:",
+                "    meta: dto @template(shop:Badge) @searchResult(Badge)",
+                "  BadgeOpenDTO:",
+                "    meta: dto @template(Badge[badgeId]) @jsonview(false) @implements(java.lang.Cloneable)",
+                "    fields:",
+                "      badgeId: long -- a number of its own",
+                "  SealDTO:",
+                "    meta: dto @template(Seal)",
+                "  SealOpenDTO:",
+                "    meta: dto @template(Seal) @jsonview @implements(java.lang.Cloneable)",
+                "");
+        for (String[] of : new String[][] {
+            {"layered", "java", "jpa"},
+            {"ddd", "java", "jpa"},
+            {"hexagonal", "kotlin", "jpa"},
+            {"layered", "kotlin", "jpa"},
+            {"layered", "java", "mybatis"},
+            {"hexagonal", "java", "mongo"},
+            {"layered", "typescript", "jpa"}
+        }) {
+            boolean client = "typescript".equals(of[1]);
+            config = "    mode: " + of[2];
+            extra.put("elasticore.architecture", of[0]);
+            extra.put("elasticore.language", client ? "java" : of[1]);
+            if (client) extra.put("elasticore.rules.ts", "true");
+            try {
+                String at = String.join(" ", of) + ": ";
+                File project = project("elcore-validate-key", model);
+                String[] log = new String[1];
+                assertEquals(0, run(project, false, false, log), at + log[0]);
+                List<String> written = new ArrayList<String>();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^ +\\w+ +(src/\\S+) ")
+                        .matcher(log[0]);
+                while (m.find()) {
+                    assertFalse(written.contains(m.group(1)), at + m.group(1) + " is written twice");
+                    written.add(m.group(1));
+                }
+                String end = client ? ".ts" : "kotlin".equals(of[1]) ? ".kt" : ".java";
+                for (String name : new String[] {"BadgeKeyDTO", "SealKeyDTO"}) {
+                    String key = new String(
+                            Files.readAllBytes(find(project, name + end).toPath()), StandardCharsets.UTF_8);
+                    assertFalse(key.contains("Cloneable") || key.contains("of its own"), at + key);
+                    if (!client) assertEquals(name.startsWith("Badge"), key.contains("JsonView"), at + key);
+                }
+                Map<String, String> before = tree(project);
+                assertEquals(0, run(project, true, false, log), at + log[0]);
+                assertEquals(before, tree(project), "the validation wrote nothing");
+            } finally {
+                config = "";
+                extra.clear();
+            }
+        }
+    }
+
     /** Maven's is target: nothing of a run is left outside the directory a clean build empties. */
     @Test
     public void theReportsAreInTheBuildDirectoryTheBuildNames() throws Exception {
