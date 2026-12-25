@@ -1446,8 +1446,8 @@ public final class RulesGenRunner {
         final String modules = modulePaths;
         // Every domain of the modules it was told about: where the file holds another module's too, it stays as it is.
         final boolean[] wrote = new boolean[1];
-        if (runner.namedColumns == null) wrote[0] = runner.writeSchema(loader, basePath, modulePaths);
-        else runner.namedColumns.asTheCodeIs(() -> wrote[0] = runner.writeSchema(all, base, modules));
+        if (runner.namedColumns == null) wrote[0] = runner.writeSchema(loader, basePath, modulePaths, true);
+        else runner.namedColumns.asTheCodeIs(() -> wrote[0] = runner.writeSchema(all, base, modules, true));
         boolean whole = wrote[0];
 
         // The context map beside it, where a domain declared itself a context.
@@ -1511,7 +1511,7 @@ public final class RulesGenRunner {
                 && runner.succeeded()
                 && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty()
                 && runner.writes(
-                        true,
+                        runner.writeSchema(loader, basePath, modulePaths, false),
                         basePath,
                         modulePaths,
                         io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME)) {
@@ -1787,9 +1787,10 @@ public final class RulesGenRunner {
      * already on disk and correct, and a stale schema.yml with a warning
      * beats losing the generation over its side-car.
      *
-     * @return false when it holds the types of a module the run was not told about, and was left as it is
+     * @param write false to ask only
+     * @return false when it holds the types of a module the run was not told about, and is left as it is
      */
-    private boolean writeSchema(BlueprintLoader loader, String basePath, String modulePaths) {
+    private boolean writeSchema(BlueprintLoader loader, String basePath, String modulePaths, boolean write) {
         io.elasticore.base.model.pub.schema.SchemaCodePublisher schema =
                 new io.elasticore.base.model.pub.schema.SchemaCodePublisher().ofTheThreeZeroCode(v3 || kotlin);
 
@@ -1808,7 +1809,11 @@ public final class RulesGenRunner {
             }
         }
 
-        schema.leaveWhen((file, text) -> leftOut().keepsSchema(file, text));
+        final boolean[] left = new boolean[1];
+        schema.leaveWhen((file, text) -> {
+            left[0] = leftOut().keepsSchema(file, text);
+            return left[0] || !write;
+        });
         try {
             if (modulePaths != null && !modulePaths.trim().isEmpty()) {
                 schema.generateSchemaFile(modulePaths.split(",")[0].trim());
@@ -1819,8 +1824,8 @@ public final class RulesGenRunner {
             io.elasticore.base.util.ConsoleLog.printWarn(
                     "Failed to generate schema.yml: " + e.getMessage());
         }
-        if (schema.leftAlone()) leftWhole.add("schema.yml");
-        return !schema.leftAlone();
+        if (left[0] && write) leftWhole.add("schema.yml");
+        return !left[0];
     }
 
     /**

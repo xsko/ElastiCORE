@@ -530,6 +530,46 @@ public class LeftOutModulesTest extends ModulesProject {
         assertTrue(report.contains("left alone: ") && report.contains(" - app (shop)"), report);
     }
 
+    /** The semantic model is checked as the other files are, where the run would write it. */
+    @Test
+    public void theSemanticModelOfAPartIsNotCalledStale() throws Exception {
+        File project = project("jpa", "", "");
+        put(
+                project,
+                "app/" + BLUEPRINT + "shop/model/model.yml",
+                MEMBER.replace("club: Club @ManyToOne", "clubId: long"));
+        System.setProperty("elasticore.publisher.rules.add", "ossie-export");
+        run(project, 0, "core", "app");
+        System.setProperty("elasticore.validate", "true");
+        // Of the two: the one with the file, and the one that has none of its own beside it.
+        for (String module : new String[] {"core", "app"}) {
+            String log = run(project, 0, module);
+            assertFalse(log.contains("stale: "), log);
+        }
+        // The whole project's is.
+        put(project, "core/" + BLUEPRINT + "semantic_model.yml", "version: old\n");
+        String log = run(project, 1, "core", "app");
+        assertTrue(log.contains("semantic_model.yml"), log);
+    }
+
+    /** A name YAML reads as something else is in quotes in schema.yml, and a type of its module like the others. */
+    @Test
+    public void aTypeInQuotesKeepsTheSchemaToo() throws Exception {
+        File project = project("jpa", "", "");
+        put(
+                project,
+                "app/" + BLUEPRINT + "shop/model/model.yml",
+                "entity:\n  On:\n    meta: entity @table(switches)\n    fields:\n      switchId: long @id @sequence\n");
+        run(project, 0, "core", "app");
+        String schema = read(new File(project, "core/" + BLUEPRINT + "schema.yml"));
+        assertTrue(schema.contains("\n  \"On\":\n"), schema);
+
+        String log = run(project, 0, "core");
+
+        assertEquals(schema, read(new File(project, "core/" + BLUEPRINT + "schema.yml")), log);
+        assertTrue(log.contains("schema.yml - app (shop)"), log);
+    }
+
     @Test
     public void aSchemaWithoutMigrationsIsNotWrittenFromAPart() throws Exception {
         for (String merge : new String[] {"true", "false"}) {

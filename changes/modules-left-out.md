@@ -23,6 +23,8 @@
   module left out still uses is kept, as in a full build. The migration of a change made in them comes with the next build of
   all modules. `elcoreDdl --erd` draws the modules of the run and says whose tables are missing. The code 2.x generates
   (`output = 'v2'`) leaves the same files of the whole project alone.
+- `elcoreValidate` of a part does not call a `semantic_model.yml` stale that the build of that part leaves alone. An entity whose name
+  is in quotes in `schema.yml` (`On`) keeps the file as any other does.
 - A domain or a module whose blueprint is gone, or that says `enable: false`, is cleaned up as before. A blueprint this project never
   generated is none of its modules: an example with a build of its own, or a copy of the project inside it (a git worktree, a backup).
 - A module without a domain that the build is no longer told of keeps the classes its own hand-written code uses, as a module of the build
