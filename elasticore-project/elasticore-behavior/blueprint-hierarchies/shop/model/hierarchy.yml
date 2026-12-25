@@ -1,12 +1,12 @@
 entity:
   # Four levels under each of JPA's strategies: a table for each, one for all, and a table with all the columns for each.
-  Vessel:
+  Craft:
     meta: entity @root @editable @jpa:Inheritance(strategy = InheritanceType.JOINED) @expose(20)
     fields:
-      vesselId: long @id @sequence
-      name:     string(50)!
+      craftId: long @id @sequence
+      name:    string(50)!
   Ferry:
-    meta: entity @extend(Vessel) @editable @expose(20)
+    meta: entity @extend(Craft) @editable @expose(20)
     fields:
       deck: int
   Liner:

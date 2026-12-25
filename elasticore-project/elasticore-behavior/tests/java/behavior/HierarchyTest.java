@@ -16,7 +16,7 @@ class HierarchyTest extends Behavior {
     @DisplayName("a table for each entity (JOINED): a row of each level is stored and read")
     void aTableForEach() {
         entitiesOfOneHierarchyAreKept();
-        eachLevel("vesselId", false, "vessel", "ferry", "liner", "clipper");
+        eachLevel("craftId", false, "craft", "ferry", "liner", "clipper");
     }
 
     @Test
