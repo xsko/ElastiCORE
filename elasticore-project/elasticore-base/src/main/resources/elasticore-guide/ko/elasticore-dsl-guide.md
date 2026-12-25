@@ -1194,12 +1194,14 @@ repository:
 > 네이티브 쿼리를 정렬할 때 **`InvalidDataAccessResourceUsageException` 이 나고 SQL 에 `order by UNION.on_hand` 나 `order by JOIN.on_hand` 가 보이면**:
 > Spring Data 가 첫 테이블 바로 뒤의 단어를 별칭으로 읽은 것입니다. `JOIN` 앞에 별칭을 적고(`FROM stock s JOIN ...`), `UNION` 은 서브쿼리에
 > 넣습니다(`SELECT * FROM (... UNION ...) u`). 정렬하지 않으면 그대로 동작합니다. 정렬은 `FOR UPDATE` 뒤에도 붙어 오류가 나므로, 이런 쿼리는 `ORDER BY` 를
-> SQL 안에 적습니다. 전체 건수는 잠금 없이 세므로, `SKIP LOCKED` 를 쓰면 다른 트랜잭션이 잡고 있는 행도 건수에 들어갑니다.
+> SQL 안에 적습니다(Oracle 은 아래 참고). 전체 건수는 잠금 없이 세므로, `SKIP LOCKED` 를 쓰면 다른 트랜잭션이 잡고 있는 행도 건수에 들어갑니다.
 >
 > **`NonUniqueDiscoveredSqlAliasException: Encountered a duplicated sql alias`**: 엔티티를 답하는 네이티브 쿼리에 이름이 같은 열이 둘 있습니다. 두 테이블에
 > 다 `name` 이 있는 `SELECT p.*, c.name` 이 그렇습니다. `c.name AS category_name` 으로 적거나 `p.*` 만 답하게 합니다. 빌드가 경고하지만, `p.*, c.*` 에서는
-> 다른 테이블의 열을 몰라 경고하지 못합니다. `ddl.databases` 에 적은 데이터베이스가 거절할 페이지도 경고합니다. Oracle: DTO 행에서 이름이 같은 열 둘,
-> 그리고 첫 페이지가 아닌 페이지의 `FOR UPDATE`. SQL Server: `DISTINCT` 나 `GROUP BY` 와 함께 쓴, `AS` 없는 계산 열.
+> 다른 테이블의 열을 몰라 경고하지 못합니다. `ddl.databases` 에 적은 데이터베이스가 거절할 페이지도 경고합니다. Oracle: `ORDER BY` 와
+> `FOR UPDATE` 가 함께 있는 쿼리의 모든 페이지, `ORDER BY` 가 없으면 첫 페이지를 뺀 모든 페이지(`ORA-02014`). 키를 한 페이지씩 찾고, 그 키의 행을 따로
+> 잠급니다. SQL Server: `ORDER BY` 가 없는 `DISTINCT` 나 `UNION`(호출할 때 정렬하면 괜찮습니다. 오류 145, 104), 그리고 `DISTINCT` 나 `GROUP BY` 가
+> 있는 `Page` 에서 `AS` 없는 계산 열.
 
 > **`return:` 을 생략한 파생 쿼리**는 이름대로 답합니다: `find`·`read`·`get`·`query`·`search`·`stream`...`By` 는 `List<Entity>` (`pageable: true` 면 `Page<Entity>`), `countBy` 는 `long`, `existsBy` 는 `boolean`, `deleteBy`·`removeBy` 와 그 밖의 이름은 `void` (3.0.261119 까지는 모두 `void` 였습니다). `@encrypt` 필드로 찾는 메서드는 아무것도 찾지 못하며, DSL 경고가 나옵니다(어노테이션 가이드 "@encrypt").
 

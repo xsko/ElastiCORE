@@ -67,25 +67,36 @@ class NativeCountTest {
                 // The SQL pages itself, on every database.
                 "SELECT * FROM stock LIMIT 3 | - | LIMIT",
                 "SELECT TOP 3 * FROM stock | sqlserver | LIMIT",
-                "SELECT DISTINCT TOP (3) kind FROM stock | sqlserver | LIMIT",
+                "SELECT DISTINCT TOP (3) kind FROM stock ORDER BY kind | sqlserver | LIMIT",
                 "SELECT top, n FROM stock | sqlserver | -",
                 "SELECT s.top FROM stock s | sqlserver | -",
-                // Two columns of one name.
-                "SELECT s.name, o.name FROM stock s JOIN other o ON o.n = s.n | oracle | two columns called name",
+                // Two columns of one name: every database pages them.
+                "SELECT s.name, o.name FROM stock s JOIN other o ON o.n = s.n | oracle | -",
                 "SELECT s.name, o.name FROM stock s JOIN other o ON o.n = s.n | sqlserver | -",
                 // A column without a name, where SQL Server counts from outside.
                 "SELECT kind, COUNT(*) FROM stock GROUP BY kind | sqlserver | each column has a name",
                 "SELECT kind, COUNT(*) AS n FROM stock GROUP BY kind | sqlserver | -",
                 "SELECT kind, COUNT(*) FROM stock GROUP BY kind | h2 | -",
                 "SELECT UPPER(kind) FROM stock | sqlserver | -",
-                // A lock beside Oracle's OFFSET.
-                "SELECT * FROM stock FOR UPDATE SKIP LOCKED | oracle | FOR UPDATE",
-                "SELECT * FROM stock FOR UPDATE SKIP LOCKED | postgresql | -",
+                // A lock, which Oracle's page is written around.
+                "SELECT * FROM stock FOR UPDATE SKIP LOCKED | oracle | the first page alone",
+                "SELECT * FROM stock ORDER BY n FOR UPDATE | oracle | no page of a query with ORDER BY and FOR UPDATE",
+                "SELECT * FROM (SELECT * FROM stock ORDER BY n) s FOR UPDATE | oracle | the first page alone",
+                "SELECT * FROM stock ORDER BY n FOR UPDATE | postgresql | -",
+                "SELECT * FROM stock ORDER BY n | oracle | -",
+                // No order, where SQL Server wants one of the columns.
+                "SELECT DISTINCT s.* FROM stock s | sqlserver | errors 145 and 104",
+                "WITH l AS (SELECT * FROM stock) SELECT DISTINCT n FROM l | sqlserver | errors 145 and 104",
+                "SELECT n FROM stock UNION SELECT n FROM other | sqlserver | errors 145 and 104",
+                "SELECT n FROM stock UNION SELECT n FROM other ORDER BY n | sqlserver | -",
+                "SELECT * FROM (SELECT n FROM stock UNION SELECT n FROM other) s | sqlserver | -",
+                "SELECT s.n FROM stock s WHERE s.n IN (SELECT DISTINCT n FROM other) | sqlserver | -",
+                "SELECT DISTINCT s.* FROM stock s | oracle | -",
             })
     void refuses(String query, String database, String said) {
         List<Database> databases =
                 database == null ? Collections.<Database>emptyList() : Collections.singletonList(Database.of(database));
-        List<String> all = NativeCount.refused(query, true, databases, NativeCount.twice(query, "stock", OWN));
+        List<String> all = NativeCount.refused(query, "Page<Stock>", databases);
         assertEquals(said == null ? 0 : 1, all.size(), all.toString());
         if (said != null) assertTrue(all.get(0).contains(said), all.toString());
     }

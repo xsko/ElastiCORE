@@ -143,13 +143,22 @@ public class PagedNativeQueryTest {
         String join = " FROM stock s JOIN stock o ON o.on_hand = s.on_hand WHERE s.on_hand < :n";
         String model = ENTITY
                 + method("rows", "Slice<StockRowDTO>", "SELECT s.stock_id, o.stock_id" + join, true, false)
-                + method("everyRow", "List<StockRowDTO>", "SELECT s.stock_id, o.stock_id" + join, true, false)
-                + method("held", "Slice<Stock>", SQL + " FOR UPDATE", true, false);
+                + method("held", "Slice<Stock>", SQL + " FOR UPDATE", true, false)
+                + method("next", "List<Stock>", SQL + " FOR UPDATE SKIP LOCKED", true, true)
+                + method("nextInOrder", "List<Stock>", SQL + " ORDER BY stock_id FOR UPDATE", true, true)
+                + method("once", "List<Stock>", SQL.replace("*", "DISTINCT *"), true, true);
         String on = "    ddl:\n      databases: ";
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", on + "[h2, oracle]\n", model)) {
-            assertTrue(p.log.contains("Stock.rows: the SQL answers two columns called stock_id, and Oracle"), p.log);
-            assertFalse(p.log.contains("repository Stock.everyRow"), p.log);
-            assertTrue(p.log.contains("Stock.held: Oracle takes no OFFSET with FOR UPDATE"), p.log);
+            assertTrue(p.log.contains("Stock.held: Oracle answers the first page alone"), p.log);
+            assertTrue(p.log.contains("Stock.nextInOrder: Oracle answers no page"), p.log);
+            // A List may be the first rows and no more, which Oracle answers; a DTO's row may have a name twice.
+            for (String right : new String[] {"next:", "rows:", "once:"}) {
+                assertFalse(p.log.contains("repository Stock." + right), p.log);
+            }
+        }
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", on + "[h2, sqlserver]\n", model)) {
+            assertTrue(p.log.contains("Stock.once: SQL Server pages a query with DISTINCT"), p.log);
+            assertFalse(p.log.contains("repository Stock.rows"), p.log);
         }
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", on + "[h2, postgresql]\n", model)) {
             assertFalse(p.log.contains("repository Stock."), p.log);
@@ -162,7 +171,6 @@ public class PagedNativeQueryTest {
             String said = ": the SQL answers two columns called stock_id, and Hibernate reads no Stock";
             assertTrue(p.log.contains("repository Stock.paged" + said), p.log);
             assertTrue(p.log.contains("repository Stock.listed" + said), p.log);
-            assertFalse(p.log.contains("and Oracle pages no such query"), p.log);
             assertFalse(p.log.contains("repository Stock.named"), p.log);
         }
     }

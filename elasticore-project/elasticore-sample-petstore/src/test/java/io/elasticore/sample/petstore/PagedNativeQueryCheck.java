@@ -110,8 +110,8 @@ class PagedNativeQueryCheck {
                     "Encountered a duplicated sql alias",
                     answer(() -> em.createNativeQuery(twice.replace("SELECT", "SELECT p.*,"), Product.class)));
 
-            say(answers, "two columns of one name, page 1", oracle ? "918 " : ANSWERED, page(twice, 0));
-            say(answers, "two columns of one name, page 2", oracle ? "918 " : ANSWERED, page(twice, 1));
+            say(answers, "two columns of one name, page 1", ANSWERED, page(twice, 0));
+            say(answers, "two columns of one name, page 2", ANSWERED, page(twice, 1));
 
             say(
                     answers,

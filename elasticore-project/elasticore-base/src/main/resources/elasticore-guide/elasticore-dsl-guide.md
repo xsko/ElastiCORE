@@ -1194,12 +1194,14 @@ repository:
 > **`InvalidDataAccessResourceUsageException` with `order by UNION.on_hand` or `order by JOIN.on_hand` in its SQL**, when a native query is sorted: Spring
 > Data takes the word behind the first table for its alias. Name one before the `JOIN` (`FROM stock s JOIN ...`), and put a `UNION` in a subquery
 > (`SELECT * FROM (... UNION ...) u`). Without a sort the query works as it is. A sort is also written behind a `FOR UPDATE`, which is a syntax error:
-> such a query has its `ORDER BY` in the SQL. Its page is counted without the lock, so with `SKIP LOCKED` the total includes the rows others hold.
+> such a query has its `ORDER BY` in the SQL (for Oracle, see below). Its page is counted without the lock, so with `SKIP LOCKED` the total includes the rows others hold.
 >
 > **`NonUniqueDiscoveredSqlAliasException: Encountered a duplicated sql alias`**: a native query that answers entities has two columns of one name, as
 > `SELECT p.*, c.name` where both tables have `name`. Write `c.name AS category_name`, or answer `p.*` alone. The build warns of it, except in
-> `p.*, c.*`, where it does not know the other table's columns. It also warns of a page a database in `ddl.databases` would refuse. Oracle: two columns
-> of one name in a DTO's rows, and `FOR UPDATE` on any page but the first. SQL Server: a calculated column without `AS` beside `DISTINCT` or `GROUP BY`.
+> `p.*, c.*`, where it does not know the other table's columns. It also warns of a page a database in `ddl.databases` would refuse. Oracle: every
+> page of a query with `ORDER BY` and `FOR UPDATE`, and without the `ORDER BY` every page but the first (`ORA-02014`): find the keys a page at a time, and
+> lock the rows of those by a query of its own. SQL Server: a `DISTINCT` or `UNION` without an `ORDER BY`, unless the call sorts (errors 145 and 104), and
+> a calculated column without `AS` in a `Page` with `DISTINCT` or `GROUP BY`.
 
 > **A derived query without `return:`** answers by its name: `find`/`read`/`get`/`query`/`search`/`stream`...`By` a `List<Entity>` (a `Page<Entity>` with `pageable: true`), `countBy` a `long`, `existsBy` a `boolean`; `deleteBy`/`removeBy` and any other name stay `void` (up to 3.0.261119 every one was `void`). One over an `@encrypt` field finds nothing, and is a DSL warning (annotation guide, "@encrypt").
 

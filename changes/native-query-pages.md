@@ -26,12 +26,13 @@
   | Refused by | What | Write |
   |---|---|---|
   | Hibernate, on every database | two columns of one name in a native query that answers entities, paged or not (`NonUniqueDiscoveredSqlAliasException`) | `c.name AS category_name` |
-  | Oracle | two columns of one name in a page of a DTO's rows (ORA-00918) | the same |
-  | Oracle | `FOR UPDATE` on a page behind the first (no `OFFSET` with it) | a page of keys, then a query that locks those |
+  | Oracle | any page of a query with `ORDER BY` and `FOR UPDATE`; without the `ORDER BY`, a `Page` or `Slice` behind its first page (ORA-02014) | a page of keys, then a query that locks those |
+  | SQL Server | a page of a query with `DISTINCT`, `UNION`, `INTERSECT` or `EXCEPT` without an `ORDER BY`, unless the call sorts (errors 145 and 104) | an `ORDER BY` of a column it answers |
   | SQL Server | a calculated column without a name in a counted query with `DISTINCT`, `GROUP BY` or `UNION` | `COUNT(*) AS n` |
 
-  What a database refuses is said only where the project names it (`ddl.databases`). The columns of `p.*` are known for the entity's own table; of
-  `p.*, c.*` the build cannot tell.
+  Oracle's line and the first of SQL Server's come from how Hibernate writes a page: on Oracle around a query that locks (`ROWNUM`), on SQL Server with
+  an `ORDER BY` of its own. What a database refuses is said only where the project names it (`ddl.databases`). The columns of `p.*` are known for the
+  entity's own table; of `p.*, c.*` the build cannot tell.
 - The count has the alias every database takes (`(...) X`, no `AS`), no `ORDER BY` of the query's own, which SQL Server refuses there, and no lock hint of
   SQL Server's (`WITH (UPDLOCK, READPAST)`). An `OPTION (...)` stays at the end of the statement.
 - MyBatis: `return: Slice<...>` stops the build with its reason, as a native `Page` does. `pageable: true` on a native query was ignored without
@@ -44,8 +45,8 @@
   query and of one with a join, a left join, two tables in `FROM`, `WITH`, `UNION`, `DISTINCT`, `GROUP BY`, a window function, a subquery in `FROM` and
   an `ORDER BY` inside a subquery; and a first page of one with `FOR UPDATE`, `FOR UPDATE SKIP LOCKED` or `QUALIFY`. Where Spring Data's own
   count works, it is the same number. `PagedNativeQueryTest` (each architecture, Java and Kotlin, MyBatis), `NativeCountTest`; `NativePageTest` runs a page, one with `WITH`, one with `UNION`, one that locks, and a `Slice` in `elasticore-behavior`.
-  `PagedNativeQueryCheck` of the pet store runs two paged queries, and what the build warns of, on H2, and in the database job of the CI on Oracle,
-  PostgreSQL and SQL Server.
+  `PagedNativeQueryCheck` of the pet store runs two paged queries, and asks each database for what the build warns of, on H2, and in the database job of
+  the CI on Oracle 23.26, PostgreSQL 16 and SQL Server 2022. No Oracle 19 was asked; Hibernate writes the same page for it.
   `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
 - Files: `NativeCount` (new), `RepositoryBaseRules`, `DddRepositoryPortRules`, `MyBatisQueries`, `MyBatisPortRules`; the DSL and migration guides.
   `elasticore-template-ddd`'s `graphql/shop.graphqls` is written again as well: the effect of #582 on `ProductSrchDTO`, whose dates no answer shows.

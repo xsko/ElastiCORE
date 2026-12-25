@@ -239,21 +239,17 @@ public class RepositoryBaseRules implements CodeRules {
         for (FieldSpec f : e.fields()) {
             if (MyBatisSql.isValue(e, f)) own.add(MyBatisSql.column(f).toLowerCase(java.util.Locale.ROOT));
         }
-        String twice = NativeCount.twice(method.getQuery(), e.tableName().toLowerCase(java.util.Locale.ROOT), own);
         String returned = pageableOrList(e, method, answers(e.getName(), method));
         String item = returned == null ? null : typeArgument(returned);
         String row = item == null ? returned : item.trim();
         java.util.List<String> all = new ArrayList<String>();
+        String twice = NativeCount.twice(method.getQuery(), e.tableName().toLowerCase(java.util.Locale.ROOT), own);
         if (twice != null && row != null && e.isKnownEntity(row)) {
             all.add("the SQL answers two columns called " + twice + ", and Hibernate reads no " + row
                     + " from such a row (NonUniqueDiscoveredSqlAliasException). Answer the columns of its table alone,"
                     + " or give the other a name of its own (AS).");
-            twice = null;
         }
-        if (takesPageable(e, method)) {
-            all.addAll(NativeCount.refused(
-                    method.getQuery(), returned != null && returned.startsWith("Page<"), databases(e), twice));
-        }
+        if (takesPageable(e, method)) all.addAll(NativeCount.refused(method.getQuery(), returned, databases(e)));
         for (String why : all) {
             String said =
                     String.format("[%s] repository %s.%s: %s", e.domainClassName(), e.getName(), method.getName(), why);

@@ -37,6 +37,12 @@ final class NativeCount {
             "(?i)\\s*\\b(with)\\s*\\(\\s*(?:(?:updlock|xlock|readpast|holdlock|rowlock|paglock|tablockx?)"
                     + "\\b[\\s,]*)+\\)");
 
+    private static final Pattern ORDER_BY = Pattern.compile("\\border\\s+by\\b");
+
+    /** What SQL Server puts in no order but that of a column it answers. */
+    private static final Pattern IN_ITS_COLUMNS =
+            Pattern.compile("\\bselect\\s+distinct\\b|\\b(?:union|intersect|except)\\b");
+
     /** SQL Server's OPTION (MAXRECURSION 0) at a statement's end - its parentheses blanked. */
     private static final Pattern OPTION = Pattern.compile("\\soption\\s*$");
 
@@ -73,32 +79,42 @@ final class NativeCount {
     }
 
     /**
-     * Why the query's pages or its count would fail on the project's databases (ddl.databases), a sentence each.
-     * counted: it answers a Page; a Slice and a List count nothing. twice: a column it answers two of (twice), or null.
+     * Why the query's pages or its count would fail on the project's databases (ddl.databases), a sentence each: what
+     * each of them answered to the pages Hibernate writes (the pet store's PagedNativeQueryCheck). returned: the type the
+     * method answers. A Page counts, a Page and a Slice go past the first page; a List may be the first rows and no more.
      */
-    static List<String> refused(String query, boolean counted, List<Database> databases, String twice) {
+    static List<String> refused(String query, String returned, List<Database> databases) {
         List<String> out = new ArrayList<String>();
+        boolean counted = returned != null && returned.startsWith("Page<");
         String top = MyBatisPortRules.topLevel(query);
+        boolean ordered = find(ORDER_BY, top, 0) >= 0;
         if (OWN_PAGE.matcher(top).find()) {
             out.add("the SQL has a LIMIT, OFFSET, FETCH or TOP of its own and the method takes a Pageable, which writes"
                     + " another beside it - the database refuses the two. Leave it to the Pageable, or answer a List"
                     + " without pageable: true.");
         }
-        boolean oracle = databases.contains(Database.ORACLE);
-        if (oracle && twice != null) {
-            out.add("the SQL answers two columns called " + twice + ", and Oracle pages no such query (ORA-00918). Give"
-                    + " each a name of its own (AS).");
+        boolean sqlServer = databases.contains(Database.SQLSERVER);
+        if (sqlServer && !ordered && find(IN_ITS_COLUMNS, top, 0) >= 0) {
+            // Hibernate writes ORDER BY @@VERSION where the query has none.
+            out.add(
+                    "SQL Server pages a query with DISTINCT, UNION, INTERSECT or EXCEPT only in the order of a column it"
+                            + " answers (errors 145 and 104). Give the SQL an ORDER BY, or each call a Sort.");
         }
         if (counted
-                && databases.contains(Database.SQLSERVER)
+                && sqlServer
                 && fromOutside(MyBatisPortRules.topLevel(countable(query)))
                 && columns(query, top, "", Collections.<String>emptyList()).contains("")) {
             out.add("SQL Server counts a query with DISTINCT, GROUP BY or UNION only where each column has a name. Give"
                     + " the calculated ones one (AS).");
         }
-        if (oracle && LOCK.matcher(top).find()) {
-            out.add("Oracle takes no OFFSET with FOR UPDATE, which each page behind the first has. Find the keys a page"
-                    + " at a time, and lock the rows of those by a query of its own.");
+        // Hibernate writes the page around a query that locks: SELECT * FROM (...) WHERE ROWNUM <= ? FOR UPDATE.
+        if (databases.contains(Database.ORACLE) && find(LOCK, top, 0) >= 0) {
+            String instead =
+                    " (ORA-02014). Find the keys a page at a time, and lock the rows of those by a query of its own.";
+            if (ordered) out.add("Oracle answers no page of a query with ORDER BY and FOR UPDATE" + instead);
+            else if (counted || RepositoryBaseRules.isSlice(returned)) {
+                out.add("Oracle answers the first page alone of a query with FOR UPDATE" + instead);
+            }
         }
         return out;
     }
