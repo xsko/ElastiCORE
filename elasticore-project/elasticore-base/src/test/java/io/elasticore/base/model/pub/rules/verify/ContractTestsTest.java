@@ -4046,7 +4046,8 @@ public class ContractTestsTest {
         String ks = read(kt, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
         assertTrue(
                 ks.contains(
-                        "        if (path == \"/api/shop/deal\" || path.startsWith(\"/api/shop/deal/\")) return \"Deal"
+                        "    private fun rowsWithoutOwner(path: String?): String? {\n        if (path == null) return null\n"
+                                + "        if (path == \"/api/shop/deal\" || path.startsWith(\"/api/shop/deal/\")) return \"Deal"
                                 + " @owner(staffId)\"\n"),
                 ks);
         assertTrue(

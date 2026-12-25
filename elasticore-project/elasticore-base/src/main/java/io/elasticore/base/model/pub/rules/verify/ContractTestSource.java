@@ -5356,7 +5356,8 @@ final class ContractTestSource {
                         "    /** The entity and @owner of the rows this path is of, where they are made without their owner; else null. */\n")
                 .append(
                         lang.kotlin
-                                ? "    private fun rowsWithoutOwner(path: String): String? {\n"
+                                // Spring 7 says that a request may have no path, and Kotlin holds it to that.
+                                ? "    private fun rowsWithoutOwner(path: String?): String? {\n        if (path == null) return null\n"
                                 : "    private String rowsWithoutOwner(String path) {\n");
         for (Map.Entry<String, String[]> en : unowned.entrySet()) {
             j.append(lang.kotlin ? "        if (path == " : "        if (path.equals(")
