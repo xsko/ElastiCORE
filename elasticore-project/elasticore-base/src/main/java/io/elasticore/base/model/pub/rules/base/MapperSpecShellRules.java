@@ -89,9 +89,10 @@ public class MapperSpecShellRules implements CodeRules {
             String dto = m.group(1)
                     .substring(m.group(1).lastIndexOf('(') + 1, m.group(1).lastIndexOf(" searchDTO"));
             out.add(m.group(1)
-                    + "        return " + m.group(3) + "ToSpec.of(searchDTO, sp);\n    }\n    \n"
+                    // Called after the search DTO: an entity may have several.
+                    + "        return " + dto + "ToSpec.of(searchDTO, sp);\n    }\n    \n"
                     + "    /** A class of its own: the conditions of this domain are more than Java can keep in one. */\n"
-                    + "    private static final class " + m.group(3) + "ToSpec {\n"
+                    + "    private static final class " + dto + "ToSpec {\n"
                     + "        static " + m.group(2) + " of(" + dto + " searchDTO, " + m.group(2) + " sp){\n"
                     + m.group(4).replaceAll("(?m)^(?=.)", "    ")
                     + "        }\n    }" + m.group(5));

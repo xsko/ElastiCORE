@@ -448,7 +448,16 @@ public class FieldKindsTest {
     @DisplayName("JPA in Java: searches of more conditions than one class can hold are each in a class of their own")
     public void moreConditionsThanOneClassHolds() throws Exception {
         try (GeneratedProject few = GeneratedProject.ok("layered", "java", "jpa", "", searched(25));
-                GeneratedProject many = GeneratedProject.ok("layered", "java", "jpa", "", searched(26));
+                // An entity may have two search DTOs, and a search of each.
+                GeneratedProject many = GeneratedProject.ok(
+                        "layered",
+                        "java",
+                        "jpa",
+                        "",
+                        searched(26) + "dto:\n  Item3SrchDTO:\n    meta: dto @searchable(entity=Item3,pageSize=20)\n"
+                                + "    fields:\n      field1: int @search(eq)\n      field9: int @search(eq)\n"
+                                + "  Item3Query:\n    meta: dto @searchable(entity=Item3,pageSize=20)\n"
+                                + "    fields:\n      field2: int @search(eq)\n");
                 GeneratedProject kotlin = GeneratedProject.ok("layered", "kotlin", "jpa", "", searched(26))) {
             assertFalse(few.file("CrmMapper").contains("ToSpec"), "300 conditions stay in the mapper");
             assertFalse(kotlin.file("CrmMapper").contains("ToSpec"), "Kotlin writes a class for each");
@@ -456,21 +465,22 @@ public class FieldKindsTest {
             has(
                     mapper,
                     "    public static Specification<Item3> toSpec(Item3SrchDTO searchDTO, Specification<Item3> sp){\n"
-                            + "        return Item3ToSpec.of(searchDTO, sp);\n    }\n",
+                            + "        return Item3SrchDTOToSpec.of(searchDTO, sp);\n    }\n",
                     "the search");
             has(
                     mapper,
-                    "    private static final class Item3ToSpec {\n"
-                            + "        static Specification<Item3> of(Item3SrchDTO searchDTO, Specification<Item3> sp){\n"
+                    "    private static final class Item4SrchDTOToSpec {\n"
+                            + "        static Specification<Item4> of(Item4SrchDTO searchDTO, Specification<Item4> sp){\n"
                             + "            Long itemId = searchDTO.getItemId();\n"
                             + "            if(hasValue(itemId)){\n",
                     "its class");
+            has(mapper, "    private static final class Item3QueryToSpec {\n", "the other search DTO's");
             has(
                     mapper,
                     "                sp = sp.and((r,q,c) -> c.equal(r.get(\"field9\"),field9));\n            }\n"
                             + "            return sp;\n        }\n    }\n",
                     "the end of it");
-            assertEquals(26, mapper.split("ToSpec \\{", -1).length - 1, mapper);
+            assertEquals(27, mapper.split("ToSpec \\{", -1).length - 1, mapper);
         }
     }
 
