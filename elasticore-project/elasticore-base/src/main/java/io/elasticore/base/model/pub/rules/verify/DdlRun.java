@@ -318,7 +318,10 @@ final class DdlRun {
             } catch (RuntimeException unreadable) {
                 return false; // said where the migration would be written
             }
-            for (Table t : state.tables()) if (leftOut.madeTable(t.source)) return true;
+            for (Table t : state.tables()) {
+                if (leftOut.madeTable(t.source)) return true;
+                if (schema.table(t.name) == null && leftOut.hasEntityOf(t.source, project)) return true;
+            }
             return false;
         }
         // Started from the model over a database that is there: from a part of it, the rest would be created again.
@@ -330,7 +333,8 @@ final class DdlRun {
             java.util.regex.Matcher m = CREATE_TABLE.matcher(text);
             while (m.find()) {
                 String table = m.group(1).toLowerCase(Locale.ROOT);
-                if (schema.table(table) == null) return leftOut.writesDdl(project);
+                if (schema.table(table) != null) continue;
+                if (leftOut.writesDdl(project) || leftOut.hasEntityIn(table, project)) return true;
             }
         }
         return false;

@@ -134,6 +134,11 @@ public final class LeftOutModules {
             return (Character.isUpperCase(type.charAt(0)) ? names : types).contains(type);
         }
 
+        boolean declaresEntity(String name) {
+            read();
+            return tables.containsKey(name);
+        }
+
         /** Whether an entity of its is kept in the table: the one it says, or the one its name makes. */
         boolean hasTable(String table) {
             read();
@@ -445,6 +450,59 @@ public final class LeftOutModules {
         return false;
     }
 
+    /**
+     * Whether an entity the run does not have any more is in the blueprint of a module it was not told about, generated
+     * yet or not: it moved there, and its table stays.
+     */
+    private boolean hasEntity(String name) {
+        for (Domain d : ours()) if (d.declaresEntity(name)) return false;
+        for (Module m : whereItMayBe()) for (Domain d : m.domains) if (d.declaresEntity(name)) return left(m);
+        return false;
+    }
+
+    /** The same of the entity a table was made of, as madeTable is asked, where its new domain has its tables here too. */
+    boolean hasEntityOf(String source, DdlConfig project) {
+        String[] words = source.split("[. ]+", -1);
+        List<String> names = new ArrayList<String>();
+        for (int i = words.length == 1 ? 0 : 1; i < words.length; i++) {
+            if (!words[i].isEmpty() && Character.isUpperCase(words[i].charAt(0))) names.add(words[i]);
+        }
+        // An entity whose name starts in lower case: the last word, or the one before its field.
+        for (int i = words.length - 1; names.isEmpty() && i > 0 && i >= words.length - 2; i--) {
+            for (Module m : whereItMayBe())
+                for (Domain d : m.domains) if (d.declaresEntity(words[i])) names.add(words[i]);
+        }
+        for (String name : names) for (Domain d : ours()) if (d.declaresEntity(name)) return false;
+        for (Module m : whereItMayBe()) {
+            for (Domain d : m.domains) {
+                for (String name : names) if (d.declaresEntity(name) && d.writesDdl(project)) return left(m);
+            }
+        }
+        return false;
+    }
+
+    /** The same where only the table is known. */
+    boolean hasEntityIn(String table, DdlConfig project) {
+        if (hasTable(ours(), table)) return false;
+        for (Module m : whereItMayBe()) {
+            for (Domain d : m.domains) if (d.hasTable(table) && d.writesDdl(project)) return left(m);
+        }
+        return false;
+    }
+
+    /** Those an entity can have moved into: a folder with a build of its own is another project. */
+    private List<Module> whereItMayBe() {
+        List<Module> some = new ArrayList<Module>(modules());
+        for (Module m : never) if (!isABuildOfItsOwn(m.dir)) some.add(m);
+        return some;
+    }
+
+    private List<Module> all() {
+        List<Module> all = new ArrayList<Module>(modules());
+        all.addAll(never);
+        return all;
+    }
+
     /** Whether one of them has its tables in the project's DDL. */
     boolean writesDdl(DdlConfig project) {
         for (Module m : modules()) {
@@ -532,7 +590,7 @@ public final class LeftOutModules {
         String was = read(file);
         if (was != null) {
             for (SchemaType type : typesOf(was)) {
-                if (!type.isIn(now) && declares(type.name, type.pkg)) return true;
+                if (!type.isIn(now) && (declares(type.name, type.pkg) || hasEntity(type.name))) return true;
             }
             return false;
         }
@@ -555,9 +613,7 @@ public final class LeftOutModules {
 
     /** Whether a module the run was not told about has a domain of this name, generated yet or not. */
     boolean hasDomain(String name) {
-        List<Module> all = new ArrayList<Module>(modules());
-        all.addAll(never);
-        for (Module m : all) if (isCalled(m.domains, name)) return true;
+        for (Module m : all()) if (isCalled(m.domains, name)) return true;
         return false;
     }
 

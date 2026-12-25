@@ -360,6 +360,84 @@ public class LeftOutModulesTest extends ModulesProject {
         }
     }
 
+    /** An entity goes from core into a module that is new, and core is built before both are: its table stays. */
+    @Test
+    public void anEntityMovedIntoANewModuleKeepsItsTable() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String migration : new String[] {"flyway", "none"}) {
+                for (boolean base : new boolean[] {true, false}) {
+                    String what = mode + " " + migration + " " + base + "\n";
+                    File project = project(mode, "", "");
+                    System.setProperty(DdlConfig.MIGRATION, migration);
+                    for (String each : new String[] {"env.yml", "model/model.yml"}) {
+                        assertTrue(new File(project, "app/" + BLUEPRINT + "shop/" + each).delete());
+                    }
+                    put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + ROOM);
+                    run(project, 0, "core");
+                    String schema = read(new File(project, "src/main/resources/db/schema-h2.sql"));
+                    if (!base) checkout(project, true);
+
+                    put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
+                    put(project, "app/" + BLUEPRINT + "shop/env.yml", env("shop", mode, ""));
+                    put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM);
+                    for (int i = 0; i < 2; i++) {
+                        String log = run(project, 0, "core");
+                        // The class of a JPA entity stays without a base, and so its table is in the DDL anyway.
+                        String said = mode.equals("jpa") && !base ? "schema.yml" : "the DDL (db/), schema.yml";
+                        assertTrue(log.contains("left alone: " + said + " - app (shop)"), what + log);
+                        assertEquals(schema, read(new File(project, "src/main/resources/db/schema-h2.sql")), what);
+                    }
+                    String log = run(project, 0, "core", "app");
+                    assertTrue(
+                            read(new File(project, "src/main/resources/db/schema-h2.sql"))
+                                    .contains("CREATE TABLE room"),
+                            what + log);
+                    if (migration.equals("none")) continue;
+                    assertTrue(state(project).contains("\"name\" : \"room\""), what + log);
+                    assertFalse(
+                            String.join(
+                                            "\n",
+                                            migrations(project)
+                                                    .subList(
+                                                            1,
+                                                            migrations(project).size()))
+                                    .contains("TABLE room"),
+                            what + migrations(project));
+
+                    // Taken out of the new module too, it goes; without a base the class in core stays, and its table.
+                    if (!base) continue;
+                    put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM.replace("oom", "ack"));
+                    // The tables are read off the sources, and the first run removes the entity's.
+                    log = run(project, 0, "core", "app") + run(project, 0, "core", "app");
+                    assertFalse(state(project).contains("\"name\" : \"room\""), what + log);
+                }
+            }
+        }
+    }
+
+    /** An example with a build of its own has an entity of the name: the one that leaves core did not go there. */
+    @Test
+    public void anEntityDoesNotMoveIntoAnotherProject() throws Exception {
+        for (String migration : new String[] {"flyway", "none"}) {
+            File project = project("mybatis", "", "");
+            System.setProperty(DdlConfig.MIGRATION, migration);
+            for (String each : new String[] {"env.yml", "model/model.yml"}) {
+                assertTrue(new File(project, "app/" + BLUEPRINT + "shop/" + each).delete());
+            }
+            put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + ROOM);
+            run(project, 0, "core");
+            put(project, "examples/demo/settings.gradle", "");
+            put(project, "examples/demo/" + BLUEPRINT + "demo/env.yml", env("demo", "mybatis", ""));
+            put(project, "examples/demo/" + BLUEPRINT + "demo/model/model.yml", "entity:\n" + ROOM);
+
+            put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
+            String log = run(project, 0, "core");
+            assertFalse(log.contains("left alone"), log);
+            String schema = read(new File(project, "src/main/resources/db/schema-h2.sql"));
+            assertFalse(schema.contains("CREATE TABLE room"), migration + schema);
+        }
+    }
+
     /** The base is of builds that knew no app: what a colleague generated since comes with a pull. */
     @Test
     public void aModuleThatCameWithAPullIsNotForgottenByAnOlderBase() throws Exception {
@@ -536,6 +614,7 @@ public class LeftOutModulesTest extends ModulesProject {
         File project = project("jpa", "", "");
         put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + ROOM);
         // A build of its own generates app, which has a Room too.
+        put(project, "app/settings.gradle", "");
         put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM);
         run(project, 0, "core");
         put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
