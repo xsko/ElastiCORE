@@ -3061,6 +3061,9 @@ Customer:
   encrypted field does not start without both (with your own cipher: above), and the message names the missing one; a key that is no base64 of 32 bytes, or an
   index key equal to the key, stops any start. Rotation: env guide. The samples make their keys in their tests and have no
   application of their own to run; an application sets them for every profile it starts with.
+- **A repository method by its name** (`findByPhone`, `existsByPhone`, `OrderByPhone`) compares the stored text, which differs each time: it finds
+  nothing, `existsByPhone` is always false, `countByPhone` 0. The build says so in a DSL warning (3.1.0). Use the search, which
+  reads the blind index: `@search(eq)` on the field and `findBySearch`. `findByPhoneIsNull` works.
 - **Not supported** (the build stops): a search other than equality - `like`, a prefix or a suffix, `>`, `between`, `in`, `!=`, the
   ignore-case conditions, `words:` - since a part, a range or a case cannot be found in a column whose text differs each time; a
   search through a relation that reaches an encrypted field (`@ref(customer.phone)`, `words: customer.phone`); `@encrypt` on a field

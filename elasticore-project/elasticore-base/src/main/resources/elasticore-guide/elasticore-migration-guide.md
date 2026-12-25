@@ -353,6 +353,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. A relation several rows may share is `@ManyToOne`.
 - `@search(words:...)` over the entity's own `@encrypt` field stops the build, as the annotation guide says: such a word search found
   nothing. Leave the field out of the words, and search it by its own `@search(eq)`.
+- A repository method by name over an `@encrypt` field (`existsByPhone`) is a DSL warning, and stops a build with `-Pstrict`. It never found a
+  row: look at what asked it - a check for a duplicate let every one through. Use the search (`@search(eq)`, `findBySearch`).
 - `@jpa:Enumerated(STRING)` compiles: the 3.0 code imports `EnumType`.
 - JPA: the DDL of a list of an enumeration with a code (`marks: List<Status>`, `@db(code)`) keeps the code, `code VARCHAR(5)` or `INTEGER`, where it
   had a `TINYINT`: the application did not start with `validate`, and a save failed. In Kotlin, and for a list in a value object, there was no

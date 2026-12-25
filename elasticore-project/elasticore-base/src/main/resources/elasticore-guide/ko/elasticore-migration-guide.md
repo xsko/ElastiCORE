@@ -353,6 +353,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. 여러 행이 함께 가리키는 관계는 `@ManyToOne` 입니다.
 - 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
   찾지 못했습니다. 단어 목록에서 그 필드를 빼고, 필드 자신의 `@search(eq)` 로 찾습니다.
+- `@encrypt` 필드를 이름으로 찾는 저장소 메서드(`existsByPhone`)는 DSL 경고이고, `-Pstrict` 빌드는 멈춥니다. 그런 메서드는 행을 찾은 적이
+  없으니 쓰던 곳을 확인하세요: 중복 검사였다면 모두 통과시켰습니다. 검색(`@search(eq)`, `findBySearch`)을 씁니다.
 - `@jpa:Enumerated(STRING)` 이 컴파일됩니다: 3.0 코드가 `EnumType` 을 import 합니다.
 - JPA: 코드로 저장하는 enum 의 목록(`marks: List<Status>`, `@db(code)`)은 DDL 에서 코드 컬럼(`code VARCHAR(5)` 또는 `INTEGER`)이 됩니다. 전에는
   `TINYINT` 여서 `validate` 로는 시작되지 않았고, 저장은 실패했습니다. Kotlin 과 값 객체 안의 목록은 테이블이 아예

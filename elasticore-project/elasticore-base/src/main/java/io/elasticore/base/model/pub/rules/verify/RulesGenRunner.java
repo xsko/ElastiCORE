@@ -1216,6 +1216,7 @@ public final class RulesGenRunner {
         }
         // What @column names on an enumeration, which the code 2.x generates does not read.
         if (v3 || kotlin) {
+            EncryptedMethods.check(allModels);
             File last = new File(schemaRootOf(basePath, modulePaths), "schema.yml");
             runner.namedColumns = NamedColumns.read(allModels, last.isFile() ? readText(last) : null);
             if (!runner.namedColumns.renames().isEmpty()) runner.findHistories(loader);
