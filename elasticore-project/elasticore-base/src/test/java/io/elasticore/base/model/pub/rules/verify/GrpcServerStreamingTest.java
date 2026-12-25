@@ -153,7 +153,8 @@ public class GrpcServerStreamingTest {
     /** On a port of another protocol the word is said, and the method still generates. */
     @Test
     public void streamOnAPortThatIsNoProtoPortIsSaidAndNotRefused() throws Exception {
-        File project = project(MODEL + "\n" + HTTP_MODEL);
+        // Both ports under one "port:": YAML drops the first of two.
+        File project = project(MODEL.replace("port:\n", HTTP_MODEL));
         Generated generated = run(project);
 
         assertEquals(0, generated.exitCode);

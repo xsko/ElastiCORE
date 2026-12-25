@@ -574,6 +574,7 @@ public final class RulesGenRunner {
     }
 
     public static void main(String[] args) {
+        io.elasticore.base.util.ConsoleLog.quietWhenTheBuildIs();
         int status = run(args);
         if (status != 0) System.exit(status);
     }
@@ -738,8 +739,8 @@ public final class RulesGenRunner {
         // first time, and until now it was the only one that never received
         // them - both rule-engine sample modules had an empty blueprint root.
         if (!Boolean.getBoolean("elasticore.rules.list") && captured == null && !checking && !validating) {
-            io.elasticore.base.util.GuideDeployer.deployTo(
-                    basePath + "/src/main/resources/blueprint", basePath);
+            String guides = guidesRoot(basePath, modulePaths);
+            if (guides != null) io.elasticore.base.util.GuideDeployer.deployTo(guides, basePath);
         }
         if (modulePaths != null && !modulePaths.trim().isEmpty()) {
             System.out.println("[elcore3] modules   : " + modulePaths);
@@ -754,12 +755,18 @@ public final class RulesGenRunner {
                 + (declared.isAsWritten() ? "as written" : declared.describe()));
 
         io.elasticore.base.model.loader.DslLocations.start(basePath);
-        BlueprintLoader loader = (modulePaths != null && !modulePaths.trim().isEmpty())
-                ? BlueprintLoader.loadModules(modulePaths)
-                : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
+        BlueprintLoader loader;
+        try {
+            loader = (modulePaths != null && !modulePaths.trim().isEmpty())
+                    ? BlueprintLoader.loadModules(modulePaths)
+                    : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
+        } catch (io.elasticore.base.model.loader.NotReadException e) {
+            return nothingWritten(e);
+        }
         if (loader.isEmpty()) {
-            System.out.println("[elcore3] no blueprint domain found - run ./gradlew elcore to create one,"
-                    + " or write src/main/resources/blueprint/<domain>/env.yml and model/ by hand");
+            io.elasticore.base.util.ConsoleLog.printNote(
+                    "[elcore3] no blueprint domain found - run ./gradlew elcore to create one,"
+                            + " or write src/main/resources/blueprint/<domain>/env.yml and model/ by hand");
             return 1;
         }
 
@@ -769,8 +776,13 @@ public final class RulesGenRunner {
         // exists nowhere, sailed through here and surfaced as a compile error
         // in generated code - or worse, compiled. Same inputs, same warnings,
         // whichever door the project came in through.
-        io.elasticore.base.extract.ModelExtractor.validateGlobalTypeReferences(
-                new ArrayList<io.elasticore.base.ECoreModelContext>(loader.contexts().values()));
+        try {
+            List<io.elasticore.base.ECoreModelContext> all =
+                    new ArrayList<>(loader.contexts().values());
+            io.elasticore.base.extract.ModelExtractor.validateGlobalTypeReferences(all);
+        } catch (io.elasticore.base.model.loader.NotReadException e) {
+            return nothingWritten(e);
+        }
         RulesConfig.settleSpringBoot(loader.contexts().values());
 
         // The generation, where the build chose none. A domain that names a
@@ -1253,7 +1265,7 @@ public final class RulesGenRunner {
                 io.elasticore.base.util.ConsoleLog.printWarn(f);
             }
             // A schema left with conflict marks, or one that could not be written, is the build's answer too.
-            for (String n : runner.notes) System.out.println("  " + n);
+            for (String n : runner.notes) io.elasticore.base.util.ConsoleLog.printNote("  " + n);
             return io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty() && runner.succeeded() ? 0 : 1;
         }
 
@@ -1289,12 +1301,16 @@ public final class RulesGenRunner {
             }
             runner.generate(domainDirName, loader.modelsOf(en.getKey()), allModels);
         }
+        if (captured == null) runner.oneGetter.say();
         // The DDL reads its names as the tables have them, and writes them in the case the build asks for.
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(false);
         // twoXBases wanted the files' texts only: nothing after this writes for it.
         if (captured != null) return runner.succeeded() ? 0 : 1;
         if (checking) return finishMigrationCheck(runner, basePath, shown);
-        if (validating) return finishValidate(runner, basePath, shown);
+        if (validating) {
+            previewSemanticModel(runner, loader, allModels, new File(schemaRootOf(basePath, modulePaths)));
+            return finishValidate(runner, basePath, shown);
+        }
         // A listing wrote nothing, so it must not tidy up either: removeStale
         // would read every generated file as no longer produced.
         // A listing also ends non-zero when the model check refused the model: the same model fails the build.
@@ -1375,6 +1391,12 @@ public final class RulesGenRunner {
         RemovedDsl.print();
         DeprecatedDsl.print();
 
+        // A model file that was not read is in none of the files below, which are of the whole model: they stay.
+        if (!io.elasticore.base.model.pub.rules.ModelCheck.isWhole()) {
+            refusedByModelCheck();
+            return 1;
+        }
+
         // The schema every domain contributes to, written beside the model it
         // describes. Every domain is loaded regardless of the filter, so the
         // file reflects the whole project and is safe to regenerate - the same
@@ -1390,8 +1412,9 @@ public final class RulesGenRunner {
         final BlueprintLoader all = loader;
         final String base = basePath;
         final String modules = modulePaths;
-        if (runner.namedColumns == null) writeSchema(loader, basePath, modulePaths);
-        else runner.namedColumns.asTheCodeIs(() -> writeSchema(all, base, modules));
+        final boolean threeZero = v3 || kotlin;
+        if (runner.namedColumns == null) writeSchema(loader, basePath, modulePaths, threeZero);
+        else runner.namedColumns.asTheCodeIs(() -> writeSchema(all, base, modules, threeZero));
 
         // The context map beside it, where a domain declared itself a context.
         if (contextMap.declared()) writeContextMap(contextMap, schemaRootOf(basePath, modulePaths));
@@ -1414,6 +1437,34 @@ public final class RulesGenRunner {
         // A project's model check that refused the model: every file was
         // still generated, so all of its findings were said in this one run.
         return refusedByModelCheck() ? 1 : 0;
+    }
+
+    /** The end of a run whose model nothing can be made of. */
+    private static int nothingWritten(io.elasticore.base.model.loader.NotReadException why) {
+        io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] " + why.getMessage() + ". No source was written.");
+        return 1;
+    }
+
+    /**
+     * The Ossie semantic model for elcoreValidate, where the project asked for it: what the export says of the model
+     * is a DSL warning like the others, and the file a generated file that is up to date or not. Not from a model
+     * the run refused, whose document is of the part that could be read.
+     */
+    private static void previewSemanticModel(
+            RulesGenRunner runner, BlueprintLoader loader, List<ECoreModel> allModels, File blueprint) {
+        if (!io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.requested(allModels, runner.kotlin)) return;
+        List<String> said = new ArrayList<String>();
+        String text = io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.preview(
+                new ArrayList<io.elasticore.base.ECoreModelContext>(
+                        loader.contexts().values()),
+                said);
+        for (String warning : said) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", warning);
+        if (text != null
+                && runner.succeeded()
+                && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty()) {
+            preview.wrote(
+                    new File(blueprint, io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME), text);
+        }
     }
 
     /** Says the model check's failures, if any, and whether there were. */
@@ -1655,15 +1706,32 @@ public final class RulesGenRunner {
     }
 
     /**
+     * The blueprint folder the guides go to: the project's own, or - in a project of several modules without one -
+     * that of the first module that has one, where schema.yml is. Null when there is none.
+     */
+    private static String guidesRoot(String basePath, String modulePaths) {
+        List<String> roots = new ArrayList<String>();
+        roots.add(basePath);
+        if (modulePaths != null) {
+            for (String module : modulePaths.split(",", -1)) if (!module.trim().isEmpty()) roots.add(module.trim());
+        }
+        for (String root : roots) {
+            String blueprint = root + "/src/main/resources/blueprint";
+            if (new File(blueprint).isDirectory()) return blueprint;
+        }
+        return null;
+    }
+
+    /**
      * schema.yml, from whichever shape the project has.
      *
      * A failure here degrades the schema, not the build: the sources are
      * already on disk and correct, and a stale schema.yml with a warning
      * beats losing the generation over its side-car.
      */
-    private static void writeSchema(BlueprintLoader loader, String basePath, String modulePaths) {
+    private static void writeSchema(BlueprintLoader loader, String basePath, String modulePaths, boolean threeZero) {
         io.elasticore.base.model.pub.schema.SchemaCodePublisher schema =
-                new io.elasticore.base.model.pub.schema.SchemaCodePublisher();
+                new io.elasticore.base.model.pub.schema.SchemaCodePublisher().ofTheThreeZeroCode(threeZero);
 
         for (io.elasticore.base.ECoreModelContext ctx : loader.contexts().values()) {
             String[] domainNames = ctx.getInternalDomainNames();
@@ -3144,8 +3212,11 @@ public final class RulesGenRunner {
         String root = domainRoot != null ? domainRoot : projectRoot;
         List<String> entities = new ArrayList<String>();
         ModelComponentItems<Entity> items = model.getEntityModels().getItems();
-        for (int i = 0; i < items.size(); i++)
-            entities.add(items.get(i).getIdentity().getName());
+        for (int i = 0; i < items.size(); i++) {
+            Entity entity = items.get(i);
+            entities.add(entity.getIdentity().getName());
+            if (ddl.enabled() && !mybatis) refuseWithoutFields(domainDirName, entity);
+        }
         // A collection's index is on its fields, not on a table's columns: checked by the MongoDB rules.
         boolean indexed = false;
         if (!RulesConfig.mongo(model.getConfig("mode"))) {
@@ -3153,6 +3224,17 @@ public final class RulesGenRunner {
         }
         ddlParts.add(new DdlRun.Part(
                 domainDirName, ddl, root, mybatis ? specs : null, model.getNamespace("entity"), entities, indexed));
+    }
+
+    /** A table of no column cannot be written; a frame and a value object have no table. */
+    private static void refuseWithoutFields(String domainDirName, Entity entity) {
+        if (!entity.getAllFieldListMap().isEmpty()
+                || entity.getMetaInfo().hasMetaAnnotation("abstract")
+                || entity.getMetaInfo().hasMetaAnnotation("embeddable")) return;
+        String name = entity.getIdentity().getName();
+        io.elasticore.base.model.pub.rules.ModelCheck.fail("[" + domainDirName + "] " + name
+                + " has no fields, so the DDL has no column for its table - write fields: under it, its key first, "
+                + io.elasticore.base.util.StringUtils.uncapitalize(name) + "Id: long @id @sequence");
     }
 
     /** The project's DDL, and the check of the indexes' columns: run when every domain has been generated. */
@@ -3819,9 +3901,22 @@ public final class RulesGenRunner {
                 }
             }
             write(label, out, rendered);
+            Map<String, String> fields = new java.util.LinkedHashMap<String, String>();
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) fields.put(f.name(), f.name());
+            wrote(out, name, rendered, fields);
         } catch (RuntimeException e) {
             failed(label, out, e);
         }
+    }
+
+    /** The classes of this run, asked for fields that have one getter between them. */
+    private final io.elasticore.base.model.loader.OneGetter oneGetter = new io.elasticore.base.model.loader.OneGetter();
+
+    /** A class with fields was written; a TypeScript type has no getter to lose. */
+    private void wrote(ArtifactTarget out, String of, String text, Map<String, String> fields) {
+        if (typescript || currentModel == null) return;
+        String domain = currentModel.getInternalDomainName();
+        oneGetter.wrote(domain, out.fileName(), of, text, fields, kotlin);
     }
 
     private void emitDomain(io.elasticore.base.model.pub.rules.DomainSpec spec, String target,
@@ -5006,6 +5101,7 @@ public final class RulesGenRunner {
             String text = code.render();
             write(label, out, text);
             recordSchemaInfo(spec, target, out, code, text);
+            if (!code.declaredFields().isEmpty()) wrote(out, spec.getName(), text, code.declaredFields());
             // POST /export, PUT /batch and POST /delete where the controller has them: a rule set may leave them out
             // (excludeMethod), and a controller the merge keeps as the developer's is read as it is on disk.
             if ("control".equals(target) && currentModel != null) {
@@ -7216,16 +7312,22 @@ public final class RulesGenRunner {
 
         File report = new File(basePath, BuildDir.file("validate.md"));
         String text = b.toString();
-        System.out.println("[elcore3] validate (nothing was written): " + (reasons.isEmpty() ? "PASSED" : "FAILED"));
-        for (String r : reasons) System.out.println("  - " + r);
-        for (String f : changed) System.out.println("  stale: " + f);
-        for (String f : removed) System.out.println("  no longer produced: " + f);
-        for (String f : conflicts) System.out.println("  conflict or error: " + f);
+        if (reasons.isEmpty()) {
+            System.out.println("[elcore3] validate (nothing was written): PASSED");
+        } else {
+            io.elasticore.base.util.ConsoleLog.printNote("[elcore3] validate (nothing was written): FAILED");
+        }
+        for (String r : reasons) io.elasticore.base.util.ConsoleLog.printNote("  - " + r);
+        for (String f : changed) io.elasticore.base.util.ConsoleLog.printNote("  stale: " + f);
+        for (String f : removed) io.elasticore.base.util.ConsoleLog.printNote("  no longer produced: " + f);
+        for (String f : conflicts) io.elasticore.base.util.ConsoleLog.printNote("  conflict or error: " + f);
         boolean written = MigrationPreview.write(report, text);
-        if (written) {
+        if (!written) {
+            io.elasticore.base.util.ConsoleLog.printNote(text);
+        } else if (reasons.isEmpty()) {
             System.out.println("[elcore3] the report: " + report.getPath());
         } else {
-            System.out.println(text);
+            io.elasticore.base.util.ConsoleLog.printNote("[elcore3] the report: " + report.getPath());
         }
         // The same findings for a tool, from the same lists.
         String json = new ValidateJson()
@@ -8122,12 +8224,14 @@ public final class RulesGenRunner {
             java.io.PrintStream quiet = new java.io.PrintStream(new java.io.ByteArrayOutputStream());
             System.setOut(quiet);
             System.setErr(quiet);
+            io.elasticore.base.util.ConsoleLog.mute(true);
             captured = found;
             generateAll(new String[0]);
         } catch (RuntimeException e) {
             found.clear();
         } finally {
             captured = null;
+            io.elasticore.base.util.ConsoleLog.mute(false);
             System.setOut(out);
             System.setErr(err);
             for (String k : keys) {
@@ -9117,12 +9221,12 @@ public final class RulesGenRunner {
         // testCode: contract - what was written, and what the generator knew it could not test, with why.
         if (contract != null) System.out.println("=== " + contract.summary() + " ===");
         for (String n : notes) {
-            System.out.println("  " + n);
+            io.elasticore.base.util.ConsoleLog.printNote("  " + n);
         }
         if (failed > 0) {
             System.out.println();
-            System.out.println("[elcore3] " + failed
-                    + " artifact(s) could not be generated - see the notes above.");
+            io.elasticore.base.util.ConsoleLog.printNote(
+                    "[elcore3] " + failed + " artifact(s) could not be generated - see the notes above.");
         }
     }
 

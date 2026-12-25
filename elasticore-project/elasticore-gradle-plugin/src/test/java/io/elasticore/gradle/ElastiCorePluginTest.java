@@ -1099,6 +1099,32 @@ public class ElastiCorePluginTest {
         assertEquals(TaskOutcome.SUCCESS, both.task(":app:elcoreReloadTrigger").getOutcome());
     }
 
+    @Test
+    @DisplayName("gradle -q asks the generator for warnings and errors only, also with the configuration cache")
+    public void aQuietBuildIsAQuietGenerator() throws IOException {
+        writeSettings("single");
+        writeBuild(
+                "plugins { id 'io.elasticore' }",
+                "elasticore { generateBeforeCompile = false }",
+                "def names = ['elcore', 'elcore3', 'elcore3ts', 'elcoreDdl', 'elcoreMigrationCheck', 'elcoreValidate',"
+                        + " 'elcoreGraphQl']",
+                "tasks.register('reportQuiet') {\n"
+                        + "    def providers = names.collect { tasks.named(it).get().jvmArgumentProviders.toList() }\n"
+                        + "    doLast {\n"
+                        + "        println '<<<' + providers.collect { of -> of.collectMany { it.asArguments().toList() }"
+                        + " }.join(';') + '>>>'\n"
+                        + "    }\n"
+                        + "}");
+        String quiet = "[-Delasticore.quiet=true]";
+        assertEquals(
+                String.join(";", java.util.Collections.nCopies(7, "[]")),
+                reportOf(run("reportQuiet", "--configuration-cache")));
+        // From the cache the build above wrote, at another log level.
+        assertEquals(
+                String.join(";", java.util.Collections.nCopies(7, quiet)),
+                reportOf(run("reportQuiet", "--configuration-cache", "-q")));
+    }
+
     // ---- the harness --------------------------------------------------
 
     /**

@@ -108,8 +108,10 @@ public final class RootEnv {
             try {
                 whole = MAPPER.readValue(rootFile, Object.class);
             } catch (IOException e) {
-                throw new IllegalArgumentException(
-                        rootFile.getPath() + " is not a readable env.yml: " + e.getMessage(), e);
+                // Only comments: it gives nothing, like an empty one.
+                if (!YamlProblem.holdsNothing(rootFile)) {
+                    throw new NotReadException(rootFile, YamlProblem.of(rootFile, e), e);
+                }
             }
         }
         Object section = null;

@@ -37,7 +37,7 @@ public class TypeInfo {
     private int scale = -1;
 
     public TypeInfo(String typeInfo) {
-        if (typeInfo == null || typeInfo.length() < 2)
+        if (typeInfo == null || typeInfo.isEmpty())
             throw new IllegalArgumentException("type info is not normal. [" + typeInfo + "]");
 
         this.initTypeInfo = simpleNamed(typeInfo);
@@ -47,7 +47,7 @@ public class TypeInfo {
 
     TypeInfo(String typeInfo, Map<String, Annotation> annotationMap) {
         this.annotationMap = annotationMap;
-        if (typeInfo == null || typeInfo.length() < 2)
+        if (typeInfo == null || typeInfo.isEmpty())
             throw new IllegalArgumentException("type info is not normal. [" + typeInfo + "]");
 
         this.initTypeInfo = simpleNamed(typeInfo);

@@ -99,6 +99,56 @@ public class ValidateTest {
         assertTrue(log[0].contains("  - "), log[0]);
     }
 
+    /**
+     * The Ossie semantic model is a generated file like the others: what its export says of the DSL is a DSL warning,
+     * and a file that is not what the DSL exports now, or is not there, is not up to date.
+     */
+    @Test
+    public void theSemanticModelIsCheckedAsTheOtherFilesAre() throws Exception {
+        String warning = "[ossie] VdItem: the unique key [pin] is not exported - it holds pin";
+        config = "    publisher:\n      rules: [ossie-export]";
+        try {
+            File project = project("elcore-validate-ossie", MODEL + "      pin: string(10) @writeonly @unique\n");
+            String[] log = new String[1];
+            assertEquals(0, run(project, false, false, log), log[0]);
+            assertTrue(log[0].contains("model.yml:7: " + warning) || log[0].contains(": " + warning), log[0]);
+            File exported = new File(project, "src/main/resources/blueprint/semantic_model.yml");
+            byte[] written = Files.readAllBytes(exported.toPath());
+            Map<String, String> before = tree(project);
+
+            assertEquals(0, run(project, true, false, log), log[0]);
+            assertTrue(report(project).contains(warning), report(project));
+            assertEquals(1, run(project, true, true, log), log[0]);
+            assertTrue(report(project).contains("1 DSL warning(s) (-Pstrict)"), report(project));
+            JsonNode json = new ObjectMapper().readTree(new File(project, "build/elasticore/validate.json"));
+            String said = null;
+            for (JsonNode f : json.get("findings")) {
+                if (f.get("kind").asText().equals("dslWarning")) said = f.toString();
+            }
+            assertTrue(said != null && said.contains("the unique key [pin]") && said.contains("model.yml"), "" + said);
+            assertEquals(before, tree(project), "the validation wrote nothing");
+
+            // Edited, or left behind by a DSL that changed since.
+            Files.write(exported.toPath(), "version: old\n".getBytes(StandardCharsets.UTF_8));
+            assertEquals(1, run(project, true, false, log), log[0]);
+            assertTrue(log[0].contains("  stale: src/main/resources/blueprint/semantic_model.yml"), log[0]);
+            assertEquals("version: old\n", new String(Files.readAllBytes(exported.toPath()), StandardCharsets.UTF_8));
+            Files.delete(exported.toPath());
+            assertEquals(1, run(project, true, false, log), log[0]);
+            assertTrue(log[0].contains("  stale: src/main/resources/blueprint/semantic_model.yml"), log[0]);
+
+            // Of a model the run refuses only a part is read: its document says nothing of the file.
+            Files.write(exported.toPath(), written);
+            Files.write(
+                    new File(project, "src/main/resources/blueprint/shop/model/more.yml").toPath(),
+                    "entity:\n  - VdMore\n".getBytes(StandardCharsets.UTF_8));
+            assertEquals(1, run(project, true, false, log), log[0]);
+            assertFalse(log[0].contains("  stale: src/main/resources/blueprint/semantic_model.yml"), log[0]);
+        } finally {
+            config = "";
+        }
+    }
+
     /** Maven's is target: nothing of a run is left outside the directory a clean build empties. */
     @Test
     public void theReportsAreInTheBuildDirectoryTheBuildNames() throws Exception {
@@ -383,6 +433,35 @@ public class ValidateTest {
                         .replace("(they fail only with -Pstrict)", "(fail with -Pstrict)"),
                 report(project),
                 "validate.md as before");
+    }
+
+    /** The merge of two branches that each add an entity of one name in a file of their own. */
+    @Test
+    public void anEntityInTwoFilesFailsOnlyWhenStrict() throws Exception {
+        File project = project("elcore-validate-twice", MODEL);
+        File second = new File(project, "src/main/resources/blueprint/shop/model/second.yml");
+        Files.write(
+                second.toPath(),
+                MODEL.replace("name: string(40)", "title: string(40)").getBytes(StandardCharsets.UTF_8));
+        String[] log = new String[1];
+        assertEquals(0, run(project, false, false, log), log[0]);
+        String entity =
+                new String(Files.readAllBytes(find(project, "VdItem.java").toPath()), StandardCharsets.UTF_8);
+        assertTrue(entity.contains("String title;") && !entity.contains("String name;"), entity);
+        assertEquals(0, run(project, true, false, log), log[0]);
+
+        assertEquals(1, run(project, true, true, log), log[0]);
+        List<JsonNode> warnings = findings(json(project), "dslWarning");
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertEquals(
+                "src/main/resources/blueprint/shop/model/model.yml",
+                warnings.get(0).get("file").asText());
+        assertEquals(2, warnings.get(0).get("line").asInt());
+        String said = "[shop] entity VdItem is declared twice, here and in"
+                + " src/main/resources/blueprint/shop/model/second.yml:2 - the entity is the one in second.yml, without the"
+                + " fields of this one; rename one, or write them as one";
+        assertEquals(said, warnings.get(0).get("message").asText());
+        assertTrue(report(project).contains("model/model.yml:2: " + said), report(project));
     }
 
     @Test

@@ -16,9 +16,11 @@ import io.elasticore.base.model.enums.EnumConstant;
 import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.MetaInfo;
 import io.elasticore.base.model.ECoreModel;
+import io.elasticore.base.model.pub.rules.EntityTable;
 import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.FileWrites;
 import io.elasticore.base.util.StringUtils;
+import io.elasticore.base.util.YamlText;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -40,8 +42,23 @@ public class SchemaCodePublisher implements CodePublisher {
     private SourceFileAccessFactory sourceFileAccessFactory;
     private ECoreModelContext ctx;
 
+    /** Whether the file describes the 3.0 code; the 2.x generator writes it as it always has. */
+    private boolean threeZero;
+
     public SchemaCodePublisher() {
         this.outputPath = "src/main/resources/blueprint/schema.yml";
+    }
+
+    /** For the 3.0 code: each line is written so that YAML reads it back, and a @rollup child names its parent's table. */
+    public SchemaCodePublisher ofTheThreeZeroCode(boolean threeZero) {
+        this.threeZero = threeZero;
+        return this;
+    }
+
+    /** One "key: value" line. A field named no is a boolean to YAML 1.1; a label with ": " or " #" breaks its line. */
+    private void line(Writer writer, String indent, String key, String value) throws IOException {
+        writer.write(
+                indent + (threeZero ? YamlText.of(key) : key) + ": " + (threeZero ? YamlText.of(value) : value) + "\n");
     }
 
     @Override
@@ -132,7 +149,9 @@ public class SchemaCodePublisher implements CodePublisher {
         String tableName = entity.getTableName();
         String tablePrefix = null;
         if (ctx != null && ctx.getDomain() != null && ctx.getDomain().getModel() != null) {
-            tablePrefix = ctx.getDomain().getModel().getConfig("table.prefix");
+            ECoreModel model = ctx.getDomain().getModel();
+            tablePrefix = model.getConfig("table.prefix");
+            if (threeZero) tableName = EntityTable.of(entity, model, ctx).getTableName();
         }
         
         if (tablePrefix != null && !tablePrefix.isEmpty()) {
@@ -482,16 +501,16 @@ public class SchemaCodePublisher implements CodePublisher {
      * Write a single entity to the schema file
      */
     private void writeEntityToSchema(Writer writer, EntitySchemaInfo entity) throws IOException {
-        writer.write("  " + entity.name + ":\n");
-        
+        writer.write("  " + (threeZero ? YamlText.of(entity.name) : entity.name) + ":\n");
+
         // Meta line with @table and @java annotations
-        StringBuilder metaLine = new StringBuilder("    meta: " + entity.metaAnnotations);
+        StringBuilder metaLine = new StringBuilder(entity.metaAnnotations);
         //metaLine.append(" @table(").append(entity.tableName).append(")");
         metaLine.append(" @java(").append(entity.javaClassName).append(")");
         if (entity.label != null && !entity.label.trim().isEmpty()) {
             metaLine.append(" -- ").append(entity.label);
         }
-        writer.write(metaLine.toString() + "\n");
+        line(writer, "    ", "meta", metaLine.toString());
 
         String desc = entity.description;
         if(desc!=null && desc.trim().length()>0){
@@ -499,13 +518,13 @@ public class SchemaCodePublisher implements CodePublisher {
             String newDesc = StringUtils.addPrefixToEachLine(desc,"      ");
             writer.write(newDesc + "\n");
         }
-        
+
         // Table name
-        writer.write("    table: " + entity.tableName + "\n");
-        
+        line(writer, "    ", "table", entity.tableName);
+
         // Java class name
-        writer.write("    java: " + entity.javaClassName + "\n");
-        
+        line(writer, "    ", "java", entity.javaClassName);
+
         // Fields
         writer.write("    fields:\n");
         for (FieldSchemaInfo field : entity.fields) {
@@ -517,8 +536,8 @@ public class SchemaCodePublisher implements CodePublisher {
      * Write a single field to the schema file
      */
     private void writeFieldToSchema(Writer writer, FieldSchemaInfo field) throws IOException {
-        StringBuilder fieldLine = new StringBuilder("      " + field.name + ": " + field.type);
-        
+        StringBuilder fieldLine = new StringBuilder(field.type);
+
         if (field.annotations != null && !field.annotations.trim().isEmpty()) {
             fieldLine.append(" ").append(field.annotations);
         }
@@ -526,8 +545,8 @@ public class SchemaCodePublisher implements CodePublisher {
         if (field.description != null && !field.description.trim().isEmpty()) {
             fieldLine.append(" -- ").append(field.description);
         }
-        
-        writer.write(fieldLine.toString() + "\n");
+
+        line(writer, "      ", field.name, fieldLine.toString());
     }
     
     /**
@@ -859,15 +878,15 @@ public class SchemaCodePublisher implements CodePublisher {
      * Write a single enum to the schema file
      */
     private void writeEnumToSchema(Writer writer, EnumSchemaInfo enumInfo) throws IOException {
-        writer.write("  " + enumInfo.name + ":\n");
-        
+        writer.write("  " + (threeZero ? YamlText.of(enumInfo.name) : enumInfo.name) + ":\n");
+
         // Meta line
-        StringBuilder metaLine = new StringBuilder("    meta: " + enumInfo.metaAnnotations);
+        StringBuilder metaLine = new StringBuilder(enumInfo.metaAnnotations);
         if (enumInfo.description != null && !enumInfo.description.trim().isEmpty()) {
             metaLine.append(" -- ").append(enumInfo.description);
         }
-        writer.write(metaLine.toString() + "\n");
-        
+        line(writer, "    ", "meta", metaLine.toString());
+
         // Fields
         writer.write("    fields:\n");
         for (FieldSchemaInfo field : enumInfo.fields) {
@@ -877,7 +896,7 @@ public class SchemaCodePublisher implements CodePublisher {
         // Enum values
         writer.write("    enum:\n");
         for (EnumValueInfo enumValue : enumInfo.enumValues) {
-            writer.write("      " + enumValue.name + ": " + enumValue.code + "," + enumValue.displayName + "\n");
+            line(writer, "      ", enumValue.name, enumValue.code + "," + enumValue.displayName);
         }
     }
     

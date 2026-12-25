@@ -894,11 +894,11 @@ entity:
 - Regenerate the Q class: `./gradlew clean build`
 - Debug a Specification: split the individual conditions and unit-test them
 - Check the generated code: look in `build/generated/sources/` or directly in the namespace path
-- YAML parse error: the `* LOAD ERROR: <file>` in the output and the parser message right below it (`mapping values are not allowed here ...
-  line 41, column 40`) show where to fix. A common cause is a `: ` inside a `-- description` (for example `-- the person who ordered: the logged-in member`),
+- A model that cannot be read: `* LOAD ERROR: src/main/resources/blueprint/shop/model/order.yml:41: ...` names the file, the line and what to write - a YAML error
+  (`mapping values are not allowed here`), or a list or a number where a map or a type belongs (`entity: is a list - write each entry by its name, ...`), or a query of an entity that was renamed (`Order.recent: its query reads Ordr, ... - did you mean Order?`; since 3.1.0-rc6). A common cause is a `: ` inside a `-- description` (for example `-- the person who ordered: the logged-in member`),
   and you can change it to `,` or ` - `. From 3.0.261022-rc1, the rule engine (`elcore3`) stops the build in this case
   (`[elcore3] the model check failed`). Before, generation succeeded without that file and the problem showed up only as a compile error somewhere else.
   A stopped run does not delete generated files that the DSL no longer produces - the DTOs, mappers and so on of an entity declared by the file that could not be read
   stay in place (`generated files the DSL no longer produces are kept until the model check passes`), and the next run after you fix the YAML
   cleans them up. A file that holds only comments (`#`) or blank lines (a model file you turned off by commenting it out) is skipped as `* EMPTY:`, like an empty file.
-  The 2.x generator only warns, as before.
+  The 2.x generator (`output = 'v2'`) stops the build too.

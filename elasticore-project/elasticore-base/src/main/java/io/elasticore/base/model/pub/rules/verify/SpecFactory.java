@@ -3969,7 +3969,7 @@ public final class SpecFactory {
      * folds into (rollupParentOf); null for neither. extendOf stays the one of @extend alone, for the readings that
      * follow 2.x's walk through it - the key flattened onto a DTO, the deleted field (@deleted) of a parent.
      */
-    static String parentOf(Entity entity, ECoreModel model) {
+    public static String parentOf(Entity entity, ECoreModel model) {
         String parent = extendOf(entity);
         return parent != null && !parent.isEmpty() ? parent : rollupParentOf(entity, model);
     }

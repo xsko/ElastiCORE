@@ -71,9 +71,43 @@ public class GenerationExitTest {
     public void aModelFileNotReadEndsNonZero() throws Exception {
         Result r = extractInItsOwnJvm(project("entity:\n  PurchaseOrder: [unclosed\n"));
         assertEquals(1, r.exit, r.log);
-        assertTrue(r.log.contains("[ERROR] LOAD ERROR "), r.log);
-        assertTrue(r.log.contains("model.yml - not read, nothing it declares was generated: "), r.log);
+        assertTrue(r.log.contains("[ERROR] " + UNCLOSED), r.log);
         assertTrue(r.log.contains("[ERROR] ElastiCORE generation failed"), r.log);
+        assertFalse(r.log.contains("\tat "), "a stack trace: " + r.log);
+    }
+
+    private static final String UNCLOSED = "src/main/resources/blueprint/shop/model/model.yml:2: LOAD ERROR - not read,"
+            + " nothing it declares was generated: expected ',' or ']', but got <stream end> - a bracket is not closed";
+
+    /** A model of another shape, and an env.yml without its section, stop the 2.x generator with the same words. */
+    @Test
+    public void aModelThe2xGeneratorCannotReadIsSaidWithItsLine() throws Exception {
+        Result r = extractInItsOwnJvm(project("entity:\n  - PurchaseOrder\n"));
+        assertEquals(1, r.exit, r.log);
+        assertTrue(
+                r.log.contains("[ERROR] src/main/resources/blueprint/shop/model/model.yml:1: LOAD ERROR - not read,"
+                        + " nothing it declares was generated: entity: is a list - write each entry by its name"),
+                r.log);
+        assertFalse(r.log.contains("\tat "), "a stack trace: " + r.log);
+        assertFalse(r.log.contains("Generated schema file"), "schema.yml without that file: " + r.log);
+
+        r = extractInItsOwnJvm(project(ENTITY.replace("OrderStatus", "string(3)")
+                + "    methods:\n      - id: all\n        query: SELECT o FROM Ordr o\n"));
+        assertEquals(1, r.exit, r.log);
+        assertTrue(
+                r.log.contains(": LOAD ERROR - PurchaseOrder.all: its query reads Ordr, and the domain has no entity"),
+                r.log);
+        assertFalse(r.log.contains("\tat "), "a stack trace: " + r.log);
+
+        File project = project(ENTITY);
+        Files.write(
+                new File(project, "src/main/resources/blueprint/shop/env.yml").toPath(),
+                "config:\n".getBytes(StandardCharsets.UTF_8));
+        r = extractInItsOwnJvm(project);
+        assertEquals(1, r.exit, r.log);
+        assertTrue(
+                r.log.contains("[ERROR] src/main/resources/blueprint/shop/env.yml:1: no elasticore: section"), r.log);
+        assertFalse(r.log.contains("\tat "), "a stack trace: " + r.log);
     }
 
     /** The validation (-Pmode=valid) fails on a model file not read, as the build does. */
@@ -81,21 +115,22 @@ public class GenerationExitTest {
     public void theValidationOfAModelFileNotReadFails() throws Exception {
         Result r = extractInItsOwnJvm(project("entity:\n  PurchaseOrder: [unclosed\n"), "valid");
         assertEquals(1, r.exit, r.log);
-        assertTrue(r.log.contains("[ERROR] LOAD ERROR "), r.log);
+        assertTrue(r.log.contains("[ERROR] " + UNCLOSED), r.log);
     }
 
     /**
-     * A generation that throws ends non-zero with its cause: a field typed List<> fails the 2.x generator
-     * ("toName is null"), which printed the stack trace and ended 0.
+     * A generation that throws ends non-zero with its cause: a field typed List<> fails the loader ("toName is
+     * null"), which printed the stack trace and ended 0. The file it was reading is said with it.
      */
     @Test
     public void aGenerationThatThrowsEndsNonZeroWithItsCause() throws Exception {
         Result r = extractInItsOwnJvm(project(model("C,Cancelled").replace("status: OrderStatus", "status: List<>")));
         assertEquals(1, r.exit, r.log);
         assertTrue(
-                r.log.contains(
-                        "[ERROR] ElastiCORE generation failed: java.lang.IllegalArgumentException: toName is null"),
+                r.log.contains("[ERROR] src/main/resources/blueprint/shop/model/model.yml: LOAD ERROR - not read,"
+                        + " nothing it declares was generated: java.lang.IllegalArgumentException: toName is null"),
                 r.log);
+        assertTrue(r.log.contains("[ERROR] ElastiCORE generation failed"), r.log);
     }
 
     /** A source that cannot be written is a generation that failed. */

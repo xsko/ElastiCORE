@@ -329,6 +329,9 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   and 4.1: 5.3). Only a page of a `UNION` query on Spring Boot 3.2 worked before and needs one of the two now.
 - DSL warnings and model check failures start with the blueprint file and line (#527), and `validate.md` lists the warnings.
   A script that looks for a line starting with `[domain]` looks behind `file.yml:12: ` - or reads `validate.json`.
+- `ossie-export`: `elcoreValidate` checks `semantic_model.yml` as the other generated files. It fails on one that is not up to
+  date, and `-Pstrict` on a warning of the export (`[ossie] ...`), which a build printed and no check counted: generate and commit
+  the file, and for a warning change what it names - a key marked `@writeonly`, say - or run the check without `-Pstrict`.
 - `updateBySpecification(dto, searchDTO)` over JPA, with a search that asks for nothing, updated every row. It is refused now, as
   MyBatis and MongoDB refused it: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` Only
   code of yours calls it. Where every row is what you mean, say so: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,
@@ -337,6 +340,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   with the project DDL: the DDL had Hibernate's default names, so the database it made lacked the columns the application uses. It
   has them now, and with `ddl { migration }` the next migration adds them. Where you added them by hand to make the application
   start, that `ADD COLUMN` fails: take the statements for that table out of the migration, and keep `schema-state.json`.
+- A name declared twice in a domain is a DSL warning with both places, so `elcoreValidate -Pstrict` fails on it: an entity in
+  two files, a `fields:` or a field written twice in one. One of the two was dropped before too, without a word; the generated
+  code does not change. Put the two together, or rename one (`elasticore-dsl-guide.md`, chapter 1). It fails on two names that
+  differ in case only as well, where they are one source file on Windows and macOS (`Order`, `order`) or two fields with one getter.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

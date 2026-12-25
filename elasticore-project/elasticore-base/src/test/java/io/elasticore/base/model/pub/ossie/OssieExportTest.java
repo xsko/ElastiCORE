@@ -41,44 +41,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class OssieExportTest {
 
-    /**
-     * The generator's model context is static: the domains these exports generate (desk, with its OrderStatus) are
-     * not left there for later tests - KotlinDtoFileTest imported com.acme.desk's OrderStatus after them.
-     */
-    private static final String[] CONTEXT = {"STATIC_DOMAIN_MAP", "context", "tmpCtx"};
-
-    private static Object[] savedContext;
-
-    @BeforeAll
-    static void saveGeneratorContext() throws Exception {
-        savedContext = new Object[CONTEXT.length];
-        for (int i = 0; i < CONTEXT.length; i++) {
-            java.lang.reflect.Field f =
-                    io.elasticore.base.model.core.BaseECoreModelContext.class.getDeclaredField(CONTEXT[i]);
-            f.setAccessible(true);
-            Object value = f.get(null);
-            savedContext[i] = value instanceof Map ? new java.util.HashMap<Object, Object>((Map<?, ?>) value) : value;
-        }
-    }
-
-    @AfterAll
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    static void restoreGeneratorContext() throws Exception {
-        if (savedContext == null) return;
-        for (int i = 0; i < CONTEXT.length; i++) {
-            java.lang.reflect.Field f =
-                    io.elasticore.base.model.core.BaseECoreModelContext.class.getDeclaredField(CONTEXT[i]);
-            f.setAccessible(true);
-            if (savedContext[i] instanceof Map) {
-                Map map = (Map) f.get(null);
-                map.clear();
-                map.putAll((Map) savedContext[i]);
-            } else {
-                f.set(null, savedContext[i]);
-            }
-        }
-    }
-
     /** Ossie's portable datatype vocabulary, from the core spec. */
     private static final Set<String> OSSIE_TYPES = new LinkedHashSet<String>(java.util.Arrays.asList(
             "String", "Integer", "Decimal", "Float", "Boolean",

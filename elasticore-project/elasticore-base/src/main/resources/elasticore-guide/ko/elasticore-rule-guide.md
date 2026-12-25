@@ -2069,20 +2069,21 @@ relationships:
 |---|---|---|
 | 엔티티 (`@abstract`·`@embeddable` 제외) | `datasets[]` | `source` = 테이블 (`table.prefix` + `@table` 이름 또는 엔티티 이름) |
 | `-- 라벨` | `description` | |
-| `@id` 필드 (복합 키 포함) | `primary_key` | |
+| `@id` 필드 (복합 키 포함) | `primary_key` | 키 전체를 쓰거나 아예 쓰지 않음. 키에 든 참조(`bill: Bill @id @ManyToOne`)는 조인 컬럼으로 들어감. 키의 일부로는 조인하지 않음: 키에 참조가 든 엔티티로 가는 relationship 과, 그런 엔티티의 참조가 든 키는 경고하고 뺌 (3.1.0-rc6 부터) |
 | `@unique`, `@Index(unique="true")` | `unique_keys` | 데이터셋 필드의 컬럼 이름으로 - `columnList` 의 속성 이름(`seatNo`)은 그 필드의 컬럼(`seat_no`, `@column` 이면 그 이름), 컬럼 이름은 대소문자와 상관없이 그 필드의 것(`@column(HALL_ID)` 이면 `HALL_ID`), 그 밖의 이름은 Hibernate 처럼(`seqCd` → `seq_cd`). 같은 키는 한 번. 내보내기에서 빠지는 컬럼(`@password`, `@writeonly`, `@sensitive`)이 든 키는 통째로 쓰지 않고 `[ossie]` 경고를 냅니다 - 나머지 컬럼만으로는 다른 키이고, 유일하지 않습니다 |
 | 값 필드 | `fields[]` + `expression.sql`(컬럼) + `datatype` | 타입 대응은 DSL 가이드 "값 타입 한눈에" 표 |
 | `@formula(sql)` | `expression` = 그 SQL | 계산 컬럼. 식이면 `expression.sql`, 서브쿼리(SELECT)가 들어 있으면 `nonportable_dialects` 의 `ANSI_SQL` 항목 하나 - 아래 "식의 형태" |
 | `@extend(Parent)` 의 필드 | 자식 dataset 의 `fields` | 상속된 컬럼도 그 테이블에 있으므로 |
+| `@rollup` 엔티티 (JPA 의 한 테이블 상속) | 부모의 테이블을 읽는 `datasets[]` | 어느 행이 이 엔티티의 것인지는 구분 컬럼으로, 행 필터(아래)와 같은 방식으로 적음: `dtype = 'H'`, 이 엔티티를 상속하는 엔티티가 있으면 `dtype IN ('H', 'Huge')`. `@discriminator` 필드나 `@jpa:DiscriminatorColumn` 이 있으면 그 컬럼. `JOINED` 와 `TABLE_PER_CLASS` 에서는 엔티티마다 테이블이 있음. `TABLE_PER_CLASS` 에서는 부모 dataset 의 description 에 이 테이블에 없는 엔티티를 적음 (3.1.0-rc6 부터. 그 전에는 없는 테이블을 가리켰음) |
 | `@Embedded` 값 객체 | 그 컬럼들 (`deliveryAddress.city`) | `@embedded(prefix)` 면 `prefix_city` |
 | enum 필드 | `datatype: String` + `ai_context: "Codes: PLC = Placed, ..."`, 그리고 확장에 데이터로: `{"enumeration": "OrderStatus", "codes": {"PLC": "Placed", ...}}`. 언어별 라벨 컬럼(`label_en`, DSL 가이드 "enumeration 의 다른 언어 라벨")이 있으면 `ai_context` 에 `PLC = Placed (ja: 注文済み, ko: 주문됨)`, `codes` 옆에 `"code_labels": {"PLC": {"ja": "注文済み", "ko": "주문됨"}, ...}` | 테이블에는 코드만 있으므로 뜻을 함께 - 사람에게는 문장, 프로그램에게는 객체 |
 | 다른 엔티티 참조 | `relationships[]` + 조인 컬럼 필드 | 실제 조인 컬럼 (`referenceColumn: short` 면 `customer_id`). `@OneToOne` 참조에는 `cardinality: OneToOne` 이 붙고 조인 컬럼이 `unique_keys` 에 들어감. 나머지는 모두 Ossie 의 기본값인 `ManyToOne` 이라 쓰지 않음 (3.1.0-rc6 부터) |
 | `@password`, `@writeonly` (`@nooutput`), `@encrypt` | **내보내지 않음** | 애플리케이션도 읽어 주지 않는 값, 그리고 암호문과 그 인덱스. `omitted_columns` 에 기록. 키와 relationship 은 이런 컬럼을 쓰지 않음: 이런 컬럼으로 조인하는 참조(`customerId: long @writeonly` 옆의 `customer: Customer`)는 relationship 으로 내보내지 않고 경고. 참조에 붙이면 조인 컬럼과 그 relationship |
 | `@sensitive` | **내보내지 않음** | 애플리케이션은 읽지만, 모델을 보고 쿼리를 쓰는 BI·AI 도구에는 내놓지 않을 값 (이메일, 로그인 제공자의 계정 id, API 키). `omitted_columns` 에 기록하고, 모델의 `ai_context` 가 그런 컬럼을 뺐다고 알림. `@Embedded` 값 객체에 붙이면 그 컬럼 전부. 참조에 붙이면 조인 컬럼과 그 relationship (따로 있는 `customerId` 필드는 그 필드의 표시대로). `@sensitive` 필드로 조인하는 참조도 relationship 으로 내보내지 않고 경고. 그 필드를 읽는 지표는 dataset 에 없는 컬럼을 읽는 지표처럼 거절. `@id` (키와 그 키로 오는 relationship 에 컬럼이 필요)와 컬렉션(자기 컬럼이 없음)에서는 경고하고 무시. 그 밖에는 바뀌는 것이 없음: DTO, 응답, 접근 규칙, DDL, Kotlin/TypeScript 출력은 붙이지 않았을 때와 같음 |
 | `states:`, `@access`, `@owner`, `@event` | `nonportable_extensions` (`ELASTICORE`) | Ossie 에 해당 어휘가 없음 |
-| 엔티티의 행 필터: `@jpa:Where(clause = "...")`, `@jpa:SQLRestriction("...")` | dataset `nonportable_extensions` 의 `row_filter`(적은 절 그대로) + `description` 끝의 `(rows only where: ...)` | Ossie 에는 dataset 의 행 필터가 없어 `source` 는 테이블 그대로. 엔티티 자신의 것만, `Where` 보다 `SQLRestriction`. `@abstract` 부모의 것은 경고하고 내보내지 않음: Hibernate 는 부모가 `@MappedSuperclass` 가 아니라 엔티티로 쓰였을 때만 자식에 적용한다. 그 dataset 의 지표는 `nonportable_extensions` 에 `dataset_row_filter: true` |
+| 엔티티의 행 필터: `@jpa:Where(clause = "...")`, `@jpa:SQLRestriction("...")` | dataset `nonportable_extensions` 의 `row_filter`(적은 절 그대로) + `description` 끝의 `(rows only where: ...)` | Ossie 에는 dataset 의 행 필터가 없어 `source` 는 테이블 그대로. `Where` 보다 `SQLRestriction`. 상속 계층에서는 Hibernate 가 읽는 대로 맨 위 엔티티의 필터를 계층의 모든 엔티티에 씀. `JOINED` 에서는 키로 씀: `doc_id IN (SELECT doc_id FROM doc WHERE gone = 0)`. 다른 엔티티를 상속하는 엔티티의 필터는 Hibernate 가 읽지 않으므로 경고하고 내보내지 않음. MyBatis 와 MongoDB 에서도 내보내지 않음 (3.1.0-rc6 부터). `@abstract` 부모의 것은 경고하고 내보내지 않음: Hibernate 는 부모가 `@MappedSuperclass` 가 아니라 엔티티로 쓰였을 때만 자식에 적용한다. 그 dataset 의 지표는 `nonportable_extensions` 에 `dataset_row_filter: true` |
 | `@compute`, `@snapshot`, `money`/`quantity` | 필드의 `nonportable_extensions` | 파생 규칙과 값 타입 |
-| `metrics:` 의 지표 | 엔티티 하나: 그 dataset 의 `metrics[]`. 두 엔티티 이상의 지표를 계산: 모델의 `metrics[]` (`expression.sql`, `datatype`, `description`) | 선언한 것만. 문법은 DSL 가이드 "업무 지표". 아래 "지표가 들어가는 곳" |
+| `metrics:` 의 지표 | 엔티티 하나: 그 dataset 의 `metrics[]`. 두 엔티티 이상의 지표를 계산: 모델의 `metrics[]` (`expression.sql`, `datatype`, `description`) | 선언한 것만. 문법은 DSL 가이드 "업무 지표". 지표는 자기 dataset 의 테이블 하나만 읽음: `JOINED` 에서 부모의 필드를 쓰면 경고하고 뺌 - `Letter.size` 가 아니라 `Doc.size` (3.1.0-rc6 부터). 아래 "지표가 들어가는 곳" |
 | `@terms(…)` (엔티티·필드·지표) | `ai_context.synonyms` | 업무 용어 |
 
 **식의 형태**: Ossie 의 `expression` 은 최상위 `sql` 과 `nonportable_dialects` 목록 중 하나 이상을 가집니다. 최상위 `sql` 은
@@ -2091,6 +2092,7 @@ relationships:
 같은 함수). 둘 다 있으면 `sql` 이 우선합니다. `nonportable_dialects` 의 dialect 이름은 자유 문자열이라 `ANSI_SQL` 같은 항목은 소비자가
 **무시해도 됩니다**. 그래서 컬럼 이름인 필드 식과 `metrics:` 에서 만든 지표 식은 모두 최상위 `sql` 로 내보냅니다.
 지표의 `where` 는 집계 안의 `CASE WHEN` 으로 씁니다. 이 언어에는 `FILTER (WHERE …)` 도 있지만 SQL Server 가 `FILTER` 를 받지 않아 쓰지 않습니다.
+이름이 SQL 에서 다른 뜻인 컬럼은 식에서 큰따옴표로 감싸고(`on`: `sql: "\"on\""`), YAML 이 다르게 읽는 이름(`no`, `on`, `null`)은 문서에서 따옴표로 감쌉니다. 3.0 코드의 `schema.yml` 도 같습니다 (3.1.0-rc6 부터).
 `@formula` 는 식에 따라 갈립니다:
 
 ```yaml
@@ -2274,11 +2276,11 @@ mvn elasticore:validate -Delasticore.strict   # Maven 프로젝트 (보고서는
 | 발견 | 결과 |
 |---|---|
 | 모델 점검 실패, 생성 실패, 아직 쓰지 않은 Flyway 마이그레이션 | 실패 |
-| DSL 이 내용을 바꿀 생성 파일, 바뀔 DDL 스키마 | 실패 - `elcore3` 를 돌리고 커밋 |
+| DSL 이 내용을 바꿀 생성 파일, 바뀔 DDL 스키마와 `semantic_model.yml` | 실패 - `elcore3` 를 돌리고 커밋 |
 | DSL 이 더는 만들지 않는 생성 파일 | 실패 - `elcore3` 를 돌리고 커밋 |
 | 충돌 표시가 남은 파일 (`<<<<<<< yours`) | 실패 |
 | 직접 고쳤고 빌드가 그대로 두는 파일 | 통과, 목록에 표시 |
-| DSL 경고 | 통과, 목록에 표시 (`-Pstrict` 면 실패) |
+| DSL 경고, Ossie 내보내기의 경고(`[ossie]`)도 포함 | 통과, 목록에 표시 (`-Pstrict` 면 실패) |
 | 헤더도 없고 `.elasticore/generated-base.zip` 에 기준도 없는 파일 | 통과, 점검하지 못한 파일로 표시 |
 
 - 빌드가 쓸 파일이 없을 때는 생성 소스를 git 에 두는 프로젝트(그중 하나라도 있는 프로젝트)에서만 실패합니다.
@@ -2286,7 +2288,7 @@ mvn elasticore:validate -Delasticore.strict   # Maven 프로젝트 (보고서는
   점검합니다.
 - `.elasticore/generated-base.zip` 는 생성 파일과 함께 커밋합니다: 없으면 빌드가 그 파일들을 사용자 것으로 보고, 이 점검도 그렇습니다.
 - TypeScript 클라이언트는 `-Pts` 로 점검합니다. `-Pdomain` 은 거절합니다: 프로젝트 전체를 읽습니다. 빌드가 쓸 마이그레이션(`ddl.migration`)이 있으면 실패하고, 쓰지는 않습니다.
-- 점검하지 않는 것: `schema.yml`, 컨텍스트 맵, Ossie 모델. `output = 'v2'` 면 2.x 자체 점검(`elcore -Pmode=valid`)을 돌립니다.
+- 점검하지 않는 것: `schema.yml`, 컨텍스트 맵 (3.1.0-rc5 까지는 Ossie 모델도). `output = 'v2'` 면 2.x 자체 점검(`elcore -Pmode=valid`)을 돌립니다.
 
 #### 도구용 보고서: `validate.json` (3.1)
 

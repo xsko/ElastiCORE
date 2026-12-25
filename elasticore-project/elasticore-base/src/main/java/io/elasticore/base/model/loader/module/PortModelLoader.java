@@ -37,10 +37,11 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
 
     private ModelLoaderContext ctx;
 
-    private List<SqlQueryInfo> sqlQueryInfoList = new ArrayList<>();
-
+    /** The port being read. */
+    private String port;
 
     public boolean loadModel(ModelLoaderContext ctx, FileSource source) {
+        reading(source);
         return loadModel(ctx, source.getInfoMap(), source);
     }
 
@@ -99,6 +100,8 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
 
     @Override
     public void completeLoad() {
+        // No file was read: there is nothing to complete.
+        if (this.ctx == null) return;
         for (Entity entity : this.ctx.getEntityItems().getItemList()) {
             String entityNm = entity.getIdentity().getName();
             BaseComponentIdentity identity = BaseComponentIdentity.create(ComponentType.PORT, ctx.getDomainId(), entityNm);
@@ -109,10 +112,7 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
             }
         }
 
-        for (SqlQueryInfo sqlQueryInfo : this.sqlQueryInfoList) {
-            sqlQueryInfo.initialize(this.ctx);
-        }
-
+        completeQueries(this.ctx);
     }
 
 
@@ -165,6 +165,7 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
 
         Items<Method> methodItems = Items.create(Method.class);
 
+        port = portAdapterName;
         methods.forEach((methodName, value) -> {
             Method methodInfo = loadMethodInfo(methodName, value);
             methodItems.addItem(methodInfo);
@@ -217,7 +218,8 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
         SqlQueryInfo queryInfo = null;
         if (query != null && query.length() > 0) {
             queryInfo = SqlQueryInfo.creat(ctx.getDomainId(), query, isNativeQuery, pageable, mapWrapper, returnType, isReturnTypeSet);
-            this.sqlQueryInfoList.add(queryInfo);
+            String[] keys = {ConstantParam.KEYNAME_PORT, port, PROPERTY_METHODS, rootObjName, "query"};
+            keepQuery(queryInfo, port + "." + rootObjName, keys);
 
             if (!queryInfo.isSelectQuery()) {
                 returnType = queryInfo.getReturnType();

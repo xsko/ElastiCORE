@@ -1,5 +1,9 @@
 package io.elasticore.base.model.pub.ossie;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,7 +37,33 @@ final class OssieSql {
 
     private static final Pattern QUOTED = Pattern.compile("'(?:[^']|'')*'|\"(?:[^\"\\\\]|\\\\.)*\"");
 
+    /**
+     * The words an expression does not read as a column when they stand alone: SQL's own, which Ossie's validator
+     * refuses, and the values and functions written without brackets, which are read as those.
+     */
+    private static final Set<String> NO_COLUMN = new HashSet<String>(Arrays.asList(("and any as between case cross"
+                    + " distinct else except for from grant having inner insert intersect into join lateral like not on"
+                    + " or outer qualify revoke select tablesample then union using when where with"
+                    + " null true false current_date current_time current_timestamp current_user session_user"
+                    + " localtime localtimestamp")
+            .split(" ")));
+
     private OssieSql() {
+    }
+
+    /** A column in an expression: its name, in double quotes where the bare name is something else to SQL. */
+    static String column(String name) {
+        if (name == null) return null;
+        if (name.matches("[A-Za-z_][A-Za-z0-9_$]*") && !NO_COLUMN.contains(name.toLowerCase(Locale.ROOT))) return name;
+        // Quoted already, as SQL does it or as Hibernate does (@column("`order`")).
+        String bare = name.replaceAll("^([\"`])(.*)\\1$", "$2");
+        return "\"" + bare.replace("\"", "\"\"") + "\"";
+    }
+
+    /** A table in a query, "schema.table" too: each part as a column is. */
+    static String table(String name) {
+        int dot = name.indexOf('.');
+        return dot < 0 ? column(name) : column(name.substring(0, dot)) + "." + column(name.substring(dot + 1));
     }
 
     /** Whether the expression stays inside the Ossie language: no query word outside its string literals. */

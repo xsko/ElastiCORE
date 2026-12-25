@@ -75,6 +75,17 @@ and fixes it right away.
 - File location: `src/main/resources/blueprint/{domain}/`
 - File extension: `.yml`
 - File layout: splitting by model type is recommended (entity.yml, dto.yml and so on)
+- **A name is declared once in a domain, in whichever file.** Two files with one entity are not merged: one of the two is
+  used and the fields of the other are not generated - what is left when two branches each add an `Order:` in a file of their
+  own and merge without a conflict. The same for a DTO, an enum, a port, a repository or a metric, and for a key written twice
+  in one file (`fields:`, a field, a constant). From 3.1.0 the build says it with both places, as a DSL warning
+  (`elcoreValidate -Pstrict` fails on it; the 2.x code prints it and goes on):
+  `.../shop/a.yml:12: [shop] entity Order is declared twice, here and in .../shop/b.yml:30 - the entity is the one in b.yml, without the fields of this one; rename one, or write them as one`
+- **Two names of one source file are said too**: an entity and an enum of one name in one package (the layout of
+  `namespace.base`), and names that differ in case only. `Order` and `order` are one file on Windows and macOS, so a build on
+  Linux says it as well. The same for a DTO `OrderDto` beside the `OrderDTO` that `Order` is generated with.
+- **So are two fields of one generated class that differ in case only** (`itemNo`, `itemno`; the 3.0 code): the Java class has one
+  getter for the two, so a value is lost or the code does not compile. The constants of an enum may differ in case only.
 - Build command: `./gradlew build` or `./gradlew elcore`
 - Settings: `env.yml` (see elasticore-env-guide.md for details)
 
@@ -521,11 +532,17 @@ Each lifecycle moves independently, and **if the same command name is in two lif
 ```yaml
 enumeration:
   ShipmentStatus:
+    fields:
+      code:  string(3) @code
+      label: string(20)
     enum:
       READY:     RDY, Ready
       SENT:      SNT, Sent
       CANCELLED: CAN, Cancelled
   FeeStatus:
+    fields:
+      code:  string(3) @code
+      label: string(20)
     enum:
       DUE:      DUE, Due
       PAID:     PAD, Paid
@@ -1102,6 +1119,9 @@ enumeration:
       INACTIVE: I,Inactive
       SUSPENDED: S,Suspended
 ```
+
+> **`fields:` says what a constant holds**, in the order of its values, and an enumeration needs it: without one the build stops and says so.
+> A value is the text on the line, a number too: `LOW: 01` is `01` for a `string(2)`.
 
 > **A value must fit its field.** `CANCELLED: CXL,Cancelled` with `code: string(2)` stops the build. The 2.x generator says
 > `[shop] enum OrderStatus.CANCELLED: field 'code' value 'CXL' (length 3) exceeds max length 2`; `elcore3` (3.0 code; up to 3.0.261119 only a warning)

@@ -32,8 +32,8 @@ import java.util.regex.Pattern;
  *
  * A warning names what it is about: the domain, the entity and the field. A run knows the files each domain
  * was loaded from, so the line is looked up from the text, here, where the warning is stored - not passed on
- * by each of the rules that say one. The files are read a second time for it, for their lines, once there is a
- * warning to place; a run that says none reads nothing twice, and what is loaded does not change.
+ * by each of the rules that say one. The files are read a second time for it, for their lines, and for what they
+ * declare twice (DeclaredTwice); what is loaded does not change.
  *
  * A wrong line is worse than none. A name two declarations have, or a line without the annotation the warning
  * quotes, is not certain, and the warning is then said without a location.
@@ -43,11 +43,17 @@ import java.util.regex.Pattern;
 public final class DslLocations {
 
     /** One key of a YAML file: its line, its value when it is a text, and the keys below it. */
-    private static final class Line {
-        private final File file;
-        private final int number;
-        private String text;
-        private final Map<String, Line> below = new LinkedHashMap<String, Line>();
+    static final class Line {
+        final File file;
+        final int number;
+        String text;
+        final Map<String, Line> below = new LinkedHashMap<String, Line>();
+
+        /** Whether the keys below are the places in a list. */
+        boolean list;
+
+        /** The same key written before in the same mapping, which YAML drops for this one; null when there is none. */
+        Line replaced;
 
         Line(File file, int number) {
             this.file = file;
@@ -59,11 +65,20 @@ public final class DslLocations {
         }
     }
 
-    /** A loaded domain: its name, its folder, and its model files in the order the loader read them. */
-    private static final class Domain {
-        private final String name;
-        private final File dir;
-        private final Set<File> files = new LinkedHashSet<File>();
+    /**
+     * A loaded domain: its name, its folder, and its model files in the order the loader read them - one of resource:
+     * twice, first and again in its place in the folder (_resource/), which decides what is kept of a name.
+     */
+    static final class Domain {
+        final String name;
+        final File dir;
+        final List<File> files = new ArrayList<File>();
+
+        /** The packages it is generated into. */
+        final Set<String> packages = new HashSet<String>();
+
+        /** The source files of its types and ports, by their names in lower case. */
+        final Map<String, DeclaredTwice.Written> written = new HashMap<String, DeclaredTwice.Written>();
 
         Domain(String name, File dir) {
             this.name = name;
@@ -116,8 +131,13 @@ public final class DslLocations {
         {"default", "def"}
     };
 
-    private static final String NAME = "[A-Za-z_$][\\w$]*";
+    /** A declared name, in any script Java takes one in: Order. One ends where the next character is no part of it. */
+    private static final String NAME = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
+
     private static final String PATH = NAME + "(?:\\." + NAME + ")*";
+
+    /** The name of an annotation, which the loader reads in these letters only. */
+    private static final String WORD = "[A-Za-z_$][\\w$]*";
 
     /** A location in front of a text, as located() writes it. */
     private static final Pattern LOCATED = Pattern.compile("((?:[A-Za-z]:)?[^:\\[\\]]+\\.ya?ml):(\\d+): ");
@@ -131,7 +151,7 @@ public final class DslLocations {
 
     /** An annotation and its arguments - not one written in full, which is code (@io.acme.Mask), not a word of the DSL. */
     private static final Pattern ANNOTATION =
-            Pattern.compile("@(" + NAME + "(?::" + NAME + ")?)(?!\\w|[:.]\\w)(?:\\(([^)]*)\\))?");
+            Pattern.compile("@(" + WORD + "(?::" + WORD + ")?)(?!\\w|[:.]\\w)(?:\\(([^)]*)\\))?");
 
     private static final Pattern QUOTED = Pattern.compile("(?:: | |\\.)" + ANNOTATION.pattern());
     private static final Pattern STATES =
@@ -180,6 +200,7 @@ public final class DslLocations {
     /** A run of a generator starts: its warnings are located, relative to the project's folder. */
     public static synchronized void start(String projectPath) {
         stop();
+        DeclaredTwice.forget();
         project = new File(projectPath);
     }
 
@@ -191,12 +212,32 @@ public final class DslLocations {
         LINES.clear();
     }
 
-    /** The files a domain is made from, in the order they were read. */
-    public static synchronized void loaded(String domain, String dir, List<FileSource> sources) {
+    /** Whether a generator runs, rather than an application that loads a model. */
+    static synchronized boolean running() {
+        return project != null;
+    }
+
+    /** The files a domain is made from, in the order they were read; what they declare twice is said here. */
+    public static synchronized void loaded(ModelLoaderContext context, List<FileSource> sources) {
         if (project == null) return;
-        Domain d = new Domain(domain, new File(dir));
+        Domain d = new Domain(context.getDomainId(), new File(context.getBaseFilePath()));
         for (FileSource s : sources) if (s.getInfoMap() != null) d.files.add(new File(s.getFilepath()));
+        if (context.getNsMap() != null) d.packages.addAll(context.getNsMap().values());
+        d.packages.remove(null);
         DOMAINS.put(d.dir, d);
+        try {
+            DeclaredTwice.check(d, context);
+        } catch (RuntimeException e) {
+            // A help, as a location is: what it cannot read never fails a build.
+            LINES.clear();
+        }
+    }
+
+    /** The other domains loaded so far. */
+    static List<Domain> loadedBefore(Domain domain) {
+        List<Domain> out = new ArrayList<Domain>(DOMAINS.values());
+        out.remove(domain);
+        return out;
     }
 
     /** The loader reads the entries of this file next, or - null - of none any more. */
@@ -214,7 +255,29 @@ public final class DslLocations {
             // The location is a help: what it cannot read never fails a build.
             line = null;
         }
-        return line == null ? text : path(line.file) + ":" + line.number + ": " + text;
+        return line == null ? text : place(line) + ": " + text;
+    }
+
+    /** A line of a file as a warning names it, "file:line" - "file" alone where the line is not known (0). */
+    public static synchronized String place(File file, int line) {
+        return path(file) + (line > 0 ? ":" + line : "");
+    }
+
+    /** The place of the last of these keys the file has, each below the one before: entity, Order, fields, status. */
+    public static synchronized String place(File file, String... keys) {
+        Line line = lines(file);
+        for (String key : keys) {
+            Line below = line.below.get(key);
+            if (below == null) break;
+            line = below;
+        }
+        return place(file, line.number);
+    }
+
+    /** The text the file has after the last of these keys, as it is written (01, not the number 1), or null. */
+    public static synchronized String textAt(File file, String... keys) {
+        Line line = at(lines(file), keys);
+        return line == null ? null : line.text;
     }
 
     /** A text without the location in front of it. */
@@ -235,9 +298,15 @@ public final class DslLocations {
         return m.lookingAt() ? Integer.parseInt(m.group(2)) : 0;
     }
 
-    /** As the build names a file: relative to the project - a module's folder first - or whole outside it. */
-    private static String path(File file) {
+    /** The location of a line, as located() writes it. */
+    static String place(Line line) {
+        return path(line.file) + ":" + line.number;
+    }
+
+    /** As the build names a file: relative to the project - a module's folder first - or whole outside it or a run. */
+    static String path(File file) {
         String path = file.getAbsolutePath().replace('\\', '/');
+        if (project == null) return path;
         String root = project.getAbsolutePath().replace('\\', '/');
         if (path.startsWith(root + "/")) return path.substring(root.length() + 1);
         try {
@@ -556,20 +625,23 @@ public final class DslLocations {
         return out.isEmpty() ? declared(in, ConstantParam.KEYNAME_PORT, name) : out;
     }
 
-    /**
-     * The declarations of a name in a section, one a domain; with no name the section's own line. Where several
-     * files of a domain declare it, the one the loader keeps: the first DTO and metric, the last of the others.
-     */
+    /** The entity, DTO or enum of a name in a domain, or the command a DTO of that name is of; null unless certain. */
+    static synchronized Line declaration(String domain, String type) {
+        List<Line> own = models(domains(domain), type);
+        return own.isEmpty() ? commandOf(domains(domain), type) : only(own);
+    }
+
+    /** The line of a field a class has: of the declaration itself, or of what it is made from; null unless certain. */
+    static synchronized Line field(String domain, String type, String name) {
+        Line own = at(declaration(domain, type), ConstantParam.PROPERTY_FIELDS, name);
+        return own != null ? own : subject(domains(domain), Arrays.asList(type, name), "", false);
+    }
+
+    /** The declarations of a name in a section, one a domain; with no name the section's own line. */
     private static List<Line> declared(Collection<Domain> in, String section, String name) {
-        boolean first = ConstantParam.KEYNAME_DTO.equals(section) || ConstantParam.KEYNAME_METRICS.equals(section);
         List<Line> out = new ArrayList<Line>();
         for (Domain d : in) {
-            Line kept = null;
-            for (File f : d.files) {
-                if (reading != null && !f.equals(reading)) continue;
-                Line line = name == null ? at(lines(f), section) : at(lines(f), section, name);
-                if (line != null && (kept == null || !first)) kept = line;
-            }
+            Line kept = kept(section, declarations(d, section, name));
             if (kept != null) out.add(kept);
         }
         return out;
@@ -580,24 +652,69 @@ public final class DslLocations {
         List<Map.Entry<String, Line>> out = new ArrayList<Map.Entry<String, Line>>();
         for (Domain d : in) {
             Map<String, Line> kept = new LinkedHashMap<String, Line>();
-            for (File f : d.files) {
-                Line all = at(lines(f), section);
-                if (all == null) continue;
-                for (String name : all.below.keySet()) {
-                    Line line = only(declared(Collections.singleton(d), section, name));
-                    if (line != null) kept.put(name, line);
-                }
+            for (String name : names(d, section)) {
+                Line line = kept(section, declarations(d, section, name));
+                if (line != null) kept.put(name, line);
             }
             out.addAll(kept.entrySet());
         }
         return out;
     }
 
+    /** The names a section of a domain's files declares. */
+    static Set<String> names(Domain domain, String section) {
+        Set<String> out = new LinkedHashSet<String>();
+        for (File f : domain.files) {
+            Line all = at(lines(f), section);
+            if (all != null) out.addAll(all.below.keySet());
+        }
+        return out;
+    }
+
+    /**
+     * The declarations of a name in a section, one a file, in the order they are read - of the file being read alone
+     * while one is. The methods: list of an entity or a DTO declares the repository of that name as repository: does.
+     */
+    static List<Line> declarations(Domain domain, String section, String name) {
+        List<Line> out = new ArrayList<Line>();
+        for (File f : domain.files) {
+            if (reading != null && !f.equals(reading)) continue;
+            Line line = name == null ? at(lines(f), section) : at(lines(f), section, name);
+            if (line != null) out.add(line);
+            if (name == null || !ConstantParam.KEYNAME_REPOSITORY.equals(section)) continue;
+            for (String other : new String[] {ConstantParam.KEYNAME_ENTITY, ConstantParam.KEYNAME_DTO}) {
+                Line holder = at(lines(f), other, name);
+                if (isRead(section, holder)) out.add(holder);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The one of several declarations of a name the loader keeps: the first DTO and metric, the last of the others,
+     * of those it reads at all.
+     */
+    static Line kept(String section, List<Line> declarations) {
+        boolean first = ConstantParam.KEYNAME_DTO.equals(section) || ConstantParam.KEYNAME_METRICS.equals(section);
+        Line kept = null;
+        for (Line line : declarations) if (isRead(section, line) && (kept == null || !first)) kept = line;
+        return kept != null || declarations.isEmpty() ? kept : declarations.get(declarations.size() - 1);
+    }
+
+    /** Whether the loader makes something of a declaration: not of a port without methods:, nor an enum of nothing. */
+    static boolean isRead(String section, Line line) {
+        if (line == null) return false;
+        Line methods = at(line, ConstantParam.PROPERTY_METHODS);
+        if (ConstantParam.KEYNAME_PORT.equals(section)) return methods != null && methods.hasValue();
+        if (ConstantParam.KEYNAME_REPOSITORY.equals(section)) return methods != null && methods.list;
+        return !ConstantParam.KEYNAME_ENUMERATION.equals(section) || line.hasValue();
+    }
+
     private static Line only(List<Line> lines) {
         return lines.size() == 1 ? lines.get(0) : null;
     }
 
-    private static Line at(Line from, String... keys) {
+    static Line at(Line from, String... keys) {
         Line line = from;
         for (String key : keys) line = line == null ? null : line.below.get(key);
         return line;
@@ -610,11 +727,12 @@ public final class DslLocations {
     // ---- the lines -----------------------------------------------------------------
 
     /** The keys of a file with their lines; none for a file that cannot be read. */
-    private static Line lines(File file) {
+    static Line lines(File file) {
         Line known = LINES.get(file);
         if (known != null) return known;
         Line whole = new Line(file, 1);
-        LINES.put(file, whole);
+        // Kept for the run: an application that loads a model later reads the file as it is then.
+        if (project != null) LINES.put(file, whole);
         if (!file.isFile()) return whole;
         try (JsonParser parser = YAML.createParser(file)) {
             if (parser.nextToken() == JsonToken.START_OBJECT) read(parser, whole);
@@ -627,10 +745,11 @@ public final class DslLocations {
     /** The entries of a map - of a key written twice the last, as the loader keeps it - or of a list. */
     private static void read(JsonParser parser, Line into) throws IOException {
         boolean map = parser.currentToken() == JsonToken.START_OBJECT;
+        into.list = !map;
         JsonToken t = parser.nextToken();
         while (t != null && !t.isStructEnd()) {
             Line line = new Line(into.file, parser.currentTokenLocation().getLineNr());
-            into.below.put(map ? parser.currentName().trim() : String.valueOf(into.below.size()), line);
+            line.replaced = into.below.put(map ? parser.currentName().trim() : String.valueOf(into.below.size()), line);
             if (map) t = parser.nextToken();
             if (t.isStructStart()) read(parser, line);
             else if (t != JsonToken.VALUE_NULL) line.text = parser.getText();

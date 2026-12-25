@@ -45,6 +45,11 @@ final class OssieMetrics {
         /** The column of an entity's field, or null when it has none. */
         String column(String entity, String field);
 
+        /** Why column answers null, for a sentence. */
+        default String noColumn(String entity, String field) {
+            return entity + " has no column for " + field;
+        }
+
         /** The Ossie data type of an entity's field, or null. */
         String datatype(String entity, String field);
 
@@ -181,7 +186,7 @@ final class OssieMetrics {
         String column = null;
         if (field != null) {
             column = model.column(entity, field);
-            if (column == null) return fail(name, entity + " has no column for " + field);
+            if (column == null) return fail(name, model.noColumn(entity, field));
         } else if (!"COUNT".equals(fn)) {
             return fail(name, fn.toLowerCase() + " needs a field: " + fn.toLowerCase() + "(" + entity + ".field)");
         }
@@ -193,7 +198,7 @@ final class OssieMetrics {
         String condition = null;
         String local = null;
         if (where != null) {
-            condition = filter(name, entity, ds + ".", where);
+            condition = filter(name, entity, OssieSql.column(ds) + ".", where);
             if (condition == null) return null;
             // The same conditions on the dataset's own fields: read once, they read again, and say nothing.
             local = filter(name, entity, "", where);
@@ -203,7 +208,7 @@ final class OssieMetrics {
         if ("COUNT".equals(fn)) datatype = "Integer";
         else if ("AVG".equals(fn)) datatype = "Float".equals(model.datatype(entity, field)) ? "Float" : "Decimal";
         else datatype = model.datatype(entity, field);
-        String sql = sql(fn, distinct, entity, column, condition, ds + ".");
+        String sql = sql(fn, distinct, entity, column, condition, OssieSql.column(ds) + ".");
         return new Metric(
                 name,
                 sql,
@@ -302,7 +307,7 @@ final class OssieMetrics {
     private String inList(String metric, String entity, String prefix, String field, boolean not, String list) {
         String column = model.column(entity, field);
         if (column == null) {
-            fail(metric, entity + " has no column for " + field);
+            fail(metric, model.noColumn(entity, field));
             return null;
         }
         if (list.trim().isEmpty()) {
@@ -333,7 +338,7 @@ final class OssieMetrics {
         String value = c.group(3).trim();
         String column = model.column(entity, field);
         if (column == null) {
-            fail(metric, entity + " has no column for " + field);
+            fail(metric, model.noColumn(entity, field));
             return null;
         }
         if ("==".equals(op)) op = "=";

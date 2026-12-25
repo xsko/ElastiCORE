@@ -21,6 +21,7 @@ import io.elasticore.base.util.FileOrder;
 
 
 import java.io.File;
+import java.io.IOException;
 import java.util.*;
 
 //import static io.elasticore.base.model.core.BaseECoreModelContext.context;
@@ -164,13 +165,13 @@ public class FileBasedModelLoader implements ModelLoader, ConstantParam {
         if (!envFile.exists())
             throw new IllegalArgumentException("env.yaml does not exist.");
 
-        FileSource envFs = getLoadData(envFile);
-        Map envMap = (Map) envFs.getInfoMap().get("env");
-        if(envMap==null)
-            envMap = (Map) envFs.getInfoMap().get("elasticore");
-
-        if(envMap==null)
-            throw new IllegalArgumentException("env.yaml does not have env information.");
+        Map whole = readEnv(envFile);
+        String section = whole != null && whole.get("env") != null ? "env" : "elasticore";
+        if (whole == null || whole.get(section) == null) {
+            throw new NotReadException(
+                    envFile, "no elasticore: section - write elasticore: with config: and namespace: under it");
+        }
+        Map envMap = map(envFile, whole, "config: and namespace:", section);
 
         if(Boolean.FALSE.equals(envMap.get("enable"))) {
             return null;
@@ -178,8 +179,31 @@ public class FileBasedModelLoader implements ModelLoader, ConstantParam {
 
         envMap = withRootEnv(envMap, domainName);
 
-        Map<String, Object> configMap = (Map) envMap.get("config");
-        Map<String, String> nsMap = (Map) envMap.get("namespace");
+        if (envMap.get("config") == null) {
+            throw new NotReadException(
+                    envFile, "no config: - write config: with domainName: and mode: under it", section);
+        }
+        Map<String, Object> configMap = map(envFile, envMap, "domainName: and mode:", section, "config");
+        Object named = configMap.get("domainName");
+        if (named != null && !(named instanceof String)) {
+            throw new NotReadException(
+                    envFile,
+                    "domainName: is " + DslShape.kind(named) + " - write a name",
+                    section,
+                    "config",
+                    "domainName");
+        }
+        Map<String, String> nsMap = map(envFile, envMap, "base:, or a package for each kind,", section, "namespace");
+        for (Map.Entry<?, ?> e :
+                nsMap == null ? Collections.<Object, Object>emptyMap().entrySet() : ((Map<?, ?>) nsMap).entrySet()) {
+            if (e.getValue() == null || e.getValue() instanceof String) continue;
+            throw new NotReadException(
+                    envFile,
+                    e.getKey() + ": is " + DslShape.kind(e.getValue()) + " - write the name of a package",
+                    section,
+                    "namespace",
+                    String.valueOf(e.getKey()));
+        }
 
         // Parse module redirect prefixes from namespace values (e.g. "app-admin://com.acme.shop.domain.service")
         Map<String, String> moduleRedirectMap = new HashMap<>();
@@ -215,6 +239,26 @@ public class FileBasedModelLoader implements ModelLoader, ConstantParam {
 
         return context;
     }
+
+    /** What an env.yml holds; null when it is empty, or only comments. */
+    private static Map readEnv(File envFile) {
+        try {
+            return envFile.length() == 0 ? null : mapper.readValue(envFile, LinkedHashMap.class);
+        } catch (IOException e) {
+            if (YamlProblem.holdsNothing(envFile)) return null;
+            throw new NotReadException(envFile, YamlProblem.of(envFile, e), e);
+        }
+    }
+
+    /** The map under the last of these keys, or null when there is none; anything else there stops the load. */
+    private static Map map(File envFile, Map in, String expected, String... keys) {
+        String key = keys[keys.length - 1];
+        Object value = in.get(key);
+        if (value == null || value instanceof Map) return (Map) value;
+        throw new NotReadException(
+                envFile, key + ": is " + DslShape.kind(value) + " - write " + expected + " under it", keys);
+    }
+
     /**
      * The domain's section with blueprint/env.yml under it, when the blueprint
      * folder has one (RootEnv); the section as written otherwise. Every reader

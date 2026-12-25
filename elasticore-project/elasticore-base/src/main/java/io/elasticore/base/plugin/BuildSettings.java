@@ -59,6 +59,9 @@ public final class BuildSettings {
     /** Where the generator writes why a check failed (RulesGenRunner.PROP_FAILURE_FILE). */
     public static final String FAILURE_FILE = "elasticore.failure.file";
 
+    /** Set where the build is quiet (gradle -q, mvn -q): the generator then says warnings and errors only. */
+    public static final String QUIET = "elasticore.quiet";
+
     /**
      * The rule set that writes no code: the opt-in for the Ossie semantic
      * model, which the 2.x generator exports too (ModelExtractor). A build

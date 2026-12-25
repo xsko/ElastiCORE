@@ -58,6 +58,9 @@ public class LabelYamlHintTest {
         assertEquals(
                 "the label of fileName contains ': ' - quote the whole value or reword it",
                 hintFor(model("fileName: string(200)! @search(like) -- 파일명: 올린 이름 그대로")));
+        assertEquals(
+                "the label of 파일명 contains ': ' - quote the whole value or reword it",
+                hintFor(model("파일명: string(200) -- 이름: 올린 그대로")));
     }
 
     @Test
