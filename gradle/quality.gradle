@@ -343,13 +343,15 @@ mutatedModules.each { path ->
             targetTests = ['io.elasticore.*']
             // As in the module's test task: they need a JVM whose machine language
             // is Korean (springboot3's koreanServerTest task runs them).
-            // The models made at random and the histories of the last release (elasticore-base) take seconds to
+            // The models made at random, the histories of the last release and the model of elasticore-behavior, generated
+            // whole for each combination (KotlinWithoutAGenerationTest, all in elasticore-base), take seconds to
             // minutes each and run nearly every line: as the tests of a mutant they would make the result a matter
             // of time. Without them fewer tests can find a mutation, so the gate asks more of the others, not less.
             excludedTestClasses = [
                 'io.elasticore.*OnAKoreanServerTest',
                 'io.elasticore.*Random*Test',
-                'io.elasticore.*MigrationHistoriesTest'
+                'io.elasticore.*MigrationHistoriesTest',
+                'io.elasticore.*KotlinWithoutAGenerationTest'
             ]
             // Each thread is a test JVM of its own (-Xmx2g): four on CI's runner,
             // two on a workstation that runs other things (-PmutationThreads=).
