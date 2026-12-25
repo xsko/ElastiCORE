@@ -1778,6 +1778,8 @@ namespace:
 - `모듈명`은 `elasticore.modules`에 전달된 경로의 마지막 디렉토리명과 일치해야 함
   (예: `C:/.../app-admin` → 모듈명 `app-admin`)
 - 싱글 모듈 프로젝트에서는 prefix가 있어도 현재 모듈에 생성됨 (하위 호환)
+- 3.1.0 부터, 그 모듈에 blueprint 나 생성된 코드가 있는데 이번 실행에 알려 주지 않았으면 그 모듈을 넣은 실행이 생성함
+  (12.6). 그 전에는 현재 모듈에 생성되어, 다음 전체 실행부터 같은 클래스가 두 벌이 되었음
 
 **사용 시나리오:**
 - Domain 모델(Entity/DTO/Repository)은 공통 모듈(`core-domain`)에 두고,
@@ -2333,6 +2335,7 @@ Maven 프로젝트에서는 `mvn elasticore:generate -Delasticore.domain=hr,bbs`
 - 프로젝트 전체를 담는 파일에 그 모듈의 내용이 들어 있으면 다시 쓰지 않는다. `db/schema-{db}.sql`, 마이그레이션과
   `schema-state.json`, `schema.yml`, `semantic_model.yml`, `context-map.md` 가 그렇다. 이번에 알려 준 모듈에서 DSL 을
   바꿨다면 그 마이그레이션은 모든 모듈을 넣은 다음 실행이 쓴다.
+- 이번 실행의 도메인이 그런 모듈에 쓰는 파일(8.2)은 그 모듈을 넣은 실행이 쓴다. 그때까지는 어디에도 쓰지 않는다.
 - 무엇을 어느 모듈 때문에 그대로 두었는지는 실행 끝에 한 줄로 나온다:
 
 ```

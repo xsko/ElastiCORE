@@ -57,6 +57,9 @@ final class DdlRun {
         /** Whether an entity of the domain declares @Index: its columns are checked against the table's. */
         final boolean indexed;
 
+        /** Whether its entities are written into a module the run was not told about: its tables cannot be read. */
+        boolean notWritten;
+
         Part(
                 String domain,
                 DdlConfig config,
@@ -76,7 +79,9 @@ final class DdlRun {
 
         /** The same domain, its DDL under another module's root. */
         Part at(String root) {
-            return new Part(domain, config, root, mybatis, entityPackage, entities, indexed);
+            Part p = new Part(domain, config, root, mybatis, entityPackage, entities, indexed);
+            p.notWritten = notWritten;
+            return p;
         }
     }
 
@@ -281,6 +286,7 @@ final class DdlRun {
      */
     private boolean holdsLeftOut(Group g, Schema schema, DdlConfig project) throws IOException {
         if (leftOut == null) return false;
+        for (Part p : g.parts) if (p.notWritten) return true;
         // A database of its own is under the domain's own module (ddl.separate): only the project's holds another's.
         if (!g.dir.equals("db")) return false;
         for (Table t : schema.tables()) if (ofLeftOut(t.source)) return true;
@@ -546,7 +552,7 @@ final class DdlRun {
         List<String> missing = new ArrayList<String>();
         for (Part p : g.parts) {
             // A MyBatis domain's tables come from its model, not from sources.
-            if (p.mybatis != null || p.entityPackage == null) continue;
+            if (p.mybatis != null || p.entityPackage == null || p.notWritten) continue;
             String dir = p.entityPackage.replace('.', '/');
             for (String name : p.entities) {
                 if (!hasSource(dir + "/" + name)) missing.add(p.domain + "." + name);

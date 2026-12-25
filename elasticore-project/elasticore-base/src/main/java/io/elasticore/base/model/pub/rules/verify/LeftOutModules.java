@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -87,7 +88,7 @@ public final class LeftOutModules {
             for (Domain d : domains)
                 names.append(names.length() == 0 ? "" : ", ").append(d.folder.getName());
             return (prefix == null ? dir.getName() : prefix.isEmpty() ? "." : prefix.substring(0, prefix.length() - 1))
-                    + " (" + names + ")";
+                    + (domains.isEmpty() ? "" : " (" + names + ")");
         }
     }
 
@@ -169,8 +170,17 @@ public final class LeftOutModules {
     private final Collection<String> base;
     private List<Module> modules;
 
+    /** Those with a blueprint that this project has generated nothing of so far. */
+    private final List<Module> never = new ArrayList<Module>();
+
+    /** What a namespace names -> the module it is, or null. */
+    private final Map<String, Module> byName = new HashMap<String, Module>();
+
     /** The modules something was left alone of, as they are named to the developer. */
     private final Set<String> named = new TreeSet<String>();
+
+    /** Whether one of those has no blueprint: a namespace names it. */
+    private boolean bare;
 
     /**
      * @param told the roots of the modules the run was told about; the project's own for a run of one module
@@ -221,6 +231,38 @@ public final class LeftOutModules {
             for (Domain d : m.domains) if (d.writesDdl(project)) return left(m);
         }
         return false;
+    }
+
+    /**
+     * The folder of the module a namespace names (web://com.acme.shop.control) that the run was not told about: one
+     * with a blueprint, or one this project generated into before. Null when there is none of the name.
+     */
+    File named(String name) {
+        if (!byName.containsKey(name)) byName.put(name, find(name));
+        Module m = byName.get(name);
+        return m == null ? null : m.dir;
+    }
+
+    private Module find(String name) {
+        for (Module m : modules()) if (m.dir.getName().equals(name)) return m;
+        Module found = null;
+        for (File dir : folders()) {
+            boolean ours = dir.getName().equals(name) && dir.isDirectory() && !told.contains(dir);
+            if (found == null && ours) found = new Module(dir, relative(dir));
+        }
+        for (Module m : never) if (found == null && m.dir.getName().equals(name)) found = m;
+        if (found != null) modules.add(found);
+        return found;
+    }
+
+    /** Says that something was not written into the module a namespace names. */
+    void leave(String name) {
+        if (named(name) != null) left(byName.get(name));
+    }
+
+    /** Whether every module something was left alone of has a blueprint. */
+    boolean haveBlueprints() {
+        return !bare;
     }
 
     /** Whether one of them names the path GraphQL is served at. */
@@ -294,6 +336,7 @@ public final class LeftOutModules {
 
     private boolean left(Module m) {
         named.add(m.describe());
+        bare |= m.domains.isEmpty();
         return true;
     }
 
@@ -360,6 +403,7 @@ public final class LeftOutModules {
             if (own.isEmpty()) continue;
             known.addAll(domainsIn(m.dir));
             if (generated(m, own)) modules.add(m);
+            else never.add(m);
         }
         return modules;
     }

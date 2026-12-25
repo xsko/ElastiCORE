@@ -1778,6 +1778,8 @@ namespace:
 - `moduleName` must match the last directory name of a path passed in `elasticore.modules`
   (e.g. `C:/.../app-admin` -> module name `app-admin`)
 - In a single-module project, the code is generated in the current module even with a prefix (backward compatible)
+- Since 3.1.0, when the module has a blueprint or generated code but the run was not told about it, the code waits for a run
+  that has it (12.6). Before, it was generated in the current module, and was there twice from the next full run on
 
 **Scenarios:**
 - Keep the domain model (entity/DTO/repository) in the shared module (`core-domain`),
@@ -2333,6 +2335,7 @@ A run can also be told of a part of the modules: a subproject that is not includ
 - A file that holds the whole project is not written while it holds a part of theirs: `db/schema-{db}.sql`, the migrations with
   `schema-state.json`, `schema.yml`, `semantic_model.yml`, `context-map.md`. The migration of a change you make in the
   modules of this run is written by the next run that has every module.
+- What a domain of this run writes into such a module (8.2) is not written, there or anywhere else, until a run has the module.
 - One line at the end of the run says what was left alone, and for which module:
 
 ```
