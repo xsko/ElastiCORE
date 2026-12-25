@@ -15,6 +15,7 @@ import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.base.FieldAccess;
 import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.base.MaskedFields;
 import io.elasticore.base.model.pub.rules.base.ReferenceInValue;
@@ -63,9 +64,6 @@ final class GuardMarks {
 
     /** What keeps a value out of every answer. */
     private static final String[] WRITE_ONLY = {"password", "writeonly", "nooutput"};
-
-    /** What leaves a value out of the JSON, both ways. */
-    private static final String[] IGNORED = {"jsonignore", "ignore"};
 
     private static final Pattern COMMAS = Pattern.compile(",");
 
@@ -372,14 +370,13 @@ final class GuardMarks {
             }
             if (answers) {
                 if (!related) masked(f, stored);
-                if (stored.hasAnnotation(IGNORED)
-                        && !marked(stored)
-                        && !SortablePaths.hidden(f, JsonViews.mode(dto, model))) {
+                String by = marked(stored) ? null : FieldAccess.leftOutBy(stored);
+                if (by != null && !SortablePaths.hidden(f, JsonViews.mode(dto, model))) {
                     SourceCode.dslWarnOnce(String.format(
-                            "%s shows a value %s leaves out of the JSON (@jsonignore): a field the DTO declares again is its"
+                            "%s shows a value %s leaves out of the JSON (%s): a field the DTO declares again is its"
                                     + " own. @writeonly on it hides it in the answers and still reads it; @jsonignore leaves"
                                     + " it out of both.",
-                            at, of));
+                            at, of, by));
                 }
             }
             for (String m : WRITE_ONLY) {

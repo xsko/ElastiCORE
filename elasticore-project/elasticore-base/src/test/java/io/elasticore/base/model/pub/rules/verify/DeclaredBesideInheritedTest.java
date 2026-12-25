@@ -362,6 +362,7 @@ class DeclaredBesideInheritedTest {
     // ---- what a word means: two that are wrong alike agree with each other
 
     private static final String JACKSON = "com.fasterxml.jackson.annotation.";
+    private static final String HIDE = CONFIG + "      hide: \"@dto:" + JACKSON + "JsonIgnore\"\n";
     private static final String OUT = "@JsonProperty(access=JsonProperty.Access.READ_ONLY)";
     private static final String IN = "@JsonProperty(access=JsonProperty.Access.WRITE_ONLY)";
 
@@ -431,6 +432,46 @@ class DeclaredBesideInheritedTest {
         }
     }
 
+    /** A field, or the key of a relation, the DTO declares again is its own: the build says so, whatever leaves it out. */
+    @ParameterizedTest
+    @CsvSource({"layered,java,jpa", "hexagonal,java,jpa", "layered,kotlin,mybatis"})
+    void whatTheEntityLeavesOutAndTheDtoDeclaresAgainIsSaid(String architecture, String language, String mode)
+            throws Exception {
+        String property = "@dto:" + JACKSON + "JsonProperty(access = " + JACKSON + "JsonProperty.Access.";
+        String[][] fields = {
+            {"word", "@jsonignore", "@jsonignore"},
+            {"ignored", "@dto:" + JACKSON + "JsonIgnore", "@dto:JsonIgnore"},
+            {"macro", "@env:hide", "@dto:JsonIgnore"},
+            {"written", property + "WRITE_ONLY)", "@dto:JsonProperty(access = WRITE_ONLY)"},
+            {"kept", "@dto:" + JACKSON + "JsonIgnore(false)", null},
+            {"told", property + "READ_ONLY)", null},
+            {"plain", "", null}
+        };
+        StringBuilder entity = new StringBuilder();
+        StringBuilder dto = new StringBuilder();
+        for (String[] f : fields) {
+            entity.append(
+                    String.format("      %s: string(9) %s\n      %sBy: Buyer @ManyToOne %s\n", f[0], f[1], f[0], f[1]));
+            dto.append(String.format(
+                    "      %s: string(9)\n      %sByBuyerId: long @ref(%sBy.buyerId)\n", f[0], f[0], f[0]));
+        }
+        String model = HEAD + "  Sale:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
+                + "      saleId: long @id @sequence\n" + entity
+                + "dto:\n  SaleDTO:\n    meta: dto @template(Sale)\n    fields:\n" + dto;
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", HIDE, model)) {
+            assertEquals("[]", p.failures.toString());
+            for (String[] f : fields) {
+                for (String[] of : new String[][] {{f[0], "Sale." + f[0]}, {f[0] + "ByBuyerId", f[0] + "By"}}) {
+                    String said = "SaleDTO." + of[0] + " shows a value " + of[1] + " leaves out of the JSON (";
+                    assertEquals(f[2] != null, p.log.contains(said + f[2] + ")"), said + f[2]);
+                    assertEquals(f[2] != null, p.log.contains(said), said);
+                    String now = p.annotations("SaleDTO", of[0]).toString();
+                    assertFalse(now.contains("Ignore") || now.contains("WRITE_ONLY"), of[0] + now);
+                }
+            }
+        }
+    }
+
     /** What @writeonly hides is searched where the model says @search, the key of a relation as a field. */
     @ParameterizedTest
     @CsvSource({"layered,java,jpa", "hexagonal,java,jpa", "layered,java,mybatis", "layered,kotlin,mongo"})
@@ -483,8 +524,7 @@ class DeclaredBesideInheritedTest {
         String model = HEAD + "  Base:\n    meta: entity @abstract\n    fields:\n" + fields
                 + "  Heir:\n" + String.format(head, " @extend(Base)")
                 + "  Sale:\n" + String.format(head, "") + fields;
-        String config = CONFIG + "      hide: \"@dto:" + JACKSON + "JsonIgnore\"\n";
-        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", config, model)) {
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", HIDE, model)) {
             assertEquals("[]", p.failures.toString());
             for (String dto : new String[] {"SaleDTO", "HeirDTO"}) {
                 List<String> said = new ArrayList<String>();

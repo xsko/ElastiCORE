@@ -257,7 +257,7 @@ public class RefForceUpdateTest {
                         + "      other: RfEmployee @ManyToOne";
         // Each is named by the DTO, and the employee has a service of its own: MyBatis refuses to hold it as a member.
         String model = DESK.replace("      assignee: RfEmployee @ManyToOne", once)
-                .replace("  RfEmployee:\n    meta: entity\n", "  RfEmployee:\n    meta: entity @expose(20)\n")
+                        .replace("  RfEmployee:\n    meta: entity\n", "  RfEmployee:\n    meta: entity @expose(20)\n")
                 + "      firstId: string(20) @ref(first.employeeId)\n      otherId: string(20) @ref(other.employeeId)\n";
         try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", "", model)) {
             assertEquals("[]", p.failures.toString());

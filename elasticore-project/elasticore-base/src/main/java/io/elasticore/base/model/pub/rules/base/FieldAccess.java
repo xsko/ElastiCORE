@@ -86,6 +86,24 @@ public final class FieldAccess {
         if (!access.set) put(to, Annotation.create(access.shown ? "readonly" : "jsonignore"));
     }
 
+    /**
+     * What leaves the field out of the answers without a mark a DTO that declares it again takes over (GuardMarks), as the
+     * model writes it: @jsonignore, or one of Jackson's annotations. Null where there is none.
+     */
+    public static String leftOutBy(Field f) {
+        if (f.hasAnnotation("jsonignore", "ignore")) return "@jsonignore";
+        for (String line : nativeLines(new EntitySpec(f.getName()).specOf(f))) {
+            Map<String, String> says = arguments(line);
+            if (says == null) continue;
+            if (isIgnore(line)) {
+                if (!"false".equals(says.get("value"))) return "@dto:JsonIgnore";
+            } else if (String.valueOf(says.get("access")).endsWith("WRITE_ONLY")) {
+                return "@dto:JsonProperty(access = WRITE_ONLY)";
+            }
+        }
+        return null;
+    }
+
     private static void put(Map<String, Annotation> to, Annotation said) {
         to.put(said.getName(), said);
     }

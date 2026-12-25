@@ -10,7 +10,8 @@
   identity of `ddd` and `hexagonal` and MyBatis had it, and in `layered` the mapper writes the relation, by its key or by its row, only where the row has none, so that the answer of an update shows the one it keeps. The request goes on
   answering 200.
 - A DTO that declares the key of a relation itself (`agentNo: long @ref(agent.buyerId)`) has what `@writeonly` and `@view` on the relation say, by whatever name; of a `@jsonignore` relation it is shown, with a DSL warning, as any
-  field a DTO declares again.
+  field a DTO declares again. The warning is given for `@dto:JsonIgnore` and `@dto:JsonProperty(access = WRITE_ONLY)` now too, on a relation or a field: a
+  `-Pstrict` build that passed stops on it.
 - The key of a `@writeonly` relation is no property of the search DTO of `layered` any more, unless the relation says `@search`, as with any `@writeonly` field and as in `ddd` and `hexagonal`.
 - **When upgrading:** a client that read such a relation, its key or its row, or that sent its key, no longer does. If it should, take the word off the relation; `@writeonly` hides it and still takes the key, `@readonly` shows it
   and takes none.
@@ -18,4 +19,4 @@
   `ddd` over JPA and MyBatis, Java and Kotlin: what an answer and a page show, what a create and an update set, what a search narrows and a sort takes, are the same of
   the relation, of its key and of the field. With `@access(admin)`, `@owner` and the words above the declared and the inherited relation answered a create, an update and a read alike in
   layered, `ddd` and `hexagonal`. `RelationWordsTest` of `elasticore-behavior` sends them in every combination.
-- Files: `FieldAccess`, `SpecFactory`, `IdReferences`, `WriteGuardRules`, `JpaEntityBaseRules`; annotation and migration guides (en, ko).
+- Files: `FieldAccess`, `GuardMarks`, `SpecFactory`, `IdReferences`, `WriteGuardRules`, `JpaEntityBaseRules`; annotation and migration guides (en, ko).
