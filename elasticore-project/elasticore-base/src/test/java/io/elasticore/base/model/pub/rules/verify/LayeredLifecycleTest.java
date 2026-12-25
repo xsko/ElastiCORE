@@ -120,7 +120,12 @@ public class LayeredLifecycleTest {
 
     /** The modes the layered bundles write: persistence, language, the key the model gives Device. */
     private static final String[][] MODES = {
-        {"jpa", "java"}, {"jpa", "kotlin"}, {"mybatis", "java"}, {"mongo", "java"}, {"mongo", "kotlin"},
+        {"jpa", "java"},
+        {"jpa", "kotlin"},
+        {"mybatis", "java"},
+        {"mybatis", "kotlin"},
+        {"mongo", "java"},
+        {"mongo", "kotlin"},
     };
 
     private static String model(String mode) {
@@ -190,7 +195,13 @@ public class LayeredLifecycleTest {
                     what + "\n" + service);
             // The store's own save.
             if ("mybatis".equals(mode[0])) {
-                assertTrue(service.contains("write(entity);\nreturn PetMapper.toDTO(loaded("), what + "\n" + service);
+                // Read back by a key that is never null: the command's parameter in Kotlin, whose property may be.
+                assertTrue(
+                        service.contains("write(entity)" + end + "\nreturn PetMapper.toDTO(loaded("
+                                + (kt
+                                        ? "helper.device.findById(deviceId).orElse(entity)))"
+                                        : "helper.getDevice().findById(entity.getDeviceId()).orElse(entity)));")),
+                        what + "\n" + service);
             } else if ("mongo".equals(mode[0])) {
                 assertTrue(service.contains("return PetMapper.toDTO(write(entity))" + end), what + "\n" + service);
             } else {
