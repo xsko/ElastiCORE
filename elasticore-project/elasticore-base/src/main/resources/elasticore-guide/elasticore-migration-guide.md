@@ -394,6 +394,10 @@ entity's own fields only, mostly without a word:
 
 - A relation of `Base` (`buyer: Buyer @ManyToOne`, `@OneToOne`, a list of members) is in the DTO, in the search DTO and in the client,
   and what a request sends for it is stored. It was in none of them: a create answered 200 and the column stayed `NULL`.
+  So it is with a value object (`@embeddable @dto`) that extends `Base`: its key is stored in each place the value is held. In layered it
+  is so of a relation of an entity above, too (`Diesel` with `@extend(Engine)` and `Engine.maker`), which `ddd` and `hexagonal` had.
+  A client that sent the key (`buyerBuyerId`) is heard now, and one of a required relation (`buyer: Buyer!`) must be sent: a create
+  without it answers 400 and names the key. Before, every create of such an entity was a 400 (`A required value is missing.`).
 - `states:` may move a field of `Base`; `@stamp`, `@snapshot` and `@compute` of `Base` are filled in. A DSL warning had said that the
   lifecycle is left out. The state is then moved by its commands alone: a client that set it with
   `PUT` sends the command, `POST /sale/1/close`. A root that has no commands (`@editable` on its `meta:` under

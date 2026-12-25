@@ -148,11 +148,22 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
         return false;
     }
 
-    /** What a request sets of a class above although nobody said so: said once, with the word for either answer. */
-    private static void staysOpen(EntitySpec e) {
+    /**
+     * What a request sets of a class above although nobody said so: said once, with the word for either answer. Asked of the
+     * mapping once its fields are written (20), so a relation or a view that keeps an update out is not named.
+     */
+    @Rule(value = "ddd-behavior-stays-open", target = "mapper", order = 40)
+    void staysOpen(EntitySpec e) {
+        if (!splits(e)) return;
+        SourceCode c = ctx(e);
         java.util.Set<String> names = new java.util.LinkedHashSet<String>();
         for (FieldSpec f : e.allFields()) {
-            if (!e.takesOver(f) || !closed(e, f) || sealed(e, f) || !WriteGuardRules.requestsSet(f)) continue;
+            if (!e.takesOver(f) || !closed(e, f) || sealed(e, f)) continue;
+            // The members of a list and an html field are written by rules of their own.
+            boolean written = (f.isList() || f.hasDsl(io.elasticore.base.model.pub.rules.base.HtmlRules.HTML))
+                    ? WriteGuardRules.requestsSet(f)
+                    : c.takes(f.name(), true);
+            if (!written) continue;
             // The identity a relation is held by is written where the relation is.
             names.add(f.dslValue("idof") == null ? f.name() : f.dslValue("idof").trim());
         }
@@ -252,7 +263,6 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     @Rule(value = "ddd-behavior-base", target = "entity", order = 8)
     void baseIsMappedSuperclass(EntitySpec e) {
         if (!splits(e)) return;
-        staysOpen(e);
         SourceCode c = ctx(e);
         for (String fqcn : JpaEntityAnnotationRules.TABLE_LEVEL) {
             c.removeClassAnnotation(fqcn);

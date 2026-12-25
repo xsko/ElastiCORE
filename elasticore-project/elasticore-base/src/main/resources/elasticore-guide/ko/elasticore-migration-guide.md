@@ -394,6 +394,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 
 - `Base` 의 관계(`buyer: Buyer @ManyToOne`, `@OneToOne`, 구성원 목록)가 DTO, 검색 DTO, 클라이언트에 들어가고, 요청이 보낸
   값이 저장됩니다. 전에는 셋 어디에도 없었습니다: 생성은 200 으로 답하고 컬럼은 `NULL` 로 남았습니다.
+  `Base` 를 상속하는 값 객체(`@embeddable @dto`)도 같습니다: 값이 놓인 자리마다 그 키가 저장됩니다. layered 에서는 위에 있는
+  엔티티의 관계(`@extend(Engine)` 인 `Diesel` 과 `Engine.maker`)도 같습니다. `ddd` 와 `hexagonal` 에는 전부터 있었습니다.
+  키(`buyerBuyerId`)를 보내던 클라이언트의 값이 이제 저장되고, 필수 관계(`buyer: Buyer!`)의 키는 꼭 보내야 합니다: 빠진 생성에는
+  키 이름과 함께 400 으로 답합니다. 전에는 이런 엔티티의 생성이 모두 400 이었습니다(`A required value is missing.`).
 - `states:` 가 `Base` 의 필드를 움직일 수 있고, `Base` 의 `@stamp`, `@snapshot`, `@compute` 가 채워집니다. 전에는 라이프사이클을
   뺀다는 DSL 경고가 나왔습니다. 이제 상태는 명령으로만 움직입니다: `PUT` 으로 상태를 바꾸던 클라이언트는
   명령(`POST /sale/1/close`)을 보냅니다. 명령이 없는 루트(`ddd` 와 `hexagonal` 에서 `meta:` 에 `@editable`)는

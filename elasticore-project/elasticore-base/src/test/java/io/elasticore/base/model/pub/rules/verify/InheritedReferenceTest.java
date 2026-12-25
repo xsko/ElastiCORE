@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** A relation an {@code @abstract} class declares, under the rules that hold another root by its identity. */
@@ -64,6 +65,67 @@ class InheritedReferenceTest {
             assertTrue(search.contains("private Long " + key + ";"), search);
             assertTrue(p.file("CrmMapper").contains("c.equal(r.get(\"buyer\"),buyer)"), p.file("CrmMapper"));
         }
+    }
+
+    /** A value object that extends the class goes by the same rule: its DTO, and what the mapper writes of it. */
+    @ParameterizedTest
+    @CsvSource({"layered,java,jpa", "layered,kotlin,jpa", "layered,java,mongo", "hexagonal,kotlin,jpa"})
+    void aValueObjectHasItToo(String architecture, String language, String mode) throws Exception {
+        String[] words = {"", "@readonly", "@noinput", "@jsonignore", "@writeonly", "@nooutput", "@updatable(false)"};
+        StringBuilder model = new StringBuilder(BUYER);
+        for (int i = 0; i < words.length; i++) {
+            model.append(value("Own" + i, "", "      agent: Buyer @ManyToOne " + words[i] + "\n"));
+            model.append("  Above" + i + ":\n    meta: entity @abstract\n    fields:\n      agent: Buyer @ManyToOne "
+                    + words[i] + "\n");
+            model.append(value("Kin" + i, " @extend(Above" + i + ")", ""));
+        }
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", model.toString())) {
+            for (int i = 0; i < words.length; i++) {
+                String own = p.file("Own" + i + "DTO");
+                assertEquals(own.replace("Own" + i, "Kin" + i), p.file("Kin" + i + "DTO"), words[i]);
+                assertTrue(own.contains("agentBuyerId"), own);
+                assertEquals("@jsonignore".equals(words[i]) ? 2 : 0, own.split("@JsonIgnore\\s", -1).length - 1, own);
+                String mapper = p.file("CrmMapper");
+                assertEquals(mapping(mapper, "Own" + i).replace("Own" + i, "Kin" + i), mapping(mapper, "Kin" + i));
+            }
+        }
+    }
+
+    /** Where a value object is made whole from its DTO, neither can be set: the build says so of the one as of the other. */
+    @Test
+    void aValueObjectOfDddIsRefusedAlike() throws Exception {
+        String above = "  Above:\n    meta: entity @abstract\n    fields:\n      agent: Buyer @ManyToOne\n";
+        for (String values : new String[] {
+            value("Place", "", "      agent: Buyer @ManyToOne\n"), above + value("Place", " @extend(Above)", "")
+        }) {
+            try (GeneratedProject p = GeneratedProject.of("ddd", "java", "jpa", "3", "", BUYER + values)) {
+                assertEquals(1, p.failures.size(), p.log);
+                assertTrue(p.failures.get(0).contains("Place.agent: PlaceDTO refers to another entity"), p.log);
+            }
+        }
+    }
+
+    private static String value(String name, String above, String line) {
+        return "  " + name + ":\n    meta: entity @embeddable @dto" + above + "\n    fields:\n      street: string(9)\n"
+                + line + "  " + name + "Desk:\n    meta: entity @root @editable @dto @expose(20)\n    fields:\n"
+                + "      deskId: long @id @sequence\n      home: " + name + " @embedded(home)\n      work: " + name
+                + " @embedded(work)\n";
+    }
+
+    /** The two mappings of the value object, into its DTO and out of it. */
+    private static String mapping(String mapper, String name) {
+        StringBuilder out = new StringBuilder();
+        boolean of = false;
+        for (String line : mapper.split("\n")) {
+            if (line.matches(" {4}\\S.*\\{\\s*")) {
+                of = line.contains(" mapping(")
+                        && line.matches(".*\\b" + name + "\\b.*\\b" + name + "DTO\\b.*|.*\\b" + name + "DTO\\b.*\\b"
+                                + name + "\\b.*");
+            }
+            if (of) out.append(line).append('\n');
+        }
+        assertTrue(out.indexOf("gent") > 0, out.toString());
+        return out.toString();
     }
 
     /** One the entity declares has no such setter: nothing was ever written through it. */

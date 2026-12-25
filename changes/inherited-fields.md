@@ -12,6 +12,9 @@
   - the Apache Ossie export filtered the rows of a single table by `dtype`, where a `@discriminator` of `Base` names the column.
 - After: the two are generated alike. A relation of `Base` is in the DTO, stored, answered, searched and sorted by; members of a list that `Base`
   declares belong to the root that extends it. Each entity is checked and named by itself (`reference.Sale.buyer`, not `reference.Base.buyer`).
+- A value object (`@embeddable @dto`) that extends `Base` goes by the same rule: a reference of `Base` is in its DTO, and the row it names is stored in each
+  place the value is held. Where a value object cannot have a reference of its own (MyBatis; its DTO under `ddd` and `hexagonal` in Java), the build refuses
+  one of `Base` as it refuses the value's own, as in 3.1.0-rc5.
 - Under `ddd` and `hexagonal` a relation of `Base` to another root is held by its identity (`buyerId`, the relation beside it to read), as one of the
   entity's own is, once every entity that extends `Base` would hold it that way. The column stays. `setBuyer(buyer)` stays too, for code of the
   application, and sets `buyerId`: it is deprecated and goes after 3.1. A buyer that is new when it is set has its key stored
@@ -27,9 +30,14 @@
   `hexagonal`, 409 `referenced` in layered; the property was dropped and the answer was 200). A required relation of `Base` that is left out answers 400 `invalid` with its `fieldErrors`; before, such a row could not be stored at all.
   A search narrows by `buyerId`, which it ignored, and sorts by the
   fields of `Base`; a root whose only `@editable` fields are `Base`'s has a `PUT`.
-- **When upgrading**: the DTOs of such entities gain the relations of the class above, and a sign-in or a lifecycle that was left out is generated. Where its
+- **When upgrading**: the DTOs of such entities gain the relations of the class above, each with its key (`buyerBuyerId` in layered, `buyerId` under `ddd` and
+  `hexagonal`): a client that sends the key is heard now, and a required one must be sent, where before no such row could be made through the API at all. In
+  layered the DTO of an entity gains the relations of an entity above it too (`Engine.maker` in `Diesel @extend(Engine)`), as `ddd` and `hexagonal` had them.
+  A sign-in or a lifecycle that was left out is generated. Where its
   commands are written they alone move the state - a client that set it with `PUT` sends the command (`POST /sale/1/close`); a root that has none (`@editable` on its `meta:` under `ddd` and `hexagonal`) goes on taking the state in a
   `PUT`, and the build says so. Migration guide, "Fields an entity takes over from an @abstract class".
+- New DSL warnings, on which a `-Pstrict` build that passed stops: the fields a `PUT` sets (above), and in layered an `@abstract` class with `@snapshot` or `@compute`, which only
+  `ddd` and `hexagonal` work out - said of an entity's own fields before.
 - What stays: the 2.x-compatible output and 2.x itself; a key over MyBatis and MongoDB, which is the entity's own (a DSL warning says so); a value object
   and a row of `Base`, which a search DTO over JPA goes on comparing as a whole, beside the row's key; an `@abstract(entity)` root, which has an API of
   its own; the column, under `referenceColumn: short` and `field` too. Where a DTO of the project's own names the key (`buyerBuyerId: long
