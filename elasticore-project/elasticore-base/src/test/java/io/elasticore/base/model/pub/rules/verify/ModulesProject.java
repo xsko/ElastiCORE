@@ -221,7 +221,10 @@ abstract class ModulesProject {
 
     /** The files are as they were: none gone, none new, none with another text - said by their names. */
     static void assertUnchanged(Map<String, String> was, File project, String log) throws IOException {
-        Map<String, String> now = snapshot(project);
+        assertSame(was, snapshot(project), log);
+    }
+
+    static void assertSame(Map<String, String> was, Map<String, String> now, String log) {
         List<String> differ = new ArrayList<String>();
         for (Map.Entry<String, String> en : was.entrySet()) {
             String text = now.remove(en.getKey());
@@ -229,6 +232,30 @@ abstract class ModulesProject {
         }
         for (String path : now.keySet()) differ.add("new " + path);
         assertEquals(Collections.emptyList(), differ, log);
+    }
+
+    /** The project as a repository without .elasticore gives it; code: with the generated sources in it. */
+    static void checkout(File project, boolean code) throws IOException {
+        List<File> gone = new ArrayList<File>();
+        gone.add(new File(project, ".elasticore"));
+        for (String module : code ? new String[0] : new String[] {"core", "app", "web"}) {
+            gone.add(new File(project, module + "/src/main/java"));
+        }
+        for (File dir : gone) {
+            if (!dir.isDirectory()) continue;
+            List<Path> all;
+            try (Stream<Path> found = Files.walk(dir.toPath())) {
+                all = found.collect(Collectors.toList());
+            }
+            for (int i = all.size() - 1; i >= 0; i--) Files.delete(all.get(i));
+        }
+    }
+
+    /** What is in the repository of such a project. */
+    static Map<String, String> withoutBase(Map<String, String> snapshot) {
+        Map<String, String> out = new TreeMap<String, String>(snapshot);
+        out.keySet().removeIf(path -> path.startsWith("base:") || path.startsWith(".elasticore/"));
+        return out;
     }
 
     /** Every file under src, and the merge base, by path. */

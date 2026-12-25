@@ -309,7 +309,7 @@ final class DdlRun {
         for (Part p : g.parts) if (p.notWritten) return true;
         // A database of its own is under the domain's own module (ddl.separate): only the project's holds another's.
         if (!g.dir.equals("db")) return false;
-        for (Table t : schema.tables()) if (ofLeftOut(t.source)) return true;
+        for (Table t : schema.tables()) if (leftOut.madeTable(t.source)) return true;
         File stateFile = new File(migrationDir(g), "schema-state.json");
         if (stateFile.isFile()) {
             Schema state;
@@ -318,11 +318,11 @@ final class DdlRun {
             } catch (RuntimeException unreadable) {
                 return false; // said where the migration would be written
             }
-            for (Table t : state.tables()) if (ofLeftOut(t.source)) return true;
+            for (Table t : state.tables()) if (leftOut.madeTable(t.source)) return true;
             return false;
         }
         // Started from the model over a database that is there: from a part of it, the rest would be created again.
-        if (g.migration && baseline() && leftOut.known()) return leftOut.writesDdl(project);
+        if (g.migration && baseline()) return leftOut.writesDdl(project);
         for (Database db : g.databases) {
             File file = new File(g.root, "src/main/resources/" + g.dir + "/" + schemaName(db) + ".sql");
             if (!file.isFile()) continue;
@@ -336,27 +336,7 @@ final class DdlRun {
         return false;
     }
 
-    private static final java.util.regex.Pattern CREATE_TABLE =
-            java.util.regex.Pattern.compile("(?m)^CREATE TABLE (\\S+)");
-
-    /** Whether a table's source - com.acme.shop.Member.phones, or Shop.Member with the domain first - is of theirs. */
-    private boolean ofLeftOut(String source) {
-        String[] words = source.split("[. ]+", -1);
-        int first = words.length > 1 ? 1 : 0;
-        boolean told = false;
-        for (int i = first; i < words.length; i++) {
-            if (words[i].isEmpty() || !Character.isUpperCase(words[i].charAt(0))) continue;
-            told = true;
-            for (Part p : parts) if (p.entities.contains(words[i])) return false;
-            if (leftOut.declares(words[i])) return true;
-        }
-        // No word starts with a capital: the entity's name does not - from the end, the packages come last.
-        for (int i = words.length - 1; i >= first && !told; i--) {
-            for (Part p : parts) if (p.entities.contains(words[i])) return false;
-            if (leftOut.declaresEntity(words[i])) return true;
-        }
-        return false;
-    }
+    static final java.util.regex.Pattern CREATE_TABLE = java.util.regex.Pattern.compile("(?m)^CREATE TABLE (\\S+)");
 
     /**
      * The full schemas a run would write, one per database of each group, handed to the writer with no text:

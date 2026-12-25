@@ -2337,6 +2337,8 @@ Maven 프로젝트에서는 `mvn elasticore:generate -Delasticore.domain=hr,bbs`
   `schema-state.json`, `schema.yml`, `semantic_model.yml`, `context-map.md` 가 그렇다. 이번에 알려 준 모듈에서 DSL 을
   바꿨다면 그 마이그레이션은 모든 모듈을 넣은 다음 실행이 쓴다.
 - 이번 실행의 도메인이 그런 모듈에 쓰는 파일(8.2)은 그 모듈을 넣은 실행이 쓴다. 그때까지는 어디에도 쓰지 않는다.
+- 몇 번을 실행해도 그대로 두는 것은 같다. 클론 직후라 `.elasticore/generated-base.zip` 이 없을 때도 그렇다. 생성된 코드가 디스크에
+  있거나 프로젝트 전체를 담은 파일에 이름이 나오는 모듈이 대상이다. 예제처럼 둘 다 없는 blueprint 는 대상이 아니다.
 - 무엇을 어느 모듈 때문에 그대로 두었는지는 실행 끝에 한 줄로 나온다:
 
 ```

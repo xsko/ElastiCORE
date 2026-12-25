@@ -2337,6 +2337,8 @@ A run can also be told of a part of the modules: a subproject that is not includ
   `schema-state.json`, `schema.yml`, `semantic_model.yml`, `context-map.md`. The migration of a change you make in the
   modules of this run is written by the next run that has every module.
 - What a domain of this run writes into such a module (8.2) is not written, there or anywhere else, until a run has the module.
+- Every such run leaves the same alone, the first after a clone without `.elasticore/generated-base.zip` and the tenth. A module
+  counts if its generated code is on disk or a file of the whole project names it. A blueprint with neither, such as an example, does not.
 - One line at the end of the run says what was left alone, and for which module:
 
 ```
