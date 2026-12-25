@@ -231,6 +231,25 @@ final class GeneratedCache {
         mappings.remove(path);
     }
 
+    /** The base of the files under one folder goes to those under another: a module's folder was renamed. */
+    int move(String from, String to) {
+        int moved = 0;
+        for (String path : paths()) {
+            if (!path.startsWith(from)) continue;
+            rename(path, to + path.substring(from.length()));
+            moved++;
+        }
+        return moved;
+    }
+
+    /** A file is under another path now: its base, and the mapping that was written with, are the same. */
+    void rename(String from, String to) {
+        entries.put(to, entries.remove(from));
+        String mapping = mappings.remove(from);
+        if (mapping != null) mappings.put(to, mapping);
+        changed = true;
+    }
+
     Set<String> paths() {
         return Collections.unmodifiableSet(new java.util.TreeSet<String>(entries.keySet()));
     }

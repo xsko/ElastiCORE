@@ -99,6 +99,8 @@ public final class BlueprintLoader {
     /** Module alias -> its root path, for the module:// namespace redirect. */
     private final Map<String, String> moduleRoots = new LinkedHashMap<String, String>();
 
+    private final List<String> roots = new ArrayList<String>();
+
     /**
      * Loads the domains of several modules, as ModelExtractor.extractMultiModule
      * does: each module keeps its blueprints under its own resources, and every
@@ -116,6 +118,7 @@ public final class BlueprintLoader {
 
             File moduleDir = new File(modulePath);
             loader.moduleRoots.put(moduleDir.getName(), absolute(moduleDir));
+            loader.roots.add(absolute(moduleDir));
 
             File blueprintDir = new File(moduleDir, "src/main/resources/blueprint");
             File[] dirs = FileOrder.list(blueprintDir);
@@ -161,6 +164,11 @@ public final class BlueprintLoader {
     /** The module a domain's output belongs to, or null in a single-module project. */
     public String moduleRootOf(String domainDirName) {
         return domainModuleRoot.get(domainDirName);
+    }
+
+    /** Every module of the run, two of one folder name too; empty for a run of one module. */
+    public List<String> roots() {
+        return roots;
     }
 
     public Map<String, String> moduleRoots() {

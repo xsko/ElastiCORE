@@ -13,6 +13,7 @@ import io.elasticore.base.model.pub.rules.RuleEngine;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
+import io.elasticore.base.plugin.BuildSettings;
 import io.elasticore.base.util.BuildDir;
 import io.elasticore.base.util.FileOrder;
 import io.elasticore.base.util.HashUtils;
@@ -205,8 +206,13 @@ public final class RulesGenRunner {
      * is. Not in a project with a merge base: it has moved, whatever file of the 2.x code is left in it.
      */
     static String twoXGenerated(java.util.Collection<String> roots, File project) {
+        return GeneratedCache.existsIn(project) ? twoXGenerated(roots) : twoXWritten(roots);
+    }
+
+    /** The same, of roots whose sources no run has merged. */
+    private static String twoXWritten(java.util.Collection<String> roots) {
         String found = twoXGenerated(roots);
-        if (found != null || GeneratedCache.existsIn(project)) return found;
+        if (found != null) return found;
         for (String root : roots) {
             java.nio.file.Path sources = new File(root, "src/main/java").toPath();
             if (!java.nio.file.Files.isDirectory(sources)) continue;
@@ -1096,6 +1102,7 @@ public final class RulesGenRunner {
 
         RulesGenRunner runner = new RulesGenRunner(basePath, v3, force, kotlin, typescript);
         runner.moduleRoots = loader.moduleRoots();
+        runner.told = loader.roots();
         // The runtime's packages, rewritten in the 3.0 code only: the code 2.x
         // generates stays byte for byte what 2.x wrote. The TypeScript client
         // names no Java package.
@@ -1136,6 +1143,8 @@ public final class RulesGenRunner {
         if (merges(v3, kotlin)) {
             try {
                 runner.cache = GeneratedCache.load(new File(basePath));
+                runner.baseHeld = runner.cache.paths();
+                runner.followRenamedModules();
                 // A run that writes nothing saves nothing - also one refused before its preview began.
                 runner.readOnly = checking || validating || Boolean.getBoolean("elasticore.rules.list");
                 merging = runner;
@@ -1152,10 +1161,9 @@ public final class RulesGenRunner {
                 // the base of every file the developer edited since.
                 java.util.List<String> sourceRoots = new ArrayList<String>(loader.moduleRoots().values());
                 if (sourceRoots.isEmpty()) sourceRoots.add(basePath);
-                if (!runner.cache.existed()
-                        && !kotlin
-                        && !typescript
-                        && twoXGenerated(sourceRoots, new File(basePath)) != null) {
+                // The same for a module the runs since were not told about.
+                if (runner.cache.existed()) sourceRoots = runner.neverMerged(loader);
+                if (!kotlin && !typescript && twoXWritten(sourceRoots) != null) {
                     // Only this run reads them: the cache it leaves says the
                     // project has moved, and the next run would find the other
                     // domains' edited files with no base to merge against.
@@ -1166,7 +1174,7 @@ public final class RulesGenRunner {
                         merging = null;
                         return 1;
                     }
-                    runner.upgradeBases = twoXBases();
+                    runner.upgradeBases = twoXBases(basePath);
                     System.out.println("[elcore3] upgrade   : the code 2.x generates, " + runner.upgradeBases.size()
                             + " file(s), read as the bases of the files edited since");
                     // That run loaded the model into the shared context of its
@@ -1187,6 +1195,10 @@ public final class RulesGenRunner {
             }
         }
         List<ECoreModel> allModels = loader.allModels();
+        for (String key : loader.contexts().keySet()) {
+            String root = loader.moduleRootOf(key) == null ? basePath : loader.moduleRootOf(key);
+            for (ECoreModel m : loader.modelsOf(key)) runner.placeOf.put(m, new String[] {key, root});
+        }
         runner.countSignIns(loader);
 
         // The bounded contexts the domains declare (config.context), checked
@@ -1194,6 +1206,9 @@ public final class RulesGenRunner {
         // opened is the model's problem, said once for the whole project.
         ContextMap contextMap = ContextMap.of(loader);
         for (String w : contextMap.warnings()) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
+        for (String w : io.elasticore.base.model.loader.DslLocations.oneNameInTwoModules()) {
+            io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
+        }
         for (String p : contextMap.problems()) io.elasticore.base.model.pub.rules.ModelCheck.fail("[elcore3] context: " + p);
         // The domains that turn GraphQL on share one schema and one endpoint.
         for (String p : io.elasticore.base.model.pub.rules.graphql.GraphQlSettings.problems(allModels)) {
@@ -1236,10 +1251,13 @@ public final class RulesGenRunner {
         if (Boolean.getBoolean("elasticore.ddl.only") || erd) {
             for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
                 String domainDirName = loader.domainDirNameOf(en.getKey());
-                if (domainFilter != null && !domainFilter.contains(domainDirName)) continue;
+                // The DDL and its history are the project's, whichever domain was asked for: written of one domain,
+                // the tables of another with a database of its own (ddl.separate) came into the project's.
+                if (domainFilter != null && (erd || squash) && !domainFilter.contains(domainDirName)) continue;
                 runner.domainRoot = loader.moduleRootOf(en.getKey());
                 for (ECoreModel m : loader.modelsOf(en.getKey())) {
                     runner.currentModel = m;
+                    runner.packageModuleMap = m.getNamespaceModuleRedirectMap();
                     // A MyBatis domain's tables come from its model: the diagram builds it as elcore3 does.
                     if (erd && RulesConfig.mybatis(m.getConfig("mode"))) {
                         runner.recordDdl(domainDirName, m, runner.tableSpecs(domainDirName, m, allModels));
@@ -1260,6 +1278,7 @@ public final class RulesGenRunner {
             if (io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty())
                 runner.writeDdl(java.util.Collections.<File>emptySet());
             runner.saveCache();
+            runner.sayOfTheModules();
             io.elasticore.base.util.ConsoleLog.printStoredWarnLog("DSL_WARN", "  ");
             for (String f : io.elasticore.base.model.pub.rules.ModelCheck.failures()) {
                 io.elasticore.base.util.ConsoleLog.printWarn(f);
@@ -1308,7 +1327,7 @@ public final class RulesGenRunner {
         if (captured != null) return runner.succeeded() ? 0 : 1;
         if (checking) return finishMigrationCheck(runner, basePath, shown);
         if (validating) {
-            previewSemanticModel(runner, loader, allModels, new File(schemaRootOf(basePath, modulePaths)));
+            previewSemanticModel(runner, loader, allModels, basePath, modulePaths);
             return finishValidate(runner, basePath, shown);
         }
         // A listing wrote nothing, so it must not tidy up either: removeStale
@@ -1316,6 +1335,7 @@ public final class RulesGenRunner {
         // A listing also ends non-zero when the model check refused the model: the same model fails the build.
         if (Boolean.getBoolean("elasticore.rules.list")) return refusedByModelCheck() ? 1 : 0;
         runner.writeOrmXml();
+        if (domainFilter != null) runner.leaveOrmXml();
         // Nor when the model check failed: a model file that was not read leaves
         // everything it declares unproduced, and those files are not stale - the
         // run stops so the YAML is fixed, and the next one writes them again.
@@ -1340,7 +1360,10 @@ public final class RulesGenRunner {
         runner.saveCache();
         // The setting removed: the list of the classes it had the project provide goes with it, once a run
         // of every domain has renamed the files back. Each cached text records its own mapping (GeneratedCache).
-        if (domainFilter == null && runner.runtimePackages == null && !runner.previousMappings.isEmpty()) {
+        if (domainFilter == null
+                && runner.leftFiles.isEmpty()
+                && runner.runtimePackages == null
+                && !runner.previousMappings.isEmpty()) {
             File list = new File(basePath, RuntimePackages.REPORT);
             if (list.isFile() && !list.delete()) runner.notes.add(RuntimePackages.REPORT + ": cannot be removed");
         }
@@ -1348,7 +1371,7 @@ public final class RulesGenRunner {
             System.out.println("[elcore3] generated files the DSL no longer produces are kept until the model check passes");
         }
         runner.printSummary();
-        runner.reportRuntimePackages(basePath, domainFilter == null);
+        runner.reportRuntimePackages(basePath, domainFilter == null && runner.leftFiles.isEmpty());
         java.util.List<String> roots = new ArrayList<String>();
         if (modulePaths != null && !modulePaths.trim().isEmpty()) {
             for (String m : modulePaths.split(",")) if (!m.trim().isEmpty()) roots.add(m.trim());
@@ -1368,6 +1391,15 @@ public final class RulesGenRunner {
             // elcoreGraphQl step, after compiling).
             for (String root : roots) {
                 try {
+                    File graphQl =
+                            new File(root, io.elasticore.base.model.pub.rules.graphql.GraphQlSettings.PROPERTIES);
+                    // The path may be named by a module this run was not told about.
+                    if (graphQl.isFile()
+                            && !io.elasticore.base.model.pub.rules.graphql.GraphQlSettings.namesPath(allModels)
+                            && runner.leftOut().namesGraphQlPath()) {
+                        runner.leftWhole.add(runner.relative(graphQl));
+                        continue;
+                    }
                     io.elasticore.base.model.pub.rules.graphql.GraphQlSettings.writeProperties(
                             new File(root), allModels);
                 } catch (IOException e) {
@@ -1412,21 +1444,32 @@ public final class RulesGenRunner {
         final BlueprintLoader all = loader;
         final String base = basePath;
         final String modules = modulePaths;
-        final boolean threeZero = v3 || kotlin;
-        if (runner.namedColumns == null) writeSchema(loader, basePath, modulePaths, threeZero);
-        else runner.namedColumns.asTheCodeIs(() -> writeSchema(all, base, modules, threeZero));
+        // Every domain of the modules it was told about: where the file holds another module's too, it stays as it is.
+        final boolean[] wrote = new boolean[1];
+        if (runner.namedColumns == null) wrote[0] = runner.writeSchema(loader, basePath, modulePaths, true);
+        else runner.namedColumns.asTheCodeIs(() -> wrote[0] = runner.writeSchema(all, base, modules, true));
+        boolean whole = wrote[0];
 
         // The context map beside it, where a domain declared itself a context.
-        if (contextMap.declared()) writeContextMap(contextMap, schemaRootOf(basePath, modulePaths));
+        if (contextMap.declared() && runner.writes(whole, basePath, modulePaths, CONTEXT_MAP)) {
+            writeContextMap(contextMap, schemaRootOf(basePath, modulePaths));
+        }
 
         // The Ossie semantic model, where a project asked for it. Beside the
         // schema because it is the same kind of thing: a side-car describing
         // the whole model, regenerated with it, never edited.
-        if (io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.requested(allModels, kotlin)) {
+        if (io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.requested(allModels, kotlin)
+                && runner.writes(
+                        whole,
+                        basePath,
+                        modulePaths,
+                        io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME)) {
             io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.export(
                     new ArrayList<io.elasticore.base.ECoreModelContext>(loader.contexts().values()),
                     schemaRootOf(basePath, modulePaths));
         }
+        if (whole && modelChecked && runner.succeeded()) runner.removeOtherWholeFiles();
+        runner.sayOfTheModules();
 
         // A generation error used to be a line in the log the build walked
         // past. It is the build's answer now: the sources a compile is about
@@ -1448,10 +1491,15 @@ public final class RulesGenRunner {
     /**
      * The Ossie semantic model for elcoreValidate, where the project asked for it: what the export says of the model
      * is a DSL warning like the others, and the file a generated file that is up to date or not. Not from a model
-     * the run refused, whose document is of the part that could be read.
+     * the run refused, whose document is of the part that could be read; nor where the file holds the domains of a
+     * module this run was not told about, as the build leaves it alone.
      */
     private static void previewSemanticModel(
-            RulesGenRunner runner, BlueprintLoader loader, List<ECoreModel> allModels, File blueprint) {
+            RulesGenRunner runner,
+            BlueprintLoader loader,
+            List<ECoreModel> allModels,
+            String basePath,
+            String modulePaths) {
         if (!io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.requested(allModels, runner.kotlin)) return;
         List<String> said = new ArrayList<String>();
         String text = io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.preview(
@@ -1461,9 +1509,17 @@ public final class RulesGenRunner {
         for (String warning : said) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", warning);
         if (text != null
                 && runner.succeeded()
-                && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty()) {
+                && io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty()
+                && runner.writes(
+                        runner.writeSchema(loader, basePath, modulePaths, false),
+                        basePath,
+                        modulePaths,
+                        io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME)) {
             preview.wrote(
-                    new File(blueprint, io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME), text);
+                    new File(
+                            schemaRootOf(basePath, modulePaths),
+                            io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME),
+                    text);
         }
     }
 
@@ -1638,9 +1694,11 @@ public final class RulesGenRunner {
         }
     }
 
+    private static final String CONTEXT_MAP = "context-map.md";
+
     /** context-map.md: the bounded contexts and what crosses between them, drawn in Mermaid. */
     private static void writeContextMap(ContextMap map, String blueprintRoot) {
-        File file = new File(blueprintRoot, "context-map.md");
+        File file = new File(blueprintRoot, CONTEXT_MAP);
         try {
             String text = map.markdown();
             if (file.isFile()) {
@@ -1728,10 +1786,13 @@ public final class RulesGenRunner {
      * A failure here degrades the schema, not the build: the sources are
      * already on disk and correct, and a stale schema.yml with a warning
      * beats losing the generation over its side-car.
+     *
+     * @param write false to ask only
+     * @return false when it holds the types of a module the run was not told about, and is left as it is
      */
-    private static void writeSchema(BlueprintLoader loader, String basePath, String modulePaths, boolean threeZero) {
+    private boolean writeSchema(BlueprintLoader loader, String basePath, String modulePaths, boolean write) {
         io.elasticore.base.model.pub.schema.SchemaCodePublisher schema =
-                new io.elasticore.base.model.pub.schema.SchemaCodePublisher().ofTheThreeZeroCode(threeZero);
+                new io.elasticore.base.model.pub.schema.SchemaCodePublisher().ofTheThreeZeroCode(v3 || kotlin);
 
         for (io.elasticore.base.ECoreModelContext ctx : loader.contexts().values()) {
             String[] domainNames = ctx.getInternalDomainNames();
@@ -1748,6 +1809,11 @@ public final class RulesGenRunner {
             }
         }
 
+        final boolean[] left = new boolean[1];
+        schema.leaveWhen((file, text) -> {
+            left[0] = leftOut().keepsSchema(file, text);
+            return left[0] || !write;
+        });
         try {
             if (modulePaths != null && !modulePaths.trim().isEmpty()) {
                 schema.generateSchemaFile(modulePaths.split(",")[0].trim());
@@ -1758,6 +1824,389 @@ public final class RulesGenRunner {
             io.elasticore.base.util.ConsoleLog.printWarn(
                     "Failed to generate schema.yml: " + e.getMessage());
         }
+        if (left[0] && write) leftWhole.add("schema.yml");
+        return !left[0];
+    }
+
+    /**
+     * What this run wrote for the whole project is in the blueprint of its first module. An earlier run had another
+     * first one: what it wrote there goes, in the modules of this run and in one that has no domain any more.
+     */
+    private void removeOtherWholeFiles() {
+        java.util.Set<File> others = new java.util.LinkedHashSet<File>();
+        for (String root : told) others.add(canonical(new File(root)));
+        others.addAll(leftOut().emptied());
+        if (!told.isEmpty()) others.remove(canonical(new File(told.get(0))));
+        for (File module : others) {
+            for (String name : new String[] {
+                "schema.yml", io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter.FILE_NAME, CONTEXT_MAP
+            }) {
+                File old = new File(module, "src/main/resources/blueprint/" + name);
+                String text = old.isFile() ? readLf(old) : null;
+                if (text == null
+                        || !text.substring(0, Math.min(300, text.length())).contains("Generated by ElastiCORE"))
+                    continue;
+                if (old.delete()) System.out.println("  " + relative(old) + "  REMOVED(written into another module)");
+            }
+        }
+    }
+
+    /** Whether a file beside schema.yml, of the whole project as it is, is this run's to write. */
+    private boolean writes(boolean whole, String basePath, String modulePaths, String name) {
+        if (whole && !leftOut().keepsDomainsOf(new File(schemaRootOf(basePath, modulePaths), name))) return true;
+        leftWhole.add(name);
+        return false;
+    }
+
+    /** The roots of the modules this run is of; empty for a run of one module. */
+    private List<String> told = java.util.Collections.emptyList();
+
+    /** The files the merge base held when the run began. */
+    private java.util.Set<String> baseHeld = java.util.Collections.emptySet();
+
+    private LeftOutModules leftOut;
+
+    /** The files of the modules the run was not told about that it left as they are. */
+    private final java.util.Set<String> leftFiles = new java.util.HashSet<String>();
+
+    /** Those of them this run's domains go into. */
+    private final java.util.Set<File> leftThere = new java.util.HashSet<File>();
+
+    /** Files of this run's domains that go into such a module and are not there yet. */
+    private final java.util.Set<String> notWritten = new java.util.HashSet<String>();
+
+    /** The files of the whole project it left so, as they hold a part of such a module's. */
+    private final java.util.Set<String> leftWhole = new java.util.LinkedHashSet<String>();
+
+    /** The modules with a blueprint that this run was not told about. */
+    private LeftOutModules leftOut() {
+        if (leftOut == null) {
+            leftOut = new LeftOutModules(
+                            new File(projectRoot),
+                            told.isEmpty() ? java.util.Collections.singletonList(projectRoot) : told,
+                            baseHeld.isEmpty() ? null : baseHeld)
+                    .ofTheRun(this::isOfTheRun);
+        }
+        return leftOut;
+    }
+
+    /** The roots of the run's domains of whose sources the merge base holds none: no run has merged them yet. */
+    private java.util.List<String> neverMerged(BlueprintLoader loader) {
+        java.util.Set<String> roots = new java.util.LinkedHashSet<String>();
+        for (String domain : loader.contexts().keySet()) {
+            String root = loader.moduleRootOf(domain);
+            roots.add(root == null ? projectRoot : root);
+        }
+        java.util.List<String> out = new ArrayList<String>();
+        for (String root : roots) {
+            String src = cacheKey(new File(root, "src"));
+            boolean merged = src == null;
+            for (String path : baseHeld) merged |= path.startsWith(src + "/") && path.endsWith(".java");
+            if (!merged) out.add(root);
+        }
+        return out;
+    }
+
+    /** A module's folder that was renamed takes the base of its files along: what was edited in them goes on merging. */
+    private void followRenamedModules() {
+        for (String root : told) {
+            String now = cacheKey(new File(root, "src"));
+            if (now == null || now.equals("src")) continue;
+            now = now.substring(0, now.length() - "src".length());
+            String was = leftOut().renamedFrom(now);
+            if (was == null) continue;
+            int moved = cache.move(was, now);
+            baseHeld = cache.paths();
+            leftOut = null;
+            System.out.println("[elcore3] renamed   : " + was + " is " + now + " now - the base of its " + moved
+                    + " generated file(s) goes with it");
+        }
+    }
+
+    /** Whether a file an earlier run wrote is of such a module - then it stays, and the base goes on holding it. */
+    private boolean leftAlone(String path, String text) {
+        // The project's schema, in a run whose own domains write none.
+        if (path.matches("src/main/resources/db/schema-\\w+\\.sql") && leftOut().writesDdl(projectDdl())) {
+            leftWhole.add(DDL_LEFT);
+            return true;
+        }
+        if (!isLeftOut(path, text == null ? "" : text)) return false;
+        leftFiles.add(path);
+        return true;
+    }
+
+    /** Whether a file is of a module this run was not told about: under its folder, or of a domain it has. */
+    private boolean isLeftOut(String path, String text) {
+        return waiting.contains(path)
+                || leftOut().wrote(path, text)
+                || leftOut().tookTheDomainOf(path, text);
+    }
+
+    /** Whether a file is in a package a domain of the run writes into there, or named after a type of one. */
+    private boolean isOfTheRun(String path, String pkg) {
+        int src = ("/" + path).indexOf("/src/");
+        if (src >= 0 && isWrittenInto(path.substring(0, src), pkg, null)) return true;
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        for (Map.Entry<ECoreModel, String[]> en : placeOf.entrySet()) {
+            String key = en.getValue()[0];
+            if (isOf(en.getKey(), key.substring(key.lastIndexOf('/') + 1), name)) return true;
+        }
+        return false;
+    }
+
+    /** Whether a domain of the run - but this one - writes into a package of a module, both as the base names them. */
+    private boolean isWrittenInto(String module, String pkg, String[] but) {
+        for (Map.Entry<ECoreModel, String[]> en : placeOf.entrySet()) {
+            if (but != null && en.getValue()[0].equals(but[0])) continue;
+            if (writesInto(en.getKey(), en.getValue()[1], module, pkg)) return true;
+        }
+        return false;
+    }
+
+    /** The root of the module a namespace names, where the run was not told about it; null for any other. */
+    private String leftOutRoot(String module) {
+        // Of a run of one module, and in the code 2.x generates, what names another is generated here.
+        if (told.isEmpty() || moduleRoots.containsKey(module) || !(v3 || kotlin || typescript)) return null;
+        File dir = leftOut().named(module);
+        return dir == null ? null : dir.getPath();
+    }
+
+    /**
+     * The root a file is not written to, as its namespace names a module this run was not told about; null for any
+     * other. Written into the domain's own module instead, the class would be there twice from the next build of all
+     * modules on. One that is in the domain's own module only, from a build that never had the other, goes on being
+     * written there: a build with both takes it along (MovedFiles).
+     */
+    private String notWrittenTo(ArtifactTarget out) {
+        String module = moduleNamed(out);
+        String root = module == null ? null : leftOutRoot(module);
+        if (root == null) return null;
+        File here = new File(ownRoot(), out.relativePath());
+        return here.isFile() && !new File(root, out.relativePath()).isFile() ? null : root;
+    }
+
+    /** Whether the file is of such a module: then it is left as it is there, and the run says so. */
+    private boolean leftToItsModule(String label, ArtifactTarget out) {
+        String root = notWrittenTo(out);
+        if (root == null) return false;
+        String module = moduleNamed(out);
+        leaveIn(module, new File(root, out.relativePath()));
+        skipped++;
+        System.out.println(label + "  SKIP(" + module + " is not among this run's modules)");
+        return true;
+    }
+
+    private void leaveIn(String module, File file) {
+        if (file.isFile()) {
+            leftFiles.add(relative(file));
+            leftThere.add(file);
+        } else {
+            notWritten.add(relative(file));
+            // The namespace named another module before: what is there goes along once the build has the new one.
+            if (cache != null) {
+                for (String was : along().modules()) waiting.add(was + belowItsModule(file));
+            }
+        }
+        leftOut().leave(module);
+    }
+
+    /** Where a file that is not written is, if an earlier run wrote it into another module. */
+    private final java.util.Set<String> waiting = new java.util.HashSet<String>();
+
+    private static final String DDL_LEFT = "the DDL (db/)";
+
+    /** Each model's domain - as the loader names it - and the root of the module that has its blueprint. */
+    private final java.util.IdentityHashMap<ECoreModel, String[]> placeOf =
+            new java.util.IdentityHashMap<ECoreModel, String[]>();
+
+    private MovedFiles along;
+
+    private MovedFiles along() {
+        if (along == null) {
+            java.util.Set<String> modules = new java.util.LinkedHashSet<String>();
+            for (String root : told) if (moduleOf(root) != null) modules.add(moduleOf(root));
+            modules.add("");
+            java.util.Set<File> beside = new java.util.LinkedHashSet<File>();
+            for (String root : told) {
+                File in = new File(root).getParentFile();
+                File[] dirs = in == null ? null : FileOrder.sorted(in.listFiles(File::isDirectory));
+                if (dirs == null) continue;
+                for (File dir : dirs) {
+                    // One with a domain is generated by a build of its own, or was left out of this one.
+                    if (!BuildSettings.hasDomain(dir, java.util.Collections.<String>emptyList())) beside.add(dir);
+                }
+            }
+            // A module left out may be the one a domain was in: the base says so, and without one its files do.
+            if (cache == null) for (File src : leftOut().sources()) beside.add(src.getParentFile());
+            along = new MovedFiles(new File(projectRoot), cache, modules, beside, preview != null);
+        }
+        return along;
+    }
+
+    /** A module's folder as the merge base names it: "app/", "" for the project itself; null outside it. */
+    private String moduleOf(String root) {
+        String src = cacheKey(new File(root, "src"));
+        return src == null ? null : src.substring(0, src.length() - "src".length());
+    }
+
+    /**
+     * A file written where it was not before is brought along from the module it was in, with what was edited in it:
+     * its domain's blueprint is in another module now, or its namespace names another. False when it cannot be moved -
+     * written anew, the class would be there twice, and the edits lost to the merge.
+     */
+    private boolean comesAlong(File file) {
+        return comesAlong(file, domainDir == null ? null : domainDir.getName(), this::staysThere, false);
+    }
+
+    private boolean comesAlong(File file, String domain, java.util.function.Predicate<String> stays, boolean always) {
+        String key = cacheKey(file);
+        if (key == null || captured != null || !(v3 || kotlin || typescript)) return true;
+        if (cache != null && cache.get(key) != null) return true;
+        try {
+            along().bring(key, file, domain, stays, always);
+            return true;
+        } catch (IOException e) {
+            failed++;
+            notes.add("[elcore3] " + key + ": the file the module it was in before has cannot be moved here - " + e);
+            System.out.println("  " + key + "  ERROR cannot be moved here");
+            return false;
+        }
+    }
+
+    /** Whether a file of another module goes on being written there, by a domain that is still in it. */
+    private boolean staysThere(String was) {
+        if (mergedKeys.contains(was)
+                || produced.contains(canonical(new File(projectRoot, was)).getPath())) return true;
+        int src = ("/" + was).indexOf("/src/");
+        String module = was.substring(0, src);
+        String name = was.substring(was.lastIndexOf('/') + 1);
+        // The domain's folder is there as it was: a module the run was not told about, or two domains of one name.
+        if (domainDir != null
+                && !module.equals(moduleOf(domainRoot == null ? projectRoot : domainRoot))
+                && new File(projectRoot, module + "src/main/resources/blueprint/" + domainDir.getName() + "/env.yml")
+                        .isFile()) return true;
+        if (isOfCurrentModel(name)) return false;
+        // A name no type of the domain is in - PageableObject, Q: written for every domain into its own packages.
+        String pkg = LeftOutModules.packageOf(was.substring(src), "");
+        return isWrittenInto(module, pkg, placeOf.get(currentModel))
+                || leftOut().writesInto(was);
+    }
+
+    private boolean writesInto(ECoreModel model, String root, String module, String pkg) {
+        String own = moduleOf(root);
+        if (pkg.isEmpty()) return module.equals(own);
+        for (String ns : model.getNamespaceMap().values()) {
+            if (ns == null || !(pkg.equals(ns) || pkg.startsWith(ns + "."))) continue;
+            String to = own;
+            Map<String, String> redirect = model.getNamespaceModuleRedirectMap();
+            if (redirect != null) {
+                for (Map.Entry<String, String> en : redirect.entrySet()) {
+                    String named = ns.startsWith(en.getKey()) ? rootOf(en.getValue()) : null;
+                    if (named != null) to = moduleOf(named);
+                }
+            }
+            if (module.equals(to)) return true;
+        }
+        return false;
+    }
+
+    /** Whether a generated file's name has a type of the domain in it, or the domain: MemberController, ShopMapper. */
+    private boolean isOfCurrentModel(String fileName) {
+        return currentModel != null && isOf(currentModel, domainDir == null ? null : domainDir.getName(), fileName);
+    }
+
+    private boolean isOf(ECoreModel model, String folder, String fileName) {
+        if (folder != null && fileName.startsWith(folder + "-")) return true;
+        java.util.regex.Pattern named = namesOf.get(model);
+        if (named == null) {
+            java.util.List<String> names = new ArrayList<String>();
+            if (model.getEntityModels() != null)
+                addNames(names, model.getEntityModels().getItems());
+            if (model.getEnumModels() != null)
+                addNames(names, model.getEnumModels().getItems());
+            if (model.getDataTransferModels() != null)
+                addNames(names, model.getDataTransferModels().getItems());
+            if (model.getPortModels() != null)
+                addNames(names, model.getPortModels().getItems());
+            if (folder != null) names.add(SpecFactory.domainClassNameOf(model, folder));
+            named = namedAfter(names);
+            namesOf.put(model, named);
+        }
+        return named.matcher(fileName).find();
+    }
+
+    private final java.util.IdentityHashMap<ECoreModel, java.util.regex.Pattern> namesOf =
+            new java.util.IdentityHashMap<ECoreModel, java.util.regex.Pattern>();
+
+    /** One of the names in a file's: Page is in PageController and SavePageCommand, not in PageableObject. */
+    static java.util.regex.Pattern namedAfter(java.util.Collection<String> names) {
+        StringBuilder any = new StringBuilder();
+        for (String name : names) any.append(any.length() == 0 ? "" : "|").append(java.util.regex.Pattern.quote(name));
+        // Of no name, none.
+        return java.util.regex.Pattern.compile(any.length() == 0 ? "(?!)" : "(?:" + any + ")(?![a-z])");
+    }
+
+    private static void addNames(java.util.List<String> names, ModelComponentItems<?> items) {
+        for (int i = 0; items != null && i < items.size(); i++) {
+            names.add(((io.elasticore.base.model.ModelComponent) items.get(i))
+                    .getIdentity()
+                    .getName());
+        }
+    }
+
+    /**
+     * The other file at the same path below another module's folder that is the class now, or null: this run wrote it,
+     * or left it to a module it was not told about.
+     */
+    private File writtenElsewhere(File file) {
+        // Asked before the DDL step, which writes more, and after it.
+        if (writtenAt == null || writtenOf != produced.size()) {
+            writtenOf = produced.size();
+            writtenAt = new java.util.HashMap<String, File>();
+            for (File f : leftThere) writtenAt.put(belowItsModule(f), f);
+            for (String p : produced) writtenAt.put(belowItsModule(new File(p)), new File(p));
+        }
+        File other = writtenAt.get(belowItsModule(file));
+        return other == null || relative(other).equals(relative(file)) ? null : other;
+    }
+
+    /** src/main/java/com/acme/Order.java of app/src/main/java/com/acme/Order.java; the whole path without a src/. */
+    private String belowItsModule(File file) {
+        String path = relative(file);
+        int src = ("/" + path).indexOf("/src/");
+        return src < 0 ? path : path.substring(src);
+    }
+
+    private Map<String, File> writtenAt;
+    private int writtenOf;
+
+    /** One line for all that was left alone, once nothing more is written; null when nothing was. */
+    private String leftAloneLine() {
+        java.util.List<String> what = new ArrayList<String>();
+        if (!leftFiles.isEmpty()) what.add(leftFiles.size() + " generated file(s)");
+        what.addAll(leftWhole);
+        if (what.isEmpty() && notWritten.isEmpty()) return null;
+        boolean blueprint = leftOut().haveBlueprints();
+        return "[elcore3] left alone: " + String.join(", ", what) + (what.isEmpty() ? "" : " - ")
+                + leftOut().describe()
+                + (blueprint ? " has a blueprint and" : "")
+                + " is not among this run's modules; "
+                + (notWritten.isEmpty() ? "" : notWritten.size() + " file(s) that go there are not written; ")
+                + "build with it to bring them up to date"
+                + (blueprint ? ", or delete its blueprint to have them cleaned up" : "")
+                + " (elasticore-env-guide.md 12.6)";
+    }
+
+    /** What the run says of the modules: what came from one to another, and what it left alone. */
+    private java.util.List<String> moduleLines() {
+        java.util.List<String> lines = new ArrayList<String>();
+        if (along != null) lines.addAll(along.lines());
+        if (leftAloneLine() != null) lines.add(leftAloneLine());
+        return lines;
+    }
+
+    private void sayOfTheModules() {
+        for (String line : moduleLines()) io.elasticore.base.util.ConsoleLog.printNote(line);
     }
 
     // ------------------------------------------------------------------
@@ -1829,7 +2278,7 @@ public final class RulesGenRunner {
         if (control != null && redirect != null) {
             for (Map.Entry<String, String> en : redirect.entrySet()) {
                 if (!control.startsWith(en.getKey())) continue;
-                String root = moduleRoots.get(en.getValue());
+                String root = rootOf(en.getValue());
                 if (root != null) return root;
             }
         }
@@ -3222,8 +3671,15 @@ public final class RulesGenRunner {
         if (!RulesConfig.mongo(model.getConfig("mode"))) {
             for (EntitySpec s : specs) indexed |= !s.indexes().isEmpty();
         }
-        ddlParts.add(new DdlRun.Part(
-                domainDirName, ddl, root, mybatis ? specs : null, model.getNamespace("entity"), entities, indexed));
+        DdlRun.Part part = new DdlRun.Part(
+                domainDirName, ddl, root, mybatis ? specs : null, model.getNamespace("entity"), entities, indexed);
+        for (String name : mybatis ? new ArrayList<String>() : entities) {
+            ArtifactTarget entity = target(model.getNamespace("entity"), name);
+            if (notWrittenTo(entity) == null) continue;
+            part.notWritten = true;
+            leftOut().leave(moduleNamed(entity));
+        }
+        ddlParts.add(part);
     }
 
     /** A table of no column cannot be written; a frame and a value object have no table. */
@@ -3255,6 +3711,8 @@ public final class RulesGenRunner {
         for (DdlRun.Part p : ddlParts) sources.add(p.root);
         final Map<String, String> savedModules = packageModuleMap;
         final String savedRoot = domainRoot;
+        final File savedDir = domainDir;
+        List<DdlRun.Part> parts = erd || squash ? ddlParts : withTheirHistories(ddlParts);
         // elcoreValidate wrote no source: the tables are read off the sources as the run would leave them.
         List<String> read = new ArrayList<String>(sources);
         java.nio.file.Path overlay = null;
@@ -3269,11 +3727,27 @@ public final class RulesGenRunner {
                 return;
             }
         }
-        DdlRun run = new DdlRun(ddlParts, projectRoot, read, (root, dir, name, ext, content) -> {
+        DdlRun run = new DdlRun(parts, projectRoot, read, (root, dir, name, ext, content) -> {
             // Under the root the domain is written to, whatever module the last one was.
             packageModuleMap = null;
             domainRoot = root;
+            // db/shop is domain shop's; db/ is the project's, wherever a domain is.
+            domainDir = dir.startsWith("db/") ? new File(dir.substring("db/".length())) : null;
             ArtifactTarget out = ArtifactTarget.resource("src/main/resources", ext, dir.replace('/', '.'), name);
+            if (content == null) {
+                if (erd) {
+                    String without = "[elcore3] erd: drawn without the tables of "
+                            + leftOut().describe() + ", which is not among this run's modules";
+                    if (!notes.contains(without)) notes.add(without);
+                    return;
+                }
+                // It holds the tables of a module the run was not told about: neither written nor stale.
+                File held = new File(root + "/" + out.relativePath());
+                remember(held);
+                if (cache != null && cacheKey(held) != null) mergedKeys.add(cacheKey(held));
+                leftWhole.add(DDL_LEFT.replace("db", dir));
+                return;
+            }
             File d = new File(root + "/" + out.relativePath()).getParentFile();
             if (d != null) generatedDirs.add(d);
             write(String.format("    %-12s %s", "ddl", out.relativePath()), out, content);
@@ -3281,6 +3755,7 @@ public final class RulesGenRunner {
         run.names(physicalNames);
         if (namedColumns != null) run.renamed(namedColumns.renames());
         run.without(going);
+        run.leftOut(leftOut());
         // In the build directory; elcoreValidate and the migration check write none.
         if (erd && preview == null) {
             String dir = System.getProperty(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD_DIR);
@@ -3309,10 +3784,29 @@ public final class RulesGenRunner {
         } finally {
             packageModuleMap = savedModules;
             domainRoot = savedRoot;
+            domainDir = savedDir;
             deleteTree(overlay);
         }
         for (String m : run.messages()) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", m);
         for (String p : run.problems()) io.elasticore.base.model.pub.rules.ModelCheck.fail(p);
+    }
+
+    /** The domains' parts, the history of one with a database of its own brought into the module it is in now. */
+    private List<DdlRun.Part> withTheirHistories(List<DdlRun.Part> of) {
+        List<DdlRun.Part> out = new ArrayList<DdlRun.Part>();
+        for (DdlRun.Part p : of) {
+            String root = p.root;
+            if (p.config.enabled() && p.config.separate && p.config.migration) {
+                try {
+                    root = along().bringHistory(p.domain, p.root);
+                } catch (IOException e) {
+                    io.elasticore.base.model.pub.rules.ModelCheck.fail("[elcore3] ddl: the migrations of " + p.domain
+                            + " cannot be moved to the module its blueprint is in now - " + e);
+                }
+            }
+            out.add(root.equals(p.root) ? p : p.at(root));
+        }
+        return out;
     }
 
     /** The migrations elcoreValidate found the build would write. */
@@ -3364,7 +3858,10 @@ public final class RulesGenRunner {
                 if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
                 java.nio.file.Files.write(target.toPath(), w.getValue().getBytes(StandardCharsets.UTF_8));
             }
-            for (File gone : going) {
+            java.util.Set<File> without = new java.util.HashSet<File>(going);
+            // What comes along from another module is in its new place among the written.
+            without.addAll(along().going().values());
+            for (File gone : without) {
                 String path = canonical(gone).getPath();
                 if (!path.startsWith(prefix)) continue;
                 java.nio.file.Files.deleteIfExists(new File(to, path.substring(prefix.length())).toPath());
@@ -3622,7 +4119,12 @@ public final class RulesGenRunner {
                 ? ArtifactTarget.of("kotlin", "src/test/kotlin", "kt", pkg, supportName, true)
                 : ArtifactTarget.of("java", "src/test/java", "java", pkg, supportName, true);
         // The same for the rows of an entity it makes its way, new<Entity>Row() (issue 358).
-        s.supportText = readText(new File(rootFor(supportFile) + "/" + supportFile.relativePath()));
+        // Beside the classes they test: where those are not this run's to write, the tests are not.
+        if (leftToItsModule(String.format("    %-12s %s", "contract", supportFile.relativePath()), supportFile)) return;
+        File supportAt = new File(rootFor(supportFile) + "/" + supportFile.relativePath());
+        // Read before it is written: where the domain is in another module now, it is there first.
+        if (!comesAlong(supportAt)) return;
+        s.supportText = readText(along().onDisk(supportAt));
         s.signInRowWritten = ContractTestSource.writesSignInRow(s.supportText, kotlin);
         String support = null;
         ContractTestSource.Source supportSource = null;
@@ -6112,6 +6614,9 @@ public final class RulesGenRunner {
     /** The module the domain's controllers are written to: the schema file goes beside them. */
     private String schemaRoot;
 
+    /** The name of that module, where this run was not told about it; null for any other. */
+    private String schemaModule;
+
     /**
      * What GET /schema/info answers from, with config: schemaInfo: model in the 3.0 code: each DTO as it was
      * written (the fields its class declares) and each controller that serves the endpoint. A controller the
@@ -6207,7 +6712,10 @@ public final class RulesGenRunner {
                             io.elasticore.base.model.pub.rules.SchemaActions.deleteReadsFirst(code),
                             Boolean.TRUE.equals(schemaChecked.get(spec.getName())))));
             if (!code.isMethodExcluded("search")) schemaSearched.add(spec.getName());
-            if (schemaRoot == null) schemaRoot = rootFor(out);
+            if (schemaRoot == null) {
+                schemaRoot = rootFor(out);
+                schemaModule = notWrittenTo(out) == null ? null : moduleNamed(out);
+            }
             // A preview writes nothing: the file on disk is not yet what this run would leave.
             if (preview != null) return;
             String problem = io.elasticore.base.model.pub.rules.SchemaCatalog.keptControllerProblem(
@@ -6309,7 +6817,8 @@ public final class RulesGenRunner {
                     });
             File file = new File(schemaRoot + "/src/main/resources/"
                     + io.elasticore.base.model.pub.rules.SchemaCatalog.resource(name));
-            writeResource("schema", file, text);
+            if (schemaModule != null) leaveIn(schemaModule, file);
+            else writeResource("schema", file, text);
         } catch (RuntimeException e) {
             // As a failed artifact: said, counted, and the run goes on to say the rest.
             failed++;
@@ -6327,6 +6836,7 @@ public final class RulesGenRunner {
             schemaStateBound.clear();
             schemaChecked.clear();
             schemaRoot = null;
+            schemaModule = null;
         }
     }
 
@@ -6354,7 +6864,8 @@ public final class RulesGenRunner {
                 io.elasticore.base.model.pub.rules.ErrorCatalog.shared(),
                 io.elasticore.base.model.pub.rules.ErrorCatalog.recorded());
         File file = new File(rootFor(handler) + "/src/main/resources/i18n/" + domainName + "-messages.properties");
-        writeResource("messages", file, text);
+        if (notWrittenTo(handler) != null) leaveIn(moduleNamed(handler), file);
+        else writeResource("messages", file, text);
     }
 
     /**
@@ -6383,7 +6894,8 @@ public final class RulesGenRunner {
                     labelLanguage);
             File file = new File(rootFor(handler) + "/src/main/resources/i18n/"
                     + io.elasticore.base.model.pub.rules.LabelCatalog.fileName(domainName, language) + ".properties");
-            writeResource("labels", file, text);
+            if (notWrittenTo(handler) != null) leaveIn(moduleNamed(handler), file);
+            else writeResource("labels", file, text);
         }
     }
 
@@ -6409,6 +6921,7 @@ public final class RulesGenRunner {
 
     /** A generated resource file: merged against the cache base when there is one, else written when it differs. */
     private void writeResource(String what, File file, String text) {
+        if (!comesAlong(file, domainDir == null ? null : domainDir.getName(), this::staysThere, true)) return;
         String label = String.format("    %-12s %s", what, relative(file));
         String key = cache != null ? cacheKey(file) : null;
         if (key != null) {
@@ -6460,6 +6973,7 @@ public final class RulesGenRunner {
             if (key != null) {
                 // An orm.xml of the developer's own - not the generator's, not
                 // in the cache - keeps its place, and the mapping goes beside it.
+                if (!comesAlong(file, null, was -> stillMapped(was, m), false)) continue;
                 if (file.isFile() && cache.get(key) == null && !ownOrmXml(file)) {
                     file = new File(en.getKey() + "/src/main/resources/META-INF/elasticore-orm.xml");
                     key = cacheKey(file);
@@ -6469,20 +6983,23 @@ public final class RulesGenRunner {
                 // The other domains' classes as last generated: the merge then
                 // sees no change to them, and the developer's edits stay.
                 String previous = null;
-                if (otherDomainPackages != null) {
+                java.util.Set<String> kept = keptInOrm(m, cache.get(key), file);
+                if (kept != null) {
                     previous = cache.get(key);
                     if (previous == null && file.isFile() && ownOrmXml(file)) previous = readLf(file);
                     // Named as the cache or the file had it: renamed as this run's text is.
                     previous = renamed(key, previous);
                 }
-                String merged = m.toXml(previous, otherDomainPackages);
+                String merged = m.toXml(previous, kept);
                 // The sources it is taken from are rewritten already, and the other domains' part above.
                 if (runtimePackages != null) merged = runtimePackages.rewrite(merged);
                 if (tracksRuntime()) runtimeFiles.add(file);
                 writeMerged("  " + relative(file), file, key, merged, true);
                 continue;
             }
+            if (!comesAlong(file, null, was -> stillMapped(was, m), false)) continue;
             String xml = m.toXml();
+            java.util.Set<String> kept = keptInOrm(m, null, file);
             if (file.isFile()) {
                 String existing;
                 try {
@@ -6494,11 +7011,11 @@ public final class RulesGenRunner {
                     file = new File(en.getKey() + "/src/main/resources/META-INF/elasticore-orm.xml");
                     notes.add("META-INF/orm.xml is yours, so the mapping went to META-INF/elasticore-orm.xml:"
                             + " add spring.jpa.mapping-resources=META-INF/elasticore-orm.xml");
-                    if (otherDomainPackages != null && file.isFile() && ownOrmXml(file)) {
-                        xml = m.toXml(readLf(file), otherDomainPackages);
+                    if (kept != null && file.isFile() && ownOrmXml(file)) {
+                        xml = m.toXml(readLf(file), kept);
                     }
                 } else {
-                    if (otherDomainPackages != null) xml = m.toXml(existing, otherDomainPackages);
+                    if (kept != null) xml = m.toXml(existing, kept);
                     if (runtimePackages != null) xml = runtimePackages.rewrite(xml);
                     if (equalsIgnoringLineEndings(existing, xml)) {
                         if (tracksRuntime()) runtimeFiles.add(file);
@@ -6535,10 +7052,71 @@ public final class RulesGenRunner {
         }
     }
 
+    /**
+     * The packages whose classes an orm.xml keeps as it has them: the other domains' of a run of one (-Pdomain), and
+     * those of a module the run was not told about, whose entities are written into this one. Null: none.
+     */
+    private java.util.Set<String> keptInOrm(OrmMapping m, String base, File file) {
+        if (otherDomainPackages != null) return otherDomainPackages;
+        String previous = base != null ? base : file.isFile() && ownOrmXml(file) ? readLf(file) : null;
+        java.util.Set<String> packages = new java.util.HashSet<String>();
+        for (String cls : OrmMapping.classesOf(previous)) {
+            int dot = cls.lastIndexOf('.');
+            if (!m.maps(cls) && leftOut().declares(cls.substring(dot + 1)))
+                packages.add(cls.substring(0, Math.max(0, dot)));
+        }
+        return packages.isEmpty() ? null : packages;
+    }
+
+    /** Whether a module's orm.xml is still written there, or maps no class this one takes over. */
+    private boolean stillMapped(String was, OrmMapping m) {
+        String module = was.substring(0, ("/" + was).indexOf("/src/"));
+        for (Map.Entry<String, OrmMapping> en : ormByRoot.entrySet()) {
+            if (!en.getValue().isEmpty() && module.equals(moduleOf(en.getKey()))) return true;
+        }
+        String text = cache != null ? cache.get(was) : readLf(new File(projectRoot, was));
+        boolean takesOver = false;
+        for (String cls : OrmMapping.classesOf(text)) {
+            if (m.maps(cls)) takesOver = true;
+            // One of a domain this run does not write, or was not told of: the file is still that domain's.
+            else if (otherDomainPackages != null || leftOut().declares(cls.substring(cls.lastIndexOf('.') + 1)))
+                return true;
+        }
+        return !takesOver;
+    }
+
+    /**
+     * A run of one domain (-Pdomain) that is in another module now: where its classes were mapped, only they go. The
+     * other domains of that module, which this run does not write, keep their part.
+     */
+    private void leaveOrmXml() {
+        for (String module : along().modules()) {
+            String key = module + "src/main/resources/META-INF/orm.xml";
+            File file = new File(projectRoot, key);
+            String text = cache != null ? cache.get(key) : file.isFile() && ownOrmXml(file) ? readLf(file) : null;
+            if (text == null) continue;
+            java.util.Set<String> gone = new java.util.HashSet<String>();
+            for (Map.Entry<String, OrmMapping> en : ormByRoot.entrySet()) {
+                if (module.equals(moduleOf(en.getKey()))) {
+                    gone.clear();
+                    break;
+                }
+                for (String cls : OrmMapping.classesOf(text)) if (en.getValue().maps(cls)) gone.add(cls);
+            }
+            if (gone.isEmpty()) continue;
+            if (cache != null) writeMerged("  " + key, file, key, OrmMapping.without(text, gone), true);
+            else if (writeLf("  " + key, file, OrmMapping.without(text, gone)))
+                System.out.println("  " + key + "  WROTE");
+        }
+    }
+
+    /** A line of the comment every orm.xml this generator writes starts with. */
+    static final String ORM_XML = "Generated by ElastiCORE (mapping: xml)";
+
     /** Whether an orm.xml is one this generator wrote: it says so in its comment. */
     private static boolean ownOrmXml(File file) {
         String text = readLf(file);
-        return text != null && text.contains("Generated by ElastiCORE (mapping: xml)");
+        return text != null && text.contains(ORM_XML);
     }
 
     /** Every file this run produced or considered, and the directories they are in. */
@@ -6594,6 +7172,7 @@ public final class RulesGenRunner {
                 }
                 if (!stamped3(st)) continue;
                 String rel = relative(f);
+                if (leftAlone(rel, readLf(f))) continue;
                 if (neverEdited(st)) {
                     unedited.put(f, rel);
                 } else {
@@ -6664,6 +7243,8 @@ public final class RulesGenRunner {
         if (cache != null) {
             for (String key : cache.paths()) {
                 if (mergedKeys.contains(key) || !ownsEntry(key) || !isSource(key)) continue;
+                // A module's this run was not told about: they stay, and so do their tables.
+                if (isLeftOut(key, cache.get(key))) continue;
                 File f = new File(projectRoot, key);
                 String disk = f.isFile() ? readLf(f) : null;
                 if (disk != null && disk.equals(cache.get(key))) stale.add(canonical(f));
@@ -6675,7 +7256,8 @@ public final class RulesGenRunner {
             for (File f : files) {
                 if (!f.isFile() || !isSource(f.getName())) continue;
                 HashUtils.Response st = notProduced(f);
-                if (st != null && stamped3(st) && neverEdited(st)) stale.add(canonical(f));
+                if (st == null || !stamped3(st) || !neverEdited(st) || isLeftOut(relative(f), "")) continue;
+                stale.add(canonical(f));
             }
         }
         if (stale.isEmpty()) return stale;
@@ -6714,10 +7296,13 @@ public final class RulesGenRunner {
         // elcoreMigrationCheck runs neither the DDL step nor orm.xml: what they write is not stale for that.
         java.util.Set<File> notRun =
                 preview != null && ddlNotRun ? ddlAndOrmFiles() : java.util.Collections.<File>emptySet();
+        // Nor is one they would bring along from another module (MovedFiles).
+        java.util.Set<String> notRunAt = new java.util.HashSet<String>();
+        for (File f : notRun) notRunAt.add(belowItsModule(f));
         for (File f : all) {
             boolean merged = staleMerged.containsKey(f);
             String label = merged ? staleMerged.get(f) : staleStamped.get(f);
-            if (notRun.contains(f)) {
+            if (notRunAt.contains(belowItsModule(f))) {
                 preview.notChecked(label);
                 System.out.println("  " + label + "  not checked (the DDL step or orm.xml writes it; the check runs"
                         + " neither)");
@@ -6870,15 +7455,32 @@ public final class RulesGenRunner {
         }
         if (going.isEmpty()) return used;
         Map<File, String> sources = projectSources();
+        // The code of a module this run was not told about uses them all the same - of one that is left out, and of
+        // the one they are in, which has no domain any more.
+        if (cache != null) {
+            sources = new java.util.LinkedHashMap<File, String>(sources);
+            java.util.Set<File> dirs = new java.util.LinkedHashSet<File>();
+            for (File dir : leftOut().sources()) dirs.add(canonical(dir));
+            for (File f : going) {
+                String path = f.getPath().replace('\\', '/');
+                String below = belowItsModule(f);
+                if (path.endsWith("/" + below) && below.startsWith("src/"))
+                    dirs.add(new File(path.substring(0, path.length() - below.length()) + "src"));
+            }
+            for (String root : moduleRoots.values()) dirs.remove(canonical(new File(root, "src")));
+            dirs.remove(canonical(new File(projectRoot, "src")));
+            for (File dir : dirs) sourcesUnder(dir, sources);
+        }
         // A class this run wrote in the other language - the project changed
-        // it - is there whatever names it: the old file breaks nothing by
-        // going, and kept, the build has the class twice. Its twin names the
-        // class it declares, which counted as a use, so it stayed every run.
+        // it - or in another module - its domain moved - is there whatever
+        // names it: the old file breaks nothing by going, and kept, the build
+        // has the class twice. Its twin names the class it declares, which
+        // counted as a use, so it stayed every run.
         java.util.Set<File> twinned = new java.util.HashSet<File>();
         for (File f : going) {
             String text = sources.get(f);
             if (text == null) text = readLf(f);
-            if (text != null && twinOf(f, text) != null) twinned.add(f);
+            if (text != null && (twinOf(f, text) != null || writtenElsewhere(f) != null)) twinned.add(f);
         }
         boolean changed = true;
         while (changed) {
@@ -6900,7 +7502,7 @@ public final class RulesGenRunner {
                     if (!word.matcher(t).find()) continue;
                     boolean sees = pkg.equals(packageOf(t))
                             || (!pkg.isEmpty() && (t.contains(pkg + "." + cls) || t.contains("import " + pkg + ".*")));
-                    if (!sees) continue;
+                    if (!sees || hasItsOwn(s, f)) continue;
                     // Kept: and from now on a source that can keep others.
                     used.put(f, s);
                     going.remove(f);
@@ -6915,6 +7517,19 @@ public final class RulesGenRunner {
             if (user != null) byGiven.put(f, user);
         }
         return byGiven;
+    }
+
+    /**
+     * Whether the source is of another module, which has the class at the same place itself: then it means that one.
+     * Two modules may each hold the same domain, one built at a time.
+     */
+    private boolean hasItsOwn(File source, File file) {
+        String path = relative(source);
+        int src = ("/" + path).indexOf("/src/");
+        if (src < 0) return false;
+        File own = new File(path.substring(0, src) + belowItsModule(file));
+        if (!own.isAbsolute()) own = new File(projectRoot, own.getPath());
+        return own.isFile() && !canonical(own).equals(canonical(file));
     }
 
     /**
@@ -6987,7 +7602,9 @@ public final class RulesGenRunner {
                     runner.failed,
                     new ArrayList<String>(runner.notes));
         }
+        for (String line : runner.moduleLines()) preview.note(line);
         runner.printSummary();
+        runner.sayOfTheModules();
         // Read before they are printed: printing clears them.
         List<String> warned = io.elasticore.base.util.ConsoleLog.storedLogs("DSL_WARN");
         List<String> notices = io.elasticore.base.util.ConsoleLog.storedLogs(RemovedDsl.NOTICE);
@@ -7184,6 +7801,7 @@ public final class RulesGenRunner {
             runner.removeUnused();
         }
         generated = runner.succeeded();
+        runner.notes.addAll(runner.moduleLines());
         runner.printSummary();
         int warnings = io.elasticore.base.util.ConsoleLog.countStoredLogkey("DSL_WARN");
         // The warnings printed next, for validate.json (printing them clears them).
@@ -7240,6 +7858,11 @@ public final class RulesGenRunner {
         }
         boolean inTree = keepsSources;
         if (keepsSources) changed.addAll(missing);
+        // A file the build moves is there, in the module its domain was in before.
+        for (File moved : runner.along().going().keySet()) {
+            if (!changed.contains(runner.relative(moved))) changed.add(runner.relative(moved));
+            missing.remove(runner.relative(moved));
+        }
         java.util.Collections.sort(changed);
         List<String> failures = io.elasticore.base.model.pub.rules.ModelCheck.failures();
 
@@ -7394,6 +8017,7 @@ public final class RulesGenRunner {
                     continue;
                 }
                 if (version == null || version.trim().startsWith("3")) continue;
+                if (isLeftOut(relative(f), "")) continue;
                 twoX.put(c, relative(f));
             }
         }
@@ -7983,23 +8607,7 @@ public final class RulesGenRunner {
         if (domainRoot != null) roots.add(canonical(new File(domainRoot, "src")));
         for (String r : moduleRoots.values()) roots.add(canonical(new File(r, "src")));
         Map<File, String> sources = new java.util.LinkedHashMap<File, String>();
-        for (File root : roots) {
-            if (!root.isDirectory()) continue;
-            try (java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(root.toPath())) {
-                java.util.Iterator<java.nio.file.Path> it = walk.iterator();
-                while (it.hasNext()) {
-                    File f = it.next().toFile();
-                    String n = f.getName();
-                    if (!f.isFile() || !(n.endsWith(".java") || n.endsWith(".kt"))) continue;
-                    File c = canonical(f);
-                    if (sources.containsKey(c)) continue;
-                    String text = readLf(f);
-                    if (text != null) sources.put(c, text);
-                }
-            } catch (IOException | java.io.UncheckedIOException e) {
-                // what could be read is used; a source missed only lets a file go
-            }
-        }
+        for (File root : roots) sourcesUnder(root, sources);
         // A migration check wrote nothing: a source is what the build would leave in it.
         if (preview != null) {
             for (Map.Entry<File, String> w : preview.written().entrySet()) {
@@ -8007,6 +8615,24 @@ public final class RulesGenRunner {
             }
         }
         return sources;
+    }
+
+    private static void sourcesUnder(File root, Map<File, String> sources) {
+        if (!root.isDirectory()) return;
+        try (java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(root.toPath())) {
+            java.util.Iterator<java.nio.file.Path> it = walk.iterator();
+            while (it.hasNext()) {
+                File f = it.next().toFile();
+                String n = f.getName();
+                if (!f.isFile() || !(n.endsWith(".java") || n.endsWith(".kt"))) continue;
+                File c = canonical(f);
+                if (sources.containsKey(c)) continue;
+                String text = readLf(f);
+                if (text != null) sources.put(c, text);
+            }
+        } catch (IOException | java.io.UncheckedIOException e) {
+            // what could be read is used; a source missed only lets a file go
+        }
     }
 
     /**
@@ -8183,8 +8809,10 @@ public final class RulesGenRunner {
      * texts are bases only where a stamp's hash says so (confirmedBase) - the
      * code a 2.x project was generated with, before the developer edited it.
      */
-    private static Map<String, String> twoXBases() {
+    private static Map<String, String> twoXBases(String basePath) {
         String[] keys = {
+            // the modules' loader leaves the last module's folder here: the bases are named by the project's
+            "elasticore.base.path",
             "elasticore.rules.v2",
             "elasticore.rules.v3",
             "elasticore.architecture",
@@ -8219,6 +8847,7 @@ public final class RulesGenRunner {
         Map<String, String> found = new java.util.HashMap<String, String>();
         try {
             for (String k : keys) System.clearProperty(k);
+            System.setProperty("elasticore.base.path", basePath);
             System.setProperty("elasticore.rules.v2", "true");
             System.setProperty("elasticore.merge", "false");
             java.io.PrintStream quiet = new java.io.PrintStream(new java.io.ByteArrayOutputStream());
@@ -8288,7 +8917,7 @@ public final class RulesGenRunner {
     }
 
     /** The generate-once marker a skeleton carries: the developer's from the first write. */
-    private static final String OWNED_MARKER = "// Initially generated by ElastiCORE;";
+    static final String OWNED_MARKER = "// Initially generated by ElastiCORE;";
 
     private static boolean owned(String content) {
         int at = content.indexOf(OWNED_MARKER);
@@ -8484,8 +9113,10 @@ public final class RulesGenRunner {
         String base = cache.get(key);
         if (upgradeBases == null && cache.existed()) noteSearchDto(key, base, generated);
         String disk = null;
-        if (file.isFile()) {
-            disk = readLf(file);
+        // Another file only in a run that writes nothing, for one the build would move here (MovedFiles).
+        File at = along().onDisk(file);
+        if (at.isFile()) {
+            disk = readLf(at);
             if (disk == null) return false;
         }
         if (disk == null) {
@@ -8503,7 +9134,7 @@ public final class RulesGenRunner {
         // written where the run keeps the developer's text rather than making a new one.
         String asOnDisk = null;
         if (base == null) {
-            HashUtils.Response st = readStatus(file);
+            HashUtils.Response st = readStatus(at);
             if (st == null || st.getEcd() == null || st.getPreSourceContent() == null) {
                 // No stamp: the developer's - unless it is exactly what is generated now (renamed as it is).
                 if (!renamed(key, disk).equals(generated)) return false;
@@ -8555,7 +9186,7 @@ public final class RulesGenRunner {
         asOnDisk = renamed(key, asOnDisk);
         // Renamed on disk by this run: the file is written, and the run says so.
         boolean renamedHere = !disk.equals(asRead) || (asOnDisk != null && !asOnDisk.equals(asOnDiskRead));
-        boolean rewrite = stamped || renamedHere;
+        boolean rewrite = stamped || renamedHere || !at.equals(file);
         mergedKeys.add(key);
         if (disk.equals(base)) {
             // Nor did the DSL change it: the file as it was, its blocks where they stand.
@@ -8627,11 +9258,11 @@ public final class RulesGenRunner {
                     + (renamedHere ? " but for the runtime's package names (runtimePackages)" : "")
                     + "; take the changes over by hand");
             warnIfEndpointsDropped(out, disk, base, generated);
-            warnIfEndpointsMissing(out, file, content);
-            if ((v3 || kotlin) && !typescript) warnIfSignInLeft(out, file, content);
-            warnIfConstructorDrifted(out, file, content);
-            warnIfClassAnnotationsDrifted(out, file, content);
-            warnIfBaseNotExtended(out, file, content);
+            warnIfEndpointsMissing(out, at, content);
+            if ((v3 || kotlin) && !typescript) warnIfSignInLeft(out, at, content);
+            warnIfConstructorDrifted(out, at, content);
+            warnIfClassAnnotationsDrifted(out, at, content);
+            warnIfBaseNotExtended(out, at, content);
             return true;
         }
         if (!writeLf(label, file, merged.text())) return true;
@@ -8736,8 +9367,10 @@ public final class RulesGenRunner {
         String generated = content.replace("\r\n", "\n");
         String base = cache.get(key);
         String disk = null;
-        if (file.isFile()) {
-            disk = readLf(file);
+        // Another file only in a run that writes nothing, for one the build would move here (MovedFiles).
+        File at = along().onDisk(file);
+        if (at.isFile()) {
+            disk = readLf(at);
             if (disk == null) {
                 failed++;
                 notes.add(key + ": cannot be read");
@@ -8762,7 +9395,7 @@ public final class RulesGenRunner {
             // blocks are left out of the hash and out of the merge, and go back
             // where the stamp's generator writes them (writeMergedSource) - and
             // the stamp goes with this run.
-            HashUtils.Response st = readStatus(file);
+            HashUtils.Response st = readStatus(at);
             if (st != null && st.getStatus() == HashUtils.NO_MODIFIED && st.getPreSourceContent() != null) {
                 base = st.getPreSourceContent().replace("\r\n", "\n");
                 disk = disk.substring(disk.indexOf('\n') + 1);
@@ -8794,7 +9427,7 @@ public final class RulesGenRunner {
         disk = renamed(key, disk);
         asOnDisk = renamed(key, asOnDisk);
         boolean renamedHere = !disk.equals(asRead) || (asOnDisk != null && !asOnDisk.equals(asOnDiskRead));
-        boolean rewrite = stamped || renamedHere;
+        boolean rewrite = stamped || renamedHere || !at.equals(file);
         if (base == null || disk.equals(base)) {
             // Nor did the DSL change it: the file as it was, its blocks where they stand.
             String text = asOnDisk != null && base.equals(generated) ? asOnDisk : withBlocksRenamed(generated, blocks);
@@ -8857,7 +9490,7 @@ public final class RulesGenRunner {
         if (cache == null) return;
         Map<File, String> unedited = new java.util.LinkedHashMap<File, String>();
         for (String key : cache.paths()) {
-            if (mergedKeys.contains(key) || !ownsEntry(key)) continue;
+            if (mergedKeys.contains(key) || !ownsEntry(key) || leftAlone(key, cache.get(key))) continue;
             File f = new File(projectRoot, key);
             // A base a developer's class still extends stays, and stays known:
             // removeUnused finds the class using it - unless that is going too.
@@ -8870,6 +9503,7 @@ public final class RulesGenRunner {
                 continue;
             } else if (disk != null) {
                 File twin = twinOf(f, disk);
+                if (twin == null) twin = writtenElsewhere(f);
                 String message = "[elcore3] " + key + " was generated, the DSL no longer produces it,"
                         + " and it has been edited - it is yours now; delete it, or move what you wrote."
                         + (twin == null
@@ -8945,8 +9579,15 @@ public final class RulesGenRunner {
     }
 
     private void write(String label, ArtifactTarget out, String rendered) {
+        if (moduleNamed(out) != null && (v3 || kotlin || typescript)) {
+            // Where a build without that module wrote it until 3.1.
+            File here = new File(ownRoot(), out.relativePath()).getParentFile();
+            if (here != null && here.isDirectory()) generatedDirs.add(here);
+        }
+        if (leftToItsModule(label, out)) return;
         File file = new File(rootFor(out) + "/" + out.relativePath());
         remember(file);
+        if (!comesAlong(file)) return;
 
         // elasticore { runtimePackages }: before the style, the merge, the cache
         // and the stamp, so all of them see the text that lands on disk.
@@ -9185,14 +9826,30 @@ public final class RulesGenRunner {
      * so the mapping is kept beside it.
      */
     private String rootFor(ArtifactTarget out) {
-        if (packageModuleMap != null && out.packageName() != null) {
-            for (Map.Entry<String, String> en : packageModuleMap.entrySet()) {
-                if (!out.packageName().startsWith(en.getKey())) continue;
-                String moduleRoot = moduleRoots.get(en.getValue());
-                if (moduleRoot != null) return moduleRoot;
-            }
-        }
+        String module = moduleNamed(out);
+        if (module == null) return ownRoot();
+        if (moduleRoots.containsKey(module)) return moduleRoots.get(module);
+        String root = notWrittenTo(out);
+        return root == null ? ownRoot() : root;
+    }
+
+    private String ownRoot() {
         return domainRoot != null ? domainRoot : projectRoot;
+    }
+
+    /** The module the namespace of a file names, when there is one of the name; null for the domain's own. */
+    private String moduleNamed(ArtifactTarget out) {
+        if (packageModuleMap == null || out.packageName() == null) return null;
+        for (Map.Entry<String, String> en : packageModuleMap.entrySet()) {
+            if (out.packageName().startsWith(en.getKey()) && rootOf(en.getValue()) != null) return en.getValue();
+        }
+        return null;
+    }
+
+    /** The root of a module by its name, whether the run was told about it or not; null when there is none. */
+    private String rootOf(String module) {
+        String root = moduleRoots.get(module);
+        return root != null ? root : leftOutRoot(module);
     }
 
     private static boolean equalsIgnoringLineEndings(String a, String b) {

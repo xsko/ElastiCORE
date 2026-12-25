@@ -292,6 +292,35 @@ public final class DslLocations {
         return m.lookingAt() ? m.group(1) : null;
     }
 
+    /**
+     * A domain name that modules of the run share: the domains of a run are known by their names, so what is generated
+     * for one module is made from the model of the other. A warning for each but the last, which is the one used, with
+     * both places.
+     */
+    public static synchronized List<String> oneNameInTwoModules() {
+        Map<String, Domain> last = new HashMap<String, Domain>();
+        for (Domain d : DOMAINS.values()) last.put(d.name, d);
+        List<String> out = new ArrayList<String>();
+        for (Domain d : DOMAINS.values()) {
+            Domain used = last.get(d.name);
+            File blueprint = d.dir.getAbsoluteFile().getParentFile();
+            if (blueprint.equals(used.dir.getAbsoluteFile().getParentFile())) continue;
+            out.add(nameOf(d) + ": [" + d.name + "] env.yml config.domainName is the name of two domains, here and in "
+                    + nameOf(used) + " - modules generated together are one project, and the DTOs, the search and the"
+                    + " mapper of this one are made from the model of the other; give each a name of its own, or"
+                    + " generate with one of the two modules at a time");
+        }
+        return out;
+    }
+
+    /** Where a domain is given its name; the first line of its env.yml when it has its folder's. */
+    private static String nameOf(Domain d) {
+        File env = new File(d.dir, RootEnv.FILE_NAME);
+        Line name = at(lines(env), "env", "config", "domainName");
+        if (name == null) name = at(lines(env), "elasticore", "config", "domainName");
+        return path(env) + ":" + (name == null ? 1 : name.number);
+    }
+
     /** The line of the location in front of a text; 0 without one. */
     public static int lineOf(String text) {
         Matcher m = LOCATED.matcher(text);

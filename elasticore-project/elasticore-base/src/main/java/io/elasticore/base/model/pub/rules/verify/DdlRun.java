@@ -57,6 +57,9 @@ final class DdlRun {
         /** Whether an entity of the domain declares @Index: its columns are checked against the table's. */
         final boolean indexed;
 
+        /** Whether its entities are written into a module the run was not told about: its tables cannot be read. */
+        boolean notWritten;
+
         Part(
                 String domain,
                 DdlConfig config,
@@ -72,6 +75,13 @@ final class DdlRun {
             this.entityPackage = entityPackage;
             this.entities = entities;
             this.indexed = indexed;
+        }
+
+        /** The same domain, its DDL under another module's root. */
+        Part at(String root) {
+            Part p = new Part(domain, config, root, mybatis, entityPackage, entities, indexed);
+            p.notWritten = notWritten;
+            return p;
         }
     }
 
@@ -102,6 +112,13 @@ final class DdlRun {
 
     void dry(java.util.function.BiConsumer<File, String> instead) {
         this.dry = instead;
+    }
+
+    /** The modules the run was not told about: a schema that holds their tables is not written from the others'. */
+    private LeftOutModules leftOut;
+
+    void leftOut(LeftOutModules modules) {
+        this.leftOut = modules;
     }
 
     /** The naming dictionary's names (elasticore { naming }); null without one. */
@@ -244,6 +261,11 @@ final class DdlRun {
                     for (Table t : part.tables()) schema.table(comments(t, project.comments));
                 }
             }
+            if (holdsLeftOut(g, schema, project)) {
+                // The diagrams are drawn of what the run knows; the DDL and the history stay as they are.
+                for (Database db : g.databases) writer.write(g.root, g.dir, schemaName(db), "sql", null);
+                if (erdDir == null) continue;
+            }
             dropForeignKeysLeaving(schema, g);
             if (!sourcesRead(schema, g) || !classesNamed(schema, g)) continue;
             if (schema.isEmpty() || !commentsFit(schema, g)) continue;
@@ -253,6 +275,67 @@ final class DdlRun {
         if (reader != null) {
             for (String w : reader.warnings()) messages.add("[elcore3] ddl: " + w);
         }
+    }
+
+    /**
+     * Whether what was written for this database holds tables of a module the run was not told about: the state of
+     * the migrations, which names the entity of each table, or - where there is none - the full schema, once it would
+     * lose a table. Written from the modules the run knows, the state would forget theirs, and the next whole run
+     * would create them again on a database that has them. An entity of theirs that is written into a module the run
+     * knows is read, but not all it needs: an enumeration of its may be in the module left out.
+     */
+    private boolean holdsLeftOut(Group g, Schema schema, DdlConfig project) throws IOException {
+        if (leftOut == null) return false;
+        for (Part p : g.parts) if (p.notWritten) return true;
+        // A database of its own is under the domain's own module (ddl.separate): only the project's holds another's.
+        if (!g.dir.equals("db")) return false;
+        for (Table t : schema.tables()) if (ofLeftOut(t.source)) return true;
+        File stateFile = new File(migrationDir(g), "schema-state.json");
+        if (stateFile.isFile()) {
+            Schema state;
+            try {
+                state = Schema.fromJson(new String(Files.readAllBytes(stateFile.toPath()), StandardCharsets.UTF_8));
+            } catch (RuntimeException unreadable) {
+                return false; // said where the migration would be written
+            }
+            for (Table t : state.tables()) if (ofLeftOut(t.source)) return true;
+            return false;
+        }
+        // Started from the model over a database that is there: from a part of it, the rest would be created again.
+        if (g.migration && baseline() && leftOut.known()) return leftOut.writesDdl(project);
+        for (Database db : g.databases) {
+            File file = new File(g.root, "src/main/resources/" + g.dir + "/" + schemaName(db) + ".sql");
+            if (!file.isFile()) continue;
+            String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            java.util.regex.Matcher m = CREATE_TABLE.matcher(text);
+            while (m.find()) {
+                String table = m.group(1).toLowerCase(Locale.ROOT);
+                if (schema.table(table) == null) return leftOut.writesDdl(project);
+            }
+        }
+        return false;
+    }
+
+    private static final java.util.regex.Pattern CREATE_TABLE =
+            java.util.regex.Pattern.compile("(?m)^CREATE TABLE (\\S+)");
+
+    /** Whether a table's source - com.acme.shop.Member.phones, or Shop.Member with the domain first - is of theirs. */
+    private boolean ofLeftOut(String source) {
+        String[] words = source.split("[. ]+", -1);
+        int first = words.length > 1 ? 1 : 0;
+        boolean told = false;
+        for (int i = first; i < words.length; i++) {
+            if (words[i].isEmpty() || !Character.isUpperCase(words[i].charAt(0))) continue;
+            told = true;
+            for (Part p : parts) if (p.entities.contains(words[i])) return false;
+            if (leftOut.declares(words[i])) return true;
+        }
+        // No word starts with a capital: the entity's name does not - from the end, the packages come last.
+        for (int i = words.length - 1; i >= first && !told; i--) {
+            for (Part p : parts) if (p.entities.contains(words[i])) return false;
+            if (leftOut.declaresEntity(words[i])) return true;
+        }
+        return false;
     }
 
     /**
@@ -469,7 +552,7 @@ final class DdlRun {
         List<String> missing = new ArrayList<String>();
         for (Part p : g.parts) {
             // A MyBatis domain's tables come from its model, not from sources.
-            if (p.mybatis != null || p.entityPackage == null) continue;
+            if (p.mybatis != null || p.entityPackage == null || p.notWritten) continue;
             String dir = p.entityPackage.replace('.', '/');
             for (String name : p.entities) {
                 if (!hasSource(dir + "/" + name)) missing.add(p.domain + "." + name);
@@ -670,7 +753,7 @@ final class DdlRun {
             if (!columnsRead(schema, state, stateFile, g)) return;
             if (!namesKept(schema, state, stateFile, g)) return;
         }
-        boolean baseline = System.getProperty(BASELINE) != null && !"false".equals(System.getProperty(BASELINE));
+        boolean baseline = baseline();
         // A history of the project's own straight in migration/ - Spring Boot's default location,
         // classpath:db/migration - is read by Flyway with the folders under it: with more than one
         // database, each database's migrations would run on the other. Whether or not a state is there
@@ -855,6 +938,11 @@ final class DdlRun {
 
     /** -PddlBaseline: the state starts from the model over a Flyway history the project wrote itself. */
     static final String BASELINE = "elasticore.ddl.baseline";
+
+    private static boolean baseline() {
+        String asked = System.getProperty(BASELINE);
+        return asked != null && !"false".equals(asked);
+    }
 
     /** The state, whole or not at all: written beside, then moved over the old one. */
     private void writeState(File stateFile, Schema schema, Group g) throws IOException {

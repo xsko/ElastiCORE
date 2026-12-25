@@ -444,6 +444,21 @@ public class SchemaCodePublisher implements CodePublisher {
         writeSchemaFile(new File(blueprintDirPath, "schema.yml"));
     }
 
+    /** Asked with the file and its new text before it is written: true leaves it as it is. */
+    private java.util.function.BiPredicate<File, String> kept;
+
+    private boolean leftAlone;
+
+    /** The schema is the whole project's: a run that knows a part of it leaves the file when this says so. */
+    public void leaveWhen(java.util.function.BiPredicate<File, String> kept) {
+        this.kept = kept;
+    }
+
+    /** Whether the file was left as it was (leaveWhen). */
+    public boolean leftAlone() {
+        return leftAlone;
+    }
+
     private void writeSchemaFile(File outputFile) throws IOException {
         if (allEntities.isEmpty() && allEnums.isEmpty()) {
             ConsoleLog.printWarn("[SchemaPublisher] No entities or enums found to generate schema");
@@ -489,6 +504,10 @@ public class SchemaCodePublisher implements CodePublisher {
                     writer.write("\n");
                 }
             }
+        }
+        if (kept != null && kept.test(outputFile, new String(rendered.toByteArray(), StandardCharsets.UTF_8))) {
+            leftAlone = true;
+            return;
         }
         FileWrites.writeIfChanged(outputFile.toPath(), rendered.toByteArray());
 

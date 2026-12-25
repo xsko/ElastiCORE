@@ -6,10 +6,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.maven.model.Model;
+import org.apache.maven.model.Profile;
 import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -52,7 +58,8 @@ abstract class GeneratorMojo extends ElasticoreMojo {
                 getLog().info("done for " + holder.getArtifactId() + " already, with this module");
                 return;
             }
-            moduleDirs = settings.moduleDirs(holder.getBasedir(), modulesOf(holder));
+            List<File> modules = modulesOf(holder, project(), session().getAllProjects());
+            moduleDirs = settings.moduleDirs(holder.getBasedir(), modules);
             boolean typedHere = !inTheLifecycle() && project().equals(session().getTopLevelProject());
             if (!hasDomain() && !(typedHere && startsAProject())) {
                 File blueprint = new File(base(), BuildSettings.BLUEPRINT);
@@ -131,11 +138,24 @@ abstract class GeneratorMojo extends ElasticoreMojo {
         return from;
     }
 
+    /** Whether a project has the other as a module, in a profile that is off too. */
     private static boolean lists(MavenProject parent, MavenProject child) {
-        for (String module : parent.getModules()) {
-            if (moduleDir(parent.getBasedir(), module).equals(normal(child.getBasedir()))) return true;
-        }
+        Set<File> dir = Set.of(normal(child.getBasedir()));
+        if (names(parent.getModules(), parent, dir) || names(asWritten(parent).getModules(), parent, dir)) return true;
+        for (Profile profile : asWritten(parent).getProfiles())
+            if (names(profile.getModules(), parent, dir)) return true;
         return false;
+    }
+
+    /** Whether one of the modules is in one of the directories. */
+    private static boolean names(Collection<String> modules, MavenProject parent, Set<File> dirs) {
+        for (String module : modules) if (dirs.contains(moduleDir(parent.getBasedir(), module))) return true;
+        return false;
+    }
+
+    /** A project's POM as it is written, with every profile; as Maven works it out, it may have none. */
+    private static Model asWritten(MavenProject project) {
+        return project.getOriginalModel() != null ? project.getOriginalModel() : project.getModel();
     }
 
     /** A module's directory: a POM's {@code <module>} names it, or the POM file in it. */
@@ -171,31 +191,70 @@ abstract class GeneratorMojo extends ElasticoreMojo {
 
     /**
      * The modules below a project, at every depth, whether this run builds them or not: the nearest first, then by
-     * path, the order Gradle sees its subprojects in - the first module's blueprint gets schema.yml.
+     * path, the order Gradle sees its subprojects in - the first module's blueprint gets schema.yml. Not those of a
+     * profile that is off, which the generator leaves as they are: two profiles may each have a module for the same
+     * domain, one of them at a time. But mvn typed in the folder of such a module is a run with its profile.
+     *
+     * @param current the project the goal runs in
+     * @param run the projects Maven read for this run: it knows which of their profiles are on
      */
-    static List<File> modulesOf(MavenProject project) throws MojoExecutionException {
+    static List<File> modulesOf(MavenProject project, MavenProject current, Collection<MavenProject> run)
+            throws MojoExecutionException {
         List<File> found = new ArrayList<>();
         Path base = normal(project.getBasedir()).toPath();
-        collect(base.toFile(), project.getModules(), found);
+        Map<File, MavenProject> read = new HashMap<>();
+        for (MavenProject each : run) read.put(normal(each.getBasedir()), each);
+        Set<File> way = new HashSet<>();
+        for (MavenProject p = current; p != null && p.getBasedir() != null; p = p.getParent()) {
+            read.put(normal(p.getBasedir()), p);
+            way.add(normal(p.getBasedir()));
+        }
+        collect(base.toFile(), namesOf(project, way), found, read, way);
         found.sort(Comparator.comparing((File f) -> base.relativize(f.toPath()).getNameCount())
                 .thenComparing(f -> base.relativize(f.toPath()).toString().replace('\\', '/')));
         return found;
     }
 
-    private static void collect(File parent, List<String> modules, List<File> found) throws MojoExecutionException {
+    private static void collect(
+            File parent, Collection<String> modules, List<File> found, Map<File, MavenProject> read, Set<File> way)
+            throws MojoExecutionException {
         for (String module : modules) {
             File dir = moduleDir(parent, module);
             if (found.contains(dir)) continue;
             found.add(dir);
+            if (read.containsKey(dir)) {
+                collect(dir, namesOf(read.get(dir), way), found, read, way);
+                continue;
+            }
             File named = new File(parent, module);
             File pom = named.isFile() ? named : new File(dir, "pom.xml");
             if (!pom.isFile()) continue;
             try (var in = Files.newInputStream(pom.toPath())) {
-                collect(dir, new MavenXpp3Reader().read(in).getModules(), found);
+                collect(dir, new MavenXpp3Reader().read(in).getModules(), found, read, way);
             } catch (IOException | XmlPullParserException e) {
                 throw new MojoExecutionException(pom + " cannot be read: " + e.getMessage(), e);
             }
         }
+    }
+
+    /**
+     * The modules a project has in this run. Where the way to the project the goal runs in goes through a profile that
+     * is off, those it has with that profile on - and the ones on by default off, as Maven turns them.
+     */
+    private static Collection<String> namesOf(MavenProject project, Set<File> way) {
+        List<Profile> leading = new ArrayList<>();
+        for (Profile profile : asWritten(project).getProfiles()) {
+            if (names(profile.getModules(), project, way)) leading.add(profile);
+        }
+        if (leading.isEmpty() || names(project.getModules(), project, way)) return project.getModules();
+        Set<String> names = new LinkedHashSet<>(asWritten(project).getModules());
+        for (Profile profile : project.getActiveProfiles()) {
+            boolean byDefault =
+                    profile.getActivation() != null && profile.getActivation().isActiveByDefault();
+            if (!byDefault) names.addAll(profile.getModules());
+        }
+        for (Profile profile : leading) names.addAll(profile.getModules());
+        return names;
     }
 
     final MavenProject holder() {

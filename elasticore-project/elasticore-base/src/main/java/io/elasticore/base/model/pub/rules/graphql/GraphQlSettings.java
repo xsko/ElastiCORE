@@ -46,6 +46,12 @@ public final class GraphQlSettings {
         return p.isEmpty() ? null : p;
     }
 
+    /** Whether a domain that turns GraphQL on names the path. */
+    public static boolean namesPath(List<ECoreModel> models) {
+        for (ECoreModel m : models) if (enabled(m) && path(m) != null) return true;
+        return false;
+    }
+
     /**
      * What the GraphQL domains of one application disagree on: a path, or an
      * entity both serve. Each finding names the domains and their env.yml.
