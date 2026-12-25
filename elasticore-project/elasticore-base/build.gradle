@@ -70,13 +70,15 @@ jar {
     }
 }
 
-// The generator of the last release, for the tests that go on with what it built (ReleasedGenerator). It moves with
-// elasticoreReleasedVersion. A configuration of a project cannot hold that project's own module in another version -
-// the module itself would win - so it is the root project's.
+// The generator of the last release on Maven Central, for the tests that go on with what it built (ReleasedGenerator). A
+// configuration of a project cannot hold that project's own module in another version - the module itself would win - so
+// it is the root project's.
+def upgradeFrom = property('elasticoreUpgradeFromVersion')
+def lastRelease = property('elasticoreReleasedVersion')
 def releasedGenerator = rootProject.configurations.create('releasedGenerator') {
     canBeConsumed = false
 }
-rootProject.dependencies.add(releasedGenerator.name, "io.elasticore:elasticore-base:${property('elasticoreReleasedVersion')}")
+rootProject.dependencies.add(releasedGenerator.name, "io.elasticore:elasticore-base:$upgradeFrom")
 
 dependencies {
 
@@ -173,5 +175,13 @@ test {
     // What the nightly job says of the models made at random (Seeds, Nightly, SecondBuild): with another the tests run again.
     ['ELCORE_SEED', 'ELCORE_ROUNDS', 'ELCORE_NIGHTLY', 'ELCORE_BUILD_TWICE'].each {
         inputs.property(it, System.getenv(it) ?: '')
+    }
+    // Said at night and not in every build: from a release commit until Maven Central has the release, it is right.
+    if (System.getenv('ELCORE_NIGHTLY') == 'true' && upgradeFrom != lastRelease) {
+        doFirst {
+            logger.warn((System.getenv('GITHUB_ACTIONS') ? '::warning title=Upgrade tests::' : 'warning: ')
+                    + "The upgrade tests start from $upgradeFrom, and the last release is $lastRelease. If Maven Central has"
+                    + ' it, set elasticoreUpgradeFromVersion in gradle.properties to it (RELEASING.md, step 7).')
+        }
     }
 }

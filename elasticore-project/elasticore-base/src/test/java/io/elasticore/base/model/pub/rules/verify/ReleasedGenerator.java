@@ -10,9 +10,10 @@ import java.util.List;
 import org.junit.jupiter.api.Assumptions;
 
 /**
- * The generator of the last release, as a project has it from Maven Central: elasticoreReleasedVersion of
- * gradle.properties, which moves on with each release. The build resolves it (the configuration releasedGenerator) and
- * passes its class path; here it runs beside the classes under test, in a class loader that sees none of them.
+ * The generator of the last release, as a project has it from Maven Central: elasticoreUpgradeFromVersion of
+ * gradle.properties, which is set once Central has a release. The build resolves it (the configuration
+ * releasedGenerator) and passes its class path; here it runs beside the classes under test, in a class loader that sees
+ * none of them.
  */
 final class ReleasedGenerator implements BuiltProject.Generator {
 
@@ -46,8 +47,9 @@ final class ReleasedGenerator implements BuiltProject.Generator {
         boolean there = jars.stream().anyMatch(jar -> jar.getName().startsWith("elasticore-base-"));
         if (!there) {
             String missing =
-                    "The last release's elasticore-base (elasticoreReleasedVersion in gradle.properties) was not"
-                            + " resolved from Maven Central, so nothing is checked against it. Build once with a network.";
+                    "The last release's elasticore-base (elasticoreUpgradeFromVersion in gradle.properties) was not"
+                            + " resolved from Maven Central, so nothing is checked against it. Build once with a network;"
+                            + " a version Central does not have yet is set too early (RELEASING.md, step 7).";
             if (System.getenv("CI") != null) throw new AssertionError(missing);
             Assumptions.abort(missing);
         }
