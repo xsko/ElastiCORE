@@ -1,9 +1,15 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.model.pub.rules.AnnoCode;
+import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.SourceCode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -16,8 +22,8 @@ import java.util.regex.Pattern;
  * &#64;jsonignore                                           neither
  * </pre>
  *
- * An annotation the DSL hands to the DTO as it is ({@code @dto:...JsonIgnore}, one of env.yml's among them) says the same
- * two things.
+ * An annotation of Jackson's the DSL hands on as it is ({@code @dto:...JsonIgnore}, one of env.yml's among them) says the
+ * same two things. The class has one annotation that says what all of them do ({@link #writeOn}), never one of each.
  *
  * What the JSON says of the field ({@link DtoBaseRules}, for a DTO's field and for a part of a value object alike), what
  * is masked in an answer, what an update keeps ({@link MaskedFields}) and what the DTO of another row writes through a
@@ -37,31 +43,115 @@ final class FieldAccess {
         this.set = set;
     }
 
-    private static final Pattern IGNORED = Pattern.compile("\\bJsonIgnore\\b(?!\\s*\\(\\s*(value\\s*=\\s*)?false)");
+    private static final String PROPERTY = "com.fasterxml.jackson.annotation.JsonProperty";
+    private static final String IGNORE = "com.fasterxml.jackson.annotation.JsonIgnore";
+
+    private static final Pattern NATIVE = Pattern.compile(
+            "@?(?:com\\.fasterxml\\.jackson\\.annotation\\.)?(JsonProperty|JsonIgnore)\\s*(?:\\((.*)\\))?",
+            Pattern.DOTALL);
 
     /** {@code views}: the ones the field is in, null for every view (JsonViews.of). */
     static FieldAccess of(FieldSpec f, Set<String> views) {
-        FieldAccess marked = ofTheMarks(f, views);
-        boolean shown = marked.shown;
-        boolean set = marked.set;
-        List<String> written = new ArrayList<String>(f.dtoNativeAnnotationLines());
-        // A value object the DTO holds itself is its own JSON.
-        if (f.entity() != null && f.entity().hasMeta("embeddable")) written.addAll(f.nativeAnnotationLines());
-        for (String line : written) {
-            boolean ignored = IGNORED.matcher(line).find();
-            shown &= !ignored && !line.contains("Access.WRITE_ONLY");
-            set &= !ignored && !line.contains("Access.READ_ONLY");
-        }
-        return new FieldAccess(shown, set);
-    }
-
-    /** By the marks alone: what the DTO's field is to be given, beside the annotations it has already. */
-    static FieldAccess ofTheMarks(FieldSpec f, Set<String> views) {
         boolean ignored = f.hasDslAny("jsonignore", "ignore");
         boolean shown = !ignored
                 && !f.hasDslAny("writeonly", "nooutput", "password")
                 && (views == null || views.contains(JsonViews.READ));
-        return new FieldAccess(shown, !ignored && !f.hasDslAny("readonly", "noinput"));
+        boolean set = !ignored && !f.hasDslAny("readonly", "noinput");
+        for (String line : nativeLines(f)) {
+            Map<String, String> says = arguments(line);
+            if (says == null) continue;
+            String access = String.valueOf(says.get("access"));
+            boolean out = isIgnore(line) && !"false".equals(says.get("value"));
+            shown &= !out && !access.endsWith("WRITE_ONLY");
+            set &= !out && !access.endsWith("READ_ONLY");
+        }
+        return new FieldAccess(shown, set);
+    }
+
+    /** Whether the line is one of the two annotations of Jackson's that writeOn writes for the field. */
+    static boolean isJacksons(String line) {
+        return arguments(line) != null;
+    }
+
+    private static boolean isIgnore(String line) {
+        Matcher m = NATIVE.matcher(line.trim());
+        return m.matches() && "JsonIgnore".equals(m.group(1));
+    }
+
+    /** What the annotation of Jackson's says, by name; null for any other line, and for one that cannot be read. */
+    private static Map<String, String> arguments(String line) {
+        Matcher m = NATIVE.matcher(line.trim());
+        if (!m.matches()) return null;
+        return MaskedFields.arguments(m.group(2) == null ? "" : m.group(2));
+    }
+
+    /** What the DSL hands on as it is to the class the JSON is of: the DTO, or a value object a DTO holds itself. */
+    private static List<String> nativeLines(FieldSpec f) {
+        List<String> lines = new ArrayList<String>(f.dtoNativeAnnotationLines());
+        if (f.entity() != null && f.entity().hasMeta("embeddable")) lines.addAll(f.nativeAnnotationLines());
+        return lines;
+    }
+
+    /**
+     * The field's name in the JSON as the annotation has it, a literal or a constant: @json, or the one a native
+     * annotation gives; null where it is the field's own.
+     */
+    static String nameOf(FieldSpec f) {
+        String named = f.dslValueAny("jsonproperty", "json");
+        if (named != null && !named.isEmpty()) return RuleText.quote(named);
+        for (String line : nativeLines(f)) {
+            Map<String, String> says = isIgnore(line) ? null : arguments(line);
+            if (says != null && says.containsKey("value")) return says.get("value");
+        }
+        return null;
+    }
+
+    /**
+     * The one annotation that says the two on the field, with what else the model says of it there: its name, and
+     * whatever a native annotation has beside the access.
+     */
+    void writeOn(SourceCode c, FieldSpec f) {
+        // In no JSON, by no name.
+        if (!shown && !set) {
+            c.field(f).ensure(AnnoCode.of(IGNORE));
+            return;
+        }
+        Map<String, String> says = new LinkedHashMap<String, String>();
+        String name = nameOf(f);
+        if (name != null) says.put("value", name);
+        boolean property = name != null || !shown || !set;
+        for (String line : nativeLines(f)) {
+            Map<String, String> more = arguments(line);
+            if (more == null) continue;
+            if (isIgnore(line)) {
+                // Not left out, in so many words: it takes back what a class above says.
+                c.field(f).ensure(AnnoCode.raw(IGNORE, "@JsonIgnore(false)"));
+                continue;
+            }
+            property = true;
+            for (Map.Entry<String, String> one : more.entrySet()) says.putIfAbsent(one.getKey(), one.getValue());
+        }
+        if (!property) return;
+        if (!shown || !set) {
+            says.remove("access");
+            says.put("access", "JsonProperty.Access." + (shown ? "READ_ONLY" : "WRITE_ONLY"));
+        }
+        StringBuilder inside = new StringBuilder();
+        for (Map.Entry<String, String> one : says.entrySet()) {
+            if (inside.length() > 0) inside.append(", ");
+            if (says.size() > 1 || !"value".equals(one.getKey()))
+                inside.append(one.getKey()).append('=');
+            inside.append(one.getValue());
+        }
+        c.field(f)
+                .ensure(AnnoCode.raw(
+                        PROPERTY, inside.length() == 0 ? "@JsonProperty" : "@JsonProperty(" + inside + ")"));
+    }
+
+    /** The same of a field the domain writes, which no request sets whatever its marks say; in place of what is there. */
+    static void writtenByTheDomain(SourceCode c, EntitySpec e, FieldSpec f) {
+        c.field(f).removeAnnotation(PROPERTY).removeAnnotation(IGNORE);
+        new FieldAccess(of(f, JsonViews.of(e, f)).shown, false).writeOn(c, f);
     }
 
     /** The same of a field a request names a row by, which it says whatever the marks do. */

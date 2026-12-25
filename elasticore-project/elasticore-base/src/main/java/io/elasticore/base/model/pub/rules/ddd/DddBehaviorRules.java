@@ -545,7 +545,6 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     @Rule(value = "ddd-behavior-dto", target = "dto", order = 26)
     void dtoReadOnly(EntitySpec e, FieldSpec f) {
         if (!guarded(f) || (!splits(e) && !derived(f) && !keeps(e, f))) return;
-        ctx(e).field(f).ensure(AnnoCode.raw("com.fasterxml.jackson.annotation.JsonProperty",
-                "@JsonProperty(access=JsonProperty.Access.READ_ONLY)"));
+        io.elasticore.base.model.pub.rules.base.DtoBaseRules.writtenByTheDomain(e, f);
     }
 }

@@ -723,7 +723,7 @@ config:
 
 **Scope prefixes of an annotation:**
 - `@entity:` - applied only when generating the Entity class
-- `@dto:` - applied only when generating the DTO class
+- `@dto:` - applied only when generating the DTO class. `JsonProperty` and `JsonIgnore` of Jackson's work with the marks (3.1.0): the class has one annotation that says what all of them do. `points: int @readonly @dto:com.fasterxml.jackson.annotation.JsonProperty("points_now")` becomes `@JsonProperty(value="points_now", access=JsonProperty.Access.READ_ONLY)`; a field one hides and the other closes to requests is `@JsonIgnore`. `@json` comes before a native name.
 - no prefix - applied to all generated code
 
 **Use in a model file:**

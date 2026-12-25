@@ -1,0 +1,93 @@
+entity:
+  Told:
+    meta: entity @abstract -- an annotation of Jackson's, written as it is or named in env.yml, alone and with each mark (EveryMarkTest)
+    fields:
+      pl:   string(20)
+      ig:   string(20) @dto:com.fasterxml.jackson.annotation.JsonIgnore
+      rx:   string(20) @env:jsonshow
+      wx:   string(20) @env:jsontake
+      jn:   string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjn")
+      igro: string(20) @env:jsonhide @readonly
+      igwo: string(20) @env:jsonhide @writeonly
+      igji: string(20) @env:jsonhide @jsonignore
+      igvr: string(20) @env:jsonhide @view(r)
+      igfx: string(20) @env:jsonhide @updatable(false)
+      igmk: string(20) @env:jsonhide @env:maskphone
+      rxro: string(20) @env:jsonshow @readonly
+      rxni: string(20) @env:jsonshow @noinput
+      rxwo: string(20) @env:jsonshow @writeonly
+      rxnt: string(20) @env:jsonshow @nooutput
+      rxji: string(20) @env:jsonshow @jsonignore
+      rxvw: string(20) @env:jsonshow @view(cu)
+      rxvc: string(20) @env:jsonshow @view(cr)
+      rxfx: string(20) @env:jsonshow @updatable(false)
+      rxmk: string(20) @env:jsonshow @env:maskphone
+      wxro: string(20) @env:jsontake @readonly
+      wxwo: string(20) @env:jsontake @writeonly
+      wxnt: string(20) @env:jsontake @nooutput
+      wxji: string(20) @env:jsontake @jsonignore
+      wxvr: string(20) @env:jsontake @view(r)
+      wxfx: string(20) @env:jsontake @updatable(false)
+      wxmk: string(20) @env:jsontake @env:maskphone
+      jnro: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnro") @readonly
+      jnwo: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnwo") @writeonly
+      jnji: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnji") @jsonignore
+      jnvw: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnvw") @view(cu)
+      jnmk: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnmk") @env:maskphone
+      jnrx: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty(value = "xjnrx", access = JsonProperty.Access.READ_ONLY)
+      jsig: string(20) @json(xjsig) @env:jsonhide
+      jsrx: string(20) @json(xjsrx) @env:jsonshow
+      jswx: string(20) @json(xjswx) @env:jsontake
+
+  Rim:
+    meta: entity @embeddable @dto @jsonview -- the same, declared in a value object
+    fields:
+      pl:   string(20)
+      ig:   string(20) @dto:com.fasterxml.jackson.annotation.JsonIgnore
+      rx:   string(20) @env:jsonshow
+      wx:   string(20) @env:jsontake
+      jn:   string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjn")
+      igro: string(20) @env:jsonhide @readonly
+      igwo: string(20) @env:jsonhide @writeonly
+      igji: string(20) @env:jsonhide @jsonignore
+      igvr: string(20) @env:jsonhide @view(r)
+      igfx: string(20) @env:jsonhide @updatable(false)
+      igmk: string(20) @env:jsonhide @env:maskphone
+      rxro: string(20) @env:jsonshow @readonly
+      rxni: string(20) @env:jsonshow @noinput
+      rxwo: string(20) @env:jsonshow @writeonly
+      rxnt: string(20) @env:jsonshow @nooutput
+      rxji: string(20) @env:jsonshow @jsonignore
+      rxvw: string(20) @env:jsonshow @view(cu)
+      rxvc: string(20) @env:jsonshow @view(cr)
+      rxfx: string(20) @env:jsonshow @updatable(false)
+      rxmk: string(20) @env:jsonshow @env:maskphone
+      wxro: string(20) @env:jsontake @readonly
+      wxwo: string(20) @env:jsontake @writeonly
+      wxnt: string(20) @env:jsontake @nooutput
+      wxji: string(20) @env:jsontake @jsonignore
+      wxvr: string(20) @env:jsontake @view(r)
+      wxfx: string(20) @env:jsontake @updatable(false)
+      wxmk: string(20) @env:jsontake @env:maskphone
+      jnro: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnro") @readonly
+      jnwo: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnwo") @writeonly
+      jnji: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnji") @jsonignore
+      jnvw: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnvw") @view(cu)
+      jnmk: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty("xjnmk") @env:maskphone
+      jnrx: string(20) @dto:com.fasterxml.jackson.annotation.JsonProperty(value = "xjnrx", access = JsonProperty.Access.READ_ONLY)
+      jsig: string(20) @json(xjsig) @env:jsonhide
+      jsrx: string(20) @json(xjsrx) @env:jsonshow
+      jswx: string(20) @json(xjswx) @env:jsontake
+
+  Brim:
+    meta: entity @embeddable @dto @jsonview @extend(Told) -- and taken over by one
+    fields:
+      lat: string(9)
+
+  Hood:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,export") @jsonview @extend(Told) -- beside the row's own
+    fields:
+      hoodId: long @id @sequence
+      name:   string(50)
+      rim:    Rim @embedded(rim)
+      brim:   Brim @embedded(brim)

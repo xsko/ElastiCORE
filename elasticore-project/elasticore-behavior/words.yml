@@ -26,6 +26,7 @@ words:
   booth: BTH
   box: BOX
   breaker: BRKR
+  brim: BRIM
   buddy: BDDY
   bunk: BNK
   c: C
@@ -92,6 +93,7 @@ words:
   helper: HLPR
   hidden: HDN
   holder: HLDR
+  hood: HOOD
   hook: HOOK
   huge: HUGE
   hush: HUSH
@@ -173,6 +175,7 @@ words:
   report: RPT
   resort: RSRT
   rigging: RGNG
+  rim: RIM
   role: ROLE
   root: ROOT
   rotor: RTR

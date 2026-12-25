@@ -86,11 +86,12 @@ public class DtoBaseRules implements CodeRules {
         return false;
     }
 
-    /** Annotations the DSL hands to the DTO as written. */
+    /** Annotations the DSL hands to the DTO as written; Jackson's access and name are dto-json's, one for all it is told. */
     @Rule(value = "dto-native-annotation", target = "dto", order = 55)
     void nativeAnnotation(EntitySpec e, FieldSpec f) {
         boolean kotlin = ctx(e).syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN;
         for (String line : f.dtoNativeAnnotationLines()) {
+            if (!ctx(e).compatible() && FieldAccess.isJacksons(line)) continue;
             String written = kotlin ? kotlinClassLiterals(line) : line;
             ctx(e).field(f).ensure(AnnoCode.raw(String.format("native:%s", written), "%s", written));
         }
@@ -542,23 +543,43 @@ public class DtoBaseRules implements CodeRules {
     /** Mirrors setJsonInfo: @JsonProperty, @JsonIgnore, @JsonSerialize. The 3.0 output says what FieldAccess does. */
     @Rule(value = "dto-json", target = "dto", order = 25)
     void json(EntitySpec e, FieldSpec f) {
-        String jsonName = f.dslValueAny("jsonproperty", "json");
         boolean namesTheMember = MembersByKey.namesTheMember(ctx(e), e, f);
-        boolean readOnly = f.hasDslAny("readonly", "noinput") && !namesTheMember;
-        boolean writeOnly = f.hasDslAny("writeonly", "nooutput");
-        boolean ignored = f.hasDslAny("jsonignore", "ignore");
-        if (!ctx(e).compatible()) {
+        if (ctx(e).compatible()) {
+            jsonAs2x(e, f, namesTheMember);
+        } else {
             // What @view leaves out of the answers, the field says itself (JsonViews): the answers of a controller that
             // names no view, a command, a sign-in, the export and GraphQL read it here.
-            FieldAccess access = FieldAccess.ofTheMarks(f, JsonViews.of(e, f));
-            if (namesTheMember) access = access.named();
-            readOnly = access.shown && !access.set;
-            writeOnly = !access.shown && access.set;
-            ignored = !access.shown && !access.set;
-            // In no JSON, by no name.
-            if (ignored) jsonName = null;
+            FieldAccess access = FieldAccess.of(f, JsonViews.of(e, f));
+            (namesTheMember ? access.named() : access).writeOn(ctx(e), f);
         }
 
+        // The @JsonSerialize pair uses the 2.x constants verbatim, which means
+        // it never fires: JSON_SERIALIZE_USE is {"jsonSerialize.using"} while
+        // the annotation keys are stored lowercase, so the lookup misses. Kept
+        // in this shape so the compatibility mode emits exactly what 2.x emits.
+        // See DtoGapCoverageTest#jsonSerialize_isUnreachableIn2x.
+        String serialize = f.dslValueAny("jsonSerialize.using");
+        if (serialize != null) {
+            ctx(e).field(f)
+                    .add(AnnoCode.of("com.fasterxml.jackson.databind.annotation.JsonSerialize")
+                            .qualified()
+                            .valRaw("using", serialize));
+        }
+        // 2.x emits JsonSerialize for the deserialize setting too, and that
+        // lookup misses for the same reason.
+        String deserialize = f.dslValueAny("jsonDeserialize.using");
+        if (deserialize != null) {
+            ctx(e).field(f)
+                    .add(AnnoCode.of("com.fasterxml.jackson.databind.annotation.JsonSerialize")
+                            .qualified()
+                            .valRaw("using", deserialize));
+        }
+    }
+
+    private static void jsonAs2x(EntitySpec e, FieldSpec f, boolean namesTheMember) {
+        String jsonName = f.dslValueAny("jsonproperty", "json");
+        boolean readOnly = f.hasDslAny("readonly", "noinput") && !namesTheMember;
+        boolean writeOnly = f.hasDslAny("writeonly", "nooutput");
         if (jsonName != null || readOnly || writeOnly) {
             String line;
             if (!readOnly && !writeOnly) {
@@ -576,27 +597,19 @@ public class DtoBaseRules implements CodeRules {
                     "com.fasterxml.jackson.annotation.JsonProperty", line));
         }
 
-        if (ignored) {
+        if (f.hasDslAny("jsonignore", "ignore")) {
             ctx(e).field(f).ensure(AnnoCode.of("com.fasterxml.jackson.annotation.JsonIgnore"));
         }
+    }
 
-        // The @JsonSerialize pair uses the 2.x constants verbatim, which means
-        // it never fires: JSON_SERIALIZE_USE is {"jsonSerialize.using"} while
-        // the annotation keys are stored lowercase, so the lookup misses. Kept
-        // in this shape so the compatibility mode emits exactly what 2.x emits.
-        // See DtoGapCoverageTest#jsonSerialize_isUnreachableIn2x.
-        String serialize = f.dslValueAny("jsonSerialize.using");
-        if (serialize != null) {
-            ctx(e).field(f).add(AnnoCode.of("com.fasterxml.jackson.databind.annotation.JsonSerialize")
-                    .qualified().valRaw("using", serialize));
-        }
-        // 2.x emits JsonSerialize for the deserialize setting too, and that
-        // lookup misses for the same reason.
-        String deserialize = f.dslValueAny("jsonDeserialize.using");
-        if (deserialize != null) {
-            ctx(e).field(f).add(AnnoCode.of("com.fasterxml.jackson.databind.annotation.JsonSerialize")
-                    .qualified().valRaw("using", deserialize));
-        }
+    /** A field the domain writes - a lifecycle's state, one a root guards: an answer shows it, and no request sets it. */
+    public static void writtenByTheDomain(EntitySpec e, FieldSpec f) {
+        FieldAccess.writtenByTheDomain(ctx(e), e, f);
+    }
+
+    /** The field's name in the JSON as its annotation has it, or null where it is the field's own. The 3.0 code. */
+    public static String jsonName(FieldSpec f) {
+        return FieldAccess.nameOf(f);
     }
 
     // ---- JsonView (setJsonViewInfo) ------------------------------------

@@ -45,11 +45,21 @@ class EveryMarkTest extends Behavior {
         MARKS.put("mk", new Says(true, true, Shown.MASKED));
         MARKS.put("ml", new Says(true, true, Shown.MASKED_IN_A_LIST));
         MARKS.put("js", new Says(true, true, Shown.AS_IT_IS));
+        // Jackson's own annotations, @dto:...JsonIgnore and JsonProperty(access, name), as they are or named in env.yml.
+        MARKS.put("ig", new Says(false, false, Shown.NEVER));
+        MARKS.put("rx", new Says(false, false, Shown.AS_IT_IS));
+        MARKS.put("wx", new Says(true, true, Shown.NEVER));
+        MARKS.put("jn", new Says(true, true, Shown.AS_IT_IS));
     }
 
     static final String[] FIELDS = ("pl ro ni wo nt ji vr vw vc vu fx mk ml js woro woni ntro ntni wofx ntfx vwro vwni"
                     + " vwfx jiro jifx mkro mkni mkwo mknt mkji mkvr mkvw mkvc mkvu mkfx mlro mlni mlvr mlvw mlfx jsro jswo jsvw"
                     + " jsmk woromk vwromk jsromk")
+            .split(" ");
+
+    /** The fields of hood.yml: an annotation of Jackson's, alone and with a mark. */
+    private static final String[] TOLD = ("pl ig rx wx jn igro igwo igji igvr igfx igmk rxro rxni rxwo rxnt rxji rxvw rxvc rxfx rxmk wxro wxwo"
+                    + " wxnt wxji wxvr wxfx wxmk jnro jnwo jnji jnvw jnmk jnrx jsig jsrx jswx")
             .split(" ");
 
     /**
@@ -109,20 +119,20 @@ class EveryMarkTest extends Behavior {
         return says(field, true).shown() == Shown.AS_IT_IS;
     }
 
-    /** @json(xjs): the name in the JSON. */
+    /** @json(xjs), JsonProperty("xjn"): the name in the JSON. */
     static String inJson(String field) {
-        return field.startsWith("js") ? "x" + field : field;
+        return field.startsWith("js") || field.startsWith("jn") ? "x" + field : field;
     }
 
     /** One sequence for all tests: an export has the rows of the others too. */
     private static int number = 1000;
 
     /** Another value for each field of each place, the places' own by place + field. */
-    private Map<String, String> fill(Map<String, Object> body, List<Place> places) {
+    private Map<String, String> fill(Map<String, Object> body, Rows rows) {
         Map<String, String> sent = new LinkedHashMap<>();
-        for (Place place : places) {
+        for (Place place : rows.places) {
             Map<String, Object> holder = holder(body, place.path());
-            for (String field : FIELDS) {
+            for (String field : rows.fields) {
                 String value = "010-" + (++number) + "-" + (7000 + number % 1000);
                 holder.put(inJson(field), value);
                 sent.put(place + " " + field, value);
@@ -177,12 +187,18 @@ class EveryMarkTest extends Behavior {
         final String table;
         final String key;
         final List<Place> places;
+        final String[] fields;
         long id;
 
         Rows(String table, String key, List<Place> places) {
+            this(table, key, places, FIELDS);
+        }
+
+        Rows(String table, String key, List<Place> places, String[] fields) {
             this.table = table;
             this.key = key;
             this.places = places;
+            this.fields = fields;
         }
 
         abstract Map<String, Object> rowOf(Place place);
@@ -204,7 +220,7 @@ class EveryMarkTest extends Behavior {
             Map<String, Object> out = new LinkedHashMap<>();
             for (Place place : places) {
                 Map<String, Object> row = rowOf(place);
-                for (String field : FIELDS) out.put(place + " " + field, part(row, inside(place), field));
+                for (String field : fields) out.put(place + " " + field, part(row, inside(place), field));
             }
             return out;
         }
@@ -222,13 +238,13 @@ class EveryMarkTest extends Behavior {
 
     private void everyMarkHolds(Rows rows) {
         Map<String, Object> body = of("name", "every mark");
-        Map<String, String> sent = fill(body, rows.places);
+        Map<String, String> sent = fill(body, rows);
         rows.id = post(VISITOR, rows.path(), body).is(200).id(rows.key);
         Map<String, Object> created = rows.stored();
         List<String> wrong = new ArrayList<>();
         Map<String, Object> now = new LinkedHashMap<>(created);
         for (Place place : rows.places) {
-            for (String field : FIELDS) {
+            for (String field : rows.fields) {
                 String at = place + " " + field;
                 boolean set = says(field, place.whole()).created();
                 if (set != sent.get(at).equals(created.get(at)))
@@ -268,11 +284,11 @@ class EveryMarkTest extends Behavior {
 
         // With other values in every field, what the marks let through does, and no more.
         Map<String, Object> other = sentBack(read, "name", "every mark");
-        Map<String, String> forged = fill(other, rows.places);
+        Map<String, String> forged = fill(other, rows);
         put(VISITOR, rows.path(), other).is(200);
         Map<String, Object> after = rows.stored();
         for (Place place : rows.places) {
-            for (String field : FIELDS) {
+            for (String field : rows.fields) {
                 String at = place + " " + field;
                 boolean set = updates(field, place);
                 Object expected = set ? forged.get(at) : now.get(at);
@@ -290,7 +306,7 @@ class EveryMarkTest extends Behavior {
         for (Place place : rows.places) {
             JsonNode at = answer;
             for (Object p : place.path()) at = p instanceof Integer index ? at.path(index) : at.path((String) p);
-            for (String field : FIELDS) {
+            for (String field : rows.fields) {
                 String name = place + " " + field;
                 String value = (String) stored.get(name);
                 Shown how = says(field, place.whole()).shown();
@@ -328,6 +344,27 @@ class EveryMarkTest extends Behavior {
                         stored.set(table, key, id, part, value);
                     }
                 });
+    }
+
+    @Test
+    @DisplayName("the same with an annotation of Jackson's, alone and beside a mark: the class has one, for what both say")
+    void toldToJacksonToo() {
+        everyMarkHolds(new Rows("hood", "hoodId", List.of(new Place(false), new Place(WHOLE, "rim"), new Place(WHOLE, "brim")), TOLD) {
+            @Override
+            String path() {
+                return "/account/hood";
+            }
+
+            @Override
+            Map<String, Object> rowOf(Place place) {
+                return stored.row(table, key, id);
+            }
+
+            @Override
+            void set(Place place, String part, Object value) {
+                stored.set(table, key, id, part, value);
+            }
+        });
     }
 
     @Test

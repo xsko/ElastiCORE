@@ -79,8 +79,7 @@ public class ValueObjectBoundaryRules implements CodeRules {
             if (rules.isEmpty()) continue;
             // Jackson takes the name of a part no answer shows from what it sets, and forgets the getter with its own.
             FieldAccess access = FieldAccess.of(f, JsonViews.of(e, f));
-            String name = access.shown || !access.set ? null : f.dslValueAny("jsonproperty", "json");
-            String named = name == null || name.isEmpty() ? null : RuleText.quote(name);
+            String named = access.shown || !access.set ? null : FieldAccess.nameOf(f);
             c.varLine("fieldList", "");
             if (c.syntax() == Syntax.KOTLIN) {
                 for (String rule : rules) c.varLine("fieldList", "@get:%s", rule.substring(1));

@@ -25,10 +25,10 @@ import java.util.Set;
  * by itself.
  *
  * <p>Plain is a field an answer may show ({@link FieldAccess}) and shows as it is: no mask, no {@code @encrypt}, no
- * {@code @access}, no annotation the DTO alone has. The entity's DTO, where there is one, has to show it as well. A value
- * object in the entity is plain where all its parts are. A relation never is: it would be the next whole entity; nor is a
- * list, which may be read from the database only when it is written. Of an entity with {@code @access} or
- * {@code @owner} on its line the key alone is said.
+ * {@code @access}, no annotation the DTO alone has but Jackson's access and name. The entity's DTO, where there is one,
+ * has to show it as well. A value object in the entity is plain where all its parts are. A relation never is: it would be
+ * the next whole entity; nor is a list, which may be read from the database only when it is written. Of an entity with
+ * {@code @access} or {@code @owner} on its line the key alone is said.
  */
 public final class ReferenceInValue {
 
@@ -166,7 +166,9 @@ public final class ReferenceInValue {
     private static boolean kept(EntitySpec of, FieldSpec f) {
         if (f.hasDslAny("access", "encrypt", "disable", EncryptRules.INDEX_OF)) return true;
         if (!shown(of, f)) return true;
-        for (String line : f.dtoNativeAnnotationLines()) if (!ofNoJson(line)) return true;
+        for (String line : f.dtoNativeAnnotationLines()) {
+            if (!ofNoJson(line) && !FieldAccess.isJacksons(line)) return true;
+        }
         return false;
     }
 

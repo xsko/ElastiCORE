@@ -723,7 +723,7 @@ config:
 
 **어노테이션 적용 범위 접두사:**
 - `@entity:` - Entity 클래스 생성 시에만 적용
-- `@dto:` - DTO 클래스 생성 시에만 적용
+- `@dto:` - DTO 클래스 생성 시에만 적용. Jackson 의 `JsonProperty` 와 `JsonIgnore` 는 DSL 표시와 함께 쓸 수 있습니다(3.1.0): 클래스에는 둘을 합친 어노테이션 하나만 붙습니다. `points: int @readonly @dto:com.fasterxml.jackson.annotation.JsonProperty("points_now")` 는 `@JsonProperty(value="points_now", access=JsonProperty.Access.READ_ONLY)` 가 되고, 한쪽이 숨기고 다른 쪽이 요청을 막는 필드는 `@JsonIgnore` 입니다. 이름은 `@json` 이 우선합니다.
 - 접두사 없음 - 모든 생성 코드에 적용
 
 **모델 파일에서의 사용:**

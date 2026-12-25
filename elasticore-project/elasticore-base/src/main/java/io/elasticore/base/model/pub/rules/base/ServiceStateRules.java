@@ -229,11 +229,8 @@ public class ServiceStateRules implements CodeRules {
     @Rule(value = "service-state-dto", target = "dto", order = 26)
     void dtoReadOnly(EntitySpec e, FieldSpec f) {
         if (!lifecycleField(e, f)) return;
-        ctx(e).field(f)
-                .ensure(AnnoCode.raw(
-                        "com.fasterxml.jackson.annotation.JsonProperty",
-                        "@JsonProperty(access=JsonProperty.Access.READ_ONLY)"))
-                .removeAnnotation("jakarta.validation.constraints.NotNull");
+        DtoBaseRules.writtenByTheDomain(e, f);
+        ctx(e).field(f).removeAnnotation("jakarta.validation.constraints.NotNull");
     }
 
     /** The mapper does not write them from a DTO either. Before its fields (20). */

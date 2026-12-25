@@ -881,9 +881,9 @@ final class ContractTestSource {
         return dot >= 0 ? t.substring(dot + 1) : t;
     }
 
-    /** What the request names the field by: @json / @jsonproperty, or its name. */
+    /** What the request names the field by: @json / @jsonproperty, a native @JsonProperty's name, or its own. */
     private static String json(FieldSpec f) {
-        String named = f.dslValueAny("jsonproperty", "json");
+        String named = io.elasticore.base.model.pub.rules.base.DtoBaseRules.jsonName(f);
         if (named != null) {
             String n = named.trim();
             if (n.length() >= 2 && (n.charAt(0) == '"' || n.charAt(0) == '\'')) n = n.substring(1, n.length() - 1);

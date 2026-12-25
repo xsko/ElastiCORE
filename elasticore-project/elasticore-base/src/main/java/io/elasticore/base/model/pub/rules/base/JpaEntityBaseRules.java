@@ -966,6 +966,9 @@ public class JpaEntityBaseRules implements CodeRules {
     @Rule(value = "jpa-native-annotation", order = 55)
     void nativeAnnotation(EntitySpec e, FieldSpec f) {
         for (String written : f.nativeAnnotationLines()) {
+            // What the JSON of a value object says is written once (value-object-boundary).
+            if (e.hasMeta("embeddable") && ctx(e).hasRule("value-object-boundary") && FieldAccess.isJacksons(written))
+                continue;
             String line = ctx(e).compatible() ? written : enumerated(e, written);
             importNativeAnnotation(e, line);
             ctx(e).field(f).ensure(AnnoCode.raw(String.format("native:%s", line), "%s", line));
