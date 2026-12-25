@@ -865,6 +865,42 @@ public class AbstractModelLoader implements ConstantParam {
 
     }
 
+    /** A lower-case word that stands for a whole type: a class of the project's called Decimal is its own. */
+    private static final Pattern TYPE_WORD = Pattern.compile("(?<![\\w.])[a-z]+(?![\\w.])");
+
+    /** Words of the DSL that Java has too: alone they are its primitives, as long count() has always been. */
+    private static final Set<String> PRIMITIVES =
+            new HashSet<>(Arrays.asList("int", "long", "short", "byte", "double", "float", "boolean", "char", "void"));
+
+    private static final Map<String, String> RESULT_WORDS = new HashMap<>();
+
+    static {
+        String[][] words = {
+            {"string", "String"}, {"object", "Object"}, {"integer", "Integer"}, {"int", "Integer"}, {"long", "Long"},
+            {"short", "Short"}, {"byte", "Byte"}, {"double", "Double"}, {"float", "Float"}, {"boolean", "Boolean"},
+            {"decimal", "java.math.BigDecimal"}, {"bigdecimal", "java.math.BigDecimal"},
+            {"biginteger", "java.math.BigInteger"}, {"date", "java.time.LocalDate"},
+            {"datetime", "java.time.LocalDateTime"}, {"time", "java.time.LocalTime"}, {"timestamp", "java.time.Instant"}
+        };
+        for (String[] word : words) RESULT_WORDS.put(word[0], word[1]);
+    }
+
+    /**
+     * The result a method declares, its DSL words as Java writes them: {@code string}, {@code List<date>},
+     * {@code Map<string, long>}. Written out in full where the file does not import the class.
+     */
+    static String resultType(String declared) {
+        if (declared == null) return null;
+        Matcher m = TYPE_WORD.matcher(declared);
+        StringBuffer out = new StringBuffer();
+        while (m.find()) {
+            boolean alone = declared.lastIndexOf('<', m.start()) < 0;
+            String java = alone && PRIMITIVES.contains(m.group()) ? null : RESULT_WORDS.get(m.group());
+            m.appendReplacement(out, Matcher.quoteReplacement(java == null ? m.group() : java));
+        }
+        return m.appendTail(out).toString();
+    }
+
     /** A query of the DSL, and where it is written. */
     private static final class Query {
         final SqlQueryInfo info;

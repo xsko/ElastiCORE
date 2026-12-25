@@ -244,7 +244,9 @@ public class ModelNotReadTest {
                 "  Clab:;    meta: entity;    fields:;      clabId: long @id;    methods:;      - id: all;        query:"
                         + " SELECT c FROM Clxb c | 13 | Clab.all: its query reads Clxb, and the domain has no entity of"
                         + " that name - write the name of one",
-                "port:;  Look:;    methods:;      names:;        query: SELECT c FROM Clubb c | 11 | Look.names: its"
+                // JPQL, as it says: what says nothing is the database's SQL, of any table (PortTablesTest).
+                "port:;  Look:;    methods:;      names:;        query: SELECT c FROM Clubb c;        nativeQuery: false"
+                        + " | 11 | Look.names: its"
                         + " query reads Clubb, and the domain has no entity of that name - did you mean Club?",
             },
             ignoreLeadingAndTrailingWhitespace = false)

@@ -154,7 +154,7 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
         boolean isNativeQuery = mapWrapper.getBoolean("nativeQuery", isDefaultNativeQuery);
         boolean pageable = mapWrapper.getBoolean("pageable", false);
         String query = mapWrapper.getString("query");
-        String returnType = mapWrapper.getString("return");
+        String returnType = resultType(mapWrapper.getString("return"));
 
         boolean isReturnTypeSet = true;
         if(returnType==null) {
