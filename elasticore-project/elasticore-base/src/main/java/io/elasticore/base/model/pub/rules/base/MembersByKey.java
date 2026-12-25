@@ -269,7 +269,7 @@ public final class MembersByKey {
 
     /** Whether the DTO being read carries the member: not one taken out of it (lines: --), or left out for its @access. */
     private static boolean sends(EntitySpec e, String member, boolean list) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.name().equals(member) && f.isList() == list) return ServiceAccessRules.nestedIsVisible(e, f);
         }
         return false;

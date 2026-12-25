@@ -580,7 +580,7 @@ public class DddStateRules implements CodeRules {
     }
 
     private static void warnUnstamped(EntitySpec e) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!f.hasDsl(STAMP)) continue;
             String why = e.stateMachines().isEmpty()
                     ? String.format(

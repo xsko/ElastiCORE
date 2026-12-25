@@ -40,7 +40,7 @@ public class DtoFileRules implements CodeRules {
         if (keyName != null) {
             className = keyName;
             boolean anyKey = false;
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.ownFields()) {
                 if (f.hasDsl("id") || f.hasDsl("pk")) {
                     anyKey = true;
                 } else {

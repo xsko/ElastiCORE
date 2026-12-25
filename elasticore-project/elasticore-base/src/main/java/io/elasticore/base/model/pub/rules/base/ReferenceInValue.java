@@ -63,9 +63,9 @@ public final class ReferenceInValue {
      */
     public static String keyKeptBack(Entity value, String reference, Entity entity) {
         EntitySpec holder = specOf(value);
-        for (FieldSpec f : holder.fields()) if (f.name().equals(reference) && !shown(holder, f)) return null;
+        for (FieldSpec f : holder.ownFields()) if (f.name().equals(reference) && !shown(holder, f)) return null;
         EntitySpec row = specOf(entity);
-        for (FieldSpec f : row.fields()) {
+        for (FieldSpec f : row.ownFields()) {
             if (isKey(f) && !plain(row, f, 0)) return f.name();
         }
         return null;
@@ -77,7 +77,7 @@ public final class ReferenceInValue {
      */
     public static boolean isARow(Entity entity, String key) {
         EntitySpec row = specOf(entity);
-        for (FieldSpec f : row.fields()) {
+        for (FieldSpec f : row.allFields()) {
             if (!f.name().equals(key)) continue;
             Entity named = f.isBaseType() ? null : named(f.coreItemType(), Entity.class);
             return named != null && !isValue(named) && !kept(row, f);
@@ -91,7 +91,7 @@ public final class ReferenceInValue {
         Entity entity = named(type, Entity.class);
         if (entity == null || isValue(entity)) return names;
         EntitySpec row = specOf(entity);
-        for (FieldSpec f : row.fields()) {
+        for (FieldSpec f : row.ownFields()) {
             if (keepsBack(row, f, 0) && !f.hasDsl(EncryptRules.INDEX_OF)) names.add(f.name());
         }
         return names;
@@ -103,7 +103,7 @@ public final class ReferenceInValue {
         Entity value = f.isBaseType() || depth > 5 ? null : named(f.coreItemType(), Entity.class);
         if (value == null || !isValue(value)) return false;
         EntitySpec parts = specOf(value);
-        for (FieldSpec part : parts.fields()) if (keepsBack(parts, part, depth + 1)) return true;
+        for (FieldSpec part : parts.ownFields()) if (keepsBack(parts, part, depth + 1)) return true;
         return false;
     }
 
@@ -116,7 +116,7 @@ public final class ReferenceInValue {
     public static List<String> keyNames(Entity entity) {
         List<String> names = jsonNames(entity);
         List<String> key = new ArrayList<String>();
-        for (FieldSpec f : specOf(entity).fields()) if (isKey(f)) key.addAll(jsonNames(f));
+        for (FieldSpec f : specOf(entity).allFields()) if (isKey(f)) key.addAll(jsonNames(f));
         names.retainAll(key);
         return names;
     }
@@ -128,7 +128,7 @@ public final class ReferenceInValue {
         boolean guarded = entity.getMetaInfo().hasMetaAnnotation("access", "owner");
         Set<String> names = new LinkedHashSet<String>();
         Set<String> others = new LinkedHashSet<String>();
-        for (FieldSpec f : row.fields()) {
+        for (FieldSpec f : row.ownFields()) {
             boolean said = plain(row, f, 0)
                     && (isKey(f) || (!guarded && shownBy(shown, f.name()) && !ofAHiddenRelation(row, f)));
             (said ? names : others).addAll(jsonNames(f));
@@ -141,14 +141,14 @@ public final class ReferenceInValue {
     private static boolean ofAHiddenRelation(EntitySpec row, FieldSpec id) {
         String relation = id.dslValue("idof");
         if (relation == null) return false;
-        for (FieldSpec f : row.fields()) if (f.name().equals(relation.trim())) return kept(row, f);
+        for (FieldSpec f : row.ownFields()) if (f.name().equals(relation.trim())) return kept(row, f);
         return false;
     }
 
     /** Whether the entity's own DTO has the field and shows it as it is; one without a DTO has nothing to add. */
     private static boolean shownBy(EntitySpec dto, String name) {
         if (dto == null) return true;
-        for (FieldSpec f : dto.fields()) {
+        for (FieldSpec f : dto.ownFields()) {
             if (f.name().equals(name)) return !f.hasDsl("ref") && plain(dto, f, 0);
         }
         return false;
@@ -182,7 +182,7 @@ public final class ReferenceInValue {
         DataTransfer dto = value == null ? named(type, DataTransfer.class) : null;
         if (dto == null && (value == null || !isValue(value))) return false;
         EntitySpec parts = dto == null ? specOf(value) : specOf(dto);
-        for (FieldSpec part : parts.fields()) if (!plain(parts, part, depth + 1)) return false;
+        for (FieldSpec part : parts.ownFields()) if (!plain(parts, part, depth + 1)) return false;
         return true;
     }
 
@@ -223,7 +223,7 @@ public final class ReferenceInValue {
         DataTransfer dto = named(type, DataTransfer.class);
         Entity entity = dto == null ? named(type, Entity.class) : null;
         if (dto == null && entity == null) return new ArrayList<FieldSpec>();
-        return (dto != null ? specOf(dto) : specOf(entity)).fields();
+        return (dto != null ? specOf(dto) : specOf(entity)).ownFields();
     }
 
     private static <T> T named(String type, Class<T> kind) {

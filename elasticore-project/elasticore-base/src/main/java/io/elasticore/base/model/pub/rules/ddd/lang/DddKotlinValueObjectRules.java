@@ -51,7 +51,7 @@ public class DddKotlinValueObjectRules implements CodeRules,
             names.add(f.name());
         }
 
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             c.field(f).comment("Set once; a value object is replaced rather than changed.");
         }
 

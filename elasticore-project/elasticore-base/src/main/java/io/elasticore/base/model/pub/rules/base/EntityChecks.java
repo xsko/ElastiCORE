@@ -80,7 +80,7 @@ public final class EntityChecks {
                 found.add(new String[] {"table", bare});
             }
         }
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!isOneColumn(e, f)) continue;
             String column = f.dbColumnName() != null ? f.dbColumnName() : StringUtils.camelToSnake(f.name());
             if (MyBatisSchemaRules.RESERVED.contains(column.toLowerCase(java.util.Locale.ROOT))) {

@@ -50,7 +50,7 @@ public class KotlinIdentityFileRules implements CodeRules {
         }
 
         List<FieldSpec> keys = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.hasDsl("id") || f.hasDsl("pk")) {
                 keys.add(f);
                 // The entity carries @Id; the key class only describes columns.

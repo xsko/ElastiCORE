@@ -57,7 +57,7 @@ public class KotlinEntityFileRules implements CodeRules {
 
         // The same question a Java artifact asks of its fields, with the same
         // answer: the type a field declares is the type the file imports.
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
         }
         RuleText.registerParentImport(c, e.parentName(), e.pkg("entity"));

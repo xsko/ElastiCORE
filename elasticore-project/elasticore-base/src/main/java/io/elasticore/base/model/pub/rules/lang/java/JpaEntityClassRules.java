@@ -87,7 +87,7 @@ public class JpaEntityClassRules implements CodeRules {
     }
 
     private boolean discriminator(SourceCode c, EntitySpec e) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!f.hasDsl("discriminator")) continue;
 
             c.line(BLOCK, "@Inheritance(strategy = InheritanceType.SINGLE_TABLE)");
@@ -104,7 +104,7 @@ public class JpaEntityClassRules implements CodeRules {
     }
 
     private boolean hasPrimaryKey(EntitySpec e) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.hasDsl("id") || f.hasDsl("pk")) return true;
         }
         return false;

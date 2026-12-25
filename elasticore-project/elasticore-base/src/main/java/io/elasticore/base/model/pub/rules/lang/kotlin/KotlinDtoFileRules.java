@@ -42,7 +42,7 @@ public class KotlinDtoFileRules implements CodeRules {
         if (keyName != null) {
             className = keyName;
             boolean anyKey = false;
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.ownFields()) {
                 if (f.hasDsl("id") || f.hasDsl("pk")) {
                     anyKey = true;
                 } else {
@@ -64,7 +64,7 @@ public class KotlinDtoFileRules implements CodeRules {
         // Only the fields the file declares: a key DTO imports what its key
         // uses, not the enums of the fields it left out. A field declared with
         // its @dtype imports that type (issue 483).
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (c.field(f) != null && c.field(f).isRemoved()) continue;
             RuleText.registerDtoFieldTypeImport(c, e, f, e.pkg("dto"));
         }

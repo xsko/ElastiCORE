@@ -47,7 +47,7 @@ public class DddMapperRules implements CodeRules {
         // row it replaced behind.
         // One the root only points at - a line of its own list it names once more - is pointed at by its key: written
         // through the reference, a request could first point it at another root's member and then change that one.
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             String[] member = memberNamed(e, f);
             if (member != null && (owns(e, f.name(), member[1]) || heldByRoot(e, member[1]))) c.systemManaged(f.name());
         }
@@ -110,7 +110,7 @@ public class DddMapperRules implements CodeRules {
 
         java.util.Set<String> written = new java.util.HashSet<String>();
 
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!f.isList() || !written.add(f.name())) continue;
             String[] member = listMember(e, f);
             // One the DTO leaves out for its own @access (access-dto-nested) is not there to read.
@@ -121,7 +121,7 @@ public class DddMapperRules implements CodeRules {
             if ("to".equals(c.mapperTarget(f.name()))) MembersByKey.sayUnmatched(e, f, member[0], member[1]);
         }
 
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             String[] member = singleMember(e, f);
             if (member == null || !written.add(f.name())) continue;
             if (!ServiceAccessRules.nestedIsVisible(e, f)) continue;
@@ -361,7 +361,7 @@ public class DddMapperRules implements CodeRules {
     @Rule(value = "ddd-mapper-member-marks", target = "mapper", order = 5)
     void markWhatTheRootWrites(EntitySpec e) {
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.isList() && listMember(e, f) != null) c.writtenByRoot(f.name());
         }
         for (FieldSpec f : e.allFields()) {
@@ -395,7 +395,7 @@ public class DddMapperRules implements CodeRules {
                 c.writtenByRoot(f.name());
             }
         }
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             FieldSpec own = f;
             for (FieldSpec declared : e.allFields()) {
                 // The mark is the entity's: a DTO that declares the field again does not take it away.

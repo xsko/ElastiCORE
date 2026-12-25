@@ -1101,7 +1101,7 @@ public class JpaEntityBaseRules implements CodeRules {
     @Rule(value = "jpa-transient", order = 84, phase = Rule.Phase.TAIL)
     void notStored(EntitySpec e) {
         if (ctx(e).compatible()) return;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!f.isTransient()) continue;
             boolean mongo = io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e);
             boolean mybatis = io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e);

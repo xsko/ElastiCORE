@@ -33,7 +33,7 @@ public final class RuleText {
     }
 
     private static boolean hasField(EntitySpec e, String name) {
-        for (FieldSpec f : e.fields()) if (f.name().equals(name)) return true;
+        for (FieldSpec f : e.ownFields()) if (f.name().equals(name)) return true;
         for (FieldSpec f : e.allFields()) if (f.name().equals(name)) return true;
         return false;
     }

@@ -126,7 +126,7 @@ public final class HiddenReference {
 
     /** The reference to an entity with a row filter whose key the field holds (@joinBy), or null. */
     static FieldSpec heldBy(EntitySpec e, FieldSpec field) {
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (!isHeldByAnother(e, f) || !field.name().equals(f.dslValueAny("joinby", "joinfield"))) continue;
             List<FieldSpec> key = MembersByKey.keyOf(e, f.coreItemType());
             if (key.size() == 1 && key.get(0).typeName().equals(field.typeName())) return f;

@@ -82,10 +82,10 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
                         : AnnoCode.of("lombok.EqualsAndHashCode").val("callSuper", false));
         // Without a field of its own it would be the no-args one again.
         // With the key of a reference once more it would take that too (replacement).
-        if (!e.fields().isEmpty() && !hasKeys(e)) c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
+        if (!e.ownFields().isEmpty() && !hasKeys(e)) c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
         c.ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"));
 
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             c.field(f).comment("Set once; a value object is replaced rather than changed.");
         }
         // The constructor and the with-methods below name their types.
@@ -167,7 +167,7 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
     /** The values the object takes over from the class it extends. */
     private static List<FieldSpec> inherited(EntitySpec e) {
         Set<String> own = new LinkedHashSet<String>();
-        for (FieldSpec f : e.fields()) own.add(f.name());
+        for (FieldSpec f : e.ownFields()) own.add(f.name());
         List<FieldSpec> out = new ArrayList<FieldSpec>();
         for (FieldSpec f : values(e)) if (!own.contains(f.name())) out.add(f);
         return out;
@@ -175,19 +175,19 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
 
     /** Whether the class has the key of one of its own references once more (HiddenReference). */
     private static boolean hasKeys(EntitySpec e) {
-        for (FieldSpec f : e.fields()) if (!HiddenReference.keysOf(e, f).isEmpty()) return true;
+        for (FieldSpec f : e.ownFields()) if (!HiddenReference.keysOf(e, f).isEmpty()) return true;
         return false;
     }
 
     /** The constructor Lombok makes elsewhere, without the keys of hidden rows, which are no values of the object. */
     private static void ownConstructor(SourceCode c, EntitySpec e) {
         StringBuilder params = new StringBuilder();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (params.length() > 0) params.append(", ");
             params.append(f.typeName()).append(' ').append(f.name());
         }
         c.varLine("fieldList", "").varLine("fieldList", "public %s(%s) {", e.getName(), params);
-        for (FieldSpec f : e.fields()) c.varLine("fieldList", "    this.%s = %s;", f.name(), f.name());
+        for (FieldSpec f : e.ownFields()) c.varLine("fieldList", "    this.%s = %s;", f.name(), f.name());
         c.varLine("fieldList", "}");
     }
 
@@ -212,7 +212,7 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
                 c.varLine("fieldList", "    %s;", c.syntax().setter("this", f.name(), f.name()));
             }
         }
-        for (FieldSpec f : e.fields()) c.varLine("fieldList", "    this.%s = %s;", f.name(), f.name());
+        for (FieldSpec f : e.ownFields()) c.varLine("fieldList", "    this.%s = %s;", f.name(), f.name());
         c.varLine("fieldList", "}");
     }
 

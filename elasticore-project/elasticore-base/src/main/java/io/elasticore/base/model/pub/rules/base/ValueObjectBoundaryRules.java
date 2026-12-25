@@ -67,7 +67,7 @@ public class ValueObjectBoundaryRules implements CodeRules {
         // Kotlin overrides what is open alone, and only a JPA build opens the classes itself.
         if (ctx(e).syntax() != Syntax.KOTLIN || ctx(e).compatible()) return;
         if (e.hasMeta("abstract") && e.isAboveValue()) {
-            for (FieldSpec f : e.fields()) ctx(e).field(f).modifier("open var");
+            for (FieldSpec f : e.ownFields()) ctx(e).field(f).modifier("open var");
         }
     }
 
@@ -130,7 +130,7 @@ public class ValueObjectBoundaryRules implements CodeRules {
         if (!e.hasMeta("embeddable") || ctx(e).compatible() || e.parentName() == null) return out;
         if (e.isEmbeddableType(e.parentName().trim())) return out;
         Set<String> own = new HashSet<String>();
-        for (FieldSpec f : e.fields()) own.add(f.name());
+        for (FieldSpec f : e.ownFields()) own.add(f.name());
         for (FieldSpec f : e.allFields()) if (own.add(f.name()) && f.declaringAbstract()) out.add(f);
         return out;
     }

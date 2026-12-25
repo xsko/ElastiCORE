@@ -41,7 +41,7 @@ public class MyBatisMapperMemberRules implements CodeRules {
     @Rule(value = "mybatis-mapper-member-marks", target = "mapper", order = 5)
     void marks(EntitySpec e) {
         if (!applies(e) || domainRulesWriteMembers(e)) return;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.isList() && member(e, f) != null) ctx(e).writtenByRoot(f.name());
             if (embedded(e, f) != null) ctx(e).writtenByRoot(f.name());
         }
@@ -65,7 +65,7 @@ public class MyBatisMapperMemberRules implements CodeRules {
     @Rule(value = "mongo-mapper-member-one-marks", target = "mapper", order = 6)
     void markTheOneInside(EntitySpec e) {
         if (!applies(e) || domainRulesWriteMembers(e)) return;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (embedded(e, f) != null) ctx(e).systemManaged(f.name());
         }
     }
@@ -76,7 +76,7 @@ public class MyBatisMapperMemberRules implements CodeRules {
         SourceCode c = ctx(e);
         if (c.syntax() != Syntax.JAVA && c.syntax() != Syntax.KOTLIN) return;
         java.util.Set<String> written = new java.util.HashSet<String>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             String[] member = embedded(e, f);
             if (member == null || !written.add(f.name()) || !ServiceAccessRules.nestedIsVisible(e, f)) continue;
             DddMapperRules.writeMember(c, f, member[0], member[1], MapperBaseRules.REV_BODY, false);
@@ -171,7 +171,7 @@ public class MyBatisMapperMemberRules implements CodeRules {
         SourceCode c = ctx(e);
         if (c.syntax() != Syntax.JAVA && c.syntax() != Syntax.KOTLIN) return;
         java.util.Set<String> written = new java.util.HashSet<String>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!f.isList() || !written.add(f.name())) continue;
             String[] member = member(e, f);
             // One the DTO leaves out for its own @access (access-dto-nested) is not there to read.

@@ -35,7 +35,7 @@ public class KotlinSearchDtoFileRules implements CodeRules {
         c.template("dto");
 
         // A field declared with its @dtype imports that type (issue 483).
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             RuleText.registerDtoFieldTypeImport(c, e, f, e.pkg("dto"));
         }
         sortAndPageImports(c, e);

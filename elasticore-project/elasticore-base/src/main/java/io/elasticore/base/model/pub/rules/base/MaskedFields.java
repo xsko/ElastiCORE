@@ -357,7 +357,7 @@ public final class MaskedFields {
         EntitySpec value = valueObject(type);
         if (value == null || depth > 5) return;
         boolean heldAsDto = JsonViews.loaded().findModelComponent(type, Entity.class) == null;
-        for (FieldSpec part : value.fields()) {
+        for (FieldSpec part : value.ownFields()) {
             Set<String> views = JsonViews.of(value.viewMode(), part.raw(), value.viewedFields());
             FieldAccess access = FieldAccess.of(part, views);
             // What the server sets of a value held as a DTO the mapper takes from none, and keeps itself
@@ -424,10 +424,10 @@ public final class MaskedFields {
         EntitySpec value = valueObject(type);
         EntitySpec held = value == null || type.equals(dto) || depth > 5 ? null : valueObject(dto);
         if (held == null) return;
-        for (FieldSpec part : value.fields()) {
+        for (FieldSpec part : value.ownFields()) {
             if (part.isTransient() || part.hasDsl("formula")) continue;
             FieldSpec carried = null;
-            for (FieldSpec d : held.fields()) if (d.name().equals(part.name())) carried = d;
+            for (FieldSpec d : held.ownFields()) if (d.name().equals(part.name())) carried = d;
             // One taken out of the DTO (code: --) stays among its fields, marked so.
             if (carried == null
                     || carried.hasDsl("disable")
@@ -563,7 +563,7 @@ public final class MaskedFields {
     private static boolean readsByView(String type) {
         EntitySpec value = valueObject(type);
         if (value == null) return false;
-        for (FieldSpec part : value.fields()) {
+        for (FieldSpec part : value.ownFields()) {
             Set<String> views = JsonViews.of(value.viewMode(), part.raw(), value.viewedFields());
             if (views != null && views.contains(JsonViews.CREATE) != views.contains(JsonViews.UPDATE)) return true;
         }
@@ -589,7 +589,7 @@ public final class MaskedFields {
                     value.getAllFieldListMap();
             if (fields == null) continue;
             for (io.elasticore.base.model.entity.Field part : fields.getList()) parts.addField(part);
-            for (FieldSpec part : parts.fields()) {
+            for (FieldSpec part : parts.ownFields()) {
                 if (!isText(part) || WriteGuardRules.serverSet(part)) continue;
                 for (String line : part.dtoNativeAnnotationLines()) {
                     Masked found = masked(line, names, parts, part);

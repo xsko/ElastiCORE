@@ -45,7 +45,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
         if (keyName != null) {
             className = keyName;
             boolean anyKey = false;
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.ownFields()) {
                 if (f.hasDsl("id") || f.hasDsl("pk")) {
                     anyKey = true;
                 } else {
@@ -86,8 +86,8 @@ public class TypeScriptDtoFileRules implements CodeRules {
         // Every condition may be left out - that is what searching by fewer
         // of them is. The DSL's "!" says what an entity must hold, not what a
         // search must ask; the Java search DTO declares none of them required.
-        for (FieldSpec f : e.fields()) c.field(f).optional();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) c.field(f).optional();
+        for (FieldSpec f : e.ownFields()) {
             String shape = keyShape(f, c.syntax());
             if (shape != null) c.field(f).type(shape);
         }
@@ -165,7 +165,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
         // value - a password - is in no reply. Declared required, a page
         // reading the reply was promised a field that is never there. Nor
         // is one a create does not read (@view) for a page that makes one.
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.hasDslAny("writeonly", "nooutput", "password")
                     || !JsonViews.in(JsonViews.READ, f)
                     || !JsonViews.in(JsonViews.CREATE, f)) c.field(f).optional();
@@ -208,7 +208,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
         // server refuses (400) when it is missing or shorter.
         List<FieldSpec> shown = new ArrayList<FieldSpec>();
         List<FieldSpec> checked = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.isList() && minSize(f) < 1) continue;
             String name = c.syntax().escapeName(f.name());
             boolean declared = false;

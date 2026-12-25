@@ -76,7 +76,7 @@ final class ValueLists {
     static List<AnnoCode> inherited(EntitySpec e) {
         if (!hasRows(e)) return Collections.emptyList();
         Set<String> own = new HashSet<String>();
-        for (FieldSpec f : e.fields()) own.add(f.name());
+        for (FieldSpec f : e.ownFields()) own.add(f.name());
         List<Held> all = lists(e);
         List<Held> held = new ArrayList<Held>();
         for (Held one : all) {
@@ -240,7 +240,7 @@ final class ValueLists {
     private static List<Held> lists(EntitySpec e) {
         List<Held> out = new ArrayList<Held>();
         boolean oneTable = e.tableOf() != null || e.hasMeta("rollup");
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.isTransient() || (!oneTable && e.ofEntityAbove(f.name()))) continue;
             if (hasTable(f)) {
                 out.add(new Held(null, null, f));

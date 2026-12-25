@@ -1267,7 +1267,7 @@ public final class SpecFactory {
 
         // The DTO's own body vs what the referenced entity carried in: a
         // declared field stays in a search DTO even without a condition.
-        for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.fields()) {
+        for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.ownFields()) {
             fs.declaredInDto(dto.getItems().findByName(fs.name()) != null);
             Boolean flattened = FLATTENED_IDS.get(fs.raw());
             fs.flattenedKey(flattened != null);
@@ -1283,7 +1283,7 @@ public final class SpecFactory {
             Entity searched = io.elasticore.base.model.pub.jpa.AutoSearch.searchedEntity(ctx, dto.getMetaInfo());
             java.util.Set<java.util.Map<String, io.elasticore.base.model.core.Annotation>> exposed = null;
             if (searched != null) {
-                for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.fields()) {
+                for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.ownFields()) {
                     if (fs.hasSearch() || !io.elasticore.base.model.pub.jpa.AutoSearch.isInherited(searched, fs.raw()))
                         continue;
                     if (exposed == null) exposed = exposedSearchAnnotationMaps(ctx);
@@ -1292,7 +1292,7 @@ public final class SpecFactory {
             }
         }
         if (searchable && entity != null) {
-            for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.fields()) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.ownFields()) {
                 fs.hiddenInAnswers(unshown.contains(fs.name()));
             }
         }
@@ -1535,7 +1535,7 @@ public final class SpecFactory {
         String mode = spec.jsonViewMode();
         boolean expose = spec.hasMeta("expose");
 
-        for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.fields()) {
+        for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.ownFields()) {
             if (searchable) {
                 // Only the fields the search DTO will emit reach its shadow:
                 // conditioned ones, and the ones its own body declares.
@@ -1640,7 +1640,7 @@ public final class SpecFactory {
 
         java.util.Set<String> seen = new java.util.HashSet<String>();
         for (io.elasticore.base.model.pub.rules.EntitySpec e : entitySpecs) {
-            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.ownFields()) {
                 if (f.isBaseType()) continue;
                 String type = f.coreItemType();
                 if (type == null || !seen.add(type)) continue;
@@ -3778,7 +3778,7 @@ public final class SpecFactory {
             EntitySpec e = fromEntity(entity, model, model.getInternalDomainName());
             knownOptionalEmbeddables(e, optionalValues);
             if (e.isOptionalValue()) continue;
-            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.allFields()) {
                 if (f.required() && io.elasticore.base.model.pub.rules.base.HiddenReference.isSaidByItsKey(e, f)) {
                     out.add(e.getName() + "." + f.name());
                     // And in the generated half of a root that is split.

@@ -328,7 +328,7 @@ public class RepositoryBaseRules implements CodeRules {
     /** A native query Hibernate or a database of the project would refuse is said, with what to write instead. */
     private static void refused(EntitySpec e, Method method) {
         java.util.Set<String> own = new java.util.LinkedHashSet<String>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.rowFields()) {
             if (MyBatisSql.isValue(e, f)) own.add(MyBatisSql.column(f).toLowerCase(java.util.Locale.ROOT));
         }
         String returned = pageableOrList(e, method, answers(e.getName(), method));

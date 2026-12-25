@@ -62,7 +62,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
 
     @Rule(value = "ddd-reference-context", target = "entity", order = 3)
     void crossContextReference(EntitySpec e) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             String type = f.coreItemType();
             if (type == null || f.isBaseType() || e.isKnownEntity(type) || !f.isEntityRef()) continue;
             // A value object has no identity to keep: it is a value both contexts write the same way.
@@ -82,7 +82,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         if (e.hasMeta("embeddable")) return;
 
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!crossesBoundary(e, f)) continue;
 
             if (f.isList()) {
@@ -116,7 +116,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     void keepSetter(EntitySpec e) {
         SourceCode c = ctx(e);
         if (!e.isMappedSuperclass() || c.syntax() != Syntax.JAVA) return;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             String byId = f.dslValue("idref");
             if (byId == null || byId.isEmpty() || !crossesBoundary(e, f)) continue;
             String id = cap(byId);

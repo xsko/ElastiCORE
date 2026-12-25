@@ -1484,7 +1484,7 @@ public class MapperBaseRules implements CodeRules {
     }
 
     private static boolean hasCascade(EntitySpec e, String fieldName) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.name().equals(fieldName)) return f.hasDsl("cascade");
         }
         for (FieldSpec f : e.allFields()) {
@@ -1690,7 +1690,7 @@ public class MapperBaseRules implements CodeRules {
     private static boolean sameListOfValues(EntitySpec e, String name) {
         FieldSpec sent = dtoFieldNamed(e, name);
         if (sent == null || !sent.isList() || !sent.isBaseItemType()) return false;
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.name().equals(name)) return f.isList() && sent.typeName().equals(f.typeName());
         }
         return false;

@@ -156,7 +156,7 @@ public class MongoDddRules implements CodeRules, io.elasticore.base.model.pub.ru
     void referenceById(EntitySpec e) {
         if (!MongoDocs.applies(e)) return;
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             String id = f.dslValue("idref");
             if (id == null || id.isEmpty() || f.isList() || !MongoDocs.ownCollection(f.coreItemType())) continue;
             FieldSpec idField = MongoRepositoryRules.field(e, id.trim());

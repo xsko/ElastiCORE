@@ -417,7 +417,7 @@ public class HtmlRules implements CodeRules {
 
     /** Whether the field is the entity's own, not a parent's it inherits (@extend). */
     private static boolean declared(EntitySpec e, FieldSpec f) {
-        for (FieldSpec own : e.fields()) {
+        for (FieldSpec own : e.ownFields()) {
             if (own.name().equals(f.name())) return true;
         }
         return false;

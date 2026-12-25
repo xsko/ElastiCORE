@@ -24,7 +24,7 @@ public final class SourceCode {
 
     SourceCode(EntitySpec entity) {
         this.entity = entity;
-        for (FieldSpec f : entity.fields()) {
+        for (FieldSpec f : entity.ownFields()) {
             fieldCodes.put(f.name(), new FieldCode(f));
         }
     }

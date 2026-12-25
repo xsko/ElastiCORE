@@ -53,7 +53,7 @@ public class DddCollectionRules implements CodeRules {
         SourceCode c = ctx(e);
         if (e.hasMeta("embeddable")) return;
 
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!owns(e, f)) continue;
 
             // What membership means to the ORM is the same statement in
@@ -121,7 +121,7 @@ public class DddCollectionRules implements CodeRules {
     void saveOneMemberWithItsHolder(EntitySpec e) {
         SourceCode c = ctx(e);
         if (e.hasMeta("embeddable")) return;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.isList() || !f.isEntityRef()) continue;
             String member = f.coreItemType();
             if (!e.knowsAggregateOf(member) || !e.sameAggregate(member)) continue;
@@ -147,7 +147,7 @@ public class DddCollectionRules implements CodeRules {
         SourceCode c = ctx(e);
         if (!applies(e, c)) return;
 
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!owns(e, f)) continue;
             if (c.syntax() == Syntax.KOTLIN) {
                 addKt(c, f);

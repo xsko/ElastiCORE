@@ -124,7 +124,7 @@ public final class RuleEngine {
         }
 
         for (RuleMethod rm : fieldRules) {
-            for (FieldSpec f : entity.fields()) {
+            for (FieldSpec f : entity.ownFields()) {
                 invoke(rm, new Object[]{entity, f});
             }
         }

@@ -121,7 +121,7 @@ public class JpaEntityCompatFileRules implements CodeRules {
         // The inherited keys live in the full field list; the declared ones
         // in the entity's own. 2.x collects both (collectInheritedPkFields).
         java.util.Set<String> declared = new java.util.HashSet<String>();
-        for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+        for (io.elasticore.base.model.pub.rules.FieldSpec f : e.ownFields()) {
             declared.add(f.name());
             if (!f.hasDsl("id") && !f.hasDsl("pk")) continue;
             if (f.isParentField()) inherited.add(f); else own.add(f);

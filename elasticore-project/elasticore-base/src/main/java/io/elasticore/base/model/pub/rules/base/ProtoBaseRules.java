@@ -103,7 +103,7 @@ public class ProtoBaseRules implements CodeRules {
     private void emitMessage(SourceCode c, ProtoServiceSpec s, EntitySpec msg, String indent) {
         c.line(MSGS, "%smessage %s {", indent, msg.getName());
         int seq = 1;
-        for (FieldSpec f : msg.fields()) {
+        for (FieldSpec f : msg.ownFields()) {
             c.line(MSGS, "%s  %s %s = %d;", indent, f.protoTypeName(), f.name(), seq);
             seq++;
         }

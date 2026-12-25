@@ -43,7 +43,7 @@ public class JpaEntityFileRules implements CodeRules {
         // a DTO field's does: a list needs java.util.List, an enum resolves
         // through the domain's enum package, and another entity - same
         // domain or across one - resolves through the component registry.
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
         }
 

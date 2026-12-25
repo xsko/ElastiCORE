@@ -150,7 +150,7 @@ public class JpaServiceCompatFileRules implements CodeRules {
 
     private void joinFetchVars(SourceCode c, EntitySpec e) {
         List<String> fetches = new ArrayList<String>();
-        for (FieldSpec f : fetchedRelations(e, e.fields())) {
+        for (FieldSpec f : fetchedRelations(e, e.ownFields())) {
             fetches.add(String.format("root.fetch(%s, JoinType.LEFT);", RuleText.quote(f.name())));
         }
         c.var("needJoinProcess", String.valueOf(!fetches.isEmpty()))

@@ -55,7 +55,7 @@ public class JpaIdentityRules extends JpaEntityBaseRules {
             c.dontMake();
             return;
         }
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!isKey(f)) c.removeField(f);
         }
 
@@ -87,7 +87,7 @@ public class JpaIdentityRules extends JpaEntityBaseRules {
         c.ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"));
         c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
         c.ensureClassAnnotation(AnnoCode.of("lombok.EqualsAndHashCode"));
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!isKey(f)) continue;
             if (e.isRelatedKey(f)) registerRelatedKeyImport(c, e, f);
             else RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));

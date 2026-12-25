@@ -386,7 +386,7 @@ public class EncryptRules implements CodeRules {
         if (s == Syntax.KOTLIN) {
             // A Kotlin method is written again below only as an override: the parent's covers the parent's fields.
             List<FieldSpec> own = new ArrayList<FieldSpec>();
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.ownFields()) {
                 if (f.blindIndexOf() != null) own.add(f);
             }
             if (own.isEmpty()) return;

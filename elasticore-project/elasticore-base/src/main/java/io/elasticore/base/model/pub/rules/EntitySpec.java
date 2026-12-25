@@ -1659,7 +1659,12 @@ public final class EntitySpec {
         return name.toUpperCase();
     }
 
-    public List<FieldSpec> fields() {
+    /**
+     * The fields the spec is of: those an entity's class declares, without what it takes over from a class it extends;
+     * those of a DTO, an enumeration or a message, which are all it has. A rule about what an entity is, stores, answers
+     * or checks asks {@link #allFields()} or {@link #rowFields()} (OwnFieldsTest keeps the list of those that ask this).
+     */
+    public List<FieldSpec> ownFields() {
         return fields;
     }
 
@@ -1674,6 +1679,11 @@ public final class EntitySpec {
     /** Whether generated code reads the DTO's field: the mapper one its entity has, the service a command's. */
     public boolean readsDtoField(FieldSpec f) {
         return commandParameters || (viewedFields != null && viewedFields.containsKey(f.name()));
+    }
+
+    /** The same as ownFields(), by the name a project's own rule set calls it by. */
+    public List<FieldSpec> fields() {
+        return ownFields();
     }
 
     public boolean isKnownEntity(String typeName) {

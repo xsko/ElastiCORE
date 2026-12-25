@@ -222,7 +222,7 @@ public class ServiceStateRules implements CodeRules {
 
     /** A stamp on an entity without states: is written only by an entity that extends it and moves. */
     private static void unstamped(EntitySpec e) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (!f.hasDsl(DddStateRules.STAMP)) continue;
             SourceCode.dslWarnOnce(String.format(
                     "[%s] %s.%s @stamp: %s has no states:; it is stamped only by an entity that extends %s, declares"

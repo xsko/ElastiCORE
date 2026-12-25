@@ -61,14 +61,14 @@ public final class MyBatisSql {
 
     private static List<FieldSpec> withParents(EntitySpec e) {
         EntitySpec parent = abstractParent(e);
-        if (parent == null) return e.fields();
+        if (parent == null) return e.ownFields();
         List<FieldSpec> out = new ArrayList<FieldSpec>();
         java.util.Set<String> own = new java.util.HashSet<String>();
-        for (FieldSpec f : e.fields()) own.add(f.name());
+        for (FieldSpec f : e.ownFields()) own.add(f.name());
         for (FieldSpec f : withParents(parent)) {
             if (!own.contains(f.name())) out.add(f);
         }
-        out.addAll(e.fields());
+        out.addAll(e.ownFields());
         return out;
     }
 

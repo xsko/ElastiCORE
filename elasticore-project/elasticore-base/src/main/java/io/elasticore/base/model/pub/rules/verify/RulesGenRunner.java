@@ -2919,7 +2919,7 @@ public final class RulesGenRunner {
             // The service and the controller take it whatever the DTO says of the key: again without @id, by another
             // name, or not at all.
             boolean keyed = hasKey(model.getEntityModels().findByName(simple));
-            for (io.elasticore.base.model.pub.rules.FieldSpec f : keySpec.fields())
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : keySpec.ownFields())
                 keyed |= f.hasDsl("id") || f.hasDsl("pk");
             ArtifactTarget out = target(model.getNamespace("dto"), keyName);
             if (!keyed || !keyDtos.add(rootFor(out) + "/" + out.relativePath())) return;
@@ -4647,7 +4647,7 @@ public final class RulesGenRunner {
         boolean mybatis = persistence() == RulesConfig.Persistence.MYBATIS;
         java.util.Set<String> written = new java.util.HashSet<String>();
         for (EntitySpec e : specs) {
-            for (io.elasticore.base.model.pub.rules.FieldSpec f : mybatis ? mappedColumns(e) : e.fields()) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : mybatis ? mappedColumns(e) : e.ownFields()) {
                 String policy = EncryptRules.policy(f.raw());
                 if (policy == null) continue;
                 String type = mybatis ? EncryptRules.handler(e, f) : EncryptRules.converter(e, f);
@@ -5444,7 +5444,7 @@ public final class RulesGenRunner {
             if (entity.getMetaInfo().hasMetaAnnotation("embeddable") && SpecFactory.valueObjectsInDto()) {
                 // One interface with every value, those it inherits after its own, as its JSON has them.
                 java.util.Set<String> own = new java.util.HashSet<String>();
-                for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) own.add(f.name());
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.ownFields()) own.add(f.name());
                 for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.allFields()) {
                     if (own.add(f.name())) spec.addField(f.raw());
                 }
@@ -7033,7 +7033,7 @@ public final class RulesGenRunner {
         if ("dto".equals(target)) {
             List<io.elasticore.base.model.pub.rules.FieldSpec> fields =
                     new ArrayList<io.elasticore.base.model.pub.rules.FieldSpec>();
-            for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.ownFields()) {
                 io.elasticore.base.model.pub.rules.FieldCode fc = code.field(f);
                 if (fc != null && !fc.isRemoved()) fields.add(f);
             }

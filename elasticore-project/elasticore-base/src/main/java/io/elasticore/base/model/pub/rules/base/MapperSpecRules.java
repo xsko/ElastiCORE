@@ -60,7 +60,7 @@ public class MapperSpecRules implements CodeRules {
     private static String local(EntitySpec e, String property) {
         if (ctx(e).compatible()) return property;
         java.util.Set<String> taken = new java.util.HashSet<String>(OWN);
-        for (FieldSpec f : e.fields()) if (f.isList()) taken.addAll(OWN_JOINED);
+        for (FieldSpec f : e.ownFields()) if (f.isList()) taken.addAll(OWN_JOINED);
         return RuleText.local(e, property, taken);
     }
 

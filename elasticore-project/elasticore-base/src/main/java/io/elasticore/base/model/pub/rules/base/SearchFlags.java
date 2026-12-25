@@ -290,9 +290,9 @@ public final class SearchFlags {
      * still asks about.
      */
     private static List<FieldSpec> candidates(EntitySpec e) {
-        List<FieldSpec> out = new ArrayList<FieldSpec>(e.fields());
+        List<FieldSpec> out = new ArrayList<FieldSpec>(e.ownFields());
         Set<String> names = new HashSet<String>();
-        for (FieldSpec f : e.fields()) names.add(f.name());
+        for (FieldSpec f : e.ownFields()) names.add(f.name());
         for (FieldSpec f : e.allFields()) {
             if (names.add(f.name())) out.add(f);
         }

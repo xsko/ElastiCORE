@@ -191,7 +191,7 @@ public class SearchDtoBaseRules implements CodeRules {
     @Rule(value = "srchdto-size", target = "srchdto", order = 1, phase = Rule.Phase.TAIL)
     void size(EntitySpec e) {
         if (ctx(e).compatible()) return;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             if (f.isList()) {
                 listSize(e, f);
                 continue;
@@ -368,7 +368,7 @@ public class SearchDtoBaseRules implements CodeRules {
     public static java.util.List<SearchProperty> properties(EntitySpec e) {
         SourceCode c = ctx(e);
         java.util.List<SearchProperty> out = new java.util.ArrayList<SearchProperty>();
-        for (FieldSpec f : e.fields()) out.addAll(decide(c, e, f).properties);
+        for (FieldSpec f : e.ownFields()) out.addAll(decide(c, e, f).properties);
         return java.util.Collections.unmodifiableList(out);
     }
 
@@ -728,7 +728,7 @@ public class SearchDtoBaseRules implements CodeRules {
         java.util.Set<String> out = new java.util.HashSet<String>(java.util.Arrays.asList(
                 "sortCode", "pageNumber", "pageSize", "sortColumn", "sortAscending", "maxPageSize"));
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             for (SearchProperty p : decide(c, e, f).properties) out.add(p.name());
         }
         return out;
@@ -820,7 +820,7 @@ public class SearchDtoBaseRules implements CodeRules {
         String child = ref.substring(ref.indexOf('.') + 1);
         if (child.isEmpty() || child.indexOf('.') >= 0) return null;
         String flattened = relation + Character.toUpperCase(child.charAt(0)) + child.substring(1);
-        for (FieldSpec other : e.fields()) {
+        for (FieldSpec other : e.ownFields()) {
             if (other == f || !relation.equals(other.dslValue("idof"))) continue;
             // The identity field is named for the key it holds.
             if (other.name().equals(child) || other.name().equals(flattened)) return other;

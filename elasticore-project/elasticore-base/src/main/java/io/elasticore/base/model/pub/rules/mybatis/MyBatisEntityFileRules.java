@@ -56,7 +56,7 @@ public class MyBatisEntityFileRules implements CodeRules {
         SourceCode c = ctx(e);
         // The Kotlin file shell is kt-entity-file's (KotlinEntityFileRules), on kt/entity.tmpl.
         if (c.syntax() != io.elasticore.base.model.pub.rules.Syntax.JAVA) return;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.ownFields()) {
             RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
         }
         String modifier = e.hasMeta("abstract") ? "public abstract" : "public";
