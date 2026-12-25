@@ -186,7 +186,7 @@ public class JpaEntityAnnotationRules implements CodeRules {
         boolean split = io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(e);
         for (String line : e.nativeEntityAnnotationLines()) {
             // On the class with the table (hierarchyAnnotations): Hibernate refuses one on a mapped superclass.
-            if (split && HIERARCHY.matcher(line).find()) continue;
+            if (split && belongsToTheTable(e, line)) continue;
             ctx(e).ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
         }
     }
@@ -195,11 +195,59 @@ public class JpaEntityAnnotationRules implements CodeRules {
     private static final java.util.regex.Pattern HIERARCHY = java.util.regex.Pattern.compile(
             "^\\s*@(?:jakarta\\.persistence\\.)?(?:Inheritance|DiscriminatorColumn|DiscriminatorValue)\\b");
 
+    /** The name="..." or the one value of an annotation. */
+    private static final java.util.regex.Pattern NAMED =
+            java.util.regex.Pattern.compile("\\(\\s*(?:\"([^\"]+)\"|(?:.*?\\b(?:name|value)\\s*=\\s*\"([^\"]+)\"))");
+
+    /**
+     * What the rows of a split entity need once, or null: @DiscriminatorColumn and @DiscriminatorValue stood on its
+     * mapped superclass, where no Hibernate reads them, so its rows are told apart by the default column and by the
+     * entity's name.
+     *
+     * @param superclass the mapped superclass as it is on disk, before this run writes it
+     */
+    public static String rowsToldApartAnew(EntitySpec e, String superclass) {
+        String column = "dtype";
+        java.util.List<String> sql = new java.util.ArrayList<String>();
+        for (String annotation : new String[] {"DiscriminatorColumn", "DiscriminatorValue"}) {
+            for (String line : e.nativeEntityAnnotationLines()) {
+                String written = line.trim();
+                if (!written.matches("@(jakarta\\.persistence\\.)?" + annotation + "\\b.*")
+                        || !superclass.contains(written)) continue;
+                java.util.regex.Matcher m = NAMED.matcher(written);
+                if (!m.find()) continue;
+                String name = m.group(1) != null ? m.group(1) : m.group(2);
+                if ("DiscriminatorValue".equals(annotation)) {
+                    if (!name.equals(e.getName()))
+                        sql.add(String.format(
+                                "UPDATE %s SET %s = '%s' WHERE %2$s = '%s'", e.tableName(), column, name, e.getName()));
+                } else if (!name.equalsIgnoreCase(column)) {
+                    sql.add(String.format("ALTER TABLE %s RENAME COLUMN %s TO %s", e.tableName(), column, name));
+                    column = name;
+                }
+            }
+        }
+        if (sql.isEmpty()) return null;
+        return String.format(
+                "[elcore3] %s.%s: @DiscriminatorColumn and @DiscriminatorValue are on %3$s now, where JPA reads them; on %3$sBase it"
+                        + " did not. Rows made before are told apart by the column dtype and the name %3$s: with entities"
+                        + " that extend %3$s, change them before the application starts - %4$s",
+                e.domainClassName(), e.getName(), e.getName(), String.join("; ", sql));
+    }
+
+    /**
+     * Whether a line of the DSL's says how the hierarchy of a split entity is kept. A discriminator of an entity nothing
+     * extends does not: on the entity it would ask for a column that tells no rows apart.
+     */
+    private static boolean belongsToTheTable(EntitySpec e, String line) {
+        return HIERARCHY.matcher(line).find() && (line.contains("Inheritance") || e.isExtendedEntity());
+    }
+
     /** Those of them the DSL writes (@jpa:Inheritance), for the class of a split entity that has the table. */
     public static void hierarchyAnnotations(EntitySpec e) {
         SourceCode c = ctx(e);
         for (String line : e.nativeEntityAnnotationLines()) {
-            if (!HIERARCHY.matcher(line).find()) continue;
+            if (!belongsToTheTable(e, line)) continue;
             c.ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
             java.util.regex.Matcher type = java.util.regex.Pattern.compile("\\b(Inheritance|Discriminator)\\w*")
                     .matcher(line);

@@ -2065,6 +2065,15 @@ public final class EntitySpec {
         return rowsAbove.get(getName());
     }
 
+    /** The entities that extend this one, which has rows of its own. */
+    public List<String> extendedBy() {
+        List<String> out = new ArrayList<String>();
+        for (java.util.Map.Entry<String, String> below : rowsAbove.entrySet()) {
+            if (below.getValue().equals(getName())) out.add(below.getKey());
+        }
+        return out;
+    }
+
     /** Whether an entity extends this one, which has rows of its own. */
     public boolean isExtendedEntity() {
         return rowsAbove.containsValue(getName());

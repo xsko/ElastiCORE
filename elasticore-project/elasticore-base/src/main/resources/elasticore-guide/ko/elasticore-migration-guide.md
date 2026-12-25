@@ -344,6 +344,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   엔티티, 한 파일에 두 번 쓴 `fields:` 나 필드가 그렇습니다. 전에도 둘 중 하나는 아무 말 없이 빠졌고, 생성 코드는 바뀌지
   않습니다. 둘을 합치거나 하나의 이름을 바꿉니다(`elasticore-dsl-guide.md` 1장). 대소문자만 다른 이름도 Windows 와 macOS 에서
   소스 파일 하나가 되거나(`Order`, `order`) getter 가 하나뿐인 두 필드이면 실패합니다.
+- JPA 의 ddd 와 hexagonal: 다른 엔티티가 상속하는 루트의 `@jpa:DiscriminatorColumn(name = "kind")` 과 `@jpa:DiscriminatorValue("P")` 는 JPA 가 읽지 않는 자리에
+  생성되어, 행에는 `dtype` 컬럼과 엔티티 이름이 들어 있습니다. 이제는 적은 대로 동작합니다. 행을 바꿀 문장을 빌드가 한 번 출력합니다
+  (`ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind = 'Vessel'`).
+  애플리케이션을 시작하기 전에 실행하거나, 다음 마이그레이션 파일의 `ADD COLUMN` 대신 써 넣으세요.
 - 공백이나 제어 문자만 있는 검색어는 이제 모든 저장소와 언어에서 조건이 없는 것으로 봅니다. 검색에서는 그 조건이 빠지고,
   그런 검색으로 수정하면 거절합니다. 그전에는 JPA 가 제어 문자를, MyBatis 와 MongoDB(Java)가 줄바꿈 없는 공백과 전각
   공백을 값으로 보았습니다. 문자열을 검색하는 매퍼, MyBatis XML, MongoDB 리포지토리에서 그 줄이 바뀝니다.

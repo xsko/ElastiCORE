@@ -2374,6 +2374,44 @@ public final class RulesGenRunner {
     }
 
     /**
+     * Says, once, what the rows of a hierarchy need whose discriminator the 3.0 code wrote where JPA does not read it
+     * (JpaEntityAnnotationRules.rowsToldApartAnew). Read off the files as they are before this run writes one: the
+     * superclass with the line, and a class that extends its entity - without one no row is told apart.
+     */
+    private void sayRowsToldApartAnew(ECoreModel model) {
+        if (model.getNamespace("entity") == null) return;
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity entity = all.get(i);
+            java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
+                    entity.getMetaInfo().getMetaAnnotationMap();
+            if (meta == null
+                    || !meta.keySet()
+                            .toString()
+                            .toLowerCase(java.util.Locale.ROOT)
+                            .contains("discriminator")) continue;
+            EntitySpec spec = SpecFactory.fromEntity(entity, model, model.getInternalDomainName());
+            if (!io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(spec)) continue;
+            boolean extended = false;
+            for (String below : spec.extendedBy()) extended |= entityOnDisk(model, below) != null;
+            String superclass =
+                    entityOnDisk(model, io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.baseName(spec));
+            if (!extended || superclass == null) continue;
+            String rows = io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.rowsToldApartAnew(
+                    spec, superclass);
+            if (rows == null) continue;
+            io.elasticore.base.util.ConsoleLog.printWarn(rows);
+            notes.add(rows);
+        }
+    }
+
+    /** The class of the domain's entities as the last run left it, or null. */
+    private String entityOnDisk(ECoreModel model, String className) {
+        ArtifactTarget file = target(model.getNamespace("entity"), className);
+        return readText(new File(rootFor(file) + "/" + file.relativePath()));
+    }
+
+    /**
      * The 2.x-compatible output has no generated sign-in, so no session refresh: @signin(refresh=password)
      * there would leave sessions open after a password change while the model says they end. It stops the
      * build rather than being ignored.
@@ -2518,6 +2556,9 @@ public final class RulesGenRunner {
             // A required reference is required through its key in the DTO;
             // 2.x requires the nested object, which only the response fills.
             SpecFactory.referenceRequiredByKey(shaped);
+            if ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.JPA) {
+                sayRowsToldApartAnew(model);
+            }
             // Over MyBatis, a member of an aggregate the domain rules bound is
             // written by its root, whatever @service it declares - the rules
             // give it no service, so nothing else would write it.

@@ -83,6 +83,27 @@ public class JpaSchemaReaderTest {
         assertEquals(Arrays.asList("parcel_id", "sealed", "permits", "record_text"), columns);
     }
 
+    /** Hibernate makes the column @DiscriminatorColumn names whatever extends the class, but in a TABLE_PER_CLASS root. */
+    @Test
+    public void aDiscriminatorColumnAskedForByName() throws Exception {
+        String[][] roots = {
+            {"", "kind"},
+            {"@Inheritance(strategy = InheritanceType.JOINED)\n", "kind"},
+            {"@Inheritance(strategy = InheritanceType.TABLE_PER_CLASS)\n", null},
+        };
+        for (String[] r : roots) {
+            dir = Files.createTempDirectory("jpa-reader");
+            source(
+                    "acme/Parcel.java",
+                    "package acme;\nimport jakarta.persistence.*;\n@Entity\n" + r[0]
+                            + "@DiscriminatorColumn(name = \"kind\", length = 40)\npublic class Parcel {\n"
+                            + "    @Id private Long parcelId;\n}\n");
+            Column kind = read("acme.Parcel").table("parcel").column("kind");
+            assertEquals(r[1], kind == null ? null : kind.name, r[0]);
+            if (kind != null) assertEquals("40 false", kind.length + " " + kind.nullable);
+        }
+    }
+
     @Test
     public void namesTypesAndRelationsAreHibernates() throws Exception {
         dir = Files.createTempDirectory("jpa-reader");

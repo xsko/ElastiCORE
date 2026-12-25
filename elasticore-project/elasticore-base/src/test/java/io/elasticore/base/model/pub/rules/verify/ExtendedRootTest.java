@@ -1,8 +1,11 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -125,6 +128,32 @@ public class ExtendedRootTest {
                 has(entity, "import jakarta.persistence.InheritanceType", language);
             }
         }
+    }
+
+    @Test
+    @DisplayName("JPA: rows told apart by what stood on the mapped superclass are said once, with what changes them")
+    public void rowsOfAnIgnoredDiscriminatorAreSaid() {
+        EntitySpec e = new EntitySpec("Crane")
+                .domain("shop", "Shop")
+                .nativeEntityAnnotation("@DiscriminatorColumn(name = \"kind\", length = 40)")
+                .nativeEntityAnnotation("@DiscriminatorValue(\"P\")");
+        String superclass =
+                "@DiscriminatorColumn(name = \"kind\", length = 40)\n@DiscriminatorValue(\"P\")\n@MappedSuperclass\n";
+        String said = JpaEntityAnnotationRules.rowsToldApartAnew(e, superclass);
+        assertTrue(
+                said.endsWith(
+                        "ALTER TABLE crane RENAME COLUMN dtype TO kind; UPDATE crane SET kind = 'P' WHERE kind = 'Crane'"),
+                said);
+        assertTrue(said.startsWith("[elcore3] Shop.Crane: "), said);
+        // Moved already, or a new project: nothing to change.
+        assertNull(JpaEntityAnnotationRules.rowsToldApartAnew(e, "@MappedSuperclass\n"));
+        // What the rows have anyway.
+        EntitySpec same = new EntitySpec("Crane").nativeEntityAnnotation("@DiscriminatorColumn(length = 40)");
+        assertNull(JpaEntityAnnotationRules.rowsToldApartAnew(same, "@DiscriminatorColumn(length = 40)\n"));
+        EntitySpec joined =
+                new EntitySpec("Crane").nativeEntityAnnotation("@Inheritance(strategy = InheritanceType.JOINED)");
+        assertNull(JpaEntityAnnotationRules.rowsToldApartAnew(
+                joined, "@Inheritance(strategy = InheritanceType.JOINED)\n"));
     }
 
     @Test
