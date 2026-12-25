@@ -531,10 +531,8 @@ public class FieldKindsTest {
                         searched(26) + "dto:\n  Item3SrchDTO:\n    meta: dto @searchable(entity=Item3,pageSize=20)\n"
                                 + "    fields:\n      field1: int @search(eq)\n      field9: int @search(eq)\n"
                                 + "  Item3Query:\n    meta: dto @searchable(entity=Item3,pageSize=20)\n"
-                                + "    fields:\n      field2: int @search(eq)\n");
-                GeneratedProject kotlin = GeneratedProject.ok("layered", "kotlin", "jpa", "", searched(26))) {
+                                + "    fields:\n      field2: int @search(eq)\n")) {
             assertFalse(few.file("CrmMapper").contains("ToSpec"), "300 conditions stay in the mapper");
-            assertFalse(kotlin.file("CrmMapper").contains("ToSpec"), "Kotlin writes a class for each");
             String mapper = many.file("CrmMapper");
             has(
                     mapper,
@@ -555,6 +553,46 @@ public class FieldKindsTest {
                             + "            return sp;\n        }\n    }\n",
                     "the end of it");
             assertEquals(27, mapper.split("ToSpec \\{", -1).length - 1, mapper);
+        }
+    }
+
+    /** 42 entities of 12 conditions each - ten fields, the key, and the one a search begins with: the last one has fewer. */
+    private static String fiveHundredAnd(int more) {
+        StringBuilder model = new StringBuilder(searched(41));
+        model.append(
+                "  Last:\n    meta: entity @root @editable @expose(20)\n    fields:\n      lastId: long @id @sequence\n");
+        for (int k = 0; k < 6 + more; k++) model.append("      field").append(k).append(": int @s(eq)\n");
+        return model.toString();
+    }
+
+    @Test
+    @DisplayName("JPA in Kotlin: the same from 501 conditions on; up to 500 the one mapper is as it was")
+    public void moreConditionsThanOneKotlinClassHolds() throws Exception {
+        for (String architecture : new String[] {"layered", "hexagonal"}) {
+            try (GeneratedProject few = GeneratedProject.ok(architecture, "kotlin", "jpa", "", fiveHundredAnd(0));
+                    GeneratedProject many = GeneratedProject.ok(architecture, "kotlin", "jpa", "", fiveHundredAnd(1))) {
+                String one = few.file("CrmMapper");
+                assertEquals(500, one.split("Specification<\\w+> \\{ ", -1).length - 1);
+                assertFalse(one.contains("ToSpec"), "500 conditions stay in the mapper");
+                has(
+                        one,
+                        "    fun toSpec(searchDTO: LastSrchDTO, spec: Specification<Last>): Specification<Last> {\n"
+                                + "        var sp = spec\n",
+                        "as it was");
+                String mapper = many.file("CrmMapper");
+                has(
+                        mapper,
+                        "    fun toSpec(searchDTO: LastSrchDTO, spec: Specification<Last>): Specification<Last> {\n"
+                                + "        return LastSrchDTOToSpec.of(searchDTO, spec)\n    }\n",
+                        "the search");
+                has(
+                        mapper,
+                        "    private object LastSrchDTOToSpec {\n"
+                                + "        fun of(searchDTO: LastSrchDTO, spec: Specification<Last>): Specification<Last> {\n"
+                                + "            var sp = spec\n",
+                        "its object");
+                assertEquals(42, mapper.split("ToSpec \\{", -1).length - 1, mapper);
+            }
         }
     }
 

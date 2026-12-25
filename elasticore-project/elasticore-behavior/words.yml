@@ -2,6 +2,7 @@
 area:
   shop: SH
   account: AC
+  depot: DP
 
 words:
   active: ACTV
@@ -11,6 +12,7 @@ words:
   approved by: APRV_USR
   badge: BDG
   berth: BRTH
+  bin: BIN
   board: BRD
   boat: BOAT
   body: BDY
@@ -74,6 +76,7 @@ words:
   label: LBL
   lead: LEAD
   length: LEN
+  level: LVL
   licence: LIC
   line: LN
   liner: LNR

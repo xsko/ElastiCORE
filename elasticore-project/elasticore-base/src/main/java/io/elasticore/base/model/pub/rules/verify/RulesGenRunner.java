@@ -4352,9 +4352,13 @@ public final class RulesGenRunner {
             if (mapperMembersUsed.contains(member.getKey())) ordered.add(member.getValue());
         }
         ordered.addAll(
-                v3 && !kotlin
-                        ? io.elasticore.base.model.pub.rules.base.MapperSpecShellRules.assembled(mapperSpecSections)
-                        : mapperSpecSections);
+                !v3
+                        ? mapperSpecSections
+                        : kotlin
+                                ? io.elasticore.base.model.pub.rules.lang.kotlin.KotlinMapperSpecShellRules.assembled(
+                                        mapperSpecSections)
+                                : io.elasticore.base.model.pub.rules.base.MapperSpecShellRules.assembled(
+                                        mapperSpecSections));
         for (int i = 0; i < ordered.size(); i++) {
             String lead = i == 0 ? "    \n" : "    \n    \n";
             String tail = i == ordered.size() - 1 ? "    " : "";
