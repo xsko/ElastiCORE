@@ -21,6 +21,15 @@
   ends, as `friends` and `friendOf` are. With a column each, as JPA names them, or as lists of two entities: `Desk.helpers and Store.helpers both write table crew, and each leaves out a column of the other that is NOT NULL
   (desk_desk_id, store_store_id), so no row can be stored in either. Give Store.helpers a table of its own: @jpa:JoinTable(name="...")`. It was so in 3.1.0-rc5; a table of your own making whose columns take `NULL` works.
 
+#### `@jpa:CollectionTable` on a list of codes names its table
+- Why: `roles: List<Role> @jpa:CollectionTable(name="own_roles")`, with `Role` an enumeration, had the generator's annotation and yours, and did not compile: `CollectionTable is not a repeatable annotation type`,
+  in 3.1.0-rc5 too. It is what the build says to write where two lists of codes get one table by themselves (`Store.homeRoles` and `StoreHome.roles`, both `store_home_roles`).
+- Now yours takes the place of the generator's, as on a list of value objects: in the class, with `mapping: xml` too, the DDL and the migration, which renames the table with its rows. So do `@jpa:ElementCollection` and
+  `@jpa:Column`. Without `joinColumns` the key's column is the one JPA names, `store_home_store_home_id`, and no longer `map_seq`. A naming dictionary leaves such a table as you named it.
+- Checked: `ValueListTablesTest`, `PhysicalNamesTest` and `ListTablesOnHibernateTest`, which does what the build says for a pair of codes as for the other kinds, on Hibernate 6 and 7. The pair does not compile on
+  3.1.0-rc5; now it is stored, read and changed over HTTP on the generated DDL in hexagonal, layered (Java) and ddd (Kotlin), with `mapping: xml` too, and in `elasticore-behavior` `CodeListTest`. With MyBatis the build
+  stops at a list of codes, as before; MongoDB keeps the list in the document and leaves the annotation out.
+
 #### Kotlin: the columns you give a list's table are in the DDL
 - Why: in Kotlin an annotation inside another has no `@`, `@jpa:JoinTable(name="crew", joinColumns=[jakarta.persistence.JoinColumn(name="store_id")])`. Written with its package it was not read, so the DDL and `orm.xml`
   had JPA's column, `store_store_id`, beside a class that says `store_id`, and the application did not start on that DDL.
@@ -49,7 +58,7 @@
 - Checked: `ListTablesOnHibernateTest` has every form of such a list, 167 for each kind: where it is declared (in the value, one and two classes above it, in a value of the value, three deep) by how it is held
   (once, twice, in two entities, beside a list of the name, from a class above, in an heir under each strategy, with a key of two fields). On the generated DDL one place is written and every other has to keep
   its rows, and the build's own words are compared with the tables Hibernate uses: Hibernate 6 and 7, annotations and `orm.xml`. Each build runs a sample of them, `ELCORE_NIGHTLY=true` all. It also takes the line
-  the warning of two lists in one table says to write, puts it into the model, compiles it and writes both lists.
+  the build says to write of two lists in one table, in a warning or where it stops, puts it into the model, compiles it and writes both lists.
 - Checked too: `ValueListTablesTest`, `HierarchyDdlTest`, `DdlMigrationTest` (rows on H2 before and after each rename, there and back), `ValueObjectColumnsTest`, `PhysicalNamesTest`; written, read and written again over HTTP on H2 on the
   generated DDL, ddd and hexagonal, Java and Kotlin, annotations and `mapping: xml`, with a naming dictionary and without; the overrides alone on Hibernate 6.4, 6.6, 7.2 and 7.4; `elasticore-behavior`
   `ReferenceInValueTest`, and a value that takes over a field of every type.

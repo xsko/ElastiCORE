@@ -289,6 +289,8 @@ DTO 가 값을 그대로 담는 곳(ddd, hexagonal, MyBatis, MongoDB)에서는 �
 목록이 있으면 접두사가 이름에 들어갑니다: `fair_hall_helpers`, `fair_annex_helpers`. 마이그레이션을 쓰면 두 번째 자리가 생길 때 다음 마이그레이션이 테이블
 이름을 바꾸고 행은 그대로 남습니다. 목록을 가진 값 객체는 목록의 원소가 될 수 없습니다. Spring Boot 4 에서 `mapping: xml` 을 쓰면 두 번 가진 값에는 목록을
 하나만 둘 수 있습니다. Hibernate 7 이 `orm.xml` 에서 값 하나에 그런 테이블을 하나만 읽기 때문이고, 둘이면 빌드가 멈춥니다.
+테이블 이름을 직접 정하려면 코드, 단순 값, 값 객체의 목록에는 `@jpa:CollectionTable(name="own_grades")` 를, 참조 목록에는
+`@jpa:JoinTable(name="own_helpers")` 를 적으세요. 코드 목록에 적은 것은 3.1.0-rc6 전에는 컴파일되지 않았습니다.
 
 값 객체 필드의 **`@unique`** 는 그 값을 담는 자리마다 유일 인덱스를 만듭니다: `uk_fair_hall_zip_code` (3.1.0). MongoDB 에서는 문서의 인덱스입니다.
 값이 없는 행은 세지 않으며, 이미 있는 값이면 409 를 돌려줍니다. 값 객체의 목록에서는 모든 행의 항목에 걸친 인덱스 하나입니다: `uk_place_spots_no`.

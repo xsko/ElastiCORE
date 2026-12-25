@@ -289,6 +289,8 @@ gives it, `fair_helpers` for `helpers: List<Clerk> @ManyToMany`, and a list of c
 that name itself, the prefix is in the name: `fair_hall_helpers`, `fair_annex_helpers`. With migrations the next one renames the table when a second place
 comes, and its rows stay. A value object that holds a list cannot be the entry of a list itself. With `mapping: xml` on Spring Boot 4 a value held twice may have
 one list alone: Hibernate 7 reads one such table of a value from `orm.xml`, and with two the build stops.
+To name the table yourself, write `@jpa:CollectionTable(name="own_grades")` on a list of codes, plain values or value objects, and `@jpa:JoinTable(name="own_helpers")` on
+one of references. On a list of codes it did not compile before 3.1.0-rc6.
 
 **`@unique`** on a field of a value object is a unique index in each place the value is embedded, `uk_fair_hall_zip_code` (3.1.0) - in MongoDB one of
 the document. Rows without the value do not count; a taken value answers 409. In a list of them it is one over the entries of all rows, `uk_place_spots_no`.

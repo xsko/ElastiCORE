@@ -758,22 +758,26 @@ public class JpaEntityBaseRules implements CodeRules {
             ctx(e).field(f).type(String.format("List<@JvmSuppressWildcards %s>", f.coreItemType()));
         }
         AnnoCode code = codeColumn(e, f, "code");
-        ctx(e).field(f)
-                // 2.x's extra space after "(" here is a genuine template quirk;
-                // AnnoCode always renders "(attr" with none, so this one line
-                // stays raw to keep byte-identical output.
-                .ensure(AnnoCode.raw(
-                        String.format(JPA, "ElementCollection"), "@ElementCollection( fetch = FetchType.EAGER)"));
+        // What the DSL writes itself, @jpa:CollectionTable or another of the three, takes the place of the one written
+        // here, as on a list of value objects.
+        boolean compatible = ctx(e).compatible();
+        if (compatible || !says(f, "ElementCollection"))
+            ctx(e).field(f)
+                    // 2.x's extra space after "(" here is a genuine template quirk;
+                    // AnnoCode always renders "(attr" with none, so this one line
+                    // stays raw to keep byte-identical output.
+                    .ensure(AnnoCode.raw(
+                            String.format(JPA, "ElementCollection"), "@ElementCollection( fetch = FetchType.EAGER)"));
         // One table by the name of a class that is in several places would be the table of them all. Without the name
-        // JPA
-        // gives each entity its own, and ValueLists names one for each place of a value in an entity.
-        if (ctx(e).compatible() || named != null || !e.inSeveralPlaces(e.getName())) {
+        // JPA gives each entity its own, and ValueLists names one for each place of a value in an entity.
+        if (compatible || (!says(f, "CollectionTable") && (named != null || !e.inSeveralPlaces(e.getName())))) {
             ctx(e).addImport(JPA, "JoinColumn");
             ctx(e).field(f)
                     .ensure(AnnoCode.of(JPA, "CollectionTable")
                             .val("name", table)
                             .valRaw("joinColumns", joinColumn));
         }
+        if (!compatible && says(f, "Column")) return;
         ctx(e).field(f).ensure(code);
         if (named != null) {
             String column = f.dslProperty(Field.PHYSICAL_TABLE, "target");

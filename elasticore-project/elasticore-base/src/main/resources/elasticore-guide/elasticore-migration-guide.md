@@ -489,6 +489,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - Two lists whose tables get one name by themselves (`homeItems` in `Store` and `items` in `StoreHome`, both `store_home_items`): the build stops. No row could be
   stored in such a table. Name it on the list the message says, `@jpa:JoinTable(name="home_items")`. The next migration makes that table, and has two `DROP COLUMN`
   of the old one as comments to review: take the comment signs off, for its columns are `NOT NULL` and the other list takes no row before they are gone.
+  For two lists of codes (`homeRoles` and `roles`) it is `@jpa:CollectionTable(name="home_roles")`. In a table Hibernate had made, each of the two wrote over the other's
+  rows: check what the old table has, and enter the codes of the list you named again, for its table starts empty.
 - Kotlin: the columns you gave a list's table with the package, `joinColumns=[jakarta.persistence.JoinColumn(name="store_id")]`, are in the project DDL, which had JPA's (`store_store_id`).
   The next migration adds them, and has the `DROP COLUMN` of the old two as comments to review: take the comment signs off, for they are `NOT NULL` and refuse every row before they are gone.
   Where you had corrected the table yourself, take those statements out.

@@ -170,6 +170,12 @@ public class ListTablesOnHibernateTest {
                         "List<String>" + MARKS,
                         List.of("\"word = 'a'\"", "\"word <> 'a'\""),
                         true),
+                two(
+                        "the same codes",
+                        ofAStore,
+                        "List<Grade> @jpa:CollectionTable(name=\"marks\", joinColumns=@jakarta.persistence.JoinColumn(name=\"store_id\"))",
+                        List.of("\"code = 'a1'\"", "\"code <> 'a1'\""),
+                        true),
                 two("a column each", ofAStore, named, List.of("name=\"apart\""), false),
                 two("two entities", ofTwo, named, List.of("name=\"apart\""), false),
                 two(
@@ -230,6 +236,35 @@ public class ListTablesOnHibernateTest {
         }
     }
 
+    /** The sentence the build stops with where two lists get one table by themselves, and in it the line to write. */
+    private static final Pattern NAME =
+            Pattern.compile("Give ([\\w.]+) a table of its own: (@jpa:\\w+\\(name=)\"\\.\\.\\.\"\\)");
+
+    @ParameterizedTest
+    @ValueSource(strings = {"codes", "texts", "values", "references"})
+    void whatTheBuildSaysToWriteWhereItStops(String kind) throws Exception {
+        List<String> lists = List.of("Store.homeItems", "StoreHome.items");
+        for (boolean xml : new boolean[] {false, true}) {
+            Map<String, String> lines = new TreeMap<>();
+            for (String list : lists) lines.put(list, ListTableForms.LISTS.get(kind));
+            assertThat(generate("hexagonal", xml, model(lines))).as(log).isNotZero();
+            Matcher said = NAME.matcher(ModelCheck.failures().toString());
+            assertThat(said.find()).as(log).isTrue();
+            assertThat(said.group(1)).isEqualTo(lists.get(1));
+            String written = " " + said.group(2) + "\"apart\")";
+            lines.computeIfPresent(said.group(1), (list, line) -> line + written);
+            assertThat(generate("hexagonal", xml, model(lines))).as(log).isZero();
+            assertThat(log).doesNotContain("the same rows");
+            try (URLClassLoader classes = compile();
+                    SessionFactory factory = factory(classes, xml)) {
+                Rows rows = new Rows(factory, classes);
+                assertThat(rows.tableOf(said.group(1))).isEqualTo("apart");
+                rows.clerks();
+                rows.eachItsOwn(lists);
+            }
+        }
+    }
+
     /** The entities of the lists, {@code Store.helpers} a list of Store. */
     private static String model(Map<String, String> lines) {
         Map<String, String> entities = new TreeMap<>();
@@ -237,7 +272,8 @@ public class ListTablesOnHibernateTest {
             String entity = list.substring(0, list.indexOf('.'));
             entities.putIfAbsent(
                     entity,
-                    "  " + entity + ":\n    meta: entity @root\n    fields:\n      " + entity.toLowerCase(Locale.ROOT)
+                    "  " + entity + ":\n    meta: entity @root\n    fields:\n      "
+                            + entity.substring(0, 1).toLowerCase(Locale.ROOT) + entity.substring(1)
                             + "Id: long @id @sequence\n");
             entities.computeIfPresent(
                     entity, (e, text) -> text + "      " + list.substring(list.indexOf('.') + 1) + ": " + line + "\n");
@@ -404,7 +440,7 @@ public class ListTablesOnHibernateTest {
             in(session -> clerks.forEach(session::persist));
         }
 
-        /** A row of each entity with one item in each of its lists: the first clerk or the word a, or the second and b. */
+        /** A row of each entity with one item in each of its lists: the first clerk, code or word, or the second. */
         Map<String, Object> store(Map<String, Integer> items) {
             Map<String, Object> stored = new TreeMap<>();
             items.forEach((list, item) -> {
@@ -418,7 +454,14 @@ public class ListTablesOnHibernateTest {
 
         private Object item(String list, int item) {
             Field field = field(type(list.substring(0, list.indexOf('.'))), list.substring(list.indexOf('.') + 1));
-            return field.getGenericType().getTypeName().contains("Clerk") ? clerks.get(item) : item == 0 ? "a" : "b";
+            String type = field.getGenericType().getTypeName();
+            if (type.contains("Clerk")) return clerks.get(item);
+            if (type.contains("Grade")) return type("Grade").getEnumConstants()[item];
+            String word = item == 0 ? "a" : "b";
+            if (!type.contains("Pin")) return word;
+            Object pin = made("Pin");
+            set(pin, "word", word);
+            return pin;
         }
 
         /** Each list has what was put into it, and keeps it when the other is emptied and filled again. */

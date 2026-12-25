@@ -33,3 +33,11 @@ entity:
       marks:   List<Mark>
       paces:   List<Pace>
       lid:     Lid @Embedded
+      lineMarks: List<Mark> -- in crate_line_marks, the name JPA has for CrateLine.marks as well
+
+  CrateLine:
+    meta: entity @root @editable @expose(20)
+    fields:
+      crateLineId: long @id @sequence
+      name:        string(50)!
+      marks:       List<Mark> @jpa:CollectionTable(name="own_marks") -- so its table is said

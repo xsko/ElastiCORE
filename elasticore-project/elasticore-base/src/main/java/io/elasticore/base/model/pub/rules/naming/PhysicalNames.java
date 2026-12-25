@@ -379,7 +379,7 @@ public final class PhysicalNames {
         boolean values = target != null && embeddable(target);
         boolean plain = target == null && !codes && isValue(f) && f.hasAnnotation("jpa:elementcollection");
         if (target == null && !codes && !plain) return;
-        if ((target != null || plain) && !holdsKey(f)) return;
+        if (!holdsKey(f)) return;
         if (!hasTable(e)) {
             // The rows a value refers to are named in each place it is held (nameCollectionsIn).
             if (!refersToRows(f) || !aboveValuesAlone(e)) sayCollection(place(e, f), e);

@@ -47,4 +47,27 @@ class CodeListTest extends Behavior {
         assertThat(read.at("lid").path("color").asText()).isEqualTo("red");
         assertThat(texts(read.at("lid").path("seals"))).containsExactlyInAnyOrder("CLD", "FRG");
     }
+
+    @Test
+    @DisplayName("a list whose table the model names has its rows there, and one of another entity its own")
+    void aTableTheModelNames() {
+        listsOfValuesAreKept();
+        long crate = post(VISITOR, "/shop/crate", of("name", "tea", "lineMarks", List.of("FRG", "CLD")))
+                .is(200)
+                .id("crateId");
+        long line = post(VISITOR, "/shop/crateLine", of("name", "tea", "marks", List.of("UPR")))
+                .is(200)
+                .id("crateLineId");
+        put(VISITOR, "/shop/crate", of("crateId", crate, "lineMarks", List.of("CLD")))
+                .is(200);
+
+        assertThat(texts(get(VISITOR, "/shop/crateLine/" + line).is(200).at("marks")))
+                .containsExactly("UPR");
+        put(VISITOR, "/shop/crateLine", of("crateLineId", line, "marks", List.of()))
+                .is(200);
+        assertThat(texts(get(VISITOR, "/shop/crateLine/" + line).is(200).at("marks")))
+                .isEmpty();
+        assertThat(texts(get(VISITOR, "/shop/crate/" + crate).is(200).at("lineMarks")))
+                .containsExactly("CLD");
+    }
 }

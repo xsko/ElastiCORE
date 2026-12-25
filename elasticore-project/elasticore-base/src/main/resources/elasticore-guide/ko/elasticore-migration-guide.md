@@ -489,6 +489,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - 이름을 정하지 않았는데 두 목록의 테이블 이름이 같아지는 경우(`Store` 의 `homeItems` 와 `StoreHome` 의 `items`, 둘 다 `store_home_items`): 빌드가 멈춥니다.
   이런 테이블에는 행을 저장할 수 없었습니다. 메시지가 알려 주는 목록에 `@jpa:JoinTable(name="home_items")` 처럼 이름을 주세요. 다음 마이그레이션이 그 테이블을 만들고,
   전 테이블의 `DROP COLUMN` 두 개를 검토할 주석으로 남깁니다. 주석을 풀어 실행하세요. 두 컬럼이 `NOT NULL` 이라, 지우기 전에는 남은 목록에도 행이 들어가지 않습니다.
+  두 목록이 코드 목록(`homeRoles` 와 `roles`)이면 `@jpa:CollectionTable(name="home_roles")` 를 적습니다. Hibernate 가 만든 테이블에서는 두 목록이 서로의 행을 덮어썼습니다.
+  전 테이블에 남은 행이 맞는지 확인하고, 이름을 준 목록의 코드는 다시 입력하세요. 새 테이블은 비어 있습니다.
 - Kotlin: 목록의 테이블에 패키지까지 적어 준 컬럼(`joinColumns=[jakarta.persistence.JoinColumn(name="store_id")]`)이 프로젝트 DDL 에 들어갑니다. 전에는 JPA 의 이름(`store_store_id`)이 들어갔습니다.
   다음 마이그레이션이 이 컬럼을 추가하고, 전 컬럼 두 개의 `DROP COLUMN` 을 검토할 주석으로 남깁니다. 주석을 풀어 실행하세요. 전 컬럼이 `NOT NULL` 이라, 지우기 전에는 행이 들어가지 않습니다.
   테이블을 이미 직접 고쳤다면 이 문장들을 빼세요.

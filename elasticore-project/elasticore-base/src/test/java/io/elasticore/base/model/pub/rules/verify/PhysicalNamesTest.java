@@ -457,6 +457,13 @@ public class PhysicalNamesTest {
                     entity);
             assertTrue(entity.contains("joinColumns = [JoinColumn(name = \"quot_id\")])"), entity);
         }
+        // The table of a list of codes the DSL names itself.
+        String own = APART.replace("List<UserRole>", "List<UserRole> @jpa:CollectionTable(name=\"own_roles\")");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", own)) {
+            assertEquals(2, p.file("CrmQuote").split("@CollectionTable", -1).length, p.file("CrmQuote"));
+            String ddl = p.named("schema-h2.sql");
+            assertTrue(ddl.contains("CREATE TABLE own_roles (") && !ddl.contains("cr_quot_role"), ddl);
+        }
     }
 
     @Test

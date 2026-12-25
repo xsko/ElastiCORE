@@ -252,6 +252,72 @@ public class ValueListTablesTest {
         assertTrue(said.contains("Give StoreHome.tags a table of its own: @jpa:CollectionTable(name=\"...\")."), said);
     }
 
+    @ParameterizedTest
+    @CsvSource({"hexagonal, java, ''", "layered, kotlin, ''", "hexagonal, java, xml", "ddd, kotlin, xml"})
+    @DisplayName("the table the DSL names is that of a list of codes as it is of one of value objects")
+    public void theTableTheDslNames(String architecture, String language, String mapping) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String config = mapping.isEmpty() ? "" : "    mapping: xml\n";
+        String store = entity("Store", "", "homeRoles: List<Role>", "homeSpots: List<Spot>");
+        String home = entity(
+                "StoreHome",
+                "",
+                "roles: List<Role> @jpa:CollectionTable(name=\"own_roles\")",
+                "spots: List<Spot> @jpa:CollectionTable(name=\"own_spots\")");
+        try (GeneratedProject p = GeneratedProject.of(
+                architecture,
+                language,
+                "jpa",
+                "3",
+                config,
+                model("note: string(9)", store, home.replaceAll(" @jpa:Col.*", "")))) {
+            String write = " a table of its own: @jpa:CollectionTable(name=\"...\").";
+            String said = p.failures.toString();
+            assertTrue(
+                    said.contains("Give StoreHome.roles" + write) && said.contains("Give StoreHome.spots" + write),
+                    said);
+        }
+        try (GeneratedProject p =
+                GeneratedProject.ok(architecture, language, "jpa", config, model("note: string(9)", store, home))) {
+            assertEquals(
+                    "[own_roles: store_home_store_home_id BIGINT, code VARCHAR(5),"
+                            + " store_home_roles: map_seq BIGINT, code VARCHAR(5)]",
+                    tables(p, "roles").toString());
+            assertEquals(
+                    "[own_spots: store_home_store_home_id BIGINT, lat INTEGER,"
+                            + " store_home_spots: store_store_id BIGINT, lat INTEGER]",
+                    tables(p, "spots").toString());
+            assertFalse(p.log.contains("the same rows"), p.log);
+            String entity = p.file("StoreHome");
+            // With mapping: xml too: orm.xml leaves a list of values to its annotations.
+            for (String table : new String[] {"own_roles", "own_spots"})
+                assertTrue(entity.contains("@CollectionTable(name=\"" + table + "\")"), entity);
+            assertEquals(3, entity.split("@CollectionTable", -1).length, entity);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"java", "kotlin"})
+    @DisplayName("of codes, each annotation of JPA the DSL writes takes the place of the generator's")
+    public void whatTheDslSaysOfCodes(String language) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String column = "java".equals(language)
+                ? "@jakarta.persistence.JoinColumn(name=\"home_id\")"
+                : "[jakarta.persistence.JoinColumn(name=\"home_id\")]";
+        String roles = "roles: List<Role> @jpa:ElementCollection @jpa:CollectionTable(name=\"own_roles\", joinColumns="
+                + column + ") @jpa:Column(name=\"role_cd\", length=7)";
+        try (GeneratedProject p = GeneratedProject.ok(
+                "hexagonal", language, "jpa", "", model("note: string(9)", entity("Store", "", roles)))) {
+            assertEquals(
+                    "[own_roles: home_id BIGINT, role_cd VARCHAR(7)]",
+                    tables(p, "roles").toString());
+            String entity = p.file("Store");
+            for (String one : new String[] {"@ElementCollection", "@CollectionTable", "@Column(name=\"role_cd\""})
+                assertEquals(2, entity.split(Pattern.quote(one), -1).length, entity);
+            assertFalse(entity.contains("name = \"code\""), entity);
+        }
+    }
+
     @Test
     @DisplayName("one table the model names for two lists is said, and builds as it did before")
     public void askedFor() throws Exception {
