@@ -219,6 +219,7 @@ public final class RulesGenRunner {
             if (!java.nio.file.Files.isDirectory(sources)) continue;
             try (java.util.stream.Stream<java.nio.file.Path> all = java.nio.file.Files.walk(sources)) {
                 java.nio.file.Path one = all.filter(p -> p.toString().endsWith(".java") && twoXClass(p.toFile()))
+                        .sorted()
                         .findFirst()
                         .orElse(null);
                 if (one != null) return sources.relativize(one).toString().replace('\\', '/');

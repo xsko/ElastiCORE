@@ -17,6 +17,8 @@
 - Why: tests that passed on Windows and on a slow machine failed on CI. A folder's files come in the file system's order, and two migrations written within one second have one version.
 - Now `ListingOrderTest` reads the sources and the tests of every module: a file taken out of a listing by its place - the first, the last, a list compared with another - has it sorted before.
   `CheckedRun` gives each run a second of its own; a test that sets `elasticore.ddl.now` has the time it says.
+- It found one place in the generator: the build that stops for code 2.x generated names one file of it, and which one was the file system's to say. Now it is the first by its path
+  (`RulesGenRunner`).
 
 #### At night
 - `ModuleLivesTest`: a project of three modules lived twice, once with modules left out of some builds; the two have to end the same.
