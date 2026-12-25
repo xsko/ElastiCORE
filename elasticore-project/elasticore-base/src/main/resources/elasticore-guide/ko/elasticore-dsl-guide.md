@@ -1006,15 +1006,15 @@ stock.setOnHand(stock.getOnHand().minus(qty));   // 모자라면 422
 - 3.0 규칙 엔진(elcore3) 전용입니다. 2.x 생성기에는 변환기가 붙지 않습니다.
 
 ### 컬렉션/배열 타입
-> **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 값 컬렉션(`List<String>`, `int[]`, `string[]`), `Map`, `HashMap` - `mappedBy` 가 있는 엔티티 컬렉션만 (빌드 중단)
+> **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 값 컬렉션(`List<String>`, `int[]`, `string[]`), `HashMap` - `mappedBy` 가 있는 엔티티 컬렉션만 (빌드 중단). Kotlin 의 `HashMap` (빌드 중단)
 
 | DSL 타입 | Java 타입 | 비고 |
 |---------|----------|------|
 | `List<T>` | `List<T>` | Collection |
-| `Set<T>` | `Set<T>` | Collection |
-| `Map<K,V>` | `Map<K,V>` | Map |
-| `HashMap` | `java.util.HashMap` | HashMap 직접 사용 |
+| `HashMap` | `java.util.HashMap` | Java 전용, 타입 인자 없이 씀. JPA 에서는 생성 DDL 에 컬럼이 없고, 빌드가 그렇다고 알려 줌 |
 | `int[]` / `string[]` | Array | 배열 타입 (`Integer[]`, `String[]`). `long[]`·`double[]`·`boolean[]` 은 3.0.261117-rc17 부터 (3.0 규칙 엔진) |
+
+DSL 에는 `Set` 과 `Map` 이 없습니다. 엔티티에 그런 필드가 있으면 빌드가 그 줄에서 멈추고 무엇을 쓸지 알려 줍니다: 집합은 `List<T>`, 맵은 키와 값을 가진 값 객체의 목록. DTO 에서는 필드를 빼고 경고합니다. DTO 에는 Java 클래스를 전체 이름으로 쓸 수 있습니다 (`model: java.util.Map`).
 
 DTO 의 값 목록 필드 - `List<Long>`, `List<String>`, DSL 단어로 `List<long>`, `List<string>` - 는 3.0.261117-rc17 부터 3.0 코드에서 그 값 타입의 `List` 입니다 (Java, Kotlin. TypeScript 는 `number[]`, `string[]`). 2.x 와 2.x 호환 출력은 DTO 에서 빼고, 빌드가 그렇다고 알려 줍니다. 아무도 모르는 타입의 목록(`List<Strng>`)도 경고합니다.
 

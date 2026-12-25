@@ -164,7 +164,7 @@ wrote. Otherwise drop the column. A search or a `@unique` on such a field stops 
 
 **Who:** a field whose type is an enumeration with `@column`, `@col` or `@db`: `role: UserRole @column(ROLE_CD)`. Under JPA
 (Java or Kotlin, any architecture) with any of the three; under MyBatis with `@db`, as it read `@column` and `@col` already. The
-same for a field of a type the DSL does not have (`Map<String,Object>`, `List<String>`), of an `@abstract` parent, and of an
+same for a list of values (`List<String>`) and a field of a type the DSL does not have, of an `@abstract` parent, and of an
 `@embeddable`. **What you see:** the column is the one you named, `role_cd`; 3.0, like 2.x, left the name out without a word and
 kept the field in `role`. The entity or `orm.xml`, the mapper XML, the DDL and `schema.yml` say the new name, and an `@Index` that
 named the old column names the new one. Under `@embedded(prefix)` nothing changes: `prefix_role`.

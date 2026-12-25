@@ -2603,6 +2603,7 @@ public final class RulesGenRunner {
                 if (!typescript)
                     CascadeToOne.sayUnread(model, shapes(io.elasticore.base.model.pub.rules.ReferencesById.class));
                 if (!typescript) LanguageWords.checked(model, kotlin);
+                if (!typescript) CollectionTypes.checked(model, models, kotlin);
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);
                 SpecFactory.prepareEncrypt(model);

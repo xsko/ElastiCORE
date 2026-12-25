@@ -138,9 +138,23 @@ public enum BaseFieldType {
             case "offsetdatetime":
             case "zoneddatetime":
                 return "timestamp";
+            case "set":
+                return "List<T>";
+            case "map":
+            case "hashmap":
+                return "a list of a value object that has the key and the value (List<Entry>), or java.util.Map by its"
+                        + " full name in a DTO,";
             default:
                 return null;
         }
+    }
+
+    /**
+     * Whether a type is a collection the DSL does not have, by its short name: Set, Map, HashMap&lt;K,V&gt;. HashMap alone it
+     * has, as java.util.HashMap.
+     */
+    public static boolean collectionItLacks(String type) {
+        return type != null && type.trim().matches("(Set|Map|HashMap)(<.*)?");
     }
 
     /** The unresolved-type warning's ending: what to write instead, or nothing. */

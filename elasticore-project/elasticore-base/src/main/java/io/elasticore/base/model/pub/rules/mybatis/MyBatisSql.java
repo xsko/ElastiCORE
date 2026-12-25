@@ -682,7 +682,9 @@ public final class MyBatisSql {
                 out.add(f.name() + ": @joinBy(" + f.dslValueAny("joinby", "joinfield")
                         + ") names no value field of " + e.getName() + " that holds the key");
             } else if (!f.isEntityRef() && !isEnum(e, f) && !f.hasDsl("formula") && "OTHER".equals(jdbcType(e, f))) {
-                out.add(f.name() + ": type " + f.typeName());
+                // A collection no store has is said with what to write (CollectionTypes).
+                if (!io.elasticore.base.model.entity.BaseFieldType.collectionItLacks(f.typeName()))
+                    out.add(f.name() + ": type " + f.typeName());
             } else if ((createdDate(f) || lastModifiedDate(f)) && nowType(f) == null) {
                 out.add(f.name() + ": a time stamp of type " + f.typeName());
             } else if (f != pk

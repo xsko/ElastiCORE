@@ -163,8 +163,8 @@ ALTER TABLE stop DROP COLUMN spot_dtype;                       -- 함께 있던 
 ### enum 필드의 @column (@column on an enumeration field)
 
 **누구:** 타입이 enum 인 필드에 `@column`, `@col`, `@db` 를 적은 경우: `role: UserRole @column(ROLE_CD)`. JPA(Java·Kotlin,
-모든 아키텍처)는 셋 다, MyBatis 는 `@db` 만 해당합니다(`@column` 과 `@col` 은 이미 읽었습니다). DSL 에 없는 타입의
-필드(`Map<String,Object>`, `List<String>`), `@abstract` 부모의 필드, `@embeddable` 의 필드도
+모든 아키텍처)는 셋 다, MyBatis 는 `@db` 만 해당합니다(`@column` 과 `@col` 은 이미 읽었습니다). 값 목록
+(`List<String>`)과 DSL 에 없는 타입의 필드, `@abstract` 부모의 필드, `@embeddable` 의 필드도
 같습니다. **보이는 것:** 컬럼이 적은 이름대로 `role_cd` 가 됩니다. 3.0 은 2.x 처럼 이 이름을 알림 없이 빼고
 `role` 에 저장했습니다. 엔티티나 `orm.xml`, 매퍼 XML, DDL, `schema.yml` 에 새 이름이 나오고, 옛 컬럼을 적은 `@Index` 는
 새 컬럼을 가리킵니다. `@embedded(prefix)` 로 넣은 값은 그대로 `prefix_role` 입니다.
