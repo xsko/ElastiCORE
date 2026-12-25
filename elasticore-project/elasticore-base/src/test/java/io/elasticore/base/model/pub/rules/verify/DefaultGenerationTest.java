@@ -373,9 +373,58 @@ public class DefaultGenerationTest {
         File project = project(null);
         List<String> roots = new ArrayList<String>();
         roots.add(project.getAbsolutePath());
-        assertNull(RulesGenRunner.twoXGenerated(roots));
+        assertNull(RulesGenRunner.twoXGenerated(roots, project));
         twoXFile(project);
-        assertEquals("io/acme/dgshop/entity/Legacy.java", RulesGenRunner.twoXGenerated(roots));
+        assertEquals("io/acme/dgshop/entity/Legacy.java", RulesGenRunner.twoXGenerated(roots, project));
+    }
+
+    @Test
+    public void theCode2xGeneratesIsKnownUnderAStampOf3xToo() throws Exception {
+        // output = 'v2' of a 3.x release: the class is 2.x's, the stamp says _V3.1.
+        File project = project(null);
+        run(project, "elasticore.rules.v2");
+        List<String> roots = new ArrayList<String>();
+        roots.add(project.getAbsolutePath());
+        String note = new String(Files.readAllBytes(find(project, "Note.java")), StandardCharsets.UTF_8);
+        assertTrue(note.startsWith("//ecd:") && note.contains("_V" + io.elasticore.base.Version.MAJOR), note);
+        assertNotNull(RulesGenRunner.twoXGenerated(roots, project));
+        // So the default does not rewrite it, a clean build before or not.
+        Files.delete(new File(project, "build/elasticore/server.mode").toPath());
+        System.clearProperty("elasticore.rules.v2");
+        System.setProperty("elasticore.base.path", project.getAbsolutePath());
+        assertEquals(1, RulesGenRunner.run(new String[0]));
+        assertEquals(note, new String(Files.readAllBytes(find(project, "Note.java")), StandardCharsets.UTF_8));
+
+        // A project that has moved has a merge base: a file of the 2.x code left in it says nothing any more.
+        File base = new File(project, GeneratedCache.PATH);
+        assertTrue(base.getParentFile().mkdirs());
+        Files.write(new File(base.getParentFile(), GeneratedCache.ATTRIBUTES).toPath(), new byte[0]);
+        assertNull(RulesGenRunner.twoXGenerated(roots, project));
+    }
+
+    @Test
+    public void theStamped30CodeIsNotTakenFor2xs() throws Exception {
+        // The 3.0 code without merging is stamped too - and its dbms port has the comment 2.x writes.
+        File project = project(null);
+        File port = new File(project, "src/main/resources/blueprint/dgshop/port/find.yml");
+        assertTrue(port.getParentFile().mkdirs());
+        Files.write(
+                port.toPath(),
+                ("port:\n  FindPort:\n    meta: dbms\n    methods:\n      count:\n        meta: method\n"
+                                + "        return: long\n        query: select count(*) from note\n        nativeQuery: true\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.merge", "false");
+        try {
+            run(project, "elasticore.rules.v3");
+        } finally {
+            System.clearProperty("elasticore.merge");
+        }
+        String written = new String(Files.readAllBytes(find(project, "FindPort.java")), StandardCharsets.UTF_8);
+        assertTrue(written.startsWith("//ecd:"), written);
+        assertTrue(written.contains("Modify this code only as specified in the ElastiCORE guidelines"), written);
+        List<String> roots = new ArrayList<String>();
+        roots.add(project.getAbsolutePath());
+        assertNull(RulesGenRunner.twoXGenerated(roots, project));
     }
 
     // ---- helpers ------------------------------------------------------------------------

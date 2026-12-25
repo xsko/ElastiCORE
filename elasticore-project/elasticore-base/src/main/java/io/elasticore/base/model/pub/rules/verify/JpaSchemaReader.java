@@ -157,6 +157,14 @@ public final class JpaSchemaReader {
 
     // ---- reading -------------------------------------------------------------------
 
+    private java.util.Set<File> left = new java.util.HashSet<File>();
+
+    /** The files that are not read, by their canonical paths. */
+    JpaSchemaReader without(java.util.Set<File> files) {
+        this.left = files;
+        return this;
+    }
+
     /** Reads every .java and .kt under the given source roots. */
     public JpaSchemaReader read(List<File> roots) {
         StaticJavaParser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17);
@@ -167,6 +175,7 @@ public final class JpaSchemaReader {
             collect(root, files);
             for (File f : files) {
                 try {
+                    if (!left.isEmpty() && left.contains(f.getCanonicalFile())) continue;
                     String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
                     if (!text.contains("jakarta.persistence") && !text.contains("javax.persistence")
                             && !text.contains("AttributeConverter") && !text.contains("enum ")) continue;
@@ -208,6 +217,11 @@ public final class JpaSchemaReader {
                     if (x.getTagName().equals("table")) c.annos.add(tableAnno(x));
                     if (x.getTagName().equals("inheritance")) c.annos.add(anno("Inheritance", "strategy", "InheritanceType." + x.getAttribute("strategy")));
                     if (x.getTagName().equals("discriminator-column")) c.annos.add(columnAnno("DiscriminatorColumn", x));
+                    if (x.getTagName().equals("discriminator-value"))
+                        c.annos.add(anno(
+                                "DiscriminatorValue",
+                                "value",
+                                x.getTextContent().trim()));
                     if (!x.getTagName().equals("attributes")) continue;
                     for (org.w3c.dom.Element a : children(x)) attribute(c, a);
                 }
@@ -592,16 +606,21 @@ public final class JpaSchemaReader {
             boolean perClass = root != c && "TABLE_PER_CLASS".equals(strategy(root));
             if (root != c && !joined && !perClass) {
                 // SINGLE_TABLE: the subclass's columns join its root's table, all of them nullable.
-                Table rootTable = s.table(new Table(tableName(root), source(root)));
+                Table rootTable =
+                        s.table(new Table(tableName(root), source(root))).of(root.simple);
+                tell(root, c, rootTable);
                 List<Mapped> own = columnsOf(c);
                 for (Mapped m : own) addTo(rootTable, m.column.nullable(true), m);
+                read(c, own, rootTable);
                 joinTables(c, rootTable, s);
                 indexes(c, rootTable);
                 elementCollections(c, rootTable, s);
                 if (audited(c)) {
                     // Envers keeps the whole hierarchy in the root's audit table too.
                     audited = true;
-                    Table at = s.table(new Table(auditName(rootTable.name), rootTable.source + " (audit)"));
+                    Table at = s.table(new Table(auditName(rootTable.name), rootTable.source + " (audit)"))
+                            .of(root.simple);
+                    tell(root, c, at);
                     for (Mapped m : own) if (m.audited) at.column(m.column.nullable(true).identity(false));
                 }
                 continue;
@@ -610,7 +629,7 @@ public final class JpaSchemaReader {
                 sequences(c, s);
                 continue;
             }
-            Table t = s.table(new Table(tableName(c), source(c)));
+            Table t = s.table(new Table(tableName(c), source(c))).of(c.simple);
             List<Mapped> cols = new ArrayList<Mapped>();
             if (perClass) {
                 // TABLE_PER_CLASS: a table of its own, with every column of the entities above it.
@@ -624,6 +643,7 @@ public final class JpaSchemaReader {
                 addTo(t, m.column, m);
                 if (m.key) pk.add(m.column.name);
             }
+            read(c, cols, t);
             if (joined) {
                 // JOINED: the subclass's key is its root's, and points at the table of the entity it extends.
                 pk.clear();
@@ -637,10 +657,11 @@ public final class JpaSchemaReader {
             Column discriminator = null;
             if (hasSubclasses(c) && !"JOINED".equals(strategy(c)) && !"TABLE_PER_CLASS".equals(strategy(c))) {
                 OrmMapping.Anno dc = c.anno("DiscriminatorColumn");
-                String name = dc == null ? "dtype" : physical(text(dc.arg("name"), "dtype"));
+                String name = discriminatorOf(c);
                 int len = dc == null ? 31 : num(dc.arg("length"), 31);
                 discriminator = Column.of(name, ColumnType.TEXT).length(len).nullable(false);
                 t.column(discriminator);
+                tell(c, c, t);
             }
             t.primaryKey(pk);
             joinTables(c, t, s);
@@ -656,6 +677,25 @@ public final class JpaSchemaReader {
         return s;
     }
 
+    private static void read(JClass c, List<Mapped> columns, Table t) {
+        for (Mapped m : columns) if (m.field != null) t.read(c.simple, m.field, m.column.name);
+    }
+
+    private String discriminatorOf(JClass root) {
+        OrmMapping.Anno dc = root.anno("DiscriminatorColumn");
+        return dc == null ? "dtype" : physical(text(dc.arg("name"), "dtype"));
+    }
+
+    /** What the rows of an entity have in the discriminator of the table: its value, or the entity's name. */
+    private void tell(JClass root, JClass c, Table t) {
+        OrmMapping.Anno dc = root.anno("DiscriminatorColumn");
+        OrmMapping.Anno dv = c.anno("DiscriminatorValue");
+        String value = dv == null ? entityName(c) : text(dv.arg("value"), entityName(c));
+        boolean number =
+                dc != null && String.valueOf(dc.arg("discriminatorType")).endsWith("INTEGER");
+        t.rows(discriminatorOf(root), c.simple, number ? value : "'" + value.replace("'", "''") + "'");
+    }
+
     /** An abstract class under TABLE_PER_CLASS has no rows of its own, and Hibernate makes no table for it. */
     private boolean noTableOfItsOwn(JClass c) {
         return c.isAbstract && "TABLE_PER_CLASS".equals(strategy(inheritanceRoot(c)));
@@ -669,6 +709,14 @@ public final class JpaSchemaReader {
         final String fkColumn;
         final String attribute;
         final boolean audited;
+
+        /** The field, of the class or of the value object it holds. */
+        String field;
+
+        Mapped of(String field) {
+            this.field = field;
+            return this;
+        }
 
         Mapped(Column column, boolean key, String fkTable, String fkColumn, String attribute, boolean audited) {
             this.column = column;
@@ -783,7 +831,8 @@ public final class JpaSchemaReader {
                         String name = names.containsKey(p.name) ? physical(names.get(p.name)) : m.column.name;
                         Column col = m.column.named(name);
                         if (!required && !explicit) col = col.nullable(true);
-                        out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited));
+                        out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited)
+                                .of(m.field));
                     }
                 }
             }
@@ -800,7 +849,7 @@ public final class JpaSchemaReader {
         c = c.nullable(!required).comment(comment(f));
         OrmMapping.Anno gv = f.anno("GeneratedValue");
         if (key && gv != null && String.valueOf(gv.arg("strategy")).endsWith("IDENTITY")) c = c.identity(true);
-        out.add(new Mapped(c, key, null, null, name, audited));
+        out.add(new Mapped(c, key, null, null, name, audited).of(f.name));
         return out;
     }
 
@@ -1155,7 +1204,8 @@ public final class JpaSchemaReader {
      * of the revision is said once, in the root's.
      */
     private void audit(JClass c, JClass joinedParent, Table t, Column discriminator, Schema s) {
-        Table at = s.table(new Table(auditName(t.name), t.source + " (audit)"));
+        Table at = s.table(new Table(auditName(t.name), t.source + " (audit)")).of(c.simple);
+        if (discriminator != null) tell(c, c, at);
         String rev = physical(revisionField);
         at.column(Column.of(rev, ColumnType.INTEGER).nullable(false));
         if (joinedParent == null) at.column(Column.of(physical(revisionTypeField), ColumnType.TINYINT));
@@ -1199,7 +1249,7 @@ public final class JpaSchemaReader {
                 OrmMapping.Anno ct = f.anno("CollectionTable");
                 String name = ct != null && ct.arg("name") != null ? physical(text(ct.arg("name"), null))
                         : physical(entityName(c) + "_" + f.name);
-                Table t = s.table(new Table(name, source(c) + "." + f.name));
+                Table t = s.table(new Table(name, source(c) + "." + f.name)).of(c.simple);
                 List<String> key = new ArrayList<String>();
                 List<Mapped> ownerKeys = keyColumns(c);
                 Object jc = ct == null ? null : ct.arg("joinColumns");
@@ -1252,7 +1302,7 @@ public final class JpaSchemaReader {
 
     /** Envers' audit table of a join or collection table: every column, the revision and its type, keyed by all but the type. */
     private void auditCollection(Table t, Schema s) {
-        Table at = s.table(new Table(auditName(t.name), t.source + " (audit)"));
+        Table at = s.table(new Table(auditName(t.name), t.source + " (audit)")).of(t.entity());
         at.column(Column.of(physical(revisionField), ColumnType.INTEGER).nullable(false));
         for (Column col : t.columns()) at.column(col.nullable(false));
         at.column(Column.of(physical(revisionTypeField), ColumnType.TINYINT));

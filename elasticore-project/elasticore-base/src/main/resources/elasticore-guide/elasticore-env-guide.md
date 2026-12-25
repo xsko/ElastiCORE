@@ -350,7 +350,7 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
   `elasticore.mybatis.database-id=false` - the generated mappers then page with `LIMIT/OFFSET`.
 - **Write**: insert (the DB-generated key is returned), update of all columns (except `@updatable(false)` columns - they keep the first value), and
   delete by key. With `@jpa:Version`, the same UPDATE compares the version and adds 1 - a stale version gives 409.
-- **enum**: stored with the same value as JPA (the code `N` with `@db(code)`, otherwise the name). Both ways can read the same table.
+- **enum**: with `@db(code)` stored as the code (`N`), as in JPA, so both ways can read the same table. Without it MyBatis stores the constant's name, and JPA does with `@jpa:Enumerated(STRING)` only - otherwise its position (0, 1, ...).
 - **Money, Quantity**: `money(10.2)` is an amount (DECIMAL) and `quantity` is a count (INTEGER), one column each - the same values as the JPA converter.
   The XML uses `MoneyTypeHandler` and `QuantityTypeHandler` of the runtime library by name.
 - **Value object (`@embeddable` + `@Embedded`)**: its fields are columns of the row (each with its own column name as in JPA; with `@embedded(work)` the name is prefixed,
@@ -377,7 +377,7 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
   (hexagonal creates the two by itself).
 
 - **The other side of a 1:1 relation** (`customer: Customer @OneToOne(mappedBy="vipProfile")`): the key is only on the other row (`Customer.vipProfile`),
-  and this side joins through that column and only reads (one column, as in JPA).
+  and this side joins through that column and only reads (one column, as in JPA). That column has a unique index, as in JPA (3.1.0).
 - **`@abstract` parent (`@extend(AuditEntity)`)**: the parent's fields are columns of the row (the `@MappedSuperclass` of JPA). A parent that
   collects audit fields has this shape. A parent that is not `@abstract` (table inheritance) is refused. Since: 3.0.261030-rc6
 
@@ -524,7 +524,7 @@ as in JPA. Only the storage side differs; the project declares `spring-boot-star
 
 | File | Content |
 |---|---|
-| `<Entity>.java` | `@Document(collection = "<table name>")`, `@Id`, `@Version`, `@CreatedDate`..., `@Indexed(unique = true, sparse = true)` for `@unique`, `@CompoundIndex` for `@index`, `@Field` only for a named `@column` |
+| `<Entity>.java` | `@Document(collection = "<table name>")`, `@Id`, `@Version`, `@CreatedDate`..., `@Indexed(unique = true, sparse = true)` for `@unique` (not for the key of a `@OneToOne`), `@CompoundIndex` for `@index`, `@Field` only for a named `@column` |
 | `<Entity>Repository.java` | `extends MongoRepository<Entity, Id>`, and the search: `criteria(searchDTO, owner)`, `hasCondition`, `sort` (only `SORT_FIELDS`) |
 | `<Entity>CoreService.java` | The **same method names and signatures** as the JPA version, over the repository and `MongoTemplate` (a search is a `Query` of the Criteria, paged) |
 
@@ -1904,6 +1904,7 @@ Dependencies: `spring-boot-starter-flyway` (Boot 4; for Boot 3 it is `org.flyway
 | Length or precision increased | `ALTER COLUMN` - the syntax differs per DB (Oracle `MODIFY`; SQL Server drops the index briefly and recreates it) |
 | Required -> optional | `DROP NOT NULL` |
 | Relation, `@unique`, `@Index` added/removed | Foreign key or index added/removed |
+| `@column` on enumeration fields, the first time a history has one: with the upgrade to 3.1.0, or later | Their columns are renamed and keep the values, once. From then on it is as the `@column` of any other field changed: a new column, the old one for **review** - move the values, or write the rename yourself instead. Two fields that change names with each other leave the same columns: nothing is written, and each reads the other's values |
 | An `@Index` name another table now takes (the table renamed, a `table.prefix` added, the index moved) | The old table's index of that name is dropped first (`drop index uk_coverage_product_code of coverage - jp_coverage takes its name`), then made on the new table: PostgreSQL, Oracle and H2 hold an index name once per schema. It drops an index, not rows; the old table's `DROP TABLE` still waits for review (since 3.0.261125) |
 | Field or entity removed, type changed or narrowed, optional -> required, key changed | **Review**: as a comment at the end of the file - what can lose data or fail on existing rows |
 | `oracleVersion` set to 23 or later (or unset again) over Oracle tables | Oracle only, **review**: each boolean column copied into a new one of the other type, which takes its place (above) |

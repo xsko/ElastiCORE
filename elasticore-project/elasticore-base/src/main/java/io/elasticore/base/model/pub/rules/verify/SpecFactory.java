@@ -2770,7 +2770,10 @@ public final class SpecFactory {
         return false;
     }
 
-    /** A search field of a search DTO that reaches an encrypted field through a relation: @ref(a.b) or words. */
+    /**
+     * A search field of a search DTO that reads an encrypted column as text: words over the entity's own field or its
+     * blind index, and @ref(a.b) or words through a relation.
+     */
     private static void encryptedPathsChecked(
             Field f, String domainId, String dtoName, Entity entity, ECoreModel model) {
         java.util.List<String> paths = new java.util.ArrayList<String>();
@@ -2778,7 +2781,20 @@ public final class SpecFactory {
         if (ref != null) paths.add(ref);
         String search = f.getAnnotationValue("search", "s", "srch", "filter", "searchable");
         if (search != null && search.trim().regionMatches(true, 0, "words:", 0, 6)) {
-            for (String p : search.trim().substring(6).split(",", -1)) paths.add(p.trim());
+            for (String p : search.trim().substring(6).split(",", -1)) {
+                paths.add(p.trim());
+                Object own = entity == null ? null : entity.getAllFieldListMap().get(p.trim());
+                if (!(own instanceof Field)
+                        || !((Field) own)
+                                .hasAnnotation(
+                                        io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT,
+                                        io.elasticore.base.model.pub.rules.base.EncryptRules.INDEX_OF)) continue;
+                io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                        "[%s] %s.%s: @search(words:...) looks in %s, which is encrypted - a word is a part of the text,"
+                                + " and an encrypted column is found by equality only; leave it out of the words, and"
+                                + " search it by its own @search(eq)",
+                        domainId, dtoName, f.getName(), p.trim()));
+            }
         }
         for (String path : paths) {
             String encrypted = encryptedOnPath(entity, path, model);

@@ -286,7 +286,7 @@ YAML 이 다르게 읽기 때문입니다. 자세한 이유는 annotation guide 
 | `@OneToMany(mappedBy="field")` | 키를 가진 상대편 필드. schema.yml 은 이를 `@relation(mappedBy="field")` 로 보여 주지만 DSL 은 읽지 않음 |
 | `@fetchjoin` | JOIN FETCH 자동 적용 (N+1 방지) |
 | `@notaudited` | 감사 제외 |
-| `@Column(name="col", length=n)` | JPA 컬럼 매핑 |
+| `@column(name)` | 컬럼 이름 (`@col`, `@db` 도 같음) - enum 필드는 3.1.0 부터. 이름만 정하며, 나머지는 `@unique`, `!`, `string(n)` 으로 적습니다 |
 | `@env:annotationName` | env.yml 정의 어노테이션 참조 |
 
 ### 관계 어노테이션

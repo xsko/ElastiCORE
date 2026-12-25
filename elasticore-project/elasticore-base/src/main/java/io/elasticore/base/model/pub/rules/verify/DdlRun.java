@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules.verify;
 
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
+import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import io.elasticore.base.model.pub.rules.schema.Schema;
@@ -108,6 +109,20 @@ final class DdlRun {
 
     void names(PhysicalNames given) {
         this.names = given;
+    }
+
+    /** The columns the generator calls otherwise since 3.1 (NamedColumns): a migration renames them. */
+    private List<ColumnRename> renamed = new ArrayList<ColumnRename>();
+
+    void renamed(List<ColumnRename> columns) {
+        this.renamed = columns;
+    }
+
+    /** The sources that go with this run: no table is read off them. */
+    private Set<File> going = new java.util.HashSet<File>();
+
+    void without(Set<File> sources) {
+        this.going = sources;
     }
 
     private boolean upperCase() {
@@ -230,7 +245,7 @@ final class DdlRun {
                 }
             }
             dropForeignKeysLeaving(schema, g);
-            if (!sourcesRead(schema, g)) continue;
+            if (!sourcesRead(schema, g) || !classesNamed(schema, g)) continue;
             if (schema.isEmpty() || !commentsFit(schema, g)) continue;
             if (erdDir != null) writeErd(g, en.getKey().isEmpty() ? erdName : g.name, schema, domains);
             else write(g, schema);
@@ -344,7 +359,11 @@ final class DdlRun {
         if (reader != null) return reader;
         List<File> resources = new ArrayList<File>();
         for (String d : new LinkedHashSet<String>(sourceRoots)) resources.add(new File(d, "src/main/resources"));
-        reader = new JpaSchemaReader().forOracle(oracle).readSettings(resources).read(roots());
+        reader = new JpaSchemaReader()
+                .forOracle(oracle)
+                .readSettings(resources)
+                .without(going)
+                .read(roots());
         // A domain mapped in XML (mapping: xml) says it in orm.xml, which Hibernate reads too.
         for (String d : new LinkedHashSet<String>(sourceRoots)) {
             reader.readOrmXml(new File(d, "src/main/resources/META-INF/orm.xml"));
@@ -466,6 +485,29 @@ final class DdlRun {
                 "[elcore3] ddl: the tables are read off the generated entity sources, and %s - run elcore3 first;"
                         + " nothing was written for %s",
                 String.join("; ", why), g.name));
+        return false;
+    }
+
+    /** The fields of the group whose classes have the column of before: {@code Member.role}. */
+    private final Set<String> behind = new java.util.TreeSet<String>();
+
+    /**
+     * Marks where the enumerations' values were and are (ColumnRename). elcoreDdl as the first run after the upgrade reads
+     * classes that have them where they were: a migration by the model's names would be for others, so none is written.
+     */
+    private boolean classesNamed(Schema schema, Group g) {
+        behind.clear();
+        for (ColumnRename r : renamed) {
+            for (Table t : schema.tables()) {
+                if (r.mark(t)) behind.add(r.toString());
+            }
+        }
+        schema.enumColumnsAsMarked();
+        if (behind.isEmpty() || !Boolean.getBoolean("elasticore.ddl.only")) return true;
+        problems.add(String.format(
+                "[elcore3] ddl: the tables are read off the generated entity sources, and those of %s have the column of"
+                        + " before 3.1 - run elcore3 first; nothing was written for %s",
+                String.join(", ", behind), g.name));
         return false;
     }
 
@@ -617,6 +659,14 @@ final class DdlRun {
                         relative(stateFile), e.getMessage()));
                 return;
             }
+            if (schema.enumColumns() && !state.enumColumns() && !behind.isEmpty()) {
+                messages.add(String.format(
+                        "[elcore3] ddl: %s stayed in the column of before 3.1, since the class says so (an edit of yours?),"
+                                + " and this migration, which gives the others their names, is written once - rename it"
+                                + " yourself when the class changes",
+                        String.join(", ", behind)));
+            }
+            schema.enumColumnsAsIn(state);
             if (!columnsRead(schema, state, stateFile, g)) return;
             if (!namesKept(schema, state, stateFile, g)) return;
         }
@@ -889,6 +939,11 @@ final class DdlRun {
         Set<String> out = new LinkedHashSet<String>();
         for (Database d : dbs) out.add(d.id);
         return out;
+    }
+
+    /** The state of the migrations of a schema: the project's ("db") or a separate domain's ("db/{domain}"). */
+    static File stateFile(String root, String dir) {
+        return new File(root, "src/main/resources/" + dir + "/migration/schema-state.json");
     }
 
     private String relative(File f) {

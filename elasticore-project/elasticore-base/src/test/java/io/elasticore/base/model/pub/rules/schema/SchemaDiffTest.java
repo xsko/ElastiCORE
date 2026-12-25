@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class SchemaDiffTest {
 
     private static Schema of(Column... columns) {
-        Table t = new Table("item", "Item");
+        Table t = new Table("item", "Shop.Item").of("Item");
         t.column(Column.of("item_id", ColumnType.BIGINT).nullable(false));
         for (Column c : columns) t.column(c);
         t.primaryKey("item_id");
@@ -22,10 +22,387 @@ public class SchemaDiffTest {
         return s;
     }
 
+    /** The model's tables marked with the columns called otherwise, as a run marks them. */
+    private static List<SchemaDiff.Change> between(Schema before, Schema after, List<ColumnRename> renamed) {
+        return SchemaDiff.between(before, marked(after, renamed));
+    }
+
     private static SchemaDiff.Change only(Schema before, Schema after) {
         List<SchemaDiff.Change> changes = SchemaDiff.between(before, after);
         assertEquals(1, changes.size(), changes.toString());
         return changes.get(0);
+    }
+
+    private static ColumnRename rename(String was, String now) {
+        return new ColumnRename("Item", was, was, now, Collections.singletonList("Item"));
+    }
+
+    /** The table that says it is the entity's, whatever its name and its source; an entity may be named in lower case. */
+    @Test
+    public void aColumnIsRenamedInTheTablesOfItsEntities() {
+        for (String entity : new String[] {"Item", "item", "Other", null}) {
+            boolean its = "Item".equals(entity) || "item".equals(entity);
+            List<ColumnRename> renamed = Collections.singletonList(new ColumnRename(
+                    its ? entity : "Item",
+                    "grade",
+                    "grade",
+                    "grade_cd",
+                    Collections.singletonList(its ? entity : "Item")));
+            assertEquals(
+                    its ? "item.grade is now called grade_cd" : "column item.grade_cd",
+                    between(from(entity, "grade"), from(entity, "grade_cd"), renamed)
+                            .get(0)
+                            .description);
+            // letterCase = 'upper': the migration's names, not the state's.
+            assertEquals(
+                    its ? "ITEM.GRADE is now called GRADE_CD" : "column ITEM.GRADE_CD",
+                    SchemaDiff.between(
+                                    from(entity, "grade").upperCase(),
+                                    marked(from(entity, "grade_cd"), renamed).upperCase())
+                            .get(0)
+                            .description);
+        }
+    }
+
+    private static Schema from(String entity, String column) {
+        Table t = new Table("item", "io.acme.item").of(entity);
+        t.column(Column.of("item_id", ColumnType.BIGINT).nullable(false));
+        t.column(Column.of(column, ColumnType.TEXT).length(3));
+        t.primaryKey("item_id");
+        Schema s = new Schema();
+        s.table(t);
+        return s;
+    }
+
+    /** A code of another length is a change behind the rename; another kind of value may be a field's that is gone. */
+    @Test
+    public void aColumnThatDoesNotFitIsNotRenamed() {
+        List<ColumnRename> renamed = Collections.singletonList(rename("role", "role_cd"));
+        Column now = code("role_cd").nullable(true);
+        List<SchemaDiff.Change> changes =
+                between(of(Column.of("role", ColumnType.TEXT).length(2)), of(now), renamed);
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE item RENAME COLUMN role TO role_cd",
+                        "ALTER TABLE item ALTER COLUMN role_cd TYPE VARCHAR(3)"),
+                sql(changes, Database.POSTGRESQL));
+        changes = between(of(Column.of("role", ColumnType.TEXT).length(10)), of(now), renamed);
+        assertEquals(2, changes.size(), changes.toString());
+        assertEquals("item.role is now called role_cd", changes.get(0).description);
+        assertTrue(changes.get(1).description.contains("narrows or changes the type"), changes.get(1).description);
+        assertFalse(changes.get(1).safe);
+        // A chain whose codes got longer: each behind its own.
+        changes = between(
+                of(
+                        Column.of("role", ColumnType.TEXT).length(2),
+                        Column.of("rank", ColumnType.TEXT).length(2)),
+                of(code("rank").nullable(true), code("rank_cd").nullable(true)),
+                java.util.Arrays.asList(rename("role", "rank"), rename("rank", "rank_cd")));
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE item RENAME COLUMN rank TO rank_cd",
+                        "ALTER TABLE item RENAME COLUMN role TO rank",
+                        "ALTER TABLE item ALTER COLUMN rank TYPE VARCHAR(3)",
+                        "ALTER TABLE item ALTER COLUMN rank_cd TYPE VARCHAR(3)"),
+                sql(changes, Database.POSTGRESQL));
+        // A field the last build did not have: the column was another's, whatever it held.
+        changes = between(
+                of(code("role").nullable(true)),
+                of(now),
+                Collections.singletonList(rename("role", "role_cd").fresh()));
+        assertEquals("column item.role_cd", changes.get(0).description);
+        assertEquals(
+                "item.role is no longer in the model - drop it once its values are not needed",
+                changes.get(1).description);
+        for (Column gone : new Column[] {Column.of("role", ColumnType.INTEGER)}) {
+            changes = between(of(gone), of(now), renamed);
+            assertEquals(2, changes.size(), changes.toString());
+            assertEquals("column item.role_cd", changes.get(0).description);
+            assertEquals(
+                    "item.role is no longer in the model - drop it once its values are not needed: those of role_cd were kept"
+                            + " in it before 3.1, copy them first if they are",
+                    changes.get(1).description);
+            assertFalse(changes.get(1).safe);
+        }
+    }
+
+    private static Schema payments(String... columns) {
+        Schema s = of();
+        Table t = s.table("item");
+        t.column(Column.of("dtype", ColumnType.TEXT).length(31).nullable(false));
+        for (String c : columns) t.column(code(c).nullable(true));
+        t.rows("dtype", "Card", "'CARD'").rows("dtype", "Gold", "'GOLD'").rows("dtype", "Bank", "'BANK'");
+        return s;
+    }
+
+    private static ColumnRename of(String entity, String was, String now) {
+        return new ColumnRename(entity, was, was, now, java.util.Arrays.asList(entity, "Item"));
+    }
+
+    /** One table for several entities: a column others stay with is not renamed, and its values are copied. */
+    @Test
+    public void aColumnOthersStayWithIsCopied() {
+        List<ColumnRename> one = java.util.Arrays.asList(
+                of("Card", "kind", "kind_cd"), of("Gold", "kind", "kind_cd"), of("Bank", "kind", "kind"));
+        List<SchemaDiff.Change> changes = between(payments("kind"), payments("kind", "kind_cd"), one);
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE item ADD COLUMN kind_cd VARCHAR(3)",
+                        "UPDATE item SET kind_cd = kind WHERE dtype IN ('CARD', 'GOLD')"),
+                sql(changes, Database.POSTGRESQL));
+        assertEquals(
+                "EXEC('UPDATE item SET kind_cd = kind WHERE dtype IN (''CARD'', ''GOLD'')')",
+                sql(changes, Database.SQLSERVER).get(1));
+        assertEquals(
+                "UPDATE ITEM SET KIND_CD = KIND WHERE DTYPE IN ('CARD', 'GOLD')",
+                sql(
+                                SchemaDiff.between(
+                                        payments("kind").upperCase(),
+                                        marked(payments("kind", "kind_cd"), one).upperCase()),
+                                Database.ORACLE)
+                        .get(1));
+        // Made once: the state says it, also when read again. The one that stayed goes later as any other field does.
+        Schema made = Schema.fromJson(marked(payments("kind", "kind_cd"), one).toJson());
+        assertTrue(between(made, payments("kind", "kind_cd"), one).isEmpty());
+        changes = between(
+                made,
+                payments("kind_cd", "bank_kind"),
+                java.util.Arrays.asList(of("Card", "kind", "kind_cd"), of("Bank", "kind", "bank_kind")));
+        assertEquals("column item.bank_kind", changes.get(0).description);
+        assertFalse(changes.get(1).safe, changes.get(1).description);
+
+        // The other child's is a text of another length: the values of these rows fit.
+        Schema wide = of(
+                Column.of("dtype", ColumnType.TEXT).length(31).nullable(false),
+                Column.of("kind", ColumnType.TEXT).length(10));
+        Schema both = of(
+                Column.of("dtype", ColumnType.TEXT).length(31).nullable(false),
+                Column.of("kind", ColumnType.TEXT).length(10),
+                code("kind_cd").nullable(true));
+        both.table("item").rows("dtype", "Card", "'CARD'").rows("dtype", "Bank", "'BANK'");
+        assertEquals(
+                "UPDATE item SET kind_cd = kind WHERE dtype IN ('CARD')",
+                sql(
+                                between(
+                                        wide,
+                                        both,
+                                        java.util.Arrays.asList(
+                                                of("Card", "kind", "kind_cd"), of("Bank", "kind", "kind"))),
+                                Database.H2)
+                        .get(1));
+
+        // Both leave it, each for a name of its own: two copies, and the old one waits.
+        changes = between(
+                payments("kind"),
+                payments("kind_cd", "bank_kind"),
+                java.util.Arrays.asList(of("Card", "kind", "kind_cd"), of("Bank", "kind", "bank_kind")));
+        List<String> run = new java.util.ArrayList<String>();
+        for (SchemaDiff.Change c : changes) if (c.safe) run.addAll(c.sql(Database.H2));
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE item ADD COLUMN kind_cd VARCHAR(3)",
+                        "ALTER TABLE item ADD COLUMN bank_kind VARCHAR(3)",
+                        "UPDATE item SET kind_cd = kind WHERE dtype IN ('CARD')",
+                        "UPDATE item SET bank_kind = kind WHERE dtype IN ('BANK')"),
+                run);
+        assertTrue(changes.get(4).description.startsWith("item.kind is no longer in the model"), changes.toString());
+
+        // Two change places in the rows of one, and stay in those of the other: one statement reads both first.
+        changes = between(
+                payments("role", "rank"),
+                payments("role", "rank"),
+                java.util.Arrays.asList(
+                        of("Card", "role", "rank"),
+                        of("Card", "rank", "role"),
+                        of("Bank", "role", "role"),
+                        of("Bank", "rank", "rank")));
+        assertEquals(
+                Collections.singletonList("UPDATE item SET rank = role, role = rank WHERE dtype IN ('CARD')"),
+                sql(changes, Database.H2));
+
+        // A chain whose end others stay with.
+        changes = between(
+                payments("role", "rank"),
+                payments("rank", "rank_cd"),
+                java.util.Arrays.asList(
+                        of("Card", "role", "rank"), of("Card", "rank", "rank_cd"), of("Bank", "rank", "rank")));
+        run.clear();
+        for (SchemaDiff.Change c : changes) if (c.safe) run.addAll(c.sql(Database.H2));
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE item ADD COLUMN rank_cd VARCHAR(3)",
+                        "UPDATE item SET rank = role, rank_cd = rank WHERE dtype IN ('CARD')"),
+                run);
+    }
+
+    /** A unique index over rows that are there says how to find the ones it fails on. */
+    @Test
+    public void aUniqueIndexSaysWhatToLookAtFirst() {
+        Schema after = of(code("grade"));
+        after.table("item").index(new Table.Index("uk_item_grade", Collections.singletonList("grade"), true));
+        String sql = SchemaDiff.render(SchemaDiff.between(of(code("grade")), after), Database.H2, 0, "x");
+        assertTrue(
+                sql.contains("-- unique index uk_item_grade\n"
+                        + "-- It fails where rows share a value. These are the ones to look at first:\n"
+                        + "-- SELECT grade FROM item GROUP BY grade HAVING COUNT(grade) > 1;\n"
+                        + "CREATE UNIQUE INDEX uk_item_grade ON item (grade);\n"),
+                sql);
+    }
+
+    private static List<String> sql(List<SchemaDiff.Change> changes, Database db) {
+        List<String> out = new java.util.ArrayList<String>();
+        for (SchemaDiff.Change c : changes) {
+            assertTrue(c.safe, c.description);
+            out.addAll(c.sql(db));
+        }
+        return out;
+    }
+
+    private static Column code(String name) {
+        return Column.of(name, ColumnType.TEXT).length(3).nullable(false);
+    }
+
+    /** A name that goes from one column to another: the end of a chain first, two that change places over a third name. */
+    @Test
+    public void aNameGoesFromOneColumnToAnother() {
+        // role: Role @column(rank), rank: Role @column(rank_cd)
+        List<ColumnRename> chain = java.util.Arrays.asList(rename("role", "rank"), rename("rank", "rank_cd"));
+        Schema before = of(code("role"), code("rank"));
+        List<SchemaDiff.Change> changes = between(before, of(code("rank"), code("rank_cd")), chain);
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE item RENAME COLUMN rank TO rank_cd",
+                        "ALTER TABLE item RENAME COLUMN role TO rank"),
+                sql(changes, Database.POSTGRESQL));
+        // The state is another's to read: the comparison leaves it as it was.
+        assertTrue(before.table("item").column("role") != null);
+
+        // role: Role @column(rank), rank: Role @column(role)
+        List<ColumnRename> swap = java.util.Arrays.asList(rename("role", "rank"), rename("rank", "role"));
+        changes = between(of(code("role"), code("rank")), of(code("rank"), code("role")), swap);
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE item RENAME COLUMN rank TO rank_was",
+                        "ALTER TABLE item RENAME COLUMN role TO rank",
+                        "ALTER TABLE item RENAME COLUMN rank_was TO role"),
+                sql(changes, Database.ORACLE));
+        assertEquals(
+                java.util.Arrays.asList(
+                        "EXEC sp_rename 'item.rank', 'rank_was', 'COLUMN'",
+                        "EXEC sp_rename 'item.role', 'rank', 'COLUMN'",
+                        "EXEC sp_rename 'item.rank_was', 'role', 'COLUMN'"),
+                sql(changes, Database.SQLSERVER));
+        assertEquals(
+                java.util.Arrays.asList(
+                        "ALTER TABLE ITEM ALTER COLUMN RANK RENAME TO RANK_WAS",
+                        "ALTER TABLE ITEM ALTER COLUMN ROLE RENAME TO RANK",
+                        "ALTER TABLE ITEM ALTER COLUMN RANK_WAS RENAME TO ROLE"),
+                sql(
+                        SchemaDiff.between(
+                                of(code("role"), code("rank")).upperCase(),
+                                marked(of(code("rank"), code("role")), swap).upperCase()),
+                        Database.H2));
+
+        // The state the migration leaves has the same names: it says which reading they have, also when read again.
+        Schema made =
+                Schema.fromJson(marked(of(code("rank"), code("role")), swap).toJson());
+        assertTrue(between(made, of(code("rank"), code("role")), swap).isEmpty());
+        changes = between(made, of(code("rank"), code("role"), code("size").nullable(true)), swap);
+        assertEquals(1, changes.size(), changes.toString());
+        assertEquals("column item.size", changes.get(0).description);
+
+        // Three round in a circle, and a column that is in the model no more and has the name.
+        List<ColumnRename> three = java.util.Arrays.asList(rename("a", "b"), rename("b", "c"), rename("c", "a"));
+        changes = between(of(code("a"), code("b"), code("c")), of(code("a"), code("b"), code("c")), three);
+        assertEquals(4, sql(changes, Database.H2).size(), changes.toString());
+        List<ColumnRename> one = Collections.singletonList(rename("role", "rank"));
+        changes = between(of(code("role"), code("rank")), of(code("rank")), one);
+        assertEquals("item.rank gives its name to another column: rank_was", changes.get(0).description);
+        assertEquals("item.role is now called rank", changes.get(1).description);
+        assertTrue(
+                changes.get(2).description.startsWith("item.rank_was is no longer in the model"), changes.toString());
+        assertFalse(changes.get(2).safe);
+
+        // From then on a name is the DSL's to change, as any other field's: a new column, and the old one to review.
+        made = Schema.fromJson(marked(of(code("rank"), code("rank_cd")), chain).toJson());
+        for (SchemaDiff.Change c : between(
+                made,
+                of(code("rank"), code("rk")),
+                java.util.Arrays.asList(rename("role", "rank"), rename("rank", "rk")))) {
+            assertFalse(c.description.contains("now called"), c.description);
+        }
+        // The names taken back: the same columns, and nothing to run.
+        assertTrue(SchemaDiff.between(made, of(code("rank"), code("rank_cd"))).isEmpty());
+    }
+
+    private static Schema marked(Schema s, List<ColumnRename> renamed) {
+        for (ColumnRename r : renamed) for (Table t : s.tables()) r.mark(t);
+        return s.enumColumnsAsMarked();
+    }
+
+    /** An index stays on its column: one of the same words that is on another now is made again. */
+    @Test
+    public void anIndexGoesWithItsColumn() {
+        List<ColumnRename> swap = java.util.Arrays.asList(rename("role", "rank"), rename("rank", "role"));
+        Schema before = of(code("role"), code("rank"));
+        before.table("item").index(new Table.Index("ix_role", Collections.singletonList("role"), false));
+        // The model's index is on the column called role now, which is the other field's.
+        Schema after = of(code("rank"), code("role"));
+        after.table("item").index(new Table.Index("ix_role", Collections.singletonList("role"), false));
+        List<String> sql = sql(between(before, after, swap), Database.POSTGRESQL);
+        assertEquals("DROP INDEX ix_role", sql.get(3));
+        assertEquals("CREATE INDEX ix_role ON item (role)", sql.get(4));
+        // And one on the column that was renamed needs nothing.
+        after = of(code("rank"), code("role"));
+        after.table("item").index(new Table.Index("ix_role", Collections.singletonList("rank"), false));
+        assertEquals(3, sql(between(before, after, swap), Database.POSTGRESQL).size());
+    }
+
+    /** The column keeps its values, and what else changes of it is a change of its own. */
+    @Test
+    public void aColumnCalledOtherwiseIsRenamed() {
+        List<ColumnRename> renamed = Collections.singletonList(rename("grade", "grade_cd"));
+        Column was =
+                Column.of("grade", ColumnType.TEXT).length(3).nullable(false).ascii(true);
+        Column now = was.named("grade_cd").nullable(false);
+        List<SchemaDiff.Change> changes = between(of(was), of(now), renamed);
+        assertEquals(1, changes.size(), changes.toString());
+        assertTrue(changes.get(0).safe);
+        assertEquals("item.grade is now called grade_cd", changes.get(0).description);
+        assertEquals(
+                Collections.singletonList("ALTER TABLE item ALTER COLUMN grade RENAME TO grade_cd"),
+                changes.get(0).sql(Database.H2));
+        assertEquals(
+                Collections.singletonList("EXEC sp_rename 'item.grade', 'grade_cd', 'COLUMN'"),
+                changes.get(0).sql(Database.SQLSERVER));
+        for (Database db : new Database[] {Database.ORACLE, Database.POSTGRESQL}) {
+            assertEquals(
+                    Collections.singletonList("ALTER TABLE item RENAME COLUMN grade TO grade_cd"),
+                    changes.get(0).sql(db));
+        }
+
+        // Optional too: a change of its own, by the new name.
+        changes = between(of(was), of(now.nullable(true)), renamed);
+        assertEquals(2, changes.size(), changes.toString());
+        assertEquals("item.grade_cd may now be empty", changes.get(1).description);
+
+        // The old name another field has now: the column is the enumeration's all the same, and the other field's is
+        // new.
+        changes = between(of(was), of(was, now), renamed);
+        assertEquals("item.grade is now called grade_cd", changes.get(0).description);
+        assertTrue(changes.get(1).description.startsWith("column item.grade"), changes.toString());
+        // One the state has by its name; a table without it.
+        assertTrue(between(of(now), of(now), renamed).isEmpty());
+        assertEquals("column item.grade_cd", between(of(), of(now), renamed).get(0).description);
+
+        // A column of the key is changed by hand, as before.
+        Schema keyed = of(was);
+        keyed.table("item").primaryKey("grade");
+        Schema after = of(now);
+        after.table("item").primaryKey("grade_cd");
+        for (SchemaDiff.Change c : between(keyed, after, renamed)) {
+            assertFalse(c.description.contains("now called"), c.description);
+        }
     }
 
     @Test

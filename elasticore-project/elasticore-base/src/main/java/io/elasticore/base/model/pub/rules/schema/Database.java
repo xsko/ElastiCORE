@@ -170,6 +170,18 @@ public enum Database {
         return "ALTER TABLE " + table + " DROP COLUMN " + column;
     }
 
+    /** The column under another name: its values, its type and its NOT NULL stay. */
+    public String renameColumn(String table, String column, String name) {
+        switch (this) {
+            case H2:
+                return "ALTER TABLE " + table + " ALTER COLUMN " + column + " RENAME TO " + name;
+            case SQLSERVER:
+                return "EXEC sp_rename '" + table + "." + column + "', '" + name + "', 'COLUMN'";
+            default:
+                return "ALTER TABLE " + table + " RENAME COLUMN " + column + " TO " + name;
+        }
+    }
+
     /** The column's type changed; its nullability is restated where the database resets it (SQL Server). */
     public String alterType(String table, Column c, int oracleVersion) {
         switch (this) {

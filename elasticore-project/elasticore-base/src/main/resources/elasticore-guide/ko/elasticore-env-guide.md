@@ -350,7 +350,7 @@ SQL Server 의 `UNIQUE` 는 NULL 을 하나만 받으므로, 값이 없어도 �
   `elasticore.mybatis.database-id=false` - 그러면 생성된 매퍼는 `LIMIT/OFFSET` 으로 페이지를 나눕니다.
 - **쓰기**: insert(DB 가 만든 키는 되돌려 받음), 모든 컬럼 update(`@updatable(false)` 컬럼은 빼고 - 처음 값 유지), 키로
   delete. `@jpa:Version` 이 있으면 같은 UPDATE 에서 비교하고 1 올립니다 - 낡은 버전은 409.
-- **enum**: JPA 와 같은 값으로 저장합니다(`@db(code)` 면 코드 `N`, 아니면 이름). 두 방식이 같은 테이블을 읽을 수 있습니다.
+- **enum**: `@db(code)` 가 있으면 JPA 처럼 코드(`N`)로 저장하므로 두 방식이 같은 테이블을 읽을 수 있습니다. 없으면 MyBatis 는 상수 이름을 저장합니다. JPA 는 `@jpa:Enumerated(STRING)` 일 때만 이름이고, 아니면 순번(0, 1, ...)입니다.
 - **Money·Quantity**: `money(10.2)` 는 금액(DECIMAL), `quantity` 는 개수(INTEGER) 한 컬럼 - JPA 변환기와 같은 값.
   런타임 라이브러리의 `MoneyTypeHandler`·`QuantityTypeHandler` 를 XML 이 이름으로 씁니다.
 - **값 객체(`@embeddable` + `@Embedded`)**: 그 필드들이 행의 컬럼입니다(JPA 처럼 각자의 컬럼 이름, `@embedded(work)` 면
@@ -377,7 +377,7 @@ SQL Server 의 `UNIQUE` 는 NULL 을 하나만 받으므로, 값이 없어도 �
   쓸 때의 모양입니다(헥사고날은 이 둘을 저절로 만듭니다).
 
 - **1:1 관계의 반대편** (`customer: Customer @OneToOne(mappedBy="vipProfile")`): 키는 상대 행(`Customer.vipProfile`)에
-  하나만 있고, 이쪽은 그 컬럼으로 조인해 읽기만 합니다(JPA 처럼 컬럼 하나).
+  하나만 있고, 이쪽은 그 컬럼으로 조인해 읽기만 합니다(JPA 처럼 컬럼 하나). 그 컬럼에는 JPA 처럼 유일 인덱스가 붙습니다(3.1.0).
 - **`@abstract` 부모 (`@extend(AuditEntity)`)**: 부모의 필드가 행의 컬럼입니다(JPA 의 `@MappedSuperclass`). 감사 필드를
   모아 둔 부모가 이 모양입니다. `@abstract` 가 아닌 부모(테이블 상속)는 거절합니다. Since: 3.0.261030-rc6
 
@@ -524,7 +524,7 @@ config:
 
 | 파일 | 내용 |
 |---|---|
-| `<Entity>.java` | `@Document(collection = "<테이블 이름>")`, `@Id`, `@Version`, `@CreatedDate`..., `@unique` 는 `@Indexed(unique = true, sparse = true)`, `@index` 는 `@CompoundIndex`, `@Field` 는 이름을 준 `@column` 에만 |
+| `<Entity>.java` | `@Document(collection = "<테이블 이름>")`, `@Id`, `@Version`, `@CreatedDate`..., `@unique` 는 `@Indexed(unique = true, sparse = true)`(`@OneToOne` 의 키에는 붙지 않음), `@index` 는 `@CompoundIndex`, `@Field` 는 이름을 준 `@column` 에만 |
 | `<Entity>Repository.java` | `extends MongoRepository<Entity, Id>` 와 검색: `criteria(searchDTO, owner)`, `hasCondition`, `sort` (`SORT_FIELDS` 만) |
 | `<Entity>CoreService.java` | JPA 판과 **메서드 이름·시그니처가 같은** 서비스. 저장소와 `MongoTemplate` 위에서 동작(검색은 Criteria 의 `Query`, 페이지) |
 
@@ -1904,6 +1904,7 @@ spring:
 | 길이·정밀도 늘림 | `ALTER COLUMN` - DB 마다 문법이 다릅니다 (Oracle `MODIFY`, SQL Server 는 인덱스를 잠시 지웠다 다시) |
 | 필수 → 선택 | `DROP NOT NULL` |
 | 관계·`@unique`·`@Index` 추가/삭제 | 외래키·인덱스 추가/삭제 |
+| enum 필드의 `@column` 이 마이그레이션 이력에 처음 나올 때(3.1.0 으로 올릴 때, 또는 그 뒤) | 그 컬럼들의 이름을 한 번 바꾸고 값은 그대로 둡니다. 그 뒤에는 다른 필드의 `@column` 을 바꿀 때와 같습니다: 새 컬럼이 생기고 옛 컬럼은 **검토** - 값을 옮기거나, 이름 변경을 직접 적습니다. 두 필드가 이름을 서로 바꾸면 컬럼은 그대로라서 아무것도 쓰지 않고, 각 필드가 상대의 값을 읽습니다 |
 | 다른 테이블이 이제 가져가는 `@Index` 이름 (테이블 이름 변경, `table.prefix` 추가, 인덱스 이동) | 그 이름의 옛 테이블 인덱스를 먼저 지우고(`drop index uk_coverage_product_code of coverage - jp_coverage takes its name`) 새 테이블에 만듦: PostgreSQL·Oracle·H2 는 한 스키마에 인덱스 이름을 한 번만 둠. 지우는 것은 인덱스이지 행이 아니며, 옛 테이블의 `DROP TABLE` 은 여전히 검토를 기다림 (3.0.261125 부터) |
 | 필드·엔티티 삭제, 타입 변경·줄임, 선택 → 필수, 키 변경 | **검토**: 파일 끝에 주석으로 - 데이터를 잃거나 기존 행에서 실패할 수 있는 것 |
 | Oracle 테이블이 있는 데서 `oracleVersion` 을 23 이상으로 (또는 다시 해제) | Oracle 만, **검토**: boolean 컬럼마다 다른 타입의 새 컬럼으로 옮겨, 그 컬럼이 자리를 잇습니다 (위) |

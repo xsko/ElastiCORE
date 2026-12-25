@@ -568,6 +568,50 @@ public class EncryptFieldTest {
                 "EnContact.email: @encrypt(policy=kms.pii) and @encrypt(policy=kms-pii) are written as one class");
     }
 
+    /** A word is a part of the text: words over an encrypted column find nothing, so they are refused, in any mode. */
+    @Test
+    public void wordsOverTheEntitysOwnEncryptedFieldAreRefused() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  EnPerson:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      mobile: string(20) @encrypt",
+                "  EnMember:",
+                "    meta: entity @root @expose(20) @extend(EnPerson)",
+                "    fields:",
+                "      memberNo: long @id @sequence",
+                "      phone:    string(20) @encrypt @s(eq)",
+                "      ssn:      string(20) @encrypt",
+                "      memo:     string(50)",
+                "dto:",
+                "  EnMemberFind:",
+                "    meta: dto @searchable(entity=EnMember, pageSize=20)",
+                "    fields:",
+                "      keyword: \"string(50) @search(words: WORDS)\"",
+                "");
+        String[] log = new String[1];
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String field : new String[] {"phone", "ssn", "mobile", "phoneBidx"}) {
+                for (String words : new String[] {"memo, " + field, field}) {
+                    run("elcore-enc-own-words", "layered", "java", mode, model.replace("WORDS", words), false, 1, log);
+                    assertTrue(
+                            log[0].contains("EnMemberFind.keyword: @search(words:...) looks in " + field
+                                    + ", which is encrypted"),
+                            mode + " " + words + "\n" + log[0]);
+                }
+            }
+            run("elcore-enc-own-words", "layered", "java", mode, model.replace("WORDS", "memo"), false, 0, log);
+            assertFalse(log[0].contains("which is encrypted"), log[0]);
+        }
+        // Said on the entity's own field, whose search DTO is derived.
+        String derived = model.replaceAll("(?s)dto:.*", "")
+                .replace("memo:     string(50)", "memo:     \"string(50) @search(words: memo, ssn)\"");
+        run("elcore-enc-own-words", "layered", "kotlin", "jpa", derived, false, 1, log);
+        assertTrue(log[0].contains(".memo: @search(words:...) looks in ssn, which is encrypted"), log[0]);
+    }
+
     /** A search through a relation compares the related column, never its index: refused, by @ref and by words. */
     @Test
     public void aSearchThroughARelationToAnEncryptedFieldIsRefused() throws Exception {

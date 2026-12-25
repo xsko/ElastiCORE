@@ -12,7 +12,8 @@ entity:
       maxCapacity: int @default(100) @search(<=)
       floorNumber: int @search(>)
       minSalary: bigdecimal(10.2) @search(<)
-      status: DeptStatus @search(in)
+      # 2.x reads no @column on an enumeration field: its column stays status.
+      status: DeptStatus @search(in) @column(status_cd)
       namePrefix: string(50) @search(_%)
       nameSuffix: string(50) @search(%_)
       namePrefixCI: string(50) @search(__%)

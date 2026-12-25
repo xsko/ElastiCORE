@@ -127,6 +127,33 @@ public class MigrationSquashTest {
         assertTrue(new File(project, MIGRATION + "/h2").list().length == 2);
     }
 
+    /** The names of the DSL are given to the columns of enumerations once: that migration is committed as it is. */
+    @Test
+    public void theUpgradeOfTheColumnsIsNotSquashed() throws Exception {
+        String enumeration =
+                "enumeration:\n  Role:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n    enum:\n"
+                        + "      ADMIN: ADM\n";
+        String last = model("role: Role @column(rank)", "rank: Role @column(role)", "memo: string(50)") + enumeration;
+        File project = committed("jpa", model("role: Role", "rank: Role") + enumeration);
+        build(project, model("role: Role", "rank: Role", "memo: string(50)") + enumeration, "20260102000001");
+        build(project, last, "20260102000002");
+        String[] made = names(project, "h2");
+        String log = squash(project, "20260102000003", 1);
+        assertTrue(log.contains("commit them as they are, and squash what comes after"), log);
+        assertArrayEquals(made, names(project, "h2"));
+
+        commit(project);
+        build(project, last.replace("memo: string(50)", "remark: string(50)"), "20260103000001");
+        build(project, last.replace("memo: string(50)", "note: string(50)"), "20260103000002");
+        squash(project, "20260103000003", 0);
+        for (String db : ALL) {
+            assertEquals(4, names(project, db).length, db);
+            assertFalse(read(project, db, names(project, db)[3]).contains("rank"), db);
+        }
+        build(project, last.replace("memo: string(50)", "note: string(50)"), "20260103000004");
+        assertEquals(4, names(project, "h2").length);
+    }
+
     @Test
     public void aHistoryNotCommittedAtAllBecomesItsFirstMigration() throws Exception {
         File project = project("jpa", model());

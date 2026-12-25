@@ -569,6 +569,923 @@ public class DdlMigrationTest {
         return out;
     }
 
+    /**
+     * An enumeration's column was the field's name until 3.1, whatever @column said: a history that has it so is the
+     * same as one of the model without the word. The values move with the column, NOT NULL and all.
+     */
+    @Test
+    public void theColumnOfAnEnumerationIsRenamedWithItsValues() throws Exception {
+        String enums = "enumeration:\n  Grade:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n"
+                + "    enum:\n      GOLD: GLD\n      IRON: IRN\n";
+        String was = V1.replace("grade: int", "grade: Grade!\n      former: Grade @unique") + enums;
+        String now =
+                V1.replace("grade: int", "grade: Grade! @column(GRADE_CD)\n      former: Grade @unique @db(FORMER_CD)")
+                        + enums;
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            File project = project(was, mode);
+            System.setProperty(DdlConfig.DATABASES, "h2,postgresql,oracle,sqlserver");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            File migration = new File(project, "src/main/resources/db/migration");
+            // MyBatis read @column before 3.1, and not @db: there, only the second is called otherwise.
+            boolean jpa = mode.equals("jpa");
+            String change = change(project, now, "20260102000000");
+            String[] oracles = new File(migration, "oracle").list();
+            Arrays.sort(oracles);
+            String after = oracles[1];
+            if (jpa) {
+                assertTrue(change.contains("\nALTER TABLE customer ALTER COLUMN grade RENAME TO grade_cd;\n"), change);
+                assertFalse(change.contains("REVIEW"), change);
+            }
+            assertTrue(change.contains("\nALTER TABLE customer ALTER COLUMN former RENAME TO former_cd;\n"), change);
+            // Its unique index goes with it. JPA's DDL names one by the column, so there it is made again by that name.
+            assertEquals(jpa, change.contains("\nDROP INDEX uk_customer_former;\n"), change);
+            assertEquals(
+                    jpa,
+                    change.contains("\nCREATE UNIQUE INDEX uk_customer_former_cd ON customer (former_cd);\n"),
+                    change);
+            assertFalse(change.contains("DROP COLUMN former"), change);
+            String oracle = read(new File(migration, "oracle/" + after));
+            assertTrue(oracle.contains("\nALTER TABLE customer RENAME COLUMN former TO former_cd;\n"), oracle);
+            String postgresql = read(new File(migration, "postgresql/" + after));
+            assertTrue(postgresql.contains("\nALTER TABLE customer RENAME COLUMN former TO former_cd;\n"), postgresql);
+            String sqlServer = read(new File(migration, "sqlserver/" + after));
+            assertTrue(sqlServer.contains("\nEXEC sp_rename 'customer.former', 'former_cd', 'COLUMN';\n"), sqlServer);
+
+            try (Connection c =
+                    DriverManager.getConnection("jdbc:h2:mem:enum" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+                execute(c, read(new File(migration, "h2/V20260101000000__init.sql")));
+                try (Statement st = c.createStatement()) {
+                    st.execute("INSERT INTO customer (name, grade, former) VALUES ('Kim', 'GLD', 'IRN')");
+                }
+                execute(c, change);
+                try (Statement st = c.createStatement();
+                        ResultSet r = st.executeQuery("SELECT * FROM customer")) {
+                    assertTrue(r.next());
+                    assertEquals("IRN", r.getString("former_cd"));
+                    if (jpa) assertEquals("GLD", r.getString("grade_cd"));
+                }
+            }
+            // The state says the new names: nothing is left to change.
+            System.setProperty("elasticore.ddl.now", "20260103000000");
+            run(project);
+            assertEquals(2, new File(migration, "h2").list().length);
+        }
+    }
+
+    private static String ranks(String role, String rank, String more) {
+        return String.join(
+                "\n",
+                "enumeration:",
+                "  Role:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3)",
+                "    enum:",
+                "      ADMIN: ADM",
+                "      USER: USR",
+                "entity:",
+                "  Desk:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      chief: Role" + role.replace("role", "chief").replace("rank", "aide"),
+                "      aide: Role" + rank.replace("role", "chief").replace("rank", "aide"),
+                "  Member:",
+                "    meta: entity @expose(20) @Index(name=\"ix_name\", columnList=\"name\")",
+                "    fields:",
+                "      memberId: long @id @sequence",
+                "      name: string(20)",
+                "      role: Role! @unique" + role,
+                "      rank: Role!" + rank,
+                "      desk: Desk @Embedded" + more,
+                "");
+    }
+
+    /**
+     * A name that goes from one enumeration to another, in a history an earlier release wrote: a chain, and two that
+     * change places - each field reads its own values behind it. The next build writes nothing, although the names of
+     * the state and the model may be the same in both orders, and one with another change writes that alone.
+     */
+    @Test
+    public void aNameThatGoesFromOneEnumerationToAnotherTakesNoValues() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            // MyBatis reads @column as it did; @db is what it did not.
+            String word = mode.equals("jpa") ? " @column(" : " @db(";
+            for (String last : new String[] {"rank_cd", "role"}) {
+                String role = word + "rank)";
+                String rank = word + last + ")";
+                String where = mode + " " + last + "\n";
+                File project = project(ranks("", "", ""), mode);
+                System.setProperty(DdlConfig.DATABASES, "h2");
+                System.setProperty(DdlConfig.MIGRATION, "flyway");
+                System.setProperty("elasticore.ddl.now", "20260101000000");
+                run(project);
+                String change = change(project, ranks(role, rank, ""), "20260102000000");
+                assertFalse(change.contains("REVIEW") || change.contains("DROP COLUMN"), where + change);
+                assertFalse(change.contains("ADD COLUMN"), where + change);
+
+                System.setProperty("elasticore.ddl.now", "20260103000000");
+                run(project);
+                assertEquals(2, migrations(project).length, where + Arrays.toString(migrations(project)));
+                String later = change(project, ranks(role, rank, "\n      note: string(5)"), "20260104000000");
+                assertFalse(later.contains("RENAME"), where + later);
+                assertTrue(later.contains("ADD COLUMN note"), where + later);
+
+                try (Connection c =
+                        DriverManager.getConnection("jdbc:h2:mem:ranks" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+                    execute(c, read(new File(project, "src/main/resources/db/migration/h2/V20260101000000__init.sql")));
+                    try (Statement st = c.createStatement()) {
+                        st.execute("INSERT INTO member (name, role, rank, chief, aide)"
+                                + " VALUES ('Kim', 'ADM', 'USR', 'ADM', 'USR')");
+                    }
+                    execute(c, change);
+                    execute(c, later);
+                    try (Statement st = c.createStatement();
+                            ResultSet r = st.executeQuery("SELECT * FROM member")) {
+                        assertTrue(r.next());
+                        assertEquals("ADM", r.getString("rank"), where + "the role is in rank now");
+                        assertEquals("USR", r.getString(last), where + "and the rank in " + last);
+                        assertEquals("ADM", r.getString("aide"), where);
+                        assertEquals("USR", r.getString(last.equals("role") ? "chief" : "aide_cd"), where);
+                    }
+                    // The unique index is the role's still.
+                    try (Statement st = c.createStatement()) {
+                        st.execute("INSERT INTO member (name, rank, " + last + ") VALUES ('Lee', 'USR', 'USR')");
+                        try {
+                            st.execute("INSERT INTO member (name, rank, " + last + ") VALUES ('Choi', 'USR', 'ADM')");
+                            org.junit.jupiter.api.Assertions.fail(where + "two of one role");
+                        } catch (java.sql.SQLException twice) {
+                            assertEquals("23505", twice.getSQLState(), where + twice);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A dictionary turned on over a history of rc5: its stop comes first and lists the enumerations by the columns they
+     * have there, also where a name goes from one to another; no migration is written. With the dictionary there from
+     * the start, the rename of an enumeration is a migration.
+     */
+    @Test
+    public void aDictionaryListsAnEnumerationByTheColumnTheHistoryHas() throws Exception {
+        String words = "words:\n  member: MBR\n  name: NM\n  desk: DSK\n  role: ROLE\n  rank: RANK\n  chief: CHIEF\n"
+                + "  aide: AIDE\nclasses:\n  id: ID\n";
+        String[][] cases = {
+            {" @column(role_cd)", "", "role -> role_cd", ""},
+            {" @column(rank)", " @column(rank_cd)", "role -> rank", "rank -> rank_cd"},
+            {" @column(rank)", " @column(role)", "role -> rank", "rank -> role"},
+        };
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String[] each : cases) {
+                String role = mode.equals("jpa") ? each[0] : each[0].replace("@column", "@db");
+                String rank = mode.equals("jpa") ? each[1] : each[1].replace("@column", "@db");
+                File project = project(ranks("", "", ""), mode);
+                System.setProperty(DdlConfig.DATABASES, "h2");
+                System.setProperty(DdlConfig.MIGRATION, "flyway");
+                naming(project, null);
+                System.setProperty("elasticore.ddl.now", "20260101000000");
+                run(project);
+                naming(project, words);
+                model(project, ranks(role, rank, ""));
+                System.setProperty("elasticore.ddl.now", "20260102000000");
+                String log = run(project, 1);
+                String line = log.substring(log.indexOf("the naming dictionary renames tables and columns"));
+                line = line.substring(0, line.indexOf('\n'));
+                assertTrue(line.contains("member -> mbr ("), mode + "\n" + line);
+                assertTrue(line.contains(each[2]) && line.contains(each[3]), mode + "\n" + line);
+                assertFalse(line.contains("no pair was found"), mode + "\n" + line);
+                assertEquals(1, migrations(project).length, mode + Arrays.toString(migrations(project)));
+
+                project = project(ranks("", "", ""), mode);
+                naming(project, words);
+                System.setProperty("elasticore.ddl.now", "20260101000000");
+                run(project);
+                String change = change(project, ranks(role, rank, ""), "20260102000000");
+                assertTrue(change.contains("ALTER TABLE mbr ALTER COLUMN role RENAME TO "), mode + "\n" + change);
+                assertFalse(change.contains("ADD COLUMN"), mode + "\n" + change);
+            }
+        }
+        naming(null, null);
+    }
+
+    private static String payments(String card, String bank) {
+        return String.join(
+                "\n",
+                "enumeration:",
+                "  Kind:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3)",
+                "    enum:",
+                "      FAST: FST",
+                "      SLOW: SLW",
+                "entity:",
+                "  Payment:",
+                "    meta: entity @expose(20) @audited",
+                "    fields:",
+                "      paymentId: long @id @sequence",
+                "      amount: int",
+                "  Card:",
+                "    meta: entity @expose(20) @audited @extend(Payment) @rollup(type=CARD)",
+                "    fields:",
+                "      kind: Kind" + card,
+                "  Bank:",
+                "    meta: entity @expose(20) @audited @extend(Payment) @rollup(type=BANK)",
+                "    fields:",
+                "      kind: Kind" + bank,
+                "");
+    }
+
+    /** Children of one table: where one keeps the column, the values of the other are copied - in the history's too. */
+    @Test
+    public void aColumnAnotherChildKeepsIsCopied() throws Exception {
+        for (String mapping : new String[] {"", "    mapping: xml\n"}) {
+            System.setProperty("elasticore.architecture", mapping.isEmpty() ? "layered" : "hexagonal");
+            File project = project(payments("", ""), "jpa");
+            File env = new File(project, "src/main/resources/blueprint/dgshop/env.yml");
+            Files.write(
+                    env.toPath(),
+                    read(env)
+                            .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n" + mapping)
+                            .getBytes(StandardCharsets.UTF_8));
+            System.setProperty(DdlConfig.DATABASES, "h2");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            String change = change(project, payments(" @column(KIND_CD)", ""), "20260102000000");
+            assertFalse(change.contains("RENAME"), change);
+            for (String table : new String[] {"payment", "payment_aud"}) {
+                assertTrue(change.contains("\nALTER TABLE " + table + " ADD COLUMN kind_cd VARCHAR(3);\n"), change);
+                assertTrue(
+                        change.contains("\nUPDATE " + table + " SET kind_cd = kind WHERE dtype IN ('CARD');\n"),
+                        change);
+            }
+            System.setProperty("elasticore.ddl.now", "20260103000000");
+            run(project);
+            assertEquals(2, migrations(project).length, Arrays.toString(migrations(project)));
+            // One of them called otherwise behind it, with the value its rows have: they are not copied over again.
+            model(project, payments(" @column(KIND_CD)", "").replace("  Card:", "  Plastic:"));
+            System.setProperty("elasticore.ddl.now", "20260104000000");
+            run(project);
+            assertEquals(2, migrations(project).length, Arrays.toString(migrations(project)));
+
+            try (Connection c =
+                    DriverManager.getConnection("jdbc:h2:mem:kinds" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
+                execute(c, read(new File(project, "src/main/resources/db/migration/h2/V20260101000000__init.sql")));
+                try (Statement st = c.createStatement()) {
+                    st.execute(
+                            "INSERT INTO payment (dtype, amount, kind) VALUES ('CARD', 1, 'FST'), ('BANK', 2, 'SLW')");
+                }
+                execute(c, change);
+                try (Statement st = c.createStatement();
+                        ResultSet r = st.executeQuery("SELECT kind_cd, kind FROM payment ORDER BY amount")) {
+                    assertTrue(r.next());
+                    assertEquals("FST", r.getString(1));
+                    assertTrue(r.next());
+                    assertNull(r.getString(1));
+                    assertEquals("SLW", r.getString(2));
+                }
+            }
+        }
+    }
+
+    /** The text of a field that is gone is no enumeration's; and an entity named in lower case has its table too. */
+    @Test
+    public void whatHeldSomethingElseStaysBeside() throws Exception {
+        String[] enumeration = {
+            "enumeration:",
+            "  Role:",
+            "    meta: enum @db(code)",
+            "    fields:",
+            "      code: string(3)",
+            "    enum:",
+            "      ADMIN: ADM",
+            "entity:",
+            "  member:",
+            "    meta: entity @expose(20)",
+            "    fields:",
+            "      memberId: long @id @sequence",
+            ""
+        };
+        String head = String.join("\n", enumeration);
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        File project = project(head + "      oldRole: string(3) @column(role)\n", "jpa");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        String change = change(project, head + "      role: Role @column(ROLE_CD)\n", "20260102000000");
+        assertTrue(change.contains("\nALTER TABLE member ADD COLUMN role_cd VARCHAR(3);\n"), change);
+        assertTrue(change.contains("\n-- ALTER TABLE member DROP COLUMN role;\n"), change);
+
+        project = project(head + "      role: Role\n", "jpa");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        change = change(project, head + "      role: Role @column(ROLE_CD)\n", "20260102000000");
+        assertTrue(change.contains("\nALTER TABLE member ALTER COLUMN role RENAME TO role_cd;\n"), change);
+    }
+
+    private static final String FLAG = "\"enumColumns\" : \"named\"";
+
+    private static File state(File project) {
+        return new File(project, "src/main/resources/db/migration/schema-state.json");
+    }
+
+    /** What changes behind the upgrade is the DSL's change: an entity called otherwise, a swap taken back, a new one. */
+    @Test
+    public void theUpgradeIsMadeOnce() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        String words = ranks(" @column(rank)", " @column(role)", "");
+        File project = project(ranks("", "", ""), "jpa");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        // Without a name of the DSL there is one reading of the state, and nothing said of it.
+        assertFalse(read(state(project)).contains("enumColumns"), read(state(project)));
+        change(project, words, "20260102000000");
+        assertTrue(read(state(project)).contains(FLAG), read(state(project)));
+
+        // The entity called otherwise, on the table it has: no column of it changes.
+        model(
+                project,
+                words.replace("  Member:", "  Person:")
+                        .replace("columnList=\"name\")", "columnList=\"name\") @table(member)"));
+        System.setProperty("elasticore.ddl.now", "20260103000000");
+        run(project);
+        assertEquals(2, migrations(project).length, Arrays.toString(migrations(project)));
+
+        // The swap taken back has the same columns: as for any other field, it is not seen in them. The unique index
+        // is.
+        String back = change(project, ranks("", "", ""), "20260104000000");
+        assertFalse(back.contains("COLUMN"), back);
+        assertTrue(back.contains("CREATE UNIQUE INDEX uk_member_role ON member (role)"), back);
+        assertTrue(read(state(project)).contains(FLAG), "once and for good");
+        back = change(project, words, "20260104000001");
+        assertFalse(back.contains("COLUMN"), back);
+
+        // Another name later: a new column, and the old one to review.
+        String change = change(project, words.replace("@column(rank)", "@column(rk)"), "20260105000000");
+        assertFalse(change.contains("RENAME"), change);
+        assertTrue(change.contains("ADD COLUMN rk "), change);
+    }
+
+    /** The entity gets another name in the build of the upgrade: its table is the same one, and so are its columns. */
+    @Test
+    public void anEntityRenamedWithTheUpgradeKeepsItsValues() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            String word = mode.equals("jpa") ? " @column(" : " @db(";
+            File project = project(ranks("", "", ""), mode);
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            String change = change(
+                    project,
+                    ranks(word + "rank)", word + "rank_cd)", "")
+                            .replace("  Member:", "  Person:")
+                            .replace("columnList=\"name\")", "columnList=\"name\") @table(member)"),
+                    "20260102000000");
+            int first = change.indexOf("\nALTER TABLE member ALTER COLUMN rank RENAME TO rank_cd;\n");
+            assertTrue(first >= 0, mode + change);
+            assertTrue(
+                    change.indexOf("\nALTER TABLE member ALTER COLUMN role RENAME TO rank;\n") > first, mode + change);
+            assertFalse(change.contains("ADD COLUMN"), mode + change);
+        }
+    }
+
+    /** elcoreDdl first behind the upgrade reads the classes of before: no migration by names they do not have. */
+    @Test
+    public void theDdlAloneWaitsForTheClasses() throws Exception {
+        for (String last : new String[] {"rank_cd", "role"}) {
+            File project = project(ranks("", "", ""), "jpa");
+            System.setProperty(DdlConfig.DATABASES, "h2");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            String before = read(state(project));
+            model(project, ranks(" @column(rank)", " @column(" + last + ")", ""));
+            System.setProperty("elasticore.ddl.now", "20260102000000");
+            System.setProperty("elasticore.ddl.only", "true");
+            String log;
+            try {
+                log = run(project, 1);
+            } finally {
+                System.clearProperty("elasticore.ddl.only");
+            }
+            assertTrue(
+                    log.contains(
+                            "Member.rank, Member.role have the column of before 3.1 - run elcore3 first; nothing was"
+                                    + " written"),
+                    log);
+            assertEquals(1, migrations(project).length);
+            assertEquals(before, read(state(project)));
+            // The build writes the classes and the migration, and the DDL alone has nothing to add.
+            run(project);
+            assertEquals(2, migrations(project).length);
+            assertTrue(read(state(project)).contains(FLAG));
+            System.setProperty("elasticore.ddl.only", "true");
+            try {
+                System.setProperty("elasticore.ddl.now", "20260103000000");
+                run(project);
+            } finally {
+                System.clearProperty("elasticore.ddl.only");
+            }
+            assertEquals(2, migrations(project).length);
+        }
+    }
+
+    /** An older schema.yml, of a project that does not commit it: it has no one in the column, so the field is none that is new. */
+    @Test
+    public void anOlderSchemaFileMakesNoFieldNew() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        File project = project(renamedModel("other", ""), "jpa");
+        File yml = new File(project, "src/main/resources/blueprint/schema.yml");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        String older = read(yml).replaceAll("      (role|kind|frame): [^\\n]*\\n", "");
+        assertFalse(older.contains("(name = \"role\""), older);
+        write(yml, older);
+        String change = change(project, renamedModel("other", " @column(X)"), "20260102000000");
+        for (String column : new String[] {"role", "kind", "frame"}) {
+            assertTrue(
+                    change.contains("\nALTER TABLE member ALTER COLUMN " + column + " RENAME TO " + column + "_cd;\n"),
+                    change);
+        }
+        assertFalse(change.contains("DROP COLUMN role"), change);
+    }
+
+    /** A class that says the old column itself keeps it, and the build that names the others says so. */
+    @Test
+    public void aClassThatKeepsItsColumnIsSaid() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        File project = project(renamedModel("other", ""), "jpa");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        // The developer said the column in the class: the DSL's change is on the same line.
+        File entity = new File(project, "src/main/java/io/acme/dgshop/domain/model/Member.java");
+        String mine = read(entity);
+        int column = mine.lastIndexOf("@Column(", mine.indexOf("private Role role;")) + "@Column(".length();
+        write(entity, mine.substring(0, column) + "name = \"role\", " + mine.substring(column));
+        model(project, renamedModel("other", " @column(X)"));
+        System.setProperty("elasticore.ddl.now", "20260102000000");
+        assertTrue(run(project, 1).contains("1 conflict(s)"));
+        assertEquals(1, migrations(project).length, "nothing is written before it is resolved");
+        write(
+                entity,
+                read(entity)
+                        .replaceAll("(?s)<<<<<<< yours[^\\n]*\\n(.*?)=======.*?>>>>>>> elasticore[^\\n]*\\n", "$1"));
+        String log = run(project);
+        assertTrue(read(entity).contains("@Column(name = \"role\""), read(entity));
+        assertTrue(log.contains("ddl: Member.role stayed in the column of before 3.1, since the class says so"), log);
+        assertFalse(log.contains("Addr.kind stayed"), log);
+        System.setProperty("elasticore.ddl.now", "20260103000000");
+        assertFalse(run(project).contains("stayed in the column"));
+        assertEquals(2, migrations(project).length);
+    }
+
+    /** A state that starts from the model as it is has the names of now: nothing is renamed behind it. */
+    @Test
+    public void aBaselineHasTheNamesOfNow() throws Exception {
+        for (String last : new String[] {"rank_cd", "role"}) {
+            String model = ranks(" @column(rank)", " @column(" + last + ")", "");
+            File project = project(model, "jpa");
+            System.setProperty(DdlConfig.DATABASES, "h2");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            write(
+                    new File(project, "src/main/resources/db/migration/h2/V1__own.sql"),
+                    "CREATE TABLE member (member_id BIGINT);\n");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            System.setProperty(DdlRun.BASELINE, "true");
+            run(project);
+            System.clearProperty(DdlRun.BASELINE);
+            assertEquals(1, migrations(project).length);
+            String change = change(
+                    project,
+                    model.replace("      name: string(20)", "      name: string(20)\n      note: string(5)"),
+                    "20260102000000");
+            assertTrue(change.contains("ADD COLUMN note"), change);
+            assertFalse(change.contains("RENAME"), change);
+        }
+    }
+
+    /** One domain's build says what it changes; the others' columns are said by the build that writes their code. */
+    @Test
+    public void aBuildOfOneDomainSaysItsOwn() throws Exception {
+        String said = "This build calls these columns otherwise - ";
+        File project = project(renamedModel("role", ""), "jpa");
+        String store =
+                "enumeration:\n  Shelf:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n    enum:\n"
+                        + "      TOP: TOP\nentity:\n  Box:\n    meta: entity @expose(20)\n    fields:\n      boxId: long @id @sequence\n"
+                        + "      shelf: Shelf\n";
+        File blueprint = new File(project, "src/main/resources/blueprint");
+        write(
+                new File(blueprint, "store/env.yml"),
+                read(new File(blueprint, "dgshop/env.yml")).replace("dgshop", "store"));
+        write(new File(blueprint, "store/model/model.yml"), store);
+        run(project);
+        model(project, renamedModel("role", " @column(X)"));
+        write(
+                new File(blueprint, "store/model/model.yml"),
+                store.replace("shelf: Shelf", "shelf: Shelf @column(SHELF_CD)"));
+
+        // The client's run writes no column.
+        assertFalse(client(project).contains(said));
+        System.setProperty("elasticore.domain", "store");
+        String log;
+        try {
+            log = run(project);
+        } finally {
+            System.clearProperty("elasticore.domain");
+        }
+        assertTrue(log.contains(said + "`[store] Box.shelf`: column `shelf` is now `shelf_cd`. Rename"), log);
+        String yml = read(new File(blueprint, "schema.yml"));
+        assertTrue(yml.contains("@Column(name = \"SHELF_CD\""), yml);
+        assertFalse(yml.contains("role_cd"), "the code there has the old name: " + yml);
+
+        log = run(project);
+        assertTrue(log.contains("`[dgshop] Member.role`: column `role` is now `role_cd`"), log);
+        assertFalse(log.contains("Box.shelf`: column"), log);
+        assertTrue(read(new File(blueprint, "schema.yml")).contains("role_cd"));
+        assertFalse(run(project).contains(said));
+    }
+
+    /** What stays in the same table is said where no migration copies it. */
+    @Test
+    public void whatOthersKeepIsSaid() throws Exception {
+        File project = project(payments("", ""), "jpa");
+        run(project);
+        model(project, payments(" @column(KIND_CD)", ""));
+        String log = run(project);
+        assertTrue(
+                log.contains(
+                        "`[dgshop] Card.kind`: column `kind` is now `kind_cd` (`kind` stays for Bank: add `kind_cd` and"
+                                + " copy the values of the other rows into it)"),
+                log);
+    }
+
+    /** Without migrations the order is the hand's to keep: it is said beside each. */
+    @Test
+    public void theOrderIsSaidWhereNoMigrationKeepsIt() throws Exception {
+        String[][] cases = {
+            {
+                "rank_cd",
+                "`[dgshop] Member.rank`: column `rank` is now `rank_cd`; ",
+                "`[dgshop] Member.role`: column `role` is now `rank` (once `rank` is free)"
+            },
+            {
+                "role",
+                "`[dgshop] Member.role`: column `role` is now `rank` (`rank` is the name of another until then: rename that"
+                        + " one to a name in between first)",
+                "`[dgshop] Member.rank`: column `rank` is now `role`"
+            }
+        };
+        for (String[] each : cases) {
+            File project = project(ranks("", "", ""), "jpa");
+            run(project);
+            model(project, ranks(" @column(rank)", " @column(" + each[0] + ")", ""));
+            String log = run(project);
+            assertTrue(log.contains(each[1]) && log.contains(each[2]), log);
+            assertTrue(log.indexOf(each[1]) < log.indexOf(each[2]), log);
+        }
+    }
+
+    private static void write(File file, String text) throws IOException {
+        Files.createDirectories(file.getParentFile().toPath());
+        Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String[] migrations(File project) {
+        return new File(project, "src/main/resources/db/migration/h2").list();
+    }
+
+    private static String clubs(String name, String more) {
+        return String.join(
+                "\n",
+                "entity:",
+                "  " + name + ":",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      no: long @id @sequence",
+                "      title: string(30)" + more,
+                "  Venue:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      venueId: long @id @sequence",
+                "      city: string(30)",
+                "");
+    }
+
+    /**
+     * An entity called otherwise is a new table and an old one, in the migration of the build that changes it: the
+     * tables are read off the sources, and the old entity's is removed only behind that. The next build has nothing to
+     * write, and elcoreValidate nothing to say. The same for an entity that is gone.
+     */
+    @Test
+    public void anEntityRenamedOrRemovedIsOneMigration() throws Exception {
+        String[][] shapes = {
+            {"java", "layered", "jpa", ""},
+            {"java", "hexagonal", "jpa", ""},
+            {"java", "hexagonal", "jpa", "    mapping: xml\n"},
+            {"kotlin", "layered", "jpa", ""},
+            {"kotlin", "hexagonal", "jpa", ""},
+            {"java", "layered", "mybatis", ""},
+            {"kotlin", "hexagonal", "mybatis", ""},
+        };
+        for (String[] shape : shapes) {
+            String where = String.join(" ", shape).trim() + "\n";
+            System.setProperty("elasticore.language", shape[0]);
+            System.setProperty("elasticore.architecture", shape[1]);
+            for (boolean renamed : new boolean[] {true, false}) {
+                File project = project(clubs("Club", ""), shape[2]);
+                File env = new File(project, "src/main/resources/blueprint/dgshop/env.yml");
+                Files.write(
+                        env.toPath(),
+                        read(env)
+                                .replace("    j2ee: jakarta\n", "    j2ee: jakarta\n" + shape[3])
+                                .getBytes(StandardCharsets.UTF_8));
+                System.setProperty(DdlConfig.DATABASES, "h2");
+                System.setProperty(DdlConfig.MIGRATION, "flyway");
+                System.setProperty("elasticore.ddl.now", "20260101000000");
+                run(project);
+                String all = clubs("Team", "\n      nick: string(10)");
+                String now = renamed ? all : "entity:\n" + all.substring(all.indexOf("  Venue:"));
+                String change = where + change(project, now, "20260102000000");
+                assertEquals(renamed, change.contains("\nCREATE TABLE team ("), change);
+                assertTrue(change.contains("\n-- DROP TABLE club"), change);
+                // The full schema has the tables the application has.
+                assertFalse(
+                        read(new File(project, "src/main/resources/db/schema-h2.sql"))
+                                .contains(" club "),
+                        where);
+
+                System.setProperty("elasticore.ddl.now", "20260103000000");
+                run(project);
+                assertEquals(2, migrations(project).length, where + Arrays.toString(migrations(project)));
+                System.setProperty(RulesGenRunner.PROP_VALIDATE, "true");
+                try {
+                    run(project);
+                } finally {
+                    System.clearProperty(RulesGenRunner.PROP_VALIDATE);
+                }
+            }
+        }
+    }
+
+    /** A class that stays keeps its table: one that was edited, one the project's own code uses, one written by hand. */
+    @Test
+    public void anEntityThatStaysInTheSourcesKeepsItsTable() throws Exception {
+        for (String how : new String[] {"edited", "used", "own"}) {
+            File project = project(clubs("Club", ""), "jpa");
+            System.setProperty(DdlConfig.DATABASES, "h2");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            File entity = new File(project, "src/main/java/io/acme/dgshop/domain/model/Club.java");
+            if (how.equals("own")) {
+                write(
+                        new File(entity.getParentFile(), "Coach.java"),
+                        "package io.acme.dgshop.domain.model;\n\nimport jakarta.persistence.Entity;\nimport jakarta.persistence.Id;\n\n"
+                                + "@Entity\npublic class Coach {\n    @Id\n    private Long coachId;\n}\n");
+            }
+            run(project);
+            assertTrue(entity.isFile(), entity.getPath());
+            if (how.equals("edited")) {
+                write(
+                        entity,
+                        read(entity)
+                                .replace("private String title;", "private String title;\n\n\tprivate String mine;"));
+            } else if (how.equals("used")) {
+                write(
+                        new File(entity.getParentFile(), "Fans.java"),
+                        "package io.acme.dgshop.domain.model;\n\npublic class Fans {\n    private Club club;\n}\n");
+            }
+            String change = how + "\n" + change(project, clubs("Team", ""), "20260102000000");
+            assertTrue(change.contains("\nCREATE TABLE team ("), change);
+            assertEquals(how.equals("own"), change.contains("DROP TABLE club"), change);
+            assertEquals(!how.equals("own"), entity.isFile(), how);
+            assertFalse(change.contains("coach"), change);
+            System.setProperty("elasticore.ddl.now", "20260103000000");
+            run(project);
+            assertEquals(2, migrations(project).length, how + Arrays.toString(migrations(project)));
+        }
+    }
+
+    /** The tables that have the field: a parent's, a value object's, a list of value objects, a subclass's row. */
+    private static String renamedModel(String role, String column) {
+        return String.join(
+                "\n",
+                "enumeration:",
+                "  Role:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3)",
+                "    enum:",
+                "      ADMIN: ADM",
+                "entity:",
+                "  Stamp:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      frame: Role" + column.replace("X", "frame_cd"),
+                "  Place:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      zone: Role" + column.replace("X", "zone_cd"),
+                "  Origin:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      origin: Role" + column.replace("X", "origin_cd"),
+                "  Parcel:",
+                "    meta: entity @embeddable @extend(Origin)",
+                "    fields:",
+                "      parcel: string(20)",
+                "  Addr:",
+                "    meta: entity @embeddable @extend(Place)",
+                "    fields:",
+                "      kind: Role" + column.replace("X", "kind_cd"),
+                "  Member:",
+                "    meta: entity @expose(20) @extend(Stamp)",
+                "    fields:",
+                "      memberId: long @id @sequence",
+                "      role: Role" + column.replace("X", "role_cd"),
+                "      home: Addr @Embedded",
+                "      work: Addr @embedded(wk)",
+                "      parcel: Parcel @Embedded",
+                // Another table, which never had such a field: one column goes and another comes.
+                "  MemberLog:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      logId: long @id @sequence",
+                "      " + role + ": string(20)",
+                "");
+    }
+
+    @Test
+    public void aColumnIsRenamedInTheTablesThatHaveTheFieldAlone() throws Exception {
+        for (String language : new String[] {"java", "kotlin"}) {
+            for (String architecture : new String[] {"layered", "hexagonal"}) {
+                for (String mode : new String[] {"jpa", "mybatis"}) {
+                    String where = language + " " + architecture + " " + mode + "\n";
+                    System.setProperty("elasticore.language", language);
+                    System.setProperty("elasticore.architecture", architecture);
+                    File project = project(renamedModel("role", ""), mode);
+                    System.setProperty(DdlConfig.DATABASES, "h2");
+                    System.setProperty(DdlConfig.MIGRATION, "flyway");
+                    System.setProperty("elasticore.ddl.now", "20260101000000");
+                    run(project);
+                    // MyBatis reads @column on an enumeration as it did; @db is what it did not.
+                    String change = where
+                            + change(
+                                    project,
+                                    renamedModel("role_cd", mode.equals("jpa") ? " @column(X)" : " @db(X)"),
+                                    "20260102000000");
+                    for (String column : new String[] {"role", "kind", "frame", "zone"}) {
+                        assertTrue(
+                                change.contains(
+                                        "ALTER TABLE member ALTER COLUMN " + column + " RENAME TO " + column + "_cd;"),
+                                change);
+                    }
+                    assertFalse(change.contains("wk_"), change);
+                    assertFalse(change.contains("ALTER TABLE member_log ALTER COLUMN role RENAME"), change);
+                    assertTrue(change.contains("ALTER TABLE member_log ADD COLUMN role_cd VARCHAR(20)"), change);
+                    assertTrue(change.contains("-- ALTER TABLE member_log DROP COLUMN role"), change);
+                }
+            }
+        }
+    }
+
+    /** A list of values has a table of its own, a subclass's column lies in its root's table. */
+    @Test
+    public void aColumnIsRenamedInTheTableOfAListAndInTheRootsOfASubclass() throws Exception {
+        String model = String.join(
+                "\n",
+                "enumeration:",
+                "  Role:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3)",
+                "    enum:",
+                "      ADMIN: ADM",
+                "entity:",
+                "  Addr:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      kind: Role COLUMN(kind_cd)",
+                "  Party:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      partyId: long @id @sequence",
+                "      homes: List<Addr> @jpa:ElementCollection",
+                "  Person:",
+                "    meta: entity @extend(Party)",
+                "    fields:",
+                "      grade: Role COLUMN(grade_cd)",
+                "");
+        File project = project(model.replaceAll(" COLUMN\\(\\w+\\)", ""), "jpa");
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        String change = change(project, model.replace("COLUMN", "@column"), "20260102000000");
+        assertTrue(change.contains("ALTER TABLE party ALTER COLUMN grade RENAME TO grade_cd;"), change);
+        assertTrue(change.contains("ALTER TABLE party_homes ALTER COLUMN kind RENAME TO kind_cd;"), change);
+        assertFalse(change.contains("DROP COLUMN"), change);
+    }
+
+    /**
+     * A database no migration changes: the build that calls the columns otherwise says so, and no later one. A client's
+     * run before it writes schema.yml too, and no column: it leaves the word to the server's.
+     */
+    @Test
+    public void aBuildWithoutMigrationsSaysOnceWhatToRename() throws Exception {
+        String said = "This build calls these columns otherwise - ";
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            String now = renamedModel("role", mode.equals("jpa") ? " @column(X)" : " @db(X)");
+            for (String first : new String[] {"server", "client"}) {
+                File project = project(renamedModel("role", ""), mode);
+                assertFalse(run(project).contains(said), mode);
+                assertFalse(run(project).contains(said), mode);
+                model(project, now);
+                if (first.equals("client")) assertFalse(client(project).contains(said), mode);
+                String log = run(project);
+                int at = log.indexOf(said);
+                assertTrue(at >= 0, log);
+                String line = log.substring(at, log.indexOf('\n', at));
+                for (String column : new String[] {
+                    "`[dgshop] Member.role`: column `role` is now `role_cd`",
+                    "`[dgshop] Addr.kind`: column `kind` is now `kind_cd`",
+                    "`[dgshop] Stamp.frame`: column `frame` is now `frame_cd`",
+                    "Rename them in the database before the new code runs"
+                }) {
+                    assertTrue(line.contains(column), line);
+                }
+                // 3.0 stored nothing a value object inherits from another: it had no such column.
+                assertFalse(line.contains("Place.zone"), line);
+                // From an @abstract class it did over JPA.
+                assertEquals(mode.equals("jpa"), line.contains("Origin.origin"), line);
+                assertFalse(line.contains("MemberLog"), line);
+                assertFalse(client(project).contains(said), mode);
+                assertFalse(run(project).contains(said), mode);
+            }
+            // A new project has no such database yet.
+            assertFalse(run(project(now, mode)).contains(said), mode);
+        }
+    }
+
+    /** What renames the column in a database is a migration, where the domain has them; and a column that stays is not said. */
+    @Test
+    public void whatAMigrationRenamesOrAPrefixKeepsIsNotSaid() throws Exception {
+        String said = "This build calls these columns otherwise - ";
+        File project = project(renamedModel("role", ""), "jpa");
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        change(project, renamedModel("role", " @column(X)"), "20260102000000");
+        assertFalse(lastLog.contains(said), lastLog);
+
+        System.clearProperty(DdlConfig.DATABASES);
+        System.clearProperty(DdlConfig.MIGRATION);
+        // Migrations that start with the build that changes the columns create the tables: they rename nothing.
+        project = project(renamedModel("role", ""), "jpa");
+        run(project);
+        model(project, renamedModel("role", " @column(X)"));
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        String starting = run(project);
+        assertTrue(starting.contains(said) && starting.contains("Member.role`: column"), starting);
+        assertFalse(run(project).contains(said));
+
+        System.clearProperty(DdlConfig.DATABASES);
+        System.clearProperty(DdlConfig.MIGRATION);
+        String under = "      home: Addr @Embedded\n";
+        String place = "      home: Place @Embedded\n";
+        project = project(renamedModel("role", "").replace(under, place), "jpa");
+        run(project);
+        model(project, renamedModel("role", " @column(X)").replace(under, place));
+        String log = run(project);
+        assertTrue(log.contains("Member.role`: column"), log);
+        assertTrue(log.contains("Place.zone`: column"), log);
+        assertFalse(log.contains("Addr.kind`: column"), log);
+    }
+
+    private static void model(File project, String model) throws IOException {
+        Files.write(
+                new File(project, "src/main/resources/blueprint/dgshop/model/model.yml").toPath(),
+                model.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String client(File project) throws Exception {
+        System.setProperty("elasticore.rules.ts", "true");
+        try {
+            return run(project);
+        } finally {
+            System.clearProperty("elasticore.rules.ts");
+        }
+    }
+
     @Test
     public void turningOracle23OnIsAMigrationOfOraclesBooleanColumnsAlone() throws Exception {
         File project = project(V1.replace("      grade: int\n", "      grade: int\n      vip: boolean\n"));
@@ -772,9 +1689,7 @@ public class DdlMigrationTest {
 
     /** The model changes; the migration of that change, for H2. */
     private String change(File project, String model, String version) throws Exception {
-        Files.write(
-                new File(project, "src/main/resources/blueprint/dgshop/model/model.yml").toPath(),
-                model.getBytes(StandardCharsets.UTF_8));
+        model(project, model);
         System.setProperty("elasticore.ddl.now", version);
         lastLog = run(project, 0);
         File f = null;

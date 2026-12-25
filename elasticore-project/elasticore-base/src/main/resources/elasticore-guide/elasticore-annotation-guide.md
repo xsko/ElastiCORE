@@ -993,12 +993,12 @@ postPostId: number;
 ### 2.6 JPA column mapping
 
 #### @Column / @col / @db
-Database column mapping. If not set, the field name is converted to snake_case automatically.
+The column's name; without it, the field's name in snake_case. The three words mean the same, on any field kept in one column - an enumeration too since 3.1.0 (before, the JPA code kept it in the column of the field's name; 2.x's code still does).
 ```yaml
-postNo: string(5) @Column(name="post_no", length=5)
-username: string @col(unique=true)
+postNo: string(5)! @column(post_no) @unique
+role: UserRole @column(ROLE_CD)
 ```
-Parameters: `name`, `length`, `unique`, `nullable`
+It is the name only: the length is `string(5)`, a unique column `@unique`, `NOT NULL` `!`. In `@embedded(prefix)` the column is the prefix and the part's field name (`prefix_role`), not the part's own `@column` - that name follows the prefix only with a naming dictionary (env guide 9-3).
 
 #### @columnDef('xxx') / @jdbcType('XXX')
 > **Since: 2.2.260421-4**

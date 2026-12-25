@@ -40,6 +40,7 @@ public class EnumColumnLengthTest {
             "      readLevel: BoardType @unique",
             "      writeLevel: BoardType @updatable(false)",
             "      viewLevel: BoardType",
+            "      namedLevel: BoardType @column(NAMED_CD)",
             "      label: string(30)!",
             "enumeration:",
             "  BoardType:",
@@ -81,6 +82,7 @@ public class EnumColumnLengthTest {
             assertTrue(entity.contains("@Column(length = 3, unique = true)"), entity);
             assertTrue(entity.contains("@Column(updatable = false, length = 3)"), entity);
             assertTrue(entity.contains("@Column(length = 3)"), entity);
+            assertTrue(entity.contains("@Column(name = \"NAMED_CD\", length = 3)"), entity);
             // A string's own length is not the enum's.
             assertTrue(entity.contains("nullable = false, length = 30)"), entity);
         }
@@ -90,7 +92,7 @@ public class EnumColumnLengthTest {
     public void theSchemaHasNoDefaultLengthForAnEnum() throws Exception {
         String ddl = read(new File(clean, "src/main/resources/db/schema-postgresql.sql"));
         assertFalse(ddl.contains("VARCHAR(255)"), ddl);
-        assertEquals(4, count(ddl, "VARCHAR(3)"), ddl);
+        assertEquals(5, count(ddl, "VARCHAR(3)"), ddl);
     }
 
     @Test
@@ -99,7 +101,9 @@ public class EnumColumnLengthTest {
         assertTrue(entity.contains("@Column(nullable = false)\n"), entity);
         assertTrue(entity.contains("@Column(unique = true)\n"), entity);
         assertTrue(entity.contains("@Column(updatable = false)\n"), entity);
-        assertEquals(1, count(entity, "@Column(length = 3)"), entity);
+        // 2.x reads no @column on an enumeration, and says nothing of it.
+        assertEquals(2, count(entity, "@Column(length = 3)"), entity);
+        assertFalse(entity.contains("NAMED_CD"), entity);
     }
 
     private static File run(String name, String rules, String language) throws Exception {

@@ -118,8 +118,6 @@ public final class MyBatisSql {
         // A named column goes through Spring's naming too, which writes it in lower case.
         String named = f.dbColumnName();
         if (named != null && !named.isEmpty()) return springName(named);
-        named = f.dslValueAny("column", "col");
-        if (named != null && !named.isEmpty()) return springName(named);
         return springName(f.name());
     }
 

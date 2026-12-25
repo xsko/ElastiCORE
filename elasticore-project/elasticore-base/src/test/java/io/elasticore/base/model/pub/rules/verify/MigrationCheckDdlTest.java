@@ -50,6 +50,9 @@ public class MigrationCheckDdlTest {
 
     private static final List<File> projects = new ArrayList<File>();
 
+    /** The runs so far: each one is a second later than the last. */
+    private static int runs;
+
     @AfterAll
     static void cleanUp() throws Exception {
         java.lang.reflect.Field tmp =
@@ -174,6 +177,7 @@ public class MigrationCheckDdlTest {
             RulesGenRunner.PROP_MIGRATION_CHECK,
             io.elasticore.base.model.pub.rules.schema.DdlConfig.DATABASES,
             "elasticore.ddl.migration",
+            "elasticore.ddl.now",
             "elasticore.springBoot"
         };
         String[] saved = new String[keys.length];
@@ -189,6 +193,8 @@ public class MigrationCheckDdlTest {
             System.setProperty("elasticore.architecture", "layered");
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.v3", "true");
+            // A migration is named by the second it is written in, and several runs fit into one.
+            System.setProperty("elasticore.ddl.now", "202601010000" + (10 + runs++));
             if (check) System.setProperty(RulesGenRunner.PROP_MIGRATION_CHECK, "true");
             for (Map.Entry<String, String> en : props.entrySet()) System.setProperty(en.getKey(), en.getValue());
             exit = RulesGenRunner.run(new String[0]);

@@ -13,6 +13,9 @@ public interface Stored {
     /** The row of a table or collection, by its key: field name -> value. Null when there is none. */
     Map<String, Object> row(String table, String keyField, Object key);
 
+    /** The value a row or a document keeps under a name the model gives itself: {@code @column(LEVEL_CD)}. */
+    Object named(String table, String keyField, Object key, String name);
+
     /** The lines of an order, in the order of their keys. */
     List<Map<String, Object>> linesOf(Object orderId);
 

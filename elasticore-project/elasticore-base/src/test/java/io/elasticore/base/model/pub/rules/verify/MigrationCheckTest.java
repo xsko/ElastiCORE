@@ -36,6 +36,12 @@ public class MigrationCheckTest {
 
     private File project;
 
+    /** Whether 2.x itself wrote the project, or a 3.x release with output = 'v2' - the same code, its own stamp. */
+    private boolean stampedByTwoX = true;
+
+    /** What the model has behind its entities. */
+    private String enumerations = "";
+
     /** A project the 2.x generator wrote, the developer's code in it, and the check's output. */
     private String check() throws Exception {
         twoXProject();
@@ -86,7 +92,7 @@ public class MigrationCheckTest {
                         "    fields:",
                         "      codeId: string(10) @id",
                         "      label: string(50)",
-                        ""));
+                        enumerations));
 
         // The 2.x generator writes the project, as it did before 3.0.
         String basePath = System.getProperty("elasticore.base.path");
@@ -105,7 +111,7 @@ public class MigrationCheckTest {
                 new File(project, "src/main/java/" + PKG + "/repository/CodeRepository.java").isFile(),
                 "2.x writes a repository for every entity with a key");
         // Stamped as the 2.2 generator stamps (the hash does not read the version): a project 2.x generated.
-        restamp(new File(project, "src/main/java"));
+        if (stampedByTwoX) restamp(new File(project, "src/main/java"));
 
         // A class of the developer's that reads codes through the helper,
         write(
@@ -317,6 +323,41 @@ public class MigrationCheckTest {
                 report.contains("- `src/main/java/com/acme/shop/repository/PurchaseOrderRepository.java`: ")
                         && report.contains("`import java.util.*`"),
                 report);
+    }
+
+    /** The 2.x code of a 3.x release is told what 2.x's is, not what 3.1 changed from 3.0. */
+    @Test
+    public void theTwoXCodeOfAThreeXReleaseIsReportedAsAMoveFromTwoX() throws Exception {
+        stampedByTwoX = false;
+        String output = check();
+        String report = report();
+        assertTrue(report.startsWith("# ElastiCORE migration check: the first 3.0 build of this project\n"), report);
+        assertFalse(report.contains(UpgradeSection.HEADING), report);
+        assertTrue(report.contains("- MERGED: 2"), report + output);
+    }
+
+    /** A column of an enumeration that the 3.0 code calls as @column does, which 2.x does not read. */
+    @Test
+    public void theColumnOfAnEnumerationIsNamedInTheReport() throws Exception {
+        enumerations = "  Wrap:\n    meta: entity @embeddable\n    fields:\n      paper: Kind @column(PAPER_CD)\n"
+                + "enumeration:\n  Kind:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n"
+                + "    enum:\n      NEW: NEW\n";
+        twoXProject("\n      kind: Kind @column(KIND_CD)\n      wrap: Wrap @embedded(wr)");
+        run(true);
+        String report = report();
+        assertTrue(
+                report.contains("2.x does not read `@column` on an enumeration field, and the 3.0 code does")
+                        && report.contains("`[shop] PurchaseOrder.kind`: column `kind` is now `kind_cd`"),
+                report);
+        // The part of a value object under a prefix is wr_paper, as it was.
+        assertFalse(report.contains("Wrap.paper"), report);
+
+        // Whoever did not run the check hears it from the build that moves the project, and once.
+        String said = "This build calls these columns otherwise - ";
+        String moving = run(false);
+        assertTrue(
+                moving.contains(said + "`[shop] PurchaseOrder.kind`: column `kind` is now `kind_cd`. Rename"), moving);
+        assertFalse(run(false).contains(said));
     }
 
     /**

@@ -664,10 +664,21 @@ public class JpaEntityBaseRules implements CodeRules {
 
     @Rule(value = "jpa-native-annotation", order = 55)
     void nativeAnnotation(EntitySpec e, FieldSpec f) {
-        for (String line : f.nativeAnnotationLines()) {
+        for (String written : f.nativeAnnotationLines()) {
+            String line = ctx(e).compatible() ? written : enumerated(e, written);
             importNativeAnnotation(e, line);
             ctx(e).field(f).ensure(AnnoCode.raw(String.format("native:%s", line), "%s", line));
         }
+    }
+
+    /**
+     * {@code @jpa:Enumerated(STRING)}, or EnumType.STRING: 2.x's file imports jakarta.persistence whole, this one the
+     * type the value is of.
+     */
+    private String enumerated(EntitySpec e, String line) {
+        if (!line.matches("@Enumerated\\((EnumType\\.)?(STRING|ORDINAL)\\)")) return line;
+        ctx(e).addImport(JPA, "EnumType");
+        return line.contains(".") ? line : line.replace("(", "(EnumType.");
     }
 
     /**
