@@ -1244,7 +1244,9 @@ public final class RulesGenRunner {
                     runner.recordDdl(domainDirName, m, new ArrayList<EntitySpec>());
                 }
             }
-            if (io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty()) runner.writeDdl();
+            // Nothing was generated: whatever the sources hold is what the project has.
+            if (io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty())
+                runner.writeDdl(java.util.Collections.<File>emptySet());
             runner.saveCache();
             io.elasticore.base.util.ConsoleLog.printStoredWarnLog("DSL_WARN", "  ");
             for (String f : io.elasticore.base.model.pub.rules.ModelCheck.failures()) {
@@ -1305,7 +1307,7 @@ public final class RulesGenRunner {
         // The DDL reads every domain's tables, and a migration is written once:
         // only from a whole run that succeeded.
         if (domainFilter == null && runner.succeeded() && modelChecked) {
-            runner.writeDdl();
+            runner.writeDdl(runner.goingSources());
             modelChecked = io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty();
         }
         if (domainFilter == null && runner.succeeded() && modelChecked) {
@@ -1631,7 +1633,8 @@ public final class RulesGenRunner {
         if (namedColumns == null || !schema.isFile()) return;
         String before = readText(schema);
         if (before == null) return;
-        List<String> columns = UpgradeSection.renamedColumns(namedColumns.changedSince(before, histories::contains, written::contains));
+        List<String> columns = UpgradeSection.renamedColumns(
+                namedColumns.changedSince(before, histories::contains, written::contains));
         if (columns.isEmpty()) return;
         io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] This build calls these columns otherwise - "
                 + String.join("; ", columns) + ". Rename them in the database before the new code runs, and in SQL you"
@@ -3153,7 +3156,7 @@ public final class RulesGenRunner {
     }
 
     /** The project's DDL, and the check of the indexes' columns: run when every domain has been generated. */
-    private void writeDdl() {
+    private void writeDdl(java.util.Set<File> going) {
         boolean any = false;
         boolean indexed = false;
         for (DdlRun.Part p : ddlParts) {
@@ -3176,7 +3179,7 @@ public final class RulesGenRunner {
         if (preview != null) {
             try {
                 overlay = java.nio.file.Files.createTempDirectory("elcore-validate");
-                read = overlaySources(read, overlay.toFile());
+                read = overlaySources(read, overlay.toFile(), going);
             } catch (IOException e) {
                 io.elasticore.base.model.pub.rules.ModelCheck.fail(
                         "[elcore3] ddl: the sources to read the tables off cannot be laid out - " + e.getMessage());
@@ -3195,6 +3198,7 @@ public final class RulesGenRunner {
         });
         run.names(physicalNames);
         if (namedColumns != null) run.renamed(namedColumns.renames());
+        run.without(going);
         // In the build directory; elcoreValidate and the migration check write none.
         if (erd && preview == null) {
             String dir = System.getProperty(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD_DIR);
@@ -3263,7 +3267,7 @@ public final class RulesGenRunner {
      * write in place and what it would remove taken out. The roots returned
      * are in the order given.
      */
-    private List<String> overlaySources(List<String> roots, File into) throws IOException {
+    private List<String> overlaySources(List<String> roots, File into, java.util.Set<File> going) throws IOException {
         List<String> out = new ArrayList<String>();
         for (int i = 0; i < roots.size(); i++) {
             File from = canonical(new File(roots.get(i), "src/main"));
@@ -3278,7 +3282,7 @@ public final class RulesGenRunner {
                 if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
                 java.nio.file.Files.write(target.toPath(), w.getValue().getBytes(StandardCharsets.UTF_8));
             }
-            for (File gone : preview.removedFiles()) {
+            for (File gone : going) {
                 String path = canonical(gone).getPath();
                 if (!path.startsWith(prefix)) continue;
                 java.nio.file.Files.deleteIfExists(new File(to, path.substring(prefix.length())).toPath());
@@ -6485,44 +6489,14 @@ public final class RulesGenRunner {
                         // a MyBatis mapper and the schema beside it; a file of the
                         // developer's has no stamp and is passed over below
                         || name.endsWith(".xml") || name.matches("(.*-)?schema(-[a-z0-9]+)?\\.sql"))) continue;
-                String path;
-                try {
-                    path = f.getCanonicalPath();
-                } catch (IOException e) {
-                    path = f.getAbsolutePath();
-                }
-                if (produced.contains(path)) continue;
-                // A base a developer's class still extends is not stale: the
-                // class is theirs and kept, and removing its parent breaks it.
-                // A merging run asks removeUnused instead, which lets a base go
-                // with a class that is going too.
-                if (cache == null && stillExtended(f)) continue;
-                HashUtils.Response st;
-                try {
-                    st = readStatus(f);
-                } catch (RuntimeException e) {
-                    // A first line that is no stamp at all - empty, as a generated TypeScript DTO with
-                    // nothing to import starts - which HashUtils fails on: not a stamped file, so not this
-                    // pass's. A merged one is removeStaleMerged's.
-                    continue;
-                }
+                HashUtils.Response st = notProduced(f);
+                if (st == null) continue;
                 // An edited browser copy of a specification, still under its 3.0 stamp: handed over as an
                 // unedited one is (an edited stamped file is otherwise passed over below).
-                if (st != null
-                        && st.getStatus() == HashUtils.MODIFIED
-                        && stamped3(f)
-                        && handOver(f, false, relative(f))) {
+                if (st.getStatus() == HashUtils.MODIFIED && stamped3(f) && handOver(f, false, relative(f))) {
                     continue;
                 }
-                if (st == null || st.getOldEcdLine() == null || st.getStatus() == HashUtils.UNTRACKED
-                        || st.getStatus() == HashUtils.NO_ECD) continue;
-                String version;
-                try {
-                    version = HashUtils.getVersion(st.getOldEcdLine());
-                } catch (RuntimeException e) {
-                    continue;
-                }
-                if (version == null || !version.trim().startsWith("3")) continue;
+                if (!stamped3(st)) continue;
                 String rel = relative(f);
                 if (neverEdited(st)) {
                     unedited.put(f, rel);
@@ -6542,6 +6516,79 @@ public final class RulesGenRunner {
         }
         // Removed by removeUnused, together with what removeStaleMerged finds.
         for (Map.Entry<File, String> en : unedited.entrySet()) staleStamped.put(canonical(en.getKey()), en.getValue());
+    }
+
+    /** What a file's stamp says, when this run did not produce the file; null for one it did, or without a stamp. */
+    private HashUtils.Response notProduced(File f) {
+        String path;
+        try {
+            path = f.getCanonicalPath();
+        } catch (IOException e) {
+            path = f.getAbsolutePath();
+        }
+        if (produced.contains(path)) return null;
+        // A base a developer's class still extends is not stale: the
+        // class is theirs and kept, and removing its parent breaks it.
+        // A merging run asks removeUnused instead, which lets a base go
+        // with a class that is going too.
+        if (cache == null && stillExtended(f)) return null;
+        try {
+            return readStatus(f);
+        } catch (RuntimeException e) {
+            // A first line that is no stamp at all - empty, as a generated TypeScript DTO with
+            // nothing to import starts - which HashUtils fails on: not a stamped file, so not this
+            // pass's. A merged one is removeStaleMerged's.
+            return null;
+        }
+    }
+
+    /** Whether a 3.x generator stamped the file, and the stamp still stands. */
+    private static boolean stamped3(HashUtils.Response st) {
+        if (st == null
+                || st.getOldEcdLine() == null
+                || st.getStatus() == HashUtils.UNTRACKED
+                || st.getStatus() == HashUtils.NO_ECD) return false;
+        String version;
+        try {
+            version = HashUtils.getVersion(st.getOldEcdLine());
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return version != null && version.trim().startsWith("3");
+    }
+
+    /**
+     * The Java and Kotlin sources this run removes behind the DDL step (removeUnused), which reads the tables off the
+     * sources: an entity renamed or taken out of the model had its table in the DDL of that build once more, and the
+     * next build, with nothing changed, wrote the migration that lets it go. One that was edited stays, and so does one
+     * a source that stays still uses.
+     */
+    private java.util.Set<File> goingSources() {
+        java.util.Set<File> stale = new java.util.LinkedHashSet<File>();
+        if (cache != null) {
+            for (String key : cache.paths()) {
+                if (mergedKeys.contains(key) || !ownsEntry(key) || !isSource(key)) continue;
+                File f = new File(projectRoot, key);
+                String disk = f.isFile() ? readLf(f) : null;
+                if (disk != null && disk.equals(cache.get(key))) stale.add(canonical(f));
+            }
+        }
+        for (File dir : generatedDirs) {
+            File[] files = ownsDirectory(dir) ? FileOrder.list(dir) : null;
+            if (files == null) continue;
+            for (File f : files) {
+                if (!f.isFile() || !isSource(f.getName())) continue;
+                HashUtils.Response st = notProduced(f);
+                if (st != null && stamped3(st) && neverEdited(st)) stale.add(canonical(f));
+            }
+        }
+        if (stale.isEmpty()) return stale;
+        stale.removeAll((cache != null ? stillUsed(stale) : stillUsed(stale, specificationsClasses(stale))).keySet());
+        return stale;
+    }
+
+    private static boolean isSource(String name) {
+        return name.endsWith(".java") || name.endsWith(".kt");
     }
 
     /** Set by elcoreMigrationCheck, which runs neither the DDL step nor orm.xml (issue 448). */
@@ -7031,7 +7078,7 @@ public final class RulesGenRunner {
                 io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty();
         if (generated && modelChecked) {
             runner.writeOrmXml();
-            runner.writeDdl();
+            runner.writeDdl(runner.goingSources());
             modelChecked =
                     io.elasticore.base.model.pub.rules.ModelCheck.failures().isEmpty();
         }

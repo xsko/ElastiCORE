@@ -118,6 +118,13 @@ final class DdlRun {
         this.renamed = columns;
     }
 
+    /** The sources that go with this run: no table is read off them. */
+    private Set<File> going = new java.util.HashSet<File>();
+
+    void without(Set<File> sources) {
+        this.going = sources;
+    }
+
     private boolean upperCase() {
         return names != null && names.upperCase();
     }
@@ -352,7 +359,11 @@ final class DdlRun {
         if (reader != null) return reader;
         List<File> resources = new ArrayList<File>();
         for (String d : new LinkedHashSet<String>(sourceRoots)) resources.add(new File(d, "src/main/resources"));
-        reader = new JpaSchemaReader().forOracle(oracle).readSettings(resources).read(roots());
+        reader = new JpaSchemaReader()
+                .forOracle(oracle)
+                .readSettings(resources)
+                .without(going)
+                .read(roots());
         // A domain mapped in XML (mapping: xml) says it in orm.xml, which Hibernate reads too.
         for (String d : new LinkedHashSet<String>(sourceRoots)) {
             reader.readOrmXml(new File(d, "src/main/resources/META-INF/orm.xml"));

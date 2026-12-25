@@ -157,6 +157,14 @@ public final class JpaSchemaReader {
 
     // ---- reading -------------------------------------------------------------------
 
+    private java.util.Set<File> left = new java.util.HashSet<File>();
+
+    /** The files that are not read, by their canonical paths. */
+    JpaSchemaReader without(java.util.Set<File> files) {
+        this.left = files;
+        return this;
+    }
+
     /** Reads every .java and .kt under the given source roots. */
     public JpaSchemaReader read(List<File> roots) {
         StaticJavaParser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17);
@@ -167,6 +175,7 @@ public final class JpaSchemaReader {
             collect(root, files);
             for (File f : files) {
                 try {
+                    if (!left.isEmpty() && left.contains(f.getCanonicalFile())) continue;
                     String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
                     if (!text.contains("jakarta.persistence") && !text.contains("javax.persistence")
                             && !text.contains("AttributeConverter") && !text.contains("enum ")) continue;
@@ -209,7 +218,10 @@ public final class JpaSchemaReader {
                     if (x.getTagName().equals("inheritance")) c.annos.add(anno("Inheritance", "strategy", "InheritanceType." + x.getAttribute("strategy")));
                     if (x.getTagName().equals("discriminator-column")) c.annos.add(columnAnno("DiscriminatorColumn", x));
                     if (x.getTagName().equals("discriminator-value"))
-                        c.annos.add(anno("DiscriminatorValue", "value", x.getTextContent().trim()));
+                        c.annos.add(anno(
+                                "DiscriminatorValue",
+                                "value",
+                                x.getTextContent().trim()));
                     if (!x.getTagName().equals("attributes")) continue;
                     for (org.w3c.dom.Element a : children(x)) attribute(c, a);
                 }
@@ -594,7 +606,8 @@ public final class JpaSchemaReader {
             boolean perClass = root != c && "TABLE_PER_CLASS".equals(strategy(root));
             if (root != c && !joined && !perClass) {
                 // SINGLE_TABLE: the subclass's columns join its root's table, all of them nullable.
-                Table rootTable = s.table(new Table(tableName(root), source(root))).of(root.simple);
+                Table rootTable =
+                        s.table(new Table(tableName(root), source(root))).of(root.simple);
                 tell(root, c, rootTable);
                 List<Mapped> own = columnsOf(c);
                 for (Mapped m : own) addTo(rootTable, m.column.nullable(true), m);
@@ -678,7 +691,8 @@ public final class JpaSchemaReader {
         OrmMapping.Anno dc = root.anno("DiscriminatorColumn");
         OrmMapping.Anno dv = c.anno("DiscriminatorValue");
         String value = dv == null ? entityName(c) : text(dv.arg("value"), entityName(c));
-        boolean number = dc != null && String.valueOf(dc.arg("discriminatorType")).endsWith("INTEGER");
+        boolean number =
+                dc != null && String.valueOf(dc.arg("discriminatorType")).endsWith("INTEGER");
         t.rows(discriminatorOf(root), c.simple, number ? value : "'" + value.replace("'", "''") + "'");
     }
 
