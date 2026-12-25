@@ -170,9 +170,18 @@ public final class EnumSpec {
         List<String> found = new ArrayList<String>();
         for (Constant c : constants) {
             if (at >= c.values().size()) return null;
-            found.add(unquoted(c.values().get(at)));
+            found.add(stored(fields.get(at), unquoted(c.values().get(at))));
         }
         return found;
+    }
+
+    /** A number in plain digits, also where the line has the Java of it: new java.math.BigDecimal("2.25"). */
+    private static String stored(FieldSpec f, String value) {
+        if (f.isStringType()) return value;
+        String digits = value.trim().replaceFirst("^new\\s+(?:java\\.math\\.)?Big\\w+\\(\"([^\"]+)\"\\)$", "$1");
+        java.math.BigDecimal number = FieldFacts.javaNumber(digits);
+        if (number == null) return value;
+        return number.signum() == 0 ? "0" : number.stripTrailingZeros().toPlainString();
     }
 
     /** The declared field of the given name, or null. */

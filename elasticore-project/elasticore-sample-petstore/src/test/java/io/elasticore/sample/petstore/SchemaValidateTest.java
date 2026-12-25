@@ -19,17 +19,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * missing table, column or sequence, or a column of another type. Then the
  * shop works on it: the catalog is read and the demo accounts were written.
  */
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:petstore-validate;DB_CLOSE_DELAY=-1",
-        "spring.jpa.hibernate.ddl-auto=validate",
-        "spring.jpa.defer-datasource-initialization=false",
-        "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:db/schema-h2.sql",
-        "spring.sql.init.data-locations=classpath:data.sql"})
+@SpringBootTest(
+        properties = {
+            "spring.datasource.url=jdbc:h2:mem:petstore-validate;DB_CLOSE_DELAY=-1",
+            "spring.jpa.hibernate.ddl-auto=validate",
+            "spring.jpa.defer-datasource-initialization=false",
+            "spring.sql.init.mode=always",
+            "spring.sql.init.schema-locations=classpath:db/schema-h2.sql",
+            "spring.sql.init.data-locations=classpath:data.sql"
+        })
 @AutoConfigureMockMvc
 @org.springframework.context.annotation.Import({
-    IntegrityKindCheck.class, LikeSearchCheck.class, WordsSearchCheck.class, GroupBySummaryCheck.class,
+    IntegrityKindCheck.class,
+    LikeSearchCheck.class,
+    WordsSearchCheck.class,
+    GroupBySummaryCheck.class,
     EnumKeyRowsCheck.class,
+    EnumKeyCheck.class,
     PagedNativeQueryCheck.class
 })
 class SchemaValidateTest {
@@ -42,10 +48,20 @@ class SchemaValidateTest {
     @Autowired EnumKeyRowsCheck enumKeys;
     @Autowired PagedNativeQueryCheck paged;
 
+    @Autowired
+    EnumKeyCheck keyed;
+
+    /** Rows keyed by a constant are made, read one and several at a time, asked by the constant, referred to and deleted. */
+    @Test
+    void rowsKeyedByAConstant() {
+        keyed.liveByTheirCodes();
+    }
+
     /** The rows keyed by an enumeration's number, as before 3.1, take its code by the statements the build says. */
     @Test
     void rowsKeyedByANumberTakeTheirCodes() {
         enumKeys.takeTheirCodes();
+        enumKeys.takeCodesOfEveryType();
     }
 
     /** A summary per customer from one grouped query: conditional counts and a sum, a having, an order by alias (issue 529). */

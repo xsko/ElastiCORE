@@ -278,7 +278,7 @@ public class CarriedRowTest {
         File project = Files.createTempDirectory(name).toFile();
         projects.add(project);
         blueprint(project, mode, model, null);
-        generate(project, architecture, language, () -> RulesGenRunner.run(new String[0]));
+        generate(project, architecture, language, () -> CheckedRun.run());
         return project;
     }
 

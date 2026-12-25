@@ -531,10 +531,8 @@ public class FieldKindsTest {
                         searched(26) + "dto:\n  Item3SrchDTO:\n    meta: dto @searchable(entity=Item3,pageSize=20)\n"
                                 + "    fields:\n      field1: int @search(eq)\n      field9: int @search(eq)\n"
                                 + "  Item3Query:\n    meta: dto @searchable(entity=Item3,pageSize=20)\n"
-                                + "    fields:\n      field2: int @search(eq)\n");
-                GeneratedProject kotlin = GeneratedProject.ok("layered", "kotlin", "jpa", "", searched(26))) {
+                                + "    fields:\n      field2: int @search(eq)\n")) {
             assertFalse(few.file("CrmMapper").contains("ToSpec"), "300 conditions stay in the mapper");
-            assertFalse(kotlin.file("CrmMapper").contains("ToSpec"), "Kotlin writes a class for each");
             String mapper = many.file("CrmMapper");
             has(
                     mapper,
@@ -555,6 +553,51 @@ public class FieldKindsTest {
                             + "            return sp;\n        }\n    }\n",
                     "the end of it");
             assertEquals(27, mapper.split("ToSpec \\{", -1).length - 1, mapper);
+        }
+    }
+
+    /** The domain that elasticore-behavior compiles with kotlinc and searches: it is counted here, so that it stays at the limit. */
+    private static String yard() throws Exception {
+        return new String(
+                        java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                                "../elasticore-behavior/blueprint-many-searches/yard/model/lane.yml")),
+                        java.nio.charset.StandardCharsets.UTF_8)
+                .replace("\r\n", "\n");
+    }
+
+    @Test
+    @DisplayName("JPA in Kotlin: the same from 301 conditions on; 300 of the largest kind stay in the one mapper")
+    public void moreConditionsThanOneKotlinClassHolds() throws Exception {
+        String lambda = "Specification<\\w+> \\{ ";
+        for (String architecture : new String[] {"layered", "hexagonal"}) {
+            try (GeneratedProject few = GeneratedProject.ok(architecture, "kotlin", "jpa", "", yard());
+                    GeneratedProject many = GeneratedProject.ok(
+                            architecture, "kotlin", "jpa", "", yard() + "      last: int @search(eq)\n")) {
+                String one = few.file("CrmMapper");
+                assertEquals(300, one.split(lambda, -1).length - 1);
+                // No search keeps more than two values, and a range writes two conditions of one value beside it.
+                assertEquals(6 * 16, one.split("c\\.between\\(", -1).length - 1);
+                assertFalse(one.contains("ToSpec"), "300 conditions stay in the mapper");
+                has(
+                        one,
+                        "    fun toSpec(searchDTO: Lane4SrchDTO, spec: Specification<Lane4>): Specification<Lane4> {\n"
+                                + "        var sp = spec\n",
+                        "as it was");
+                String mapper = many.file("CrmMapper");
+                assertEquals(301, mapper.split(lambda, -1).length - 1);
+                has(
+                        mapper,
+                        "    fun toSpec(searchDTO: Lane4SrchDTO, spec: Specification<Lane4>): Specification<Lane4> {\n"
+                                + "        return Lane4SrchDTOToSpec.of(searchDTO, spec)\n    }\n",
+                        "the search");
+                has(
+                        mapper,
+                        "    private object Lane4SrchDTOToSpec {\n"
+                                + "        fun of(searchDTO: Lane4SrchDTO, spec: Specification<Lane4>): Specification<Lane4> {\n"
+                                + "            var sp = spec\n",
+                        "its object");
+                assertEquals(6, mapper.split("ToSpec \\{", -1).length - 1, mapper);
+            }
         }
     }
 

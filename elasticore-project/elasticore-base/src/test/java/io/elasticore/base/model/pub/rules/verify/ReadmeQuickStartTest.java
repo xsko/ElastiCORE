@@ -166,7 +166,7 @@ public class ReadmeQuickStartTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.springBoot", springBoot);
             System.setOut(new PrintStream(captured, true, "UTF-8"));
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             // Kept whatever the run did, so a run that throws still shows what it said.

@@ -151,6 +151,13 @@ public class MovedDomainTest extends ModulesProject {
         }
     }
 
+    /** Two domains of one module whose entities are in one package. */
+    private static int withOneQ() {
+        return CheckedRun.runWithout(
+                CheckedRun.Rule.NO_FILE_TWICE,
+                "each domain writes the Q class of the package, and that of the first one is gone");
+    }
+
     @Test
     public void whatTheDslNoLongerSaysIsStillCleanedUpBesideIt() throws Exception {
         // shop is in core now, which the build does not have, and writes into the packages crm does. A class of crm's
@@ -159,7 +166,7 @@ public class MovedDomainTest extends ModulesProject {
         File crm = new File(project, "app/" + BLUEPRINT + "crm/env.yml");
         put(crm, read(crm).replace("io.acme.crm", "io.acme.shop"));
         put(project, "app/" + BLUEPRINT + "crm/model/model.yml", TICKET + ROOM);
-        run(project, 0, "core", "app");
+        run(MovedDomainTest::withOneQ, project, 0, "core", "app");
         Files.move(
                 new File(project, "app/" + BLUEPRINT + "shop").toPath(),
                 new File(project, "core/" + BLUEPRINT + "shop").toPath());
@@ -368,7 +375,7 @@ public class MovedDomainTest extends ModulesProject {
             File env = new File(project, "app/" + BLUEPRINT + domain + "/env.yml");
             put(env, read(env).replace("io.acme." + domain, "io.acme.all"));
         }
-        run(project, 0, "core", "app");
+        run(MovedDomainTest::withOneQ, project, 0, "core", "app");
         edit(find(project, "app", "MemberDTO.java"));
         edit(find(project, "app", "PageableObject.java"));
         String ticket = read(find(project, "app", "TicketDTO.java"));

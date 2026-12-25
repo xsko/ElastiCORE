@@ -202,6 +202,7 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
         Object paramsObj = map.get("params");
         if(paramsObj instanceof Map) {
             Map params = (Map) paramsObj;
+            checkTexts(rootObjName + "." + (id != null ? id : methodName), params);
             if (params != null) {
                 fieldItems = this.parseField(params);
             }

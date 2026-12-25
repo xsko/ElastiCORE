@@ -238,7 +238,7 @@ public class ShopModelTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             if (typescript) System.setProperty("elasticore.rules.ts", "true");
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

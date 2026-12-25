@@ -507,7 +507,7 @@ public class ModelNotReadTest {
         int status;
         try {
             for (String[] s : set) System.setProperty(s[0], s[1]);
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             System.setErr(err);

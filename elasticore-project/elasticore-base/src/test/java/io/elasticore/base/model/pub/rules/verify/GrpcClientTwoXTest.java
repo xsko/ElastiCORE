@@ -221,7 +221,7 @@ public class GrpcClientTwoXTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
             if (output != null) System.setProperty(output, "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         } finally {

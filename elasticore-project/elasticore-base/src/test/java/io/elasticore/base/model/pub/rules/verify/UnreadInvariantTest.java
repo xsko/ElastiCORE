@@ -154,7 +154,7 @@ public class UnreadInvariantTest {
                 System.setProperty(RulesGenRunner.PROP_VALIDATE, "true");
                 System.setProperty(RulesGenRunner.PROP_VALIDATE_STRICT, String.valueOf(strict));
             }
-            assertEquals(exit, RulesGenRunner.run(new String[0]), "the run's exit: " + project);
+            assertEquals(exit, CheckedRun.run(), "the run's exit: " + project);
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

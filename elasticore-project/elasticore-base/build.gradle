@@ -70,6 +70,16 @@ jar {
     }
 }
 
+// The generator of the last release on Maven Central, for the tests that go on with what it built (ReleasedGenerator). A
+// configuration of a project cannot hold that project's own module in another version - the module itself would win - so
+// it is the root project's.
+def upgradeFrom = property('elasticoreUpgradeFromVersion')
+def lastRelease = property('elasticoreReleasedVersion')
+def releasedGenerator = rootProject.configurations.create('releasedGenerator') {
+    canBeConsumed = false
+}
+rootProject.dependencies.add(releasedGenerator.name, "io.elasticore:elasticore-base:$upgradeFrom")
+
 dependencies {
 
     bundled 'com.github.jsqlparser:jsqlparser:4.0'
@@ -157,4 +167,21 @@ test {
     // Two test JVMs on CI, each with whole classes (the tests set System properties,
     // so never two in one JVM); one on a workstation, which is short of memory.
     maxParallelForks = System.getenv('CI') ? 2 : 1
+
+    // Empty where it cannot be downloaded: the tests that need it are skipped and say so, and fail on CI.
+    def released = releasedGenerator.incoming.artifactView { lenient = true }.files
+    inputs.files(released).withPropertyName('releasedGenerator').withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add({ ["-Delcore.released.classpath=${released.asPath}".toString()] } as CommandLineArgumentProvider)
+    // What the nightly job says of the models made at random (Seeds, Nightly, SecondBuild): with another the tests run again.
+    ['ELCORE_SEED', 'ELCORE_ROUNDS', 'ELCORE_NIGHTLY', 'ELCORE_BUILD_TWICE'].each {
+        inputs.property(it, System.getenv(it) ?: '')
+    }
+    // Said at night and not in every build: from a release commit until Maven Central has the release, it is right.
+    if (System.getenv('ELCORE_NIGHTLY') == 'true' && upgradeFrom != lastRelease) {
+        doFirst {
+            logger.warn((System.getenv('GITHUB_ACTIONS') ? '::warning title=Upgrade tests::' : 'warning: ')
+                    + "The upgrade tests start from $upgradeFrom, and the last release is $lastRelease. If Maven Central has"
+                    + ' it, set elasticoreUpgradeFromVersion in gradle.properties to it (RELEASING.md, step 7).')
+        }
+    }
 }

@@ -727,7 +727,7 @@ public class SignInAndReferencesTest {
             if (typescript) System.setProperty("elasticore.rules.ts", "true");
             if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
             if (domain != null) System.setProperty("elasticore.domain", domain);
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);
@@ -1471,7 +1471,7 @@ public class SignInAndReferencesTest {
             System.setProperty("elasticore.rules.force", "true");
             // The 2.x-compatible code is chosen since 3.0.261028-rc3: output = 'v2'.
             System.setProperty("elasticore.rules.v2", "true");
-            RulesGenRunner.run(new String[0]);
+            CheckedRun.run();
         } finally {
             System.clearProperty("elasticore.rules.v2");
             for (int i = 0; i < keys.length; i++) {

@@ -2,6 +2,8 @@
 area:
   shop: SH
   account: AC
+  depot: DP
+  yard: YD
 
 words:
   active: ACTV
@@ -11,6 +13,7 @@ words:
   approved by: APRV_USR
   badge: BDG
   berth: BRTH
+  bin: BIN
   board: BRD
   boat: BOAT
   body: BDY
@@ -32,6 +35,7 @@ words:
   coin: COIN
   content: CTNT
   counted: CNTD
+  craft: CRFT
   crane: CRN
   crate: CRT
   crew: CREW
@@ -72,8 +76,10 @@ words:
   kind: KIND
   kit: KIT
   label: LBL
+  lane: LANE
   lead: LEAD
   length: LEN
+  level: LVL
   licence: LIC
   line: LN
   liner: LNR

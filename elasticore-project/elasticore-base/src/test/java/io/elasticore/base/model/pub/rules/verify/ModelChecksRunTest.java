@@ -145,7 +145,7 @@ public class ModelChecksRunTest {
             else System.setProperty("elasticore.architecture", architecture);
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

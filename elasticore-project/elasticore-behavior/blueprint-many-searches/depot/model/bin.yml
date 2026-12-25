@@ -1,0 +1,140 @@
+entity:
+  # 24 searched fields, and 22 entities that take them over: 572 conditions with the key's and the one each search begins with.
+  # javac ends at some 400 of them in one class, kotlinc at some 540.
+  Counted:
+    meta: entity @abstract -- what is counted
+    fields:
+      level1: int @search(eq)
+      level2: int @search(eq)
+      level3: int @search(eq)
+      level4: int @search(eq)
+      level5: int @search(eq)
+      level6: int @search(eq)
+      level7: int @search(eq)
+      level8: int @search(eq)
+      level9: int @search(eq)
+      level10: int @search(eq)
+      level11: int @search(eq)
+      level12: int @search(eq)
+      level13: int @search(eq)
+      level14: int @search(eq)
+      level15: int @search(eq)
+      level16: int @search(eq)
+      level17: int @search(eq)
+      level18: int @search(eq)
+      level19: int @search(eq)
+      level20: int @search(eq)
+      level21: int @search(eq)
+      level22: int @search(eq)
+      level23: int @search(eq)
+      level24: int @search(eq)
+
+  Bin1:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin2:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin3:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin4:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin5:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin6:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin7:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin8:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin9:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin10:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin11:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin12:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin13:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin14:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin15:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin16:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin17:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin18:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin19:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin20:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin21:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)
+
+  Bin22:
+    meta: entity @extend(Counted) @root @editable @expose(20)
+    fields:
+      binId: long @id @sequence @search(eq)

@@ -92,7 +92,7 @@ final class GuardedModel implements AutoCloseable {
             if (v2) System.setProperty("elasticore.rules.v2", "true");
             else if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
             if ("typescript".equals(language)) System.setProperty("elasticore.rules.ts", "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < KEYS.length; i++) {

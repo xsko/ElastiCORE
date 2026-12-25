@@ -1,7 +1,7 @@
 package io.elasticore.base.model.pub.jpa;
 
 import io.elasticore.base.extract.ModelExtractor;
-import io.elasticore.base.model.pub.rules.verify.RulesGenRunner;
+import io.elasticore.base.model.pub.rules.verify.CheckedRun;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -318,12 +318,12 @@ class SearchDtoFieldOrderTest {
 
     @Test
     void declaredSearchDtoIsTheSameWhicheverFileItIsInWithTheCompatibleRuleEngine(@TempDir Path tmp) throws Exception {
-        assertDeclaredSearchDtoIgnoresItsFile(tmp, RulesGenRunner.class, RULES_V2);
+        assertDeclaredSearchDtoIgnoresItsFile(tmp, CheckedRun.class, RULES_V2);
     }
 
     @Test
     void declaredSearchDtoIsTheSameWhicheverFileItIsInWithTheV3Code(@TempDir Path tmp) throws Exception {
-        assertDeclaredSearchDtoIgnoresItsFile(tmp, RulesGenRunner.class, RULES_V3);
+        assertDeclaredSearchDtoIgnoresItsFile(tmp, CheckedRun.class, RULES_V3);
     }
 
     private static void assertDeclaredSearchDtoIgnoresItsFile(Path tmp, Class<?> generator, String... switches)
@@ -355,7 +355,7 @@ class SearchDtoFieldOrderTest {
         Path publisher = generate(
                 tmp.resolve("publisher"), ENV, searched, "search.yml", PRODUCT_NAME_SEARCH, ModelExtractor.class);
         Path v3 = generate(
-                tmp.resolve("v3"), ENV, searched, "search.yml", PRODUCT_NAME_SEARCH, RulesGenRunner.class, RULES_V3);
+                tmp.resolve("v3"), ENV, searched, "search.yml", PRODUCT_NAME_SEARCH, CheckedRun.class, RULES_V3);
         for (Path out : Arrays.asList(publisher, v3)) {
             String srch = found(out, "ProductNameSrchDTO.java");
             assertTrue(srch.contains("Integer price;"), out + "\n" + srch);
@@ -394,8 +394,8 @@ class SearchDtoFieldOrderTest {
     /** The default 3.0 Java code: NoticeSrchDTO and its toSpec are the same in both orders. */
     @Test
     void issueModelGivesTheSameV3CodeInBothOrders(@TempDir Path tmp) throws Exception {
-        Path a = generate(tmp.resolve("a"), ISSUE_ENV, ORDER_A, null, RulesGenRunner.class, RULES_V3);
-        Path b = generate(tmp.resolve("b"), ISSUE_ENV, ORDER_B, null, RulesGenRunner.class, RULES_V3);
+        Path a = generate(tmp.resolve("a"), ISSUE_ENV, ORDER_A, null, CheckedRun.class, RULES_V3);
+        Path b = generate(tmp.resolve("b"), ISSUE_ENV, ORDER_B, null, CheckedRun.class, RULES_V3);
 
         String notice = found(a, "NoticeSrchDTO.java");
         assertEquals(withoutStamp(found(b, "NoticeSrchDTO.java")), withoutStamp(notice));
@@ -421,8 +421,8 @@ class SearchDtoFieldOrderTest {
     /** The TypeScript client: NoticeSrchDTO.ts is the same in both orders. */
     @Test
     void issueModelGivesTheSameTypeScriptInBothOrders(@TempDir Path tmp) throws Exception {
-        Path a = generate(tmp.resolve("a"), ISSUE_ENV, ORDER_A, null, RulesGenRunner.class, RULES_TS);
-        Path b = generate(tmp.resolve("b"), ISSUE_ENV, ORDER_B, null, RulesGenRunner.class, RULES_TS);
+        Path a = generate(tmp.resolve("a"), ISSUE_ENV, ORDER_A, null, CheckedRun.class, RULES_TS);
+        Path b = generate(tmp.resolve("b"), ISSUE_ENV, ORDER_B, null, CheckedRun.class, RULES_TS);
 
         String notice = found(a, "NoticeSrchDTO.ts");
         assertEquals(withoutStamp(found(b, "NoticeSrchDTO.ts")), withoutStamp(notice));
@@ -441,7 +441,7 @@ class SearchDtoFieldOrderTest {
         String env = ISSUE_ENV.replace("    mode: jpa\n", "    mode: jpa\n    j2ee: jakarta\n");
         Path a = extract(tmp.resolve("a"), env, ORDER_A, null);
         Path b = extract(tmp.resolve("b"), env, ORDER_B, null);
-        Path rulesB = generate(tmp.resolve("rules-b"), env, ORDER_B, null, RulesGenRunner.class, RULES_V2);
+        Path rulesB = generate(tmp.resolve("rules-b"), env, ORDER_B, null, CheckedRun.class, RULES_V2);
 
         String notice = withoutStamp(found(a, "NoticeSrchDTO.java"));
         assertEquals(withoutStamp(found(b, "NoticeSrchDTO.java")), notice);
@@ -458,8 +458,8 @@ class SearchDtoFieldOrderTest {
     @Test
     void issueModelGivesTheSameMyBatisSearchInBothOrders(@TempDir Path tmp) throws Exception {
         String env = ISSUE_ENV.replace("mode: jpa", "mode: mybatis");
-        Path a = generate(tmp.resolve("a"), env, ORDER_A, null, RulesGenRunner.class, RULES_V3);
-        Path b = generate(tmp.resolve("b"), env, ORDER_B, null, RulesGenRunner.class, RULES_V3);
+        Path a = generate(tmp.resolve("a"), env, ORDER_A, null, CheckedRun.class, RULES_V3);
+        Path b = generate(tmp.resolve("b"), env, ORDER_B, null, CheckedRun.class, RULES_V3);
 
         assertIssueFields(found(a, "NoticeSrchDTO.java"));
         for (String xml : new String[] {"NoticeRepository.xml", "PostRepository.xml"}) {
@@ -491,7 +491,7 @@ class SearchDtoFieldOrderTest {
 
     private static Path rules(Path project, String entityYml, String dtoYml, String... switches)
             throws IOException, InterruptedException {
-        return generate(project, ENV, entityYml, dtoYml, RulesGenRunner.class, switches);
+        return generate(project, ENV, entityYml, dtoYml, CheckedRun.class, switches);
     }
 
     /** The project's blueprint written, then one generator in a JVM of its own; the project. */

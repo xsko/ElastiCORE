@@ -155,7 +155,7 @@ public class ConditionComparisonTest {
                 System.setProperty("elasticore.rules.v3", "true");
             }
             System.setProperty(DdlConfig.DATABASES, "postgresql");
-            assertEquals(0, RulesGenRunner.run(new String[0]), "the run's exit: " + project);
+            assertEquals(0, CheckedRun.run(), "the run's exit: " + project);
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

@@ -135,7 +135,7 @@ public class EnvAnnotationAliasTest {
         try {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.rules.v3", "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }

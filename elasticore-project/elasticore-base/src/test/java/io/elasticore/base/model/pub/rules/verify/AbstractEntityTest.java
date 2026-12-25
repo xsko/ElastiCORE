@@ -630,7 +630,7 @@ public class AbstractEntityTest {
             if ("typescript".equals(language)) System.setProperty("elasticore.rules.ts", "true");
             System.setProperty(DdlConfig.DATABASES, "postgresql");
             System.setOut(new PrintStream(log, true, "UTF-8"));
-            int code = RulesGenRunner.run(new String[0]);
+            int code = CheckedRun.run();
             System.setOut(out);
             assertEquals(expected, code, new String(log.toByteArray(), StandardCharsets.UTF_8));
         } finally {

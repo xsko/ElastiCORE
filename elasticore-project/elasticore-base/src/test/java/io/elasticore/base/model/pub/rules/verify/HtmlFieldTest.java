@@ -765,7 +765,7 @@ public class HtmlFieldTest {
             else if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
             if ("typescript".equals(language)) System.setProperty("elasticore.rules.ts", "true");
             System.setProperty(DdlConfig.DATABASES, "postgresql");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

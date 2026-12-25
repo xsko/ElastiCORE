@@ -884,7 +884,7 @@ public class SearchFlagGenerationTest {
             System.setProperty(v2 ? "elasticore.rules.v2" : "elasticore.rules.v3", "true");
             if (ts) System.setProperty("elasticore.rules.ts", "true");
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

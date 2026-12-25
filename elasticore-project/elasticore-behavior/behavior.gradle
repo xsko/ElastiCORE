@@ -34,6 +34,8 @@ if (store != 'mybatis') models << file("$shared/blueprint-nested-values")
 if (store != 'mybatis') models << file("$shared/blueprint-value-lists")
 // blueprint-hierarchies/ is JPA's: entities that extend one another, each with rows of its own.
 if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
+// blueprint-many-searches/ too: more searches in one domain than a class holds, and just as many, Specifications with JPA alone.
+if (store == 'jpa') models << file("$shared/blueprint-many-searches")
 // blueprint-native-query/ is SQL, which MongoDB does not run.
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
 // blueprint-native-page/ is such SQL answered a page at a time, which MyBatis refuses as well.
@@ -46,10 +48,20 @@ if (elasticore.architecture.get() != 'layered') {
 	models << file("$shared/blueprint-reference-key")
 	if (store == 'jpa') models << file("$shared/blueprint-reference-keys")
 }
+def sources = [:]
+def types = [:]
 models.each { model ->
 	fileTree(model).each { f ->
 		def target = file("src/main/resources/blueprint/${model.toPath().relativize(f.toPath())}")
+		// Two of the models with a file of one name: the second would take the place of the first, and nobody would see it.
+		def other = sources.put(target, f)
+		if (other != null) throw new GradleException("$other and $f are one file of the model: rename one")
 		def text = f.getText('UTF-8').replace('@mode@', store)
+		// Two that declare one type: the tests of the one would run on the other. An entity and its repository: are one file.
+		text.eachMatch(/(?m)^  ([A-Z]\w*):[ \t]*\r?$/) { found ->
+			def before = types.put(found[1], f)
+			if (before != null && before != f) throw new GradleException("${found[1]} is declared in $before and in $f: rename one")
+		}
 		if (!target.isFile() || target.getText('UTF-8') != text) {
 			target.parentFile.mkdirs()
 			target.setText(text, 'UTF-8')
@@ -161,9 +173,29 @@ tasks.register('elcore3clean', Delete) {
 			fileTree('src/main/resources/db'), fileTree('src/main/resources/i18n')
 }
 
+def printed = new ByteArrayOutputStream()
+
 tasks.named('elcore3') {
 	systemProperty 'elasticore.rules.force', 'true'
 	dependsOn 'elcore3clean'
+	// A DSL warning is one of warnings.txt, or it stops the build: a type declared twice was said in four green logs.
+	inputs.file("$shared/warnings.txt")
+	standardOutput = new org.apache.tools.ant.util.TeeOutputStream(System.out, printed)
+	doFirst { printed.reset() }
+	doLast {
+		def expected = file("$shared/warnings.txt").readLines('UTF-8').findAll { it && !it.startsWith('#') }*.split(': ', 2)
+		def log = printed.toString('UTF-8').replaceAll(/\u001b\[[0-9;]*m/, '').readLines()
+		// Every combination has some of the list: without one, what elcore3 printed was not read here, and nothing would stop.
+		if (!log.any { it.startsWith('[elcore3] DSL validation warnings:') }) throw new GradleException('No DSL warnings were read from what elcore3 printed')
+		def unknown = []
+		log.eachWithIndex { line, at ->
+			if (!line.startsWith('[elcore3] DSL validation warnings:')) return
+			unknown.addAll(log.drop(at + 2).takeWhile { it.startsWith('  ') }.findAll { said ->
+				!expected.any { (it[0] == '*' || said.contains("/${it[0]}:")) && said.contains(it[1]) }
+			})
+		}
+		if (unknown) throw new GradleException('DSL warnings that are not in elasticore-behavior/warnings.txt:\n' + unknown.join('\n'))
+	}
 	// What the application writes itself (overrides/): the methods of <Service>.<java|kt>.txt and
 	// <Service>.<store>.<java|kt>.txt go into the service the generator has just written for it to own, and what stands in
 	// <Repository>.xml.txt into the mapper's searchCondition - @field@ as the column the mapper reads that field from,

@@ -187,7 +187,7 @@ public class DeprecatedDslTest {
             System.setProperty("elasticore.rules.v3", "true");
             if (validate) System.setProperty("elasticore.validate", "true");
             if (strict) System.setProperty("elasticore.validate.strict", "true");
-            exit = RulesGenRunner.run(new String[0]);
+            exit = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

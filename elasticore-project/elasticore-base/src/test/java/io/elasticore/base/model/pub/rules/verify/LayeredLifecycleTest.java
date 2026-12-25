@@ -993,7 +993,7 @@ public class LayeredLifecycleTest {
                 System.setProperty(s.substring(0, eq), s.substring(eq + 1));
             }
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

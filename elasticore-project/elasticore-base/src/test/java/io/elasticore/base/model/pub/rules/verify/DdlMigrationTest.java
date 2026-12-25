@@ -1895,7 +1895,7 @@ public class DdlMigrationTest {
         try {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.rules.force", "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             System.setErr(err);

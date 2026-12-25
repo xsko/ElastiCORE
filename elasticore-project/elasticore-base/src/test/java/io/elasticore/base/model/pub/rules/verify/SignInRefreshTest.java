@@ -451,7 +451,7 @@ public class SignInRefreshTest {
             if (v2) System.setProperty("elasticore.rules.v2", "true");
             else if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
             System.setProperty(DdlConfig.DATABASES, "postgresql");
-            int code = RulesGenRunner.run(new String[0]);
+            int code = CheckedRun.run();
             lastExit = code;
             if (exit != null) assertEquals(exit.intValue(), code, "the run's exit: " + project);
         } finally {

@@ -95,7 +95,7 @@ public class WritePathsTest {
             if (architecture != null) System.setProperty("elasticore.architecture", architecture);
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.ts", "true");
-            assertTrue(RulesGenRunner.run(new String[0]) == 0, "the TypeScript run failed: " + project);
+            assertTrue(CheckedRun.run() == 0, "the TypeScript run failed: " + project);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);
@@ -140,7 +140,7 @@ public class WritePathsTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
             if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

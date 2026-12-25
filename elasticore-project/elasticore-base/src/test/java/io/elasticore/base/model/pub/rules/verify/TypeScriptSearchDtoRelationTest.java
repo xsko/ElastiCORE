@@ -85,7 +85,7 @@ public class TypeScriptSearchDtoRelationTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.ts", "true");
-            assertEquals(0, RulesGenRunner.run(new String[0]), "the run failed: " + project);
+            assertEquals(0, CheckedRun.run(), "the run failed: " + project);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

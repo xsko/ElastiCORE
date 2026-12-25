@@ -190,10 +190,23 @@ ALTER TABLE topic ADD PRIMARY KEY (kind);
 ```
 
 The numbers are the constants' places in the enumeration as it was when the rows were made: where you reordered it since, correct them.
-The statements may run twice, unless a code is itself the number of another constant - they say so then. With
+The statements may run twice, unless a code is itself the number of another constant - they say so then, and PostgreSQL gets the
+form for a number alone, since it would refuse the shorter one. With
 `ddl { migration = 'flyway' }` the next migration has it among the changes to review, commented out, once: the schema has not changed, so
 no later one shows it. `ddl-auto: update` does not do it: Hibernate 6.6 makes the column a text at the start and leaves the number in it,
 which the form for a number takes too. **The 3.0 behaviour:** there is no setting for it.
+
+### The text after -- is a description
+
+**Who:** a model with an annotation of the DSL in the text after `--`, on a line of an entity, a DTO, an enumeration, a port, a method or a parameter: `note: string(60) -- not @readonly`,
+`meta: entity -- was @expose once`. A text with an `@` was read for annotations as the rest of the line, in 2.x and up to 3.1.0-rc5, whatever the guide said. **Not concerned:** an address
+(`admin@acme.com`), any other `@` that is no word of the DSL; the code 2.x generates (`output = 'v2'`).
+**What you see:** a DSL warning for each such line, with what is no longer so: `[shop] Item meta: the text after -- is a description: @expose in it is not read (it was until 3.1.0-rc5), so Item
+has no REST API by it. If it is meant, write it before the --, else without the @`. What the word did is gone from the code: an API, a guard, a column. `elcoreMigrationCheck` lists the lines
+before the new code is written, and `elcoreValidate -Pstrict` fails on them.
+**What to do:** look at each line. Write the annotation before the `--` where it is meant - first of all one that guards or hides: `@access`, `@owner`, `@password`, `@encrypt`, `@readonly`,
+`@writeonly`. Else write the word without the `@`, and the warning is gone. A text with an `@` is the label now, as any other: it was none before.
+**The 3.0 behaviour:** there is no setting for it.
 
 ### Layered states: commands and read-only fields
 
@@ -383,14 +396,14 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   two files, a `fields:` or a field written twice in one. One of the two was dropped before too, without a word; the generated
   code does not change. Put the two together, or rename one (`elasticore-dsl-guide.md`, chapter 1). It fails on two names that
   differ in case only as well, where they are one source file on Windows and macOS (`Order`, `order`) or two fields with one getter.
-- ddd and hexagonal over JPA: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")` on a root that other entities
-  extend was written where JPA does not read it, so its rows have the column `dtype` and the name of the entity. They count now. The
-  build prints the statements for the rows once (`ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind
-  = 'Vessel'`): run them before the application starts, or write them into the next migration in place of its `ADD COLUMN`.
-- New DSL warning, ddd and hexagonal over JPA: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")` on a root that
-  other entities extend stands where JPA does not read it, so its rows have the column `dtype` and the name of the entity. That stays
-  so. For the names of the DSL run the statements the warning prints (a rename and an update), and write `@jpa:Inheritance(strategy =
-  InheritanceType.SINGLE_TABLE)` beside the two: only together do they go to the class JPA reads. `ddl-auto: update` renames nothing.
+- ddd and hexagonal over JPA, a root that other entities extend: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")`
+  **with `@jpa:Inheritance` beside it** counts now. Before, it was written where JPA does not read it: the rows have the column `dtype` and the
+  name of the entity, and under `JOINED` neither. The build prints the statements for them once (`ALTER TABLE vessel RENAME COLUMN dtype TO kind;
+  UPDATE vessel SET kind = 'P' WHERE kind = 'Vessel'`): run them before the application starts, or write them into the next migration in place of its `ADD COLUMN`.
+- The same two **without `@jpa:Inheritance`** are read as little as before, and a new DSL warning says so. The rows keep the column `dtype`
+  and the name of the entity: run nothing for the upgrade. For the names of the DSL run the statements the warning prints (a rename and an
+  update), and write `@jpa:Inheritance(strategy = InheritanceType.SINGLE_TABLE)` beside the two: only together do they go to the class
+  JPA reads. `ddl-auto: update` renames nothing.
 - A search's text of white space or control characters alone asks for nothing, in every store and language: the condition is left
   out, and an update by such a search is refused. Before, JPA took a control character, and MyBatis and MongoDB (Java) a no-break or an
   ideographic space, for a value. Each mapper, MyBatis XML and MongoDB repository with a searched text changes by that line.

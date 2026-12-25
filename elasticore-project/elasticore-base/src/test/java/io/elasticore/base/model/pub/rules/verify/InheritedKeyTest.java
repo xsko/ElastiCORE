@@ -246,7 +246,7 @@ public class InheritedKeyTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty(output, "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

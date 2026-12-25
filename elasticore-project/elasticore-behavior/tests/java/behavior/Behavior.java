@@ -237,6 +237,11 @@ abstract class Behavior {
         Assumptions.assumeTrue("jpa".equals(STORE), "an entity with rows that extends another is JPA's");
     }
 
+    /** The conditions of a search are Specifications in the mapper with JPA alone: blueprint-many-searches. */
+    static void conditionsAreInTheMapper() {
+        Assumptions.assumeTrue("jpa".equals(STORE), "MyBatis and MongoDB keep no condition in the mapper");
+    }
+
     /**
      * The key of a one-to-one is unique in a table; a MongoDB document has no index for it (env guide, 2.4).
      */

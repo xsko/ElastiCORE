@@ -403,7 +403,7 @@ public class RootEnvReadersTest {
         System.setProperty("elasticore.language", "java");
         System.setProperty("elasticore.rules.force", "true");
         if (list) System.setProperty("elasticore.rules.list", "true");
-        return RulesGenRunner.run(new String[0]);
+        return CheckedRun.run();
     }
 
     private void extract(File project) throws Exception {

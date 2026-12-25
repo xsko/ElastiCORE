@@ -190,10 +190,23 @@ ALTER TABLE topic ADD PRIMARY KEY (kind);
 ```
 
 번호는 행을 만들 때 enum 에 적힌 상수의 순서입니다. 그 뒤에 순서를 바꿨다면 번호를 고쳐서 실행하세요.
-두 번 실행해도 됩니다. 코드가 다른 상수의 번호와 같을 때만 한 번이고, 그때는 SQL 에 그렇게 적혀 있습니다.
+두 번 실행해도 됩니다. 코드가 다른 상수의 번호와 같을 때만 한 번이고, 그때는 SQL 에 그렇게 적혀 있습니다. 이 경우 PostgreSQL 은 짧은 SQL 을
+키 중복으로 거절하므로 숫자 컬럼용만 나옵니다.
 `ddl { migration = 'flyway' }` 를 쓰면 다음 마이그레이션의 검토할 변경에 주석으로 한 번 들어갑니다. 스키마는 바뀌지 않으므로
 그 뒤의 마이그레이션에는 나오지 않습니다. `ddl-auto: update` 로는 해결되지 않습니다. Hibernate 6.6 은 시작할 때 컬럼을 글자 타입으로 바꾸고 번호는
 그대로 둡니다. 숫자 컬럼용 SQL 은 이 상태에도 맞습니다. **3.0 의 동작:** 되돌리는 설정은 없습니다.
+
+### `--` 뒤의 텍스트는 설명 (The text after -- is a description)
+
+**누구:** 엔티티, DTO, enum, 포트, 메서드, 파라미터의 줄에서 `--` 뒤 텍스트에 DSL 어노테이션이 있는 모델: `note: string(60) -- not @readonly`,
+`meta: entity -- was @expose once`. 가이드의 설명과 달리, `@` 가 있는 텍스트는 2.x 와 3.1.0-rc5 까지 줄의 나머지처럼 어노테이션으로 읽혔습니다. **해당 없음:** 주소
+(`admin@acme.com`)처럼 DSL 단어가 아닌 `@`, 2.x 가 생성하는 코드(`output = 'v2'`).
+**보이는 것:** 그런 줄마다 DSL 경고가 나오고, 이제 무엇이 아닌지 알려 줍니다: `[shop] Item meta: the text after -- is a description: @expose in it is not read (it was until 3.1.0-rc5), so Item
+has no REST API by it. If it is meant, write it before the --, else without the @`. 그 단어가 하던 일은 코드에서 사라집니다: API, 가드, 컬럼. `elcoreMigrationCheck` 는 새 코드를 쓰기 전에
+그 줄들을 나열하고, `elcoreValidate -Pstrict` 는 이 경고로 실패합니다.
+**할 일:** 줄마다 확인합니다. 뜻한 어노테이션이면 `--` 앞에 씁니다 - 막거나 숨기는 것부터: `@access`, `@owner`, `@password`, `@encrypt`, `@readonly`,
+`@writeonly`. 설명이면 `@` 없이 쓰면 경고도 없어집니다. `@` 가 있는 텍스트도 이제 다른 텍스트처럼 라벨입니다. 전에는 라벨이 아니었습니다.
+**3.0 의 동작:** 되돌리는 설정은 없습니다.
 
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 
@@ -383,12 +396,12 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   엔티티, 한 파일에 두 번 쓴 `fields:` 나 필드가 그렇습니다. 전에도 둘 중 하나는 아무 말 없이 빠졌고, 생성 코드는 바뀌지
   않습니다. 둘을 합치거나 하나의 이름을 바꿉니다(`elasticore-dsl-guide.md` 1장). 대소문자만 다른 이름도 Windows 와 macOS 에서
   소스 파일 하나가 되거나(`Order`, `order`) getter 가 하나뿐인 두 필드이면 실패합니다.
-- JPA 의 ddd 와 hexagonal: 다른 엔티티가 상속하는 루트의 `@jpa:DiscriminatorColumn(name = "kind")` 과 `@jpa:DiscriminatorValue("P")` 는 JPA 가 읽지 않는 자리에
-  생성되어, 행에는 `dtype` 컬럼과 엔티티 이름이 들어 있습니다. 이제는 적은 대로 동작합니다. 행을 바꿀 문장을 빌드가 한 번 출력합니다
+- JPA 의 ddd 와 hexagonal, 다른 엔티티가 상속하는 루트: **`@jpa:Inheritance` 와 함께 적은** `@jpa:DiscriminatorColumn(name = "kind")` 과 `@jpa:DiscriminatorValue("P")` 는
+  이제 적은 대로 동작합니다. 전에는 JPA 가 읽지 않는 자리에 생성되어, 행에는 `dtype` 컬럼과 엔티티 이름이 들어 있고 `JOINED` 에서는 둘 다 없습니다. 행을 바꿀 문장을 빌드가 한 번 출력합니다
   (`ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind = 'Vessel'`).
   애플리케이션을 시작하기 전에 실행하거나, 다음 마이그레이션 파일의 `ADD COLUMN` 대신 써 넣으세요.
-- 새 DSL 경고 (JPA 의 ddd 와 hexagonal): 다른 엔티티가 상속하는 루트의 `@jpa:DiscriminatorColumn(name = "kind")` 과 `@jpa:DiscriminatorValue("P")` 는 JPA 가 읽지 않는 자리에
-  생성되어, 행에는 `dtype` 컬럼과 엔티티 이름이 들어 있습니다. 이 동작은 그대로입니다. DSL 에 적은 이름을 쓰려면 경고에 나온 문장(이름 변경과 값 변경)을 먼저 실행하고,
+- **`@jpa:Inheritance` 없이** 적은 두 어노테이션은 전과 같이 JPA 가 읽지 않으며, 새 DSL 경고가 이를 알려 줍니다. 행의 `dtype` 컬럼과 엔티티 이름은
+  그대로이므로 업그레이드할 때 실행할 문장은 없습니다. DSL 에 적은 이름을 쓰려면 경고에 나온 문장(이름 변경과 값 변경)을 먼저 실행하고,
   두 어노테이션 옆에 `@jpa:Inheritance(strategy = InheritanceType.SINGLE_TABLE)` 을 적으세요.
   셋이 함께 있을 때만 JPA 가 읽는 클래스로 옮겨집니다. `ddl-auto: update` 는 컬럼 이름을 바꾸지 않습니다.
 - 공백이나 제어 문자만 있는 검색어는 이제 모든 저장소와 언어에서 조건이 없는 것으로 봅니다. 검색에서는 그 조건이 빠지고,

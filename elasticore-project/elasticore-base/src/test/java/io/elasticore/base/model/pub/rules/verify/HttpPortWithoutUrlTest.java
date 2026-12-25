@@ -215,7 +215,7 @@ public class HttpPortWithoutUrlTest {
             System.setProperty("elasticore.rules.force", "true");
             if (output != null) System.setProperty(output, "true");
             if (springBoot != null) System.setProperty("elasticore.springBoot", springBoot);
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } finally {
             for (int i = 0; i < KEYS.length; i++) {
                 if (saved[i] == null) System.clearProperty(KEYS[i]);

@@ -36,6 +36,7 @@ each number as a number, so every 3.1 version sorts after every 3.0 one: `3.0.26
 2. On a branch of its own - `main` takes changes only through pull requests (`BRANCHING.md`) - one commit names the
    version everywhere (`git switch -c version/3.0.261020` before committing):
    - `elasticoreVersion` and `elasticoreReleasedVersion` in `gradle.properties`, both the release version
+     (`elasticoreUpgradeFromVersion` stays until step 7)
    - the install snippets that carry the previous release (`git grep -n <previous version>` finds them in the
      READMEs and the guides)
    - the history: `./gradlew assembleHistory` first, while `elasticoreVersion` is still the `-SNAPSHOT` - it moves
@@ -55,9 +56,10 @@ each number as a number, so every 3.1 version sorts after every 3.0 one: `3.0.26
    git tag -a v3.0.261020 -m "ElastiCORE 3.0.261020" <the commit the merge made on main>
    git push origin v3.0.261020
    ```
-4. The workflow waits for approval when the `release` environment asks for one. It stops unless the tag and both
-   versions in `gradle.properties` agree (unless the release is on GitHub only, below), the history has the section, no fragment is left in `changes/`, `docs/releases/{version}.md` exists, and the commit is on `main` or a `release/*`
-   branch.
+4. The workflow waits for approval when the `release` environment asks for one. It stops unless the tag,
+   `elasticoreVersion` and `elasticoreReleasedVersion` agree (unless the release is on GitHub only, below), the history
+   has the section, no fragment is left in `changes/`, `docs/releases/{version}.md` exists, and the commit is on `main`
+   or a `release/*` branch.
 5. Central validates the upload. By default the deployment then waits at
    [central.sonatype.com/publishing/deployments](https://central.sonatype.com/publishing/deployments): check it, then
    **Publish** (or **Drop**). The GitHub release is made as a draft - publish it once the artifacts are on Maven
@@ -68,6 +70,11 @@ each number as a number, so every 3.1 version sorts after every 3.0 one: `3.0.26
 6. Set the next version, in a pull request too: `elasticoreVersion` becomes a `-SNAPSHOT` that sorts after the
    release - on 3.0 the next day's date (`3.0.261021-SNAPSHOT`), on 3.1 the next patch (`3.1.1-SNAPSHOT` after
    `3.1.0`). `elasticoreReleasedVersion` stays: the README keeps naming the version people can download.
+7. Once Maven Central has the release - `https://repo1.maven.org/maven2/io/elasticore/elasticore-base/{version}/`
+   opens - set `elasticoreUpgradeFromVersion` in `gradle.properties` to it, in the pull request of step 6 if that is
+   still open. The upgrade tests build a project with that release and go on with the current generator, so with a
+   version Central does not have yet every pull request fails. Until it is set they start one release earlier, and the
+   nightly run says so.
 
 A version on Maven Central never changes and is never removed. A deployment that fails validation or is dropped
 publishes nothing: fix the cause and move the tag to the fixed commit -
@@ -86,8 +93,8 @@ month's limit is reached, or a fix cannot wait for Central, release on GitHub on
 
 - `elasticoreReleasedVersion` set to the release version: Maven Central and GitHub, as above.
 - `elasticoreReleasedVersion` left at the last version on Maven Central: GitHub only. The README and the guides keep
-  naming that version, so they never name one Central does not have. Everything else in the release commit is the
-  same.
+  naming that version, so they never name one Central does not have. `elasticoreUpgradeFromVersion` stays too, and
+  step 7 falls away. Everything else in the release commit is the same.
 
 A release on GitHub only is built, checked and signed as always; the workflow uploads nothing to Central and publishes
 the GitHub release at once. Its notes say the version is not on Maven Central and show how to use the attached

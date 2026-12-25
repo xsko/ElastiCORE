@@ -277,7 +277,7 @@ public class EnumInputByNameTest {
             System.clearProperty("elasticore.rules.v3");
             System.clearProperty("elasticore.rules.v2");
             if (output != null) System.setProperty("elasticore.rules." + output, "true");
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

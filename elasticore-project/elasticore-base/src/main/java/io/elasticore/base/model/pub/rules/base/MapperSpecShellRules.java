@@ -7,6 +7,7 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -57,9 +58,10 @@ public class MapperSpecShellRules implements CodeRules {
     }
 
     /**
-     * How many conditions the mapper itself may hold. A Specification is Serializable, and javac writes the way back of
-     * every such lambda of a class into one method, which may have 64 KB: with some 400 of them the mapper does not
-     * compile (code too large).
+     * How many conditions the mapper itself may hold, in Java and in Kotlin. A Specification is Serializable, and the
+     * compiler writes the way back of every such lambda of a class into one method, which may have 64 KB: with javac the
+     * mapper does not compile from some 400 of them on (code too large), with kotlinc from some 540. The number stays
+     * well below both: what a lambda takes there is the compiler's, and the project chooses its version.
      */
     private static final int CONDITIONS = 300;
 
@@ -73,29 +75,36 @@ public class MapperSpecShellRules implements CodeRules {
      * many for one. What calls toSpec does not change.
      */
     public static List<String> assembled(List<String> searches) {
-        int conditions = 0;
-        for (String search : searches) {
-            Matcher m = LAMBDA.matcher(search);
-            while (m.find()) conditions++;
-        }
-        if (conditions <= CONDITIONS) return searches;
-        List<String> out = new ArrayList<String>();
-        for (String search : searches) {
-            Matcher m = TO_SPEC.matcher(search);
-            if (!m.matches()) {
-                out.add(search);
-                continue;
-            }
+        return assembled(searches, LAMBDA, TO_SPEC, m -> {
             String dto = m.group(1)
                     .substring(m.group(1).lastIndexOf('(') + 1, m.group(1).lastIndexOf(" searchDTO"));
-            out.add(m.group(1)
+            return m.group(1)
                     // Called after the search DTO: an entity may have several.
                     + "        return " + dto + "ToSpec.of(searchDTO, sp);\n    }\n    \n"
                     + "    /** A class of its own: the conditions of this domain are more than Java can keep in one. */\n"
                     + "    private static final class " + dto + "ToSpec {\n"
                     + "        static " + m.group(2) + " of(" + dto + " searchDTO, " + m.group(2) + " sp){\n"
                     + m.group(4).replaceAll("(?m)^(?=.)", "    ")
-                    + "        }\n    }" + m.group(5));
+                    + "        }\n    }" + m.group(5);
+        });
+    }
+
+    /**
+     * The same for a language: how its lambda and its toSpec are written, and what stands in place of a search where
+     * they are too many.
+     */
+    public static List<String> assembled(
+            List<String> searches, Pattern lambda, Pattern toSpec, Function<Matcher, String> apart) {
+        int conditions = 0;
+        for (String search : searches) {
+            Matcher m = lambda.matcher(search);
+            while (m.find()) conditions++;
+        }
+        if (conditions <= CONDITIONS) return searches;
+        List<String> out = new ArrayList<String>();
+        for (String search : searches) {
+            Matcher m = toSpec.matcher(search);
+            out.add(m.matches() ? apart.apply(m) : search);
         }
         return out;
     }

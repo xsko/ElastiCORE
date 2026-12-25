@@ -254,6 +254,15 @@ final class MigrationPreview {
         this.upgrade = section;
     }
 
+    /** What the count of the lines is said by whose text after "--" names an annotation (LineText). */
+    static final String TEXTS = "lines with an annotation in the text after --, which is no longer read: ";
+
+    private int texts;
+
+    void texts(int lines) {
+        this.texts = lines;
+    }
+
     /** Each file's status as the run printed it, by path. */
     Map<String, String> statuses() {
         return statuses;
@@ -406,6 +415,7 @@ final class MigrationPreview {
         b.append("- removed or no longer written, and used by your code: ")
                 .append(stopped ? "not checked - the run stopped" : String.valueOf(usedLeftBehind()))
                 .append('\n');
+        if (texts > 0) b.append("- ").append(TEXTS).append(texts).append('\n');
         b.append("- files that would lose an import your code may need: ")
                 .append(droppedImports.size())
                 .append('\n');

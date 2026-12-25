@@ -113,6 +113,8 @@ entity:
   제목이 없고, 빌드가 그 엔티티 이름을 알려 준다.
 - 텍스트는 쓴 그대로이다. `=`, `,`, 괄호도 텍스트의 일부이고 파라미터로 읽지 않는다.
   `-- 기간(월) (1 = 다음 달 같은 날, 없으면 그 달 말일)` 은 그 전체가 라벨이다.
+- 어노테이션은 `--` 앞에 쓴다. 텍스트 안에서는 그냥 단어이다: `-- not @expose` 는 아무것도 노출하지 않는다 (3.0 코드, 3.1.0 부터). 3.1.0-rc5 까지는 여기서도 읽었고 2.x 코드는
+  지금도 읽으므로, 빌드가 그런 줄을 알려 준다: 뜻한 어노테이션이면 `--` 앞에 쓰고, 설명이면 `@` 없이 쓴다.
 - **DSL 보다 YAML 이 먼저 줄을 읽는다.** 라벨에 다음 두 가지가 있으면 값 전체를 따옴표로 감싸야 한다:
   - `": "` (콜론과 공백) 은 매핑의 시작이다. 파일이 로드되지 않는다 - `LOAD ERROR`, `mapping values are not allowed here`,
     그리고 `the label of versionNo contains ': ' - quote the whole value or reword it`.
@@ -356,7 +358,7 @@ entity:
       title: string(200)! @search(like) -- Title
       content: text -- Body
       price: bigdecimal(10.2) @search(between) -- Price (precision 10, scale 2)
-      board: Board @fetchjoin -- Parent board (@ManyToOne 자동 적용)
+      board: Board @fetchjoin -- Parent board (ManyToOne 자동 적용)
 ```
 
 ### 업무 명령 (`commands:`) - DDD 번들

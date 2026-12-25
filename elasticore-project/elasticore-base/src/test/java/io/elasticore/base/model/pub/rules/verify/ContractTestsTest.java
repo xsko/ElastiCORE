@@ -4750,7 +4750,7 @@ public class ContractTestsTest {
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.architecture", architecture);
             System.setProperty("elasticore.language", language);
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }

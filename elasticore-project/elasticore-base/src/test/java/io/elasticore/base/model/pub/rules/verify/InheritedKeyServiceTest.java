@@ -749,7 +749,7 @@ public class InheritedKeyServiceTest {
                 System.setProperty("elasticore.rules.v3", "true");
             }
             System.setOut(new PrintStream(log, true, "UTF-8"));
-            exit = RulesGenRunner.run(new String[0]);
+            exit = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < KEYS.length; i++) {

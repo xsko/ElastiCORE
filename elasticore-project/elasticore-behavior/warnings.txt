@@ -1,0 +1,26 @@
+# The DSL warnings this model is known to give, one a line: the file of the model, and a part of what is said of it. Any other
+# stops the build of its combination (behavior.gradle), since in the log of a build that is green nobody reads it.
+
+# A word of the model the dictionary does not have stops no test.
+*: is not in
+
+# What the model is wrong in on purpose, or says for one combination alone.
+crew.yml: Hand.pin is not written from a DTO
+crew.yml: Hand.grade is not written from a DTO
+hierarchy.yml: Drill: @table(
+hierarchy.yml: Hammer: @table(
+hierarchy.yml: Breaker: @table(
+kinds.yml: Census.censusNo: a name ending in 'no'
+kinds.yml: Coin.mint is left out of Coin
+kinds.yml: Purse declares @snapshot and @compute (ddd-derive), which the selected rules do not enforce
+kinds.yml: Sample.openAt: a name ending in 'at'
+patient.yml: Patient.father is left out of Patient
+patient.yml: Patient.mother is left out of Patient
+pitch.yml: Tent.pitch: Pitch has no single key that is a value
+pupil.yml: Pupil.seat is left out of Pupil
+shop.yml: Board.reports is left out
+shop.yml: Closed @access names no operation
+shop.yml: LockerDTO.memo shows a value Locker.memo leaves out of the JSON
+shop.yml: Order.home is left out of Order
+shop.yml: OrderLine declares @snapshot and @compute (ddd-derive), which the selected rules do not enforce
+shop.yml: Ticket.member is left out

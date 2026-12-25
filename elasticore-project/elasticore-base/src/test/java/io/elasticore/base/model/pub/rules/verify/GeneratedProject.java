@@ -111,13 +111,10 @@ final class GeneratedProject implements AutoCloseable {
         Object[] models = models();
         try {
             for (String k : KEYS) System.clearProperty(k);
-            System.setProperty("elasticore.base.path", project.getAbsolutePath());
-            System.setProperty("elasticore.architecture", architecture);
-            System.setProperty("elasticore.language", "typescript".equals(language) ? "java" : language);
-            if ("typescript".equals(language)) System.setProperty("elasticore.rules.ts", "true");
-            System.setProperty("elasticore.rules.force", "true");
-            System.setProperty("elasticore.rules.v3", "true");
-            System.setProperty(io.elasticore.base.model.pub.rules.RulesConfig.PROP_SPRING_BOOT, springBoot);
+            boolean client = "typescript".equals(language);
+            BuiltProject.passedByThePlugin(
+                            project, architecture, client ? "java" : language, springBoot, "force", client ? "ts" : "")
+                    .forEach(System::setProperty);
             for (String p : properties) {
                 String value = p.substring(p.indexOf('=') + 1);
                 if (value.isEmpty()) System.clearProperty(p.substring(0, p.indexOf('=')));
@@ -125,7 +122,7 @@ final class GeneratedProject implements AutoCloseable {
             }
             SourceCode.resetWarnings();
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
-            int code = RulesGenRunner.run(new String[0]);
+            int code = CheckedRun.run();
             List<String> failures = ModelCheck.failures();
             String log = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
             return new GeneratedProject(project, architecture, language, code, log, failures);

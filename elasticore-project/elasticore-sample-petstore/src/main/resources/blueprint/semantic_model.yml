@@ -549,6 +549,80 @@ datasets:
     nonportable_extensions:
       - vendor_name: ELASTICORE
         data: {"entity": "CaseNote", "domain": "refdata"}
+  - name: Urgency
+    source: ref_urgency
+    primary_key: [grade]
+    description: "How soon a task is to be done"
+    fields:
+      - name: grade
+        expression:
+          sql: "grade"
+        datatype: String
+        ai_context: "Codes: HGH = Today, LOW = This week"
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"enumeration": "UrgencyLevel", "codes": {"HGH": "Today", "LOW": "This week"}}
+      - name: days
+        expression:
+          sql: "days"
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Urgency", "domain": "refdata"}
+  - name: Step
+    source: ref_step
+    primary_key: [step_no]
+    description: "A step of a case"
+    fields:
+      - name: step_no
+        expression:
+          sql: "step_no"
+        datatype: Integer
+        ai_context: "Codes: 10 = Intake, 20 = Review"
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"enumeration": "StepNumber", "codes": {"10": "Intake", "20": "Review"}}
+      - name: name
+        expression:
+          sql: "name"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Step", "domain": "refdata"}
+  - name: Task
+    source: ref_task
+    primary_key: [task_id]
+    description: "What is to be done in a step"
+    fields:
+      - name: task_id
+        expression:
+          sql: "task_id"
+        datatype: Integer
+      - name: title
+        expression:
+          sql: "title"
+        datatype: String
+      - name: urgency_grade
+        expression:
+          sql: "urgency_grade"
+        datatype: String
+        description: "urgency -> Urgency"
+        ai_context: "Codes: HGH = Today, LOW = This week"
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"enumeration": "UrgencyLevel", "codes": {"HGH": "Today", "LOW": "This week"}}
+      - name: step_step_no
+        expression:
+          sql: "step_step_no"
+        datatype: Integer
+        description: "step -> Step"
+        ai_context: "Codes: 10 = Intake, 20 = Review"
+        nonportable_extensions:
+          - vendor_name: ELASTICORE
+            data: {"enumeration": "StepNumber", "codes": {"10": "Intake", "20": "Review"}}
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Task", "domain": "refdata"}
   - name: Person
     source: ref_person
     primary_key: [party_id]
@@ -665,6 +739,16 @@ relationships:
     to: Item
     from_columns: [item_id]
     to_columns: [item_id]
+  - name: Task_urgency
+    from: Task
+    to: Urgency
+    from_columns: [urgency_grade]
+    to_columns: [grade]
+  - name: Task_step
+    from: Task
+    to: Step
+    from_columns: [step_step_no]
+    to_columns: [step_no]
   - name: ColorTag_note
     from: ColorTag
     to: CaseNote

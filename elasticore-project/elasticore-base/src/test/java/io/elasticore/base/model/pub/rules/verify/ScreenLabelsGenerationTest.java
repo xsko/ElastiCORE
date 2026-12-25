@@ -412,7 +412,7 @@ public class ScreenLabelsGenerationTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
             if (typescript) System.setProperty("elasticore.rules.ts", "true");
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

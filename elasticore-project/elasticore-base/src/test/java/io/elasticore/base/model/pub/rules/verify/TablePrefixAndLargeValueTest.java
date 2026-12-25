@@ -89,7 +89,7 @@ public class TablePrefixAndLargeValueTest {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.rules.v2", "true");
             System.setProperty(RulesGenRunner.PROP_MIGRATION_CHECK, "true");
-            assertEquals(0, RulesGenRunner.run(new String[0]));
+            assertEquals(0, CheckedRun.run());
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {
@@ -177,7 +177,7 @@ public class TablePrefixAndLargeValueTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         } finally {

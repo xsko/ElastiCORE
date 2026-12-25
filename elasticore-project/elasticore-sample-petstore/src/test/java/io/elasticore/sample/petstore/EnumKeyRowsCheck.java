@@ -117,6 +117,65 @@ class EnumKeyRowsCheck {
         }
     }
 
+    /** Codes of the other types, and codes that are the numbers of other constants, of which 1, 2 and 3 are the usual ones. */
+    void takeCodesOfEveryType() {
+        Database db = database();
+        codes(db, Column.of("kind", ColumnType.INTEGER), "1", "2", "3");
+        codes(db, Column.of("kind", ColumnType.BIGINT), "3000000000", "0", "1");
+        codes(db, Column.of("kind", ColumnType.DECIMAL).decimal(5, 2), "1.5", "2.25", "0");
+        codes(db, Column.of("kind", ColumnType.TEXT).length(3), "1", "2", "0");
+        codes(db, Column.of("kind", ColumnType.BOOLEAN), "true", "false");
+    }
+
+    private void codes(Database db, Column of, String... codes) {
+        EnumKeyCodes.Key key = new EnumKeyCodes.Key("Topic", "kind", List.of(codes));
+        Schema schema = new Schema();
+        schema.table(new Table("ek_code", "Topic")
+                .column(of.nullable(false).enumKey(key))
+                .column(Column.of("label", ColumnType.INTEGER))
+                .primaryKey("kind"));
+        EnumKeyCodes keys = EnumKeyCodes.in(schema, (t, c) -> true);
+        for (String made : new String[] {"Hibernate", "script", "script in place"}) {
+            String at = db + ", " + of.type + ", table by " + made;
+            boolean number = made.equals("Hibernate");
+            try {
+                if (number)
+                    jdbc.execute("CREATE TABLE ek_code (kind " + db.type(Column.of("kind", ColumnType.TINYINT))
+                            + " NOT NULL CHECK (kind BETWEEN 0 AND 2), label INTEGER, PRIMARY KEY (kind))");
+                else jdbc.execute(SchemaWriter.body(schema, db).split(";")[0].trim());
+                for (int i = 0; i < codes.length; i++) {
+                    boolean yes = of.type == ColumnType.BOOLEAN && !number;
+                    String had = number ? "" + i : literal(db, of, yes ? String.valueOf(i == 1) : String.valueOf(i));
+                    jdbc.update("INSERT INTO ek_code (kind, label) VALUES (" + had + ", " + i + ")");
+                }
+                for (String statement :
+                        made.equals("script in place") ? keys.numbersInPlace(db) : keys.numbersReplaced(db, 0)) {
+                    try {
+                        jdbc.execute(statement);
+                    } catch (DataAccessException e) {
+                        throw new AssertionError(at + ": " + statement, e);
+                    }
+                }
+                for (int i = 0; i < codes.length; i++)
+                    assertThat(read("SELECT label FROM ek_code WHERE kind = " + literal(db, of, codes[i])))
+                            .as(at + ": " + codes[i])
+                            .containsExactly("" + i);
+                assertThatThrownBy(() ->
+                                jdbc.update("INSERT INTO ek_code (kind) VALUES (" + literal(db, of, codes[0]) + ")"))
+                        .as(at + ": the key")
+                        .isInstanceOf(DataAccessException.class);
+            } finally {
+                dropped("ek_code");
+            }
+        }
+    }
+
+    private static String literal(Database db, Column of, String value) {
+        if (of.type == ColumnType.TEXT) return "'" + value + "'";
+        boolean bit = db == Database.ORACLE || db == Database.SQLSERVER;
+        return of.type == ColumnType.BOOLEAN && bit ? (value.equals("true") ? "1" : "0") : value;
+    }
+
     private List<String> read(String sql) {
         return jdbc.queryForList(sql, String.class);
     }

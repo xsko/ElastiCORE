@@ -28,16 +28,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * are created at start-up, and sign in).
  */
 @Tag("database")
-@SpringBootTest(properties = {
-        "spring.jpa.hibernate.ddl-auto=validate",
-        "spring.jpa.defer-datasource-initialization=false",
-        // The catalog is data.sql with its keys, which SQL Server takes into an identity column only when told; the accounts suffice.
-        "spring.sql.init.data-locations=optional:classpath:none.sql",
-        "spring.sql.init.continue-on-error=false"})
+@SpringBootTest(
+        properties = {
+            "spring.jpa.hibernate.ddl-auto=validate",
+            "spring.jpa.defer-datasource-initialization=false",
+            // The catalog is data.sql with its keys, which SQL Server takes into an identity column only when told; the
+            // accounts suffice.
+            "spring.sql.init.data-locations=optional:classpath:none.sql",
+            "spring.sql.init.continue-on-error=false"
+        })
 @AutoConfigureMockMvc
 @org.springframework.context.annotation.Import({
     AbstractEntityCheck.class, SoftDeleteHierarchyCheck.class, IntegrityKindCheck.class, LikeSearchCheck.class,
-    WordsSearchCheck.class, GroupBySummaryCheck.class, EnumKeyRowsCheck.class,
+    WordsSearchCheck.class, GroupBySummaryCheck.class, EnumKeyRowsCheck.class, EnumKeyCheck.class,
     PagedNativeQueryCheck.class
 })
 abstract class SchemaValidateOnDatabase {
@@ -53,10 +56,20 @@ abstract class SchemaValidateOnDatabase {
     @Autowired EnumKeyRowsCheck enumKeys;
     @Autowired PagedNativeQueryCheck paged;
 
+    @Autowired
+    EnumKeyCheck keyed;
+
+    /** Rows keyed by a constant are made, read one and several at a time, asked by the constant, referred to and deleted. */
+    @Test
+    void rowsKeyedByAConstant() {
+        keyed.liveByTheirCodes();
+    }
+
     /** The rows keyed by an enumeration's number, as before 3.1, take its code by the statements the build says. */
     @Test
     void rowsKeyedByANumberTakeTheirCodes() {
         enumKeys.takeTheirCodes();
+        enumKeys.takeCodesOfEveryType();
     }
     @Autowired io.elasticore.sample.petstore.infrastructure.persistence.CategoryRepository categories;
 

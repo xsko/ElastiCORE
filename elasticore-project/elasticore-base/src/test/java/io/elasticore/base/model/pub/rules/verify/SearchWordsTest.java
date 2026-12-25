@@ -380,7 +380,7 @@ public class SearchWordsTest {
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty(v2 ? "elasticore.rules.v2" : "elasticore.rules.v3", "true");
             System.setProperty(DdlConfig.DATABASES, "postgresql");
-            assertEquals(exit, RulesGenRunner.run(new String[0]), "the run's exit: " + project);
+            assertEquals(exit, CheckedRun.run(), "the run's exit: " + project);
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

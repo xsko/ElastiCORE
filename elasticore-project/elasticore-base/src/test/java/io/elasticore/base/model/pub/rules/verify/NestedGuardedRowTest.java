@@ -165,7 +165,7 @@ public class NestedGuardedRowTest {
             if ("layered".equals(architecture) && "java".equals(language)) {
                 System.setProperty("elasticore.rules.v3", "true");
             }
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

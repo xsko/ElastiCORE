@@ -107,7 +107,7 @@ public final class EnumKeyCodes {
         for (Held h : held) {
             for (Column c : h.columns) {
                 for (int i = 0; i < c.enumKey.codes.size(); i++) {
-                    int other = c.enumKey.codes.indexOf(String.valueOf(i));
+                    int other = c.enumKey.codes.indexOf(number(c, i));
                     if (other >= 0 && other != i) return true;
                 }
             }
@@ -119,6 +119,8 @@ public final class EnumKeyCodes {
 
     /** The column has the code's type and the number in it. None where every code is its constant's number. */
     public List<String> numbersInPlace(Database db) {
+        // PostgreSQL looks at a key row by row: 0 becomes 1 while the row that had 1 still waits for its code.
+        if (db == Database.POSTGRESQL && onceOnly()) return numbersReplaced(db, 0);
         List<String> updates = new ArrayList<String>();
         for (Held h : held) {
             for (Column c : h.columns) {
@@ -126,9 +128,9 @@ public final class EnumKeyCodes {
                 List<String> numbers = new ArrayList<String>();
                 for (int i = 0; i < c.enumKey.codes.size(); i++) {
                     String code = c.enumKey.codes.get(i);
-                    if (code.equals(String.valueOf(i))) continue;
-                    numbers.add(value(c, String.valueOf(i), db));
-                    cases.add("WHEN " + value(c, String.valueOf(i), db) + " THEN " + value(c, code, db));
+                    if (code.equals(number(c, i))) continue;
+                    numbers.add(value(c, number(c, i), db));
+                    cases.add("WHEN " + value(c, number(c, i), db) + " THEN " + value(c, code, db));
                 }
                 // A value that is no number of a constant stays, and so does a code: the statement may run again.
                 if (!cases.isEmpty())
@@ -156,7 +158,15 @@ public final class EnumKeyCodes {
         return out;
     }
 
+    /** The constant's number as the column holds it: 0 is false in a column of booleans, and any other number true. */
+    private static String number(Column c, int i) {
+        return c.type == ColumnType.BOOLEAN ? String.valueOf(i != 0) : String.valueOf(i);
+    }
+
     private static String value(Column c, String text, Database db) {
+        // Oracle's NUMBER(1) and SQL Server's BIT have no true.
+        boolean asNumber = db == Database.ORACLE || db == Database.SQLSERVER;
+        if (c.type == ColumnType.BOOLEAN && asNumber) return Boolean.parseBoolean(text) ? "1" : "0";
         if (c.type != ColumnType.TEXT) return text;
         boolean national = db == Database.SQLSERVER && !text.matches("\\p{ASCII}*");
         return (national ? "N'" : "'") + text.replace("'", "''") + "'";
@@ -189,14 +199,18 @@ public final class EnumKeyCodes {
                 out.add(db.addColumn(t.name, c.named(name).nullable(true), oracleVersion));
                 StringBuilder cases = new StringBuilder();
                 for (int i = 0; i < c.enumKey.codes.size(); i++) {
-                    cases.append(" WHEN ").append(value(c, String.valueOf(i), db));
+                    // What is replaced has the number itself, whatever type the code is of.
+                    cases.append(" WHEN ")
+                            .append(c.type == ColumnType.TEXT ? value(c, String.valueOf(i), db) : String.valueOf(i));
                     cases.append(" THEN ").append(value(c, c.enumKey.codes.get(i), db));
                 }
-                String had = c.type == ColumnType.TEXT
-                        ? "CAST(" + c.name + " AS " + db.type(c.length(Math.max(c.length, 10)), oracleVersion) + ")"
-                        : c.name;
-                String update =
-                        "UPDATE " + t.name + " SET " + name + " = CASE " + had + cases + " ELSE " + had + " END";
+                Column read = c.type == ColumnType.TEXT
+                        ? c.length(Math.max(c.length, 10))
+                        : c.type == ColumnType.BOOLEAN ? Column.of(c.name, ColumnType.INTEGER) : null;
+                String had = read == null ? c.name : "CAST(" + c.name + " AS " + db.type(read, oracleVersion) + ")";
+                // A number is no boolean, so what is none of the constants' is not kept in such a column.
+                String rest = c.type == ColumnType.BOOLEAN ? "" : " ELSE " + had;
+                String update = "UPDATE " + t.name + " SET " + name + " = CASE " + had + cases + rest + " END";
                 // SQL Server reads a script as a whole first, where a column it adds is not there yet.
                 out.add(db == Database.SQLSERVER ? "EXEC('" + update.replace("'", "''") + "')" : update);
             }
