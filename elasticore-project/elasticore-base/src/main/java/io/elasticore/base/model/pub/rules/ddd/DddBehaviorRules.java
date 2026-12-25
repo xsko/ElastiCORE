@@ -495,13 +495,26 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
                 continue;
             }
             c.varLine("fieldList", "    var %s: %s", f.name(), ktType(c, f))
-             .varLine("fieldList", "        get() = this@%s.%s", base, f.name())
-             .varLine("fieldList", "        set(value) {")
-             .varLine("fieldList", "            if (!settled && value == null) return")
-             .varLine("fieldList", "            %s.check(settled, \"%s\", \"%s\", %s, %s)", GUARD, name, f.name(),
-                     compared(e, f, false, true).replace("@@", "this@" + base), compared(e, f, true, true))
-             .varLine("fieldList", "            this@%s.%s = value", base, f.name())
-             .varLine("fieldList", "        }");
+                    .varLine("fieldList", "        get() = this@%s.%s", base, f.name())
+                    .varLine("fieldList", "        set(value) {")
+                    .varLine("fieldList", "            if (!settled && value == null) return")
+                    .varLine(
+                            "fieldList",
+                            "            %s.check(settled, \"%s\", \"%s\", %s, %s)",
+                            GUARD,
+                            name,
+                            f.name(),
+                            compared(e, f, false, true).replace("@@", "this@" + base),
+                            compared(e, f, true, true))
+                    // A required one with a default is not nullable. A null that changed it was refused by the check.
+                    .varLine(
+                            "fieldList",
+                            f.neverNull()
+                                    ? "            value?.let { this@%s.%s = it }"
+                                    : "            this@%s.%s = value",
+                            base,
+                            f.name())
+                    .varLine("fieldList", "        }");
         }
     }
 
