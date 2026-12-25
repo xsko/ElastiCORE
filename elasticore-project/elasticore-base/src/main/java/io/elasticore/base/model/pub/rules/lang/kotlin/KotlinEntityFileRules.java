@@ -5,6 +5,7 @@ import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.mongo.MongoDocs;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.SourceCode;
@@ -77,12 +78,15 @@ public class KotlinEntityFileRules implements CodeRules {
      * same requirement holds for every entity it writes. A DTO has no such
      * plugin and so declares itself open - see KotlinDtoFileRules. So does a
      * value object another one extends: a MyBatis project applies no plugin,
-     * and a MongoDB one opens its documents alone.
+     * and a MongoDB one opens its documents alone. There an entity with no
+     * collection of its own is no document, and says it where one extends it.
      */
     private String classDeclaration(EntitySpec e) {
         return KotlinClass.declaration(
                 e.getName(),
-                e.hasMeta("abstract") ? "abstract" : e.isExtendedValue() ? "open" : "",
+                e.hasMeta("abstract")
+                        ? "abstract"
+                        : e.isExtendedValue() || MongoDocs.extendedAndNoDocument(e) ? "open" : "",
                 e.parentName(),
                 "java.io.Serializable");
     }

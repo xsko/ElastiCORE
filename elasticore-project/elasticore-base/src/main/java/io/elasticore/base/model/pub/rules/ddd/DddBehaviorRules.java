@@ -12,6 +12,7 @@ import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules;
 import io.elasticore.base.model.pub.rules.base.WriteGuardRules;
 import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinClass;
+import io.elasticore.base.model.pub.rules.mongo.MongoDocs;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -255,6 +256,9 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
          .var("classDeclaration", kotlin
                  ? String.format("class %s : %s() {", e.getName(), baseName(e))
                  : String.format("public class %s extends %s {", e.getName(), baseName(e)));
+        if (kotlin && MongoDocs.extendedAndNoDocument(e)) {
+            c.var("classDeclaration", "open %s", c.varValue("classDeclaration"));
+        }
     }
 
     // ---- the regenerated half ----------------------------------------------

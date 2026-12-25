@@ -68,6 +68,14 @@ public final class MongoDocs {
         }
     }
 
+    /**
+     * Whether another entity extends this one and it is no document: the all-open plugin of a Kotlin build opens the
+     * documents alone, so the class of this one has to say {@code open} itself.
+     */
+    public static boolean extendedAndNoDocument(EntitySpec e) {
+        return applies(e) && e.isExtendedEntity() && !ownCollection(e.getName());
+    }
+
     /** The name a field is stored under when the DSL names a column, or null for the property's own. */
     public static String explicitName(FieldSpec f) {
         String named = f.dslValueAny("column", "col");

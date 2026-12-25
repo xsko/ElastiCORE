@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -238,6 +239,64 @@ public class ExtendedRootTest {
                 entity("Crane", null, single, "@DiscriminatorColumn(length = 40)"),
                 "@DiscriminatorColumn",
                 below.subList(1, 2)));
+    }
+
+    @Test
+    @DisplayName("Kotlin over MongoDB: a parent with no collection of its own says open, as no plugin opens it")
+    public void aParentThatIsNoDocument() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Card:",
+                "    meta: entity",
+                "    fields:",
+                "      cardId: long @id @sequence",
+                "  Gift:",
+                "    meta: entity @extend(Card) @dto",
+                "    fields:",
+                "      note: string(20)",
+                "  Shop:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      shopId: long @id @sequence",
+                "  Kiosk:",
+                "    meta: entity @extend(Shop)",
+                "    fields:",
+                "      street: string(20)",
+                "");
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "kotlin", "mongo", "", model)) {
+                boolean layered = "layered".equals(architecture);
+                has(
+                        p.file("Card"),
+                        "\nopen class Card : " + (layered ? "java.io.Serializable" : "CardBase()") + " {",
+                        architecture);
+                // The all-open plugin opens the documents, and what extends one (env guide): they are as they were.
+                has(p.file("Shop"), "\nclass Shop : ", architecture);
+                has(p.file(layered ? "Shop" : "ShopBase"), "@Document(", architecture);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Kotlin: a @jpa: line leaves nothing of itself in the class of another store")
+    public void aJpaLineInAnotherStore() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Card:",
+                "    meta: entity @expose(20) @jpa:DynamicUpdate",
+                "    fields:",
+                "      cardId: long @id @sequence",
+                "");
+        for (String mode : new String[] {"jpa", "mybatis", "mongo"}) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", mode, "", model)) {
+                String card = p.file("Card");
+                for (String of : new String[] {"@DynamicUpdate", "org.hibernate", "jakarta.persistence.*"}) {
+                    assertEquals("jpa".equals(mode), card.contains(of), mode + ": " + of + "\n" + card);
+                }
+            }
+        }
     }
 
     @Test
