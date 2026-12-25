@@ -173,9 +173,9 @@ public class DddFactoryRules implements CodeRules, ArtifactContributor {
      * should not stop generating.
      */
     public static List<String> declaredFactories(EntitySpec e) {
-        if (!e.hasMeta("factory") || !e.aggregateRoot()) return Collections.emptyList();
-
         List<String> out = new ArrayList<String>();
+        if (!e.hasMeta("factory") || !e.aggregateRoot()) return out;
+
         for (String declared : e.metaValues("factory")) {
             if (declared == null) continue;
             for (String part : declared.split(",")) {

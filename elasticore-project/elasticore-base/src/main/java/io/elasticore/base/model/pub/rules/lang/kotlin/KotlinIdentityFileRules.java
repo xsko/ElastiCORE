@@ -79,14 +79,14 @@ public class KotlinIdentityFileRules implements CodeRules {
                 .var("classAnnotationList", c.renderClassAnnotations())
                 .var("importList", RuleText.stripTrailing(c.renderImports()))
                 .varLines("fieldList", RuleText.linesOf(RuleText.stripTrailing(c.renderFieldBlock(1))))
-                .var("extraLine", constructors(e, className, keys) + valueEquality(className, keys));
+                .var("extraLine", constructors(e, keys) + valueEquality(className, keys));
     }
 
     /**
      * The no-arg constructor JPA needs and the one the service calls with the
      * key's parts. Java gets both from Lombok, which does nothing here.
      */
-    private String constructors(EntitySpec e, String className, List<FieldSpec> keys) {
+    private String constructors(EntitySpec e, List<FieldSpec> keys) {
         CodeStringBuilder cb = new CodeStringBuilder("{", "}");
         cb.line("constructor()");
         cb.line("");

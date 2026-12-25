@@ -217,7 +217,7 @@ final class LanguageWords {
         Set<String> said = new HashSet<String>();
         for (EntitySpec.StateMachine lifecycle : e.stateMachines()) {
             for (EntitySpec.Move move : lifecycle.moves()) {
-                boolean written = moves && DddBehaviorRules.splits(e)
+                boolean written = (moves && DddBehaviorRules.splits(e))
                         ? DddStateRules.writesMove(e, move.command())
                         : ServiceStateRules.writesMove(e, move.command());
                 if (!written || !said.add(move.command())) continue;
