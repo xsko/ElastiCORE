@@ -504,6 +504,11 @@ member of the buyer too) stays an object, as with `@objectref`; so does one whos
   (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`); a second row with the same key answers 409. The next migration makes the
   index and fails where two rows share a key - look first: `SELECT vip_profile_profile_id FROM customer GROUP BY
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. A relation several rows may share is `@ManyToOne`.
+- MyBatis: the DDL makes the `@login` column of a `@signin` entity unique, as JPA's does
+  (`CREATE UNIQUE INDEX uk_customer_login ...`); a login that is taken answers 409. The next migration makes the index and fails where
+  two rows share a login - look first: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`, which the migration has
+  above it as a comment. Give each such row a login of its own, or remove the ones nobody uses. MongoDB: the document has a unique
+  index for it, made where `spring.data.mongodb.auto-index-creation=true`; otherwise make it yourself.
 - `@search(words:...)` over the entity's own `@encrypt` field stops the build, as the annotation guide says: such a word search found
   nothing. Leave the field out of the words, and search it by its own `@search(eq)`.
 - A repository method by name over an `@encrypt` field (`existsByPhone`) is a DSL warning, and stops a build with `-Pstrict`. It never found a

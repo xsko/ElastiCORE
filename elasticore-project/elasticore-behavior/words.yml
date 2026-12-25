@@ -200,6 +200,7 @@ words:
   side: SIDE
   sign: SIGN
   signal: SGNL
+  signer: SGNR
   size: SZ
   sleeper: SLPR
   slot: SLOT

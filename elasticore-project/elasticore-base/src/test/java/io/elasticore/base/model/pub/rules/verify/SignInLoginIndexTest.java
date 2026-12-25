@@ -1,0 +1,74 @@
+package io.elasticore.base.model.pub.rules.verify;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** The unique index of the login of a {@code @signin} entity, its own or one of an {@code @abstract} class. */
+class SignInLoginIndexTest {
+
+    private static final String MEMBER = String.join(
+            "\n",
+            "entity:",
+            "  Login:",
+            "    meta: entity @abstract",
+            "    fields:",
+            "      %s: string(80)! @login%s",
+            "      secret: string(200)! @password",
+            "      code: string(9) @unique",
+            "  Member:",
+            "    meta: entity @root @editable @expose(20) @extend(Login) @signin @owner(memberId) @index(name=ix_name, columnList=\"name\")"
+                    + " @access(read=owner, create=public, update=owner, delete=admin)",
+            "    fields:",
+            "      memberId: long @id @sequence",
+            "      name: string(9)",
+            "");
+
+    @ParameterizedTest
+    @ValueSource(strings = {"layered", "hexagonal"})
+    void theLoginIsUniqueOverMyBatis(String architecture) throws Exception {
+        for (String unique : new String[] {"", " @unique"}) {
+            try (GeneratedProject p = GeneratedProject.ok(
+                    architecture, "java", "mybatis", "", String.format(MEMBER, "loginName", unique))) {
+                List<String> indexes = p.lines("crm-schema.sql", "CREATE UNIQUE INDEX");
+                assertEquals(2, indexes.size(), indexes.toString());
+                assertTrue(
+                        indexes.toString().contains("uk_member_login_name ON member (login_name)"), indexes.toString());
+            }
+        }
+        // Not that of an entity nobody signs in with.
+        try (GeneratedProject p = GeneratedProject.ok(
+                architecture,
+                "java",
+                "mybatis",
+                "",
+                String.format(MEMBER, "mail", "").replace("@signin ", ""))) {
+            assertEquals(1, p.lines("crm-schema.sql", "CREATE UNIQUE INDEX").size());
+        }
+    }
+
+    @Test
+    void theLoginIsUniqueOverMongoDb() throws Exception {
+        try (GeneratedProject p =
+                GeneratedProject.ok("layered", "java", "mongo", "", String.format(MEMBER, "mail", ""))) {
+            String member = p.file("Member");
+            assertTrue(
+                    member.contains("name = \"uk_member_mail\", def = \"{'mail': 1}\", unique = true, sparse = true"),
+                    member);
+            assertEquals(3, p.lines("Member.java", "@CompoundIndex(").size(), member);
+            assertTrue(member.contains("ix_name") && member.contains("uk_member_code"), member);
+        }
+        String own = String.format(MEMBER, "mail", "")
+                .replace("      mail: string(80)! @login\n", "")
+                .replace("      name: string(9)\n", "      name: string(9)\n      mail: string(80)! @login\n");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "mongo", "", own)) {
+            assertTrue(
+                    p.annotations("Member", "mail").contains("@Indexed(unique = true, sparse = true)"),
+                    p.file("Member"));
+        }
+    }
+}

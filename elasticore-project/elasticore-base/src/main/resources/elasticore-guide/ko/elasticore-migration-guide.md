@@ -504,6 +504,11 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`). 같은 키를 가진 두 번째 행은 409 로 답합니다. 다음 마이그레이션이 이
   인덱스를 만들며, 두 행이 키를 함께 쓰고 있으면 실패합니다. 먼저 확인하세요: `SELECT vip_profile_profile_id FROM customer GROUP BY
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. 여러 행이 함께 가리키는 관계는 `@ManyToOne` 입니다.
+- MyBatis: DDL 이 `@signin` 엔티티의 `@login` 컬럼을 JPA 처럼 유일하게 만듭니다
+  (`CREATE UNIQUE INDEX uk_customer_login ...`). 이미 쓰는 로그인 값에는 409 로 답합니다. 다음 마이그레이션이 인덱스를 만들고, 두 행이
+  같은 값을 가지면 실패합니다 - 먼저 보십시오: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`. 마이그레이션에도
+  인덱스 위에 주석으로 있습니다. 겹치는 행마다 다른 로그인 값을 주거나, 아무도 쓰지 않는 행을 지우십시오. MongoDB: 문서에 유일
+  인덱스가 붙고 `spring.data.mongodb.auto-index-creation=true` 일 때 만들어집니다. 아니면 직접 만드십시오.
 - 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
   찾지 못했습니다. 단어 목록에서 그 필드를 빼고, 필드 자신의 `@search(eq)` 로 찾습니다.
 - `@encrypt` 필드를 이름으로 찾는 저장소 메서드(`existsByPhone`)는 DSL 경고이고, `-Pstrict` 빌드는 멈춥니다. 그런 메서드는 행을 찾은 적이

@@ -21,6 +21,18 @@ entity:
       clerkId: long @id @sequence
       name:    string(50)!
 
+  Signing:
+    meta: entity @abstract -- what a person signs in with, by the generated sign-in
+    fields:
+      login:  string(50)! @login
+      secret: string(255)! @password
+
+  Signer:
+    meta: entity @root @editable @expose(20) @extend(Signing) @signin @owner(signerId) @access(read=owner, create=public, update=owner, delete=admin)
+    fields:
+      signerId: long @id @sequence
+      name:     string(50)!
+
 dto:
   # The two hidden fields written again, for a check of their own.
   MemberDTO:

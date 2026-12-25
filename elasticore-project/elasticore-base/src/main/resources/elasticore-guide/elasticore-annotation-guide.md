@@ -2663,6 +2663,7 @@ sign-in, so there `refresh=password` stops the build.
   has a unique `@Index` on that one column alone, it stays as it is). Signing up with an existing login or changing the login gives
   409, like any other constraint violation. If two rows have the same login, `authenticate` refuses both, so the database prevents
   someone from creating a row with another person's login to lock that person out. For a database already in operation, add the unique constraint with a migration (clean up duplicates first).
+  Over MyBatis the DDL has the unique index, over MongoDB the document (made with `spring.data.mongodb.auto-index-creation=true`), both since 3.1.0.
 - **Only one `@signin` entity per application.** The session holds only the bare key, so with two, seller 7 would be read as customer 7. Within one
   generation, entities whose controllers are created in the same application are counted together: in a single-module project all domains are one
   application, and in multi-module (`elasticore.modules`) it is one per module where controllers are created (the module that the `module-name://` of `control` points to,
