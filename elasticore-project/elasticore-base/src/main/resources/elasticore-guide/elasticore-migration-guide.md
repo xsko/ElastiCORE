@@ -130,6 +130,8 @@ JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **Wh
 - *A sort by a value object inside another* names its parts, `box.pin.tel+`: `box.pin+`, the whole of it, is answered 400.
 - *A part the layered DTO holds under a name of its own* (`homeFee @ref(home.fee)`) is stored for a row without the value too: 3.0 answered 200
   and stored nothing.
+- *A required part left out of an update* is a 400 where the value is a new one or replaces the row's (`home.spotNo: must not be null`): 3.0
+  stored the value without it. A client that sends a part of a value, in ddd, hexagonal, MyBatis or MongoDB, sends all it requires.
 **What to do:** where Hibernate made the tables, `ddl-auto: update` widens no column and renames none. Do it yourself before the new version
 starts (PostgreSQL shown). Values already rounded to two decimals are lost.
 

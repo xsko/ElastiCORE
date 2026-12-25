@@ -61,6 +61,16 @@ public final class BeanValidation {
     }
 
     /**
+     * Every constraint on the value object a property of the holder has, as the holder's own @Valid checks it: a part
+     * is named from the holder (home.city). The generated mapper asks it of a value a row takes as a new one, or in the
+     * place of the one it has. {@link #validatePresent} lets a part that is left out pass, and it would be stored empty.
+     */
+    public static void validateHeld(Object holder, String property) {
+        if (holder == null || !AVAILABLE) return;
+        Checks.held(holder, property);
+    }
+
+    /**
      * The validator Spring configured, when the application has one - so
      * constraint validators with injected dependencies, and the application's
      * messages, are the ones used. Set by the application (for example from
@@ -419,6 +429,22 @@ public final class BeanValidation {
                     new LinkedHashSet<jakarta.validation.ConstraintViolation<Object>>(v.validate(target));
             found.removeIf(violation -> leftOut(violation, view));
             raise(found);
+        }
+
+        static void held(Object holder, String property) {
+            jakarta.validation.Validator v = validator();
+            if (v == null) return;
+            Set<jakarta.validation.ConstraintViolation<Object>> found =
+                    new LinkedHashSet<jakarta.validation.ConstraintViolation<Object>>(v.validate(holder));
+            found.removeIf(violation -> !within(violation, property));
+            raise(found);
+        }
+
+        /** Whether a violation is about a part of what the property holds, and not about the property itself. */
+        private static boolean within(jakarta.validation.ConstraintViolation<?> violation, String property) {
+            java.util.Iterator<jakarta.validation.Path.Node> path =
+                    violation.getPropertyPath().iterator();
+            return path.hasNext() && property.equals(path.next().getName()) && path.hasNext();
         }
 
         private static boolean leftOut(jakarta.validation.ConstraintViolation<?> violation, Class<?> view) {

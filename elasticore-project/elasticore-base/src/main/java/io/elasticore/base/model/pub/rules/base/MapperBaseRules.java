@@ -280,13 +280,29 @@ public class MapperBaseRules implements CodeRules {
 
             // The 2.x-compatible output copies an embedded value toward the DTO only, as 2.x.
             FieldSpec read = code.compatible() ? f : heldAsDto(e, f);
+            boolean checked = !code.compatible() && !f.isList() && hasRequiredPart(e, f.typeName(), 0);
             String merged = once == null && !f.hasDsl("forceupdate") ? mergedInto(code, e, f, read) : null;
             if (merged != null) {
-                emitMerge(code, REV_BODY, f, read, merged, false);
-                emitMerge(code, REV_BODY_EM, f, read, merged, true);
+                emitMerge(code, REV_BODY, f, read, merged, checked, false);
+                emitMerge(code, REV_BODY_EM, f, read, merged, checked, true);
                 continue;
             }
             Conversion plain = conversion(e, read, false, false);
+            if (checked && !plain.skip) {
+                for (String block : new String[] {REV_BODY, REV_BODY_EM}) {
+                    code.line(
+                                    block,
+                                    "        // A value object is written in the place of the one there is: it is checked whole.")
+                            .line(
+                                    block,
+                                    "        if(%s)",
+                                    once == null
+                                            ? String.format(
+                                                    "c==null || c.fd(%s).checkEnable()", RuleText.quote(f.name()))
+                                            : once)
+                            .line(block, "            %s", checkHeld(code.syntax(), f));
+                }
+            }
             if (!plain.skip)
                 emitSetter(code, REV_BODY, f, keeping(code, e, f, read, plain), code.mapperTarget(f.name()), once);
 
@@ -325,6 +341,43 @@ public class MapperBaseRules implements CodeRules {
                 f.coreItemType(),
                 read.dslValue("dtype"));
         return kept == null ? made : Conversion.of(made.method, kept);
+    }
+
+    /**
+     * The check of a value object a request brings to a row that takes it as a new one, each part it has to have
+     * included. The check of an update asks for what is sent alone, as the rest of a row stays (BeanValidation).
+     */
+    private static String checkHeld(Syntax syntax, FieldSpec f) {
+        return syntax.statement(String.format(
+                "io.elasticore.springboot3.validation.BeanValidation.validateHeld(from, %s)",
+                RuleText.quote(f.name())));
+    }
+
+    /** Whether a value object, or one inside it, has a part it cannot be without. */
+    private static boolean hasRequiredPart(EntitySpec e, String type, int depth) {
+        if (depth > 5 || !embeddable(e, type)) return false;
+        if (!requiredParts(e, type).isEmpty()) return true;
+        SourceCode own = e.ownMappingOf(type);
+        if (own == null) return false;
+        for (FieldSpec part : own.getEntity().allFields()) {
+            if (!part.isList() && !part.isBaseType() && hasRequiredPart(e, part.typeName(), depth + 1)) return true;
+        }
+        return false;
+    }
+
+    /** The parts a value object cannot be without that a request sends; none where the run says nothing of the type. */
+    private static java.util.List<FieldSpec> requiredParts(EntitySpec e, String type) {
+        java.util.List<FieldSpec> out = new java.util.ArrayList<FieldSpec>();
+        SourceCode own = e.ownMappingOf(type);
+        if (own == null) return out;
+        // The parts of a value the DTO holds as its own DTO follow the views: a create asks for what it reads.
+        boolean whole = io.elasticore.base.model.pub.rules.verify.SpecFactory.valueObjectsInDto();
+        for (FieldSpec part : own.getEntity().allFields()) {
+            boolean required = part.required() || part.hasDsl("notblank");
+            if (!required || part.hasDsl("primitive") || !own.takes(part.name(), false)) continue;
+            if (whole || JsonViews.in(JsonViews.CREATE, own.getEntity(), part)) out.add(part);
+        }
+        return out;
     }
 
     /**
@@ -399,10 +452,16 @@ public class MapperBaseRules implements CodeRules {
     /**
      * When the request sends the value, the row's value - made when it has none - takes its sub-values:
      * mapping(from.getAddr(), to.getAddr(), isSkipNull, c), with the EntityManager in its overload. One made here is a
-     * new value: it is given its DTO's defaults, and read as a create reads it (@view).
+     * new value: it is given its DTO's defaults, read as a create reads it (@view), and checked whole.
      */
     private static void emitMerge(
-            SourceCode code, String block, FieldSpec f, FieldSpec read, String mapper, boolean withEntityManager) {
+            SourceCode code,
+            String block,
+            FieldSpec f,
+            FieldSpec read,
+            String mapper,
+            boolean checked,
+            boolean withEntityManager) {
         Syntax syntax = code.syntax();
         String sent = syntax.getter("from", f.name());
         String held = syntax.getter("to", f.name());
@@ -413,7 +472,7 @@ public class MapperBaseRules implements CodeRules {
         boolean defaults = DtoDefaults.hasCreateDefaults(read.dslValue("dtype"), f.typeName());
         code.line(block, "        if(c==null || c.fd(%s).checkEnable()){", RuleText.quote(f.name()))
                 .line(block, "            if(%s != null){", sent);
-        if (readAsNew == null && !defaults) {
+        if (readAsNew == null && !defaults && !checked) {
             code.line(block, "                if(%s == null) %s", held, made);
         } else {
             code.line(block, "                if(%s == null){", held);
@@ -422,6 +481,7 @@ public class MapperBaseRules implements CodeRules {
                 String given = syntax == Syntax.KOTLIN ? sent + "!!" : sent;
                 code.line(block, "                    %s", syntax.statement(mapper + "createDefaults(" + given + ")"));
             }
+            if (checked) code.line(block, "                    %s", checkHeld(syntax, f));
             code.line(block, "                    %s", made).line(block, "                }");
         }
         code.line(
@@ -804,7 +864,56 @@ public class MapperBaseRules implements CodeRules {
                 }
             }
         }
+        for (java.util.List<String> check : madeByParts.values()) {
+            for (String line : check) code.line(REV_TAIL, "%s", line).line(REV_TAIL_EM, "%s", line);
+        }
     }
+
+    /** What is asked of each value object the parts of the DTO may make, by its path, once they are all written. */
+    private final java.util.Map<String, java.util.List<String>> madeByParts =
+            new java.util.LinkedHashMap<String, java.util.List<String>>();
+
+    /**
+     * A value made of the parts a request sends is stored with each part it has to have, or refused (400) as the value
+     * sent whole is. Whether the row has none is kept before the first of its parts is written, and asked after the last.
+     */
+    private void checkWhatPartsMake(
+            SourceCode code, EntitySpec e, String type, String path, String held, String missing, String there) {
+        if (madeByParts.containsKey(path)) return;
+        java.util.List<FieldSpec> required = requiredParts(e, type);
+        if (required.isEmpty()) return;
+        Syntax syntax = code.syntax();
+        StringBuilder name = new StringBuilder("made");
+        for (String step : path.split("\\.", -1)) name.append(RuleText.capital(step));
+        for (String block : new String[] {REV_TAIL, REV_TAIL_EM}) {
+            code.line(block, "        %s", syntax.localVar("boolean", name.toString(), missing));
+        }
+        java.util.List<String> lines = new java.util.ArrayList<String>();
+        for (FieldSpec part : required) {
+            String said = path + "." + part.name();
+            for (FieldSpec d : e.dtoFields()) {
+                if (said.equals(d.dslValue("ref"))) said = d.name();
+            }
+            lines.add(
+                    String.format("        if(%s && %s && %s == null)", name, there, syntax.getter(held, part.name())));
+            lines.add("            "
+                    + syntax.statement("throw "
+                            + syntax.newInstance(
+                                    "io.elasticore.springboot3.validation.BadRequestException",
+                                    String.format(
+                                            "%s, %s, %s",
+                                            RuleText.quote(PART_REQUIRED),
+                                            RuleText.quote(IS_REQUIRED),
+                                            RuleText.quote(said)))));
+        }
+        io.elasticore.base.model.pub.rules.ErrorCatalog.record(PART_REQUIRED, IS_REQUIRED);
+        madeByParts.put(path, lines);
+    }
+
+    /** The code and the sentence of the refusal of a value object made without a part it has to have. */
+    private static final String PART_REQUIRED = "value.part-required";
+
+    private static final String IS_REQUIRED = "{0} is required";
 
     /**
      * A reference to a row whose key has several fields, written at the first of them: the DTO has to have every one.
@@ -922,25 +1031,35 @@ public class MapperBaseRules implements CodeRules {
         if (through.size() != path.length - 1 || code.isSystemManaged(first)) return;
         boolean jpa = io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(e.config("mode"))
                 == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
+        for (int i = 0; i < through.size(); i++) {
+            if (!through.get(i).getMetaInfo().hasMetaAnnotation("embeddable") && (i > 0 || !jpa)) return;
+        }
         Syntax syntax = code.syntax();
         String sent = syntax.getter("from", f.name());
         String asked = String.format("hasValue(%s)", sent);
         String holder = "to";
+        // Each getter on the way, asked in turn: whether the last one has nothing, and whether it has something.
+        java.util.List<String> missing = new java.util.ArrayList<String>();
+        java.util.List<String> there = new java.util.ArrayList<String>();
         java.util.List<String> made = new java.util.ArrayList<String>();
         for (int i = 0; i < through.size(); i++) {
             String name = i == 0 ? first : path[i];
             String held = syntax.getter(holder, name);
+            missing.add(held + " == null");
+            there.add(held + " != null");
             if (through.get(i).getMetaInfo().hasMetaAnnotation("embeddable")) {
                 String type = through.get(i).getIdentity().getName();
+                StringBuilder at = new StringBuilder(first);
+                for (int step = 1; step <= i; step++) at.append('.').append(path[step]);
+                checkWhatPartsMake(
+                        code, e, type, at.toString(), held, String.join(" || ", missing), String.join(" && ", there));
                 String pkg = RuleText.componentPackage(type);
                 String value =
                         syntax.newInstance(pkg == null || pkg.equals(e.pkg("entity")) ? type : pkg + "." + type, "");
                 made.add(
                         String.format("if(%s == null) %s", held, syntax.statement(syntax.setter(holder, name, value))));
-            } else if (i == 0 && jpa) {
-                asked += String.format(" && hasValue(%s)", held);
             } else {
-                return;
+                asked += String.format(" && hasValue(%s)", held);
             }
             holder = held;
         }

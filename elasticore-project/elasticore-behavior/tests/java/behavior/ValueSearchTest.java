@@ -71,14 +71,33 @@ class ValueSearchTest extends Behavior {
     @Test
     @DisplayName("a part sent under a name of its own is stored, for a row without the value too - where values have setters")
     void sentByAPart() {
-        long id = post(VISITOR, "/shop/parcel", of("name", "flat", "siteCity", "Gangneung")).is(200).id("parcelId");
+        long id = post(VISITOR, "/shop/parcel", of("name", "flat", "siteCity", "Gangneung", "siteSpotNo", "S9"))
+                .is(200)
+                .id("parcelId");
 
         Answer read = get(VISITOR, "/shop/parcel/" + id).is(200);
         // Annotation guide, "@ref(fieldPath)": in ddd and hexagonal a value object is replaced whole, by sending it.
         assertThat(read.at("siteCity").asText("")).isEqualTo(LAYERED ? "Gangneung" : "");
         if (!LAYERED) return;
         put(VISITOR, "/shop/parcel", of("parcelId", id, "siteCity", "Sokcho")).is(200);
-        assertThat(get(VISITOR, "/shop/parcel/" + id).is(200).at("siteCity").asText()).isEqualTo("Sokcho");
+        read = get(VISITOR, "/shop/parcel/" + id).is(200);
+        assertThat(read.at("siteCity").asText()).isEqualTo("Sokcho");
+        assertThat(read.at("siteSpotNo").asText()).isEqualTo("S9");
+    }
+
+    @Test
+    @DisplayName("a value made of the parts sent has the ones it requires, or is refused - where values have setters")
+    void aRequiredPartNotSent() {
+        long bare = post(VISITOR, "/shop/parcel", of("name", "bare")).is(200).id("parcelId");
+        Answer created = post(VISITOR, "/shop/parcel", of("name", "half", "siteCity", "Gangneung"));
+        Answer updated = put(VISITOR, "/shop/parcel", of("parcelId", bare, "siteCity", "Gangneung"));
+        // In ddd and hexagonal the part is read alone, so there is nothing to refuse.
+        for (Answer answer : List.of(created, updated)) {
+            if (LAYERED) assertThat(answer.is(400).text()).contains("siteSpotNo is required");
+            else answer.is(200);
+        }
+        Answer read = get(VISITOR, "/shop/parcel/" + bare).is(200);
+        assertThat(read.at("siteCity").isTextual()).as(read.text()).isFalse();
     }
 
     private void trip(String name, String street, String mark, String lat, String exit) {

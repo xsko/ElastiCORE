@@ -278,6 +278,8 @@ Before, an order sent without a shipping address was not saved, failing with `NU
   `card: Card @Embedded @required`) is NOT NULL as before.
 - The `!` fields the value object takes over from an `@abstract` class are nullable there too (3.1.0); in the table of an entity that extends the
   same class they stay NOT NULL.
+- An update is checked too (from 3.1.0): a value it brings to a row without one, or puts in the place of the one there is, comes with each `!` field, or
+  the answer is 400 (`shipTo.zipCode: must not be null`). Layered JPA writes the parts sent into the value the row has, which keeps the rest.
 
 **A prefix.** `hall: Site @embedded(hall)` puts `hall_` before every column of the value, so an entity can hold the same value object
 twice. A column is then named after the field (`hall_zip_code`), whatever its `@column` says; its length, precision and definition stay
@@ -708,7 +710,7 @@ the DSL gives a warning (`... is left out: @ref(assignee.password) reads a @pass
 another aggregate read-only. The 2.x-compatible bundle (`jpa-springboot`) is unchanged.
 
 A part of a value object reads the same way: `homeCity: string(30) @ref(home.city)`, `pinTel: string(20) @ref(box.pin.tel)`, `buyerCity: string(30) @ref(buyer.place.city)`. Since 3.1.0 the path may have more than two parts.
-- Layered: a part a request sends is written into the value, and into a new one where the row has none. In ddd and hexagonal such a field is read-only: a value object is replaced whole, so send `home`.
+- Layered: a part a request sends is written into the value, and into a new one where the row has none - with each part the value requires (`!`), or the answer is 400 (`homeSpotNo is required`). In ddd and hexagonal such a field is read-only: a value object is replaced whole, so send `home`.
 - A field of a related row (`buyer.title`, `buyer.place.city`) is written over JPA alone: MyBatis and MongoDB update the one row, and what a request sends for the other is not stored. A path through a second row (`@ref(order.customer.name)`) is read alone in every store. MyBatis reads that second row by its key, so there the build stops for any other field of it.
 - A field of a related row is written only where the row's own API takes it. Read alone are: one its DTO leaves out (`--`), a `@readonly` or `@jsonignore` one (the same said by an annotation of Jackson's, `@dto:...JsonIgnore`), one set when the row is made (`@updatable(false)`, `@view(create,read)`), the state of `states:` and its `@stamp`, an `html` field, and every field of an entity whose API has no update (`@readonly`, `@expose(methods=...)`). To change one, send it to that row's API.
 

@@ -130,6 +130,8 @@ Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(
 - *값 객체 안의 값 객체로 하는 정렬*은 그 부분을 적습니다: `box.pin.tel+`. 전체를 적은 `box.pin+` 은 400 으로 답합니다.
 - *layered 의 DTO 가 따로 이름 붙인 부분*(`homeFee @ref(home.fee)`)은 행에 값 객체가 없어도 저장됩니다: 3.0 은 200 으로 답하고
   아무것도 저장하지 않았습니다.
+- *수정 요청에서 빠진 필수 부분*은 새 값이거나 있던 값을 바꾸는 값이면 400 입니다(`home.spotNo: must not be null`): 3.0 은 그 부분이
+  빈 채로 저장했습니다. ddd·hexagonal·MyBatis·MongoDB 에 값의 일부만 보내던 클라이언트는 필수 부분을 모두 보냅니다.
 **할 일:** Hibernate 가 만든 테이블에서 `ddl-auto: update` 는 컬럼을 넓히지도, 이름을 바꾸지도 않습니다. 새 버전을 시작하기 전에 직접
 바꾸세요(PostgreSQL 예). 이미 소수 둘째 자리로 반올림된 값은 되살릴 수 없습니다.
 

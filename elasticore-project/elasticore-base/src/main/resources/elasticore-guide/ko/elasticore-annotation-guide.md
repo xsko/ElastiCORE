@@ -278,6 +278,8 @@ DTO 가 값을 그대로 담는 곳(ddd, hexagonal, MyBatis, MongoDB)에서는 �
   `card: Card @Embedded @required`)는 지금처럼 NOT NULL 입니다.
 - 값 객체가 `@abstract` 클래스에서 물려받은 `!` 필드도 이 테이블에서는 NULL 을 허용합니다(3.1.0). 같은 클래스를 상속한 엔티티의
   테이블에서는 그대로 NOT NULL 입니다.
+- 수정 요청도 검사합니다 (3.1.0 부터): 값이 없던 행에 새로 넣거나 있던 값을 통째로 바꾸는 값 객체에는 `!` 필드가 모두 있어야 하고, 빠지면
+  400 입니다 (`shipTo.zipCode: must not be null`). layered JPA 는 행에 있는 값 안에 보낸 부분만 쓰므로 나머지는 남습니다.
 
 **접두어.** `hall: Site @embedded(hall)` 은 값의 모든 컬럼 앞에 `hall_` 을 붙입니다. 그래서 한 엔티티가 같은 값 객체를 두 번
 가질 수 있습니다. 이때 컬럼 이름은 `@column` 과 상관없이 필드 이름을 따릅니다(`hall_zip_code`). 길이, 정밀도, 컬럼 정의는 그대로입니다
@@ -708,7 +710,7 @@ DSL 경고가 납니다 (`... is left out: @ref(assignee.password) reads a @pass
 가는 `@ref` 를 원래 모두 읽기 전용으로 둡니다. 2.x 호환 번들(`jpa-springboot`)은 그대로입니다.
 
 값 객체의 한 부분도 같은 방법으로 읽습니다: `homeCity: string(30) @ref(home.city)`, `pinTel: string(20) @ref(box.pin.tel)`, `buyerCity: string(30) @ref(buyer.place.city)`. 3.1.0 부터 경로가 두 마디보다 길어도 됩니다.
-- layered: 요청이 보낸 부분을 값 객체에 씁니다. 행에 값 객체가 없으면 새로 만들어 씁니다. ddd·hexagonal 에서는 읽기 전용입니다: 값 객체는 통째로 바꾸므로 `home` 을 보내세요.
+- layered: 요청이 보낸 부분을 값 객체에 씁니다. 행에 값 객체가 없으면 새로 만들어 쓰는데, 값 객체의 필수(`!`) 부분이 빠지면 400 입니다 (`homeSpotNo is required`). ddd·hexagonal 에서는 읽기 전용입니다: 값 객체는 통째로 바꾸므로 `home` 을 보내세요.
 - 관계된 행의 필드(`buyer.title`, `buyer.place.city`)는 JPA 에서만 씁니다: MyBatis 와 MongoDB 는 한 행만 수정하므로 요청이 보낸 다른 행의 값은 저장되지 않습니다. 두 번째 행을 지나는 경로(`@ref(order.customer.name)`)는 어디서나 읽기만 합니다. MyBatis 는 두 번째 행의 키만 읽으므로, 다른 필드라면 거기서는 빌드가 멈춥니다.
 - 관계된 행의 필드는 그 행의 API 가 받는 것만 씁니다. 다음은 읽기만 합니다: 그 행의 DTO 에서 뺀(`--`) 필드, `@readonly` 나 `@jsonignore` 필드(Jackson 의 `@dto:...JsonIgnore` 로 적어도 같습니다), 행을 만들 때 정하는 필드(`@updatable(false)`, `@view(create,read)`), `states:` 의 상태와 `@stamp`, `html` 필드, 수정 API 가 없는 엔티티(`@readonly`, `@expose(methods=...)`)의 모든 필드. 바꾸려면 그 행의 API 로 보내세요.
 

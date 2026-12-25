@@ -347,8 +347,10 @@ public class DtoBaseRules implements CodeRules {
      */
     @Rule(value = "dto-validation", target = "dto", order = 20)
     void validation(EntitySpec e, FieldSpec f) {
-        // A field whose row starts with a default may be left out of a create, '!' or not.
-        boolean mayBeLeftOut = DtoDefaults.mayBeLeftOut(e, f, ctx(e).compatible());
+        // A field whose row starts with a default may be left out of a create, '!' or not. One the server sets is in no
+        // request: of a DTO the write guard takes it back (v3-dto-system-managed), a value object a DTO holds has none.
+        boolean mayBeLeftOut = DtoDefaults.mayBeLeftOut(e, f, ctx(e).compatible())
+                || (!ctx(e).compatible() && WriteGuardRules.serverSet(f));
         // A reference to a row a filter may hide is null in an answer while its key is kept: a request that sends what
         // it read back names none there, so the row is not demanded here.
         boolean hiddenReference = f.isEntityRef() && e.mayBeHidden(f.coreItemType());

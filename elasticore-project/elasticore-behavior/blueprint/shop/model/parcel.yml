@@ -15,7 +15,8 @@ dto:
   ParcelDTO:
     meta: dto @template(Parcel)
     fields:
-      siteCity: string(50) @ref(site.city)
+      siteCity:   string(50) @ref(site.city)
+      siteSpotNo: string(10) @ref(site.spotNo)
 
   ParcelSrchDTO:
     meta: dto @searchable(entity=Parcel, pageSize=20) -- searched by parts of the value, its own and inherited

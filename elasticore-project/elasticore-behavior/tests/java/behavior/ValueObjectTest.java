@@ -97,6 +97,28 @@ class ValueObjectTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a value an update brings to a row without one, or in the place of the one there is, has the parts it requires")
+    void aRequiredPartLeftOutOfAnUpdate() {
+        long bare = post(VISITOR, "/shop/fair", of("name", "bare")).is(200).id("fairId");
+        Map<String, Object> half = of("fairId", bare, "hall", of("city", "Daegu"));
+        assertThat(put(VISITOR, "/shop/fair", half).is(400).text()).contains("hall.spotNo");
+        assertThat(put(VISITOR, "/shop/fair/batch", list(half)).is(400).text()).contains("hall.spotNo");
+        assertThat(get(VISITOR, "/shop/fair/" + bare).is(200).at("hall").path("city").isTextual()).isFalse();
+
+        long id = fair();
+        Answer answer = put(VISITOR, "/shop/fair", of("fairId", id, "hall", of("city", "Daegu")));
+        JsonNode hall = get(VISITOR, "/shop/fair/" + id).is(200).at("hall");
+        // Annotation guide, @embeddable: layered JPA writes the parts sent into the stored value, which has the rest.
+        if (LAYERED && "jpa".equals(STORE)) {
+            answer.is(200);
+            sameSite(hall, "H1", "12.125", "2.23456", "Daegu");
+        } else {
+            assertThat(answer.is(400).text()).contains("hall.spotNo");
+            sameSite(hall, "H1", "12.125", "2.23456", "Busan");
+        }
+    }
+
+    @Test
     @DisplayName("a value inside a value is stored by a create, by an update, and shown")
     void aValueInsideAValue() {
         valuesHoldValues();
