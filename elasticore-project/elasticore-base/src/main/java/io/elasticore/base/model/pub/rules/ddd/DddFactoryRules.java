@@ -151,7 +151,7 @@ public class DddFactoryRules implements CodeRules, ArtifactContributor {
         for (FieldSpec f : fields) {
             if (sb.length() > 0) sb.append(", ");
             if (syntax == Syntax.KOTLIN) {
-                sb.append(f.name()).append(": ").append(simpleName(f.typeName()));
+                sb.append(f.name()).append(": ").append(syntax.typeName(simpleName(f.typeName())));
             } else {
                 sb.append(simpleName(f.typeName())).append(' ').append(f.name());
             }

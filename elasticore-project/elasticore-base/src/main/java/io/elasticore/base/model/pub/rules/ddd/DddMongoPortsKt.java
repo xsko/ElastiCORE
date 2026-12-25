@@ -103,7 +103,9 @@ final class DddMongoPortsKt {
 
         // ---- the domain's port
         FieldSpec version = MyBatisSql.version(e);
-        b.add("override fun findById(%s: %s): Optional<%s> =", pk.name(), pk.typeName(), root)
+        b.add(
+                        "override fun findById(%s: %s): Optional<%s> =",
+                        pk.name(), syntax.typeName(pk.typeName()), root)
                 .add("    repository.findById(%s)%s.map { loaded(it) }", pk.name(), live)
                 .add("")
                 .add("/**")
@@ -157,7 +159,9 @@ final class DddMongoPortsKt {
         b.add("    publish(life)")
                 .add("}")
                 .add("")
-                .add("override fun existsById(%s: %s): Boolean =", pk.name(), pk.typeName());
+                .add(
+                        "override fun existsById(%s: %s): Boolean =",
+                        pk.name(), syntax.typeName(pk.typeName()));
         if (deleted != null) {
             b.add("    repository.findById(%s)%s.isPresent", pk.name(), live);
         } else {

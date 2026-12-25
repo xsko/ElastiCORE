@@ -204,7 +204,7 @@ public class ServiceTestBaseRules implements CodeRules {
     private String anyKey(SourceCode c, EntitySpec e, FieldSpec pk) {
         if (c.syntax() != io.elasticore.base.model.pub.rules.Syntax.KOTLIN || !SoftDelete.applies(e)) return "any()";
         return String.format(
-                "(any(%s::class.javaObjectType) ?: %s)", RuleText.simpleName(pk.typeName()), keySample(c, pk));
+                "(any(%s::class.javaObjectType) ?: %s)", c.syntax().typeName(pk.typeName()), keySample(c, pk));
     }
 
     /**
@@ -223,6 +223,11 @@ public class ServiceTestBaseRules implements CodeRules {
         String type = RuleText.simpleName(pk.typeName()).toLowerCase();
         if ("long".equals(type)) return "1L";
         if ("integer".equals(type) || "int".equals(type)) return "1";
+        // The Java test is the 2.x one, which hands no such value on.
+        if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN
+                && c.getEntity().isKnownEnum(pk.typeName())) {
+            return pk.typeName() + ".values().first()";
+        }
         return String.format("\"%s\"", RuleText.capital(pk.name()));
     }
 

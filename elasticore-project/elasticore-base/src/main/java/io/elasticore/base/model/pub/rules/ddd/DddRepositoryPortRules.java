@@ -259,7 +259,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         // any(), and the elvis hands the non-null parameter a value when
         // any() answers null - which it does for every object type.
         FieldSpec id = e.servedKeyField();
-        String type = RuleText.simpleName(id.typeName());
+        String type = c.syntax().typeName(id.typeName());
         c.var("mockSetUp", "")
          .var("queryMock", "query")
          .var("anyId", "(any(%s::class.javaObjectType) ?: %s)", type,
@@ -310,22 +310,25 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         importEntity(c, e);
 
         c.varLine("bodyList", "/** The %s with this identity, or empty. */", root)
-         .varLine("bodyList",
-                 kotlin ? "fun findById(%3$s: %2$s): Optional<%1$s>" : "Optional<%1$s> findById(%2$s %3$s);",
-                 root, id.typeName(), id.name())
-         .varLine("bodyList", "")
-         .varLine("bodyList", "/** Writes it, and answers what was written. */")
-         .varLine("bodyList",
-                 kotlin ? "fun save(%2$s: %1$s): %1$s" : "%1$s save(%1$s %2$s);", root, var)
-         .varLine("bodyList", "")
-         .varLine("bodyList", "/** Removes it, and its members with it. */")
-         .varLine("bodyList",
-                 kotlin ? "fun delete(%2$s: %1$s)" : "void delete(%1$s %2$s);", root, var)
-         .varLine("bodyList", "")
-         .varLine("bodyList", "/** Whether one with this identity exists. */")
-         .varLine("bodyList",
-                 kotlin ? "fun existsById(%2$s: %1$s): Boolean" : "boolean existsById(%1$s %2$s);",
-                 id.typeName(), id.name());
+                .varLine(
+                        "bodyList",
+                        kotlin ? "fun findById(%3$s: %2$s): Optional<%1$s>" : "Optional<%1$s> findById(%2$s %3$s);",
+                        root,
+                        c.syntax().typeName(id.typeName()),
+                        id.name())
+                .varLine("bodyList", "")
+                .varLine("bodyList", "/** Writes it, and answers what was written. */")
+                .varLine("bodyList", kotlin ? "fun save(%2$s: %1$s): %1$s" : "%1$s save(%1$s %2$s);", root, var)
+                .varLine("bodyList", "")
+                .varLine("bodyList", "/** Removes it, and its members with it. */")
+                .varLine("bodyList", kotlin ? "fun delete(%2$s: %1$s)" : "void delete(%1$s %2$s);", root, var)
+                .varLine("bodyList", "")
+                .varLine("bodyList", "/** Whether one with this identity exists. */")
+                .varLine(
+                        "bodyList",
+                        kotlin ? "fun existsById(%2$s: %1$s): Boolean" : "boolean existsById(%1$s %2$s);",
+                        c.syntax().typeName(id.typeName()),
+                        id.name());
 
         for (Declared q : declared(e, c.syntax())) {
             if (!q.domain) continue;
@@ -388,60 +391,84 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
 
         if (kotlin) {
             c.varLine("ctorList", "private val repository: %s", springRepository)
-             .varLine("bodyList", "override fun findById(%s: %s): Optional<%s> =",
-                     id.name(), id.typeName(), root)
-             .varLine("bodyList", "    repository.findById(%s)", id.name())
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun save(%s: %s): %s =", var, root, root)
-             .varLine("bodyList", "    repository.save(%s)", var)
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun delete(%s: %s) {", var, root)
-             .varLine("bodyList", "    repository.delete(%s)", var)
-             .varLine("bodyList", "}")
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun existsById(%s: %s): Boolean =",
-                     id.name(), id.typeName())
-             .varLine("bodyList", "    repository.existsById(%s)", id.name())
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun findAll(): List<%s> = repository.findAll()", root)
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun findAll(sort: Sort): List<%s> = repository.findAll(sort)", root)
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun findAll(spec: Specification<%1$s>): List<%1$s> = repository.findAll(spec)", root)
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun findAll(spec: Specification<%1$s>, sort: Sort): List<%1$s> =", root)
-             .varLine("bodyList", "    repository.findAll(spec, sort)")
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun findAll(spec: Specification<%1$s>, pageable: Pageable): Page<%1$s> =", root)
-             .varLine("bodyList", "    repository.findAll(spec, pageable)")
-             .varLine("bodyList", "")
-             .varLine("bodyList", "override fun count(spec: Specification<%s>): Long = repository.count(spec)", root);
+                    .varLine(
+                            "bodyList",
+                            "override fun findById(%s: %s): Optional<%s> =",
+                            id.name(),
+                            c.syntax().typeName(id.typeName()),
+                            root)
+                    .varLine("bodyList", "    repository.findById(%s)", id.name())
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "override fun save(%s: %s): %s =", var, root, root)
+                    .varLine("bodyList", "    repository.save(%s)", var)
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "override fun delete(%s: %s) {", var, root)
+                    .varLine("bodyList", "    repository.delete(%s)", var)
+                    .varLine("bodyList", "}")
+                    .varLine("bodyList", "")
+                    .varLine(
+                            "bodyList",
+                            "override fun existsById(%s: %s): Boolean =",
+                            id.name(),
+                            c.syntax().typeName(id.typeName()))
+                    .varLine("bodyList", "    repository.existsById(%s)", id.name())
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "override fun findAll(): List<%s> = repository.findAll()", root)
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "override fun findAll(sort: Sort): List<%s> = repository.findAll(sort)", root)
+                    .varLine("bodyList", "")
+                    .varLine(
+                            "bodyList",
+                            "override fun findAll(spec: Specification<%1$s>): List<%1$s> = repository.findAll(spec)",
+                            root)
+                    .varLine("bodyList", "")
+                    .varLine(
+                            "bodyList",
+                            "override fun findAll(spec: Specification<%1$s>, sort: Sort): List<%1$s> =",
+                            root)
+                    .varLine("bodyList", "    repository.findAll(spec, sort)")
+                    .varLine("bodyList", "")
+                    .varLine(
+                            "bodyList",
+                            "override fun findAll(spec: Specification<%1$s>, pageable: Pageable): Page<%1$s> =",
+                            root)
+                    .varLine("bodyList", "    repository.findAll(spec, pageable)")
+                    .varLine("bodyList", "")
+                    .varLine(
+                            "bodyList",
+                            "override fun count(spec: Specification<%s>): Long = repository.count(spec)",
+                            root);
         } else {
             c.varLine("bodyList", "private final %s repository;", springRepository)
-             .varLine("bodyList", "")
-             .varLine("bodyList", "public %s(%s repository) {", adapterName(e), springRepository)
-             .varLine("bodyList", "    this.repository = repository;")
-             .varLine("bodyList", "}")
-             .varLine("bodyList", "")
-             .varLine("bodyList", "@Override")
-             .varLine("bodyList", "public Optional<%s> findById(%s %s) {", root, id.typeName(), id.name())
-             .varLine("bodyList", "    return repository.findById(%s);", id.name())
-             .varLine("bodyList", "}")
-             .varLine("bodyList", "")
-             .varLine("bodyList", "@Override")
-             .varLine("bodyList", "public %s save(%s %s) {", root, root, var)
-             .varLine("bodyList", "    return repository.save(%s);", var)
-             .varLine("bodyList", "}")
-             .varLine("bodyList", "")
-             .varLine("bodyList", "@Override")
-             .varLine("bodyList", "public void delete(%s %s) {", root, var)
-             .varLine("bodyList", "    repository.delete(%s);", var)
-             .varLine("bodyList", "}")
-             .varLine("bodyList", "")
-             .varLine("bodyList", "@Override")
-             .varLine("bodyList", "public boolean existsById(%s %s) {", id.typeName(), id.name())
-             .varLine("bodyList", "    return repository.existsById(%s);", id.name())
-             .varLine("bodyList", "}");
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "public %s(%s repository) {", adapterName(e), springRepository)
+                    .varLine("bodyList", "    this.repository = repository;")
+                    .varLine("bodyList", "}")
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "@Override")
+                    .varLine(
+                            "bodyList",
+                            "public Optional<%s> findById(%s %s) {",
+                            root,
+                            id.typeName(),
+                            id.name())
+                    .varLine("bodyList", "    return repository.findById(%s);", id.name())
+                    .varLine("bodyList", "}")
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "@Override")
+                    .varLine("bodyList", "public %s save(%s %s) {", root, root, var)
+                    .varLine("bodyList", "    return repository.save(%s);", var)
+                    .varLine("bodyList", "}")
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "@Override")
+                    .varLine("bodyList", "public void delete(%s %s) {", root, var)
+                    .varLine("bodyList", "    repository.delete(%s);", var)
+                    .varLine("bodyList", "}")
+                    .varLine("bodyList", "")
+                    .varLine("bodyList", "@Override")
+                    .varLine("bodyList", "public boolean existsById(%s %s) {", id.typeName(), id.name())
+                    .varLine("bodyList", "    return repository.existsById(%s);", id.name())
+                    .varLine("bodyList", "}");
             String[][] reads = {
                     {"List<%1$s> findAll()", "repository.findAll()"},
                     {"List<%1$s> findAll(Sort sort)", "repository.findAll(sort)"},

@@ -102,7 +102,7 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
             // along with the line it was in, which is how the first Kotlin
             // event came out as a javadoc and nothing else.
             for (FieldSpec f : pks) {
-                c.varLine("bodyList", "val %s: %s?,", f.name(), f.typeName());
+                c.varLine("bodyList", "val %s: %s?,", f.name(), c.syntax().typeName(f.typeName()));
             }
             c.varLine("bodyList", "/** When the aggregate said so, not when a handler got round to it. */")
              .varLine("bodyList", "val occurredOn: Instant = Instant.now()");
