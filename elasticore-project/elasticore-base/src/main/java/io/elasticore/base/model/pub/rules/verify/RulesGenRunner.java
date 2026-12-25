@@ -5276,10 +5276,14 @@ public final class RulesGenRunner {
         return pkg;
     }
 
-    /** A @searchFlag of an entity no search DTO searches - no @expose, no @searchable DTO of it - is said. */
+    /**
+     * A @searchFlag of an entity no search DTO searches - no @expose, no @searchable DTO of it - is said. An @abstract
+     * class is searched by nobody and its flags are those of the entities that extend it: said of each of them.
+     */
     private static void warnFlagsWithoutSearch(ECoreModel model, List<EntitySpec> specs) {
         ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
         for (EntitySpec spec : specs) {
+            if (spec.hasMeta("abstract")) continue;
             Entity entity = entities.findByName(spec.getName());
             if (entity != null && SpecFactory.searchDtoOf(entity, model) == null) {
                 io.elasticore.base.model.pub.rules.base.SearchFlags.sayNoSearchDto(spec);

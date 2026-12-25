@@ -424,6 +424,43 @@ public class SearchFlagGenerationTest {
         assertFalse(mapper.contains("noKey"), mapper);
     }
 
+    @Test
+    public void aFlagOfAnAbstractParentIsThatOfTheEntitiesThatExtendIt() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Buyer:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      buyerId: long @id @sequence",
+                "  Handed:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      memo: string(20) @searchFlag(noMemo, isNull)",
+                "      buyer: Buyer @ManyToOne @searchFlag(noBuyer, isNull)",
+                "  Sale:",
+                "    meta: entity @expose(20) @extend(Handed)",
+                "    fields:",
+                "      saleId: long @id @sequence",
+                "  Slip:",
+                "    meta: entity @extend(Handed)",
+                "    fields:",
+                "      slipId: long @id @sequence",
+                "");
+        for (String mode : new String[] {"jpa", "mybatis", "mongo"}) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", mode, "", model)) {
+                String dto = p.file("SaleSrchDTO");
+                assertTrue(dto.contains("private Boolean noMemo;") && dto.contains("private Boolean noBuyer;"), dto);
+                assertFalse(p.log.contains("Handed.memo") || p.log.contains("Handed.buyer"), p.log);
+                // Nobody searches a slip: it is said of the slip, for each flag it takes over.
+                for (String flag : new String[] {"memo: @searchFlag(noMemo", "buyer: @searchFlag(noBuyer"}) {
+                    assertTrue(
+                            p.log.contains("Slip." + flag + ", isNull) is left out - Slip has no search DTO"), p.log);
+                }
+            }
+        }
+    }
+
     /** A relation and its inverse: the passport's row holds the key, the person's does not. */
     static final String RELATIONS = String.join(
             "\n",
