@@ -6,16 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -28,11 +29,13 @@ class CheckedRunTest {
     private static final String DTO = "    dto          src/main/java/io/acme/dto/OrderKeyDTO.java  ";
 
     private static List<String> broken(String... lines) {
-        return broken(Collections.<File>emptyList(), lines);
+        return CheckedRun.broken(String.join("\n", lines) + "\n");
     }
 
+    /** The log of a build of these modules. */
     private static List<String> broken(List<File> modules, String... lines) {
-        return CheckedRun.broken(String.join("\n", lines) + "\n", modules, EnumSet.allOf(CheckedRun.Rule.class));
+        String paths = modules.stream().map(File::getPath).collect(Collectors.joining(","));
+        return broken("[elcore3] project   : .\n[elcore3] modules   : " + paths + "\n" + String.join("\n", lines));
     }
 
     private static void one(String expected, List<String> broken) {
@@ -61,6 +64,45 @@ class CheckedRunTest {
         assertEquals(Collections.emptyList(), broken(DTO + "WROTE", DTO + "UNCHANGED"));
         assertEquals(Collections.emptyList(), broken(DTO + "WROTE", DTO + "SKIP(user-owned)"));
         assertEquals(Collections.emptyList(), broken(DTO + "WROTE", DTO.replace("OrderKey", "Order") + "WROTE"));
+        // The log of a build of Maven has a run for each project it builds.
+        String run = "[elcore3] project   : shop";
+        assertEquals(Collections.emptyList(), broken(run, DTO + "WROTE", run, DTO + "WROTE"));
+    }
+
+    @Test
+    @DisplayName("a line that announces a write is none: a class nobody edited, generated again, is written once")
+    void anAnnouncedWrite() {
+        String announced = DTO + "REGENERATED(owned, never edited)";
+        assertEquals(Collections.emptyList(), broken(announced, DTO + "WROTE"));
+        one("twice", broken(announced, DTO + "WROTE", DTO + "WROTE"));
+        one("twice", broken(DTO + "WROTE", announced, DTO + "WROTE"));
+        // The other words are said of a file the run is done with.
+        for (String word : new String[] {
+            "MERGED(your edits kept)",
+            "RENAMED(your edits kept; the runtime's packages, runtimePackages)",
+            "KEPT(yours - the DSL's changes to it do not merge)",
+            "UNCHANGED(your edits kept)",
+            "CONFLICT"
+        }) one("twice", broken(DTO + word, DTO + "WROTE"));
+    }
+
+    @Test
+    @DisplayName("the generator says no word of a file that the rules do not know")
+    void theWordsOfTheGenerator() throws Exception {
+        String source = new String(
+                Files.readAllBytes(
+                        new File("src/main/java/io/elasticore/base/model/pub/rules/verify/RulesGenRunner.java")
+                                .toPath()),
+                StandardCharsets.UTF_8);
+        Matcher said =
+                Pattern.compile("label \\+ (?:\\([^?;]*\\? )?\"  ([A-Z]+)\\b").matcher(source);
+        TreeSet<String> words = new TreeSet<String>();
+        while (said.find()) words.add(said.group(1));
+        // REMOVED comes behind the path alone, for a file no longer asked for: no line of a write.
+        assertEquals(
+                "[CONFLICT, ERROR, KEPT, MERGED, REGENERATED, REMOVED, RENAMED, SKIP, UNCHANGED, WROTE]",
+                words.toString(),
+                "a new word: one that is printed before the write it speaks of goes into CheckedRun.ANNOUNCED");
     }
 
     @Test
@@ -129,7 +171,8 @@ class CheckedRunTest {
             Arrays.asList("CheckedRun.java", "CheckedRunTest.java", "ReleasedGenerator.java", "NestedRowsOffTest.java");
 
     @Test
-    @DisplayName("every test runs the generator through CheckedRun: the models of all of them are cases of the rules")
+    @DisplayName(
+            "every test of every module runs the generator through CheckedRun: the models of all of them are cases of the rules")
     void everyTest() throws Exception {
         for (String way : new String[] {
             "code = RulesGenRunner.run(new String[0]);",
@@ -142,20 +185,32 @@ class CheckedRunTest {
         }) assertTrue(PAST.matcher(way).find(), way);
         assertFalse(PAST.matcher("RulesGenRunner.runOf(x); /** What RulesGenRunner writes. */")
                 .find());
+        File[] modules = new File("..").listFiles(File::isDirectory);
+        assertTrue(modules != null && modules.length > 5, "runs from the elasticore-base directory");
         List<String> past = new ArrayList<String>();
-        try (Stream<Path> all = Files.walk(Paths.get("src/test/java"))) {
-            for (Path f : all.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toList())) {
-                String name = f.getFileName().toString();
-                if (MAY.contains(name)) continue;
-                String text = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
-                if (PAST.matcher(text).find()) past.add(name);
+        for (File module : modules) {
+            for (String part : new String[] {"src/test/java", "src/test/kotlin", "tests"}) {
+                Path root = new File(module, part).toPath();
+                if (!Files.isDirectory(root)) continue;
+                List<Path> sources;
+                try (Stream<Path> all = Files.walk(root)) {
+                    sources = all.filter(f -> f.toString().matches(".*\\.(java|kt)"))
+                            .collect(Collectors.toList());
+                }
+                for (Path f : sources) {
+                    String name = f.getFileName().toString();
+                    String text = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
+                    if (!MAY.contains(name) && PAST.matcher(text).find()) past.add(module.getName() + "/" + name);
+                }
             }
         }
+        Collections.sort(past);
         assertEquals(
                 Collections.emptyList(),
                 past,
                 "these run RulesGenRunner itself: write CheckedRun.run(), CheckedRun.main() for a model that has to pass,"
-                        + " and CheckedRun as the main class of a JVM");
+                        + " and CheckedRun as the main class of a JVM. Another module has the class with"
+                        + " testImplementation files(project(':elasticore-project:elasticore-base').sourceSets.test.output.classesDirs)");
     }
 
     @Test
@@ -210,6 +265,28 @@ class CheckedRunTest {
     }
 
     @Test
+    @DisplayName("a run that passes and names no file is no case of the rules, and fails the test that asked for it")
+    void aRunThatWritesNowhere() throws Exception {
+        // What the generator sets while it asks itself for the code of 2.x: each text is kept, and none is written.
+        Field captured = RulesGenRunner.class.getDeclaredField("captured");
+        captured.setAccessible(true);
+        try (BuiltProject p = new BuiltProject("layered", "java", "jpa")) {
+            p.domain("shop", "", "entity:\n  Tag:\n    fields:\n      tagId: long @id\n");
+            captured.set(null, new HashMap<String, String>());
+            AssertionError nowhere;
+            try {
+                nowhere = assertThrows(AssertionError.class, () -> p.run(CheckedRun::run));
+            } finally {
+                captured.set(null, null);
+            }
+            assertTrue(nowhere.getMessage().contains("named no file"), nowhere.getMessage());
+            assertEquals(0, p.run(CheckedRun::run), p.log);
+            // Again, where every file is as it was: each is named all the same.
+            assertEquals(0, p.run(CheckedRun::run), p.log);
+        }
+    }
+
+    @Test
     @DisplayName("a run without a rule gives its reason")
     void aReason() {
         assertThrows(IllegalArgumentException.class, () -> CheckedRun.runWithout(CheckedRun.Rule.NO_STACK_TRACE, " "));
@@ -218,10 +295,9 @@ class CheckedRunTest {
     @Test
     @DisplayName("a run without a rule breaks it: the reason goes with the defect it names")
     void aReasonThatIsGone() throws Exception {
-        List<File> none = Collections.emptyList();
-        assertFalse(CheckedRun.isKept(CheckedRun.Rule.NO_FILE_TWICE, DTO + "WROTE\n" + DTO + "WROTE", none));
-        assertTrue(CheckedRun.isKept(CheckedRun.Rule.NO_FILE_TWICE, DTO + "WROTE", none));
-        assertFalse(CheckedRun.isKept(CheckedRun.Rule.SECOND_BUILD_CHANGES_NOTHING, DTO + "WROTE", none));
+        assertFalse(CheckedRun.isKept(CheckedRun.Rule.NO_FILE_TWICE, DTO + "WROTE\n" + DTO + "WROTE"));
+        assertTrue(CheckedRun.isKept(CheckedRun.Rule.NO_FILE_TWICE, DTO + "WROTE"));
+        assertFalse(CheckedRun.isKept(CheckedRun.Rule.SECOND_BUILD_CHANGES_NOTHING, DTO + "WROTE"));
         BuiltProject.Generator without =
                 () -> CheckedRun.runWithout(CheckedRun.Rule.NO_FILE_TWICE, "a defect that is fixed");
         try (BuiltProject p = new BuiltProject("layered", "java", "jpa")) {

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.elasticore.base.model.pub.rules.verify.CheckedRun;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -347,6 +348,7 @@ class MavenBuildTest {
         int exitValue = process.waitFor();
         String output = read(log);
         assertEquals(expected, exitValue, () -> command + " in " + project + ":\n" + output);
+        assertEquals(List.of(), CheckedRun.broken(output), () -> command + " in " + project);
         return output;
     }
 

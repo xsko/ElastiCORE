@@ -1,5 +1,7 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import io.elasticore.base.plugin.BuildSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -77,7 +79,6 @@ public final class CheckedRun {
         StringBuffer log = new StringBuffer();
         int code;
         String given = System.getProperty(NOW);
-        List<File> modules = modules();
         try {
             if (given == null || given.trim().isEmpty()) System.setProperty(NOW, nextSecond());
             System.setOut(new Copy(out, log));
@@ -89,9 +90,11 @@ public final class CheckedRun {
             if (given == null) System.clearProperty(NOW);
             else System.setProperty(NOW, given);
         }
-        List<String> broken = broken(log.toString(), modules, rules);
-        if (without != null && isKept(without, log.toString(), modules))
+        List<String> broken = broken(log.toString(), rules);
+        if (without != null && isKept(without, log.toString()))
             broken.add("this run keeps " + without + ": take the line that runs it without the rule away");
+        if (code == 0 && !looksOnly() && !A_FILE.matcher(log).find())
+            broken.add("the run passed and named no file: it wrote nowhere, and none of the rules was asked of it");
         if (code == 0 && rules.contains(Rule.SECOND_BUILD_CHANGES_NOTHING) && SecondBuild.fits()) {
             try {
                 StringBuffer second = new StringBuffer();
@@ -106,6 +109,26 @@ public final class CheckedRun {
         }
         if (!broken.isEmpty()) throw new AssertionError(String.join("\n", broken) + "\n" + model());
         return code;
+    }
+
+    /**
+     * What the run did with a file, of any kind: written, as it was, or left to the developer. One that is not made here
+     * is named as well, before anything is written, and says nothing of it.
+     */
+    private static final Pattern A_FILE = Pattern.compile(
+            "(?m)^ {2,}\\S+ +\\S+\\.\\w+ {2}" + "(?!SKIP\\((?:dontMake|.* is not among |.* has no (?!ElastiCORE)))\\S");
+
+    /** Runs that write no source, or say nothing of one. */
+    private static boolean looksOnly() {
+        for (String only : new String[] {
+            RulesGenRunner.PROP_VALIDATE,
+            RulesGenRunner.PROP_MIGRATION_CHECK,
+            DdlConfig.ERD,
+            BuildSettings.QUIET,
+            "elasticore.rules.list",
+            "elasticore.ddl.only"
+        }) if (Boolean.getBoolean(only)) return true;
+        return false;
     }
 
     /** One run. That of several modules leaves the last one as the project, as its JVM ends with it: a test's goes on. */
@@ -135,24 +158,24 @@ public final class CheckedRun {
         return last.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
     }
 
-    /** Whether a run that says it breaks a rule did not. What a second build does is not asked of every run. */
-    static boolean isKept(Rule rule, String log, List<File> modules) {
-        return rule != Rule.SECOND_BUILD_CHANGES_NOTHING
-                && broken(log, modules, EnumSet.of(rule)).isEmpty();
+    /**
+     * What the log of a build says of the rules, for a test that runs a build of Maven or Gradle and not the generator:
+     * of each run of the generator that is in it.
+     */
+    public static List<String> broken(String log) {
+        return broken(log, EnumSet.allOf(Rule.class));
     }
 
-    /** The modules of the build that is to run; none where the project is one. */
-    private static List<File> modules() {
-        List<File> out = new ArrayList<File>();
-        for (String path : System.getProperty("elasticore.modules", "").split(","))
-            if (!path.trim().isEmpty()) out.add(new File(path.trim()));
-        return out;
+    /** Whether a run that says it breaks a rule did not. What a second build does is not asked of every run. */
+    static boolean isKept(Rule rule, String log) {
+        return rule != Rule.SECOND_BUILD_CHANGES_NOTHING
+                && broken(log, EnumSet.of(rule)).isEmpty();
     }
 
     /** What the log of a run says of the rules: one entry for each place that breaks one. */
-    static List<String> broken(String log, List<File> modules, Set<Rule> rules) {
+    static List<String> broken(String log, Set<Rule> rules) {
         List<String> out = new ArrayList<String>();
-        if (rules.contains(Rule.NO_FILE_TWICE)) out.addAll(writtenTwice(log, modules));
+        if (rules.contains(Rule.NO_FILE_TWICE)) out.addAll(writtenTwice(log));
         if (rules.contains(Rule.NO_STACK_TRACE)) {
             String trace = stackTrace(log);
             if (trace != null) out.add("the run printed a stack trace:\n" + trace);
@@ -163,21 +186,45 @@ public final class CheckedRun {
     /** "    entity       src/main/java/com/acme/Order.java  WROTE": the artifact, the file, what the run did with it. */
     private static final Pattern ARTIFACT = Pattern.compile("\\s{2,}(\\S+) +(\\S+\\.(?:java|kt|ts)) {2}(\\S.*)");
 
+    /**
+     * What the generator says of a file before it writes it, on a line of its own: two lines, one write. Each other word is
+     * the last it says of a file it was asked for once.
+     */
+    private static final List<String> ANNOUNCED = Collections.singletonList("REGENERATED");
+
+    /** Where a run begins, and the modules it has when they are several. */
+    private static final Pattern RUN = Pattern.compile("\\[elcore3] (project|modules) +: (.*)");
+
     /** "[shop]": what the run writes from here on is of this domain. */
     private static final Pattern DOMAIN = Pattern.compile("\\[([^\\]\\s]+)]");
 
-    private static List<String> writtenTwice(String log, List<File> modules) {
+    private static List<String> writtenTwice(String log) {
         Map<String, List<Matcher>> files = new LinkedHashMap<String, List<Matcher>>();
         Map<String, Integer> domains = new HashMap<String, Integer>();
+        List<File> modules = new ArrayList<File>();
+        int runs = 0;
         File module = null;
         for (String line : log.split("\r?\n", -1)) {
+            Matcher run = RUN.matcher(line);
+            if (run.matches() && run.group(1).equals("project")) {
+                runs++;
+                domains.clear();
+                modules.clear();
+                module = null;
+            } else if (run.matches()) {
+                for (String path : run.group(2).split(","))
+                    if (!path.trim().isEmpty()) modules.add(new File(path.trim()));
+            }
             Matcher domain = DOMAIN.matcher(line);
             if (domain.matches())
                 module = moduleOf(domain.group(1), domains.merge(domain.group(1), 1, Integer::sum), modules);
             Matcher m = ARTIFACT.matcher(line);
-            // Not written: the developer's, or not made in this project.
-            if (!m.matches() || m.group(3).startsWith("SKIP")) continue;
-            String file = place(m.group(2), module, modules) + "!" + m.group(2).toLowerCase(Locale.ROOT);
+            if (!m.matches()) continue;
+            String word = m.group(3).replaceFirst("\\W.*", "");
+            // SKIP is not written: the developer's, or not made in this project.
+            if (word.equals("SKIP") || ANNOUNCED.contains(word)) continue;
+            String file = runs + "!" + place(m.group(2), module, modules) + "!"
+                    + m.group(2).toLowerCase(Locale.ROOT);
             files.computeIfAbsent(file, k -> new ArrayList<Matcher>()).add(m);
         }
         List<String> out = new ArrayList<String>();
