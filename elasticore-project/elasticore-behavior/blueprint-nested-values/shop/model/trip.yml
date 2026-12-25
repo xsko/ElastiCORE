@@ -1,0 +1,20 @@
+entity:
+  Trip:
+    meta: entity @root @editable @expose(20)
+    fields:
+      tripId: long @id @sequence
+      name:   string(50)!
+      halt:   Halt @embedded(halt)
+
+dto:
+  TripSrchDTO:
+    meta: dto @searchable(entity=Trip, pageSize=20) -- searched by a part of the value inside the value
+    fields:
+      street: string(50) @ref(halt.street) @search(eq)
+      mark:   string(10) @ref(halt.geo.mark) @search
+      lat:    decimal(9.6) @ref(halt.geo.lat) @search(>=)
+
+  TripRowDTO:
+    meta: dto @searchResult(Trip)
+    fields:
+      exitMark: string(10) @ref(halt.exit.mark)

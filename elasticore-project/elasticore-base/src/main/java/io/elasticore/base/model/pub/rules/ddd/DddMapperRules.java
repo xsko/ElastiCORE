@@ -200,7 +200,7 @@ public class DddMapperRules implements CodeRules {
         String member = memberPointedAt(e, relation);
         if (member == null) return null;
         String key = e.keyFieldOf(member);
-        return key != null && f.dslValue("ref").endsWith("." + key) ? relation : null;
+        return MapperBaseRules.readsTheKey(f.dslValue("ref"), key) ? relation : null;
     }
 
     /** The listed member a to-one relation of the root names once more - the best of its lines - or null for any other. */

@@ -87,8 +87,7 @@ public class WriteGuardRules implements CodeRules {
             if (!r.name().equals(relation) || r.isBaseType() || r.isList()) continue;
             String key = e.keyFieldOf(r.coreItemType());
             if (key == null) key = MapperBaseRules.globalPkOf(r.typeName());
-            boolean named = f.dslValue("idof") != null
-                    || (key != null && f.dslValue("ref").trim().endsWith("." + key));
+            boolean named = f.dslValue("idof") != null || MapperBaseRules.readsTheKey(f.dslValue("ref"), key);
             return named && saidByTheServer(e, r);
         }
         return false;

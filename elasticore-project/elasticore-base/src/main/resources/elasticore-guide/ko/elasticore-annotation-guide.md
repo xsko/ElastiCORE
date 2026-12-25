@@ -707,6 +707,10 @@ boardTypeName: string @ref(board.boardType.name)
 DSL 경고가 납니다 (`... is left out: @ref(assignee.password) reads a @password ...`). DDD·헥사고날 번들은 다른 애그리거트로
 가는 `@ref` 를 원래 모두 읽기 전용으로 둡니다. 2.x 호환 번들(`jpa-springboot`)은 그대로입니다.
 
+값 객체의 한 부분도 같은 방법으로 읽습니다: `homeCity: string(30) @ref(home.city)`, `pinTel: string(20) @ref(box.pin.tel)`, `buyerCity: string(30) @ref(buyer.place.city)`. 3.1.0 부터 경로가 두 마디보다 길어도 됩니다.
+- layered: 요청이 보낸 부분을 값 객체에 씁니다. 행에 값 객체가 없으면 새로 만들어 씁니다. ddd·hexagonal 에서는 읽기 전용입니다: 값 객체는 통째로 바꾸므로 `home` 을 보내세요.
+- 관계된 행의 필드(`buyer.title`, `buyer.place.city`)는 JPA 에서만 씁니다: MyBatis 와 MongoDB 는 한 행만 수정하므로 요청이 보낸 다른 행의 값은 저장되지 않습니다. 두 번째 행을 지나는 경로(`@ref(order.customer.name)`)는 어디서나 읽기만 합니다. MyBatis 는 두 번째 행의 키만 읽으므로, 다른 필드라면 거기서는 빌드가 멈춥니다.
+
 #### @forceupdate - 값 없이 온 필드도 씀
 수정(DTO -> 엔티티) 때 매퍼는 값 없이 온 필드를 건너뜁니다. `@forceupdate` 면 그래도 쓰므로 `null` 이 컬럼을 비웁니다. 관계의 키를 가리키는 `@ref` 에서는 관계를 뗍니다:
 ```yaml

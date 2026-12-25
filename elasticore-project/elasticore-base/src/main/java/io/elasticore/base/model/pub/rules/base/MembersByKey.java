@@ -201,8 +201,7 @@ public final class MembersByKey {
         for (FieldSpec d : root.dtoFields()) {
             String ref = d.dslValue("ref");
             boolean says = d.name().equals(reference[4])
-                    || (ref != null
-                            && ref.endsWith("." + key)
+                    || (MapperBaseRules.readsTheKey(ref, key)
                             && reference[1].equals(MapperBaseRules.refRelation(root, d, false)));
             if (!says || !d.isBaseType() || c.isSystemManaged(d.name())) continue;
             io.elasticore.base.model.pub.rules.ErrorCatalog.record(code, reference[2] + " {0} does not exist");

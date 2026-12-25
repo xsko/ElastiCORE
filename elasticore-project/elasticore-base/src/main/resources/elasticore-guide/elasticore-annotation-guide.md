@@ -707,6 +707,10 @@ that points to the key of the relation still changes the row the relation points
 the DSL gives a warning (`... is left out: @ref(assignee.password) reads a @password ...`). The DDD and hexagonal bundles already keep every `@ref` to
 another aggregate read-only. The 2.x-compatible bundle (`jpa-springboot`) is unchanged.
 
+A part of a value object reads the same way: `homeCity: string(30) @ref(home.city)`, `pinTel: string(20) @ref(box.pin.tel)`, `buyerCity: string(30) @ref(buyer.place.city)`. Since 3.1.0 the path may have more than two parts.
+- Layered: a part a request sends is written into the value, and into a new one where the row has none. In ddd and hexagonal such a field is read-only: a value object is replaced whole, so send `home`.
+- A field of a related row (`buyer.title`, `buyer.place.city`) is written over JPA alone: MyBatis and MongoDB update the one row, and what a request sends for the other is not stored. A path through a second row (`@ref(order.customer.name)`) is read alone in every store. MyBatis reads that second row by its key, so there the build stops for any other field of it.
+
 #### @forceupdate - write a field that comes without a value
 On update (DTO -> entity), the mapper skips a field that comes without a value. With `@forceupdate` it writes it anyway, so `null` empties the column. On a `@ref` onto the relation's key, it takes the relation away:
 ```yaml

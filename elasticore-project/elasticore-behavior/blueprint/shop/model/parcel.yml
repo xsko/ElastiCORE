@@ -1,0 +1,30 @@
+entity:
+  Handed:
+    meta: entity @abstract -- a relation declared in a parent, which no search asks for as a whole
+    fields:
+      goods: Goods @ManyToOne
+
+  Parcel:
+    meta: entity @root @editable @dto @expose(20) @extend(Handed)
+    fields:
+      parcelId: long @id @sequence
+      name:     string(50)!
+      site:     Site @embedded(site)
+
+dto:
+  ParcelDTO:
+    meta: dto @template(Parcel)
+    fields:
+      siteCity: string(50) @ref(site.city)
+
+  ParcelSrchDTO:
+    meta: dto @searchable(entity=Parcel, pageSize=20) -- searched by parts of the value, its own and inherited
+    fields:
+      city:   string(50) @ref(site.city) @search(eq)
+      spotNo: string(10) @ref(site.spotNo) @search
+      rate:   decimal(12.5) @ref(site.rate) @search(>=)
+
+  ParcelRowDTO:
+    meta: dto @searchResult(Parcel)
+    fields:
+      siteFee: money(10.3) @ref(site.fee)

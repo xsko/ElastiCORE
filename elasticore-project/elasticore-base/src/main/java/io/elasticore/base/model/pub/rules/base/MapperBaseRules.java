@@ -118,6 +118,22 @@ public class MapperBaseRules implements CodeRules {
                 String[] path = ref.split("\\.");
                 Syntax syntax = code.syntax();
                 String relRead = syntax.getter("from", relation);
+                // On through the value or the row inside it: box.pin.tel. 2.x read the second part of any path.
+                if (path.length > 2 && !code.compatible()) {
+                    refusedPastAKey(e, f);
+                    String asked = String.format("hasValue(%s)", relRead);
+                    for (int i = 1; i < path.length - 1; i++) {
+                        relRead = syntax.getter(relRead, path[i]);
+                        asked += String.format(" && hasValue(%s)", relRead);
+                    }
+                    code.line(FWD_BODY, "        if(%s)", asked)
+                            .line(
+                                    FWD_BODY,
+                                    "            %s",
+                                    syntax.statement(syntax.setter(
+                                            "to", f.name(), syntax.getter(relRead, path[path.length - 1]))));
+                    continue;
+                }
                 String value = syntax.getter(relRead, path[1]);
                 String joined = code.compatible() || !HiddenReference.isHeldByAnother(e, entityField(e, relation))
                         ? null
@@ -198,6 +214,32 @@ public class MapperBaseRules implements CodeRules {
             }
 
             emitSetter(code, FWD_BODY, f, conv);
+        }
+    }
+
+    /**
+     * Refuses a @ref through a row to another row it points at (order.customer.name) under MyBatis: a joined row has its
+     * own relations by their keys alone, so the value would be null in every answer. A value object of it is read whole.
+     */
+    private static void refusedPastAKey(EntitySpec e, FieldSpec f) {
+        if (!io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)) return;
+        java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
+        String ref = f.dslValue("ref");
+        for (int i = 1; i < through.size(); i++) {
+            io.elasticore.base.model.entity.Entity row = through.get(i);
+            if (row.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
+            String key = row.getPkField() == null ? null : row.getPkField().getName();
+            if (i == through.size() - 1 && key != null && ref.trim().endsWith("." + key)) continue;
+            io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                    "[%s] %s.%s @ref(%s): mode: mybatis reads a joined row with its own values and value objects, and the"
+                            + " rows it points at by their keys alone - read %s of a row %s points at itself",
+                    e.domainClassName(),
+                    e.dtoClassName(),
+                    f.name(),
+                    ref,
+                    row.getIdentity().getName(),
+                    e.getName()));
+            return;
         }
     }
 
@@ -499,9 +541,16 @@ public class MapperBaseRules implements CodeRules {
         if (JpaEntityAnnotationRules.inverseOneToOne(e, f) != null) return null;
         for (FieldSpec d : e.dtoFields()) {
             String ref = d.dslValue("ref");
-            if (ref != null && ref.endsWith("." + key) && f.name().equals(refRelation(e, d, false))) return d.name();
+            if (readsTheKey(ref, key) && f.name().equals(refRelation(e, d, false))) return d.name();
         }
         return null;
+    }
+
+    /** Whether a @ref reads that key of the row it starts at: category.catId, and not category.parent.catId. */
+    public static boolean readsTheKey(String ref, String key) {
+        return ref != null
+                && key != null
+                && ref.trim().substring(ref.trim().indexOf('.') + 1).equals(key);
     }
 
     /**
@@ -739,6 +788,11 @@ public class MapperBaseRules implements CodeRules {
                         && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
                         && !io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) continue;
 
+                if (!code.compatible() && (path.length > 2 || embeddable(e, relType))) {
+                    writePart(code, e, f, relField, path);
+                    continue;
+                }
+
                 String read = syntax.getter("from", f.name());
                 String shown = code.compatible() || path.length != 2
                         ? ""
@@ -852,6 +906,54 @@ public class MapperBaseRules implements CodeRules {
             }
             if (em) code.line(block, "            }");
             code.line(block, "        }");
+        }
+    }
+
+    /**
+     * A part of a value object the DTO holds under a name of its own (homeFee @ref(home.fee), pinTel @ref(box.pin.tel)),
+     * written into the value - made where the row has none, as there is no row to look for. A value of a related row is
+     * written with that row, over JPA, whose update writes every row it changed, and only when the relation points at
+     * one. Not written: what the server sets (@readonly), and a path through a second row, its own service's to change.
+     */
+    private void writePart(SourceCode code, EntitySpec e, FieldSpec f, String first, String[] path) {
+        java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
+        if (through.size() != path.length - 1 || code.isSystemManaged(first)) return;
+        for (int i = 0; i < through.size(); i++) {
+            io.elasticore.base.model.entity.Field next = ServiceAccessRules.fieldOf(through.get(i), path[i + 1].trim());
+            if (next == null || next.hasAnnotation("readonly", "noinput")) return;
+        }
+        boolean jpa = io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(e.config("mode"))
+                == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
+        Syntax syntax = code.syntax();
+        String sent = syntax.getter("from", f.name());
+        String asked = String.format("hasValue(%s)", sent);
+        String holder = "to";
+        java.util.List<String> made = new java.util.ArrayList<String>();
+        for (int i = 0; i < through.size(); i++) {
+            String name = i == 0 ? first : path[i];
+            String held = syntax.getter(holder, name);
+            if (through.get(i).getMetaInfo().hasMetaAnnotation("embeddable")) {
+                String type = through.get(i).getIdentity().getName();
+                String pkg = RuleText.componentPackage(type);
+                String value =
+                        syntax.newInstance(pkg == null || pkg.equals(e.pkg("entity")) ? type : pkg + "." + type, "");
+                made.add(
+                        String.format("if(%s == null) %s", held, syntax.statement(syntax.setter(holder, name, value))));
+            } else if (i == 0 && jpa) {
+                asked += String.format(" && hasValue(%s)", held);
+            } else {
+                return;
+            }
+            holder = held;
+        }
+        String part = path[path.length - 1];
+        String shown = MaskedFields.unlessShown(syntax, e, f, syntax.getter(holder, part), sent);
+        String write = syntax.statement(syntax.setter(holder, part, sent));
+        for (String block : new String[] {REV_TAIL, REV_TAIL_EM}) {
+            code.line(block, "        if(%s){", asked);
+            for (String line : made) code.line(block, "            %s", line);
+            code.line(block, "            %s%s", shown.isEmpty() ? "" : "if(" + shown.substring(4) + ") ", write)
+                    .line(block, "        }");
         }
     }
 

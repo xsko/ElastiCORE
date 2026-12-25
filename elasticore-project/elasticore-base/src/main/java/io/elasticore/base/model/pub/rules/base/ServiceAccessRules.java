@@ -468,13 +468,39 @@ public class ServiceAccessRules implements CodeRules {
 
     /** Whether a DTO field's @ref(relation.field) reads a field marked @password. */
     static boolean refsAPassword(EntitySpec e, FieldSpec f) {
-        io.elasticore.base.model.entity.Entity target = refEntity(e, f);
-        if (target == null) return false;
-        String[] path = f.dslValue("ref").split("\\.");
-        io.elasticore.base.model.core.ListMap<String, io.elasticore.base.model.entity.Field> fields =
-                target.getAllFieldListMap();
-        io.elasticore.base.model.entity.Field read = fields == null ? null : fields.get(path[1].trim());
+        String[] path = String.valueOf(f.dslValue("ref")).split("\\.", -1);
+        List<io.elasticore.base.model.entity.Entity> through = refThrough(e, f);
+        if (through.isEmpty() || through.size() != path.length - 1) return false;
+        io.elasticore.base.model.entity.Field read =
+                fieldOf(through.get(through.size() - 1), path[path.length - 1].trim());
         return read != null && read.hasAnnotation("password");
+    }
+
+    /**
+     * The rows and value objects a DTO field's @ref goes through, the one it reads the value from last: Box and Pin of
+     * {@code @ref(box.pin.tel)}. As many as the path has parts but one, unless a part names none.
+     */
+    public static List<io.elasticore.base.model.entity.Entity> refThrough(EntitySpec e, FieldSpec f) {
+        List<io.elasticore.base.model.entity.Entity> out = new ArrayList<io.elasticore.base.model.entity.Entity>();
+        io.elasticore.base.model.entity.Entity at = refEntity(e, f);
+        String[] path = String.valueOf(f.dslValue("ref")).split("\\.", -1);
+        for (int i = 1; at != null; i++) {
+            out.add(at);
+            if (i >= path.length - 1) break;
+            io.elasticore.base.model.entity.Field next = fieldOf(at, path[i].trim());
+            at = next == null
+                            || next.getTypeInfo().isBaseType()
+                            || next.getTypeInfo().isList()
+                    ? null
+                    : entityNamed(simple(next.getTypeInfo().getDefaultTypeName()));
+        }
+        return out;
+    }
+
+    static io.elasticore.base.model.entity.Field fieldOf(io.elasticore.base.model.entity.Entity entity, String name) {
+        io.elasticore.base.model.core.ListMap<String, io.elasticore.base.model.entity.Field> fields =
+                entity.getAllFieldListMap();
+        return fields == null ? null : fields.get(name);
     }
 
     /**
