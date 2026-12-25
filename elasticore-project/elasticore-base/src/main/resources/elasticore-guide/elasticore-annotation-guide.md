@@ -201,6 +201,9 @@ Inherits a parent entity. Generates `extends ParentEntity`.
 User:
   meta: entity @extend(AuditEntity)
 ```
+Under JPA the rows of an entity that extends one with a table (not `@abstract`) lie in that table, told apart by `dtype`: it has none of its own,
+its `@Index` is made there, and `@table` on it is not used, with a DSL warning (3.1.0). `@jpa:Inheritance(strategy=InheritanceType.JOINED)` on the parent gives each one its own.
+
 A parent that is no Entity or DTO of any domain is a DSL warning (`unresolved @extend parent 'X' - no matching Entity or DTO found in any domain`, which `elcoreValidate -Pstrict` fails on), not an error:
 a class you wrote by hand can be the parent on purpose. Name it by its full class name (`com.acme.support.BaseRecord`), which is not looked up - by its simple name it warns. A parent of another domain (a shared `@abstract` base in `common`) is named simply, `@extend(AuditEntity)`, and imported from its domain, in every mode, language and architecture the 3.0 code writes. It stays in that domain, and no other domain keeps a copy of it: a type name is unique across all domains (a name two domains declare is a DSL warning - rename one). Written with its domain, `common:AuditEntity`, as 2.x accepted, it is read the same.
 
@@ -3061,6 +3064,9 @@ Customer:
   encrypted field does not start without both (with your own cipher: above), and the message names the missing one; a key that is no base64 of 32 bytes, or an
   index key equal to the key, stops any start. Rotation: env guide. The samples make their keys in their tests and have no
   application of their own to run; an application sets them for every profile it starts with.
+- **A repository method by its name** (`findByPhone`, `existsByPhone`, `OrderByPhone`) compares the stored text, which differs each time: it finds
+  nothing, `existsByPhone` is always false, `countByPhone` 0. The build says so in a DSL warning (3.1.0). Use the search, which
+  reads the blind index: `@search(eq)` on the field and `findBySearch`. `findByPhoneIsNull` works.
 - **Not supported** (the build stops): a search other than equality - `like`, a prefix or a suffix, `>`, `between`, `in`, `!=`, the
   ignore-case conditions, `words:` - since a part, a range or a case cannot be found in a column whose text differs each time; a
   search through a relation that reaches an encrypted field (`@ref(customer.phone)`, `words: customer.phone`); `@encrypt` on a field

@@ -353,7 +353,16 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. 여러 행이 함께 가리키는 관계는 `@ManyToOne` 입니다.
 - 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
   찾지 못했습니다. 단어 목록에서 그 필드를 빼고, 필드 자신의 `@search(eq)` 로 찾습니다.
+- `@encrypt` 필드를 이름으로 찾는 저장소 메서드(`existsByPhone`)는 DSL 경고이고, `-Pstrict` 빌드는 멈춥니다. 그런 메서드는 행을 찾은 적이
+  없으니 쓰던 곳을 확인하세요: 중복 검사였다면 모두 통과시켰습니다. 검색(`@search(eq)`, `findBySearch`)을 씁니다.
+- JPA: 테이블이 있는 엔티티를 상속한 엔티티가 Spring Boot 3.3 이상에서 시작됩니다: 그 클래스에 `@Table` 이 없습니다. 행은 전에도 지금도 부모의
+  테이블에 있습니다. 직접 적은 `@table(...)` 은 쓰인 적이 없고 이제 DSL 경고가 나옵니다: 빼면 되고, 행은 그대로 있습니다.
+- Ossie 내보내기: MyBatis 도메인의 시맨틱 모델이 코드 없는 enum 을 저장되는 대로 이름으로 적습니다. 전에는 숫자로 적었습니다.
 - `@jpa:Enumerated(STRING)` 이 컴파일됩니다: 3.0 코드가 `EnumType` 을 import 합니다.
+- JPA: 코드로 저장하는 enum 의 목록(`marks: List<Status>`, `@db(code)`)은 DDL 에서 코드 컬럼(`code VARCHAR(5)` 또는 `INTEGER`)이 됩니다. 전에는
+  `TINYINT` 여서 `validate` 로는 시작되지 않았고, 저장은 실패했습니다. Kotlin 과 값 객체 안의 목록은 테이블이 아예
+  없었습니다. 마이그레이션을 쓰면 다음 마이그레이션이 빠진 테이블을 만들고(직접 만든 테이블이 있으면 그 문장을 뺍니다), 타입 변경은 검토할
+  주석으로 넣습니다: 주석 표시를 지우세요. 전에 코드가 없던 enum 이면 행에 순번이 들어 있으니, 그 값부터 바꿉니다.
 - MyBatis·MongoDB: `@expose` 가 끌어낸 검색 조건 중 그 모드가 적용할 수 없는 것은 경고 없이 빠집니다. 생성 파일은
   같습니다(#408).
 - MongoDB: 빌드를 멈추던 반대편 일대일(`card: Card @OneToOne(mappedBy="holder")`)이 있는 모델이 이제 빌드됩니다.

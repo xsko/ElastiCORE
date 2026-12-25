@@ -130,8 +130,16 @@ public final class JpaSchemaReader {
         boolean isAbstract;
         final List<OrmMapping.Anno> annos = new ArrayList<OrmMapping.Anno>();
         final List<JField> fields = new ArrayList<JField>();
-        /** The column type a converter class says (AttributeConverter&lt;X, Y&gt;), when it is one. */
+        /** The column type a converter class says (AttributeConverter&lt;X, Y&gt;), when it is one, and what it converts. */
         String converterColumn;
+
+        String converted;
+
+        /** Whether the converter is applied to every attribute of the type it converts, with no @Convert there. */
+        boolean autoApplied() {
+            OrmMapping.Anno converter = converted == null ? null : anno("Converter");
+            return converter != null && "true".equals(String.valueOf(converter.arg("autoApply")));
+        }
 
         OrmMapping.Anno anno(String simple) {
             for (OrmMapping.Anno a : annos) if (a.simple.equals(simple)) return a;
@@ -429,6 +437,7 @@ public final class JpaSchemaReader {
                 if (it.getNameAsString().equals("AttributeConverter") && it.getTypeArguments().isPresent()
                         && it.getTypeArguments().get().size() == 2) {
                     c.converterColumn = it.getTypeArguments().get().get(1).asString();
+                    c.converted = it.getTypeArguments().get().get(0).asString();
                 }
             }
         }
@@ -460,7 +469,8 @@ public final class JpaSchemaReader {
             "^\\s*(?:(?:private|protected|internal|public|open|final|override|lateinit)\\s+)*(var|val)\\s+(\\w+)\\s*:\\s*([\\w.<>?, ]+?)\\s*(?:=.*)?$");
     private static final java.util.Set<String> KT_PRIMITIVES = new java.util.HashSet<String>(java.util.Arrays.asList(
             "Int", "Long", "Short", "Byte", "Boolean", "Double", "Float", "Char"));
-    private static final Pattern KT_CONVERTER =Pattern.compile("AttributeConverter<\\s*[\\w.?]+\\s*,\\s*([\\w.?]+)\\s*>");
+    private static final Pattern KT_CONVERTER =
+            Pattern.compile("AttributeConverter<\\s*([\\w.?]+)\\s*,\\s*([\\w.?]+)\\s*>");
 
     /** Kotlin as the generator writes it: annotations on the lines above a {@code var name: Type}. */
     private void readKotlin(String text, File file) {
@@ -511,7 +521,9 @@ public final class JpaSchemaReader {
                     nested.pkg = pkg;
                     nested.fqcn = c.fqcn + "." + nested.simple;
                     nested.imports = imports;
-                    nested.converterColumn = conv.group(1).replace("?", "");
+                    nested.converterColumn = conv.group(2).replace("?", "");
+                    nested.converted = conv.group(1).replace("?", "");
+                    nested.annos.addAll(pending);
                     classes.put(nested.fqcn, nested);
                 }
                 pending.clear();
@@ -536,11 +548,15 @@ public final class JpaSchemaReader {
                     enums.put(c.fqcn, c.fqcn);
                 }
                 Matcher conv = KT_CONVERTER.matcher(t);
-                if (conv.find()) c.converterColumn = conv.group(1).replace("?", "");
+                if (conv.find()) {
+                    c.converterColumn = conv.group(2).replace("?", "");
+                    c.converted = conv.group(1).replace("?", "");
+                }
                 pending.clear();
                 classDepth = depth;
             } else if (c != null && depth == classDepth + 1) {
-                Matcher pm = KT_PROP.matcher(t);
+                // List<@JvmSuppressWildcards Color>: a list of an enumeration (JpaEntityBaseRules.enumList).
+                Matcher pm = KT_PROP.matcher(t.replaceAll("@JvmSuppressWildcards\\s+", ""));
                 if (pm.find()) {
                     boolean skip = false;
                     for (OrmMapping.Anno a : pending) skip |= a.simple.equals("Transient") && a.fqcn == null;
@@ -655,13 +671,22 @@ public final class JpaSchemaReader {
                         tableName(entityParent(c, root)), pk));
             }
             Column discriminator = null;
-            if (hasSubclasses(c) && !"JOINED".equals(strategy(c)) && !"TABLE_PER_CLASS".equals(strategy(c))) {
-                OrmMapping.Anno dc = c.anno("DiscriminatorColumn");
-                String name = discriminatorOf(c);
-                int len = dc == null ? 31 : num(dc.arg("length"), 31);
-                discriminator = Column.of(name, ColumnType.TEXT).length(len).nullable(false);
+            boolean above = !entitiesBelow(c).isEmpty();
+            // One between two others has no @Inheritance: how the hierarchy is kept is the root's word, and so is the
+            // discriminator. In a table of its own Hibernate has none, and no row could be written past a NOT NULL one.
+            if (above && (joined || perClass)) t.neverFilled(discriminatorOf(root), tablesOf(entitiesBelow(c)));
+            boolean oneTable = !"JOINED".equals(strategy(root)) && !"TABLE_PER_CLASS".equals(strategy(root));
+            if (above && root == c && oneTable) {
+                discriminator = discriminatorColumn(c);
                 t.column(discriminator);
                 tell(c, c, t);
+            } else if (root == c
+                    && c.anno("DiscriminatorColumn") != null
+                    && !"TABLE_PER_CLASS".equals(strategy(c))
+                    && t.column(discriminatorOf(c)) == null) {
+                // Said by name, Hibernate has it under JOINED too, and with nothing below the entity yet.
+                discriminator = discriminatorColumn(c);
+                t.column(discriminator);
             }
             t.primaryKey(pk);
             joinTables(c, t, s);
@@ -670,7 +695,12 @@ public final class JpaSchemaReader {
             sequences(c, s);
             if (audited(c)) {
                 audited = true;
-                audit(c, joined ? entityParent(c, root) : null, t, discriminator, s);
+                audit(c, cols, joined ? entityParent(c, root) : null, t, discriminator, s);
+                if (above && (joined || perClass)) {
+                    List<String> below = new ArrayList<String>();
+                    for (String table : tablesOf(entitiesBelow(c))) below.add(auditName(table));
+                    s.table(auditName(t.name)).neverFilled(discriminatorOf(root), below);
+                }
             }
         }
         if (audited) revisionTable(s);
@@ -679,6 +709,15 @@ public final class JpaSchemaReader {
 
     private static void read(JClass c, List<Mapped> columns, Table t) {
         for (Mapped m : columns) if (m.field != null) t.read(c.simple, m.field, m.column.name);
+    }
+
+    private Column discriminatorColumn(JClass root) {
+        OrmMapping.Anno dc = root.anno("DiscriminatorColumn");
+        String type = dc == null ? "" : String.valueOf(dc.arg("discriminatorType"));
+        String name = discriminatorOf(root);
+        if (type.endsWith("INTEGER")) return Column.of(name, ColumnType.INTEGER).nullable(false);
+        int length = type.endsWith("CHAR") ? 1 : dc == null ? 31 : num(dc.arg("length"), 31);
+        return Column.of(name, ColumnType.TEXT).length(length).nullable(false);
     }
 
     private String discriminatorOf(JClass root) {
@@ -953,7 +992,12 @@ public final class JpaSchemaReader {
         }
 
         OrmMapping.Anno convert = f.anno("Convert");
-        if (convert != null) {
+        boolean enumeration = enums.containsKey(type) || enums.containsKey(resolveName(owner, type));
+        // The values of a list say no @Convert: Hibernate applies the enumeration's own converter to them.
+        String applied = enumeration && convert == null && !f.has("Enumerated") ? appliedConverter(owner, type) : null;
+        if (applied != null) {
+            type = simpleType(applied);
+        } else if (convert != null) {
             String conv = String.valueOf(convert.arg("converter"));
             String col = converterColumn(owner, conv);
             if (col != null) type = simpleType(col);
@@ -961,7 +1005,7 @@ public final class JpaSchemaReader {
                 warnings.add(owner.simple + "." + f.name + ": the converter " + conv + " was not read - the column is text");
                 type = "String";
             }
-        } else if (enums.containsKey(type) || enums.containsKey(resolveName(owner, type))) {
+        } else if (enumeration) {
             OrmMapping.Anno en = f.anno("Enumerated");
             boolean asText = en != null && String.valueOf(en.arg("value")).endsWith("STRING");
             return asText ? Column.of(name, ColumnType.TEXT).length(length > 0 ? length : 255).ascii(true)
@@ -993,6 +1037,19 @@ public final class JpaSchemaReader {
                 leftOut.put(owner.simple + "." + f.name, name);
                 return null;
         }
+    }
+
+    /** The column type of the converter applied to every attribute of the type (autoApply = true); null without one. */
+    private String appliedConverter(JClass owner, String type) {
+        String wanted = resolveName(owner, type);
+        String named = null;
+        for (JClass c : classes.values()) {
+            if (!c.autoApplied()) continue;
+            if (resolveName(c, c.converted).equals(wanted)) return c.converterColumn;
+            // Imported with a whole package: the simple name says it.
+            if (c.converted.substring(c.converted.lastIndexOf('.') + 1).equals(type)) named = c.converterColumn;
+        }
+        return named;
     }
 
     /** The column type a converter declares (AttributeConverter&lt;X, Y&gt;): the runtime's known ones, or one read. */
@@ -1203,14 +1260,15 @@ public final class JpaSchemaReader {
      * columns and the revision, and points at its root's audit row; the type
      * of the revision is said once, in the root's.
      */
-    private void audit(JClass c, JClass joinedParent, Table t, Column discriminator, Schema s) {
+    /** {@code cols}: those of the entity's table - under TABLE_PER_CLASS with what the entities above it have. */
+    private void audit(JClass c, List<Mapped> cols, JClass joinedParent, Table t, Column discriminator, Schema s) {
         Table at = s.table(new Table(auditName(t.name), t.source + " (audit)")).of(c.simple);
         if (discriminator != null) tell(c, c, at);
         String rev = physical(revisionField);
         at.column(Column.of(rev, ColumnType.INTEGER).nullable(false));
         if (joinedParent == null) at.column(Column.of(physical(revisionTypeField), ColumnType.TINYINT));
         for (String key : t.primaryKey()) if (t.column(key) != null) at.column(t.column(key).identity(false));
-        for (Mapped m : columnsOf(c)) {
+        for (Mapped m : cols) {
             if (m.key || !m.audited) continue;
             at.column(m.column.nullable(true).identity(false));
         }
@@ -1239,65 +1297,87 @@ public final class JpaSchemaReader {
 
     private void elementCollections(JClass c, Table owner, Schema s) {
         for (JClass x = c; x != null && !(x != c && "entity".equals(x.kind)); x = superOf(x)) {
-            for (JField f : x.fields) {
-                if (!f.has("ElementCollection") || f.has("Transient")) continue;
-                String raw = simpleType(f.type.contains("<") ? f.type.substring(0, f.type.indexOf('<')) : f.type);
-                if (raw.endsWith("Map")) {
-                    warnings.add(c.simple + "." + f.name + ": a Map element collection is not read - its table is left out");
-                    continue;
-                }
-                OrmMapping.Anno ct = f.anno("CollectionTable");
-                String name = ct != null && ct.arg("name") != null ? physical(text(ct.arg("name"), null))
-                        : physical(entityName(c) + "_" + f.name);
-                Table t = s.table(new Table(name, source(c) + "." + f.name)).of(c.simple);
-                List<String> key = new ArrayList<String>();
-                List<Mapped> ownerKeys = keyColumns(c);
-                Object jc = ct == null ? null : ct.arg("joinColumns");
-                List<?> joinColumns = list(jc);
-                for (int i = 0; i < ownerKeys.size(); i++) {
-                    Mapped k = ownerKeys.get(i);
-                    Object given = i < joinColumns.size() ? joinColumns.get(i) : null;
-                    String col = given instanceof OrmMapping.Anno && ((OrmMapping.Anno) given).arg("name") != null
-                            ? physical(text(((OrmMapping.Anno) given).arg("name"), null))
-                            : physical(entityName(c) + "_" + k.column.name);
-                    t.column(k.column.named(col).nullable(false).identity(false));
-                    key.add(col);
-                }
-                List<String> referenced = new ArrayList<String>();
-                for (Mapped k : ownerKeys) referenced.add(k.column.name);
-                t.foreignKey(new Table.ForeignKey(Table.constraintName("fk_", name, entityName(c)), key, owner.name, referenced));
-                boolean set = raw.endsWith("Set");
-                List<String> values = new ArrayList<String>();
-                JField element = new JField();
-                element.name = f.name;
-                element.type = generic(f.type);
-                // The mapping of the value; Bean Validation on the collection is about the collection, not its values.
-                for (OrmMapping.Anno a : f.annos) {
-                    if (!ELEMENT_SKIPS.contains(a.simple)) element.annos.add(a);
-                }
-                // Hibernate makes the value's columns nullable unless they say otherwise, and a set's key only of
-                // columns that are all required.
-                boolean allRequired = true;
-                for (Mapped m : columns(x, element, "", null)) {
-                    t.column(m.column.identity(false));
-                    values.add(m.column.name);
-                    allRequired &= !m.column.nullable;
-                }
-                set &= allRequired && !values.isEmpty();
-                OrmMapping.Anno oc = f.anno("OrderColumn");
-                List<String> pk = new ArrayList<String>(key);
-                if (oc != null) {
-                    String order = physical(text(oc.arg("name"), f.name + "_order"));
-                    t.column(Column.of(order, ColumnType.INTEGER).nullable(false));
-                    pk.add(order);
-                    t.primaryKey(pk);
-                } else if (set) {
-                    pk.addAll(values);
-                    t.primaryKey(pk);
-                }
-                if (audited(c) && !f.has("NotAudited")) auditCollection(t, s);
+            elementCollections(c, x, owner, s, new java.util.HashSet<String>());
+        }
+    }
+
+    /** Those of one class, and of the values its fields hold: a list in a value object has a table of its own too. */
+    private void elementCollections(JClass c, JClass x, Table owner, Schema s, java.util.Set<String> around) {
+        for (JField f : x.fields) {
+            if (f.has("Transient")) continue;
+            if (f.has("ElementCollection")) {
+                elementCollection(c, x, f, owner, s);
+                continue;
+            }
+            if (f.type.contains("<") || !(f.has("Embedded") || isEmbeddable(x, f.type))) continue;
+            JClass value = resolve(x, f.type);
+            if (value == null || around.contains(value.fqcn)) continue;
+            java.util.Set<String> inside = new java.util.HashSet<String>(around);
+            inside.add(value.fqcn);
+            for (JClass v = value; v != null; v = superOf(v)) {
+                if (v == value || "mapped".equals(v.kind)) elementCollections(c, v, owner, s, inside);
             }
         }
+    }
+
+    private void elementCollection(JClass c, JClass x, JField f, Table owner, Schema s) {
+        String raw = simpleType(f.type.contains("<") ? f.type.substring(0, f.type.indexOf('<')) : f.type);
+        if (raw.endsWith("Map")) {
+            warnings.add(c.simple + "." + f.name + ": a Map element collection is not read - its table is left out");
+            return;
+        }
+        OrmMapping.Anno ct = f.anno("CollectionTable");
+        String name = ct != null && ct.arg("name") != null
+                ? physical(text(ct.arg("name"), null))
+                : physical(entityName(c) + "_" + f.name);
+        Table t = s.table(new Table(name, source(c) + "." + f.name)).of(c.simple);
+        List<String> key = new ArrayList<String>();
+        List<Mapped> ownerKeys = keyColumns(c);
+        Object jc = ct == null ? null : ct.arg("joinColumns");
+        List<?> joinColumns = list(jc);
+        for (int i = 0; i < ownerKeys.size(); i++) {
+            Mapped k = ownerKeys.get(i);
+            Object given = i < joinColumns.size() ? joinColumns.get(i) : null;
+            String col = given instanceof OrmMapping.Anno && ((OrmMapping.Anno) given).arg("name") != null
+                    ? physical(text(((OrmMapping.Anno) given).arg("name"), null))
+                    : physical(entityName(c) + "_" + k.column.name);
+            t.column(k.column.named(col).nullable(false).identity(false));
+            key.add(col);
+        }
+        List<String> referenced = new ArrayList<String>();
+        for (Mapped k : ownerKeys) referenced.add(k.column.name);
+        t.foreignKey(
+                new Table.ForeignKey(Table.constraintName("fk_", name, entityName(c)), key, owner.name, referenced));
+        boolean set = raw.endsWith("Set");
+        List<String> values = new ArrayList<String>();
+        JField element = new JField();
+        element.name = f.name;
+        element.type = generic(f.type);
+        // The mapping of the value; Bean Validation on the collection is about the collection, not its values.
+        for (OrmMapping.Anno a : f.annos) {
+            if (!ELEMENT_SKIPS.contains(a.simple)) element.annos.add(a);
+        }
+        // Hibernate makes the value's columns nullable unless they say otherwise, and a set's key only of
+        // columns that are all required.
+        boolean allRequired = true;
+        for (Mapped m : columns(x, element, "", null)) {
+            t.column(m.column.identity(false));
+            values.add(m.column.name);
+            allRequired &= !m.column.nullable;
+        }
+        set &= allRequired && !values.isEmpty();
+        OrmMapping.Anno oc = f.anno("OrderColumn");
+        List<String> pk = new ArrayList<String>(key);
+        if (oc != null) {
+            String order = physical(text(oc.arg("name"), f.name + "_order"));
+            t.column(Column.of(order, ColumnType.INTEGER).nullable(false));
+            pk.add(order);
+            t.primaryKey(pk);
+        } else if (set) {
+            pk.addAll(values);
+            t.primaryKey(pk);
+        }
+        if (audited(c) && !f.has("NotAudited")) auditCollection(t, s);
     }
 
     /** Envers' audit table of a join or collection table: every column, the revision and its type, keyed by all but the type. */
@@ -1383,11 +1463,24 @@ public final class JpaSchemaReader {
         return root;
     }
 
-    private boolean hasSubclasses(JClass c) {
+    /** The entities that extend one, at whatever distance: a class that is no entity may stand between. */
+    private List<JClass> entitiesBelow(JClass c) {
+        List<JClass> out = new ArrayList<JClass>();
         for (JClass x : classes.values()) {
-            if (x != c && "entity".equals(x.kind) && superOf(x) == c) return true;
+            if (x == c || !"entity".equals(x.kind)) continue;
+            for (JClass up = superOf(x); up != null; up = superOf(up)) {
+                if (up != c) continue;
+                out.add(x);
+                break;
+            }
         }
-        return false;
+        return out;
+    }
+
+    private List<String> tablesOf(List<JClass> entities) {
+        List<String> out = new ArrayList<String>();
+        for (JClass x : entities) if (!noTableOfItsOwn(x)) out.add(tableName(x));
+        return out;
     }
 
     private static String strategy(JClass c) {

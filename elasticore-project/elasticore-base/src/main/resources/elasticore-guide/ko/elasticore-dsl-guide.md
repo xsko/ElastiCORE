@@ -1186,7 +1186,7 @@ repository:
         pageable: false       # true 면 마지막 파라미터로 Pageable 추가
 ```
 
-> **`return:` 을 생략한 파생 쿼리**는 이름대로 답합니다: `find`·`read`·`get`·`query`·`search`·`stream`...`By` 는 `List<Entity>` (`pageable: true` 면 `Page<Entity>`), `countBy` 는 `long`, `existsBy` 는 `boolean`, `deleteBy`·`removeBy` 와 그 밖의 이름은 `void` (3.0.261119 까지는 모두 `void` 였습니다).
+> **`return:` 을 생략한 파생 쿼리**는 이름대로 답합니다: `find`·`read`·`get`·`query`·`search`·`stream`...`By` 는 `List<Entity>` (`pageable: true` 면 `Page<Entity>`), `countBy` 는 `long`, `existsBy` 는 `boolean`, `deleteBy`·`removeBy` 와 그 밖의 이름은 `void` (3.0.261119 까지는 모두 `void` 였습니다). `@encrypt` 필드로 찾는 메서드는 아무것도 찾지 못하며, DSL 경고가 나옵니다(어노테이션 가이드 "@encrypt").
 
 > **주의**: `methods` 목록이 없는 항목(예: `ProductRepository:` 아래에 메서드를 키로 적는 형식)은
 > 읽히지 않습니다. 생성기가 경고를 출력하고 그 항목을 건너뜁니다.

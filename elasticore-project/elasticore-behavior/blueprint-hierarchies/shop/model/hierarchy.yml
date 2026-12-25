@@ -1,0 +1,55 @@
+entity:
+  # Four levels under each of JPA's strategies: a table for each, one for all, and a table with all the columns for each.
+  Vessel:
+    meta: entity @root @editable @jpa:Inheritance(strategy = InheritanceType.JOINED) @expose(20)
+    fields:
+      vesselId: long @id @sequence
+      name:     string(50)!
+  Ferry:
+    meta: entity @extend(Vessel) @editable @expose(20)
+    fields:
+      deck: int
+  Liner:
+    meta: entity @extend(Ferry) @editable @expose(20)
+    fields:
+      cabin: int
+  Clipper:
+    meta: entity @extend(Liner) @editable @expose(20)
+    fields:
+      speed: int
+
+  Tool:
+    meta: entity @root @editable @expose(20)
+    fields:
+      toolId: long @id @sequence
+      name:   string(50)!
+  Drill:
+    meta: entity @extend(Tool) @editable @expose(20)
+    fields:
+      deck: int
+  Hammer:
+    meta: entity @extend(Drill) @editable @expose(20)
+    fields:
+      cabin: int
+  Breaker:
+    meta: entity @extend(Hammer) @editable @expose(20)
+    fields:
+      speed: int
+
+  Engine:
+    meta: entity @root @editable @jpa:Inheritance(strategy = InheritanceType.TABLE_PER_CLASS) @expose(20)
+    fields:
+      engineId: long @id
+      name:     string(50)!
+  Diesel:
+    meta: entity @extend(Engine) @editable @expose(20)
+    fields:
+      deck: int
+  Turbo:
+    meta: entity @extend(Diesel) @editable @expose(20)
+    fields:
+      cabin: int
+  Rotor:
+    meta: entity @extend(Turbo) @editable @expose(20)
+    fields:
+      speed: int

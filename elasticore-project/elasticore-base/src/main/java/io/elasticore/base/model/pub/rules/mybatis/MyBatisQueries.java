@@ -343,6 +343,39 @@ public final class MyBatisQueries {
             {"IsNot", "ne"}, {"Not", "ne"}, {"Is", "eq"}, {"Equals", "eq"},
     };
 
+    /**
+     * The properties the name of a query names, each as it is spelled there ({@code PhoneContaining}): {property, null}
+     * for a condition, {property, "order"} for what the rows are sorted by. Empty for a name no query is read from.
+     */
+    public static List<String[]> parts(String methodName) {
+        List<String[]> out = new ArrayList<String[]>();
+        Matcher mt = SUBJECT.matcher(methodName == null ? "" : methodName);
+        if (!mt.matches()) return out;
+        String predicate = mt.group(3);
+        int order = lastCamelIndex(predicate, "OrderBy");
+        String sorted = order < 0 ? "" : predicate.substring(order + "OrderBy".length());
+        if (order >= 0) predicate = predicate.substring(0, order);
+        predicate = predicate.replaceAll("(All)?Ignor(eCase|ingCase)(?=And|Or|$)", "");
+        if (!predicate.isEmpty()) {
+            for (String or : splitCamel(predicate, "Or")) {
+                for (String and : splitCamel(or, "And")) out.add(new String[] {and, null});
+            }
+        }
+        for (String by : sorted.split("(?<=[a-z0-9])(?:Asc|Desc)(?=[A-Z]|$)", -1)) {
+            if (!by.isEmpty()) out.add(new String[] {by, "order"});
+        }
+        return out;
+    }
+
+    /** {Phone, contains} for PhoneContaining; null for a condition that ends in no operator. */
+    public static String[] withoutOperator(String part) {
+        for (String[] op : OPERATORS) {
+            if (part.endsWith(op[0]) && part.length() > op[0].length())
+                return new String[] {part.substring(0, part.length() - op[0].length()), op[1]};
+        }
+        return null;
+    }
+
     private static Condition condition(EntitySpec e, Query q, String part, boolean allIgnoreCase) {
         Condition c = new Condition();
         String p = part;

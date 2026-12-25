@@ -1,0 +1,35 @@
+enumeration:
+  Mark:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(3)
+      name: string(20)
+    enum:
+      FRAGILE: FRG,Fragile
+      COLD:    CLD,Cold
+      UPRIGHT: UPR,Upright
+
+  Pace:
+    meta: enum @db(code) -- a code that is a number, and none a byte holds
+    fields:
+      code: int
+      name: string(20)
+    enum:
+      SLOW: 100,Slow
+      FAST: 200,Fast
+
+entity:
+  Lid:
+    meta: entity @embeddable @dto -- a list in a value object
+    fields:
+      color: string(10)
+      seals: List<Mark>
+
+  Crate:
+    meta: entity @root @editable @expose(20) -- lists of enumerations, kept by their codes
+    fields:
+      crateId: long @id @sequence
+      name:    string(50)!
+      marks:   List<Mark>
+      paces:   List<Pace>
+      lid:     Lid @Embedded

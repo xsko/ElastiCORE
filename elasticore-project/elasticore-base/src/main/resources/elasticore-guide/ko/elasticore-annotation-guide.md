@@ -201,6 +201,9 @@ StatusCode:
 User:
   meta: entity @extend(AuditEntity)
 ```
+JPA 에서 테이블이 있는 엔티티(`@abstract` 가 아닌 부모)를 상속한 엔티티의 행은 부모의 테이블에 들어가고 `dtype` 으로 구분됩니다. 자기 테이블은 없고,
+`@Index` 는 부모의 테이블에 생기며, `@table` 은 쓰이지 않고 DSL 경고가 나옵니다(3.1.0). 부모에 `@jpa:Inheritance(strategy=InheritanceType.JOINED)` 를 적으면 각자 테이블을 가집니다.
+
 어느 도메인의 Entity 나 DTO 도 아닌 부모는 오류가 아니라 DSL 경고입니다 (`unresolved @extend parent 'X' - no matching Entity or DTO found in any domain`, `elcoreValidate -Pstrict` 는 이것으로 실패):
 직접 작성한 클래스를 일부러 부모로 둘 수 있습니다. 전체 클래스 이름(`com.acme.support.BaseRecord`)으로 적으세요 - 찾아보지 않습니다. 단순 이름이면 경고합니다. 다른 도메인의 부모(`common` 의 공통 `@abstract` 기반 클래스)는 단순 이름 `@extend(AuditEntity)` 로 적고, 그 도메인에서 import 됩니다 - 3.0 코드가 쓰는 모든 모드, 언어, 아키텍처에서. 부모는 자기 도메인에 그대로 있고 다른 도메인은 복사본을 두지 않습니다: 타입 이름은 모든 도메인에서 하나뿐입니다 (두 도메인이 같은 이름을 선언하면 DSL 경고 - 하나의 이름을 바꾸세요). 2.x 처럼 도메인을 붙여 `common:AuditEntity` 로 적어도 같게 읽습니다.
 
@@ -3061,6 +3064,9 @@ Customer:
   둘 다 없으면 시작하지 않고(회사 암호화를 쓸 때는 위의 설명대로), 메시지가 빠진 것의 이름을 말합니다; 32바이트 base64 가 아닌 키, 또는 키와 같은
   인덱스 키는 어떤 시작도 멈춥니다. 키 교체: env 가이드. 샘플은 테스트에서 키를 만들고 따로 실행할
   애플리케이션이 없습니다; 애플리케이션은 시작하는 모든 프로파일에 키를 둡니다.
+- **이름으로 읽는 저장소 메서드** (`findByPhone`, `existsByPhone`, `OrderByPhone`)는 매번 글자가 다른 저장값을 비교하므로 아무것도 찾지
+  못합니다: `existsByPhone` 은 늘 false, `countByPhone` 은 늘 0 입니다. 빌드가 DSL 경고로 알립니다(3.1.0). 블라인드 인덱스를 읽는
+  검색을 쓰세요: 필드에 `@search(eq)` 를 적고 `findBySearch` 로 찾습니다. `findByPhoneIsNull` 은 동작합니다.
 - **지원하지 않음** (빌드 중단): 같음 외의 검색 - `like`, 앞부분·뒷부분, `>`, `between`, `in`, `!=`, 대소문자 무시
   조건, `words:` - 매번 글자가 다른 컬럼에서는 일부, 범위, 대소문자를 찾을 수 없기 때문; 관계를 거쳐
   암호화 필드에 닿는 검색 (`@ref(customer.phone)`, `words: customer.phone`); 단일 문자열이 아닌 필드,

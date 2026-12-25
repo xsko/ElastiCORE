@@ -353,7 +353,16 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. A relation several rows may share is `@ManyToOne`.
 - `@search(words:...)` over the entity's own `@encrypt` field stops the build, as the annotation guide says: such a word search found
   nothing. Leave the field out of the words, and search it by its own `@search(eq)`.
+- A repository method by name over an `@encrypt` field (`existsByPhone`) is a DSL warning, and stops a build with `-Pstrict`. It never found a
+  row: look at what asked it - a check for a duplicate let every one through. Use the search (`@search(eq)`, `findBySearch`).
+- JPA: an entity that extends one with a table starts on Spring Boot 3.3 and later: its class says no `@Table`. Its rows were and are in the parent's
+  table. A `@table(...)` you gave it was never used and is a DSL warning now: take it out, the rows stay where they are.
+- Ossie export: the semantic model of a MyBatis domain says an enumeration without a code by its name, as it is stored, where it said a number.
 - `@jpa:Enumerated(STRING)` compiles: the 3.0 code imports `EnumType`.
+- JPA: the DDL of a list of an enumeration with a code (`marks: List<Status>`, `@db(code)`) keeps the code, `code VARCHAR(5)` or `INTEGER`, where it
+  had a `TINYINT`: the application did not start with `validate`, and a save failed. In Kotlin, and for a list in a value object, there was no
+  table at all. With migrations the next one makes the missing tables (take out one you made by hand) and has the change of the
+  type as a comment to review: remove the comment marks. If the enumeration had no code before, its rows hold ordinals: change them first.
 - MyBatis and MongoDB: a search condition `@expose` derived that the mode cannot apply is left out without a warning; the
   generated files are the same (#408).
 - MongoDB: a model with an inverse one-to-one (`card: Card @OneToOne(mappedBy="holder")`) that stopped the build now builds;

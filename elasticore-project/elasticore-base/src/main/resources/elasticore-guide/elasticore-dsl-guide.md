@@ -1186,7 +1186,7 @@ repository:
         pageable: false       # true adds Pageable as the last parameter
 ```
 
-> **A derived query without `return:`** answers by its name: `find`/`read`/`get`/`query`/`search`/`stream`...`By` a `List<Entity>` (a `Page<Entity>` with `pageable: true`), `countBy` a `long`, `existsBy` a `boolean`; `deleteBy`/`removeBy` and any other name stay `void` (up to 3.0.261119 every one was `void`).
+> **A derived query without `return:`** answers by its name: `find`/`read`/`get`/`query`/`search`/`stream`...`By` a `List<Entity>` (a `Page<Entity>` with `pageable: true`), `countBy` a `long`, `existsBy` a `boolean`; `deleteBy`/`removeBy` and any other name stay `void` (up to 3.0.261119 every one was `void`). One over an `@encrypt` field finds nothing, and is a DSL warning (annotation guide, "@encrypt").
 
 > **Warning**: An entry without a `methods` list (for example, the form that writes methods as keys under `ProductRepository:`)
 > is not read. The generator prints a warning and skips that entry.

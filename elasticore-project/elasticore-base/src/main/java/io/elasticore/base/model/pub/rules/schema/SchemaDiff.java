@@ -178,6 +178,7 @@ public final class SchemaDiff {
                 }
             }
             columns(
+                    before,
                     old,
                     t,
                     out,
@@ -189,8 +190,12 @@ public final class SchemaDiff {
                         t.name, String.join(", ", t.primaryKey()), String.join(", ", old.primaryKey())), false));
             }
             for (Table.ForeignKey fk : t.foreignKeys()) {
-                if (!old.foreignKeys().contains(fk))
-                    out.add(addForeignKey(t, fk, takenOverOn(before, fk.name), before));
+                if (old.foreignKeys().contains(fk)) continue;
+                Change c = addForeignKey(t, fk, takenOverOn(before, fk.name), before);
+                // The rows are there and the table they are to point at is not filled: an entity called otherwise.
+                boolean empty = before.table(fk.table) == null && after.table(fk.table) != null;
+                for (String column : fk.columns) empty &= old.column(column) != null;
+                out.add(empty ? waiting(c, fk.table + " is new and empty: move the rows there first") : c);
             }
             for (Table.Index i : t.indexes()) {
                 if (old.indexes().contains(i)) continue;
@@ -247,7 +252,8 @@ public final class SchemaDiff {
      * the history is not for SQL Server. {@code was}, {@code now}: the Oracle
      * versions the state's tables and the model's are for.
      */
-    private static void columns(Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
+    private static void columns(
+            Schema state, Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
         for (Column c : t.columns()) {
             Column o = old.column(c.name);
             if (o == null) {
@@ -330,6 +336,14 @@ public final class SchemaDiff {
         }
         for (Column o : old.columns()) {
             if (t.column(o.name) != null) continue;
+            if (t.neverFilled(o, state)) {
+                Change ch = new Change(
+                        String.format("%s.%s was in the DDL alone: no row could be stored past it", t.name, o.name),
+                        true);
+                for (Database db : Database.values()) ch.sql(db, db.dropColumn(t.name, o.name));
+                out.add(ch);
+                continue;
+            }
             // Where an enumeration had its values here until 3.1, they may be the new column's.
             String taker = old.left().get(o.name);
             Change ch = new Change(
@@ -615,6 +629,13 @@ public final class SchemaDiff {
         Change c = byName("foreign key " + fk.name, again, before);
         for (Database db : Database.values()) c.sql(db, db.addForeignKey(t.name, fk));
         return c;
+    }
+
+    /** The same change, for review. */
+    private static Change waiting(Change c, String why) {
+        Change out = new Change(c.description + " - " + why, false);
+        for (Database db : Database.values()) for (String s : c.sql(db)) out.sql(db, s);
+        return out;
     }
 
     private static Change createIndex(Table t, Table.Index i, Set<Database> again, Schema before) {

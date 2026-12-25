@@ -1216,6 +1216,7 @@ public final class RulesGenRunner {
         }
         // What @column names on an enumeration, which the code 2.x generates does not read.
         if (v3 || kotlin) {
+            EncryptedMethods.check(allModels);
             File last = new File(schemaRootOf(basePath, modulePaths), "schema.yml");
             runner.namedColumns = NamedColumns.read(allModels, last.isFile() ? readText(last) : null);
             if (!runner.namedColumns.renames().isEmpty()) runner.findHistories(loader);
@@ -2726,9 +2727,11 @@ public final class RulesGenRunner {
      * The key DTO of a templated DTO: the same file with only the key fields.
      * A DTO built from several templates has no single entity to key on, so
      * 2.x skips it - and so does this.
+     *
+     * The key is the entity's, and so is the file: the 3.0 code writes it once, from the entity. Written for each DTO,
+     * with what that one says of itself, it was the last one's, and elcoreValidate found it stale after every build.
      */
-    private void generateKeyDto(io.elasticore.base.model.dto.DataTransfer dto,
-                                ECoreModel model, String domainDirName) {
+    private void generateKeyDto(io.elasticore.base.model.dto.DataTransfer dto, ECoreModel model, String domainDirName) {
         String template = io.elasticore.base.model.dto.TemplateList.namesOf(dto.getMetaInfo());
         if (template == null || template.isEmpty() || template.indexOf(',') >= 0) return;
         // An entity of another domain has its key DTO there, beside its service; the 3.0 code writes no
@@ -2740,6 +2743,18 @@ public final class RulesGenRunner {
 
         String keyName = String.format("%sKeyDTO", simple);
         EntitySpec keySpec = SpecFactory.fromDto(dto, model, domainDirName);
+        if (v3 || kotlin || typescript) {
+            // A DTO without the key gives the entity none; another one may.
+            boolean keyed = false;
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : keySpec.fields())
+                keyed |= f.hasDsl("id") || f.hasDsl("pk");
+            ArtifactTarget out = target(model.getNamespace("dto"), keyName);
+            if (!keyed || !keyDtos.add(rootFor(out) + "/" + out.relativePath())) return;
+            keySpec = SpecFactory.fromDto(
+                    SpecFactory.keyDtoOf(dto.getIdentity().getDomainId(), simple, keyName, model),
+                    model,
+                    domainDirName);
+        }
         keySpec.keyDtoClassName(keyName);
 
         emit(keySpec, "dto",
@@ -2748,6 +2763,9 @@ public final class RulesGenRunner {
                         : kotlin ? "jpa-dto-file-kt"
                         : v3 ? "jpa-dto-file-v3" : "jpa-dto-file");
     }
+
+    /** The key DTOs written, by their file. */
+    private final java.util.Set<String> keyDtos = new java.util.HashSet<String>();
 
     private void addMapperNamespace(io.elasticore.base.model.pub.rules.FieldSpec f) {
         if (f.isBaseType()) return;
