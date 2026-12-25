@@ -337,6 +337,36 @@ class EnumCodeTypesTest {
         }
     }
 
+    @Test
+    @DisplayName(
+            "a code written as Java with a comma in it is one value, and one whose bracket is left open is refused")
+    void aCommaInACall() throws Exception {
+        String call = "java.math.BigDecimal.valueOf(125, 4)";
+        String[][] stores = {
+            {"layered", "jpa", ""},
+            {"ddd", "jpa", "    mapping: xml\n"},
+            {"hexagonal", "jpa", ""},
+            {"layered", "mybatis", ""},
+            {"hexagonal", "mongo", ""}
+        };
+        for (String[] s : stores) {
+            try (GeneratedProject p =
+                    GeneratedProject.ok(s[0], "java", s[1], s[2], stored(s[1], "decimal(9,2)", call, "5"))) {
+                String kind = p.file("Kind");
+                assertTrue(kind.contains("ONE(" + call + ","), kind);
+                // Its digits are counted: 0.0125.
+                assertTrue(p.log.contains("value '0.0125' has 4 digits behind the point"), p.log);
+            }
+        }
+        String open = call.replace(")", "");
+        try (GeneratedProject p =
+                GeneratedProject.of("layered", "java", "jpa", "3", "", model("@db(code)", "decimal(9,4)", open, "5"))) {
+            assertEquals(1, p.code, p.log);
+            String said = "model.yml:8: [crm] enum Kind.ONE: field 'code' value 'java.math.BigDecimal.valueOf(125' has";
+            assertTrue(p.log.contains(said + " a bracket that is not closed"), p.log);
+        }
+    }
+
     /** What a build prints below one of its headings, up to the empty line; nothing where it does not print it. */
     private static String below(String heading, String log) {
         int at = log.indexOf(heading);

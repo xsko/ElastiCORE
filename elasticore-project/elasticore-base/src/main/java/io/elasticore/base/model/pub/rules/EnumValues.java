@@ -306,6 +306,9 @@ public final class EnumValues {
     private static String problem(FieldSpec f, String value, String constant) {
         if (value == null || !(number(f) || bool(f))) return null;
         String v = EnumSpec.unquoted(value).trim();
+        if (v.indexOf('"') < 0
+                && v.replace("(", "").length() != v.replace(")", "").length())
+            return "value '" + v + "' has a bracket that is not closed";
         if ("null".equals(v) || v.indexOf('(') >= 0) return null;
         String type = Character.toLowerCase(boxed(f).charAt(0)) + boxed(f).substring(1);
         if ("integer".equals(type)) type = "int";
