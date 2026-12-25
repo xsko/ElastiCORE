@@ -2343,7 +2343,7 @@ A run can also be told of a part of the modules: a subproject that is not includ
 ```
 
 The blueprint on disk is what tells a module that is left out from one that is gone. Delete the domain's blueprint folder, and the
-next run cleans up its files. A module's folder can be renamed: the base of its files goes with it (`[elcore3] renamed   : app/ is store/ now`).
+next run cleans up its files, but for a class that hand-written code still uses. A module's folder can be renamed: the base of its files goes with it (`[elcore3] renamed   : app/ is store/ now`).
 A copy of the project inside it, such as a git worktree, is no module of the project.
 
 **Two modules for one domain, one at a time.** Two Gradle builds or two Maven profiles may each have a module with the domain `shop`.
@@ -2368,7 +2368,8 @@ git mv app/src/main/resources/blueprint/shop web/src/main/resources/blueprint/sh
 ```
 
 Since 3.1.0 what was generated for the domain goes along: each file, with your edits in it and the base they are merged with. The same
-holds for a namespace that names another module (8.2) and for a run with `-Pdomain=shop`.
+holds for a namespace that names another module (8.2) and for a run with `-Pdomain=shop`. A run that does not have the new module
+leaves the files where they are, and the next one with both takes them along.
 
 - Classes of your own stay where they are. The line at the end of the run names the ones in the domain's packages and the ones
   that use its classes. Move them too if they belong to the domain:

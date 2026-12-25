@@ -25,6 +25,10 @@
   (`output = 'v2'`) leaves the same files of the whole project alone.
 - A domain or a module whose blueprint is gone, or that says `enable: false`, is cleaned up as before. A blueprint this project never
   generated is none of its modules: an example with a build of its own, or a copy of the project inside it (a git worktree, a backup).
+- A module without a domain that the build is no longer told of keeps the classes its own hand-written code uses, as a module of the build
+  does.
+- A project has one `schema.yml`, `semantic_model.yml` and `context-map.md`, in the first module of the build. Those an earlier build wrote into another
+  module go, with the next build that writes its own.
 - Two modules may hold the same domain, one built at a time. Where their entities differ, `ddl.separate: true` in both gives each its
   own migrations: no build knows all the tables of a database they share, and its migrations would wait for good.
 - The Maven plugin: a module of a `<profile>` that is off is one left out. `mvn` typed in its folder generated it alone, as a project of its

@@ -16,6 +16,7 @@
 
   The same when a namespace names another module (`control: web://...`), when the blueprint of a project of one module goes into a module, with
   `-Pdomain` of the domain, with `merge = false`, and when the developer moved the sources by hand and only their base was left behind.
+  A build that does not have the new module leaves the files where they are, with their base, and the next one with both takes them along.
   Where domains share a package, a class that carries no name of the domain (`PageableObject`) stays with the ones that remain.
   `elcoreValidate` and `elcoreMigrationCheck` say what the build would move and write nothing. With `output = 'v2'` only the migrations go
   along (`elcoreDdl`); the 2.x generator leaves the old module's classes, as it always has.

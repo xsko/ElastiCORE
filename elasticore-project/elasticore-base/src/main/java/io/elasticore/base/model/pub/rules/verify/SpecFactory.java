@@ -1406,7 +1406,10 @@ public final class SpecFactory {
     }
 
     static String domainClassNameOf(ECoreModel model, String domainDirName) {
-        String configName = model.getConfigDomainName();
+        return domainClassNameOf(model.getConfigDomainName(), domainDirName);
+    }
+
+    static String domainClassNameOf(String configName, String domainDirName) {
         String base = (configName == null || configName.isEmpty()) ? domainDirName : configName;
         return capitalize(io.elasticore.base.util.StringUtils.snakeToCamel(base, "-"));
     }

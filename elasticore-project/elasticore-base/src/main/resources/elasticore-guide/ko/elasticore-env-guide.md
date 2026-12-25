@@ -2343,7 +2343,7 @@ Maven 프로젝트에서는 `mvn elasticore:generate -Delasticore.domain=hr,bbs`
 ```
 
 빠진 모듈인지 없어진 모듈인지는 디스크에 blueprint 가 있는지로 구분한다. 도메인의 blueprint 폴더를 지우면 다음 실행이
-그 파일을 정리한다. 모듈 폴더의 이름은 바꿔도 된다. 병합 기준이 파일을 따라간다(`[elcore3] renamed   : app/ is store/ now`).
+그 파일을 정리한다. 직접 만든 코드가 아직 쓰는 클래스는 남긴다. 모듈 폴더의 이름은 바꿔도 된다. 병합 기준이 파일을 따라간다(`[elcore3] renamed   : app/ is store/ now`).
 git worktree 처럼 프로젝트 안에 둔 프로젝트 사본은 이 프로젝트의 모듈로 보지 않는다.
 
 **한 도메인을 두 모듈이 번갈아 가질 때.** Gradle 빌드 둘이나 Maven 프로필 둘이 `shop` 도메인을 가진 모듈을 하나씩 가질 수 있다.
@@ -2368,7 +2368,8 @@ git mv app/src/main/resources/blueprint/shop web/src/main/resources/blueprint/sh
 ```
 
 3.1.0 부터 그 도메인에서 생성된 것이 함께 옮겨 간다. 파일마다 고친 내용과 병합 기준까지 따라간다. 네임스페이스에
-다른 모듈을 적었을 때(8.2)와 `-Pdomain=shop` 으로 실행했을 때도 같다.
+다른 모듈을 적었을 때(8.2)와 `-Pdomain=shop` 으로 실행했을 때도 같다. 새 모듈을 빼고 실행하면 파일은 있던 자리에 남고,
+두 모듈을 모두 넣은 다음 실행 때 옮겨 간다.
 
 - 직접 만든 클래스는 그 자리에 남는다. 그 도메인의 패키지에 있거나 그 클래스를 쓰는 것을 실행 끝의 한 줄이
   알려 준다. 그 도메인에 속하는 클래스라면 함께 옮긴다:

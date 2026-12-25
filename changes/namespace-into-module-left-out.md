@@ -13,6 +13,7 @@
 
   The same for the domain's messages, labels, contract tests and `schemaInfo: model`. Where the entities go into such a module
   (`entity: core://...`, JPA), the DDL and the migrations wait with them: their tables are read off the classes.
+- What the domain wrote into a third module before its namespace was changed waits there, with your edits and its base.
 - A module is told by its blueprint or by what this project generated into it. A namespace that names any other module writes into the
   domain's own, as before, and so does a project of one module.
 - When upgrading: the next build removes the second copies an earlier one left. One you edited stays and is named as yours: put what you wrote into the

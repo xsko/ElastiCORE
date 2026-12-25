@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -100,6 +101,8 @@ public final class LeftOutModules {
 
         private Set<String> names;
         private Set<String> entities;
+        private Pattern named;
+        private String className;
 
         Domain(File folder, ModelLoaderContext env) {
             this.folder = folder;
@@ -125,8 +128,67 @@ public final class LeftOutModules {
             if (names != null) return;
             names = new HashSet<String>();
             entities = new HashSet<String>();
-            collect(folder, names, entities);
+            Set<String> types = new TreeSet<String>();
+            collect(folder, names, entities, types);
+            className = SpecFactory.domainClassNameOf(config("domainName"), folder.getName());
+            types.add(className);
+            named = RulesGenRunner.namedAfter(types);
         }
+
+        /** Whether a generated file's name has a type of the domain in it, or the domain: MemberDTO, ShopMapper. */
+        private boolean names(String file) {
+            read();
+            return isResource(file) || named.matcher(file).find();
+        }
+
+        /** Whether it is a resource named after the domain: shop-messages.properties. */
+        private boolean isResource(String file) {
+            String domain = config("domainName") == null ? folder.getName() : config("domainName");
+            return file.matches("(?:" + Pattern.quote(folder.getName()) + "|" + Pattern.quote(domain)
+                    + ")-(messages|labels|schema)[^/]*");
+        }
+
+        /**
+         * Whether the file is what this domain wrote into the module it is in, before its blueprint was put into this
+         * one: in its packages, and named after a type of it - or after none, where it is of no domain of the run.
+         *
+         * @param sure whether a type's name is not enough: two projects may each have a Room in a package they share
+         */
+        boolean leftBehind(String path, String text, BiPredicate<String, String> ofTheRun, boolean sure) {
+            int src = ("/" + path).indexOf("/src/");
+            if (src < 0) return false;
+            String rest = path.substring(src);
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            if (rest.startsWith("src/main/resources/db/")) {
+                return rest.startsWith("src/main/resources/db/" + folder.getName() + "/");
+            }
+            // An env.yml that cannot be read says no package.
+            if (env == null || env.getNsMap() == null || isResource(name))
+                return isResource(name) || (!sure && names(name));
+            if (name.endsWith("orm.xml")) {
+                for (String cls : OrmMapping.classesOf(text)) if (inItsPackages(OrmMapping.packageOf(cls))) return true;
+                return false;
+            }
+            String pkg = packageOf(rest, text);
+            read();
+            boolean itsName = sure ? name.startsWith(className) : names(name);
+            // A client's are in one folder, whichever domain they are of.
+            if (rest.startsWith(CLIENT)) return !sure && itsName;
+            if (inItsPackages(pkg)) return itsName || !ofTheRun.test(path, pkg);
+            // Its tests are in the package its own are below.
+            boolean above = false;
+            for (String ns : env.getNsMap().values()) above |= ns != null && ns.startsWith(pkg + ".");
+            return above && itsName;
+        }
+
+        private boolean inItsPackages(String pkg) {
+            for (String ns : env.getNsMap().values()) {
+                if (ns != null && (pkg.equals(ns) || pkg.startsWith(ns + "."))) return true;
+            }
+            return false;
+        }
+
+        private static final String CLIENT = "src/main/ts/";
 
         /**
          * Whether the file is what this domain writes into another module: env.yml's namespace names one
@@ -143,7 +205,7 @@ public final class LeftOutModules {
             for (Map.Entry<String, String> to : env.getModuleRedirectMap().entrySet()) {
                 if (!to.getValue().equals(module)) continue;
                 if (pkg.startsWith(to.getKey())) return true;
-                if (name.matches(Pattern.quote(folder.getName()) + "-(messages|labels|schema)[^/]*")) return true;
+                if (isResource(name)) return true;
                 if (name.endsWith("orm.xml")) {
                     for (String cls : OrmMapping.classesOf(text)) if (cls.startsWith(to.getKey() + ".")) return true;
                 }
@@ -204,6 +266,49 @@ public final class LeftOutModules {
             if (m.wrote(path, text)) return left(m);
         }
         return false;
+    }
+
+    /** Whether a domain of theirs writes into the package a file is in, in the module it is in. */
+    boolean writesInto(String path) {
+        int src = ("/" + path).indexOf("/src/");
+        String pkg = src < 0 ? "" : packageOf(path.substring(src), "");
+        for (Module m : modules()) {
+            for (Domain d : m.domains) {
+                boolean unknown = d.env == null || d.env.getNsMap() == null;
+                if (m.holds(path) ? unknown || d.inItsPackages(pkg) : d.wroteElsewhere(path, "")) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a file is of a domain that one of them has now, and that was in the module the file is in: a run told of
+     * both takes the file along (MovedFiles).
+     */
+    boolean tookTheDomainOf(String path, String text) {
+        for (Module m : modules()) if (tookTheDomainOf(m.domains, path, text, false)) return left(m);
+        return false;
+    }
+
+    private boolean tookTheDomainOf(List<Domain> domains, String path, String text, boolean sure) {
+        int src = ("/" + path).indexOf("/src/");
+        if (src < 0) return false;
+        for (Domain d : domains) {
+            File there = new File(
+                    project,
+                    path.substring(0, src) + ConstantParam.PROPERTY_ELCORE_HOME + "/" + d.folder.getName()
+                            + "/env.yml");
+            if (!there.isFile() && d.leftBehind(path, text, ofTheRun, sure)) return true;
+        }
+        return false;
+    }
+
+    /** Whether a file - by its path and its package - may be one of the run's own domains. */
+    private BiPredicate<String, String> ofTheRun = (path, pkg) -> true;
+
+    LeftOutModules ofTheRun(BiPredicate<String, String> own) {
+        ofTheRun = own;
+        return this;
     }
 
     /** Whether one of them declares an entity or an enumeration of this name. */
@@ -329,6 +434,18 @@ public final class LeftOutModules {
         return out;
     }
 
+    /**
+     * The modules this project generated and the run was not told about that have no domain any more: what an earlier
+     * run wrote there for the whole project is another module's now.
+     */
+    List<File> emptied() {
+        List<File> out = new ArrayList<File>();
+        for (File dir : folders()) {
+            if (!told.contains(dir) && domainsIn(dir).isEmpty()) out.add(dir);
+        }
+        return out;
+    }
+
     /** "app (shop), batch (job)": the modules something was left alone of; empty when nothing was. */
     public String describe() {
         return String.join(", ", named);
@@ -441,6 +558,8 @@ public final class LeftOutModules {
         if (base == null || m.prefix == null) return true;
         for (String path : base) {
             for (Domain d : domains) if (d.wroteElsewhere(path, "")) return true;
+            // One whose first domain was put there from another module.
+            if (tookTheDomainOf(domains, path, "", true)) return true;
         }
         return false;
     }
@@ -530,11 +649,18 @@ public final class LeftOutModules {
 
     private static final Pattern JAVA_PACKAGE = Pattern.compile("java_package\\s*=\\s*\"([^\"]+)\"");
 
-    /** The keys of every YAML file under a domain's folder, and the entities among them. */
-    private static void collect(File file, Set<String> names, Set<String> entities) {
+    /** Of the sections of a domain's files, those that declare types. */
+    private static final Set<String> TYPES = new HashSet<String>(Arrays.asList(
+            ConstantParam.KEYNAME_ENTITY,
+            ConstantParam.KEYNAME_ENUMERATION,
+            ConstantParam.KEYNAME_DTO,
+            ConstantParam.KEYNAME_PORT));
+
+    /** The keys of every YAML file under a domain's folder, the entities among them, and the types of every kind. */
+    private static void collect(File file, Set<String> names, Set<String> entities, Set<String> types) {
         File[] files = FileOrder.list(file);
         if (files != null) {
-            for (File f : files) collect(f, names, entities);
+            for (File f : files) collect(f, names, entities, types);
             return;
         }
         if (!file.getName().endsWith(".yml") && !file.getName().endsWith(".yaml")) return;
@@ -554,6 +680,7 @@ public final class LeftOutModules {
             names.add(m.group(2));
             if (depth == 0) depth = indent;
             if (indent == depth && section.equals(ConstantParam.KEYNAME_ENTITY)) entities.add(m.group(2));
+            if (indent == depth && TYPES.contains(section)) types.add(m.group(2));
         }
     }
 

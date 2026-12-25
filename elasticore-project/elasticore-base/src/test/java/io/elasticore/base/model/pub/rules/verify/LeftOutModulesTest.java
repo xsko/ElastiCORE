@@ -202,6 +202,52 @@ public class LeftOutModulesTest extends ModulesProject {
     }
 
     @Test
+    public void aModuleWithoutADomainKeepsWhatItsOwnCodeUsesAndNoFileOfTheWholeProject() throws Exception {
+        File project = project("jpa", "", "");
+        System.setProperty("elasticore.publisher.rules.add", "ossie-export");
+        put(
+                project,
+                "app/" + BLUEPRINT + "shop/model/model.yml",
+                MEMBER.replace("club: Club @ManyToOne", "clubId: long"));
+        run(project, 0, "core", "app");
+        put(
+                project,
+                "core/src/main/java/io/acme/own/Uses.java",
+                "package io.acme.own;\n\nimport io.acme.base.dto.ClubDTO;\n\nclass Uses {\n    ClubDTO club;\n}\n");
+        put(project, "core/" + BLUEPRINT + "notes.yml", "mine: true\n");
+        for (String each : new String[] {"env.yml", "model/model.yml"}) {
+            assertTrue(new File(project, "core/" + BLUEPRINT + "base/" + each).delete());
+        }
+
+        // elasticore { modules } names app alone from now on.
+        String log = run(project, 0, "app");
+
+        assertTrue(exists(project, "core", "ClubDTO.java"), log);
+        assertFalse(exists(project, "core", "ClubRepository.java"), log);
+        assertTrue(log.contains("core/src/main/java/io/acme/own/Uses.java still uses it"), log);
+        for (String each : new String[] {"schema.yml", "semantic_model.yml"}) {
+            assertTrue(new File(project, "app/" + BLUEPRINT + each).isFile(), each + log);
+            assertFalse(new File(project, "core/" + BLUEPRINT + each).exists(), each + log);
+        }
+        assertTrue(new File(project, "core/" + BLUEPRINT + "notes.yml").isFile());
+
+        // Used by nobody any more, it goes.
+        assertTrue(new File(project, "core/src/main/java/io/acme/own/Uses.java").delete());
+        log = run(project, 0, "app");
+        assertFalse(exists(project, "core", "ClubDTO.java"), log);
+
+        // Another module comes first: the project has one schema.yml, and what the developer called so stays.
+        put(project, "a/" + BLUEPRINT + "base/env.yml", env("base", "jpa", ""));
+        put(project, "a/" + BLUEPRINT + "base/model/model.yml", CLUB);
+        put(project, "web/" + BLUEPRINT + "schema.yml", "mine: true\n");
+        log = run(project, 0, "a", "app", "web");
+        assertTrue(read(new File(project, "a/" + BLUEPRINT + "schema.yml")).contains("Member"), log);
+        assertFalse(new File(project, "app/" + BLUEPRINT + "schema.yml").exists(), log);
+        assertFalse(new File(project, "app/" + BLUEPRINT + "semantic_model.yml").exists(), log);
+        assertTrue(new File(project, "web/" + BLUEPRINT + "schema.yml").isFile(), log);
+    }
+
+    @Test
     public void aModuleWhoseFolderIsRenamedTakesItsBaseAlong() throws Exception {
         File project = project("jpa", "", "");
         run(project, 0, "core", "app");

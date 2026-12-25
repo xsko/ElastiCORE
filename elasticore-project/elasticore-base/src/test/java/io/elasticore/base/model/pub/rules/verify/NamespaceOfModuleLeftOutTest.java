@@ -18,9 +18,13 @@ public class NamespaceOfModuleLeftOutTest extends ModulesProject {
 
     private static final String CONTROLLER = "src/main/java/io/acme/web/MemberController.java";
 
+    /** It names no type of core's, which a build of app alone does not know. */
+    private static final String ALONE = MEMBER.replace("club: Club @ManyToOne", "clubId: long");
+
     /** app's controllers go into core. */
     private File project(String config) throws Exception {
         File project = project("jpa", "", config);
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", ALONE);
         namespace(project, "control: ", "control: core://");
         return project;
     }
@@ -39,7 +43,7 @@ public class NamespaceOfModuleLeftOutTest extends ModulesProject {
         for (String merge : new String[] {"true", "false"}) {
             File project = project("    schemaInfo: model\n    testCode: contract\n");
             System.setProperty("elasticore.merge", merge);
-            put(project, "app/" + BLUEPRINT + "shop/model/model.yml", labelled(MEMBER));
+            put(project, "app/" + BLUEPRINT + "shop/model/model.yml", labelled(ALONE));
             run(project, 0, "core", "app");
             Map<String, String> whole = snapshot(project);
             for (String each : new String[] {
@@ -80,7 +84,7 @@ public class NamespaceOfModuleLeftOutTest extends ModulesProject {
         assertFalse(log.contains("left alone"), log);
 
         // An entity more, with core left out again.
-        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", MEMBER + ROOM);
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", ALONE + ROOM);
         log = run(project, 0, "app");
         assertTrue(exists(project, "app", "Room.java"), log);
         assertFalse(exists(project, "app", "RoomController.java"), log);
@@ -129,7 +133,7 @@ public class NamespaceOfModuleLeftOutTest extends ModulesProject {
         put(
                 project,
                 "app/" + BLUEPRINT + "shop/model/model.yml",
-                MEMBER.replace("(20)\n    fields:\n      memberId", "(20) @readonly\n    fields:\n      memberId"));
+                ALONE.replace("(20)\n    fields:\n      memberId", "(20) @readonly\n    fields:\n      memberId"));
 
         String log = run(project, 0, "app");
         String text = read(new File(project, "app/" + CONTROLLER));
@@ -141,8 +145,30 @@ public class NamespaceOfModuleLeftOutTest extends ModulesProject {
     }
 
     @Test
+    public void whatWasInAThirdModuleWaitsThere() throws Exception {
+        File project = project("");
+        put(project, "web/" + BLUEPRINT + "front/env.yml", env("front", "jpa", ""));
+        put(project, "web/" + BLUEPRINT + "front/model/model.yml", "entity:\n" + ROOM);
+        run(project, 0, "core", "app", "web");
+        edit(new File(project, "core/" + CONTROLLER));
+        // The controllers go into web from now on, and the next build does not have it.
+        namespace(project, "control: core://", "control: web://");
+        Map<String, String> before = snapshot(project);
+
+        String log = run(project, 0, "core", "app");
+        assertUnchanged(before, project, log);
+        assertTrue(log.contains("3 file(s) that go there are not written"), log);
+
+        log = run(project, 0, "core", "app", "web");
+        assertFalse(new File(project, "core/" + CONTROLLER).exists(), log);
+        assertTrue(read(new File(project, "web/" + CONTROLLER)).contains("written by hand"), log);
+        assertTrue(snapshot(project).containsKey("base:web/" + CONTROLLER), log);
+    }
+
+    @Test
     public void theTablesOfEntitiesThatGoThereWaitToo() throws Exception {
         File project = project("jpa", "    ddl: false\n", "");
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", ALONE);
         namespace(project, "    dto:", "    entity: core://io.acme.shop.entity\n    dto:");
         run(project, 0, "core", "app");
         Map<String, String> whole = snapshot(project);

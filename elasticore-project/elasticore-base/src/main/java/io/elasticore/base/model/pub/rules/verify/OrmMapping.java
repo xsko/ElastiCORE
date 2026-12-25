@@ -770,7 +770,7 @@ final class OrmMapping {
         return classes.containsKey(fqcn);
     }
 
-    private static String packageOf(String fqcn) {
+    static String packageOf(String fqcn) {
         int dot = fqcn.lastIndexOf('.');
         return dot < 0 ? "" : fqcn.substring(0, dot);
     }

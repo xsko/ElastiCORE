@@ -106,6 +106,73 @@ public class MovedDomainTest extends ModulesProject {
     }
 
     @Test
+    public void itsFilesWaitForABuildThatHasTheNewModule() throws Exception {
+        // Into a module this project generates, and into one it never did.
+        for (String to : new String[] {"core", "web"}) {
+            for (String config : new String[] {"", "    ddl:\n      separate: true\n", "    mapping: xml\n"}) {
+                File project = project("jpa", config);
+                run(project, 0, "core", "app");
+                write(project);
+                edit(find(project, "app", "MemberDTO.java"));
+                Map<String, String> before = snapshot(project);
+                Files.createDirectories(new File(project, to + "/" + BLUEPRINT).toPath());
+                Files.move(
+                        new File(project, "app/" + BLUEPRINT + "shop").toPath(),
+                        new File(project, to + "/" + BLUEPRINT + "shop").toPath());
+                Map<String, String> waiting = new TreeMap<String, String>();
+                for (Map.Entry<String, String> en : before.entrySet()) {
+                    waiting.put(
+                            en.getKey().replace("app/" + BLUEPRINT + "shop", to + "/" + BLUEPRINT + "shop"),
+                            en.getValue());
+                }
+
+                // app alone, twice: what was generated for shop is there as it was, and so is its base.
+                String log = run(project, 0, "app");
+                assertUnchanged(waiting, project, to + config + log);
+                assertTrue(log.contains("has a blueprint and is not among this run's modules"), log);
+                assertTrue(log.contains(to.equals("core") ? " - core (base, shop) has" : "web (shop) has"), log);
+                log = run(project, 0, "app");
+                assertUnchanged(waiting, project, to + config + log);
+
+                log = run(project, 0, "core", "app", "web");
+                assertTrue(log.contains("from app/ to " + to + "/, with what you wrote in them"), log);
+                put(
+                        project,
+                        to + "/" + BLUEPRINT + "shop/model/model.yml",
+                        MEMBER.replace("@expose(20)", "@expose(20) @access(delete=admin)") + "      size: int\n");
+                log = run(project, 0, "core", "app", "web");
+                assertFalse(exists(project, "app", "MemberDTO.java"), log);
+                String dto = read(find(project, to, "MemberDTO.java"));
+                assertTrue(dto.contains("written by hand") && dto.contains("size"), dto + log);
+                String service = read(find(project, to, "MemberCoreService.java"));
+                assertTrue(service.contains("written by hand") && service.contains("admin"), service + log);
+            }
+        }
+    }
+
+    @Test
+    public void whatTheDslNoLongerSaysIsStillCleanedUpBesideIt() throws Exception {
+        // shop is in core now, which the build does not have, and writes into the packages crm does. A class of crm's
+        // goes with its entity all the same.
+        File project = project("jpa", "");
+        File crm = new File(project, "app/" + BLUEPRINT + "crm/env.yml");
+        put(crm, read(crm).replace("io.acme.crm", "io.acme.shop"));
+        put(project, "app/" + BLUEPRINT + "crm/model/model.yml", TICKET + ROOM);
+        run(project, 0, "core", "app");
+        Files.move(
+                new File(project, "app/" + BLUEPRINT + "shop").toPath(),
+                new File(project, "core/" + BLUEPRINT + "shop").toPath());
+        put(project, "app/" + BLUEPRINT + "crm/model/model.yml", TICKET);
+
+        String log = run(project, 0, "app");
+
+        assertFalse(exists(project, "app", "RoomDTO.java"), log);
+        assertTrue(exists(project, "app", "TicketDTO.java"), log);
+        assertTrue(exists(project, "app", "MemberDTO.java"), log);
+        assertTrue(exists(project, "app", "ShopMapper.java"), log);
+    }
+
+    @Test
     public void aChangeOfTheDslInTheSameBuildIsMergedIntoWhatWent() throws Exception {
         File project = project("jpa", "");
         run(project, 0, "core", "app");
