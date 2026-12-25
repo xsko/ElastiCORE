@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.SourceCode;
@@ -28,6 +29,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
@@ -49,6 +51,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -123,6 +126,125 @@ public class ListTablesOnHibernateTest {
         }
     }
 
+    // ---- two lists the model puts into one table --------------------------------------
+
+    /** The sentence of two lists in one table, and in it the line it says to write: on which list, or on one of them. */
+    private static final Pattern WRITE = Pattern.compile(
+            "\\[[Cc]rm] (.*?) (?:are the same rows of|both write) table .*?(?:give one a|Give ([\\w.]+) .*?:) (@jpa:[\\w.]+\\()");
+
+    /**
+     * Two lists in one table.
+     *
+     * @param lists their paths, {@code Store.helpers}
+     * @param lines what the DSL has of each
+     * @param words what the brackets of the build's word are given: a condition of each, or the table of the one named
+     * @param stored whether a row of each can be stored before the word is written
+     */
+    record Two(String name, List<String> lists, Map<String, String> lines, List<String> words, boolean stored) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    private static final String CREW =
+            " @ManyToMany @jpa:JoinTable(name=\"crew\", joinColumns=@jakarta.persistence.JoinColumn(name=\"store_id\"),"
+                    + " inverseJoinColumns=@jakarta.persistence.JoinColumn(name=\"clerk_id\"))";
+    private static final String MARKS = " @jpa:ElementCollection @jpa:CollectionTable(name=\"marks\","
+            + " joinColumns=@jakarta.persistence.JoinColumn(name=\"store_id\")) @jpa:Column(name=\"word\")";
+
+    static Stream<Two> twoListsInOneTable() {
+        List<String> ofAStore = List.of("Store.helpers", "Store.guests");
+        List<String> ofTwo = List.of("Store.helpers", "Desk.guests");
+        String named = "List<Clerk> @ManyToMany @jpa:JoinTable(name=\"crew\")";
+        return Stream.of(
+                two(
+                        "the same clerks",
+                        ofAStore,
+                        "List<Clerk>" + CREW,
+                        List.of("\"clerk_id = 1\"", "\"clerk_id <> 1\""),
+                        true),
+                two(
+                        "the same words",
+                        ofAStore,
+                        "List<String>" + MARKS,
+                        List.of("\"word = 'a'\"", "\"word <> 'a'\""),
+                        true),
+                two("a column each", ofAStore, named, List.of("name=\"apart\""), false),
+                two("two entities", ofTwo, named, List.of("name=\"apart\""), false),
+                two(
+                        "words of two entities",
+                        ofTwo,
+                        "List<String> @jpa:ElementCollection @jpa:CollectionTable(name=\"marks\")",
+                        List.of("name=\"apart\""),
+                        false));
+    }
+
+    private static Two two(String name, List<String> lists, String line, List<String> words, boolean stored) {
+        Map<String, String> lines = new TreeMap<>();
+        for (String list : lists) lines.put(list, line);
+        return new Two(name, lists, lines, words, stored);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("twoListsInOneTable")
+    void whatTheBuildSaysToWriteOfTwoListsInOneTable(Two two) throws Exception {
+        for (boolean xml : new boolean[] {false, true}) {
+            assertThat(generate("hexagonal", xml, model(two.lines()))).as(log).isZero();
+            Matcher said = WRITE.matcher(log);
+            assertThat(said.find()).as(log).isTrue();
+            assertThat(said.group(1)).contains(two.lists());
+            String on = said.group(2);
+            String word = said.group(3);
+            try (URLClassLoader classes = compile();
+                    SessionFactory factory = factory(classes, xml)) {
+                Rows rows = new Rows(factory, classes);
+                rows.clerks();
+                for (String list : two.lists()) {
+                    Map<String, Integer> alone = Map.of(list, two.lists().indexOf(list));
+                    if (two.stored()) rows.store(alone);
+                    else
+                        assertThatThrownBy(() -> rows.store(alone))
+                                .hasStackTraceContaining("NULL not allowed for column");
+                }
+            }
+
+            Map<String, String> lines = new TreeMap<>(two.lines());
+            if (on == null) {
+                for (int i = 0; i < 2; i++) {
+                    String written = " " + word + two.words().get(i) + ")";
+                    lines.computeIfPresent(two.lists().get(i), (list, line) -> line + written);
+                }
+            } else {
+                String written = word + two.words().get(0) + ")";
+                lines.computeIfPresent(on, (list, line) -> line.replaceAll("@jpa:\\w+Table\\(.*\\)", written));
+            }
+            assertThat(generate("hexagonal", xml, model(lines))).as(log).isZero();
+            assertThat(WRITE.matcher(log).find()).as(log).isFalse();
+            try (URLClassLoader classes = compile();
+                    SessionFactory factory = factory(classes, xml)) {
+                Rows rows = new Rows(factory, classes);
+                rows.clerks();
+                rows.eachItsOwn(two.lists());
+            }
+        }
+    }
+
+    /** The entities of the lists, {@code Store.helpers} a list of Store. */
+    private static String model(Map<String, String> lines) {
+        Map<String, String> entities = new TreeMap<>();
+        lines.forEach((list, line) -> {
+            String entity = list.substring(0, list.indexOf('.'));
+            entities.putIfAbsent(
+                    entity,
+                    "  " + entity + ":\n    meta: entity @root\n    fields:\n      " + entity.toLowerCase(Locale.ROOT)
+                            + "Id: long @id @sequence\n");
+            entities.computeIfPresent(
+                    entity, (e, text) -> text + "      " + list.substring(list.indexOf('.') + 1) + ": " + line + "\n");
+        });
+        return ListTableForms.HEAD + String.join("", entities.values());
+    }
+
     /** What the build says of the tables: entity.path -> table. */
     private Map<String, String> said() {
         Map<String, String> said = new TreeMap<>();
@@ -140,6 +262,12 @@ public class ListTablesOnHibernateTest {
     private Path project;
 
     private int generate(String architecture, boolean xml, List<Form> forms) throws IOException {
+        StringBuilder model = new StringBuilder(ListTableForms.HEAD);
+        for (Form form : forms) model.append(form.classes());
+        return generate(architecture, xml, model.toString());
+    }
+
+    private int generate(String architecture, boolean xml, String model) throws IOException {
         project = Files.createTempDirectory(folder, "forms");
         Path domain = project.resolve("src/main/resources/blueprint/crm");
         Files.createDirectories(domain.resolve("model"));
@@ -148,9 +276,7 @@ public class ListTablesOnHibernateTest {
                 "elasticore:\n  enable: true\n  config:\n    domainName: crm\n    framework: springboot\n    mode: jpa\n"
                         + "    j2ee: jakarta\n" + (xml ? "    mapping: xml\n" : "")
                         + "  namespace:\n    base: io.acme.crm\n");
-        StringBuilder model = new StringBuilder(ListTableForms.HEAD);
-        for (Form form : forms) model.append(form.classes());
-        Files.writeString(domain.resolve("model/model.yml"), model.toString());
+        Files.writeString(domain.resolve("model/model.yml"), model);
 
         Properties saved = new Properties();
         saved.putAll(System.getProperties());
@@ -269,13 +395,68 @@ public class ListTablesOnHibernateTest {
                             ((AbstractCollectionPersister) list).getTableName()));
         }
 
-        void check(List<Form> forms, Map<String, String> said) throws Exception {
+        void clerks() {
             for (int i = 0; i < 3; i++) {
                 Object clerk = made("Clerk");
                 set(clerk, "name", "clerk " + i);
                 clerks.add(clerk);
             }
             in(session -> clerks.forEach(session::persist));
+        }
+
+        /** A row of each entity with one item in each of its lists: the first clerk or the word a, or the second and b. */
+        Map<String, Object> store(Map<String, Integer> items) {
+            Map<String, Object> stored = new TreeMap<>();
+            items.forEach((list, item) -> {
+                String entity = list.substring(0, list.indexOf('.'));
+                Object row = stored.computeIfAbsent(entity, this::made);
+                set(row, list.substring(list.indexOf('.') + 1), new ArrayList<>(List.of(item(list, item))));
+            });
+            in(session -> stored.values().forEach(session::persist));
+            return stored;
+        }
+
+        private Object item(String list, int item) {
+            Field field = field(type(list.substring(0, list.indexOf('.'))), list.substring(list.indexOf('.') + 1));
+            return field.getGenericType().getTypeName().contains("Clerk") ? clerks.get(item) : item == 0 ? "a" : "b";
+        }
+
+        /** Each list has what was put into it, and keeps it when the other is emptied and filled again. */
+        void eachItsOwn(List<String> lists) {
+            Map<String, Object> stored = store(Map.of(lists.get(0), 0, lists.get(1), 1));
+            reads(stored, lists, List.of(0), List.of(1));
+            for (String list : lists) {
+                boolean first = list.equals(lists.get(0));
+                change(stored, list, List.of());
+                reads(stored, lists, first ? List.of() : List.of(0), first ? List.of(1) : List.of());
+                change(stored, list, List.of(item(list, first ? 0 : 1)));
+                reads(stored, lists, List.of(0), List.of(1));
+            }
+        }
+
+        private void change(Map<String, Object> stored, String list, List<Object> content) {
+            in(session ->
+                    set(at(session, stored, list), list.substring(list.indexOf('.') + 1), new ArrayList<>(content)));
+        }
+
+        private void reads(Map<String, Object> stored, List<String> lists, List<Integer> first, List<Integer> second) {
+            in(session -> {
+                for (String list : lists) {
+                    List<Object> expected = new ArrayList<>();
+                    for (int item : list.equals(lists.get(0)) ? first : second) expected.add(item(list, item));
+                    Object is = get(at(session, stored, list), list.substring(list.indexOf('.') + 1));
+                    assertThat(shown((Collection<?>) is)).as(list).isEqualTo(shown(expected));
+                }
+            });
+        }
+
+        private Object at(Session session, Map<String, Object> stored, String list) {
+            String entity = list.substring(0, list.indexOf('.'));
+            return session.find(type(entity), factory.getPersistenceUnitUtil().getIdentifier(stored.get(entity)));
+        }
+
+        void check(List<Form> forms, Map<String, String> said) throws Exception {
+            clerks();
             for (Form form : forms) {
                 int before = wrong.size();
                 try {

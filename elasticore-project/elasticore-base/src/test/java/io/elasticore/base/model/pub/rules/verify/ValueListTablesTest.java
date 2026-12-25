@@ -178,16 +178,36 @@ public class ValueListTablesTest {
         try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", model)) {
             if (p.code != 0) return "stopped: " + p.failures;
             TreeSet<String> out = new TreeSet<String>();
-            Matcher m = Pattern.compile("\\[Crm] ([\\w.]+ and [\\w.]+) are the same rows of table (\\w+): give one a"
-                            + " (@jpa:\\w+) or a table of its own")
+            Matcher m = Pattern.compile(
+                            "\\[Crm] ([\\w.]+ and [\\w.]+ (?:are the same rows of|both write) table [^\u001b\\r\\n]+)")
                     .matcher(p.log);
-            while (m.find()) out.add(m.group(1) + " in " + m.group(2) + ", " + m.group(3));
+            while (m.find()) out.add(m.group(1).trim());
             return out.toString();
         }
     }
 
+    /** What is said of two lists whose rows have the same columns. */
+    private static String sameRows(String lists, String table, String condition) {
+        return "[" + lists + " are the same rows of table " + table + ": give one a @jpa:org.hibernate.annotations."
+                + condition + "(\"...\") or a table of its own]";
+    }
+
+    /** What is said of two lists that each have a column of their own. */
+    private static String noRow(String lists, String table, String columns, String write) {
+        return "[" + lists + " both write table " + table
+                + ", and each leaves out a column of the other that is NOT NULL (" + columns
+                + "), so no row can be stored in either. " + write + "]";
+    }
+
+    private static final String JOIN_TABLE = " a table of its own: @jpa:JoinTable(name=\"...\")";
+    private static final String OR_ALIKE = ", or both the same columns (joinColumns, inverseJoinColumns)";
+
     private static final String CREW = " @ManyToMany @jpa:JoinTable(name=\"crew\")";
-    private static final String APART = " @jpa:SQLJoinTableRestriction(\"guard = 1\")";
+    /** The same table, and the same column of it for the clerk. */
+    private static final String ALIKE = " @ManyToMany @jpa:JoinTable(name=\"crew\","
+            + " inverseJoinColumns=@jakarta.persistence.JoinColumn(name=\"clerk_id\"))";
+
+    private static final String APART = " @jpa:org.hibernate.annotations.SQLJoinTableRestriction(\"guard = 1\")";
 
     @ParameterizedTest
     @CsvSource({"true", "false"})
@@ -201,42 +221,77 @@ public class ValueListTablesTest {
         String said = said(model(value ? REFERENCES : "note: string(9)", store, other));
         assertTrue(
                 said.startsWith("stopped: ") && said.contains("is in the table store_home_helpers, and so is "), said);
-        assertTrue(said.contains("itself, or give each place a value type of its own."), said);
+        assertTrue(said.contains("so no row can be stored in either."), said);
+        // What to write is on the list an entity has itself, and with it the build goes on.
+        assertTrue(said.contains("Give StoreHome.helpers a table of its own: @jpa:JoinTable(name=\"...\")."), said);
+        String apart = entity("StoreHome", "", REFERENCES + " @jpa:JoinTable(name=\"home_helpers\")");
+        assertEquals("[]", said(model(value ? REFERENCES : "note: string(9)", store, apart)));
         // The name of the one said in the model does not make the other's place one that was asked for.
         if (value) {
             String extra = TWICE + "\n      extra: List<Clerk> @ManyToMany @jpa:JoinTable(name=\"store_home_helpers\")";
-            assertTrue(said(model(REFERENCES, extra)).startsWith("stopped: "));
+            String beside = said(model(REFERENCES, extra));
+            assertTrue(beside.startsWith("stopped: "), beside);
+            assertTrue(beside.contains("Give Store.extra a table of its own: @jpa:JoinTable(name=\"...\")."), beside);
+            // Neither is a list an entity declares: elsewhere the name is every place's.
+            String frame = "  Frame:\n    meta: entity @abstract\n    fields:\n      " + REFERENCES;
+            String neither =
+                    said(model(REFERENCES, TWICE, frame, entity("StoreHome", " @extend(Frame)", "name: string(9)")));
+            assertTrue(neither.startsWith("stopped: "), neither);
+            assertTrue(neither.contains(" itself, or give each place a value type of its own."), neither);
         }
+    }
+
+    @Test
+    @DisplayName("of values, the annotation that names the table is another")
+    public void theClassesAreAskedOfValues() throws Exception {
+        String said = said(model(
+                "note: string(9)",
+                entity("Store", "", "homeTags: List<String> @jpa:ElementCollection"),
+                entity("StoreHome", "", "tags: List<String> @jpa:ElementCollection")));
+        assertTrue(said.startsWith("stopped: ") && said.contains("is in the table store_home_tags, and so is "), said);
+        assertTrue(said.contains("Give StoreHome.tags a table of its own: @jpa:CollectionTable(name=\"...\")."), said);
     }
 
     @Test
     @DisplayName("one table the model names for two lists is said, and builds as it did before")
     public void askedFor() throws Exception {
         String home = entity("Store", "", "home: Place @embedded(home)");
-        String two = "helpers: List<Clerk>" + CREW + "\n      guards: List<Clerk>" + CREW;
+        String two = "helpers: List<Clerk>" + ALIKE + "\n      guards: List<Clerk>" + ALIKE;
         assertEquals(
-                "[Store.home.helpers and Store.home.guards in crew, @jpa:SQLJoinTableRestriction]",
+                sameRows("Store.home.helpers and Store.home.guards", "crew", "SQLJoinTableRestriction"),
                 said(model(two, home)));
         assertEquals("[]", said(model(two + APART, home)));
+        // A column each: a row of the one leaves the other's empty, which no condition changes.
+        String each = noRow(
+                "Store.home.helpers and Store.home.guards",
+                "crew",
+                "helpers_clerk_id, guards_clerk_id",
+                "Give Store.home.guards" + JOIN_TABLE + OR_ALIKE);
+        assertEquals(each, said(model(two.replace(ALIKE, CREW), home)));
+        assertEquals(each, said(model(two.replace(ALIKE, CREW) + APART, home)));
         // The same of the entity's own, in a project without a value that has a list, and of codes.
         assertEquals(
-                "[Store.helpers and Store.sorted in crew, @jpa:SQLJoinTableRestriction]",
+                sameRows("Store.helpers and Store.sorted", "crew", "SQLJoinTableRestriction"),
                 said(model(
                         "note: string(9)",
                         entity(
                                 "Store",
                                 "",
-                                "helpers: List<Clerk>" + CREW,
-                                "sorted: List<Clerk>" + CREW + " @jpa:OrderBy(\"name\")"))));
+                                "helpers: List<Clerk>" + ALIKE,
+                                "sorted: List<Clerk>" + ALIKE + " @jpa:OrderBy(\"name\")"))));
         String codes = " @jpa:ElementCollection @jpa:CollectionTable(name=\"marks\")";
         assertEquals(
-                "[Store.tags and Store.words in marks, @jpa:SQLRestriction]",
+                sameRows("Store.tags and Store.words", "marks", "SQLRestriction"),
                 said(model(
                         "note: string(9)",
                         entity("Store", "", "tags: List<String>" + codes, "words: List<String>" + codes))));
         // The name JPA gives the entity's own list, said on the other.
         assertEquals(
-                "[Store.helpers and Store.sorted in store_helpers, @jpa:SQLJoinTableRestriction]",
+                noRow(
+                        "Store.helpers and Store.sorted",
+                        "store_helpers",
+                        "helpers_clerk_id, sorted_clerk_id",
+                        "Give Store.sorted" + JOIN_TABLE + OR_ALIKE),
                 said(model(
                         "note: string(9)",
                         entity(
@@ -244,15 +299,103 @@ public class ValueListTablesTest {
                                 "",
                                 REFERENCES,
                                 "sorted: List<Clerk> @ManyToMany @jpa:JoinTable(name=\"store_helpers\")"))));
-        // Two entities share it, each by its own key: neither reads a row of the other.
-        String frame = "  Frame:\n    meta: entity @abstract\n    fields:\n      helpers: List<Clerk>" + CREW;
+        // The same of a list from an @abstract class with one entity, or in a value held once: JPA names those too.
+        // With a second place the name is the generator's, and the build stops (theClassesAreAsked).
+        String above =
+                "  Above:\n    meta: entity @abstract\n    fields:\n      tags: List<String> @jpa:ElementCollection";
+        String own = "extra: List<String> @jpa:ElementCollection @jpa:CollectionTable(name=\"store_tags\")";
         assertEquals(
-                "[]",
+                sameRows("Store.extra and Store.tags", "store_tags", "SQLRestriction"),
+                said(model("note: string(9)", above, entity("Store", " @extend(Above)", own))));
+        assertEquals(
+                noRow(
+                        "Store.home.helpers and Store.extra",
+                        "store_helpers",
+                        "helpers_clerk_id, extra_clerk_id",
+                        "Give Store.extra" + JOIN_TABLE + OR_ALIKE),
                 said(model(
-                        "note: string(9)",
+                        REFERENCES,
+                        entity(
+                                "Store",
+                                "",
+                                "home: Place @embedded",
+                                "extra: List<Clerk> @ManyToMany @jpa:JoinTable(name=\"store_helpers\")"))));
+    }
+
+    @Test
+    @DisplayName(
+            "two entities with one table have a key column each in it: no row can be stored, and the build says so")
+    public void ofTwoEntities() throws Exception {
+        String note = "note: string(9)";
+        String keys = "desk_desk_id, store_store_id";
+        String helpers = "helpers: List<Clerk>" + CREW;
+        assertEquals(
+                noRow("Desk.helpers and Store.helpers", "crew", keys, "Give Store.helpers" + JOIN_TABLE),
+                said(model(note, entity("Store", "", helpers), entity("Desk", "", helpers))));
+        String words = "words: List<String> @jpa:ElementCollection @jpa:CollectionTable(name=\"marks\")";
+        assertEquals(
+                noRow(
+                        "Desk.words and Store.words",
+                        "marks",
+                        keys,
+                        "Give Store.words" + JOIN_TABLE.replace("JoinTable", "CollectionTable")),
+                said(model(note, entity("Store", "", words), entity("Desk", "", words))));
+        // One field of the two: another name on it is another name for both.
+        String frame = "  Frame:\n    meta: entity @abstract\n    fields:\n      " + helpers;
+        assertEquals(
+                noRow(
+                        "Desk.helpers and Store.helpers",
+                        "crew",
+                        keys,
+                        "Hold the list on Store itself, in a table of its own"),
+                said(model(
+                        note,
                         frame,
                         entity("Store", " @extend(Frame)", "name: string(9)"),
                         entity("Desk", " @extend(Frame)", "name: string(9)"))));
+        // The names JPA gives, with a condition on the one: it built, so it is said. Without one the build stops.
+        String named = "homeHelpers: List<Clerk> @ManyToMany" + APART;
+        assertEquals(
+                noRow(
+                        "Store.homeHelpers and StoreHome.helpers",
+                        "store_home_helpers",
+                        "store_store_id, home_helpers_clerk_id, store_home_store_home_id, helpers_clerk_id",
+                        "Give StoreHome.helpers" + JOIN_TABLE),
+                said(model(note, entity("Store", "", named), entity("StoreHome", "", REFERENCES))));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"java, ''", "kotlin, ''", "java, xml", "kotlin, xml"})
+    @DisplayName(
+            "the columns the DSL gives a join table are those of the DDL, in either language, and make two lists the same rows")
+    public void theColumnsOfAJoinTable(String language, String mapping) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String config = mapping.isEmpty() ? "" : "    mapping: xml\n";
+        String column = "java".equals(language)
+                ? "@jakarta.persistence.JoinColumn(name=\"%s\")"
+                : "[jakarta.persistence.JoinColumn(name=\"%s\")]";
+        String crew = ": List<Clerk> @ManyToMany @jpa:JoinTable(name=\"crew\", joinColumns="
+                + String.format(column, "store_id") + ", inverseJoinColumns=" + String.format(column, "clerk_id") + ")";
+        String model = model("note: string(9)", entity("Store", "", "helpers" + crew, "sorted" + crew));
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", config, model)) {
+            assertEquals(
+                    "[crew: store_id BIGINT, clerk_id BIGINT]",
+                    tables(p, "crew").toString());
+            assertTrue(p.log.contains("Store.helpers and Store.sorted are the same rows of table crew"), p.log);
+            if (!mapping.isEmpty())
+                assertTrue(p.named("orm.xml").contains("<join-column name=\"store_id\""), p.named("orm.xml"));
+        }
+    }
+
+    @Test
+    @DisplayName("a list of values beside one of references: the reference is what a row of the values leaves out")
+    public void valuesBesideReferences() throws Exception {
+        String tags = "tags: List<String> @jpa:ElementCollection @jpa:CollectionTable(name=\"crew\")";
+        assertEquals(
+                "[Store.helpers and Store.tags both write table crew, and Store.tags leaves out a column of the other that is"
+                        + " NOT NULL (helpers_clerk_id), so no row can be stored in it. Give Store.tags"
+                        + JOIN_TABLE.replace("JoinTable", "CollectionTable") + "]",
+                said(model("note: string(9)", entity("Store", "", "helpers: List<Clerk>" + CREW, tags))));
     }
 
     @ParameterizedTest
@@ -269,7 +412,9 @@ public class ValueListTablesTest {
         String key =
                 " @ManyToMany @jpa:JoinTable(name=\"crew\", joinColumns=@jakarta.persistence.JoinColumn(name=\"store_store_id\"))";
         String said = said(model("note: string(9)", above, below + "aides: List<Clerk>" + key));
-        Matcher two = Pattern.compile("(\\w+\\.\\w+) and (\\w+\\.\\w+) in crew, @jpa:SQLJoinTableRestriction")
+        Matcher two = Pattern.compile(
+                        "(\\w+\\.\\w+) and (\\w+\\.\\w+) both write table crew, and each leaves out a column of the"
+                                + " other that is NOT NULL \\(\\w+_clerk_id, \\w+_clerk_id\\)")
                 .matcher(said);
         assertTrue(two.find(), said);
         assertTrue(two.group().contains("Depot.aides") && two.group().contains(".helpers"), said);
@@ -301,7 +446,7 @@ public class ValueListTablesTest {
             assertFalse(p.log.contains("the same rows"), p.log);
         }
         String admirers = tie("admirers: List<Store>", "other_id", "one_id");
-        String said = "[Store.friendOf and Store.admirers in ties, @jpa:SQLJoinTableRestriction]";
+        String said = sameRows("Store.friendOf and Store.admirers", "ties", "SQLJoinTableRestriction");
         assertEquals(said, said(model("note: string(9)", entity("Store", "", FRIENDS, FRIEND_OF, admirers))));
         // A condition on the first of three parts it from each, and not the two from one another.
         assertEquals(said, said(model("note: string(9)", entity("Store", "", FRIENDS + APART, FRIEND_OF, admirers))));
@@ -320,7 +465,7 @@ public class ValueListTablesTest {
     public void theEntitiesAtTheTwoEnds() throws Exception {
         String clerks = tie("clerks: List<Clerk>", "other_id", "one_id");
         assertEquals(
-                "[Store.friends and Store.clerks in ties, @jpa:SQLJoinTableRestriction]",
+                sameRows("Store.friends and Store.clerks", "ties", "SQLJoinTableRestriction"),
                 said(model("note: string(9)", entity("Store", "", FRIENDS, clerks))));
         // Of two entities: each is what the other lists.
         String stores = tie("stores: List<Store>", "one_id", "other_id");

@@ -25,9 +25,12 @@ class ReferenceInValueTest extends Behavior {
         Assumptions.assumeTrue(EveryMarkTest.WHOLE, "the DTO of the value, in layered JPA, holds the entity's DTO");
         Map<String, Object> body = of("name", "warden " + System.nanoTime(), "secret", "Secret-1", "rank", "RANK-1");
         body.putAll(of("phone", "010-1234-5678", "hint", "HINT-1", "born", "2026-12-25"));
-        body.putAll(of("medal", of("shape", "round", "metal", "tin"), "cabinet", of("shelf", "SHELF-1", "lock", "LOCK-1")));
+        body.putAll(
+                of("medal", of("shape", "round", "metal", "tin"), "cabinet", of("shelf", "SHELF-1", "lock", "LOCK-1")));
         for (String field : EveryMarkTest.FIELDS) body.put(EveryMarkTest.inJson(field), "k-" + field);
-        body.put("bossWardenId", post(ADMIN, "/shop/warden", of("name", "boss")).is(200).id("wardenId"));
+        body.put(
+                "bossWardenId",
+                post(ADMIN, "/shop/warden", of("name", "boss")).is(200).id("wardenId"));
         warden = post(ADMIN, "/shop/warden", body).is(200).id("wardenId");
         // Those no request sets.
         for (String field : EveryMarkTest.FIELDS) stored.set("warden", "wardenId", warden, field, "k-" + field);
@@ -80,18 +83,25 @@ class ReferenceInValueTest extends Behavior {
 
         JsonNode read = get(VISITOR, "/shop/duty/" + id).is(200).body();
         isPlain(read, read.path("watch"));
-        JsonNode found = post(VISITOR, "/shop/duty/search", of("name", name)).is(200).at("content").get(0);
+        JsonNode found = post(VISITOR, "/shop/duty/search", of("name", name))
+                .is(200)
+                .at("content")
+                .get(0);
         isPlain(found, found.path("watch"));
 
-        String file = post(VISITOR, "/shop/duty/export", of("name", name)).is(200).text();
-        assertThat(file).contains("k-pl", "k-ro").doesNotContain("pbkdf2", "RANK-1", "1234", "HINT-1", "SHELF-1", "LOCK-1");
+        String file =
+                post(VISITOR, "/shop/duty/export", of("name", name)).is(200).text();
+        assertThat(file)
+                .contains("k-pl", "k-ro")
+                .doesNotContain("pbkdf2", "RANK-1", "1234", "HINT-1", "SHELF-1", "LOCK-1");
         for (String field : EveryMarkTest.FIELDS) {
             if (!EveryMarkTest.asItIs(field)) assertThat(file).doesNotContain("k-" + field);
         }
     }
 
     @Test
-    @DisplayName("a value held twice has the list of each place apart, and a row sent back as read adds nothing to them")
+    @DisplayName(
+            "a value held twice has the list of each place apart, and a row sent back as read adds nothing to them")
     void aListForEachPlace() {
         aWardenWithEveryMark();
         long other = post(ADMIN, "/shop/warden", of("name", "other")).is(200).id("wardenId");
@@ -116,9 +126,13 @@ class ReferenceInValueTest extends Behavior {
         aWardenWithEveryMark();
         long id = duty("duty " + System.nanoTime());
 
-        JsonNode type = graphQl(VISITOR, "{ __type(name: \"StandWarden\") { fields { name } } }").path("__type").path("fields");
+        JsonNode type = graphQl(VISITOR, "{ __type(name: \"StandWarden\") { fields { name } } }")
+                .path("__type")
+                .path("fields");
         assertThat(type.findValuesAsText("name")).containsExactlyInAnyOrderElementsOf(plain.keySet());
-        JsonNode said = graphQl(VISITOR, "{ duty(dutyId: " + id + ") { stand { warden { wardenId name pl medal { shape } } } } }")
+        JsonNode said = graphQl(
+                        VISITOR,
+                        "{ duty(dutyId: " + id + ") { stand { warden { wardenId name pl medal { shape } } } } }")
                 .at("/duty/stand/warden");
         assertThat(said.path("pl").asText()).isEqualTo("k-pl");
         assertThat(said.path("name")).isEqualTo(plain.get("name"));
@@ -132,8 +146,10 @@ class ReferenceInValueTest extends Behavior {
         long id = duty("duty " + System.nanoTime());
         Map<String, Object> before = stored.row("warden", "wardenId", warden);
 
-        Map<String, Object> forged = of("wardenId", warden, "name", "forged", "pl", "forged", "ro", "forged", "wo", "forged");
-        put(VISITOR, "/shop/duty", of("dutyId", id, "stand", of("city", "Jeju", "warden", forged, "deputy", forged))).is(200);
+        Map<String, Object> forged =
+                of("wardenId", warden, "name", "forged", "pl", "forged", "ro", "forged", "wo", "forged");
+        put(VISITOR, "/shop/duty", of("dutyId", id, "stand", of("city", "Jeju", "warden", forged, "deputy", forged)))
+                .is(200);
 
         assertThat(stored.row("warden", "wardenId", warden)).isEqualTo(before);
         JsonNode read = get(VISITOR, "/shop/duty/" + id).is(200).body().path("stand");

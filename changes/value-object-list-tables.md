@@ -11,10 +11,21 @@
 - A list of codes in a value object two entities have, or in an `@abstract` class two extend, was one table named after that class, whose foreign keys to both refused every row (409). Each entity has
   its own now, `store_roles` and `desk_roles`; with one entity the name is what it was, `place_roles`.
 - Under a prefix the DDL has the column the entity says for such a list, `home_roles`; it had `code`, and the application did not start with `validate`.
-- After it wrote the classes the build reads the table of every list of theirs off them, as Hibernate does, and stops where the names the generator gives bring two lists into one table: it says both, and
-  to hold the list on the entity or to give each place a value type of its own. It asks the classes of the domains and modules it wrote, not those of the others.
-- Two lists whose table the DSL names itself (`@jpa:JoinTable`, `@jpa:CollectionTable`) build as before. A DSL warning says they are the same rows, `Store.tags and Store.sorted are the same rows of
-  table store_tags`, unless a condition tells the rows apart (`@jpa:SQLJoinTableRestriction`) or they are one relation seen from its two ends, as `friends` and `friendOf` are.
+- After it wrote the classes the build reads the table of every list of theirs off them, as Hibernate does, and stops where two lists meet in one table the DSL names on neither, or in one the generator named for a
+  further place of a value. It says both, and what to write: `Give StoreHome.items a table of its own: @jpa:JoinTable(name="...")`; where neither is an entity's own list, to hold the list on the entity or to give each
+  place a value type of its own. It asks the classes of the domains and modules it wrote, not those of the others.
+- `homeItems: List<Clerk> @ManyToMany` in `Store` and `items` in `StoreHome` are such a pair without a value object: JPA calls both tables `store_home_items`. In 3.1.0-rc5 no row could be stored in either on the
+  generated DDL (`NULL not allowed for column "STORE_HOME_STORE_HOME_ID"`), and with `ddl-auto` the application did not start.
+- Two lists in a table the DSL names (`@jpa:JoinTable`, `@jpa:CollectionTable`) build as before, also where one of them has that name from JPA, with a DSL warning of what comes of it. With the same columns: `Store.tags and
+  Store.sorted are the same rows of table crew: give one a @jpa:org.hibernate.annotations.SQLJoinTableRestriction("...") or a table of its own` - unless one has a condition, or they are one relation seen from its two
+  ends, as `friends` and `friendOf` are. With a column each, as JPA names them, or as lists of two entities: `Desk.helpers and Store.helpers both write table crew, and each leaves out a column of the other that is NOT NULL
+  (desk_desk_id, store_store_id), so no row can be stored in either. Give Store.helpers a table of its own: @jpa:JoinTable(name="...")`. It was so in 3.1.0-rc5; a table of your own making whose columns take `NULL` works.
+
+#### Kotlin: the columns you give a list's table are in the DDL
+- Why: in Kotlin an annotation inside another has no `@`, `@jpa:JoinTable(name="crew", joinColumns=[jakarta.persistence.JoinColumn(name="store_id")])`. Written with its package it was not read, so the DDL and `orm.xml`
+  had JPA's column, `store_store_id`, beside a class that says `store_id`, and the application did not start on that DDL.
+- Now they have the column you wrote, as in Java. The next migration adds it and has the `DROP COLUMN` of JPA's as a comment to review.
+- Checked: `ValueListTablesTest` (`theColumnsOfAJoinTable`, Java and Kotlin, annotations and `orm.xml`); a hexagonal Kotlin application starts on its DDL with `validate` (H2); the migration after a history of 3.1.0-rc5.
 
 #### The table of a list is renamed, with its rows, when its name changes
 - A second entity on the `@abstract` class, or a second place for the value, gives the table another name. The migration renames it, its columns and its keys, on the four databases, with the audit table of an
@@ -37,7 +48,8 @@
 - Now the Java class lets the classes below set the list, and none else; in Kotlin the value has the type of the class above; and what a value says over an inherited field imports the field's type.
 - Checked: `ListTablesOnHibernateTest` has every form of such a list, 167 for each kind: where it is declared (in the value, one and two classes above it, in a value of the value, three deep) by how it is held
   (once, twice, in two entities, beside a list of the name, from a class above, in an heir under each strategy, with a key of two fields). On the generated DDL one place is written and every other has to keep
-  its rows, and the build's own words are compared with the tables Hibernate uses: Hibernate 6 and 7, annotations and `orm.xml`. Each build runs a sample of them, `ELCORE_NIGHTLY=true` all.
+  its rows, and the build's own words are compared with the tables Hibernate uses: Hibernate 6 and 7, annotations and `orm.xml`. Each build runs a sample of them, `ELCORE_NIGHTLY=true` all. It also takes the line
+  the warning of two lists in one table says to write, puts it into the model, compiles it and writes both lists.
 - Checked too: `ValueListTablesTest`, `HierarchyDdlTest`, `DdlMigrationTest` (rows on H2 before and after each rename, there and back), `ValueObjectColumnsTest`, `PhysicalNamesTest`; written, read and written again over HTTP on H2 on the
   generated DDL, ddd and hexagonal, Java and Kotlin, annotations and `mapping: xml`, with a naming dictionary and without; the overrides alone on Hibernate 6.4, 6.6, 7.2 and 7.4; `elasticore-behavior`
   `ReferenceInValueTest`, and a value that takes over a field of every type.

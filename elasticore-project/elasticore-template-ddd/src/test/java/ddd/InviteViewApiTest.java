@@ -154,7 +154,9 @@ class InviteViewApiTest {
         graphql.document("mutation { updateFolder(input: {folderId: " + id
                         + ", cover: {title: \"t3\", code: \"C-3\"}}) { folderId } }")
                 .execute()
-                .path("updateFolder.folderId").entity(Long.class).isEqualTo(id);
+                .path("updateFolder.folderId")
+                .entity(Long.class)
+                .isEqualTo(id);
         assertThat(cover(id)).containsEntry("TITLE", "t3").containsEntry("CODE", "C-1").containsEntry("APPROVED_BY", null);
 
         long bare = send(post(folders), json.createObjectNode().put("name", "g")).path("folderId").asLong();

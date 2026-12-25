@@ -35,7 +35,8 @@ class StoredInTables implements Stored {
     @Override
     public void set(String table, String keyField, Object key, String part, Object value) {
         int rows = jdbc.update(
-                "UPDATE " + names.table(table) + " SET " + part.replace('.', '_') + " = ? WHERE " + names.column(table, keyField) + " = ?",
+                "UPDATE " + names.table(table) + " SET " + part.replace('.', '_') + " = ? WHERE "
+                        + names.column(table, keyField) + " = ?",
                 value,
                 key);
         if (rows != 1) throw new AssertionError(rows + " rows of " + table + " for " + key);

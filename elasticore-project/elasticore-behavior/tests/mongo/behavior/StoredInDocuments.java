@@ -39,18 +39,22 @@ class StoredInDocuments implements Stored {
 
     @Override
     public void makeIndexes(String table) {
-        MappingContext<? extends MongoPersistentEntity<?>, MongoPersistentProperty> context = mongo.getConverter().getMappingContext();
+        MappingContext<? extends MongoPersistentEntity<?>, MongoPersistentProperty> context =
+                mongo.getConverter().getMappingContext();
         IndexResolver resolver = IndexResolver.create(context);
         for (MongoPersistentEntity<?> entity : context.getPersistentEntities()) {
             if (!entity.isAnnotationPresent(org.springframework.data.mongodb.core.mapping.Document.class)) continue;
             if (!entity.getCollection().equals(table)) continue;
-            for (IndexDefinition index : resolver.resolveIndexFor(entity.getTypeInformation())) mongo.indexOps(table).createIndex(index);
+            for (IndexDefinition index : resolver.resolveIndexFor(entity.getTypeInformation()))
+                mongo.indexOps(table).createIndex(index);
         }
     }
 
     @Override
     public void set(String table, String keyField, Object key, String part, Object value) {
-        long rows = mongo.getCollection(table).updateOne(Filters.eq("_id", key), Updates.set(part, value)).getMatchedCount();
+        long rows = mongo.getCollection(table)
+                .updateOne(Filters.eq("_id", key), Updates.set(part, value))
+                .getMatchedCount();
         if (rows != 1) throw new AssertionError(rows + " documents of " + table + " for " + key);
     }
 

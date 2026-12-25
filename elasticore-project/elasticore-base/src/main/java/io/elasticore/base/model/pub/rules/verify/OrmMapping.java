@@ -674,7 +674,8 @@ final class OrmMapping {
             for (String item : splitTop(v.substring(1, v.length() - 1))) list.add(value(item, imports, pkg));
             return list;
         }
-        if (v.startsWith("@") || v.matches("^[A-Z][\\w.]*\\(.*")) {
+        // Kotlin writes one inside another without the @, by its name or with the package.
+        if (v.startsWith("@") || v.matches("^(?:[a-z_]\\w*\\.)*[A-Z][\\w.]*\\(.*")) {
             List<Anno> nested = new ArrayList<Anno>();
             parseAnnotations(v.startsWith("@") ? v : "@" + v, nested, imports, pkg);
             return nested.isEmpty() ? v : nested.get(0);

@@ -1397,7 +1397,13 @@ public final class JpaSchemaReader {
         }
         listsRead.put(
                 c.simple + "." + held.path,
-                new ListTables.Read(name, owner.name, new ArrayList<String>(pk), other, target.simple));
+                new ListTables.Read(
+                        name,
+                        jt != null && jt.arg("name") != null,
+                        owner.name,
+                        new ArrayList<String>(pk),
+                        other,
+                        target.simple));
         if (!other.isEmpty() && !inOtherTablesToo(target)) {
             t.foreignKey(new Table.ForeignKey(
                     Table.constraintName("fk_", name, f.name), other, tableName(target), namesOf(targetKeys)));
@@ -1645,7 +1651,13 @@ public final class JpaSchemaReader {
         List<String> key = new ArrayList<String>();
         listsRead.put(
                 c.simple + "." + at + f.name,
-                new ListTables.Read(name, owner.name, key, Collections.<String>emptyList(), null));
+                new ListTables.Read(
+                        name,
+                        ct != null && ct.arg("name") != null,
+                        owner.name,
+                        key,
+                        Collections.<String>emptyList(),
+                        null));
         List<Mapped> ownerKeys = keyColumns(c);
         Object jc = ct == null ? null : ct.arg("joinColumns");
         List<?> joinColumns = list(jc);

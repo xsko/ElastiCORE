@@ -481,8 +481,17 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   they had (`frame_roles`) refused rows by its two foreign keys. The next migration has the statements that copy its rows, as a comment to review.
 - That table is called otherwise as soon as a second entity extends the class, or the value has a second place: the migration of that build renames it, with its columns
   and keys, and the rows stay the first one's. Without migrations the build says once which table to rename; do it before the new code runs.
-- Two lists of one entity that you put in one table (`@jpa:JoinTable` with the same name on `tags` and `sorted`): it builds as before, with a new
-  DSL warning, for each writes the rows of the other again with every save. Give one a condition (`@jpa:SQLJoinTableRestriction`) or a table of its own.
+- Two lists that you put in one table (`@jpa:JoinTable` with the same name on `tags` and `sorted`): it builds as before, with a new DSL warning that says what to write.
+  - With the same columns (`joinColumns`, `inverseJoinColumns`) a change of the one deletes the rows of the other or writes them again. Give one a condition,
+    `@jpa:org.hibernate.annotations.SQLJoinTableRestriction("tag_id > 100")` (`SQLRestriction` for a list of values; the package has to be there), or a table of its own.
+  - With a column each (`tags_tag_id`, `sorted_tag_id`, as JPA names them), or as lists of two entities, no row can be stored in either, for the generated DDL has both columns
+    `NOT NULL`; it was so before. Give one a table of its own. In a table you made yourself, whose columns take `NULL`, they work as they did.
+- Two lists whose tables get one name by themselves (`homeItems` in `Store` and `items` in `StoreHome`, both `store_home_items`): the build stops. No row could be
+  stored in such a table. Name it on the list the message says, `@jpa:JoinTable(name="home_items")`. The next migration makes that table, and has two `DROP COLUMN`
+  of the old one as comments to review: take the comment signs off, for its columns are `NOT NULL` and the other list takes no row before they are gone.
+- Kotlin: the columns you gave a list's table with the package, `joinColumns=[jakarta.persistence.JoinColumn(name="store_id")]`, are in the project DDL, which had JPA's (`store_store_id`).
+  The next migration adds them, and has the `DROP COLUMN` of the old two as comments to review: take the comment signs off, for they are `NOT NULL` and refuse every row before they are gone.
+  Where you had corrected the table yourself, take those statements out.
 - An entity others extend under `TABLE_PER_CLASS`: the next migration drops the foreign keys of its lists and of the relations to it. They pointed at its own table
   alone, and refused a list or a reference of an entity below it.
 - An update keeps a `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly` or `@noinput` part of a value object the DTO holds itself (ddd, hexagonal,

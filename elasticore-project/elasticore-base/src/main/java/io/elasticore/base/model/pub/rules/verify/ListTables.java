@@ -30,18 +30,20 @@ final class ListTables {
     private ListTables() {}
 
     /**
-     * A list as the classes have it: its table and that of the entity, the columns of the entity's key in it, and those of
-     * the other end with the entity there - none for a list of values.
+     * A list as the classes have it: its table, whether an annotation names it or JPA does, the table of the entity, the
+     * columns of the entity's key in it, and those of the other end with the entity there - none for a list of values.
      */
     static final class Read {
         final String table;
+        final boolean said;
         final String owner;
         final List<String> key;
         final List<String> other;
         final String target;
 
-        Read(String table, String owner, List<String> key, List<String> other, String target) {
+        Read(String table, boolean said, String owner, List<String> key, List<String> other, String target) {
             this.table = table;
+            this.said = said;
             this.owner = owner;
             this.key = key;
             this.other = other;
@@ -51,6 +53,15 @@ final class ListTables {
         /** Whether the two are the same columns seen from their two ends, one_id to other_id and other_id to one_id. */
         boolean theOtherWayRoundOf(Read that) {
             return !other.isEmpty() && !key.equals(other) && key.equals(that.other) && other.equals(that.key);
+        }
+
+        /** The columns of the other's a row of this list leaves empty, each NOT NULL; the column of a value is not. */
+        List<String> leavesOut(Read that) {
+            List<String> out = new ArrayList<String>(that.key);
+            out.addAll(that.other);
+            out.removeAll(key);
+            out.removeAll(other);
+            return out;
         }
     }
 
@@ -112,9 +123,9 @@ final class ListTables {
      * it. Where the names the generator gives bring two lists together the build stops: nobody asked for it. Where the
      * model names the table itself, as {@code @jpa:JoinTable} does, it goes on and says so, for that built before.
      *
-     * <p>Two lists are apart where a condition tells their rows apart, where they are one relation seen from its two ends,
-     * as friends and friendOf are, where the one is the other, of an entity further down, and where the rows of two
-     * entities lie in one table.
+     * <p>Two lists are apart where they are one relation seen from its two ends, as friends and friendOf are, where the one
+     * is the other, of an entity further down, and where the rows of two entities lie in one table. A condition tells their
+     * rows apart, if a row of each can be stored at all.
      *
      * @param written the models of this run: another's classes are not its to refuse
      */
@@ -168,13 +179,10 @@ final class ListTables {
             boolean taken = one.substring(of.length()).equals(other.substring(beside.length()));
             if (above ? taken : a.owner.equals(b.owner)) return true;
         }
-        if (a.theOtherWayRoundOf(b) && isAbove(a.target, beside, entities) && isAbove(b.target, of, entities))
-            return true;
-        return Declared.of(one, entities).says(CONDITION)
-                || Declared.of(other, entities).says(CONDITION);
+        return a.theOtherWayRoundOf(b) && isAbove(a.target, beside, entities) && isAbove(b.target, of, entities);
     }
 
-    /** Two lists in one table: where the model asked for it, a warning if they have the same rows; else the build stops. */
+    /** Two lists in one table: where the model asked for it, a warning of what comes of it; else the build stops. */
     private static void refuse(String one, String other, Map<String, Read> lists, Map<String, Entity> entities) {
         Read a = lists.get(one);
         Read b = lists.get(other);
@@ -182,28 +190,78 @@ final class ListTables {
         boolean sameEntity = entity.equals(entityOf(one));
         Declared first = Declared.of(one, entities);
         Declared second = Declared.of(other, entities);
+        String noRow = noRow(one, a, other, b);
+        boolean condition = first.says(CONDITION) || second.says(CONDITION);
+        if (condition && noRow == null) return;
         String domain = SpecFactory.domainClassNameOf(
                 SpecFactory.modelOf(entity), entities.get(entity).getIdentity().getDomainId());
         // One list of a value held twice is one name, for two places.
         boolean twoLists = !sameEntity || !first.isTheFieldOf(second);
-        boolean asked = (first.says(TABLE) || second.says(TABLE)) && first.named() && second.named();
-        if (twoLists && asked) {
-            // Each by its own key: a row of the one has none of the other.
-            if (!a.key.equals(b.key) && !a.theOtherWayRoundOf(b)) return;
-            SourceCode.dslWarnOnce(String.format(
-                    "[%s] %s and %s are the same rows of table %s: give one a @jpa:%s or a table of its own",
-                    domain, one, other, b.table, b.other.isEmpty() ? "SQLRestriction" : "SQLJoinTableRestriction"));
+        boolean asked = (first.says(TABLE) || second.says(TABLE)) && first.knows(a) && second.knows(b);
+        String own = aTableOfItsOwn(one, first, other, second, lists);
+        if (condition || (twoLists && asked)) {
+            // A row of each names a row of this entity and one of the target: with the same columns one table does.
+            boolean alike = sameEntity && a.target != null && a.target.equals(b.target);
+            SourceCode.dslWarnOnce(
+                    noRow == null
+                            ? String.format(
+                                    "[%s] %s and %s are the same rows of table %s: give one a"
+                                            + " @jpa:org.hibernate.annotations.%s(\"...\") or a table of its own",
+                                    domain,
+                                    one,
+                                    other,
+                                    b.table,
+                                    b.other.isEmpty() ? "SQLRestriction" : "SQLJoinTableRestriction")
+                            : String.format(
+                                    "[%s] %s and %s both write table %s, and %s. %s%s",
+                                    domain,
+                                    one,
+                                    other,
+                                    b.table,
+                                    noRow,
+                                    own,
+                                    alike ? ", or both the same columns (joinColumns, inverseJoinColumns)" : ""));
             return;
         }
         ModelCheck.fail(String.format(
-                "[%s] %s: %s is in the table %s, and so is %s - each would read the rows of the other and write them again"
-                        + " with every save. Hold the list on %s itself, or give each place a value type of its own.",
+                "[%s] %s: %s is in the table %s, and so is %s - %s. %s.",
                 domain,
                 entity,
                 other.substring(entity.length() + 1),
                 b.table,
                 sameEntity ? one.substring(entity.length() + 1) : one,
-                entity));
+                noRow == null ? "each would read the rows of the other and write them again with every save" : noRow,
+                own));
+    }
+
+    /** What keeps a row out of the one list or of both: a column of the other's it leaves empty. Null where nothing does. */
+    private static String noRow(String one, Read a, String other, Read b) {
+        List<String> ofTheFirst = b.leavesOut(a);
+        List<String> ofTheSecond = a.leavesOut(b);
+        if (ofTheFirst.isEmpty() && ofTheSecond.isEmpty()) return null;
+        boolean both = !ofTheFirst.isEmpty() && !ofTheSecond.isEmpty();
+        List<String> columns = new ArrayList<String>(ofTheFirst);
+        columns.addAll(ofTheSecond);
+        return (both ? "each" : ofTheFirst.isEmpty() ? one : other)
+                + " leaves out a column of the other that is NOT NULL (" + String.join(", ", columns)
+                + "), so no row can be stored in " + (both ? "either" : "it");
+    }
+
+    /** What to write: on the list an entity declares itself, for elsewhere the name is every place's, or on the one named. */
+    private static String aTableOfItsOwn(
+            String one, Declared first, String other, Declared second, Map<String, Read> lists) {
+        String named = second.isTheEntitys() ? other : first.isTheEntitys() ? one : null;
+        if (named == null && !first.isTheFieldOf(second))
+            named = second.says(TABLE) ? other : first.says(TABLE) ? one : null;
+        if (named == null) {
+            return "Hold the list on " + entityOf(other) + " itself, "
+                    + (first.inAValue || second.inAValue
+                            ? "or give each place a value type of its own"
+                            : "in a table of its own");
+        }
+        return String.format(
+                "Give %s a table of its own: @jpa:%s(name=\"...\")",
+                named, lists.get(named).other.isEmpty() ? "CollectionTable" : "JoinTable");
     }
 
     /** Whether the one is the other or a class above it: a list it takes over is the same one, in the same table. */
@@ -275,11 +333,16 @@ final class ListTables {
         }
 
         /**
-         * Whether the model knows the table's name: it says it, or the list is the entity's own, whose table has the name
-         * JPA gives it. That of a value or of an @abstract class is the generator's to choose (ValueLists).
+         * Whether the model knows the table's name: it says it, or the table has the name JPA gives it, as in every
+         * release. The one a further place of a value or of an @abstract class has is the generator's (ValueLists).
          */
-        boolean named() {
-            return says(TABLE) || (field != null && !inAValue && !SpecFactory.isFrame(by));
+        boolean knows(Read list) {
+            return says(TABLE) || isTheEntitys() || !list.said;
+        }
+
+        /** Whether an entity declares it itself: no other place takes over what is said on it. */
+        boolean isTheEntitys() {
+            return field != null && !inAValue && !SpecFactory.isFrame(by);
         }
     }
 

@@ -481,8 +481,17 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   (`frame_roles`)에 걸린 외래 키 두 개가 행을 거절했습니다. 다음 마이그레이션에 그 행을 복사하는 문장이 검토할 주석으로 들어갑니다.
 - 두 번째 엔티티가 그 클래스를 상속하거나 값에 두 번째 자리가 생기면 그때부터 테이블 이름이 바뀝니다. 그 빌드의 마이그레이션이 테이블과 컬럼, 키의 이름을 바꾸고
   행은 원래 엔티티의 것으로 남습니다. 마이그레이션이 없으면 빌드가 바꿀 테이블을 한 번 알려 주니, 새 코드를 실행하기 전에 바꾸세요.
-- 한 엔티티의 두 목록을 직접 같은 테이블에 둔 경우(`tags` 와 `sorted` 에 같은 이름의 `@jpa:JoinTable`): 전과 같이 빌드되고, 저장할 때마다
-  서로의 행을 다시 쓴다는 DSL 경고가 새로 나옵니다. 한쪽에 조건(`@jpa:SQLJoinTableRestriction`)을 주거나 테이블을 따로 주세요.
+- 두 목록을 직접 같은 테이블에 둔 경우(`tags` 와 `sorted` 에 같은 이름의 `@jpa:JoinTable`): 전과 같이 빌드되고, 무엇을 쓸지 알려 주는 DSL 경고가 새로 나옵니다.
+  - 컬럼까지 같으면(`joinColumns`, `inverseJoinColumns`) 한쪽을 바꿀 때 다른 쪽의 행이 지워지거나 다시 쓰입니다. 한쪽에 조건
+    `@jpa:org.hibernate.annotations.SQLJoinTableRestriction("tag_id > 100")` 을 주거나(값의 목록은 `SQLRestriction`. 패키지 이름까지 써야 합니다) 테이블을 따로 주세요.
+  - 컬럼이 서로 다르거나(`tags_tag_id`, `sorted_tag_id`. JPA 가 정하는 이름) 두 엔티티의 목록이면 어느 쪽에도 행을 저장할 수 없습니다. 생성된 DDL 에서 두 컬럼이 모두
+    `NOT NULL` 이기 때문이고, 전에도 그랬습니다. 한쪽에 테이블을 따로 주세요. 직접 만든 테이블이고 컬럼이 `NULL` 을 받으면 전처럼 동작합니다.
+- 이름을 정하지 않았는데 두 목록의 테이블 이름이 같아지는 경우(`Store` 의 `homeItems` 와 `StoreHome` 의 `items`, 둘 다 `store_home_items`): 빌드가 멈춥니다.
+  이런 테이블에는 행을 저장할 수 없었습니다. 메시지가 알려 주는 목록에 `@jpa:JoinTable(name="home_items")` 처럼 이름을 주세요. 다음 마이그레이션이 그 테이블을 만들고,
+  전 테이블의 `DROP COLUMN` 두 개를 검토할 주석으로 남깁니다. 주석을 풀어 실행하세요. 두 컬럼이 `NOT NULL` 이라, 지우기 전에는 남은 목록에도 행이 들어가지 않습니다.
+- Kotlin: 목록의 테이블에 패키지까지 적어 준 컬럼(`joinColumns=[jakarta.persistence.JoinColumn(name="store_id")]`)이 프로젝트 DDL 에 들어갑니다. 전에는 JPA 의 이름(`store_store_id`)이 들어갔습니다.
+  다음 마이그레이션이 이 컬럼을 추가하고, 전 컬럼 두 개의 `DROP COLUMN` 을 검토할 주석으로 남깁니다. 주석을 풀어 실행하세요. 전 컬럼이 `NOT NULL` 이라, 지우기 전에는 행이 들어가지 않습니다.
+  테이블을 이미 직접 고쳤다면 이 문장들을 빼세요.
 - 다른 엔티티가 `TABLE_PER_CLASS` 로 상속하는 엔티티: 다음 마이그레이션이 이 엔티티의 목록에 걸린 외래 키와 이 엔티티를 가리키는 외래 키를 삭제합니다.
   이 키는 상위 엔티티의 테이블만 가리켜서, 하위 엔티티의 목록과 참조를 거절했습니다.
 - DTO 가 그대로 담는 값 객체(ddd, hexagonal, MyBatis, MongoDB)의 `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly`, `@noinput` 부분은 수정해도

@@ -98,7 +98,10 @@ class EveryMarkTest extends Behavior {
      */
     private static boolean updates(String field, Place place) {
         boolean columns = membersAreRows() && !place.inAListOfValues();
-        return says(columns ? field : field.length() > 2 ? field.replace("fx", "") : field.replace("fx", "pl"), place.whole()).updated();
+        return says(
+                        columns ? field : field.length() > 2 ? field.replace("fx", "") : field.replace("fx", "pl"),
+                        place.whole())
+                .updated();
     }
 
     /** Whether an answer shows the field, and everywhere as it is. */
@@ -137,7 +140,8 @@ class EveryMarkTest extends Behavior {
                 continue;
             }
             boolean list = i + 1 < path.length && path[i + 1] instanceof Integer;
-            at = ((Map<String, Object>) at).computeIfAbsent((String) path[i], k -> list ? new ArrayList<>(List.of(of())) : of());
+            at = ((Map<String, Object>) at)
+                    .computeIfAbsent((String) path[i], k -> list ? new ArrayList<>(List.of(of())) : of());
         }
         return (Map<String, Object>) at;
     }
@@ -163,7 +167,8 @@ class EveryMarkTest extends Behavior {
 
     private static String camel(String column) {
         StringBuilder out = new StringBuilder();
-        for (String p : column.split("_")) out.append(out.length() == 0 ? p : Character.toUpperCase(p.charAt(0)) + p.substring(1));
+        for (String p : column.split("_"))
+            out.append(out.length() == 0 ? p : Character.toUpperCase(p.charAt(0)) + p.substring(1));
         return out.toString();
     }
 
@@ -226,7 +231,8 @@ class EveryMarkTest extends Behavior {
             for (String field : FIELDS) {
                 String at = place + " " + field;
                 boolean set = says(field, place.whole()).created();
-                if (set != sent.get(at).equals(created.get(at))) wrong.add("a create " + (set ? "loses " : "stores ") + at + ": " + created.get(at));
+                if (set != sent.get(at).equals(created.get(at)))
+                    wrong.add("a create " + (set ? "loses " : "stores ") + at + ": " + created.get(at));
                 if (set) continue;
                 // What the server sets, as code of the application would.
                 String value = "010-" + (++number) + "-" + (7000 + number % 1000);
@@ -244,17 +250,20 @@ class EveryMarkTest extends Behavior {
         }
         assertThat(found).as("the row in its search").isNotNull();
         shown(rows, found, true, now, wrong, "a search");
-        String file = send(VISITOR, "POST", rows.path() + "/export", of()).is(200).text();
+        String file =
+                send(VISITOR, "POST", rows.path() + "/export", of()).is(200).text();
         now.forEach((at, value) -> {
             Shown how = says(at.substring(at.lastIndexOf(' ') + 1), true).shown();
-            if (how != Shown.AS_IT_IS && file.contains((String) value)) wrong.add("the export has " + at + ": " + value);
+            if (how != Shown.AS_IT_IS && file.contains((String) value))
+                wrong.add("the export has " + at + ": " + value);
         });
         assertThat(wrong).isEmpty();
 
         // Sent back as it was read, nothing changes.
         put(VISITOR, rows.path(), sentBack(read, "name", "every mark")).is(200);
         assertThat(rows.stored()).isEqualTo(now);
-        put(VISITOR, rows.path() + "/batch", list(sentBack(read, "name", "every mark"))).is(200);
+        put(VISITOR, rows.path() + "/batch", list(sentBack(read, "name", "every mark")))
+                .is(200);
         assertThat(rows.stored()).isEqualTo(now);
 
         // With other values in every field, what the marks let through does, and no more.
@@ -268,14 +277,16 @@ class EveryMarkTest extends Behavior {
                 boolean set = updates(field, place);
                 Object expected = set ? forged.get(at) : now.get(at);
                 if (!expected.equals(after.get(at))) {
-                    wrong.add("an update " + (set ? "loses " : "writes ") + at + ": " + now.get(at) + " -> " + after.get(at));
+                    wrong.add("an update " + (set ? "loses " : "writes ") + at + ": " + now.get(at) + " -> "
+                            + after.get(at));
                 }
             }
         }
         assertThat(wrong).isEmpty();
     }
 
-    private void shown(Rows rows, JsonNode answer, boolean inAList, Map<String, Object> stored, List<String> wrong, String by) {
+    private void shown(
+            Rows rows, JsonNode answer, boolean inAList, Map<String, Object> stored, List<String> wrong, String by) {
         for (Place place : rows.places) {
             JsonNode at = answer;
             for (Object p : place.path()) at = p instanceof Integer index ? at.path(index) : at.path((String) p);
@@ -284,9 +295,14 @@ class EveryMarkTest extends Behavior {
                 String value = (String) stored.get(name);
                 Shown how = says(field, place.whole()).shown();
                 if (how == Shown.MASKED_IN_A_LIST) how = inAList || place.inAList() ? Shown.MASKED : Shown.AS_IT_IS;
-                String expected = how == Shown.NEVER ? null : how == Shown.MASKED ? value.replaceFirst("-\\d+-", "-****-") : value;
-                String got = at.path(inJson(field)).isTextual() ? at.path(inJson(field)).asText() : null;
-                if (expected == null ? got != null : !expected.equals(got)) wrong.add(by + " shows " + name + " as " + got + " for " + expected);
+                String expected = how == Shown.NEVER
+                        ? null
+                        : how == Shown.MASKED ? value.replaceFirst("-\\d+-", "-****-") : value;
+                String got = at.path(inJson(field)).isTextual()
+                        ? at.path(inJson(field)).asText()
+                        : null;
+                if (expected == null ? got != null : !expected.equals(got))
+                    wrong.add(by + " shows " + name + " as " + got + " for " + expected);
             }
         }
     }
@@ -297,40 +313,51 @@ class EveryMarkTest extends Behavior {
     @Test
     @DisplayName("a field of the row, and a part of a value it declares or takes over from a class above")
     void onARow() {
-        everyMarkHolds(new Rows("veil", "veilId", List.of(new Place(false), new Place(WHOLE, "pane"), new Place(WHOLE, "shade"))) {
-            @Override
-            Map<String, Object> rowOf(Place place) {
-                return stored.row(table, key, id);
-            }
+        everyMarkHolds(
+                new Rows(
+                        "veil",
+                        "veilId",
+                        List.of(new Place(false), new Place(WHOLE, "pane"), new Place(WHOLE, "shade"))) {
+                    @Override
+                    Map<String, Object> rowOf(Place place) {
+                        return stored.row(table, key, id);
+                    }
 
-            @Override
-            void set(Place place, String part, Object value) {
-                stored.set(table, key, id, part, value);
-            }
-        });
+                    @Override
+                    void set(Place place, String part, Object value) {
+                        stored.set(table, key, id, part, value);
+                    }
+                });
     }
 
     @Test
     @DisplayName("the same of a member, and of a value a member holds")
     void onAMember() {
         membersAreWritten();
-        everyMarkHolds(new Rows("veil", "veilId", List.of(new Place(false, "lines", 0), new Place(WHOLE, "lines", 0, "pane"))) {
+        everyMarkHolds(
+                new Rows(
+                        "veil", "veilId", List.of(new Place(false, "lines", 0), new Place(WHOLE, "lines", 0, "pane"))) {
 
-            private long line() {
-                return get(VISITOR, path() + "/" + id).is(200).at("lines").get(0).path("lineId").asLong();
-            }
+                    private long line() {
+                        return get(VISITOR, path() + "/" + id)
+                                .is(200)
+                                .at("lines")
+                                .get(0)
+                                .path("lineId")
+                                .asLong();
+                    }
 
-            @Override
-            Map<String, Object> rowOf(Place place) {
-                return stored.memberOf(table, id, "lines", "veil_line", "lineId", line());
-            }
+                    @Override
+                    Map<String, Object> rowOf(Place place) {
+                        return stored.memberOf(table, id, "lines", "veil_line", "lineId", line());
+                    }
 
-            @Override
-            void set(Place place, String part, Object value) {
-                if (membersAreRows()) stored.set("veil_line", "lineId", line(), part, value);
-                else stored.set(table, key, id, inTheDocument(place, part), value);
-            }
-        });
+                    @Override
+                    void set(Place place, String part, Object value) {
+                        if (membersAreRows()) stored.set("veil_line", "lineId", line(), part, value);
+                        else stored.set(table, key, id, inTheDocument(place, part), value);
+                    }
+                });
     }
 
     @Test
@@ -338,18 +365,28 @@ class EveryMarkTest extends Behavior {
     void furtherIn() {
         valuesHoldValues();
         // The entries are held as DTOs in every combination; what they hold is a value again.
-        everyMarkHolds(new Rows(
-                "screen", "screenId", List.of(new Place(WHOLE, "box", "pane"), new Place(false, "slats", 0), new Place(WHOLE, "racks", 0, "bar"))) {
-            @Override
-            Map<String, Object> rowOf(Place place) {
-                return place.inAList() ? stored.valuesOf(table, key, id, (String) place.path()[0]).get(0) : stored.row(table, key, id);
-            }
+        everyMarkHolds(
+                new Rows(
+                        "screen",
+                        "screenId",
+                        List.of(
+                                new Place(WHOLE, "box", "pane"),
+                                new Place(false, "slats", 0),
+                                new Place(WHOLE, "racks", 0, "bar"))) {
+                    @Override
+                    Map<String, Object> rowOf(Place place) {
+                        return place.inAList()
+                                ? stored.valuesOf(table, key, id, (String) place.path()[0])
+                                        .get(0)
+                                : stored.row(table, key, id);
+                    }
 
-            @Override
-            void set(Place place, String part, Object value) {
-                if (place.inAList() && membersAreRows()) stored.set("screen_" + place.path()[0], "screenScreenId", id, part, value);
-                else stored.set(table, key, id, inTheDocument(place, part), value);
-            }
-        });
+                    @Override
+                    void set(Place place, String part, Object value) {
+                        if (place.inAList() && membersAreRows())
+                            stored.set("screen_" + place.path()[0], "screenScreenId", id, part, value);
+                        else stored.set(table, key, id, inTheDocument(place, part), value);
+                    }
+                });
     }
 }
