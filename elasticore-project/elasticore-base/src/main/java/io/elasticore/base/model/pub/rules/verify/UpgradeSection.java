@@ -30,6 +30,7 @@ final class UpgradeSection {
     static final String GRPC = "gRPC client: the DTO classes again";
     static final String ONE_TO_ONE = "@OneToOne(mappedBy) under JPA: the inverse column";
     static final String COLUMN = "@column on an enumeration field";
+    static final String ENUM_KEY = "A key that is an enumeration";
     static final String LIFECYCLE = "Layered states: commands and read-only fields";
     static final String NESTED = "Nested rows for the holder's readers";
     static final String EMBEDDED = "Embedded values in layered JPA DTOs";
@@ -58,6 +59,10 @@ final class UpgradeSection {
     final List<String> notices = new ArrayList<String>();
     final Map<String, String> inverseOneToOnes = new LinkedHashMap<String, String>();
     final Map<String, String> namedColumns = new LinkedHashMap<String, String>();
+
+    /** What enumKeys says of the project; null where no row is kept by the number of a constant. */
+    String enumKeys;
+
     final Map<String, String> lifecycles = new LinkedHashMap<String, String>();
     final Map<String, String> wordsSearches = new LinkedHashMap<String, String>();
     final Map<String, String> grpcClients = new LinkedHashMap<String, String>();
@@ -78,6 +83,7 @@ final class UpgradeSection {
                 || !notices.isEmpty()
                 || !inverseOneToOnes.isEmpty()
                 || !namedColumns.isEmpty()
+                || enumKeys != null
                 || !lifecycles.isEmpty()
                 || !wordsSearches.isEmpty()
                 || !grpcClients.isEmpty()
@@ -134,6 +140,8 @@ final class UpgradeSection {
                 "The columns are called as the DSL names them now - rename them in the database before the new code"
                         + " runs (a Flyway migration of `ddl { migration }` does), and in SQL you wrote yourself:",
                 renamedColumns(namedColumns));
+
+        if (enumKeys != null) b.append('\n').append(enumKeys);
 
         List<String> moves = new ArrayList<String>();
         for (Map.Entry<String, String> en : lifecycles.entrySet()) {
@@ -232,6 +240,14 @@ final class UpgradeSection {
                 .append(": contract tests (`testCode: contract`) gain cases; fewer search"
                         + " warnings under MyBatis and MongoDB.\n");
         return b.toString();
+    }
+
+    /** The columns that have the number of a constant where the new code looks for its code, and what to run. */
+    static String enumKeys(String columns, String sql) {
+        return "### " + ENUM_KEY
+                + "\n\nThe rows made before have the constant's number, and the new code finds a row by the"
+                + " code only. Run what fits your tables\nbefore it runs:\n\n- "
+                + columns.replace("; ", "\n- ") + "\n\n```sql\n" + sql + "```\n";
     }
 
     /** The columns NamedColumns recorded, a line each. */

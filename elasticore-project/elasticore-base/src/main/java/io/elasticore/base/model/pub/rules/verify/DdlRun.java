@@ -5,6 +5,7 @@ import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import io.elasticore.base.model.pub.rules.schema.EnumKeyCodes;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.SchemaDiff;
 import io.elasticore.base.model.pub.rules.schema.SchemaWriter;
@@ -133,6 +134,19 @@ final class DdlRun {
 
     void renamed(List<ColumnRename> columns) {
         this.renamed = columns;
+    }
+
+    /** What the enumerations keep for their constants (EnumKeys): a key that is one had the number of its constant before. */
+    private Map<String, List<String>> enumCodes = java.util.Collections.emptyMap();
+
+    void enumCodes(Map<String, List<String>> codes) {
+        this.enumCodes = codes;
+    }
+
+    /** The columns that hold one of these keys ({@code Topic.kind}), an enumeration, as the JPA sources have them. */
+    EnumKeyCodes enumKeys(Set<String> keys) {
+        JpaSchemaReader jpa = reader(false);
+        return EnumKeyCodes.in(jpa.schema(jpa.entityClasses()), (t, c) -> keys.contains(c.enumKey.toString()));
     }
 
     /** The sources that go with this run: no table is read off them. */
@@ -445,6 +459,7 @@ final class DdlRun {
         reader = new JpaSchemaReader()
                 .forOracle(oracle)
                 .readSettings(resources)
+                .enumCodes(enumCodes)
                 .without(going)
                 .read(roots());
         // A domain mapped in XML (mapping: xml) says it in orm.xml, which Hibernate reads too.
@@ -755,6 +770,7 @@ final class DdlRun {
             if (!columnsRead(schema, state, stateFile, g)) return;
             if (!namesKept(schema, state, stateFile, g)) return;
         }
+        schema.enumKeysAsIn(state);
         boolean baseline = baseline();
         // A history of the project's own straight in migration/ - Spring Boot's default location,
         // classpath:db/migration - is read by Flyway with the folders under it: with more than one

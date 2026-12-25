@@ -1220,6 +1220,7 @@ public final class RulesGenRunner {
             File last = new File(schemaRootOf(basePath, modulePaths), "schema.yml");
             runner.namedColumns = NamedColumns.read(allModels, last.isFile() ? readText(last) : null);
             if (!runner.namedColumns.renames().isEmpty()) runner.findHistories(loader);
+            runner.enumCodes = EnumKeys.codes(allModels);
         }
         // After the context map, which reads the model as the DSL wrote it. The naming dictionary first: the
         // identity of a reference and a blind index are kept in columns named after others. A client names no
@@ -1304,6 +1305,10 @@ public final class RulesGenRunner {
             }
             preview = new MigrationPreview();
             System.setOut(preview.tee(shown));
+        }
+        // Before a class is written: the ones there say how the keys of the rows are kept.
+        if (!typescript && captured == null) {
+            runner.keptByNumber = EnumKeys.keptByNumber(allModels, runner.enumCodes, runner::projectSources);
         }
         for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
             String domainDirName = loader.domainDirNameOf(en.getKey());
@@ -1442,6 +1447,7 @@ public final class RulesGenRunner {
                 if (!typescript || !runner.holdsServerCode()) written.addAll(loader.modelsOf(key));
         }
         runner.sayRenamedColumns(new File(schemaRootOf(basePath, modulePaths), "schema.yml"), written);
+        if (runner.succeeded()) runner.sayEnumKeys();
         final BlueprintLoader all = loader;
         final String base = basePath;
         final String modules = modulePaths;
@@ -1749,6 +1755,49 @@ public final class RulesGenRunner {
         io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] This build calls these columns otherwise - "
                 + String.join("; ", columns) + ". Rename them in the database before the new code runs, and in SQL you"
                 + " wrote yourself (elasticore-migration-guide.md, \"" + UpgradeSection.COLUMN + "\").");
+    }
+
+    /** What the enumerations keep for their constants, by name. */
+    private Map<String, List<String>> enumCodes = java.util.Collections.emptyMap();
+
+    /** The keys that hold the number of a constant in the rows there are: the class on disk was generated before 3.1. */
+    private java.util.Set<String> keptByNumber = java.util.Collections.emptySet();
+
+    /** Said by the build that gives the keys their codes, and by no later one: the classes it wrote say so. */
+    private void sayEnumKeys() {
+        io.elasticore.base.model.pub.rules.schema.EnumKeyCodes keys =
+                enumKeysToCode(java.util.Collections.<File>emptySet());
+        if (keys == null) return;
+        io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] A key that is an enumeration is kept by its code from"
+                + " this build on, and the rows made before have the constant's number - " + keys + ". No such row is"
+                + " found until it has the code: run what fits your tables before the new code runs"
+                + " (elasticore-migration-guide.md, \"" + UpgradeSection.ENUM_KEY + "\").\n" + enumKeySql(keys));
+    }
+
+    private String enumKeySql(io.elasticore.base.model.pub.rules.schema.EnumKeyCodes keys) {
+        return EnumKeys.statements(keys, EnumKeys.databases(ddlParts), projectDdl().oracleVersion);
+    }
+
+    /** The columns that hold such a key in the code of this run; null for none. {@code going}: the sources it takes away. */
+    private io.elasticore.base.model.pub.rules.schema.EnumKeyCodes enumKeysToCode(java.util.Set<File> going) {
+        if (keptByNumber.isEmpty()) return null;
+        java.nio.file.Path overlay = null;
+        try {
+            List<String> read = ddlSources();
+            if (preview != null) {
+                overlay = java.nio.file.Files.createTempDirectory("elcore-keys");
+                read = overlaySources(read, overlay.toFile(), going);
+            }
+            DdlRun run = new DdlRun(ddlParts, projectRoot, read, null);
+            run.enumCodes(enumCodes);
+            run.without(going);
+            io.elasticore.base.model.pub.rules.schema.EnumKeyCodes keys = run.enumKeys(keptByNumber);
+            return keys.isEmpty() ? null : keys;
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } finally {
+            deleteTree(overlay);
+        }
     }
 
     /** Whether the server's code is generated into this project, and not a client of it alone. */
@@ -3799,16 +3848,13 @@ public final class RulesGenRunner {
         boolean erd = Boolean.getBoolean(io.elasticore.base.model.pub.rules.schema.DdlConfig.ERD);
         boolean squash = Boolean.getBoolean(io.elasticore.base.model.pub.rules.schema.DdlConfig.SQUASH);
         if (!any && !indexed && !squash) return;
-        java.util.Set<String> sources = new java.util.LinkedHashSet<String>();
-        sources.add(projectRoot);
-        if (moduleRoots != null) sources.addAll(moduleRoots.values());
-        for (DdlRun.Part p : ddlParts) sources.add(p.root);
+        List<String> sources = ddlSources();
         final Map<String, String> savedModules = packageModuleMap;
         final String savedRoot = domainRoot;
         final File savedDir = domainDir;
         List<DdlRun.Part> parts = erd || squash ? ddlParts : withTheirHistories(ddlParts);
         // elcoreValidate wrote no source: the tables are read off the sources as the run would leave them.
-        List<String> read = new ArrayList<String>(sources);
+        List<String> read = sources;
         java.nio.file.Path overlay = null;
         if (preview != null) {
             try {
@@ -3848,6 +3894,7 @@ public final class RulesGenRunner {
         });
         run.names(physicalNames);
         if (namedColumns != null) run.renamed(namedColumns.renames());
+        run.enumCodes(enumCodes);
         run.without(going);
         run.leftOut(leftOut());
         // In the build directory; elcoreValidate and the migration check write none.
@@ -3901,6 +3948,15 @@ public final class RulesGenRunner {
             out.add(root.equals(p.root) ? p : p.at(root));
         }
         return out;
+    }
+
+    /** The roots whose sources the tables are read off. */
+    private List<String> ddlSources() {
+        java.util.Set<String> sources = new java.util.LinkedHashSet<String>();
+        sources.add(projectRoot);
+        if (moduleRoots != null) sources.addAll(moduleRoots.values());
+        for (DdlRun.Part p : ddlParts) sources.add(p.root);
+        return new ArrayList<String>(sources);
     }
 
     /** The migrations elcoreValidate found the build would write. */
@@ -7708,7 +7764,9 @@ public final class RulesGenRunner {
         }
         boolean generated = runner.succeeded();
         int notesOfTheGeneration = runner.notes.size();
+        io.elasticore.base.model.pub.rules.schema.EnumKeyCodes keys = null;
         if (generated && modelChecked) {
+            keys = runner.enumKeysToCode(runner.goingSources());
             runner.removeStale();
             runner.removeStaleMerged();
             runner.ddlNotRun = true;
@@ -7748,9 +7806,12 @@ public final class RulesGenRunner {
                         + " in the database before it runs, and in SQL you wrote yourself (" + UpgradeSection.GUIDE
                         + ", \"" + UpgradeSection.COLUMN + "\") - " + String.join("; ", columns) + ".");
             }
+            if (keys != null) preview.upgrade("\n" + UpgradeSection.enumKeys(keys.toString(), runner.enumKeySql(keys)));
         } else {
             try {
-                preview.upgrade(runner.upgradeSection(basePath, warned, notices).render());
+                UpgradeSection section = runner.upgradeSection(basePath, warned, notices);
+                if (keys != null) section.enumKeys = UpgradeSection.enumKeys(keys.toString(), runner.enumKeySql(keys));
+                preview.upgrade(section.render());
             } catch (RuntimeException | StackOverflowError e) {
                 preview.upgrade("\n## " + UpgradeSection.HEADING + "\n\nCould not be listed (" + e + "); see "
                         + UpgradeSection.GUIDE + ".\n");

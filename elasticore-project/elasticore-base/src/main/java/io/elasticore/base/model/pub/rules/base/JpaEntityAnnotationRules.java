@@ -201,8 +201,8 @@ public class JpaEntityAnnotationRules implements CodeRules {
     /**
      * Whether a line of the DSL's goes to the class of a split entity that has the table. @Inheritance does: on the
      * mapped superclass Hibernate 6.5 and later do not start, and 6.4 read it there. A discriminator is read there by
-     * none, and a project that runs has its rows told apart without it: it goes along only where the hierarchy says
-     * @Inheritance as well, and stays where it was in any other (discriminatorsNotRead says so).
+     * none, and a project that runs has its rows told apart without it: it goes along only where the hierarchy also says
+     * {@code @Inheritance}, and stays where it was in any other (discriminatorsNotRead says so).
      */
     private static boolean belongsToTheTable(EntitySpec e, String line) {
         return INHERITANCE.matcher(line).find()

@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.stream.Stream;
 
 /** A project of one domain, "crm", generated whole from a model in a folder of its own: for a test to read what was written. */
@@ -41,11 +42,14 @@ final class GeneratedProject implements AutoCloseable {
     final String log;
     final List<String> failures;
 
-    private final File project;
+    final File project;
+    private final String architecture;
     private final String extension;
 
-    private GeneratedProject(File project, String language, int code, String log, List<String> failures) {
+    private GeneratedProject(
+            File project, String architecture, String language, int code, String log, List<String> failures) {
         this.project = project;
+        this.architecture = architecture;
         this.extension = language.equals("kotlin") ? ".kt" : language.equals("typescript") ? ".ts" : ".java";
         this.code = code;
         this.log = log;
@@ -60,6 +64,30 @@ final class GeneratedProject implements AutoCloseable {
     static GeneratedProject of(
             String architecture, String language, String mode, String springBoot, String config, String model)
             throws Exception {
+        return run(project(mode, config, model), architecture, language, springBoot);
+    }
+
+    /** What the 2.x generator writes of it. */
+    static GeneratedProject twoX(String mode, String config, String model) throws Exception {
+        GeneratedProject p = run(
+                project(mode, config, model),
+                "layered",
+                "java",
+                "3",
+                "elasticore.rules.v3=",
+                "elasticore.rules.v2=true");
+        assertEquals(0, p.code, p.log);
+        return p;
+    }
+
+    /** The same project generated once more, with these properties besides ({@code elasticore.ddl.databases=h2}). */
+    GeneratedProject again(String... properties) throws Exception {
+        GeneratedProject p = run(project, architecture, extension.equals(".kt") ? "kotlin" : "java", "3", properties);
+        assertEquals(0, p.code, p.log);
+        return p;
+    }
+
+    private static File project(String mode, String config, String model) throws IOException {
         File project = Files.createTempDirectory("elcore-crm").toFile();
         File dir = new File(project, "src/main/resources/blueprint/crm");
         assertTrue(new File(dir, "model").mkdirs());
@@ -70,9 +98,14 @@ final class GeneratedProject implements AutoCloseable {
                         + (config.contains("  namespace:\n") ? "" : "  namespace:\n")
                         + "    base: io.acme.crm\n");
         write(new File(dir, "model/model.yml"), model);
+        return project;
+    }
 
-        String[] saved = new String[KEYS.length];
-        for (int i = 0; i < KEYS.length; i++) saved[i] = System.getProperty(KEYS[i]);
+    private static GeneratedProject run(
+            File project, String architecture, String language, String springBoot, String... properties)
+            throws Exception {
+        Properties saved = new Properties();
+        saved.putAll(System.getProperties());
         PrintStream out = System.out;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         Object[] models = models();
@@ -85,18 +118,20 @@ final class GeneratedProject implements AutoCloseable {
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
             System.setProperty(io.elasticore.base.model.pub.rules.RulesConfig.PROP_SPRING_BOOT, springBoot);
+            for (String p : properties) {
+                String value = p.substring(p.indexOf('=') + 1);
+                if (value.isEmpty()) System.clearProperty(p.substring(0, p.indexOf('=')));
+                else System.setProperty(p.substring(0, p.indexOf('=')), value);
+            }
             SourceCode.resetWarnings();
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
             int code = RulesGenRunner.run(new String[0]);
             List<String> failures = ModelCheck.failures();
             String log = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-            return new GeneratedProject(project, language, code, log, failures);
+            return new GeneratedProject(project, architecture, language, code, log, failures);
         } finally {
             System.setOut(out);
-            for (int i = 0; i < KEYS.length; i++) {
-                if (saved[i] == null) System.clearProperty(KEYS[i]);
-                else System.setProperty(KEYS[i], saved[i]);
-            }
+            System.setProperties(saved);
             ModelCheck.reset();
             restore(models);
         }

@@ -210,6 +210,8 @@ public final class SchemaDiff {
             }
         }
 
+        if (!before.enumKeys()) enumKeys(before, after, out);
+
         for (Table t : before.tables()) {
             if (after.table(t.name) != null) continue;
             Change c = new Change("table " + t.name + " is no longer in the model - drop it once its rows are not needed", false);
@@ -222,6 +224,22 @@ public final class SchemaDiff {
             if (!kept) out.add(new Change("sequence " + s.name + " is no longer used - drop it by hand", false));
         }
         return out;
+    }
+
+    /** The rows keyed by an enumeration that are there from before 3.1: the schema shows nothing of it (EnumKeyCodes). */
+    private static void enumKeys(final Schema before, Schema after, List<Change> out) {
+        EnumKeyCodes keys = EnumKeyCodes.in(after, (t, c) -> {
+            Column had =
+                    before.table(t.name) == null ? null : before.table(t.name).column(c.name);
+            return had != null && had.type == c.type;
+        });
+        if (keys.isEmpty() || keys.numbersInPlace(Database.H2).isEmpty()) return;
+        Change ch = new Change(
+                keys + " - a key that is an enumeration held " + EnumKeyCodes.SAID
+                        + ": the rows made before have to take it" + (keys.onceOnly() ? ", once only" : ""),
+                false);
+        for (Database db : Database.values()) for (String s : keys.numbersInPlace(db)) ch.sql(db, s);
+        out.add(ch);
     }
 
     private static boolean uniqueBy(Table t, List<String> columns) {

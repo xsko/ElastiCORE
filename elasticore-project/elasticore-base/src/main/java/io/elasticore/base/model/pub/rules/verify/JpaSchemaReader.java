@@ -13,6 +13,7 @@ import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AnnotationExpr;
 import io.elasticore.base.model.pub.rules.schema.Column;
 import io.elasticore.base.model.pub.rules.schema.ColumnType;
+import io.elasticore.base.model.pub.rules.schema.EnumKeyCodes;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.Table;
 
@@ -82,6 +83,14 @@ public final class JpaSchemaReader {
         return this;
     }
 
+    /** What is kept for the constants of an enumeration, by its name (EnumKeys). */
+    private Map<String, List<String>> enumCodes = Collections.emptyMap();
+
+    JpaSchemaReader enumCodes(Map<String, List<String>> codes) {
+        this.enumCodes = codes;
+        return this;
+    }
+
     /** Envers' names, which an application may change (org.hibernate.envers.audit_table_suffix ...). */
     private String auditPrefix = "";
     private String auditSuffix = "_aud";
@@ -128,6 +137,7 @@ public final class JpaSchemaReader {
         String superName;
         String kind;
         boolean isAbstract;
+        boolean kotlin;
         final List<OrmMapping.Anno> annos = new ArrayList<OrmMapping.Anno>();
         final List<JField> fields = new ArrayList<JField>();
         /** The column type a converter class says (AttributeConverter&lt;X, Y&gt;), when it is one, and what it converts. */
@@ -539,6 +549,7 @@ public final class JpaSchemaReader {
                     classes.put(c.fqcn, c);
                 }
                 c = new JClass();
+                c.kotlin = true;
                 c.isAbstract = t.matches(".*\\babstract\\s+class\\b.*");
                 c.simple = cm.group(2);
                 c.pkg = pkg;
@@ -755,6 +766,12 @@ public final class JpaSchemaReader {
         /** The field, of the class or of the value object it holds. */
         String field;
 
+        /** The enumeration whose code a key is kept by; null for any other column. */
+        String enumKey;
+
+        /** Whether that was so before 3.1 in a key of several fields. */
+        boolean codedInKey;
+
         Mapped of(String field) {
             this.field = field;
             return this;
@@ -786,7 +803,24 @@ public final class JpaSchemaReader {
         for (JClass x : chain) {
             for (JField f : x.fields) out.addAll(columns(x, f, "", null));
         }
-        return out;
+        return enumKeyOf(c, out);
+    }
+
+    /**
+     * Marks the key's column where the key is an enumeration with a code (EnumKeyCodes). In a key of several fields a Java
+     * class mapped by annotations had the code before.
+     */
+    private List<Mapped> enumKeyOf(JClass entity, List<Mapped> columns) {
+        int parts = 0;
+        for (Mapped m : columns) if (m.key) parts++;
+        for (int i = 0; i < columns.size(); i++) {
+            Mapped m = columns.get(i);
+            List<String> codes = m.enumKey == null ? null : enumCodes.get(m.enumKey);
+            if (codes == null || (parts > 1 && m.codedInKey)) continue;
+            Column marked = m.column.enumKey(new EnumKeyCodes.Key(entity.simple, m.field, codes));
+            columns.set(i, new Mapped(marked, true, null, null, m.attribute, m.audited).of(m.field));
+        }
+        return columns;
     }
 
     /**
@@ -810,7 +844,7 @@ public final class JpaSchemaReader {
             }
         }
         readingKeys.remove(entity);
-        return out;
+        return enumKeyOf(root, out);
     }
 
     /** The entities whose key is being read: a relation in a key has the columns of the related key. */
@@ -899,7 +933,15 @@ public final class JpaSchemaReader {
         c = c.nullable(!required).comment(comment(f));
         OrmMapping.Anno gv = f.anno("GeneratedValue");
         if (key && gv != null && String.valueOf(gv.arg("strategy")).endsWith("IDENTITY")) c = c.identity(true);
-        out.add(new Mapped(c, key, null, null, name, audited).of(f.name));
+        Mapped m = new Mapped(c, key, null, null, name, audited).of(f.name);
+        String type = simpleType(f.type);
+        String converter = key ? enumKeyConverter(f, type) : null;
+        if (converter != null) {
+            m.enumKey = type;
+            // orm.xml has a converter of its own class (OrmMapping), which the annotation names.
+            m.codedInKey = !owner.kotlin && converter.endsWith(".EntityConverter");
+        }
+        out.add(m);
         return out;
     }
 

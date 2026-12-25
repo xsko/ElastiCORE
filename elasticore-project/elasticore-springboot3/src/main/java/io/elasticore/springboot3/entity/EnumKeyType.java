@@ -32,8 +32,8 @@ public class EnumKeyType implements UserType<Enum<?>>, DynamicParameterizedType 
     @SuppressWarnings("unchecked")
     public void setParameterValues(Properties parameters) {
         Object field = parameters.get(PARAMETER_TYPE);
-        if (!(field instanceof ParameterType)) return;
-        type = (Class<Enum<?>>) (Class<?>) ((ParameterType) field).getReturnedClass();
+        if (!(field instanceof ParameterType key)) return;
+        type = (Class<Enum<?>>) (Class<?>) key.getReturnedClass();
         Class<?> found = converterOf(type, parameters.getProperty("converter"));
         try {
             converter = (AttributeConverter<Object, Object>)
@@ -42,10 +42,8 @@ public class EnumKeyType implements UserType<Enum<?>>, DynamicParameterizedType 
             throw new IllegalStateException("Cannot create " + found.getName() + " for the key " + type.getName(), e);
         }
         for (Type t : found.getGenericInterfaces()) {
-            if (!(t instanceof ParameterizedType) || ((ParameterizedType) t).getRawType() != AttributeConverter.class)
-                continue;
-            Type column = ((ParameterizedType) t).getActualTypeArguments()[1];
-            if (column instanceof Class) columnType = (Class<?>) column;
+            if (!(t instanceof ParameterizedType of) || of.getRawType() != AttributeConverter.class) continue;
+            if (of.getActualTypeArguments()[1] instanceof Class<?> column) columnType = column;
         }
     }
 
@@ -96,8 +94,7 @@ public class EnumKeyType implements UserType<Enum<?>>, DynamicParameterizedType 
     /** A column value as the converter's own type: a driver hands a number as whatever width it likes. */
     private Object read(Object raw) {
         if (columnType.isInstance(raw)) return raw;
-        if (raw instanceof Number) {
-            Number n = (Number) raw;
+        if (raw instanceof Number n) {
             if (columnType == Integer.class) return n.intValue();
             if (columnType == Long.class) return n.longValue();
             if (columnType == Short.class) return n.shortValue();

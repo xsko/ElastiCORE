@@ -35,6 +35,11 @@ public final class Column {
      * with ddl comments on; not part of how the database stores the column.
      */
     public final String comment;
+    /**
+     * Set where the column holds a key that is an enumeration - its own column, a reference's, that of a subclass's or an
+     * audit table. Only for the rows made before 3.1 (EnumKeyCodes): not part of how it is stored.
+     */
+    public final EnumKeyCodes.Key enumKey;
 
     public Column(String name, ColumnType type, int length, int precision, int scale, boolean nullable,
                   boolean identity, boolean ascii) {
@@ -65,6 +70,22 @@ public final class Column {
             boolean nativeKey,
             boolean ascii,
             String comment) {
+        this(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment, null);
+    }
+
+    private Column(
+            String name,
+            ColumnType type,
+            int length,
+            int precision,
+            int scale,
+            boolean nullable,
+            boolean identity,
+            boolean nativeKey,
+            boolean ascii,
+            String comment,
+            EnumKeyCodes.Key enumKey) {
+        this.enumKey = enumKey;
         this.comment = comment;
         this.name = name;
         this.type = type;
@@ -82,38 +103,50 @@ public final class Column {
     }
 
     public Column length(int length) {
-        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment);
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment)
+                .enumKey(enumKey);
     }
 
     public Column decimal(int precision, int scale) {
-        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment);
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment)
+                .enumKey(enumKey);
     }
 
     public Column nullable(boolean nullable) {
-        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment);
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment)
+                .enumKey(enumKey);
     }
 
     public Column identity(boolean identity) {
-        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment);
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment)
+                .enumKey(enumKey);
     }
 
     /** The same column, numbered by Hibernate's native generator. */
     public Column nativeKey(boolean nativeKey) {
-        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment);
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment)
+                .enumKey(enumKey);
     }
 
     public Column ascii(boolean ascii) {
-        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment);
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment)
+                .enumKey(enumKey);
     }
 
     /** The same column, said to hold this; null for nothing said. */
     public Column comment(String comment) {
-        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment);
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment)
+                .enumKey(enumKey);
+    }
+
+    /** The same column, said to hold the key of an entity keyed by an enumeration; null for none. */
+    public Column enumKey(EnumKeyCodes.Key enumKey) {
+        return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment, enumKey);
     }
 
     /** A column of another name holding the same - a foreign key holding a key. What the key says is the key's. */
     public Column named(String other) {
-        return new Column(other, type, length, precision, scale, nullable, false, ascii);
+        return new Column(other, type, length, precision, scale, nullable, false, ascii).enumKey(enumKey);
     }
 
     /** Whether the database holds the two alike: what a migration need not change. */
