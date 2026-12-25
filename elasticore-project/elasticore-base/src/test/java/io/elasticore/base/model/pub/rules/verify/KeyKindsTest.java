@@ -187,6 +187,61 @@ public class KeyKindsTest {
     }
 
     @Test
+    @DisplayName("JPA: a key of an enumeration is kept by its code through a type, as no converter is applied to an id")
+    public void anEnumKeyIsKeptByItsCode() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                entity("Grade", "level: Level @id")
+                        + entity("Pupil", "pupilId: long @id\n      grade: Grade @ManyToOne"),
+                "  Mark:",
+                "    meta: entity @repository",
+                "    fields:",
+                "      level: Level @id",
+                "      no: int @id",
+                "  Seat:",
+                "    meta: entity @repository",
+                "    fields:",
+                "      grade: Grade @id @ManyToOne",
+                "      no: int @id",
+                "  Plain:",
+                "    meta: entity @repository",
+                "    fields:",
+                "      tone: Tone @id",
+                "      level: Level",
+                LEVELS.substring(LEVELS.indexOf("enumeration:"))
+                        + "  Tone:\n    meta: enum\n    fields:\n      label: string\n    enum:\n      LOUD: loud\n");
+        String off = "@Convert(disableConversion = true)";
+        for (String language : new String[] {"java", "kotlin"}) {
+            String type = "@org.hibernate.annotations.Type(io.elasticore.springboot3.entity.EnumKeyType"
+                    + ("java".equals(language) ? ".class)" : "::class)");
+            try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", model)) {
+                for (String file : new String[] {"Grade", "Mark", "MarkIdentity", "SeatIdentity"}) {
+                    String text = p.file(file);
+                    assertTrue(text.contains(type) && text.contains(off), language + "\n" + text);
+                    assertFalse(text.contains("EntityConverter"), language + "\n" + text);
+                }
+                // No key, and a key of an enumeration without a code: as before.
+                String plain = p.file("Plain");
+                assertFalse(plain.contains("EnumKeyType") || plain.contains(off), plain);
+                assertTrue(plain.contains("Level.EntityConverter"), plain);
+                assertFalse(p.file("Pupil").contains("EnumKeyType"), p.file("Pupil"));
+            }
+            // orm.xml has no converter for an <id>: the field keeps what it says, and a relation in a key is no <id>.
+            try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "    mapping: xml\n", model)) {
+                String grade = p.file("Grade");
+                assertTrue(grade.contains("@Id") && grade.contains(off), grade);
+                assertTrue(
+                        grade.contains("name = \"converter\", value = \"") && grade.contains(".LevelConverter\")"),
+                        grade);
+                String xml = p.named("orm.xml");
+                assertFalse(xml.contains("<id name=\"level\""), xml);
+                assertTrue(xml.contains("<many-to-one name=\"grade\" id=\"true\""), xml);
+            }
+        }
+    }
+
+    @Test
     @DisplayName(
             "MyBatis: a key of an enumeration is bound and read through its handler in every statement that names it")
     public void anEnumKeyIsBoundAndReadAsItIsKept() throws Exception {

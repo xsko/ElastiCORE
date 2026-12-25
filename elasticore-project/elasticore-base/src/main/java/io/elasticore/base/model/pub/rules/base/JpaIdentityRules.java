@@ -31,6 +31,7 @@ public class JpaIdentityRules extends JpaEntityBaseRules {
     @Rule(value = "jpa-identity-column", target = "identity", order = 30)
     void identityColumn(EntitySpec e, FieldSpec f) {
         if (!isKey(f)) return;
+        if (!ctx(e).compatible() && e.enumHasDb(e.keyTypeName(f))) keptByItsCode(e, f, e.keyTypeName(f));
         if (!ctx(e).compatible() && holdsRelation(e)) {
             // A relation is its row's key here. The columns are the entity's to say: with one @Column in this class
             // Hibernate adds a column for the relation to the entity's own.

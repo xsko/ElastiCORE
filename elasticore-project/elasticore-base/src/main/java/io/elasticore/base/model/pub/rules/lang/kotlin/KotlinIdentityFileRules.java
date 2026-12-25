@@ -50,6 +50,9 @@ public class KotlinIdentityFileRules implements CodeRules {
                 keys.add(f);
                 // The entity carries @Id; the key class only describes columns.
                 c.field(f).removeAnnotation("jakarta.persistence.Id");
+                if (e.enumHasDb(e.keyTypeName(f))) {
+                    io.elasticore.base.model.pub.rules.base.JpaEntityBaseRules.keptByItsCode(e, f, e.keyTypeName(f));
+                }
                 // A relation is its row's key here; its columns are the entity's to say (@JoinColumn).
                 if (e.isRelatedKey(f)) {
                     for (String relation : RELATION) c.field(f).removeAnnotation("jakarta.persistence." + relation);

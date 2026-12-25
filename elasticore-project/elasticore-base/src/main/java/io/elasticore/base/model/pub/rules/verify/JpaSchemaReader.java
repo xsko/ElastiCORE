@@ -283,6 +283,7 @@ public final class JpaSchemaReader {
             case "many-to-many": f.annos.add(anno("ManyToMany", "mappedBy", a.getAttribute("mapped-by"))); break;
             default: return;
         }
+        if ("true".equals(a.getAttribute("id"))) f.annos.add(anno("Id"));
         for (org.w3c.dom.Element x : children(a)) {
             switch (x.getTagName()) {
                 case "column": f.annos.add(columnAnno("Column", x)); break;
@@ -1003,12 +1004,17 @@ public final class JpaSchemaReader {
 
         OrmMapping.Anno convert = f.anno("Convert");
         boolean enumeration = enums.containsKey(type) || enums.containsKey(resolveName(owner, type));
+        String keyConverter = enumKeyConverter(f, type);
         // The values of a list say no @Convert: Hibernate applies the enumeration's own converter to them.
-        String applied = enumeration && convert == null && !f.has("Enumerated") ? appliedConverter(owner, type) : null;
+        String applied = enumeration && convert == null && keyConverter == null && !f.has("Enumerated")
+                ? appliedConverter(owner, type)
+                : null;
+        // disableConversion = true: no converter, beside the type that has one.
+        if (convert != null && convert.arg("converter") == null) convert = null;
         if (applied != null) {
             type = simpleType(applied);
-        } else if (convert != null) {
-            String conv = String.valueOf(convert.arg("converter"));
+        } else if (convert != null || keyConverter != null) {
+            String conv = convert != null ? String.valueOf(convert.arg("converter")) : keyConverter;
             String col = converterColumn(owner, conv);
             if (col != null) type = simpleType(col);
             else {
@@ -1060,6 +1066,16 @@ public final class JpaSchemaReader {
             if (c.converted.substring(c.converted.lastIndexOf('.') + 1).equals(type)) named = c.converterColumn;
         }
         return named;
+    }
+
+    /** The converter a key's @Type(EnumKeyType) goes by: the enumeration's own, or the one it names; else null. */
+    private static String enumKeyConverter(JField f, String type) {
+        OrmMapping.Anno t = f.anno("Type");
+        if (t == null || !String.valueOf(t.arg("value")).contains("EnumKeyType")) return null;
+        // Read off its text: Kotlin writes the parameter's annotation without the @.
+        java.util.regex.Matcher named =
+                java.util.regex.Pattern.compile("\"([\\w.$]+Converter)\"").matcher(t.text + " " + t.args);
+        return named.find() ? named.group(1) : type + ".EntityConverter";
     }
 
     /** The column type a converter declares (AttributeConverter&lt;X, Y&gt;): the runtime's known ones, or one read. */

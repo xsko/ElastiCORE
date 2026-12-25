@@ -5,6 +5,8 @@
   could not be found by its key's values. The project DDL left the key's column out of every table that refers to such a row, with the warning `a key that is a relation is not read`. With `@service` the code did not compile
   (`BillDTO cannot be converted to Bill`).
 - Now `LineIdentity` has `private Long bill`, or the related entity's own key class where that key has several fields, and the DDL has the tables Hibernate maps. Java and Kotlin.
+- A member keyed by its root (`bill: Bill @id @ManyToOne` beside `no: int @id`, `@aggregate(Bill)`) answered every `POST` of the root with 500; it is made, read, changed and deleted with it now.
+- With `mapping: xml` the relation is a `<many-to-one id="true">`, no `<id>`.
 - With `@service` the build stops and says what to write, as it did with `@expose`:
   `[elcore3] Shop.Line: its composite key holds the relation bill: Bill, and @service finds a row by its key's value, which a relation is not - key it by the related key's value (billId: long @id), or take @service off`.
 
