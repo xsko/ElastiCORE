@@ -302,8 +302,8 @@ final class DddMongoPorts {
         boolean objectVersion = version != null && !version.hasDslAny("primitive", "prim");
         b.add("")
                 .add("@Override")
-                .add("public Optional<%s> findById(%s %s) {", root, pk.typeName(), pk.name())
-                .add("    return repository.findById(%s)%s.map(this::loaded);", pk.name(), live)
+                .add("public Optional<%s> findById(%s %s) {", root, pk.typeName(), RuleText.keyName(e, pk))
+                .add("    return repository.findById(%s)%s.map(this::loaded);", RuleText.keyName(e, pk), live)
                 .add("}")
                 .add("")
                 .add("/**")
@@ -362,11 +362,11 @@ final class DddMongoPorts {
                 .add("}")
                 .add("")
                 .add("@Override")
-                .add("public boolean existsById(%s %s) {", pk.typeName(), pk.name());
+                .add("public boolean existsById(%s %s) {", pk.typeName(), RuleText.keyName(e, pk));
         if (deleted != null) {
-            b.add("    return repository.findById(%s)%s.isPresent();", pk.name(), live);
+            b.add("    return repository.findById(%s)%s.isPresent();", RuleText.keyName(e, pk), live);
         } else {
-            b.add("    return repository.existsById(%s);", pk.name());
+            b.add("    return repository.existsById(%s);", RuleText.keyName(e, pk));
         }
         b.add("}");
 

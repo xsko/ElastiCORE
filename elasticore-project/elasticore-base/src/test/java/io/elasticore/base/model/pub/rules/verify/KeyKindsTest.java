@@ -120,4 +120,162 @@ public class KeyKindsTest {
         return imports == 1;
     }
 
+    /** The parameter of each generated method that takes the key, by what the file is; the path and the argument beside it. */
+    @Test
+    @DisplayName("a key called as the generated methods call something of their own is a parameter with an underscore")
+    public void aKeyCalledAsTheMethodsOwn() throws Exception {
+        String[] inJava = {
+            "e",
+            "row",
+            "refused",
+            "found",
+            "entity",
+            "command",
+            "helper",
+            "repository",
+            "entityManager",
+            "mongo",
+            "service"
+        };
+        String[] inKotlin = {"entity", "command", "helper", "repository", "entityManager", "mongo", "service"};
+        for (String language : new String[] {"java", "kotlin"}) {
+            boolean kotlin = "kotlin".equals(language);
+            StringBuilder model = new StringBuilder("entity:\n");
+            java.util.List<String> names =
+                    new java.util.ArrayList<String>(java.util.Arrays.asList(kotlin ? inKotlin : inJava));
+            for (String name : names) model.append(entity(named(name), name + ": string(20) @id"));
+            // The field that holds the controller's service, and two names nothing else has.
+            model.append(entity("Lot", "lotService: string(20) @id"));
+            names.add("lotService");
+            for (String name : new String[] {"id", "key", kotlin ? "e" : "dto"})
+                model.append(entity(named(name), name + ": string(20) @id"));
+            for (String mode : MODES) {
+                for (String architecture : new String[] {"layered", "hexagonal"}) {
+                    try (GeneratedProject p = GeneratedProject.ok(
+                            architecture, language, mode, "    graphql:\n      enable: true\n", model.toString())) {
+                        for (String name : names) {
+                            String type = "lotService".equals(name) ? "Lot" : named(name);
+                            parameters(p, architecture, kotlin, type, name, name + "_", mode + " " + architecture);
+                        }
+                        for (String name : new String[] {"id", "key", kotlin ? "e" : "dto"}) {
+                            parameters(p, architecture, kotlin, named(name), name, name, mode + " " + architecture);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static String named(String key) {
+        return Character.toUpperCase(key.charAt(0)) + key.substring(1) + "Lot";
+    }
+
+    private static void parameters(
+            GeneratedProject p,
+            String architecture,
+            boolean kotlin,
+            String type,
+            String key,
+            String parameter,
+            String at)
+            throws Exception {
+        String controller = p.file(type + "Controller");
+        String path =
+                "@PathVariable(\"" + key + "\") " + (kotlin ? parameter + ": String" : "String " + parameter) + ")";
+        assertEquals(2, occurrences(controller, path), at + "\n" + controller);
+        assertTrue(controller.contains("Service.deleteById(" + parameter + ")"), at + "\n" + controller);
+        assertTrue(controller.contains("\"/{" + key + "}\""), at + "\n" + controller);
+
+        String service = p.file(type + "CoreService");
+        for (String method : new String[] {"findById(", "deleteById("}) {
+            String signature =
+                    kotlin ? "fun " + method + parameter + ": String?)" : method + "String " + parameter + ") {";
+            assertTrue(service.contains(signature), at + " " + signature + "\n" + service);
+        }
+        String graphql = p.file(type + "GraphQlController");
+        String argument = "@Argument(\"" + key + "\") @NotNull "
+                + (kotlin ? parameter + ": String" : "String " + parameter) + ")";
+        assertEquals(2, occurrences(graphql, argument), at + "\n" + graphql);
+        assertTrue(graphql.contains("service.findById(" + parameter + ")"), at + "\n" + graphql);
+        if ("layered".equals(architecture)) return;
+        for (String file : new String[] {type + "RepositoryPort", type + "RepositoryAdapter"}) {
+            String text = p.file(file);
+            for (String method : new String[] {"findById(", "existsById("}) {
+                String signature = method + (kotlin ? parameter + ": String)" : "String " + parameter + ")");
+                assertTrue(text.contains(signature), at + " " + signature + "\n" + text);
+            }
+        }
+        assertTrue(
+                p.file(type + "UseCase")
+                        .contains("findById(" + (kotlin ? parameter + ": String?)" : "String " + parameter + ")")),
+                at + "\n" + p.file(type + "UseCase"));
+    }
+
+    private static int occurrences(String text, String part) {
+        int n = 0;
+        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) n++;
+        return n;
+    }
+
+    @Test
+    @DisplayName("MyBatis: the members of a row with such a key are deleted by the same parameter")
+    public void theMembersOfARowWithSuchAKey() throws Exception {
+        String model = "entity:\n" + entity("Lot", "row: string(20) @id")
+                + "      parts: List<Part> @OneToMany(mappedBy=\"lot\") @dtype(List<PartDTO>)\n"
+                + "  Part:\n    meta: entity @aggregate(Lot) @dto\n    fields:\n      partNo: string(20) @id\n      lot: Lot @ManyToOne\n";
+        for (String language : new String[] {"java", "kotlin"}) {
+            String parameter = "kotlin".equals(language) ? "row" : "row_";
+            try (GeneratedProject p = GeneratedProject.ok("layered", language, "mybatis", "", model)) {
+                String service = p.file("LotCoreService");
+                assertTrue(service.contains(".deleteAllByLot(" + parameter + ")"), service);
+                assertEquals(1, occurrences(service, ".deleteAllBy"), service);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a command names its row by the same parameter, beside the request's own command")
+    public void aCommandOfSuchAKey() throws Exception {
+        String model =
+                "entity:\n  Job:\n    meta: entity @root @expose(20)\n    fields:\n      command: string(20) @id\n"
+                        + "      title: string(20) @editable\n      state: Level\n    states:\n      state:\n        initial: LOW\n"
+                        + "        raise: LOW -> HIGH\n    commands:\n      rename:\n        to: string(20)!\n"
+                        + LEVELS.substring(LEVELS.indexOf("enumeration:"));
+        for (String mode : MODES) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                boolean kotlin = "kotlin".equals(language);
+                String parameter = kotlin ? "command_: String" : "String command_";
+                for (String architecture : new String[] {"layered", "hexagonal"}) {
+                    boolean layered = "layered".equals(architecture);
+                    try (GeneratedProject p = GeneratedProject.ok(
+                            architecture, language, mode, "    graphql:\n      enable: true\n", model)) {
+                        String at = mode + " " + language + " " + architecture + "\n";
+                        String service = p.file("JobCoreService");
+                        assertTrue(service.contains("raise(" + parameter + ")"), at + service);
+                        assertTrue(service.contains("findById(command_)"), at + service);
+                        String controller = p.file("JobController");
+                        assertTrue(
+                                controller.contains("raise(@PathVariable(\"command\") " + parameter + ")"),
+                                at + controller);
+                        assertTrue(controller.contains("jobService.raise(command_)"), at + controller);
+                        String graphql = p.file("JobGraphQlController");
+                        assertTrue(
+                                graphql.contains("raiseJob(@Argument(\"command\") @NotNull " + parameter + ")"),
+                                at + graphql);
+                        assertTrue(graphql.contains("service.raise(command_)"), at + graphql);
+                        if (layered) continue;
+                        assertTrue(
+                                service.contains("rename(" + parameter
+                                        + (kotlin ? ", command: JobRenameCommand)" : ", JobRenameCommand command)")),
+                                at + service);
+                        assertTrue(controller.contains("jobService.rename(command_, command)"), at + controller);
+                        assertTrue(graphql.contains("service.rename(command_, command)"), at + graphql);
+                        assertTrue(
+                                p.file("JobUseCase").contains("rename(" + parameter + ", "), at + p.file("JobUseCase"));
+                    }
+                }
+            }
+        }
+    }
+
 }

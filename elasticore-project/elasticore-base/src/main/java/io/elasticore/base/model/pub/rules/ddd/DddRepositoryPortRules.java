@@ -315,7 +315,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
                         kotlin ? "fun findById(%3$s: %2$s): Optional<%1$s>" : "Optional<%1$s> findById(%2$s %3$s);",
                         root,
                         c.syntax().typeName(id.typeName()),
-                        id.name())
+                        RuleText.keyName(e, id))
                 .varLine("bodyList", "")
                 .varLine("bodyList", "/** Writes it, and answers what was written. */")
                 .varLine("bodyList", kotlin ? "fun save(%2$s: %1$s): %1$s" : "%1$s save(%1$s %2$s);", root, var)
@@ -328,7 +328,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
                         "bodyList",
                         kotlin ? "fun existsById(%2$s: %1$s): Boolean" : "boolean existsById(%1$s %2$s);",
                         c.syntax().typeName(id.typeName()),
-                        id.name());
+                        RuleText.keyName(e, id));
 
         for (Declared q : declared(e, c.syntax())) {
             if (!q.domain) continue;
@@ -394,10 +394,10 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
                     .varLine(
                             "bodyList",
                             "override fun findById(%s: %s): Optional<%s> =",
-                            id.name(),
+                            RuleText.keyName(e, id),
                             c.syntax().typeName(id.typeName()),
                             root)
-                    .varLine("bodyList", "    repository.findById(%s)", id.name())
+                    .varLine("bodyList", "    repository.findById(%s)", RuleText.keyName(e, id))
                     .varLine("bodyList", "")
                     .varLine("bodyList", "override fun save(%s: %s): %s =", var, root, root)
                     .varLine("bodyList", "    repository.save(%s)", var)
@@ -409,9 +409,9 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
                     .varLine(
                             "bodyList",
                             "override fun existsById(%s: %s): Boolean =",
-                            id.name(),
+                            RuleText.keyName(e, id),
                             c.syntax().typeName(id.typeName()))
-                    .varLine("bodyList", "    repository.existsById(%s)", id.name())
+                    .varLine("bodyList", "    repository.existsById(%s)", RuleText.keyName(e, id))
                     .varLine("bodyList", "")
                     .varLine("bodyList", "override fun findAll(): List<%s> = repository.findAll()", root)
                     .varLine("bodyList", "")
@@ -451,8 +451,8 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
                             "public Optional<%s> findById(%s %s) {",
                             root,
                             id.typeName(),
-                            id.name())
-                    .varLine("bodyList", "    return repository.findById(%s);", id.name())
+                            RuleText.keyName(e, id))
+                    .varLine("bodyList", "    return repository.findById(%s);", RuleText.keyName(e, id))
                     .varLine("bodyList", "}")
                     .varLine("bodyList", "")
                     .varLine("bodyList", "@Override")
@@ -466,8 +466,8 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
                     .varLine("bodyList", "}")
                     .varLine("bodyList", "")
                     .varLine("bodyList", "@Override")
-                    .varLine("bodyList", "public boolean existsById(%s %s) {", id.typeName(), id.name())
-                    .varLine("bodyList", "    return repository.existsById(%s);", id.name())
+                    .varLine("bodyList", "public boolean existsById(%s %s) {", id.typeName(), RuleText.keyName(e, id))
+                    .varLine("bodyList", "    return repository.existsById(%s);", RuleText.keyName(e, id))
                     .varLine("bodyList", "}");
             String[][] reads = {
                     {"List<%1$s> findAll()", "repository.findAll()"},

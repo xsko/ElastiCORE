@@ -42,4 +42,32 @@ public class FieldKindsTest {
         }
     }
 
+    @Test
+    @DisplayName("an event compares its own o and other, and has one occurredOn")
+    public void anEventOfFieldsCalledAsItsOwn() throws Exception {
+        String model = thing(
+                "@expose(20) @event(Made(o, other, note, occurredOn))",
+                "o: string(20)",
+                "other: string(20)",
+                "note: string(20)",
+                "occurredOn: datetime");
+        for (String language : new String[] {"java", "kotlin"}) {
+            try (GeneratedProject p = GeneratedProject.ok("ddd", language, "jpa", "", model)) {
+                String event = p.file("ThingMadeEvent");
+                assertFalse(
+                        event.matches("(?s).*(LocalDateTime occurredOn|occurredOn: java.time.LocalDateTime).*"), event);
+                if ("kotlin".equals(language)) continue;
+                // Said once a JVM.
+                has(
+                        p.log,
+                        "[Crm] Thing.@event(Made(...)): 'occurredOn' is what every event calls the moment it was raised; give the"
+                                + " field another name",
+                        language);
+                has(event, "java.util.Objects.equals(this.o, other.o) && ", language);
+                has(event, "java.util.Objects.equals(this.other, other.other) && ", language);
+                has(event, "java.util.Objects.equals(note, other.note) && ", language);
+            }
+        }
+    }
+
 }

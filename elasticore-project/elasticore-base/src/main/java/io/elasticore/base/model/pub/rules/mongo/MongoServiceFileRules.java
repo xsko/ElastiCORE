@@ -80,12 +80,12 @@ public class MongoServiceFileRules implements CodeRules {
         boolean kotlin = syntax == Syntax.KOTLIN;
         // Kotlin: the key a caller hands in may be absent, which its type says;
         // the repository takes a value, so that is where it is asserted.
-        c.var("pkDtoDefine", syntax.parameter(type, pk.name()))
+        c.var("pkDtoDefine", syntax.parameter(type, RuleText.keyName(e, pk)))
                 .var("pkDtoParamInfo", syntax.getter("dto", pk.name()))
                 .var(
                         "pkDtoInfo",
                         kotlin ? syntax.notNull(syntax.getter("dto", pk.name())) : syntax.getter("dto", pk.name()))
-                .var("pkDtoInfo2", kotlin ? syntax.notNull(pk.name()) : pk.name())
+                .var("pkDtoInfo2", kotlin ? syntax.notNull(RuleText.keyName(e, pk)) : RuleText.keyName(e, pk))
                 .var("pkOfEach", syntax.getter("each", pk.name()))
                 .var("pkOfEntity", syntax.getter("entity", pk.name()));
         boolean primitive = pk.hasDslAny("primitive", "prim");
@@ -249,7 +249,7 @@ public class MongoServiceFileRules implements CodeRules {
     private void deleteVars(SourceCode c, EntitySpec e, FieldSpec pk, String repository) {
         Syntax syntax = c.syntax();
         if (syntax == Syntax.KOTLIN) {
-            String id = syntax.notNull(pk.name());
+            String id = syntax.notNull(RuleText.keyName(e, pk));
             if (SoftDelete.applies(e)) {
                 FieldSpec deleted = SoftDelete.field(e);
                 String live = String.format(".filter { e -> %s == null }", syntax.getter("e", deleted.name()));
@@ -289,16 +289,18 @@ public class MongoServiceFileRules implements CodeRules {
                                             + "            %s.save(e);\n"
                                             + "        });",
                                     repository,
-                                    pk.name(),
+                                    RuleText.keyName(e, pk),
                                     live,
                                     syntax.statement(syntax.setter("e", deleted.name(), MyBatisSql.nowType(deleted))),
                                     repository))
-                    .var("notThere", String.format("!%s.findById(%s)%s.isPresent()", repository, pk.name(), live));
+                    .var(
+                            "notThere",
+                            String.format("!%s.findById(%s)%s.isPresent()", repository, RuleText.keyName(e, pk), live));
         } else {
             c.var("liveFilter", "")
                     .var("deleteNote", "")
-                    .var("deleteBody", String.format("%s.deleteById(%s);", repository, pk.name()))
-                    .var("notThere", String.format("!%s.existsById(%s)", repository, pk.name()));
+                    .var("deleteBody", String.format("%s.deleteById(%s);", repository, RuleText.keyName(e, pk)))
+                    .var("notThere", String.format("!%s.existsById(%s)", repository, RuleText.keyName(e, pk)));
         }
     }
 

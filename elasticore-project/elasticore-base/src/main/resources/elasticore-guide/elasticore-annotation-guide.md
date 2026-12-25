@@ -3260,7 +3260,7 @@ Write **fields of the root** in the parentheses after the event name, and the ev
 - The value is the value at the time you **called** `raiseShipped()` (not at save time). Only the identifier is filled at publish time.
 - The receiver (a listener, an Outbox consumer) does not need to read the sales order again.
 - What it can carry: columns, enums, value objects. References to other aggregates and collections are dropped after a DSL warning
-  (carry another aggregate by its identifier column).
+  (carry another aggregate by its identifier column), and so is a field called `occurredOn`: every event has one, the moment it was raised.
 
 ### Sending outside - Outbox
 

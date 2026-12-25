@@ -1,5 +1,7 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.FieldSpec;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -11,6 +13,30 @@ import java.util.List;
  * Each of these had grown its own copy in three or four rule sets.
  */
 public final class RuleText {
+
+    /**
+     * What a generated method calls a value it takes from a field: the field's name, or that with an underscore behind it
+     * where the method has the name for something of its own (taken). The method's own names stay as they are, so the code
+     * of a model without such a field is the same.
+     */
+    public static String local(EntitySpec e, String name, java.util.Collection<String> taken) {
+        String out = name;
+        while (taken.contains(out) || (!out.equals(name) && hasField(e, out))) out += "_";
+        return out;
+    }
+
+    /** What a generated class calls a member of its own beside one for each field: the name, or that with an underscore. */
+    public static String beside(EntitySpec e, String name) {
+        String out = name;
+        while (hasField(e, out)) out += "_";
+        return out;
+    }
+
+    private static boolean hasField(EntitySpec e, String name) {
+        for (FieldSpec f : e.fields()) if (f.name().equals(name)) return true;
+        for (FieldSpec f : e.allFields()) if (f.name().equals(name)) return true;
+        return false;
+    }
 
     private RuleText() {
     }
@@ -222,5 +248,26 @@ public final class RuleText {
         List<String> lines = new ArrayList<String>();
         for (String line : text.split("\n", -1)) lines.add(line);
         return lines;
+    }
+
+    /** What the generated methods that take a row's key call their own things, and the fields their classes have. */
+    private static final java.util.Set<String> BESIDE_A_KEY = new java.util.HashSet<String>(
+            java.util.Arrays.asList("entity", "command", "helper", "repository", "entityManager", "mongo", "service"));
+
+    /** The parameters of a lambda, a catch and a local a Java method cannot declare again; Kotlin's may. */
+    private static final java.util.Set<String> BESIDE_A_KEY_IN_JAVA =
+            new java.util.HashSet<String>(java.util.Arrays.asList("e", "row", "refused", "found"));
+
+    /**
+     * What the generated methods call the key they take - the controller, the service, the ports, GraphQL alike: the
+     * field's name, or that with an underscore behind it (local). The path, the argument and the JSON keep the field's.
+     */
+    public static String keyName(EntitySpec e, FieldSpec key) {
+        io.elasticore.base.model.pub.rules.SourceCode c = io.elasticore.base.model.pub.rules.Ctx.ctx(e);
+        if (c.compatible()) return key.name();
+        java.util.Set<String> taken = new java.util.HashSet<String>(BESIDE_A_KEY);
+        if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.JAVA) taken.addAll(BESIDE_A_KEY_IN_JAVA);
+        taken.add(e.varName() + "Service");
+        return local(e, key.name(), taken);
     }
 }

@@ -78,12 +78,12 @@ public class MyBatisServiceFileRules implements CodeRules {
         boolean kotlin = syntax == Syntax.KOTLIN;
         // Kotlin: the key a caller hands in may be absent, which its type says;
         // the mapper takes a value, so that is where it is asserted.
-        c.var("pkDtoDefine", syntax.parameter(type, pk.name()))
+        c.var("pkDtoDefine", syntax.parameter(type, RuleText.keyName(e, pk)))
                 .var("pkDtoParamInfo", syntax.getter("dto", pk.name()))
                 .var(
                         "pkDtoInfo",
                         kotlin ? syntax.notNull(syntax.getter("dto", pk.name())) : syntax.getter("dto", pk.name()))
-                .var("pkDtoInfo2", kotlin ? syntax.notNull(pk.name()) : pk.name())
+                .var("pkDtoInfo2", kotlin ? syntax.notNull(RuleText.keyName(e, pk)) : RuleText.keyName(e, pk))
                 .var("pkOfEach", syntax.getter("each", pk.name()))
                 .var("pkOfEntity", syntax.getter("entity", pk.name()));
         boolean primitive = pk.hasDslAny("primitive", "prim");
@@ -333,8 +333,10 @@ public class MyBatisServiceFileRules implements CodeRules {
             for (FieldSpec f : members) {
                 FieldSpec back = MyBatisSql.backField(e, f);
                 String mapper = syntax.getter("helper", RuleText.uncapital(e.related(f.coreItemType()).getName()));
-                delete.append(nl).append(String.format("%s.deleteAllBy%s(%s);", mapper, RuleText.capital(back.name()),
-                        pk.name()));
+                delete.append(nl)
+                        .append(String.format(
+                                "%s.deleteAllBy%s(%s);",
+                                mapper, RuleText.capital(back.name()), RuleText.keyName(e, pk)));
             }
         }
         // The writes sit in the try that discards a refused row (RefusedWrite): one step further in.
@@ -513,7 +515,8 @@ public class MyBatisServiceFileRules implements CodeRules {
                         "helper", RuleText.uncapital(e.related(f.coreItemType()).getName()));
                 delete.append(nl)
                         .append(String.format(
-                                "%s.deleteAllBy%s(%s)", mapper, RuleText.capital(back.name()), pk.name()));
+                                "%s.deleteAllBy%s(%s)",
+                                mapper, RuleText.capital(back.name()), RuleText.keyName(e, pk)));
             }
         }
         String before = members.isEmpty() ? "" : nl + "val membersBefore = members(entity)";

@@ -250,9 +250,11 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
             if (out.length() > 0) out.append(", ");
             if (s == Syntax.KOTLIN) {
                 out.append(String.format(
-                        "@Argument(\"%s\") @NotNull %s: %s", f.name(), f.name(), s.typeName(f.typeName())));
+                        "@Argument(\"%s\") @NotNull %s: %s",
+                        f.name(), RuleText.keyName(e, f), s.typeName(f.typeName())));
             } else {
-                out.append(String.format("@Argument(\"%s\") @NotNull %s %s", f.name(), f.typeName(), f.name()));
+                out.append(String.format(
+                        "@Argument(\"%s\") @NotNull %s %s", f.name(), f.typeName(), RuleText.keyName(e, f)));
             }
         }
         return out.toString();
@@ -262,7 +264,7 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
         StringBuilder out = new StringBuilder();
         for (FieldSpec f : e.servedKey()) {
             if (out.length() > 0) out.append(", ");
-            out.append(f.name());
+            out.append(RuleText.keyName(e, f));
         }
         return out.toString();
     }

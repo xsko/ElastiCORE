@@ -273,7 +273,7 @@ public class HexUseCaseRules implements CodeRules, ArtifactContributor {
         StringBuilder out = new StringBuilder();
         for (FieldSpec f : e.servedKey()) {
             if (out.length() > 0) out.append(", ");
-            out.append(s.parameter(s.nullableType(f.typeName()), f.name()));
+            out.append(s.parameter(s.nullableType(f.typeName()), RuleText.keyName(e, f)));
         }
         return out.toString();
     }

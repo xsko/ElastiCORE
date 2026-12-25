@@ -105,8 +105,8 @@ final class DddMongoPortsKt {
         FieldSpec version = MyBatisSql.version(e);
         b.add(
                         "override fun findById(%s: %s): Optional<%s> =",
-                        pk.name(), syntax.typeName(pk.typeName()), root)
-                .add("    repository.findById(%s)%s.map { loaded(it) }", pk.name(), live)
+                        RuleText.keyName(e, pk), syntax.typeName(pk.typeName()), root)
+                .add("    repository.findById(%s)%s.map { loaded(it) }", RuleText.keyName(e, pk), live)
                 .add("")
                 .add("/**")
                 .add(" * Writes the aggregate - one document, its members inside it: an insert when")
@@ -161,11 +161,11 @@ final class DddMongoPortsKt {
                 .add("")
                 .add(
                         "override fun existsById(%s: %s): Boolean =",
-                        pk.name(), syntax.typeName(pk.typeName()));
+                        RuleText.keyName(e, pk), syntax.typeName(pk.typeName()));
         if (deleted != null) {
-            b.add("    repository.findById(%s)%s.isPresent", pk.name(), live);
+            b.add("    repository.findById(%s)%s.isPresent", RuleText.keyName(e, pk), live);
         } else {
-            b.add("    repository.existsById(%s)", pk.name());
+            b.add("    repository.existsById(%s)", RuleText.keyName(e, pk));
         }
 
         // ---- the application's searches
