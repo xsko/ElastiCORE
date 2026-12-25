@@ -367,6 +367,25 @@ class EnumCodeTypesTest {
         }
     }
 
+    @Test
+    @DisplayName("a code whose digits the build cannot count is said where its column could round it, and only there")
+    void aCodeThatIsWorkedOut() throws Exception {
+        String code = "java.math.BigDecimal.valueOf(Math.max(1, 125), 4)";
+        String said = "model.yml:8: [crm] enum Kind.ONE: field 'code' value '" + code
+                + "' is Java, whose digits the build does not count. The column keeps ";
+        for (String mode : new String[] {"jpa", "mybatis", "mongo"}) {
+            for (String[] of : new String[][] {{"5", "2"}, {"2.2525", "4"}}) {
+                try (GeneratedProject p =
+                        GeneratedProject.ok("layered", "java", mode, "", stored(mode, "decimal(5,2)", code, of[0]))) {
+                    String notes = below(DeprecatedDsl.HEADER, p.log);
+                    // The column has the digits of the other constant's code where that one has more.
+                    assertEquals(mode.equals("jpa"), notes.contains(said + of[1] + " behind the point"), p.log);
+                    assertEquals(mode.equals("jpa"), p.log.contains("is Java, whose digits"), p.log);
+                }
+            }
+        }
+    }
+
     /** What a build prints below one of its headings, up to the empty line; nothing where it does not print it. */
     private static String below(String heading, String log) {
         int at = log.indexOf(heading);

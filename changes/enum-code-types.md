@@ -16,6 +16,7 @@
   The message is a DSL warning where 3.1.0-rc5 did not keep the code (more than two digits behind the point over JPA, any decimal code over MyBatis), and a notice, which `-Pstrict` does not count, where it did.
 - **A code written as Java with a comma in it**, `ONE: java.math.BigDecimal.valueOf(125, 4), one`, is one value. The line was cut at the comma, and the enumeration did not compile. One whose bracket is not closed stops
   the build with the file and the line. In a text a comma still ends the value.
+  Over JPA a code the build cannot work out (`BigDecimal.valueOf(Math.max(1, 125), 4)`) is named in a notice, since its digits do not count for the column: one with more of them is stored rounded, and its row is not read.
 - **Two constants of one code** (`ONE: 1`, `TWO: 1`, also `1.5` and `1.50`, or the text `AAA` twice) are a DSL warning now: a `TWO` is read back as `ONE`, and was before.
 - **`null` as the code of a number or a boolean**: in Java a DSL warning, since a row of such a constant has no value. The look-up passes over it; until now a row with a constant
   behind it in the list was answered 500 over JPA, and could not be written over MyBatis. In Kotlin it stops the build, where it did not compile.

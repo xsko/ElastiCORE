@@ -2656,9 +2656,13 @@ public final class SpecFactory {
             io.elasticore.base.model.pub.rules.EnumSpec spec = fromEnum(all.get(i), model);
             io.elasticore.base.model.pub.rules.EnumValues.Room room =
                     io.elasticore.base.model.pub.rules.EnumValues.room(model.getInternalDomainName(), spec, store);
-            if (room == null) continue;
-            all.get(i).getFieldItems().findByName(spec.dbFieldName()).takeType(room.type);
+            if (room != null)
+                all.get(i).getFieldItems().findByName(spec.dbFieldName()).takeType(room.type);
             if (said) continue;
+            for (String s : io.elasticore.base.model.pub.rules.EnumValues.uncounted(
+                    model.getInternalDomainName(), fromEnum(all.get(i), model), store))
+                io.elasticore.base.model.pub.rules.SourceCode.dslNoticeOnce(s);
+            if (room == null) continue;
             if (room.kept) io.elasticore.base.model.pub.rules.SourceCode.dslNoticeOnce(room.said);
             else io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(room.said);
         }

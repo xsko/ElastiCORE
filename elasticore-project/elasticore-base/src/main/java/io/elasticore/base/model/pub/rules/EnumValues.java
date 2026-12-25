@@ -295,6 +295,28 @@ public final class EnumValues {
                 kept);
     }
 
+    /**
+     * The decimal codes of a JPA column that are Java the build does not work out, one sentence each: room(..) does not
+     * count their digits, and a column of fewer rounds them.
+     */
+    public static List<String> uncounted(String domain, EnumSpec e, RulesConfig.Persistence store) {
+        List<String> out = new ArrayList<String>();
+        FieldSpec f = e.field(e.dbFieldName());
+        if (store != RulesConfig.Persistence.JPA || !scaled(f)) return out;
+        int at = e.fields().indexOf(f);
+        int behind = f.hasPrecisionScale() ? f.scale() : 2;
+        for (EnumSpec.Constant c : e.constants()) {
+            String value = at < c.values().size() ? c.values().get(at) : null;
+            if (value == null || none(f, value) || problem(f, value, c.name()) != null) continue;
+            if (EnumSpec.number(EnumSpec.unquoted(value)) != null) continue;
+            out.add(String.format(
+                    "[%s] enum %s.%s: field '%s' value '%s' is Java, whose digits the build does not count. The column keeps"
+                            + " %d behind the point, and a row of a code with more is rounded and not read: write the number",
+                    domain, e.getName(), c.name(), f.name(), value, behind));
+        }
+        return out;
+    }
+
     private static int behind(BigDecimal n) {
         return n.signum() == 0 ? 0 : Math.max(0, n.stripTrailingZeros().scale());
     }
