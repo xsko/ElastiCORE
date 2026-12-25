@@ -288,4 +288,9 @@ public class Field implements ModelComponent {
         return this.type;
     }
 
+    /** Takes another type of the DSL than the line has, before anything is read off the field (SpecFactory.prepareEnumCodes). */
+    public void takeType(String dslType) {
+        this.type = dslType;
+        this.typeInfo = new TypeInfo(dslType, annotationMap);
+    }
 }

@@ -2640,6 +2640,29 @@ public final class SpecFactory {
     }
 
     /**
+     * A decimal code with more digits than its field says (EnumValues.room): the field takes the type every constant
+     * fits, and the build says which to write. Done here, before any output is written, so the entity, the DDL, the
+     * mapper, schema.yml and the semantic model read one type, as if the DSL had it.
+     *
+     * @param said whether another run of the same build has said it
+     */
+    static void prepareEnumCodes(ECoreModel model, boolean said) {
+        if (model.getEnumModels() == null) return;
+        ModelComponentItems<io.elasticore.base.model.enums.EnumModel> all =
+                model.getEnumModels().getItems();
+        boolean jpa = io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"))
+                == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
+        for (int i = 0; i < all.size(); i++) {
+            io.elasticore.base.model.pub.rules.EnumSpec spec = fromEnum(all.get(i), model);
+            io.elasticore.base.model.pub.rules.EnumValues.Room room =
+                    io.elasticore.base.model.pub.rules.EnumValues.room(model.getInternalDomainName(), spec, jpa);
+            if (room == null) continue;
+            all.get(i).getFieldItems().findByName(spec.dbFieldName()).takeType(room.type);
+            if (!said) io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(room.warning);
+        }
+    }
+
+    /**
      * A {@code @count} field is the model's to write: no request sends it ({@code @readonly}), a save of its row
      * never writes it back ({@code @updatable(false)}), and a new row starts at 0. Said once, before any spec is
      * built, so every artifact sees the same field (issue 179).

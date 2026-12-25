@@ -12,6 +12,7 @@ words:
   amount: AMNT
   approved by: APRV_USR
   badge: BDG
+  barrel: BRRL
   berth: BRTH
   bin: BIN
   board: BRD
@@ -50,6 +51,7 @@ words:
   diesel: DSL
   dock: DCK
   door: DOOR
+  dose: DOSE
   drill: DRLL
   e: E
   email: EML
@@ -123,6 +125,7 @@ words:
   plan: PLN
   plot: PLOT
   post: POST
+  potion: PTN
   price: PRC
   profile: PRFL
   pupil: PUPL

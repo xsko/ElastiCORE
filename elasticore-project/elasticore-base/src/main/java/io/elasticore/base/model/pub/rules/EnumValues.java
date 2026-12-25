@@ -127,10 +127,8 @@ public final class EnumValues {
      * What the enumeration's lines say that no code can be written for, one sentence each: a value that is none of its
      * column's type, and a code of a type that is neither a text nor a number nor a boolean. Java written out -
      * {@code Long.MAX_VALUE} - is not looked into.
-     *
-     * @param columns whether the code is kept in a column: over MongoDB a decimal has whatever digits it has
      */
-    public static List<String> problems(String domain, EnumSpec e, boolean columns, boolean kotlin) {
+    public static List<String> problems(String domain, EnumSpec e, boolean kotlin) {
         List<String> out = new ArrayList<String>();
         for (FieldSpec f : e.fields()) {
             if (code(e, f) && !f.isStringType() && !number(f) && !bool(f)) {
@@ -143,8 +141,6 @@ public final class EnumValues {
             for (int i = 0; i < c.values().size() && i < e.fields().size(); i++) {
                 FieldSpec f = e.fields().get(i);
                 String why = problem(f, c.values().get(i), c.name());
-                if (why == null && columns && f.name().equals(e.dbFieldName()))
-                    why = digits(e, f, c.values().get(i));
                 // A field of the Kotlin enumeration has a value, whatever the constant.
                 if (why == null && kotlin && none(f, c.values().get(i)))
                     why = "is null, and a field of the Kotlin enumeration takes none: give it a value";
@@ -211,39 +207,81 @@ public final class EnumValues {
         return false;
     }
 
+    /** The type a decimal code's field is taken as, where a constant has more digits than it says, and what says so. */
+    public static final class Room {
+        public final String type;
+        public final String warning;
+
+        private Room(String type, String warning) {
+            this.type = type;
+            this.warning = warning;
+        }
+    }
+
     /**
-     * A decimal code with more digits than its column: JPA stores it rounded, and reads it as no constant's. A field
-     * without digits has Hibernate's numeric(38,2). So had every decimal code before, which only Java written out was
-     * built with: such a one of more than two digits has rounded rows.
+     * The type every constant's code fits, where the field {@code @db} names is a decimal that says fewer digits; null
+     * where it has room. A column of fewer rounds the code, and no constant has what is read back. A decimal without
+     * digits is Hibernate's numeric(38,2). So was the column of every decimal code until 3.1.0-rc5, which only Java written
+     * out was built with: over JPA the rows of such a code of more than two digits are rounded.
      */
-    private static String digits(EnumSpec e, FieldSpec f, String value) {
-        BigDecimal n = scaled(f) && value != null ? EnumSpec.number(EnumSpec.unquoted(value)) : null;
-        if (n == null) return null;
+    public static Room room(String domain, EnumSpec e, boolean jpa) {
+        FieldSpec f = e.field(e.dbFieldName());
+        if (!scaled(f)) return null;
         boolean said = f.hasPrecisionScale();
         int behind = said ? f.scale() : 2;
         int before = said ? f.precision() - f.scale() : 36;
-        boolean fraction = behind(n) > behind;
-        if (!fraction && before(n) <= before) return null;
-        // The type every constant of the enumeration fits.
-        int most = behind;
-        int whole = said ? before : 5;
         int at = e.fields().indexOf(f);
+        EnumSpec.Constant longest = null;
+        EnumSpec.Constant largest = null;
+        int most = behind;
+        int whole = before;
+        int digits = 0;
+        boolean rounded = false;
         for (EnumSpec.Constant c : e.constants()) {
-            BigDecimal other = at < c.values().size()
-                    ? EnumSpec.number(EnumSpec.unquoted(c.values().get(at)))
-                    : null;
-            if (other == null) continue;
-            most = Math.max(most, behind(other));
-            whole = Math.max(whole, before(other));
+            String value = at < c.values().size() ? c.values().get(at) : null;
+            BigDecimal n = value == null ? null : EnumSpec.number(EnumSpec.unquoted(value));
+            if (n == null) continue;
+            if (behind(n) > most) {
+                most = behind(n);
+                longest = c;
+            }
+            if (before(n) > whole) {
+                whole = before(n);
+                largest = c;
+            }
+            digits = Math.max(digits, before(n));
+            rounded |= jpa && behind(n) > 2 && value.indexOf('(') >= 0;
         }
-        int has = fraction ? behind(n) : before(n);
-        return "value '" + n.toPlainString() + "' has " + has + (has == 1 ? " digit " : " digits ")
-                + (fraction ? "behind" : "before") + " the point, and the field keeps " + (fraction ? behind : before)
-                + ": make it decimal(" + (whole + most) + "," + most + ")"
-                + (behind(n) > 2 && value.indexOf('(') >= 0
-                        ? ". Rows JPA stored of it are rounded: \"Rows with a rounded decimal code\" in"
-                                + " elasticore-migration-guide.md has the statements"
-                        : "");
+        if (longest == null && largest == null) return null;
+        // A decimal without digits gets five before the point: decimal(9,4) and not decimal(40,4).
+        if (!said && largest == null) whole = Math.max(5, digits);
+        // Oracle and SQL Server have no more than 38 digits, which decimal(38,0) with a code 0.5 would go past.
+        if (whole + most > 38) whole = Math.max(digits, 38 - most);
+        String type = "decimal(" + (whole + most) + "," + most + ")";
+        EnumSpec.Constant c = longest != null ? longest : largest;
+        BigDecimal n = EnumSpec.number(EnumSpec.unquoted(c.values().get(at)));
+        int has = longest != null ? most : whole;
+        return new Room(
+                type,
+                String.format(
+                        "[%s] enum %s.%s: field '%s' value '%s' has %d digit%s %s the point, and the field keeps %d."
+                                + " It is taken as %s, which every code fits: write %s: %s%s",
+                        domain,
+                        e.getName(),
+                        c.name(),
+                        f.name(),
+                        n.toPlainString(),
+                        has,
+                        has == 1 ? "" : "s",
+                        longest != null ? "behind" : "before",
+                        longest != null ? behind : before,
+                        type,
+                        f.name(),
+                        type,
+                        rounded
+                                ? ". Rows JPA stored of such a code are rounded: \"Rows with a rounded decimal code\" in"
+                                        + " elasticore-migration-guide.md has the statements"
+                                : ""));
     }
 
     private static int behind(BigDecimal n) {

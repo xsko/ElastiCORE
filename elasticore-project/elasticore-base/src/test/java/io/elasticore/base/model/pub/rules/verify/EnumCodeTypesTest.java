@@ -207,21 +207,6 @@ class EnumCodeTypesTest {
                 "2026-01-02",
                 "Kind: 'code' is LocalDate, which is no code - @db and @json take a text, a number or a boolean"
             },
-            {
-                "decimal",
-                "0.0125",
-                "Kind.ONE: field 'code' value '0.0125' has 4 digits behind the point, and the field keeps 2: make it decimal(9,4)"
-            },
-            {
-                "decimal(5,2)",
-                "new java.math.BigDecimal(\"1.251\")",
-                "Kind.ONE: field 'code' value '1.251' has 3 digits behind the point, and the field keeps 2: make it decimal(6,3)"
-            },
-            {
-                "decimal(3,2)",
-                "100.00",
-                "Kind.ONE: field 'code' value '100.00' has 3 digits before the point, and the field keeps 1: make it decimal(5,2)"
-            },
         };
         for (String[] r : refused) {
             for (String language : new String[] {"java", "kotlin"}) {
@@ -237,61 +222,162 @@ class EnumCodeTypesTest {
         }
     }
 
+    /** A field and its two codes, what is said of the constant that needs most, and the type every code fits. */
+    private static final String[][] NARROW = {
+        {
+            "decimal",
+            "0.0125",
+            "5",
+            "8: [crm] enum Kind.ONE: field 'code' value '0.0125' has 4 digits behind",
+            "2",
+            "decimal(9,4)"
+        },
+        {
+            "decimal(9,1)",
+            "1.5",
+            "2.25",
+            "9: [crm] enum Kind.TWO: field 'code' value '2.25' has 2 digits behind",
+            "1",
+            "decimal(10,2)"
+        },
+        {
+            "decimal(5,2)",
+            "1.5",
+            "123456.00",
+            "9: [crm] enum Kind.TWO: field 'code' value '123456.00' has 6 digits before",
+            "3",
+            "decimal(8,2)"
+        },
+        {
+            "decimal(5,2)",
+            "-0.0125",
+            "123456",
+            "8: [crm] enum Kind.ONE: field 'code' value '-0.0125' has 4 digits behind",
+            "2",
+            "decimal(10,4)"
+        },
+        {
+            "decimal(38,0)",
+            "0.5",
+            "5",
+            "8: [crm] enum Kind.ONE: field 'code' value '0.5' has 1 digit behind",
+            "0",
+            "decimal(38,1)"
+        },
+        {
+            "decimal(2,2)",
+            "1",
+            "0.25",
+            "8: [crm] enum Kind.ONE: field 'code' value '1' has 1 digit before",
+            "0",
+            "decimal(3,2)"
+        }
+    };
+
     @Test
     @DisplayName(
-            "a decimal code fits its field: over MyBatis as over JPA; over MongoDB, and in a field that is no code, it has the digits it has")
-    void theDigitsOfADecimal() throws Exception {
-        String stop = "has 4 digits behind the point, and the field keeps 2: make it decimal(9,4)";
-        try (GeneratedProject p = GeneratedProject.of(
-                "layered", "java", "mybatis", "3", "", model("@db(code)", "decimal", "2.2525", "1"))) {
-            assertEquals(1, p.code, p.log);
-            assertTrue(p.log.contains(stop), p.log);
+            "a code of more digits than its field is kept whole: the files are those of the type the build says to write")
+    void aFieldWithoutRoom() throws Exception {
+        String[][] stores = {
+            {"layered", "java", "jpa", ""},
+            {"hexagonal", "java", "jpa", "    mapping: xml\n"},
+            {"layered", "kotlin", "jpa", ""},
+            {"layered", "java", "mybatis", ""},
+            {"hexagonal", "kotlin", "mybatis", ""},
+            {"hexagonal", "java", "mongo", ""}
+        };
+        for (String[] s : stores) {
+            for (String[] n : NARROW) {
+                String of = String.join(" ", s) + n[0];
+                java.util.Map<String, String> taken;
+                try (GeneratedProject p = GeneratedProject.ok(s[0], s[1], s[2], s[3], stored(s[2], n[0], n[1], n[2]))) {
+                    String said = "crm/model/model.yml:" + n[3] + " the point, and the field keeps " + n[4]
+                            + ". It is taken as " + n[5] + ", which every code fits: write code: " + n[5];
+                    assertTrue(p.log.contains(said) && !p.log.contains(said + "."), of + p.log);
+                    assertEquals(1, p.log.split("enum Kind", -1).length - 1, of + p.log);
+                    taken = written(p);
+                }
+                try (GeneratedProject p = GeneratedProject.ok(s[0], s[1], s[2], s[3], stored(s[2], n[5], n[1], n[2]))) {
+                    assertFalse(p.log.contains("enum Kind"), of + p.log);
+                    assertEquals(written(p), taken, of);
+                }
+            }
         }
-        String noColumn = model("@db(code)", "decimal", "2.2525", "1");
-        try (GeneratedProject p = GeneratedProject.of(
-                "layered", "java", "mongo", "3", "", noColumn.substring(0, noColumn.indexOf("port:")))) {
-            assertEquals(0, p.code, p.log);
-            assertTrue(p.file("Kind").contains("BigDecimal(\"2.2525\")"), p.file("Kind"));
+    }
+
+    /** The model, without its port over MongoDB, which runs no SQL. */
+    private static String stored(String mode, String type, String one, String two) {
+        String model = model("@db(code) @json(code)", type, one, two);
+        return mode.equals("mongo") ? model.substring(0, model.indexOf("port:")) : model;
+    }
+
+    /** What the build wrote: every file but the model and what the generator keeps for itself. */
+    private static java.util.Map<String, String> written(GeneratedProject p) throws Exception {
+        java.util.Map<String, String> files = new java.util.TreeMap<String, String>(p.files());
+        files.keySet().removeIf(name -> name.contains("blueprint/crm/model/") || name.startsWith(".elasticore/"));
+        assertTrue(files.size() > 15, files.keySet().toString());
+        return files;
+    }
+
+    @Test
+    @DisplayName("a field with room, and one that is no code, stay as the line has them")
+    void aFieldWithRoom() throws Exception {
+        // Zeros at the end are no digits.
+        for (String type : new String[] {"decimal(5,2)", "decimal"}) {
+            try (GeneratedProject p =
+                    GeneratedProject.ok("layered", "java", "jpa", "", model("@db(code)", type, "1.50000", "-999.99"))) {
+                assertFalse(p.log.contains("enum Kind"), p.log);
+                String column = type.equals("decimal") ? "DECIMAL(38,2)" : "DECIMAL(5,2)";
+                assertTrue(p.named("schema-h2.sql").contains("    kind " + column), p.named("schema-h2.sql"));
+            }
         }
         for (String meta : new String[] {"@json(code)", "@db(label)", ""}) {
             try (GeneratedProject p =
-                    GeneratedProject.of("layered", "java", "jpa", "3", "", model(meta, "decimal", "2.2525", "1"))) {
-                assertEquals(0, p.code, meta + p.log);
+                    GeneratedProject.ok("layered", "java", "jpa", "", model(meta, "decimal", "2.2525", "1"))) {
+                assertFalse(p.log.contains("enum Kind"), meta + p.log);
             }
         }
-        // Written out in Java a code was built before, in a column of two digits: the rows of a longer one are said.
-        String rows = ". Rows JPA stored of it are rounded: \"Rows with a rounded decimal code\" in"
-                + " elasticore-migration-guide.md has the statements";
-        String[][] stops = {
-            {"decimal", "new java.math.BigDecimal(\"2.2525\")", "make it decimal(9,4)" + rows},
-            {"decimal(9,1)", "new java.math.BigDecimal(\"2.2525\")", "make it decimal(12,4)" + rows},
-            {"decimal", "2.2525", "make it decimal(9,4)"},
-            {"decimal(9,1)", "new java.math.BigDecimal(\"2.25\")", "make it decimal(10,2)"},
-            {"decimal(5,2)", "new java.math.BigDecimal(\"123456.00\")", "make it decimal(8,2)"}
+    }
+
+    @Test
+    @DisplayName("rows 3.1.0-rc5 rounded are said: over JPA, of a code written out in Java with more than two digits")
+    void rowsThatAreRounded() throws Exception {
+        String rows =
+                "write code: decimal(9,4). Rows JPA stored of such a code are rounded: \"Rows with a rounded decimal code\""
+                        + " in elasticore-migration-guide.md has the statements";
+        String java = "new java.math.BigDecimal(\"%s\")";
+        try (GeneratedProject p = GeneratedProject.ok(
+                "layered", "java", "jpa", "", model("@db(code)", "decimal", String.format(java, "2.2525"), "1"))) {
+            assertTrue(p.log.contains(rows), p.log);
+        }
+        String[][] none = {
+            {"mybatis", "decimal", String.format(java, "2.2525")},
+            {"jpa", "decimal", "2.2525"},
+            {"jpa", "decimal(9,1)", String.format(java, "2.25")},
+            {"jpa", "decimal(5,2)", String.format(java, "123456.00")}
         };
-        for (String[] s : stops) {
+        for (String[] n : none) {
             try (GeneratedProject p =
-                    GeneratedProject.of("layered", "java", "jpa", "3", "", model("@db(code)", s[0], s[1], "1"))) {
-                assertEquals(1, p.code, p.log);
-                assertTrue(p.log.contains(s[2]), s[2] + p.log);
-                assertEquals(s[2].endsWith(rows), p.log.contains(rows), p.log);
+                    GeneratedProject.ok("layered", "java", n[0], "", model("@db(code)", n[1], n[2], "1"))) {
+                assertTrue(p.log.contains("which every code fits: write code: decimal("), p.log);
+                assertFalse(p.log.contains("are rounded"), p.log);
             }
         }
-        // Zeros at the end are no digits, and the type said fits every constant.
-        try (GeneratedProject p = GeneratedProject.of(
-                "layered", "java", "jpa", "3", "", model("@db(code)", "decimal(5,2)", "1.50000", "-999.99"))) {
-            assertEquals(0, p.code, p.log);
-        }
-        try (GeneratedProject p = GeneratedProject.of(
-                "layered", "java", "jpa", "3", "", model("@db(code)", "decimal(5,2)", "0.0125", "123456"))) {
-            assertTrue(
-                    p.log.contains(
-                            "'0.0125' has 4 digits behind the point, and the field keeps 2: make it decimal(10,4)"),
-                    p.log);
-            assertTrue(
-                    p.log.contains(
-                            "'123456' has 6 digits before the point, and the field keeps 3: make it decimal(10,4)"),
-                    p.log);
+    }
+
+    @Test
+    @DisplayName("the client's run says what the model warns of, unless the server's run of the same build has")
+    void saidOnceInABuild() throws Exception {
+        String property = "elasticore.rules.tsWithBuild";
+        String model = model("@db(code)", "decimal", "0.0125", "0.0125");
+        for (String same : new String[] {null, "true"}) {
+            if (same != null) System.setProperty(property, same);
+            try (GeneratedProject p = GeneratedProject.typescript("layered", "jpa", model)) {
+                assertEquals(same == null, p.log.contains("which every code fits"), p.log);
+                assertEquals(same == null, p.log.contains("read back as ONE"), p.log);
+            } finally {
+                System.clearProperty(property);
+            }
         }
     }
 

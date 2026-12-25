@@ -14,7 +14,6 @@ blueprint-hierarchies/    entities that extend one another, each with rows, whic
 blueprint-many-searches/  a domain with more searched fields than one class can hold the conditions of, and one at the limit: JPA alone
 blueprint-native-query/  a query in SQL, which MongoDB does not run: not in its combinations
 blueprint-native-page/  a page of what SQL finds, which MyBatis refuses too: in JPA's combinations only
-blueprint-any-digits/   a code of more digits than its field says, which stops the build over JPA and MyBatis: MongoDB alone
 blueprint-inheritance/  an entity that extends one with rows of its own, and a relation in a composite key: JPA alone
 blueprint-reference-key/  a key that refers to another aggregate, held by its id: ddd and hexagonal
 blueprint-reference-keys/ the same in a key of several fields: JPA
