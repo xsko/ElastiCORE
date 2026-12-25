@@ -15,18 +15,19 @@
 - Checked: `KeyKindsTest.anEnumKeyIsImported`, `anotherEntitysEnumKeyIsImported`; `anEnumKeyIsBoundAndReadAsItIsKept`; `elasticore-behavior` `KindsTest.aKeyOfAnEnumeration`, `aMemberWithAKeyOfAnEnumeration`: such rows made, read,
   changed, found by the key and by the reference and deleted on H2, JPA and MyBatis, Java and Kotlin, layered and hexagonal.
 - **When upgrading**, over JPA: a member of an aggregate and an entity with neither `@expose` nor `@service` did compile and run on Spring Boot 3, so a database can have rows with the constant's number as the key, `0` for `WOD`: in a
-  number column where Hibernate made the table, as text where the project's script did. The new code finds none of them. Every column that holds such a key has it too: a reference, a list of values, a subclass's table, an
+  number column where Hibernate made the table or the DDL is of a domain with `mapping: xml`, as text otherwise. The new code finds none of them. Every column that holds such a key has it too: a reference, a list of values, a subclass's table, an
   `@audited` table. Give them the codes before the new code runs. The statements are written for the project's databases and for both forms, and said in three places:
-  - `elcoreMigrationCheck` lists the columns and the SQL under "A key that is an enumeration", for a project 2.x generated too.
+  - `elcoreMigrationCheck` lists the columns and the SQL under "A key that is an enumeration", for a project 2.x generated too. It does not read a Kotlin project: there the build says it.
   - The build that changes the class says the same, once: `A key that is an enumeration is kept by its code from this build on, and the rows made before have the constant's number - Topic.kind: remark.topic_kind, topic.kind`. It
     tells by the classes that are there; a project that keeps none of them in its tree is not told.
-  - With `ddl { migration = 'flyway' }` the next migration has them among the changes to review, once: the two schemas are the same, so `schema-state.json` says `"enumKeys": "coded"` from then on. `elcoreDdl --squash` leaves that
+  - With `ddl { migration = 'flyway' }` the next migration has them among the changes to review, once: the two schemas are the same, so `schema-state.json` says `"enumKeys": "coded"` from then on. Where the state has a number column, the statements replace it, and the
+    type is not changed on its own, which would leave the number in a text. `elcoreDdl --squash` leaves that
     migration alone.
   - An enumeration in a key of several fields had the code in Java with annotations, so nothing is said of it, and the number in Kotlin and with `mapping: xml`: there it is listed like the others.
   - Nothing to do: an enumeration without `@db`; an entity with a service, which did not compile; MyBatis and MongoDB.
   - Checked with rows made by 3.0.261221 and 3.1.0-rc5: a member, an entity without a service, references, a list, a joined subclass, an `@audited` entity, a code that is a number, a key of two fields; tables made by Hibernate and by the
     script, and by Hibernate with one start of the new code under `ddl-auto: update`, which makes the column a text and leaves the number in it; Java layered, ddd and hexagonal, Kotlin ddd, `mapping: xml`; Hibernate 6.4 and 6.6 on H2. After the statements the new application starts with `ddl-auto: validate`, reads every row and writes new ones.
-    `EnumKeyUpgradeTest` runs both forms and the migration on H2. The words of PostgreSQL, Oracle and SQL Server are compared, not run.
+    `EnumKeyUpgradeTest` runs both forms and the migration on H2; the pet store's `EnumKeyRowsCheck` runs them twice on H2, and in CI's `dbTest` on PostgreSQL, Oracle and SQL Server.
 - Checked on Hibernate too: such keys, by a text and by a number, alone, in a composite key, behind a reference and behind a relation in a key, stored, found and queried against the project DDL with `ddl-auto: validate`, on Hibernate 6.4, 6.5, 6.6 and 7.2, Java and Kotlin, layered and ddd,
   annotations and `mapping: xml`.
 - Files: `SourceCode.java`, `SpecFactory.java`, `JpaEntityBaseRules.java`, `JpaIdentityRules.java`, `KotlinIdentityFileRules.java`, `JpaSchemaReader.java`, `OrmMapping.java`, `MyBatisMapperRules.java`, `MyBatisQueries.java`; `EnumKeyType.java` (the runtime libraries); for the rows

@@ -112,16 +112,20 @@ final class EnumKeys {
     /** What to run, for each database and each of the two forms a table can have. */
     static String statements(EnumKeyCodes keys, Collection<Database> databases, int oracleVersion) {
         StringBuilder b = new StringBuilder();
+        b.append("-- Whether there is anything to do: ")
+                .append(keys.look())
+                .append(" - a constant's number (0, 1, ...) is a row to change, a code is not.\n");
+        if (keys.onceOnly()) b.append("-- Run them once only: a code is the number of another constant.\n");
         for (Database db : databases) {
-            b.append("-- ").append(db.title(oracleVersion)).append(", tables Hibernate made\n");
+            b.append("-- ")
+                    .append(db.title(oracleVersion))
+                    .append(", the column is a number; it fits a text with the number in it too\n");
             for (String s : keys.numbersReplaced(db, oracleVersion)) b.append(s).append(";\n");
             List<String> inPlace = keys.numbersInPlace(db);
             if (inPlace.isEmpty()) continue;
             b.append("-- ")
                     .append(db.title(oracleVersion))
-                    .append(", tables the project's script made")
-                    .append(keys.onceOnly() ? " (once only: a code is the number of another constant)" : "")
-                    .append('\n');
+                    .append(", the column is a text with the number in it, and the foreign keys are called fk_...\n");
             for (String s : inPlace) b.append(s).append(";\n");
         }
         return b.toString();

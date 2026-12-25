@@ -210,7 +210,7 @@ public final class SchemaDiff {
             }
         }
 
-        if (!before.enumKeys()) enumKeys(before, after, out);
+        enumKeys(before, after, out);
 
         for (Table t : before.tables()) {
             if (after.table(t.name) != null) continue;
@@ -228,18 +228,31 @@ public final class SchemaDiff {
 
     /** The rows keyed by an enumeration that are there from before 3.1: the schema shows nothing of it (EnumKeyCodes). */
     private static void enumKeys(final Schema before, Schema after, List<Change> out) {
+        // A number column (with mapping: xml the DDL had one) is replaced; a text with the number in it takes the code.
+        final boolean[] number = new boolean[1];
         EnumKeyCodes keys = EnumKeyCodes.in(after, (t, c) -> {
             Column had =
                     before.table(t.name) == null ? null : before.table(t.name).column(c.name);
-            return had != null && had.type == c.type;
+            if (had == null) return false;
+            number[0] |= hadNumber(had, c);
+            return hadNumber(had, c) || (!before.enumKeys() && had.type == c.type);
         });
-        if (keys.isEmpty() || keys.numbersInPlace(Database.H2).isEmpty()) return;
+        if (keys.isEmpty() || (!number[0] && keys.numbersInPlace(Database.H2).isEmpty())) return;
         Change ch = new Change(
                 keys + " - a key that is an enumeration held " + EnumKeyCodes.SAID
                         + ": the rows made before have to take it" + (keys.onceOnly() ? ", once only" : ""),
                 false);
-        for (Database db : Database.values()) for (String s : keys.numbersInPlace(db)) ch.sql(db, s);
+        for (Database db : Database.values()) {
+            List<String> statements =
+                    number[0] ? keys.numbersReplaced(db, after.oracleVersion()) : keys.numbersInPlace(db);
+            for (String s : statements) ch.sql(db, s);
+        }
         out.add(ch);
+    }
+
+    /** Whether the column of such a key was the constant's number, and is the code's type now. */
+    private static boolean hadNumber(Column had, Column c) {
+        return c.enumKey != null && had.type == ColumnType.TINYINT && c.type != ColumnType.TINYINT;
     }
 
     private static boolean uniqueBy(Table t, List<String> columns) {
@@ -295,6 +308,8 @@ public final class SchemaDiff {
             }
             boolean keyColumn = t.primaryKey().contains(c.name);
             String around = takenOverAround(old, t, c, takenOver);
+            // Its type goes with its values (enumKeys): changed alone it would keep the numbers.
+            if (hadNumber(o, c)) continue;
             if (storageDiffers(o, c)) {
                 boolean widens = widens(o, c);
                 Change ch = new Change(

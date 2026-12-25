@@ -168,18 +168,19 @@ port's SQL, a view - has to say `role_cd` too. **The 3.0 behaviour:** take the w
 hexagonal) and for an entity with neither `@expose` nor `@service`; the others did not compile. A key of several fields with such an
 enumeration too, in Kotlin and with `mapping: xml`; in Java with annotations it had the code. **Not concerned:** an enumeration without `@db`; MyBatis and MongoDB.
 **What you see:** the key has the code (`WOD`), as every other column of the enumeration, and as the DDL always said. Hibernate had kept
-the constant's number: a `0`, in a number column of tables it made itself, or as text in the `VARCHAR` of the project's script. The columns
+the constant's number: a `0`, in a number column (tables it made itself, and the DDL with `mapping: xml`), or as text in a `VARCHAR`. The columns
 that hold such a key had it too: a reference, a list of values, a subclass's table, an `@audited` table. The new code finds none of
 these rows: 404 or an empty list, and 500 (`Unknown Kind code: 0`) where another row points at one.
-**What to do:** give the rows their codes before the new code runs. `elcoreMigrationCheck` lists the columns with the statements for
+**What to do:** give the rows their codes before the new code runs. `elcoreMigrationCheck` (Java; a Kotlin project has it from the build) lists the columns with the statements for
 your databases, and the build that changes the code says the same, once: `A key that is an enumeration is kept by its code from this
-build on`. Each comes in two forms; take the one that fits your tables:
+build on`. `SELECT DISTINCT kind FROM topic` tells whether there is anything to do: a number is a row to change, a code is not. Two forms are
+written, by what the column is. The one for a number fits both; the one for a text is shorter:
 
 ```sql
--- The project's script made the tables: the column has the number in it. Drop its foreign keys, and add them again after.
+-- The column is a text with the number in it. Drop its foreign keys, and add them again after.
 UPDATE topic SET kind = CASE kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE kind IN ('0', '1');
 UPDATE remark SET topic_kind = CASE topic_kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE topic_kind IN ('0', '1');
--- Hibernate made them (PostgreSQL): the column is a number. A new one takes its place, then the key and the foreign keys.
+-- The column is a number (PostgreSQL). A new one takes its place, then the key and the foreign keys.
 ALTER TABLE topic ADD COLUMN kind_new VARCHAR(3);
 UPDATE topic SET kind_new = CASE CAST(kind AS VARCHAR(10)) WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END;
 ALTER TABLE topic DROP COLUMN kind CASCADE;
@@ -189,10 +190,10 @@ ALTER TABLE topic ADD PRIMARY KEY (kind);
 ```
 
 The numbers are the constants' places in the enumeration as it was when the rows were made: where you reordered it since, correct them.
-The first form may run twice, unless a code is itself the number of another constant - the statements say so then. With
+The statements may run twice, unless a code is itself the number of another constant - they say so then. With
 `ddl { migration = 'flyway' }` the next migration has it among the changes to review, commented out, once: the schema has not changed, so
 no later one shows it. `ddl-auto: update` does not do it: Hibernate 6.6 makes the column a text at the start and leaves the number in it,
-which the form for Hibernate's tables takes too. **The 3.0 behaviour:** there is no setting for it.
+which the form for a number takes too. **The 3.0 behaviour:** there is no setting for it.
 
 ### Layered states: commands and read-only fields
 

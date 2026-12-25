@@ -14,8 +14,8 @@ import java.util.function.BiPredicate;
  * Java class is mapped by annotations, and the number in Kotlin and with {@code mapping: xml}.
  *
  * The DDL said the code's type all along, so two schemas compared show no change, while no row made before is found any
- * more. These are the statements that give those rows the code: for tables of the project's script, where the column is a
- * text with the number in it, and for tables Hibernate made, where it is a number.
+ * more. These are the statements that give those rows the code, for the two forms such a column can have: a number, as
+ * Hibernate makes it, and a text with the number in it, as the project's script had it.
  */
 public final class EnumKeyCodes {
 
@@ -38,7 +38,7 @@ public final class EnumKeyCodes {
     }
 
     /** What a migration, the build and elcoreMigrationCheck say of such columns, and MigrationSquash knows one by. */
-    public static final String SAID = "the constant's number until 3.1, and its code since";
+    public static final String SAID = "the constant's number until 3.1, and holds its code since";
 
     private static final class Held {
         final Table table;
@@ -93,6 +93,12 @@ public final class EnumKeyCodes {
         return String.join("; ", out);
     }
 
+    /** What tells whether there is anything to do: a number in the first of the columns. */
+    public String look() {
+        Held first = held.get(0);
+        return "SELECT DISTINCT " + first.columns.get(0).name + " FROM " + first.table.name;
+    }
+
     /**
      * Whether the project's columns take the statements once alone: a code that is the number of another constant is taken
      * for that number the second time.
@@ -109,7 +115,7 @@ public final class EnumKeyCodes {
         return false;
     }
 
-    // ---- where the project's script made the tables ---------------------------------
+    // ---- a text with the number in it --------------------------------------------------
 
     /** The column has the code's type and the number in it. None where every code is its constant's number. */
     public List<String> numbersInPlace(Database db) {
@@ -156,7 +162,7 @@ public final class EnumKeyCodes {
         return (national ? "N'" : "'") + text.replace("'", "''") + "'";
     }
 
-    // ---- where Hibernate made them --------------------------------------------------
+    // ---- a number ----------------------------------------------------------------------
 
     /**
      * The column is a number, or a text with the number in it since the new code started with {@code ddl-auto: update}: one of

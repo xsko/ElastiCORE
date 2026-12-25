@@ -168,18 +168,19 @@ EXEC sp_rename 'member.role', 'role_cd', 'COLUMN';
 hexagonal)와, `@expose` 도 `@service` 도 없는 엔티티입니다. 나머지는 컴파일되지 않았습니다. 그런 enum 이 든 여러 필드의 키도
 Kotlin 과 `mapping: xml` 에서는 해당합니다. 애너테이션으로 매핑한 Java 는 이미 코드로 저장했습니다. **해당 없음:** `@db` 없는 enum, MyBatis 와 MongoDB.
 **보이는 것:** 키에 코드(`WOD`)가 들어갑니다. 그 enum 의 다른 컬럼과 같고, DDL 이 처음부터 적던 타입입니다. 그동안 Hibernate 는
-상수의 번호 `0` 을 저장했습니다. Hibernate 가 만든 테이블이면 숫자 컬럼에, 프로젝트 스크립트가 만든 테이블이면 `VARCHAR` 에 글자로
+상수의 번호 `0` 을 저장했습니다. Hibernate 가 만든 테이블과 `mapping: xml` 의 DDL 이면 숫자 컬럼에, 그 밖의 스크립트로 만든 테이블이면 `VARCHAR` 에 글자로
 들어 있습니다. 그 키를 담는 컬럼도 같습니다: 참조, 값 목록, 서브클래스 테이블, `@audited` 테이블. 새 코드는 이 행을 하나도
 찾지 못합니다. 404 나 빈 목록이 나오고, 다른 행이 그 행을 가리키면 500(`Unknown Kind code: 0`)입니다.
-**할 일:** 새 코드를 실행하기 전에 행에 코드를 넣습니다. `elcoreMigrationCheck` 가 컬럼과 함께 쓰는 데이터베이스에 맞는
+**할 일:** 새 코드를 실행하기 전에 행에 코드를 넣습니다. `elcoreMigrationCheck`(Java 프로젝트용, Kotlin 은 빌드가 알립니다)가 컬럼과 함께 쓰는 데이터베이스에 맞는
 SQL 을 보여 주고, 코드를 바꾸는 그 빌드도 한 번 같은 내용을 알립니다: `A key that is an enumeration is kept by its code from this
-build on`. 두 가지가 나오니 테이블에 맞는 쪽을 실행하세요:
+build on`. 할 일이 있는지는 `SELECT DISTINCT kind FROM topic` 으로 확인합니다. 번호가 나오면 바꿀 행이고 코드가 나오면 아닙니다. SQL 은 두 가지가
+나오며, 컬럼의 타입으로 고릅니다. 숫자 컬럼용은 둘 다에 맞고, 글자 컬럼용은 더 짧습니다:
 
 ```sql
--- 프로젝트 스크립트가 만든 테이블: 컬럼에 번호가 들어 있습니다. 외래 키를 지우고, 끝나면 다시 만듭니다.
+-- 글자 컬럼에 번호가 들어 있는 경우. 외래 키를 지우고, 끝나면 다시 만듭니다.
 UPDATE topic SET kind = CASE kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE kind IN ('0', '1');
 UPDATE remark SET topic_kind = CASE topic_kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE topic_kind IN ('0', '1');
--- Hibernate 가 만든 테이블(PostgreSQL): 컬럼이 숫자입니다. 새 컬럼으로 바꾼 뒤 키와 외래 키를 다시 만듭니다.
+-- 숫자 컬럼인 경우(PostgreSQL). 새 컬럼으로 바꾼 뒤 키와 외래 키를 다시 만듭니다.
 ALTER TABLE topic ADD COLUMN kind_new VARCHAR(3);
 UPDATE topic SET kind_new = CASE CAST(kind AS VARCHAR(10)) WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END;
 ALTER TABLE topic DROP COLUMN kind CASCADE;
@@ -189,10 +190,10 @@ ALTER TABLE topic ADD PRIMARY KEY (kind);
 ```
 
 번호는 행을 만들 때 enum 에 적힌 상수의 순서입니다. 그 뒤에 순서를 바꿨다면 번호를 고쳐서 실행하세요.
-첫째 SQL 은 두 번 실행해도 됩니다. 코드가 다른 상수의 번호와 같을 때만 한 번이고, 그때는 SQL 에 그렇게 적혀 있습니다.
+두 번 실행해도 됩니다. 코드가 다른 상수의 번호와 같을 때만 한 번이고, 그때는 SQL 에 그렇게 적혀 있습니다.
 `ddl { migration = 'flyway' }` 를 쓰면 다음 마이그레이션의 검토할 변경에 주석으로 한 번 들어갑니다. 스키마는 바뀌지 않으므로
 그 뒤의 마이그레이션에는 나오지 않습니다. `ddl-auto: update` 로는 해결되지 않습니다. Hibernate 6.6 은 시작할 때 컬럼을 글자 타입으로 바꾸고 번호는
-그대로 둡니다. Hibernate 가 만든 테이블용 SQL 은 이 상태에도 맞습니다. **3.0 의 동작:** 되돌리는 설정은 없습니다.
+그대로 둡니다. 숫자 컬럼용 SQL 은 이 상태에도 맞습니다. **3.0 의 동작:** 되돌리는 설정은 없습니다.
 
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 

@@ -96,8 +96,10 @@ public class EnumKeyUpgradeTest {
 
     private static final String SAID = "[elcore3] A key that is an enumeration is kept by its code from this build on";
     private static final String COLUMNS = "Topic.kind: remark.topic_kind, topic.kind, topic_aud.kind";
-    private static final String BY_HIBERNATE = "-- H2, tables Hibernate made";
-    private static final String BY_SCRIPT = "-- H2, tables the project's script made";
+    private static final String BY_HIBERNATE =
+            "-- H2, the column is a number; it fits a text with the number in it too";
+    private static final String BY_SCRIPT =
+            "-- H2, the column is a text with the number in it, and the foreign keys are called fk_...";
 
     /** Puts back what 3.0 wrote: the converter alone, which Hibernate does not apply to an id. The base of the merge too. */
     private static void asBefore(GeneratedProject p) throws IOException {
@@ -195,6 +197,7 @@ public class EnumKeyUpgradeTest {
                 assertEquals(number, said.contains("Slot.kind: slot.kind"), at + "\n" + said);
                 assertEquals(number, said.contains("slot"), at + "\n" + said);
                 assertFalse(said.contains("plain"), at + "\n" + said);
+                assertTrue(log.contains("-- Whether there is anything to do: SELECT DISTINCT "), at + log);
                 assertFalse(p.again("elasticore.ddl.databases=h2").log.contains(SAID), at + ": once");
 
                 // The tables of the project's script, with the rows 3.0 wrote.
@@ -325,6 +328,59 @@ public class EnumKeyUpgradeTest {
         }
     }
 
+    /** With mapping: xml the DDL itself had number columns: the type is not changed alone, which would keep the numbers. */
+    @Test
+    public void aNumberColumnOfTheMigrationsIsReplaced() throws Exception {
+        String[] flyway = {
+            "elasticore.ddl.databases=h2", "elasticore.ddl.migration=flyway", "elasticore.ddl.now=20260101000000"
+        };
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "    mapping: xml\n", MODEL)) {
+            p.again(flyway);
+            File state = new File(p.project, "src/main/resources/db/migration/schema-state.json");
+            String now = new String(Files.readAllBytes(state.toPath()), StandardCharsets.UTF_8);
+            // What 3.1.0-rc5 wrote: TINYINT for each such key, in the state and in the first migration.
+            now = now.replace("\"enumKeys\" : \"coded\",", "")
+                    .replaceAll("\"type\" : \"TEXT\",(\\s+)\"length\" : 3\\b", "\"type\" : \"TINYINT\"")
+                    .replaceAll("(\"name\" : \"level\",\\s+\"type\" : )\"INTEGER\"", "$1\"TINYINT\"");
+            Files.write(state.toPath(), now.getBytes(StandardCharsets.UTF_8));
+            asBefore(p);
+            flyway[2] = "elasticore.ddl.now=20260102000000";
+            p.again(flyway);
+
+            File[] migrations = new File(state.getParentFile(), "h2").listFiles();
+            Arrays.sort(migrations);
+            assertEquals(2, migrations.length, Arrays.toString(migrations));
+            String init = new String(Files.readAllBytes(migrations[0].toPath()), StandardCharsets.UTF_8)
+                    .replace("VARCHAR(3)", "TINYINT")
+                    .replace("level INTEGER", "level TINYINT");
+            String text = new String(Files.readAllBytes(migrations[1].toPath()), StandardCharsets.UTF_8);
+            assertTrue(text.contains("-- REVIEW: 1 change waits"), text);
+            assertTrue(text.contains("Slot.kind: slot.kind"), text);
+            assertFalse(text.contains("SET DATA TYPE"), text);
+            try (Connection c = DriverManager.getConnection("jdbc:h2:mem:")) {
+                execute(c, script(init));
+                execute(
+                        c,
+                        Arrays.asList(
+                                "INSERT INTO topic (kind) VALUES (0), (1)",
+                                "INSERT INTO remark (remark_id, topic_kind) VALUES (1, 1)",
+                                "INSERT INTO rack (level) VALUES (0), (1)",
+                                "INSERT INTO slot (kind, no) VALUES (1, 1)"));
+                List<String> review = new ArrayList<String>();
+                for (String l : text.split("\n"))
+                    if (l.startsWith("-- ") && l.endsWith(";")) review.add(l.substring(3, l.length() - 1));
+                execute(c, review);
+                assertEquals("IRN,WOD", rows(c, KEYED.get(0)));
+                assertEquals("IRN", rows(c, KEYED.get(2)));
+                assertEquals("IRN", rows(c, "SELECT kind FROM slot"));
+                assertEquals("10,20", rows(c, "SELECT level FROM rack ORDER BY 1"));
+            }
+            flyway[2] = "elasticore.ddl.now=20260103000000";
+            p.again(flyway);
+            assertEquals(2, new File(state.getParentFile(), "h2").listFiles().length, "once");
+        }
+    }
+
     @Test
     public void theCheckListsThem() throws Exception {
         String[] check = {RulesGenRunner.PROP_MIGRATION_CHECK + "=true", "elasticore.ddl.databases=h2,oracle"};
@@ -339,7 +395,7 @@ public class EnumKeyUpgradeTest {
                 "\n- Mark.subject: mark.subject\n",
                 "\n" + BY_HIBERNATE + "\n",
                 "\n" + BY_SCRIPT + "\n",
-                "\n-- Oracle 12c or later, tables Hibernate made\n",
+                "\n-- Oracle 12c or later, the column is a number; it fits a text with the number in it too\n",
                 "\nALTER TABLE topic DROP COLUMN kind CASCADE CONSTRAINTS;\n"
             }) assertTrue(section.contains(line), line + " in " + report);
             assertEquals(was, p.file("MarkBase"), "the check writes nothing");
@@ -446,7 +502,7 @@ public class EnumKeyUpgradeTest {
         EnumKeyCodes swapped = keys("1", "2");
         assertTrue(swapped.onceOnly());
         assertTrue(EnumKeys.statements(swapped, Collections.singletonList(Database.H2), 0)
-                .contains(BY_SCRIPT + " (once only: a code is the number of another constant)\n"));
+                .contains("-- Run them once only: a code is the number of another constant.\n"));
         assertTrue(keys("O'K", "1").numbersInPlace(Database.H2).get(1).contains("WHEN '0' THEN 'O''K' END"));
     }
 }
