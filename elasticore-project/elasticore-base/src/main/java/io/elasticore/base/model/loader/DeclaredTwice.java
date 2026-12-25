@@ -288,7 +288,7 @@ final class DeclaredTwice {
             domain.written.put(key, w);
             for (Domain other : besides()) {
                 Written there = other.written.get(key);
-                // A type name two domains have has a warning of its own; a port is no type.
+                // A type name two domains have is OneFile's, after the run; a port is no type.
                 boolean said = there != null && there.file.equals(w.file) && !w.what.startsWith("port ");
                 if (there != null && !said) oneFile(w, there);
             }

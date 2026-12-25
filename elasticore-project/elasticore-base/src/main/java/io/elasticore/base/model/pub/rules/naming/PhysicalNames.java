@@ -1,8 +1,10 @@
 package io.elasticore.base.model.pub.rules.naming;
 
+import io.elasticore.base.model.DataModelComponent;
 import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.ModelComponentItems;
 import io.elasticore.base.model.core.Annotation;
+import io.elasticore.base.model.core.BaseECoreModelContext;
 import io.elasticore.base.model.core.ListMap;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
@@ -89,9 +91,13 @@ public final class PhysicalNames {
     private final String unknownWord;
     private final boolean upper;
 
-    private final Map<String, Entity> entities = new HashMap<String, Entity>();
     private final IdentityHashMap<Entity, String> domains = new IdentityHashMap<Entity, String>();
-    private final Set<String> enums = new HashSet<String>();
+
+    /** The domain a field is declared in: its type is looked up from there. */
+    private final IdentityHashMap<Field, String> homes = new IdentityHashMap<Field, String>();
+
+    /** Every entity of the models, once. */
+    private final Set<Entity> every = Collections.newSetFromMap(new IdentityHashMap<Entity, Boolean>());
 
     /** The fields whose column, and the entities whose table, the dictionary did not name. */
     private final Set<Object> given = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
@@ -192,15 +198,9 @@ public final class PhysicalNames {
     public void apply(List<ECoreModel> models) {
         List<ECoreModel> named = relational(models);
         for (ECoreModel model : models) {
-            for (Entity e : entitiesOf(model)) {
-                entities.put(nameOf(e), e);
-                domains.put(e, model.getInternalDomainName());
-            }
-            if (model.getEnumModels() == null) continue;
-            ModelComponentItems<EnumModel> all = model.getEnumModels().getItems();
-            for (int i = 0; i < all.size(); i++)
-                enums.add(all.get(i).getIdentity().getName());
+            for (Entity e : entitiesOf(model)) domains.put(e, model.getInternalDomainName());
         }
+        settleHomes(models);
         for (ECoreModel model : models) if (!named.contains(model)) sayDocuments(model, named.isEmpty());
         // A relation's column ends in its target's key: the values first, in every domain.
         for (ECoreModel m : named) for (Entity e : entitiesOf(m)) for (Field f : fieldsOf(e)) nameValue(e, f);
@@ -220,6 +220,16 @@ public final class PhysicalNames {
         if (!unknown.isEmpty() && !"snake".equals(unknownWord)) {
             ConsoleLog.printWarn("[elcore3] naming: " + unknown.size() + " word(s) are not in " + file + ": "
                     + String.join(", ", unknown));
+        }
+    }
+
+    private void settleHomes(List<ECoreModel> models) {
+        every.clear();
+        for (ECoreModel m : models) {
+            for (Entity e : entitiesOf(m)) {
+                every.add(e);
+                for (Field f : fieldsOf(e)) homes.put(f, e.getIdentity().getDomainId());
+            }
         }
     }
 
@@ -375,7 +385,7 @@ public final class PhysicalNames {
     private void nameCollection(ECoreModel model, Entity e, Field f) {
         if (f.getTypeInfo() == null || !f.getTypeInfo().isList() || unmapped(f) || embeddable(e)) return;
         Entity target = entityOf(f);
-        boolean codes = enums.contains(f.getTypeInfo().getCoreItemType());
+        boolean codes = isEnumeration(f);
         boolean values = target != null && embeddable(target);
         boolean plain = target == null && !codes && isValue(f) && f.hasAnnotation("jpa:elementcollection");
         if (target == null && !codes && !plain) return;
@@ -416,7 +426,8 @@ public final class PhysicalNames {
         if (values) {
             item = "";
             // Said in full where a field of the value has that name: the two are in one table.
-            for (ValuePart p : ValuePart.of(target, entities::get)) {
+            for (ValuePart p :
+                    ValuePart.of(target, type -> entity(target.getIdentity().getDomainId(), type))) {
                 if (hasColumn(p.field) && part(f, p).name.equalsIgnoreCase(ownerColumn)) {
                     ownerColumn = String.join("_", owner) + "_" + columnOf(key);
                     break;
@@ -460,7 +471,7 @@ public final class PhysicalNames {
     /** Whether value objects take over what an @abstract class declares, and no entity does. */
     private boolean aboveValuesAlone(Entity frame) {
         boolean values = false;
-        for (Entity e : entities.values()) {
+        for (Entity e : every) {
             if (e == null || frame(e)) continue;
             boolean below = false;
             Entity at = parentOf(e);
@@ -484,7 +495,8 @@ public final class PhysicalNames {
         Entity value = entityOf(f);
         if (value == null || !embeddable(value)) return;
         Properties named = new Properties();
-        for (ValuePart part : ValuePart.of(value, entities::get)) {
+        String home = value.getIdentity().getDomainId();
+        for (ValuePart part : ValuePart.of(value, name -> entity(home, name))) {
             Field list = part.field;
             if (!refersToRows(list)) continue;
             String place = place(e, f) + "." + part.path;
@@ -548,7 +560,8 @@ public final class PhysicalNames {
             }
             Entity value = x.getTypeInfo() == null || x.getTypeInfo().isList() || unmapped(x) ? null : entityOf(x);
             if (value == null || !embeddable(value)) continue;
-            for (ValuePart p : ValuePart.of(value, entities::get)) {
+            String home = value.getIdentity().getDomainId();
+            for (ValuePart p : ValuePart.of(value, name -> entity(home, name))) {
                 if (refersToRows(p.field) && p.field.getName().equalsIgnoreCase(part.field.getName())) lists++;
             }
         }
@@ -580,7 +593,8 @@ public final class PhysicalNames {
             for (String of : before.get(f)) was(table, columnOf(f), of);
             return;
         }
-        for (ValuePart p : ValuePart.of(value, entities::get)) {
+        String home = value.getIdentity().getDomainId();
+        for (ValuePart p : ValuePart.of(value, name -> entity(home, name))) {
             if (!hasColumn(p.field)) continue;
             Mapped m = part(f, p);
             for (String b : m.before) was(table, m.name, b);
@@ -700,6 +714,7 @@ public final class PhysicalNames {
      * the table has now.
      */
     public void settle(List<ECoreModel> models) {
+        settleHomes(models);
         Map<String, String> tables = new HashMap<String, String>();
         for (ECoreModel model : relational(models)) {
             String at = "[" + model.getInternalDomainName() + "] ";
@@ -898,7 +913,9 @@ public final class PhysicalNames {
             if (target == null) {
                 out.add(new Mapped(f.getName(), f, columnOf(f), before.get(f)));
             } else if (embeddable(target)) {
-                for (ValuePart p : ValuePart.of(target, entities::get)) if (hasColumn(p.field)) out.add(part(f, p));
+                for (ValuePart p :
+                        ValuePart.of(target, name -> entity(target.getIdentity().getDomainId(), name)))
+                    if (hasColumn(p.field)) out.add(part(f, p));
             } else if (holdsKey(f) && explicit(f) != null) {
                 out.add(new Mapped(f.getName(), f, explicit(f), before.get(f)));
             }
@@ -950,7 +967,7 @@ public final class PhysicalNames {
         if (parent == null && ownKey(e) == null) {
             parent = e.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_ROLL_UP_TARGET);
         }
-        return parent == null ? null : entities.get(parent.trim());
+        return parent == null ? null : entity(e.getIdentity().getDomainId(), parent.trim());
     }
 
     private static Field ownKey(Entity e) {
@@ -1334,10 +1351,7 @@ public final class PhysicalNames {
     /** A value in a column: neither a relation, an embedded value nor a list of codes. */
     private boolean isValue(Field f) {
         TypeInfo type = f.getTypeInfo();
-        return type != null
-                && !unmapped(f)
-                && entityOf(f) == null
-                && !(type.isList() && enums.contains(type.getCoreItemType()));
+        return type != null && !unmapped(f) && entityOf(f) == null && !(type.isList() && isEnumeration(f));
     }
 
     /** Whether a field of a value object is one column of the row: a value, or a relation the value holds the key of. */
@@ -1354,7 +1368,18 @@ public final class PhysicalNames {
     private Entity entityOf(Field f) {
         return f.getTypeInfo().isBaseType()
                 ? null
-                : entities.get(f.getTypeInfo().getCoreItemType());
+                : entity(homes.get(f), f.getTypeInfo().getCoreItemType());
+    }
+
+    /** The entity a domain means by a name; null where it means none. */
+    private static Entity entity(String domain, String name) {
+        DataModelComponent found = BaseECoreModelContext.findFrom(domain, name);
+        return found instanceof Entity ? (Entity) found : null;
+    }
+
+    private boolean isEnumeration(Field f) {
+        String type = f.getTypeInfo().getCoreItemType();
+        return type != null && BaseECoreModelContext.findFrom(homes.get(f), type) instanceof EnumModel;
     }
 
     /** Whether this side stores the relation, and the DSL does not say how with JPA's own annotation. */
@@ -1407,7 +1432,7 @@ public final class PhysicalNames {
     private String typeOf(Field f) {
         TypeInfo type = f.getTypeInfo();
         if (type.isList()) return NamingDictionary.typeNamed(type.getCoreItemType());
-        if (enums.contains(type.getCoreItemType())) return "enum";
+        if (isEnumeration(f)) return "enum";
         for (String word : new String[] {"html", "longtext", "text"}) if (f.hasAnnotation(word)) return word;
         if (f.hasAnnotation("lob")) return type.isStringType() ? "clob" : "blob";
         if (type.isStringType() && "json".equals(f.getAnnotationValue("columndef"))) return "json";

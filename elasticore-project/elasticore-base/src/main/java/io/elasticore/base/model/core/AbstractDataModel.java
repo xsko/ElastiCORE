@@ -366,6 +366,10 @@ public abstract class AbstractDataModel<T extends AbstractReplaceableModel<T>> e
 
     protected DataModelComponent findModelFromAllDomain(String name) {
 
+        if (BaseECoreModelContext.isAllLoaded()) {
+            return BaseECoreModelContext.findFrom(getIdentity().getDomainId(), name);
+        }
+
         ECoreModelContext context = BaseECoreModelContext.getTempContext();
 
 

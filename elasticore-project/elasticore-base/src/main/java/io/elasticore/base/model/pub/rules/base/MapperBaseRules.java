@@ -1774,9 +1774,8 @@ public class MapperBaseRules implements CodeRules {
         try {
             io.elasticore.base.ECoreModelContext ctx =
                     io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            io.elasticore.base.model.dto.DataTransfer dto = ctx == null ? null
-                    : ctx.findModelComponent(typeName, io.elasticore.base.model.dto.DataTransfer.class);
-            if (dto == null) return null;
+            io.elasticore.base.model.DataModelComponent dto = ctx == null ? null : ctx.findModelComponent(typeName);
+            if (!(dto instanceof io.elasticore.base.model.dto.DataTransfer)) return null;
             String domainId = dto.getIdentity().getDomainId();
             if (domainId == null || domainId.equals(e.domainName())) return "";
             return String.format("%sMapper.", RuleText.capital(domainId));

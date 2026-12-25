@@ -145,6 +145,11 @@ public class Entity extends AbstractDataModel implements MetaInfoModel, DataMode
         if (extendAnnotation != null) {
             String parentNm = extendAnnotation.getValue();
             try {
+                if (BaseECoreModelContext.isAllLoaded()) {
+                    io.elasticore.base.model.DataModelComponent parent =
+                            BaseECoreModelContext.findFrom(getIdentity().getDomainId(), parentNm);
+                    return parent instanceof Entity ? (Entity) parent : null;
+                }
                 return BaseECoreModelContext.getContext().findModelComponent(parentNm, Entity.class);
             } catch (NullPointerException npe) {
                 npe.printStackTrace();

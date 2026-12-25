@@ -172,7 +172,7 @@ public final class ContextMap {
                 for (String name : names(model)) {
                     String before = owner.put(name, en.getKey());
                     if (before != null && !before.equals(en.getKey())) ambiguous.add(name);
-                    kind.put(name, kindOf(model, name));
+                    kind.put(en.getKey() + ":" + name, kindOf(model, name));
                 }
                 c.events.putAll(events(model));
             }
@@ -189,7 +189,7 @@ public final class ContextMap {
                 if (!c.name.equals(owner.get(published)) && !ambiguous.contains(published)) {
                     map.warnings.add(String.format("[%s] context publishes %s, which is no model or event of %s.",
                             c.name, published, c.name));
-                } else if (kind.get(published) == Kind.ENTITY) {
+                } else if (kind.get(c.name + ":" + published) == Kind.ENTITY) {
                     map.warnings.add(String.format("[%s] context publishes the entity %s: other contexts may not hold it as a field;"
                             + " publish a DTO of it instead.", c.name, published));
                 }
@@ -308,7 +308,7 @@ public final class ContextMap {
             to = owner.get(type);
         }
         if (to == null || to.equals(from) || !contexts.containsKey(to)) return;
-        references.add(new Reference(from, to, type, where, field && kind.get(type) == Kind.ENTITY));
+        references.add(new Reference(from, to, type, where, field && kind.get(to + ":" + type) == Kind.ENTITY));
     }
 
     private void check() {

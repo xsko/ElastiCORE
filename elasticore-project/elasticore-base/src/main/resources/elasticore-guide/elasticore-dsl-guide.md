@@ -84,6 +84,8 @@ and fixes it right away.
 - **Two names of one source file are said too**: an entity and an enum of one name in one package (the layout of
   `namespace.base`), and names that differ in case only. `Order` and `order` are one file on Windows and macOS, so a build on
   Linux says it as well. The same for a DTO `OrderDto` beside the `OrderDTO` that `Order` is generated with.
+  Two domains with an `Order` each in one package are said once, with every file they both write (a TypeScript client has one folder for all):
+  `.../shop/a.yml:12: [shop] entity Order here and [crm] entity Order in .../crm/a.yml:2 are written as one file, com.acme.domain.model.Order, and only one of them is left; the same goes for OrderService, OrderDTO; rename one - elcoreValidate does not pass with both`
 - **So are two fields of one generated class that differ in case only** (`itemNo`, `itemno`; the 3.0 code): the Java class has one
   getter for the two, so a value is lost or the code does not compile. The constants of an enum may differ in case only.
 - Build command: `./gradlew build` or `./gradlew elcore`

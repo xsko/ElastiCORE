@@ -28,6 +28,7 @@ public final class BlueprintLoader {
             new LinkedHashMap<String, ECoreModelContext>();
 
     private BlueprintLoader() {
+        BaseECoreModelContext.forgetDomains();
     }
 
     public static BlueprintLoader load(String blueprintRoot) {
@@ -48,6 +49,7 @@ public final class BlueprintLoader {
             }
         }
         RootEnv.announce(new File(blueprintRoot), "blueprint/env.yml", loader.contexts.size());
+        BaseECoreModelContext.allLoaded();
         return loader;
     }
 
@@ -150,6 +152,7 @@ public final class BlueprintLoader {
             // One root file per blueprint folder: each module's domains take their own.
             RootEnv.announce(blueprintDir, moduleDir.getName() + "/blueprint/env.yml", loaded);
         }
+        BaseECoreModelContext.allLoaded();
         return loader;
     }
 

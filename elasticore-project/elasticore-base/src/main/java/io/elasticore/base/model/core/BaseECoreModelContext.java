@@ -5,14 +5,22 @@ import io.elasticore.base.ModelDomain;
 import io.elasticore.base.ModelLoader;
 import io.elasticore.base.model.DataModelComponent;
 import io.elasticore.base.model.ECoreModel;
+import io.elasticore.base.model.ModelComponentItems;
 import io.elasticore.base.model.ShadowModel;
+import io.elasticore.base.model.dto.DataTransfer;
+import io.elasticore.base.model.dto.DataTransferAnnotation;
+import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.EntityAnnotation;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.listener.ModelObjectListener;
 import io.elasticore.base.model.loader.ModelLoaderContext;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class BaseECoreModelContext implements ECoreModelContext {
@@ -31,6 +39,160 @@ public class BaseECoreModelContext implements ECoreModelContext {
     private static BaseECoreModelContext tmpCtx;
 
     private ModelLoaderContext modelLoaderContext;
+
+    /**
+     * The domain a run works on, where every domain is loaded before the first is written: a type is looked up there
+     * first, then in the others. Null where a domain is written before the next is loaded, as the 2.x generator does.
+     */
+    private static ECoreModel worked;
+
+    /** The names more than one domain of the run has a type of. */
+    private static final Set<String> DECLARED_TWICE = new HashSet<String>();
+
+    /** Whether every domain of the run is loaded: the one loaded last is at work no more than another is. */
+    private static boolean allLoaded;
+
+    /** A run starts: the domains of an earlier one in this JVM are none of its own. */
+    public static synchronized void forgetDomains() {
+        STATIC_DOMAIN_MAP.clear();
+        worked = null;
+        allLoaded = false;
+    }
+
+    /** Every domain of the run is loaded: from here a model's own names are looked up from its own domain. */
+    public static synchronized void allLoaded() {
+        allLoaded = true;
+        DECLARED_TWICE.clear();
+        DECLARED_TWICE.addAll(declaredTwice());
+        for (ModelDomain each : STATIC_DOMAIN_MAP.values()) {
+            if (each.getModel() != null) each.getModel().entitiesOfOthers(entitiesOfOthers(each.getModel()));
+        }
+    }
+
+    /**
+     * The names a domain has for a DTO and writes where only an entity can stand - what an entity extends, the type of an
+     * entity's field, what a search reads - while another domain has an entity called so: that one is meant.
+     */
+    private static Set<String> entitiesOfOthers(ECoreModel model) {
+        Set<String> asked = new HashSet<String>();
+        if (model.getEntityModels() == null || model.getDataTransferModels() == null) return asked;
+        ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
+        for (int i = 0; i < entities.size(); i++) {
+            Entity entity = entities.get(i);
+            asked.add(entity.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_EXTEND));
+            ModelComponentItems<Field> fields = entity.getItems();
+            for (int j = 0; j < fields.size(); j++) {
+                Field f = fields.get(j);
+                if (f.getTypeInfo() != null && !f.hasAnnotation("transient"))
+                    asked.add(f.getTypeInfo().getCoreItemType());
+            }
+        }
+        ModelComponentItems<DataTransfer> dtos = model.getDataTransferModels().getItems();
+        for (int i = 0; i < dtos.size(); i++)
+            asked.add(dtos.get(i).getMetaInfo().getMetaAnnotationValue(DataTransferAnnotation.META_SEARCHABLE_NAME));
+        Set<String> out = new HashSet<String>();
+        for (String name : asked) {
+            if (name == null
+                    || model.getEntityModels().findByName(name) != null
+                    || model.getDataTransferModels().findByName(name) == null) continue;
+            for (ModelDomain other : STATIC_DOMAIN_MAP.values()) {
+                ECoreModel theirs = other.getModel();
+                if (theirs != null
+                        && theirs.getEntityModels() != null
+                        && theirs.getEntityModels().findByName(name) != null) out.add(name);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A type by the name a model of a domain writes: that domain's own, then another's; shop:Order is the shop's. For what
+     * a model says itself - its parent, its template - whichever domain is worked on.
+     */
+    public static DataModelComponent findFrom(String domainId, String name) {
+        int colon = name.indexOf(':');
+        ModelDomain own = STATIC_DOMAIN_MAP.get(colon < 0 ? domainId : name.substring(0, colon));
+        DataModelComponent found = own == null || own.getModel() == null
+                ? null
+                : own.getModel().findModelByName(name.substring(colon + 1));
+        if (found != null || context == null) return found;
+        if (!allLoaded || colon >= 0) return context.findModelComponent(name);
+        for (ModelDomain each : STATIC_DOMAIN_MAP.values()) {
+            found = each.getModel() == null ? null : each.getModel().findModelByName(name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /**
+     * Whether a domain means this type of another one by its name: it has none of that name itself, and of the others that
+     * have one it takes the first, for everything it asks of the type. The one place that says which of two is meant.
+     */
+    public static boolean means(ECoreModel own, DataModelComponent type) {
+        String name = type.getIdentity().getName();
+        DataModelComponent found = own.findModelByName(name);
+        if (found == null && allLoaded && !DECLARED_TWICE.contains(name)) return true;
+        if (found == null) found = findFrom(null, name);
+        return found == null || found.equals(type);
+    }
+
+    /** Of these domains, which have a type of one name each, the one a domain without it takes the type of. */
+    public static String firstOf(java.util.Collection<String> domains) {
+        for (String each : STATIC_DOMAIN_MAP.keySet()) if (domains.contains(each)) return each;
+        return null;
+    }
+
+    private static void addNames(Set<String> names, ModelComponentItems<? extends DataModelComponent> items) {
+        for (int i = 0; i < items.size(); i++)
+            names.add(items.get(i).getIdentity().getName());
+    }
+
+    /** The names more than one domain has a type of. */
+    private static Set<String> declaredTwice() {
+        Set<String> once = new HashSet<String>();
+        Set<String> twice = new HashSet<String>();
+        for (ModelDomain each : STATIC_DOMAIN_MAP.values()) {
+            ECoreModel model = each.getModel();
+            if (model == null) continue;
+            Set<String> names = new HashSet<String>();
+            if (model.getEntityModels() != null)
+                addNames(names, model.getEntityModels().getItems());
+            if (model.getDataTransferModels() != null)
+                addNames(names, model.getDataTransferModels().getItems());
+            if (model.getEnumModels() != null)
+                addNames(names, model.getEnumModels().getItems());
+            for (String name : names) if (!once.add(name)) twice.add(name);
+        }
+        return twice;
+    }
+
+    /** Whether every domain was loaded before the first is written: a run of the rule engine. */
+    public static boolean isAllLoaded() {
+        return allLoaded;
+    }
+
+    /** Says which domain is worked on from here; null for none. */
+    public static synchronized void workOn(ECoreModel model) {
+        worked = model;
+    }
+
+    /** What is worked out with a domain at work, whichever one it was before, which it is again after. */
+    public static <T> T workingOn(ECoreModel model, java.util.function.Supplier<T> what) {
+        ECoreModel before = worked;
+        workOn(model);
+        try {
+            return what.get();
+        } finally {
+            workOn(before);
+        }
+    }
+
+    /** The model asked first: the one worked on, for the context the run asks; a context of one domain asks that. */
+    private ECoreModel first() {
+        if (worked != null && equals(context)) return worked;
+        ModelDomain own = getDomain();
+        return own == null ? null : own.getModel();
+    }
 
     private BaseECoreModelContext(ModelLoader loader) {
         this.loader = loader;
@@ -80,6 +242,8 @@ public class BaseECoreModelContext implements ECoreModelContext {
             //ConsoleLog.print("clear releation: "+name);
         });
 
+        worked = null;
+        allLoaded = false;
         tmpCtx = new BaseECoreModelContext(loader);
         if(tmpCtx.load()) {
             context = tmpCtx;
@@ -111,8 +275,13 @@ public class BaseECoreModelContext implements ECoreModelContext {
         String[] allDomainNames  = STATIC_DOMAIN_MAP.keySet().toArray(new String[0]);
         String domainId = null;
         ModelDomain modelDomain = getDomain();
-        if(modelDomain!=null)
-            domainId = modelDomain.getName();
+        ECoreModel first = first();
+        for (Map.Entry<String, ModelDomain> each : STATIC_DOMAIN_MAP.entrySet()) {
+            if (first != null
+                    && first.equals(worked)
+                    && first.equals(each.getValue().getModel())) domainId = each.getKey();
+        }
+        if (domainId == null && modelDomain != null) domainId = modelDomain.getName();
 
         String domainName = domainId;
 
@@ -214,8 +383,7 @@ public class BaseECoreModelContext implements ECoreModelContext {
             try {
                 DataModelComponent modelByName = null;
                 try {
-                    ModelDomain domain = getDomain();
-                    ECoreModel model = domain.getModel();
+                    ECoreModel model = first();
                     modelByName = model.findModelByName(modelName);
                 }catch (NullPointerException npe) {
                     npe.printStackTrace();
@@ -252,6 +420,11 @@ public class BaseECoreModelContext implements ECoreModelContext {
      */
     public <T> T findModelComponent(String modelName, Class<T> type) {
         DataModelComponent modelComponent = findModelComponent(modelName);
+        // Asked for as a DTO, a name the domain has for one is that one, also where it means another's entity
+        // elsewhere.
+        ECoreModel own = allLoaded && DataTransfer.class.equals(type) ? first() : null;
+        if (own != null && own.meansAnothersEntity(modelName))
+            modelComponent = own.getDataTransferModels().findByName(modelName);
 
         // Validate and cast the result
         if (modelComponent != null && type.isInstance(modelComponent)) {

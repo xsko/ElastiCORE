@@ -37,9 +37,12 @@ final class PortRequests {
         List<String> out = new ArrayList<String>();
         ECoreModelContext context = JsonViews.loaded();
         if (context == null) return out;
+        // The domain at work first, whose DTO it is; a port of another one with a DTO of that name sends that one.
+        String own = context.getAllDomainNames()[0];
         for (String domain : context.getAllDomainNames()) {
             ECoreModel model = context.getDomain(domain).getModel();
             if (model == null || model.getPortModels() == null) continue;
+            if (!domain.equals(own) && model.findModelByName(dtoName) != null) continue;
             if (springAlone && !SpecFactory.springHttpPorts(model)) continue;
             ModelComponentItems<Port> ports = model.getPortModels().getItems();
             for (int i = 0; i < ports.size(); i++) {

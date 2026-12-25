@@ -301,7 +301,7 @@ final class ContractTestSource {
         for (EntityTests t : planned) {
             if (t.tests.isEmpty()) continue;
             for (Builder b : t.builders.values()) {
-                String member = rowMember(b.e.getName()) + "()";
+                String member = rowMember(b.name) + "()";
                 if (b.project && !a.rows.contains(member)) a.rows.add(member);
             }
         }
@@ -718,9 +718,9 @@ final class ContractTestSource {
      * write protected Map&lt;String, Object&gt; newNoticeRow() throws Exception in ForumContractSupport: a
      * Notice made your way, answered as obj("noticeId", &lt;its key&gt;)".
      */
-    static String rowHint(EntitySpec e, boolean kotlin, String support) {
+    private String rowHint(EntitySpec e, boolean kotlin, String support) {
         if (e.servedKey().size() != 1 || support == null) return "";
-        return " - to have them written, write " + rowSignature(e.getName(), kotlin) + " in " + support + ": "
+        return " - to have them written, write " + rowSignature(called(e), kotlin) + " in " + support + ": "
                 + article(e.getName()) + e.getName() + " made your way, answered as obj(\""
                 + json(e.servedKey().get(0)) + "\", <its key>)";
     }
@@ -775,19 +775,29 @@ final class ContractTestSource {
 
     // ---- the model --------------------------------------------------------------------
 
-    /** The entity of that name - the domain being written's first, then any other of the run - or null. */
-    private EntitySpec entity(String name) {
+    /** The entity another one means by a name - of its own domain first, then of any other of the run - or null. */
+    private EntitySpec entity(EntitySpec from, String name) {
+        ECoreModel home = modelOf.get(from);
+        return entity(home == null ? current : home, name);
+    }
+
+    private EntitySpec entity(ECoreModel home, String name) {
         if (name == null) return null;
-        List<ECoreModel> order = new ArrayList<ECoreModel>();
-        if (current != null) order.add(current);
+        Entity meant = io.elasticore.base.model.core.BaseECoreModelContext.workingOn(
+                home, () -> SpecFactory.globalEntity(name));
         for (ECoreModel m : models) {
-            if (!java.util.Objects.equals(m, current)) order.add(m);
-        }
-        for (ECoreModel m : order) {
-            EntitySpec found = entityIn(m, name);
-            if (found != null) return found;
+            if (meant != null
+                    && m.getEntityModels() != null
+                    && meant.equals(m.getEntityModels().findByName(name))) return entityIn(m, name);
         }
         return null;
+    }
+
+    /** What the domain's tests call an entity: its name, with its domain where that name is another's here: AbcClient. */
+    private String called(EntitySpec e) {
+        return e.equals(entity(current, e.getName())) || !modelOf.containsKey(e)
+                ? e.getName()
+                : camel(e.domainName()) + e.getName();
     }
 
     /** The entity of that name in that domain, as a spec; null when it has none. */
@@ -867,8 +877,8 @@ final class ContractTestSource {
     }
 
     /** The constant a test class names the path with: ORDER_ITEM. */
-    private static String constant(EntitySpec e) {
-        return e.getName().replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(java.util.Locale.ROOT);
+    private String constant(EntitySpec e) {
+        return called(e).replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(java.util.Locale.ROOT);
     }
 
     private static String simple(String type) {
@@ -1436,7 +1446,7 @@ final class ContractTestSource {
 
         /** Whether the support class on disk makes rows of the entity its way: new&lt;Entity&gt;Row(), one key. */
         private boolean projectRow(EntitySpec x) {
-            return x.servedKey().size() == 1 && writesRow(s.supportText, x.getName(), lang.kotlin);
+            return x.servedKey().size() == 1 && writesRow(s.supportText, called(x), lang.kotlin);
         }
 
         /**
@@ -1511,16 +1521,16 @@ final class ContractTestSource {
 
         /** The builder of an entity's rows, planned with what it needs first; its problem when none can be. */
         Builder builder(EntitySpec target, Deque<String> visiting) {
-            Builder known = builders.get(target.getName());
+            Builder known = builders.get(called(target));
             if (known != null) return known;
             Builder b = new Builder(target);
             // A row the project makes its way (new<Entity>Row()): nothing of the model's is sent for it.
             if (target != e && projectRow(target)) {
                 b.project = true;
-                builders.put(target.getName(), b);
+                builders.put(called(target), b);
                 return b;
             }
-            if (visiting.contains(target.getName())) {
+            if (visiting.contains(called(target))) {
                 b.problem =
                         "its references come back to " + target.getName() + " (" + String.join(" -> ", visiting) + ")";
                 return b;
@@ -1545,13 +1555,13 @@ final class ContractTestSource {
                         + rowHint(target, lang.kotlin, support);
                 return b;
             }
-            visiting.push(target.getName());
+            visiting.push(called(target));
             try {
                 b.fields = fields(target, targetDto, target == e ? promises : promisesOf(target), visiting, b, null);
             } finally {
                 visiting.pop();
             }
-            if (b.problem == null) builders.put(target.getName(), b);
+            if (b.problem == null) builders.put(called(target), b);
             return b;
         }
 
@@ -1610,7 +1620,7 @@ final class ContractTestSource {
                     // made for it where one can be. Where none can, the member goes without it, as before.
                     boolean wanted = !needed && backTo != null;
                     if (!needed && !wanted) continue;
-                    EntitySpec other = entity(simple(relation.typeName()));
+                    EntitySpec other = entity(target, simple(relation.typeName()));
                     if (other == null && wanted) continue;
                     if (other == null) {
                         into.problem = relation.name() + " names " + relation.typeName()
@@ -1720,9 +1730,9 @@ final class ContractTestSource {
             FieldSpec declared = field(target, f.name());
             String itemType =
                     simple(declared != null && declared.isList() ? declared.coreItemType() : f.coreItemType());
-            EntitySpec item = entity(itemType);
+            EntitySpec item = entity(target, itemType);
             if (item == null && itemType != null && itemType.endsWith("DTO")) {
-                item = entity(itemType.substring(0, itemType.length() - 3));
+                item = entity(target, itemType.substring(0, itemType.length() - 3));
             }
             if (item == null) {
                 into.problem = f.name() + ": " + f.coreItemType() + " is not an entity, and no member can be built";
@@ -1769,7 +1779,7 @@ final class ContractTestSource {
                 return v == null ? null : codeIsNoText(owner, type) ? EnumValues.bare(v) : lang.string(v);
             }
             if (targetDto.isEmbeddableType(type) || target.isEmbeddableType(type)) {
-                EntitySpec value = entity(type);
+                EntitySpec value = entity(target, type);
                 if (value == null) return null;
                 List<String[]> parts = new ArrayList<String[]>();
                 // Those it inherits are asked for as its own are.
@@ -2066,7 +2076,7 @@ final class ContractTestSource {
             if (dot <= 0) return null;
             FieldSpec relation = field(e, ref.substring(0, dot));
             if (relation == null || relation.isList()) return null;
-            EntitySpec other = entity(simple(relation.typeName()));
+            EntitySpec other = entity(e, simple(relation.typeName()));
             if (other == null || !other.served()) return null;
             String keyName = ref.substring(dot + 1);
             if (!keyName.isEmpty() && !keyName.equals(other.servedKey().get(0).name())) return null;
@@ -4004,7 +4014,7 @@ final class ContractTestSource {
          * (CurrentUser.runAsSystem), as newSignInRow is: every check passes, create=none too.
          */
         private String rowMethodText(Builder b, String support) {
-            String entity = b.e.getName();
+            String entity = b.name;
             String made = rowMember(entity) + "()";
             String key = json(b.e.servedKey().get(0));
             StringBuilder s = new StringBuilder("\n");
@@ -4238,8 +4248,9 @@ final class ContractTestSource {
     }
 
     /** A builder method of a test class: a valid row of one entity, and its key read back. */
-    static final class Builder {
+    final class Builder {
         final EntitySpec e;
+        final String name;
         final String method;
         List<String[]> fields = new ArrayList<String[]>();
         String problem;
@@ -4248,7 +4259,8 @@ final class ContractTestSource {
 
         Builder(EntitySpec e) {
             this.e = e;
-            this.method = "new" + e.getName();
+            this.name = called(e);
+            this.method = "new" + name;
         }
 
         String call() {
@@ -4257,7 +4269,7 @@ final class ContractTestSource {
 
         /** The test class's method that answers the key of a row new&lt;Entity&gt;Row() makes: noticeRow. */
         String rowMethod() {
-            return Character.toLowerCase(e.getName().charAt(0)) + e.getName().substring(1) + "Row";
+            return Character.toLowerCase(name.charAt(0)) + name.substring(1) + "Row";
         }
 
         /**

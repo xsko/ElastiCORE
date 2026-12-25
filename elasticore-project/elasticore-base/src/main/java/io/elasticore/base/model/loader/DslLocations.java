@@ -78,7 +78,7 @@ public final class DslLocations {
         final Set<String> packages = new HashSet<String>();
 
         /** The source files of its types and ports, by their names in lower case. */
-        final Map<String, DeclaredTwice.Written> written = new HashMap<String, DeclaredTwice.Written>();
+        final Map<String, DeclaredTwice.Written> written = new LinkedHashMap<String, DeclaredTwice.Written>();
 
         Domain(String name, File dir) {
             this.name = name;
@@ -231,6 +231,11 @@ public final class DslLocations {
             // A help, as a location is: what it cannot read never fails a build.
             LINES.clear();
         }
+    }
+
+    /** The domains of the run, in the order they are loaded. */
+    static synchronized List<Domain> all() {
+        return new ArrayList<Domain>(DOMAINS.values());
     }
 
     /** The other domains loaded so far. */

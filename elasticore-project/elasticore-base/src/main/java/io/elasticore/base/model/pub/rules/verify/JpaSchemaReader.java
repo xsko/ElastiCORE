@@ -83,7 +83,7 @@ public final class JpaSchemaReader {
         return this;
     }
 
-    /** What is kept for the constants of an enumeration, by its name (EnumKeys). */
+    /** What is kept for the constants of an enumeration, by the name of its class (EnumKeys). */
     private Map<String, List<String>> enumCodes = Collections.emptyMap();
 
     JpaSchemaReader enumCodes(Map<String, List<String>> codes) {
@@ -896,6 +896,16 @@ public final class JpaSchemaReader {
         return false;
     }
 
+    private List<String> codesOf(String enumeration) {
+        if (enumCodes.containsKey(enumeration)) return enumCodes.get(enumeration);
+        if (enums.containsKey(enumeration)) return null;
+        // Imported with a whole package: the simple name says it.
+        String simple = "." + enumeration.substring(enumeration.lastIndexOf('.') + 1);
+        for (Map.Entry<String, List<String>> e : enumCodes.entrySet())
+            if (e.getKey().endsWith(simple)) return e.getValue();
+        return null;
+    }
+
     /**
      * Marks the key's column where the key is an enumeration with a code (EnumKeyCodes). In a key of several fields a Java
      * class mapped by annotations had the code before.
@@ -905,7 +915,7 @@ public final class JpaSchemaReader {
         for (Mapped m : columns) if (m.key) parts++;
         for (int i = 0; i < columns.size(); i++) {
             Mapped m = columns.get(i);
-            List<String> codes = m.enumKey == null ? null : enumCodes.get(m.enumKey);
+            List<String> codes = m.enumKey == null ? null : codesOf(m.enumKey);
             if (codes == null || (parts > 1 && m.codedInKey)) continue;
             Column marked = m.column.enumKey(new EnumKeyCodes.Key(entity.simple, m.field, codes));
             columns.set(
@@ -1051,7 +1061,7 @@ public final class JpaSchemaReader {
         String type = simpleType(f.type);
         String converter = key ? enumKeyConverter(f, type) : null;
         if (converter != null) {
-            m.enumKey = type;
+            m.enumKey = resolveName(owner, type);
             // orm.xml has a converter of its own class (OrmMapping), which the annotation names.
             m.codedInKey = !owner.kotlin && converter.endsWith(".EntityConverter");
         }
@@ -1223,7 +1233,10 @@ public final class JpaSchemaReader {
         String named = null;
         for (JClass c : classes.values()) {
             if (!c.autoApplied()) continue;
-            if (resolveName(c, c.converted).equals(wanted)) return c.converterColumn;
+            String converted = resolveName(c, c.converted);
+            if (converted.equals(wanted)) return c.converterColumn;
+            // An enumeration of the same name in another package has a converter of its own.
+            if (enums.containsKey(converted)) continue;
             // Imported with a whole package: the simple name says it.
             if (c.converted.substring(c.converted.lastIndexOf('.') + 1).equals(type)) named = c.converterColumn;
         }

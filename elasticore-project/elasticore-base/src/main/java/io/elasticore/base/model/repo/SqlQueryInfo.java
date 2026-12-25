@@ -108,6 +108,9 @@ public class SqlQueryInfo {
 
     }
 
+    /** The domain the query is declared in, as it was loaded. */
+    private ModelLoaderContext loaderContext;
+
     public List<String> getNamedParamerList() {
         return this.namedParamList;
     }
@@ -147,6 +150,8 @@ public class SqlQueryInfo {
      * @return the entity the query names and the domain does not have, or null
      */
     public String initialize(ModelLoaderContext ctx, Entity owner) {
+
+        this.loaderContext = ctx;
 
         if (containsIfComment(this.sqlTxt))
             this.isDynamicQuery = true;
@@ -511,12 +516,13 @@ public class SqlQueryInfo {
                 isJpaQueryAnnotationNeed = false;
             }
 
-
             // TODO
             // NOT SUPPORT named query not yet
-            //isJpaQueryAnnotationNeed = true;
+            // isJpaQueryAnnotationNeed = true;
 
-            ModelLoaderContext modelLoaderContext = BaseECoreModelContext.getTempContext().getModelLoaderContext();
+            ModelLoaderContext modelLoaderContext = this.loaderContext != null
+                    ? this.loaderContext
+                    : BaseECoreModelContext.getTempContext().getModelLoaderContext();
 
             String useQueryMethod =modelLoaderContext.getConfig("jpa.useQueryMethod","false");
             if("false".equals(useQueryMethod)) {

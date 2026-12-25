@@ -48,6 +48,7 @@ final class DdlRun {
     /** One domain's part: its name, its settings, and where its tables come from. */
     static final class Part {
         final String domain;
+        final io.elasticore.base.model.ECoreModel model;
         final DdlConfig config;
         final String root;
         /** A MyBatis domain's entities; null for a JPA one, whose tables are read off its entity package. */
@@ -63,6 +64,7 @@ final class DdlRun {
 
         Part(
                 String domain,
+                io.elasticore.base.model.ECoreModel model,
                 DdlConfig config,
                 String root,
                 List<EntitySpec> mybatis,
@@ -70,6 +72,7 @@ final class DdlRun {
                 List<String> entities,
                 boolean indexed) {
             this.domain = domain;
+            this.model = model;
             this.config = config;
             this.root = root;
             this.mybatis = mybatis;
@@ -80,9 +83,15 @@ final class DdlRun {
 
         /** The same domain, its DDL under another module's root. */
         Part at(String root) {
-            Part p = new Part(domain, config, root, mybatis, entityPackage, entities, indexed);
+            Part p = new Part(domain, model, config, root, mybatis, entityPackage, entities, indexed);
             p.notWritten = notWritten;
             return p;
+        }
+
+        /** The tables of a MyBatis domain's entities; the types they name are looked up from this domain. */
+        Schema tables() {
+            return io.elasticore.base.model.core.BaseECoreModelContext.workingOn(
+                    model, () -> io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(mybatis));
         }
     }
 
@@ -256,9 +265,7 @@ final class DdlRun {
             for (Part p : g.parts) {
                 Schema part;
                 try {
-                    part = p.mybatis != null
-                            ? io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(p.mybatis)
-                            : reader.schema(entitiesOf.get(p));
+                    part = p.mybatis != null ? p.tables() : reader.schema(entitiesOf.get(p));
                 } catch (IllegalArgumentException e) {
                     problems.add("[elcore3] ddl: " + p.domain + "." + e.getMessage());
                     return;
@@ -504,7 +511,7 @@ final class DdlRun {
             Schema schema;
             if (p.mybatis != null) {
                 if (!p.config.enabled()) continue;
-                schema = io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(p.mybatis);
+                schema = p.tables();
             } else {
                 if (entitiesOf.get(p).isEmpty()) continue;
                 schema = jpa.schema(entitiesOf.get(p));

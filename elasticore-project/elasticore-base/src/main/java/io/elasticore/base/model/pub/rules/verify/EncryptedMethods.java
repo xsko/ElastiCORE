@@ -30,6 +30,7 @@ final class EncryptedMethods {
 
     static void check(List<ECoreModel> models) {
         for (ECoreModel model : models) {
+            BaseECoreModelContext.workOn(model);
             if (model == null
                     || model.getRepositoryModels() == null
                     || RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) == RulesConfig.Persistence.MONGO)

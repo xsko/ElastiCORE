@@ -115,9 +115,13 @@ final class NamedColumns {
     static NamedColumns read(List<ECoreModel> models, String schemaYml) {
         NamedColumns out = new NamedColumns();
         if (schemaYml != null) out.last = columnsOf(schemaYml);
-        for (ECoreModel m : models) for (Entity e : entitiesOf(m)) for (Field f : fieldsOf(e)) out.name(m, e, f);
+        for (ECoreModel m : models) {
+            BaseECoreModelContext.workOn(m);
+            for (Entity e : entitiesOf(m)) for (Field f : fieldsOf(e)) out.name(m, e, f);
+        }
         if (out.byField.isEmpty()) return out;
         for (ECoreModel m : models) {
+            BaseECoreModelContext.workOn(m);
             for (Entity e : entitiesOf(m)) {
                 out.index(e);
                 out.hold(e, m);

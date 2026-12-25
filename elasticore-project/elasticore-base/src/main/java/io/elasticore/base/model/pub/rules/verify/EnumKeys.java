@@ -31,7 +31,7 @@ final class EnumKeys {
 
     private EnumKeys() {}
 
-    /** What the database keeps for the constants of each enumeration that says it, by the enumeration's name. */
+    /** What the database keeps for the constants of each enumeration that says it, by the name of its class. */
     static Map<String, List<String>> codes(List<ECoreModel> models) {
         Map<String, List<String>> out = new HashMap<String, List<String>>();
         for (ECoreModel m : models) {
@@ -39,7 +39,7 @@ final class EnumKeys {
             ModelComponentItems<EnumModel> all = m.getEnumModels().getItems();
             for (int i = 0; i < all.size(); i++) {
                 List<String> codes = SpecFactory.fromEnum(all.get(i), m).dbValues();
-                if (codes != null) out.put(all.get(i).getIdentity().getName(), codes);
+                if (codes != null) out.put(all.get(i).getFullName(), codes);
             }
         }
         return out;
@@ -54,6 +54,7 @@ final class EnumKeys {
         Set<String> out = new LinkedHashSet<String>();
         Map<File, String> read = null;
         for (ECoreModel m : models) {
+            BaseECoreModelContext.workOn(m);
             if (m.getEntityModels() == null
                     || RulesConfig.persistenceOfMode(m.getConfig("mode", "jpa")) != RulesConfig.Persistence.JPA)
                 continue;
@@ -64,8 +65,11 @@ final class EnumKeys {
                 ListMap<String, Field> fields = e.getAllFieldListMap();
                 for (Field f : fields.getList()) if (f.isPrimaryKey() || f.hasAnnotation("pk")) key.add(f);
                 for (Field f : key) {
-                    if (f.getTypeInfo() == null
-                            || !codes.containsKey(f.getTypeInfo().getCoreItemType())) continue;
+                    EnumModel type = f.getTypeInfo() == null
+                            ? null
+                            : BaseECoreModelContext.getContext()
+                                    .findModelComponent(f.getTypeInfo().getCoreItemType(), EnumModel.class);
+                    if (type == null || !codes.containsKey(type.getFullName())) continue;
                     if (read == null) read = sources.get();
                     if (byNumber(f, classesOf(e, m), key.size() > 1, read))
                         out.add(e.getIdentity().getName() + "." + f.getName());

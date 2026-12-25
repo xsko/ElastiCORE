@@ -18,7 +18,9 @@ import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.enums.EnumModels;
 import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.model.loader.FileBasedModelLoader;
+import io.elasticore.base.model.loader.OneFile;
 import io.elasticore.base.model.pub.CodePublishManager;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.schema.SchemaCodePublisher;
 import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.FileOrder;
@@ -74,6 +76,8 @@ public class ModelExtractor {
 
         // Build global type registry: type name -> ordered list of domains where defined
         Map<String, List<String>> typeRegistry = new LinkedHashMap<>();
+        // The names a domain has for a DTO and writes for the entity of another.
+        java.util.Set<String> ofBoth = new java.util.HashSet<>();
 
         for (ECoreModelContext ctx : allContexts) {
             String[] domainNames = ctx.getInternalDomainNames();
@@ -103,6 +107,8 @@ public class ModelExtractor {
                         DataTransfer d = items.get(i);
                         if (d == null) continue;
                         registerType(typeRegistry, d.getIdentity().getName(), domainName);
+                        if (model.meansAnothersEntity(d.getIdentity().getName()))
+                            ofBoth.add(d.getIdentity().getName());
                     }
                 }
 
@@ -124,15 +130,26 @@ public class ModelExtractor {
             List<String> domains = entry.getValue();
             if (domains.size() > 1) {
                 // Anchor warning to the first domain so it gets routed correctly when printed.
-                // A type is named by its simple name in every domain and imported from its own, so two
-                // of one name leave a reference to it pointing at either: one of them is renamed.
+                // The rule engine writes each of them from its own (BaseECoreModelContext.findModelComponent); a
+                // third domain's reference to the name is the first one's (firstOf): one of them is renamed. Domains
+                // that
+                // share the package write one file, which OneFile says once the run has written it.
+                int files = BaseFieldType.ruleEngineTypes() ? OneFile.filesOf(entry.getKey(), domains) : 0;
+                if (files == 1) continue;
                 ConsoleLog.storeLog(
                         "DSL_WARN",
                         String.format(
                                 "[%s] duplicate type '%s' is defined in multiple domains: %s"
-                                        + " - a type name is unique across domains: rename one, and let the"
+                                        + " - %sa type name is unique across domains: rename one, and let the"
                                         + " other domains use it from where it is declared",
-                                domains.get(0), entry.getKey(), String.join(", ", domains)));
+                                domains.get(0),
+                                entry.getKey(),
+                                String.join(", ", domains),
+                                files == domains.size() && !ofBoth.contains(entry.getKey())
+                                        ? "each of these domains uses its own, and any other domain the one of "
+                                                + io.elasticore.base.model.core.BaseECoreModelContext.firstOf(domains)
+                                                + "; " + notStarted(entry.getKey(), domains, allContexts)
+                                        : ""));
             }
         }
 
@@ -190,8 +207,9 @@ public class ModelExtractor {
      * fields, which has no end.
      */
     private static void refuseCircles(List<ECoreModelContext> allContexts) {
+        // shop:Order -> its parent as the domain writes it, and the domains that have each name.
         Map<String, String> parents = new LinkedHashMap<>();
-        Map<String, String> domains = new LinkedHashMap<>();
+        Map<String, List<String>> domains = new LinkedHashMap<>();
         for (ECoreModelContext ctx : allContexts) {
             String[] names = ctx.getInternalDomainNames();
             for (String domainName : names == null ? new String[0] : names) {
@@ -208,27 +226,79 @@ public class ModelExtractor {
                 }
                 for (io.elasticore.base.model.DataModelComponent each : all) {
                     String name = each.getIdentity().getName();
+                    registerType(domains, name, domainName);
                     String parent = each.getMetaInfo() == null
                             ? null
                             : each.getMetaInfo().getMetaAnnotationValue("extend");
-                    if (parent == null || parents.containsKey(name)) continue;
-                    parents.put(name, parent.substring(parent.indexOf(':') + 1).trim());
-                    domains.put(name, domainName);
+                    if (parent != null) parents.putIfAbsent(domainName + ":" + name, parent.trim());
                 }
             }
         }
-        for (String name : parents.keySet()) {
+        for (String start : parents.keySet()) {
             List<String> way = new ArrayList<>();
-            String at = name;
+            List<String> names = new ArrayList<>();
+            String at = start;
             while (at != null && !way.contains(at)) {
                 way.add(at);
-                at = parents.get(at);
+                names.add(at.substring(at.indexOf(':') + 1));
+                at = parentOf(at, parents, domains);
             }
-            if (!name.equals(at)) continue;
-            throw new io.elasticore.base.model.loader.NotReadException("[" + domains.get(name) + "] " + name
-                    + ": it extends itself (" + String.join(" -> ", way) + " -> " + name
+            if (!start.equals(at)) continue;
+            String name = names.get(0);
+            throw new io.elasticore.base.model.loader.NotReadException("["
+                    + start.substring(0, start.indexOf(':')) + "] " + name
+                    + ": it extends itself (" + String.join(" -> ", names) + " -> " + name
                     + ") - take one @extend out");
         }
+    }
+
+    /**
+     * That an application with the types of one name of these domains does not start, where it is so: JPA takes an entity
+     * name once, and Spring a bean name. Empty where it starts - with value types, abstract parents, enumerations.
+     */
+    private static String notStarted(String type, List<String> domains, List<ECoreModelContext> allContexts) {
+        int jpa = 0;
+        int exposed = 0;
+        int served = 0;
+        for (ECoreModelContext ctx : allContexts) {
+            String[] names = ctx.getInternalDomainNames();
+            for (String domainName : names == null ? new String[0] : names) {
+                ModelDomain domain = domains.contains(domainName) ? ctx.getDomain(domainName) : null;
+                if (domain == null
+                        || domain.getModel() == null
+                        || domain.getModel().getEntityModels() == null) continue;
+                ECoreModel model = domain.getModel();
+                Entity entity = model.getEntityModels().findByName(type);
+                if (entity == null
+                        || entity.getMetaInfo().hasMetaAnnotation("abstract")
+                        || entity.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
+                if (RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) == RulesConfig.Persistence.JPA) jpa++;
+                boolean api = entity.getMetaInfo().hasMetaAnnotation("expose");
+                if (api) exposed++;
+                if (api || entity.getMetaInfo().hasMetaAnnotation("service")) served++;
+            }
+        }
+        if (jpa > 1) return "one application of both does not start (two JPA entities called " + type + "); ";
+        if (served < 2) return "";
+        String bean = Character.toLowerCase(type.charAt(0)) + type.substring(1);
+        return "one application of both does not start with Spring's own bean names (two beans " + bean
+                + (exposed > 1 ? "Controller" : "Service") + "); ";
+    }
+
+    /** What an entity or a DTO (shop:Order) extends: the domain's own of that name, then another's; null for none. */
+    private static String parentOf(String at, Map<String, String> parents, Map<String, List<String>> domains) {
+        String parent = parents.get(at);
+        if (parent == null) return null;
+        int colon = parent.indexOf(':');
+        if (colon >= 0)
+            return parent.substring(0, colon).trim() + ":"
+                    + parent.substring(colon + 1).trim();
+        List<String> having = domains.get(parent);
+        String own = at.substring(0, at.indexOf(':'));
+        String home = having == null || having.contains(own)
+                ? own
+                : io.elasticore.base.model.core.BaseECoreModelContext.firstOf(having);
+        return (home == null ? having.get(0) : home) + ":" + parent;
     }
 
     /**

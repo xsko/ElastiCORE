@@ -382,7 +382,13 @@ public final class SpecFactory {
                 for (Field f : fields.getList()) {
                     if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType() || !f.hasAnnotation("onetoone"))
                         continue;
-                    if (io.elasticore.base.model.pub.rules.base.MembersByKey.savedThrough(reader.specOf(f)))
+                    // A row of the other domain's own, or of a third one it means, is none of this one's.
+                    Entity row = model.getEntityModels() == null
+                            ? null
+                            : model.getEntityModels().findByName(f.getTypeInfo().getDefaultTypeName());
+                    if (row != null
+                            && !meansAnother(other, model, row)
+                            && io.elasticore.base.model.pub.rules.base.MembersByKey.savedThrough(reader.specOf(f)))
                         rows.add(f.getTypeInfo().getDefaultTypeName());
                 }
             }
@@ -620,7 +626,13 @@ public final class SpecFactory {
         };
     }
 
+    /** An entity as the rules read it. The types it names are looked up from its own domain, whichever one asks. */
     public static EntitySpec fromEntity(Entity entity, ECoreModel model, String domainDirName) {
+        return io.elasticore.base.model.core.BaseECoreModelContext.workingOn(
+                model, () -> specOf(entity, model, domainDirName));
+    }
+
+    private static EntitySpec specOf(Entity entity, ECoreModel model, String domainDirName) {
         String name = entity.getIdentity().getName();
         EntitySpec spec = new EntitySpec(name);
         spec.configSource(configOf(model));
@@ -1065,11 +1077,18 @@ public final class SpecFactory {
 
     public static EntitySpec fromDto(io.elasticore.base.model.dto.DataTransfer dto,
                                      ECoreModel model, String domainDirName) {
-        return fromDto(dto, model, domainDirName, viewedEntityOf(dto));
+        return io.elasticore.base.model.core.BaseECoreModelContext.workingOn(
+                model, () -> specOf(dto, model, domainDirName, viewedEntityOf(dto)));
     }
 
     /** A DTO seen as a view of the entity named, as the mapper sees a @searchResult DTO. */
     static EntitySpec fromDto(
+            io.elasticore.base.model.dto.DataTransfer dto, ECoreModel model, String domainDirName, String entityName) {
+        return io.elasticore.base.model.core.BaseECoreModelContext.workingOn(
+                model, () -> specOf(dto, model, domainDirName, entityName));
+    }
+
+    private static EntitySpec specOf(
             io.elasticore.base.model.dto.DataTransfer dto, ECoreModel model, String domainDirName, String entityName) {
         // A relation the DSL deferred is resolved before the field list is
         // read: 2.x does this in DtoSrcFilePublisher before asking for the
@@ -1098,7 +1117,7 @@ public final class SpecFactory {
             spec.knownEntity(all.next().getIdentity().getName());
         }
         registerEnums(spec, model, true);
-        documentSharedEnums(spec);
+        documentSharedEnums(spec, model);
         registerEmbeddables(spec, model);
         registerDtos(spec, model);
         registerReadLevels(spec, model);
@@ -1458,17 +1477,12 @@ public final class SpecFactory {
     }
 
     /**
-     * The fully-qualified name of a type, searched across every loaded
-     * domain in the order 2.x searches them, so a name declared in several
-     * domains lands on the same one.
-     */
-    /**
      * Every other domain's enums, for the example a field typed with one
      * documents itself by: a common Indicator used from account is listed
      * the way account's own enums are. The spec's own domain registered
      * first, so its enums win a shared name, as in 2.x's getExample.
      */
-    static void documentSharedEnums(EntitySpec spec) {
+    static void documentSharedEnums(EntitySpec spec, ECoreModel own) {
         try {
             io.elasticore.base.ECoreModelContext ctx =
                     io.elasticore.base.model.core.BaseECoreModelContext.getContext();
@@ -1479,7 +1493,8 @@ public final class SpecFactory {
                 ModelComponentItems<io.elasticore.base.model.enums.EnumModel> enums =
                         d.getModel().getEnumModels().getItems();
                 for (int i = 0; i < enums.size(); i++) {
-                    spec.documentEnum(fromEnum(enums.get(i), d.getModel()));
+                    if (!meansAnother(own, d.getModel(), enums.get(i)))
+                        spec.documentEnum(fromEnum(enums.get(i), d.getModel()));
                 }
             }
         } catch (RuntimeException ignore) {
@@ -1487,24 +1502,19 @@ public final class SpecFactory {
         }
     }
 
+    /** The fully-qualified name of a type of the domain at work, or else of another. */
     private static String fqcnAcrossDomains(String typeName) {
         try {
             io.elasticore.base.ECoreModelContext ctx =
                     io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            if (ctx == null) return null;
-            String[] domains = ctx.getAllDomainNames();
-            if (domains == null) return null;
-            for (String domainNm : domains) {
-                io.elasticore.base.ModelDomain d = ctx.getDomain(domainNm);
-                if (d == null) continue;
-                io.elasticore.base.model.DataModelComponent c =
-                        d.getModel().findModelByName(typeName);
-                if (c == null) continue;
-                String ns = d.getModel().getNamespace(
-                        c.getIdentity().getComponentType().getName());
-                if (ns == null) continue;
-                return String.format("%s.%s", ns, c.getIdentity().getName());
-            }
+            io.elasticore.base.model.DataModelComponent c = ctx == null ? null : ctx.findModelComponent(typeName);
+            if (c == null) return null;
+            String ns = ctx.getDomain(c.getIdentity().getDomainId())
+                    .getModel()
+                    .getNamespace(c.getIdentity().getComponentType().getName());
+            return ns == null
+                    ? null
+                    : String.format("%s.%s", ns, c.getIdentity().getName());
         } catch (Throwable ignore) {
         }
         return null;
@@ -2314,6 +2324,7 @@ public final class SpecFactory {
                 model.getDataTransferModels().getItems();
         for (int i = 0; i < dtos.size(); i++) {
             io.elasticore.base.model.dto.DataTransfer d = dtos.get(i);
+            if (model.meansAnothersEntity(d.getIdentity().getName())) continue;
             String template = io.elasticore.base.model.dto.TemplateList.namesOf(d.getMetaInfo());
             spec.knownDto(d.getIdentity().getName(), template);
         }
@@ -4205,14 +4216,11 @@ public final class SpecFactory {
     /**
      * The same over every model of the run: a value type declared in one
      * domain is embedded in another, and its columns are written on its own
-     * class, which the domain declaring it generates. Worked out once per run
-     * (the id-reference rewrite does not touch embedded values) and handed to
-     * each spec with {@link #knownOptionalEmbeddables}.
+     * class, which the domain declaring it generates. Worked out once for each
+     * domain (the id-reference rewrite does not touch embedded values) and handed
+     * to each spec with {@link #knownOptionalEmbeddables}. A name means the value
+     * type of the domain that writes it, and another domain's where it has none.
      */
-    public static java.util.Set<String> optionalEmbeddables(java.util.List<ECoreModel> models) {
-        return optionalAmong(entitiesOf(models));
-    }
-
     private static java.util.List<Entity> entitiesOf(java.util.List<ECoreModel> models) {
         java.util.List<Entity> entities = new java.util.ArrayList<Entity>();
         for (ECoreModel model : models) {
@@ -4223,6 +4231,44 @@ public final class SpecFactory {
         return entities;
     }
 
+    public static java.util.Set<String> optionalEmbeddables(java.util.List<ECoreModel> models, ECoreModel own) {
+        java.util.List<Entity> entities = new java.util.ArrayList<Entity>();
+        java.util.IdentityHashMap<Entity, java.util.Map<String, Entity>> meant =
+                new java.util.IdentityHashMap<Entity, java.util.Map<String, Entity>>();
+        for (ECoreModel model : models) {
+            if (model == null || model.getEntityModels() == null) continue;
+            java.util.Map<String, Entity> values = valueTypes(models, model);
+            ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+            for (int i = 0; i < all.size(); i++) {
+                entities.add(all.get(i));
+                meant.put(all.get(i), values);
+            }
+        }
+        java.util.Set<Entity> optional = optionalAmong(entities, meant);
+        java.util.Set<String> names = new java.util.HashSet<String>();
+        for (java.util.Map.Entry<String, Entity> e : valueTypes(models, own).entrySet()) {
+            if (optional.contains(e.getValue())) names.add(e.getKey());
+        }
+        return names;
+    }
+
+    /** What the name of a value type means in a domain: its own of that name, else the first other domain's. */
+    private static java.util.Map<String, Entity> valueTypes(java.util.List<ECoreModel> models, ECoreModel own) {
+        java.util.List<ECoreModel> ownFirst = new java.util.ArrayList<ECoreModel>();
+        ownFirst.add(own);
+        ownFirst.addAll(models);
+        java.util.Map<String, Entity> out = new java.util.HashMap<String, Entity>();
+        for (ECoreModel model : ownFirst) {
+            if (model == null || model.getEntityModels() == null) continue;
+            ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+            for (int i = 0; i < all.size(); i++) {
+                if (all.get(i).getMetaInfo().hasMetaAnnotation("embeddable") && !meansAnother(own, model, all.get(i)))
+                    out.putIfAbsent(all.get(i).getIdentity().getName(), all.get(i));
+            }
+        }
+        return out;
+    }
+
     /** Tells a spec which value types the run embeds without requiring them. */
     public static void knownOptionalEmbeddables(EntitySpec spec, java.util.Set<String> names) {
         if (names == null) return;
@@ -4230,12 +4276,7 @@ public final class SpecFactory {
     }
 
     private static java.util.Set<String> optionalEmbeddables(ECoreModel model) {
-        java.util.List<Entity> entities = new java.util.ArrayList<Entity>();
-        if (model.getEntityModels() != null) {
-            ModelComponentItems<Entity> all = model.getEntityModels().getItems();
-            for (int i = 0; i < all.size(); i++) entities.add(all.get(i));
-        }
-        return optionalAmong(entities);
+        return optionalEmbeddables(java.util.Collections.singletonList(model), model);
     }
 
     /**
@@ -4245,41 +4286,35 @@ public final class SpecFactory {
      * outer one is absent, so are the inner one's columns. So is a value the
      * optional one extends: its fields are columns of the same value.
      */
-    private static java.util.Set<String> optionalAmong(java.util.List<Entity> entities) {
-        java.util.Set<String> optional = new java.util.HashSet<String>();
-        java.util.Map<String, Entity> embeddables = new java.util.HashMap<String, Entity>();
-        for (Entity candidate : entities) {
-            if (candidate.getMetaInfo().hasMetaAnnotation("embeddable")) {
-                embeddables.put(candidate.getIdentity().getName(), candidate);
-            }
-        }
-        if (embeddables.isEmpty()) return optional;
+    private static java.util.Set<Entity> optionalAmong(
+            java.util.List<Entity> entities, java.util.IdentityHashMap<Entity, java.util.Map<String, Entity>> meant) {
+        java.util.Set<Entity> optional =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Entity, Boolean>());
         for (Entity candidate : entities) {
             for (Field f : fieldsOf(candidate)) {
-                String type = embeddedType(f, embeddables);
+                Entity type = embeddedType(f, meant.get(candidate));
                 if (type != null && !requiredField(f)) optional.add(type);
             }
         }
         boolean grew = !optional.isEmpty();
         while (grew) {
             grew = false;
-            for (String outer : new java.util.ArrayList<String>(optional)) {
-                for (Field f : fieldsOf(embeddables.get(outer))) {
-                    String type = embeddedType(f, embeddables);
+            for (Entity outer : new java.util.ArrayList<Entity>(optional)) {
+                for (Field f : fieldsOf(outer)) {
+                    Entity type = embeddedType(f, meant.get(outer));
                     if (type != null && optional.add(type)) grew = true;
                 }
-                String parent = extendOf(embeddables.get(outer));
-                if (parent != null && embeddables.containsKey(parent) && optional.add(parent)) grew = true;
+                Entity parent = meant.get(outer).get(extendOf(outer));
+                if (parent != null && optional.add(parent)) grew = true;
             }
         }
         return optional;
     }
 
     /** The value type a single field embeds, or null. */
-    private static String embeddedType(Field f, java.util.Map<String, Entity> embeddables) {
+    private static Entity embeddedType(Field f, java.util.Map<String, Entity> embeddables) {
         if (f.getTypeInfo() == null || f.getTypeInfo().isList()) return null;
-        String type = f.getTypeInfo().getBaseTypeName();
-        return type != null && embeddables.containsKey(type) ? type : null;
+        return embeddables.get(f.getTypeInfo().getBaseTypeName());
     }
 
     private static boolean requiredField(Field f) {
@@ -4298,7 +4333,8 @@ public final class SpecFactory {
         if (model.getEntityModels() != null && model.getEntityModels().findByName(parent) != null) return;
         for (ECoreModel other : models) {
             if (other == null || other == model || other.getEntityModels() == null) continue;
-            if (other.getEntityModels().findByName(parent) == null) continue;
+            Entity theirs = other.getEntityModels().findByName(parent);
+            if (theirs == null || meansAnother(model, other, theirs)) continue;
             if (referencing(other, false).contains(parent)) spec.knownReferencing(parent);
             return;
         }
@@ -4899,42 +4935,18 @@ public final class SpecFactory {
 
     /** The name of the domain that declares an entity of that name, or null. */
     static String domainOfEntity(String entityName) {
-        try {
-            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            if (ctx == null || ctx.getAllDomainNames() == null) return null;
-            for (String domain : ctx.getAllDomainNames()) {
-                io.elasticore.base.ModelDomain d = ctx.getDomain(domain);
-                ECoreModel m = d == null ? null : d.getModel();
-                if (m != null
-                        && m.getEntityModels() != null
-                        && m.getEntityModels().findByName(entityName) != null) {
-                    return domain;
-                }
-            }
-        } catch (RuntimeException e) {
-            return null;
-        }
-        return null;
+        Entity found = globalEntity(entityName);
+        return found == null ? null : found.getIdentity().getDomainId();
     }
 
     /** The model of the domain that declares an entity of that name, or null. */
     static ECoreModel modelOf(String entityName) {
-        try {
-            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            if (ctx == null) return null;
-            for (String domain : ctx.getAllDomainNames()) {
-                io.elasticore.base.ModelDomain d = ctx.getDomain(domain);
-                ECoreModel m = d == null ? null : d.getModel();
-                if (m != null
-                        && m.getEntityModels() != null
-                        && m.getEntityModels().findByName(entityName) != null) {
-                    return m;
-                }
-            }
-        } catch (Throwable t) {
-            return null;
-        }
-        return null;
+        String domain = domainOfEntity(entityName);
+        io.elasticore.base.ModelDomain found = domain == null
+                ? null
+                : io.elasticore.base.model.core.BaseECoreModelContext.getContext()
+                        .getDomain(domain);
+        return found == null ? null : found.getModel();
     }
 
     /**
@@ -5145,12 +5157,30 @@ public final class SpecFactory {
      *                      that type documents itself with
      */
     public static void registerEnums(EntitySpec spec, ECoreModel model, boolean withConstants) {
+        registerEnums(spec, model, withConstants, null);
+    }
+
+    /** What every domain has, for the spec of one: the others give the names its own domain does not have. */
+    public static void registerEnums(EntitySpec spec, java.util.List<ECoreModel> models, ECoreModel own) {
+        for (ECoreModel m : models) registerEnums(spec, m, false, own);
+    }
+
+    /** Whether the domain of a spec means another type than this one of another domain by its name. */
+    private static boolean meansAnother(
+            ECoreModel own, ECoreModel other, io.elasticore.base.model.DataModelComponent type) {
+        return own != null
+                && !own.equals(other)
+                && !io.elasticore.base.model.core.BaseECoreModelContext.means(own, type);
+    }
+
+    private static void registerEnums(EntitySpec spec, ECoreModel model, boolean withConstants, ECoreModel own) {
         if (model.getEnumModels() == null) return;
         ModelComponentItems<io.elasticore.base.model.enums.EnumModel> enums =
                 model.getEnumModels().getItems();
         for (int i = 0; i < enums.size(); i++) {
             io.elasticore.base.model.enums.EnumModel em = enums.get(i);
             String enumName = em.getIdentity().getName();
+            if (meansAnother(own, model, em)) continue;
             boolean hasDb = em.getMetaInfo().hasMetaAnnotation("db");
             String length = null;
             if (hasDb) {
@@ -5183,19 +5213,24 @@ public final class SpecFactory {
      * Registers every loaded domain's @embeddable entities, because a value
      * type can be declared in one domain and embedded in another.
      */
-    public static void registerAllEmbeddables(EntitySpec spec, java.util.List<ECoreModel> models) {
+    public static void registerAllEmbeddables(EntitySpec spec, java.util.List<ECoreModel> models, ECoreModel own) {
         for (ECoreModel m : models) {
-            registerEmbeddables(spec, m);
+            registerEmbeddables(spec, m, own);
         }
     }
 
     /** Registers @embeddable entities so @Embedded / @AttributeOverrides resolve. */
     public static void registerEmbeddables(EntitySpec spec, ECoreModel model) {
+        registerEmbeddables(spec, model, null);
+    }
+
+    private static void registerEmbeddables(EntitySpec spec, ECoreModel model, ECoreModel own) {
         if (model.getEntityModels() == null) return;
         ModelComponentItems<Entity> all = model.getEntityModels().getItems();
         for (int i = 0; i < all.size(); i++) {
             Entity candidate = all.get(i);
             if (!candidate.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
+            if (meansAnother(own, model, candidate)) continue;
 
             java.util.List<String> names = new java.util.ArrayList<String>();
             ModelComponentItems<Field> fields = candidate.getItems();

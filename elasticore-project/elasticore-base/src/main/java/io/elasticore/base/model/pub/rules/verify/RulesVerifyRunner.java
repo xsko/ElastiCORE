@@ -139,6 +139,7 @@ public final class RulesVerifyRunner {
             ModelDomain domain = ctx.getDomain(domainName);
             if (domain == null) continue;
             ECoreModel model = domain.getModel();
+            io.elasticore.base.model.core.BaseECoreModelContext.workOn(model);
 
             ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
             while (entities.hasNext()) {

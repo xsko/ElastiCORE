@@ -1254,6 +1254,7 @@ public final class RulesGenRunner {
             // Before a class is written over: the names the last build gave the tables of lists.
             if (lists) runner.listsBefore = ListTables.of(runner.rootsWithSources(basePath));
             runner.enumCodes = EnumKeys.codes(allModels);
+            io.elasticore.base.model.core.BaseECoreModelContext.workOn(null);
         }
         // After the context map, which reads the model as the DSL wrote it. The naming dictionary first: the
         // identity of a reference and a blind index are kept in columns named after others. A client names no
@@ -1292,7 +1293,7 @@ public final class RulesGenRunner {
                 if (domainFilter != null && (erd || squash) && !domainFilter.contains(domainDirName)) continue;
                 runner.domainRoot = loader.moduleRootOf(en.getKey());
                 for (ECoreModel m : loader.modelsOf(en.getKey())) {
-                    runner.currentModel = m;
+                    runner.workOn(m);
                     runner.packageModuleMap = m.getNamespaceModuleRedirectMap();
                     // A MyBatis domain's tables come from its model: the diagram builds it as elcore3 does.
                     if (erd && RulesConfig.mybatis(m.getConfig("mode"))) {
@@ -1315,6 +1316,7 @@ public final class RulesGenRunner {
                 runner.writeDdl(java.util.Collections.<File>emptySet());
             runner.saveCache();
             runner.sayOfTheModules();
+            runner.oneFile.say();
             io.elasticore.base.util.ConsoleLog.printStoredWarnLog("DSL_WARN", "  ");
             for (String f : io.elasticore.base.model.pub.rules.ModelCheck.failures()) {
                 io.elasticore.base.util.ConsoleLog.printWarn(f);
@@ -1360,7 +1362,11 @@ public final class RulesGenRunner {
             }
             runner.generate(domainDirName, loader.modelsOf(en.getKey()), allModels);
         }
-        if (captured == null) runner.oneGetter.say();
+        io.elasticore.base.model.core.BaseECoreModelContext.workOn(null);
+        if (captured == null) {
+            runner.oneGetter.say();
+            runner.oneFile.say();
+        }
         // The DDL reads its names as the tables have them, and writes them in the case the build asks for.
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(false);
         // twoXBases wanted the files' texts only: nothing after this writes for it.
@@ -1802,15 +1808,15 @@ public final class RulesGenRunner {
                 + " wrote yourself (elasticore-migration-guide.md, \"" + UpgradeSection.COLUMN + "\").");
     }
 
-    /** What the enumerations keep for their constants, by name. */
+    /** What the enumerations keep for their constants, by the names of their classes. */
     private Map<String, List<String>> enumCodes = java.util.Collections.emptyMap();
 
     /** The references whose class leaves NOT NULL to the field of the key: the tables are read off the classes. */
     private final java.util.Set<String> requiredByKeys = new java.util.HashSet<String>();
 
     private void requireByKeys(List<ECoreModel> models) {
-        java.util.Set<String> optionalValues = SpecFactory.optionalEmbeddables(models);
-        for (ECoreModel model : models) requiredByKeys.addAll(SpecFactory.requiredByTheirKeys(model, optionalValues));
+        for (ECoreModel model : models)
+            requiredByKeys.addAll(SpecFactory.requiredByTheirKeys(model, SpecFactory.optionalEmbeddables(models, model)));
     }
 
     /** The keys that hold the number of a constant in the rows there are: the class on disk was generated before 3.1. */
@@ -2490,7 +2496,7 @@ public final class RulesGenRunner {
             // In every domain first: a class of one may be extended in another.
             for (ECoreModel model : models) {
                 if (model == null) continue;
-                currentModel = model;
+                workOn(model);
                 // The column of a 2.x server is what 2.x made it.
                 if (!typescript || serverIsClean()) SpecFactory.prepareEnumCodes(model, saidByServer());
                 if (model.getEntityModels() == null) continue;
@@ -2501,7 +2507,7 @@ public final class RulesGenRunner {
             }
             for (ECoreModel model : models) {
                 if (model == null || model.getEntityModels() == null) continue;
-                currentModel = model;
+                workOn(model);
                 // A client of a 2.x server describes what 2.x answers.
                 if (!typescript || serverIsClean()) InheritedRelations.apply(model, persistence());
                 if (!typescript) IdReferences.sayNotWritten(model);
@@ -2515,11 +2521,11 @@ public final class RulesGenRunner {
             // The keys of every domain are shaped by now.
             for (ECoreModel model : models) {
                 if (typescript || model == null || model.getEntityModels() == null) continue;
-                currentModel = model;
+                workOn(model);
                 IdReferences.readLate(model);
             }
         } finally {
-            currentModel = saved;
+            workOn(saved);
         }
     }
 
@@ -2568,13 +2574,13 @@ public final class RulesGenRunner {
     private boolean dtoCarriesValueObjects(ECoreModel model) {
         ECoreModel saved = currentModel;
         try {
-            currentModel = model;
+            workOn(model);
             return (v3 || kotlin || typescript)
                     && (shapes(io.elasticore.base.model.pub.rules.ImmutableValueObjects.class)
                             || ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.MYBATIS)
                             || ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.MONGO));
         } finally {
-            currentModel = saved;
+            workOn(saved);
         }
     }
 
@@ -2587,7 +2593,8 @@ public final class RulesGenRunner {
     }
 
     /** The value types some entity of the run embeds without requiring them; worked out once, on first use. */
-    private java.util.Set<String> optionalEmbeddables;
+    private final java.util.IdentityHashMap<ECoreModel, java.util.Set<String>> optionalEmbeddables =
+            new java.util.IdentityHashMap<ECoreModel, java.util.Set<String>>();
 
     /** The classes without a table that are in more than one place (SpecFactory.inSeveralPlaces). */
     private java.util.Set<String> inSeveralPlaces;
@@ -2601,6 +2608,12 @@ public final class RulesGenRunner {
 
     /** The model being generated, for the configuration a rule selection reads. */
     private ECoreModel currentModel;
+
+    /** Goes to a domain: its configuration decides, and a type is looked up by its name there first. */
+    private void workOn(ECoreModel model) {
+        currentModel = model;
+        io.elasticore.base.model.core.BaseECoreModelContext.workOn(model);
+    }
 
     /** Whether an entity of any of the models lists export in @expose(methods="...") (issue 271). */
     static boolean anyListsExport(List<ECoreModel> models) {
@@ -2640,7 +2653,7 @@ public final class RulesGenRunner {
         for (ECoreModel model : models) {
             if (!generatedModels.add(model)) continue;
             packageModuleMap = model.getNamespaceModuleRedirectMap();
-            currentModel = model;
+            workOn(model);
             io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(physicalNames != null
                     && physicalNames.upperCase()
                     && io.elasticore.base.model.pub.rules.naming.PhysicalNames.appliesTo(model));
@@ -3719,14 +3732,10 @@ public final class RulesGenRunner {
         // row's, and its relations are read with the row like the entity's own.
         String parent = spec.parentName() == null ? null : spec.parentName().trim();
         if (parent != null && !parent.isEmpty() && !parent.equals(spec.getName())) {
-            EntitySpec own = null;
-            for (EntitySpec s : specs) {
-                if (s.getName().equals(parent)) own = s;
-            }
+            EntitySpec own = writtenOf(spec, parent, specs);
             EntitySpec known = spec.related(parent);
             if (known == null || (own != null && known != own)) {
-                EntitySpec target = own != null ? own : ownModelSpec(parent);
-                if (target == null) target = foreignSpec(parent);
+                EntitySpec target = own != null ? own : relatedOf(spec, parent);
                 if (target != null) {
                     spec.knownRelated(parent, target);
                     relateMyBatis(target, specs, seen);
@@ -3739,10 +3748,7 @@ public final class RulesGenRunner {
                 : io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.fields(spec)) {
             if (!f.isEntityRef() && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.isEmbedded(spec, f)) continue;
             String type = f.coreItemType();
-            EntitySpec own = null;
-            for (EntitySpec s : specs) {
-                if (s.getName().equals(type)) own = s;
-            }
+            EntitySpec own = writtenOf(spec, type, specs);
             // One related while the entity was written (relateMyBatisEarly)
             // was built from the model alone; the domain's own spec, which
             // knows the run's enums, takes its place.
@@ -3753,7 +3759,7 @@ public final class RulesGenRunner {
                 if (known != spec) relateMyBatis(known, specs, seen);
                 continue;
             }
-            EntitySpec target = own != null ? own : foreignSpec(type);
+            EntitySpec target = own != null ? own : relatedOf(spec, type);
             if (target == null) continue;
             spec.knownRelated(type, target);
             if (target != spec) relateMyBatis(target, specs, seen);
@@ -3771,8 +3777,7 @@ public final class RulesGenRunner {
         // is @abstract decides whether its columns are this row's.
         String parent = spec.parentName() == null ? null : spec.parentName().trim();
         if (parent != null && !parent.isEmpty() && !parent.equals(spec.getName()) && spec.related(parent) == null) {
-            EntitySpec target = ownModelSpec(parent);
-            if (target == null) target = foreignSpec(parent);
+            EntitySpec target = relatedOf(spec, parent);
             if (target != null) {
                 spec.knownRelated(parent, target);
                 relateMyBatisEarly(target);
@@ -3785,8 +3790,7 @@ public final class RulesGenRunner {
             // target (whether it holds this row's key, mappedBy).
             if (!embedded && !f.isEntityRef()) continue;
             if (spec.related(f.coreItemType()) != null) continue;
-            EntitySpec target = ownModelSpec(f.coreItemType());
-            if (target == null) target = foreignSpec(f.coreItemType());
+            EntitySpec target = relatedOf(spec, f.coreItemType());
             if (target != null) {
                 spec.knownRelated(f.coreItemType(), target);
                 // A member written with this row has the columns of what it extends too.
@@ -3812,8 +3816,7 @@ public final class RulesGenRunner {
             if (!f.isEntityRef()) continue;
             EntitySpec target = member.related(f.coreItemType());
             if (target == null) {
-                target = ownModelSpec(f.coreItemType());
-                if (target == null) target = foreignSpec(f.coreItemType());
+                target = relatedOf(member, f.coreItemType());
                 if (target == null) continue;
                 member.knownRelated(f.coreItemType(), target);
                 relateParentEarly(target);
@@ -3826,8 +3829,7 @@ public final class RulesGenRunner {
     private void relateParentEarly(EntitySpec spec) {
         String parent = spec.parentName() == null ? null : spec.parentName().trim();
         if (parent != null && !parent.isEmpty() && !parent.equals(spec.getName()) && spec.related(parent) == null) {
-            EntitySpec target = ownModelSpec(parent);
-            if (target == null) target = foreignSpec(parent);
+            EntitySpec target = relatedOf(spec, parent);
             if (target != null) {
                 spec.knownRelated(parent, target);
                 relateParentEarly(target);
@@ -3907,7 +3909,7 @@ public final class RulesGenRunner {
      * generated: what elcoreDdl --erd draws them from.
      */
     private List<EntitySpec> tableSpecs(String domainDirName, ECoreModel model, List<ECoreModel> allModels) {
-        currentModel = model;
+        workOn(model);
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.aggregateBoundaries(boundMembers(model));
         List<EntitySpec> specs = new ArrayList<EntitySpec>();
         ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
@@ -3922,13 +3924,17 @@ public final class RulesGenRunner {
     /** An entity as the model has it, with what it takes from the other domains' models. */
     private EntitySpec entitySpec(Entity entity, String domainDirName, ECoreModel model, List<ECoreModel> allModels) {
         EntitySpec spec = SpecFactory.fromEntity(entity, model, domainDirName);
-        for (ECoreModel m : allModels) SpecFactory.registerEnums(spec, m);
-        SpecFactory.registerAllEmbeddables(spec, allModels);
+        SpecFactory.registerEnums(spec, allModels, model);
+        SpecFactory.registerAllEmbeddables(spec, allModels, model);
         // A value type of another domain embedded here optionally, or one
         // of this domain embedded optionally there: the columns are on
         // the value type's class, whichever domain writes it.
-        if (optionalEmbeddables == null) optionalEmbeddables = SpecFactory.optionalEmbeddables(allModels);
-        SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
+        java.util.Set<String> optional = optionalEmbeddables.get(model);
+        if (optional == null) {
+            optional = SpecFactory.optionalEmbeddables(allModels, model);
+            optionalEmbeddables.put(model, optional);
+        }
+        SpecFactory.knownOptionalEmbeddables(spec, optional);
         if (inSeveralPlaces == null) inSeveralPlaces = SpecFactory.inSeveralPlaces(allModels);
         SpecFactory.knownInSeveralPlaces(spec, inSeveralPlaces);
         if (inAHistory == null) inAHistory = SpecFactory.inAHistory(allModels);
@@ -3967,7 +3973,14 @@ public final class RulesGenRunner {
             for (EntitySpec s : specs) indexed |= !s.indexes().isEmpty();
         }
         DdlRun.Part part = new DdlRun.Part(
-                domainDirName, ddl, root, mybatis ? specs : null, model.getNamespace("entity"), entities, indexed);
+                domainDirName,
+                model,
+                ddl,
+                root,
+                mybatis ? specs : null,
+                model.getNamespace("entity"),
+                entities,
+                indexed);
         for (String name : mybatis ? new ArrayList<String>() : entities) {
             ArtifactTarget entity = target(model.getNamespace("entity"), name);
             if (notWrittenTo(entity) == null) continue;
@@ -4239,6 +4252,18 @@ public final class RulesGenRunner {
         return spec;
     }
 
+    /** The other domain whose entity one means by a name; null where it is its own, or no entity. */
+    private static ECoreModel homeOf(String type, ECoreModel own, List<ECoreModel> models) {
+        for (ECoreModel m : models) {
+            Entity entity =
+                    m.getEntityModels() == null ? null : m.getEntityModels().findByName(type);
+            if (entity != null
+                    && !m.equals(own)
+                    && io.elasticore.base.model.core.BaseECoreModelContext.means(own, entity)) return m;
+        }
+        return null;
+    }
+
     /**
      * "domain crm: Order.customer is Customer of MyBatis domain shop" for the
      * first relation of a JPA domain's entity to an entity of a MyBatis one,
@@ -4246,15 +4271,6 @@ public final class RulesGenRunner {
      */
     static String jpaReachingMyBatis(List<ECoreModel> models) {
         if (models == null) return null;
-        Map<String, String> mybatisEntities = new java.util.HashMap<String, String>();
-        for (ECoreModel m : models) {
-            if (m.getEntityModels() == null || !RulesConfig.mybatis(m.getConfig("mode"))) continue;
-            ModelComponentItems<Entity> items = m.getEntityModels().getItems();
-            for (int i = 0; i < items.size(); i++) {
-                mybatisEntities.put(items.get(i).getIdentity().getName(), m.getInternalDomainName());
-            }
-        }
-        if (mybatisEntities.isEmpty()) return null;
         for (ECoreModel m : models) {
             if (m.getEntityModels() == null || RulesConfig.mybatis(m.getConfig("mode"))) continue;
             ModelComponentItems<Entity> items = m.getEntityModels().getItems();
@@ -4263,10 +4279,11 @@ public final class RulesGenRunner {
                 for (io.elasticore.base.model.entity.Field f : SpecFactory.fieldsOf(entity)) {
                     if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) continue;
                     String target = f.getTypeInfo().getCoreItemType();
-                    String domain = mybatisEntities.get(target);
-                    if (domain != null) {
-                        return "domain " + m.getInternalDomainName() + ": " + entity.getIdentity().getName() + "."
-                                + f.getName() + " is " + target + " of the MyBatis domain " + domain;
+                    ECoreModel other = homeOf(target, m, models);
+                    if (other != null && RulesConfig.mybatis(other.getConfig("mode"))) {
+                        return "domain " + m.getInternalDomainName() + ": "
+                                + entity.getIdentity().getName() + "." + f.getName() + " is " + target
+                                + " of the MyBatis domain " + other.getInternalDomainName();
                     }
                 }
             }
@@ -4282,15 +4299,8 @@ public final class RulesGenRunner {
      */
     static String crossingMongo(List<ECoreModel> models) {
         if (models == null) return null;
-        Map<String, ECoreModel> owner = new java.util.HashMap<String, ECoreModel>();
         boolean any = false;
-        for (ECoreModel m : models) {
-            if (m.getEntityModels() == null) continue;
-            any |= RulesConfig.mongo(m.getConfig("mode"));
-            ModelComponentItems<Entity> items = m.getEntityModels().getItems();
-            for (int i = 0; i < items.size(); i++)
-                owner.put(items.get(i).getIdentity().getName(), m);
-        }
+        for (ECoreModel m : models) any |= RulesConfig.mongo(m.getConfig("mode"));
         if (!any) return null;
         for (ECoreModel m : models) {
             if (m.getEntityModels() == null) continue;
@@ -4300,7 +4310,7 @@ public final class RulesGenRunner {
                 Entity entity = items.get(i);
                 for (io.elasticore.base.model.entity.Field f : SpecFactory.fieldsOf(entity)) {
                     if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) continue;
-                    ECoreModel other = owner.get(f.getTypeInfo().getCoreItemType());
+                    ECoreModel other = homeOf(f.getTypeInfo().getCoreItemType(), m, models);
                     if (other == null || RulesConfig.mongo(other.getConfig("mode")) == mongo) continue;
                     return "domain " + m.getInternalDomainName() + ": "
                             + entity.getIdentity().getName() + "."
@@ -4313,22 +4323,58 @@ public final class RulesGenRunner {
     }
 
     /** The specs foreignSpec built, once per entity for the run: a cycle among them ends. */
-    private final Map<String, EntitySpec> foreignSpecs = new java.util.HashMap<String, EntitySpec>();
+    private final java.util.IdentityHashMap<Entity, EntitySpec> foreignSpecs =
+            new java.util.IdentityHashMap<Entity, EntitySpec>();
+
+    /** The domain each of them is of: the types it names are looked up from there. */
+    private final java.util.IdentityHashMap<EntitySpec, ECoreModel> foreignHomes =
+            new java.util.IdentityHashMap<EntitySpec, ECoreModel>();
 
     /** An entity of another domain of the run, as a spec; null when none is called that. */
     private EntitySpec foreignSpec(String entityName) {
-        if (foreignSpecs.containsKey(entityName)) return foreignSpecs.get(entityName);
+        return foreignSpec(SpecFactory.globalEntity(entityName));
+    }
+
+    private EntitySpec foreignSpec(Entity entity) {
+        if (entity == null) return null;
+        if (foreignSpecs.containsKey(entity)) return foreignSpecs.get(entity);
         EntitySpec found = null;
         for (ECoreModel m : runModels) {
-            if (m.getEntityModels() == null) continue;
-            Entity entity = m.getEntityModels().findByName(entityName);
-            if (entity != null) {
-                found = SpecFactory.fromEntity(entity, m, m.getInternalDomainName());
-                break;
-            }
+            if (!isOf(m, entity)) continue;
+            found = SpecFactory.fromEntity(entity, m, m.getInternalDomainName());
+            foreignHomes.put(found, m);
         }
-        foreignSpecs.put(entityName, found);
+        foreignSpecs.put(entity, found);
         return found;
+    }
+
+    private static boolean isOf(ECoreModel model, Entity entity) {
+        return model != null
+                && model.getEntityModels() != null
+                && entity.equals(
+                        model.getEntityModels().findByName(entity.getIdentity().getName()));
+    }
+
+    /** The entity a spec means by a name: one of its own domain, whichever domain is written, or else of another. */
+    private Entity meantBy(EntitySpec spec, String entityName) {
+        ECoreModel home = foreignHomes.get(spec);
+        return io.elasticore.base.model.core.BaseECoreModelContext.workingOn(
+                home == null ? currentModel : home, () -> SpecFactory.globalEntity(entityName));
+    }
+
+    /** That entity as a spec, from the models; null when none is called that. */
+    private EntitySpec relatedOf(EntitySpec spec, String entityName) {
+        Entity meant = meantBy(spec, entityName);
+        return meant != null && isOf(currentModel, meant) ? ownModelSpec(entityName) : foreignSpec(meant);
+    }
+
+    /** That entity among the specs of the domain being written; null when it is another domain's. */
+    private EntitySpec writtenOf(EntitySpec spec, String entityName, List<EntitySpec> specs) {
+        EntitySpec written = null;
+        for (EntitySpec s : specs) if (s.getName().equals(entityName)) written = s;
+        if (written == null || !foreignHomes.containsKey(spec)) return written;
+        Entity meant = meantBy(spec, entityName);
+        return meant != null && isOf(currentModel, meant) ? written : null;
     }
 
     /**
@@ -4719,6 +4765,9 @@ public final class RulesGenRunner {
 
     /** The classes of this run, asked for fields that have one getter between them. */
     private final io.elasticore.base.model.loader.OneGetter oneGetter = new io.elasticore.base.model.loader.OneGetter();
+
+    /** The files of this run, asked for those of a type that two domains declare in one package. */
+    private final io.elasticore.base.model.loader.OneFile oneFile = new io.elasticore.base.model.loader.OneFile();
 
     /** A class with fields was written; a TypeScript type has no getter to lose. */
     private void wrote(ArtifactTarget out, String of, String text, Map<String, String> fields) {
@@ -10062,6 +10111,7 @@ public final class RulesGenRunner {
             if (key != null) captured.put(key, content.replace("\r\n", "\n"));
             return;
         }
+        if (currentModel != null) oneFile.wrote(currentModel.getInternalDomainName(), file, out.fileName(), content);
         if (merges(out)) {
             String key = cacheKey(file);
             if (key != null) {
