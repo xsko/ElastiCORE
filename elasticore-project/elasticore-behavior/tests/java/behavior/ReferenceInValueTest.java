@@ -16,12 +16,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.util.ClassUtils;
 
 /**
  * The entity a value object refers to, in an answer that holds the value itself: its key and its plain fields, each as the
@@ -33,6 +35,16 @@ class ReferenceInValueTest extends Behavior {
 
     /** What the entity's own API answers of the fields the reference may show, by their names in the class. */
     private Map<String, JsonNode> plain;
+
+    /** The fields such a reference has, by their names in the class. */
+    private static List<String> plainNames() {
+        List<String> names = new ArrayList<>(List.of("wardenId", "name", "born", "medal"));
+        for (String field : EveryMarkTest.FIELDS) if (EveryMarkTest.asItIs(field)) names.add(field);
+        assertThat(names).hasSize(13);
+        // The id a domain model has beside a relation; the relation itself is not there.
+        if (!LAYERED) names.add("bossWardenId");
+        return names;
+    }
 
     private void aWardenWithEveryMark() {
         valuesHoldValues();
@@ -51,13 +63,10 @@ class ReferenceInValueTest extends Behavior {
 
         JsonNode itself = get(VISITOR, "/shop/warden/" + warden).is(200).body();
         plain = new TreeMap<>();
-        for (String field : new String[] {"wardenId", "name", "born", "medal"}) plain.put(field, itself.path(field));
-        for (String field : EveryMarkTest.FIELDS) {
-            if (EveryMarkTest.asItIs(field)) plain.put(field, itself.path(EveryMarkTest.inJson(field)));
+        List<String> marked = List.of(EveryMarkTest.FIELDS);
+        for (String field : plainNames()) {
+            plain.put(field, itself.path(marked.contains(field) ? EveryMarkTest.inJson(field) : field));
         }
-        assertThat(plain).hasSize(13);
-        // The id a domain model has beside a relation; the relation itself is not there.
-        if (!LAYERED) plain.put("bossWardenId", itself.path("bossWardenId"));
         assertThat(plain.values()).noneMatch(v -> v.isMissingNode() || v.isNull());
     }
 
@@ -127,7 +136,9 @@ class ReferenceInValueTest extends Behavior {
                 call.close();
             });
             server.start();
-            System.setProperty("shop.WardenMail.url", "http://localhost:" + server.getAddress().getPort());
+            System.setProperty(
+                    "shop.WardenMail.url",
+                    "http://localhost:" + server.getAddress().getPort());
         }
 
         @Override
@@ -143,12 +154,8 @@ class ReferenceInValueTest extends Behavior {
     @Test
     @DisplayName("a port sends the same of a row its body refers to, and the body's own fields")
     void aPortSendsThePlainFieldsOfARow() throws Exception {
-        aWardenWithEveryMark();
-        Class<?> type = Arrays.stream(context.getBeanDefinitionNames())
-                .map(context::getType)
-                .filter(each -> each != null && each.getSimpleName().equals("WardenMail"))
-                .findFirst()
-                .orElseThrow();
+        valuesHoldValues();
+        Class<?> type = portNamed("WardenMail");
         Object port = context.getBean(type);
         for (Method send : type.getMethods()) {
             Object boss = rowOf(send.getParameterTypes()[0], "k-");
@@ -163,13 +170,23 @@ class ReferenceInValueTest extends Behavior {
                         : json.readTree(other.sent).path("boss");
                 List<String> names = new ArrayList<>();
                 sent.fieldNames().forEachRemaining(names::add);
-                assertThat(names).containsExactlyInAnyOrderElementsOf(plain.keySet());
+                assertThat(names).containsExactlyInAnyOrderElementsOf(plainNames());
                 assertThat(sent.path("name").asText()).isEqualTo("k-name");
-                // The body's own fields go out, one no answer shows too: in a form, which is all of the request.
-                assertThat(other.sent).contains("o-name", "o-pl");
-                assertThat(other.sent.contains("o-secret")).isEqualTo(form);
+                // The body's own fields go out, one no answer shows too: the build names those (a DSL warning).
+                assertThat(other.sent).contains("o-name", "o-pl", "o-secret");
             }
         }
+    }
+
+    /** The port's interface. The class Spring says of the bean is the interface until the bean is made, and the proxy's from then on. */
+    private Class<?> portNamed(String name) {
+        return Arrays.stream(context.getBeanDefinitionNames())
+                .map(context::getType)
+                .filter(Objects::nonNull)
+                .flatMap(type -> Arrays.stream(ClassUtils.getAllInterfacesForClass(type)))
+                .filter(type -> type.getSimpleName().equals(name))
+                .findFirst()
+                .orElseThrow();
     }
 
     /** A row of the class, each text of it the prefix and the field's name. */
@@ -235,13 +252,15 @@ class ReferenceInValueTest extends Behavior {
         cases.put("watch.stand.warden", of("watch", of("stand", of("warden", none))));
         cases.put("spare.helpers", of("spare", of("helpers", list(of("wardenId", warden), none))));
         cases.forEach((way, body) -> {
-            assertThat(post(VISITOR, "/shop/duty", body).is(404).at("code").asText()).isEqualTo("reference.Duty." + way);
+            assertThat(post(VISITOR, "/shop/duty", body).is(404).at("code").asText())
+                    .isEqualTo("reference.Duty." + way);
             body.put("dutyId", id);
             Answer refused = put(VISITOR, "/shop/duty", body).is(404);
             assertThat(refused.at("detail").asText()).isEqualTo("Warden 987654321 does not exist");
         });
         Map<String, Object> noKey = of("dutyId", id, "stand", of("city", "Jeju", "warden", of("name", "x")));
-        assertThat(put(VISITOR, "/shop/duty", noKey).is(400).at("detail").asText()).contains("stand.warden", "wardenId");
+        assertThat(put(VISITOR, "/shop/duty", noKey).is(400).at("detail").asText())
+                .contains("stand.warden", "wardenId");
 
         assertThat(get(VISITOR, "/shop/duty/" + id).is(200).body()).isEqualTo(before);
     }

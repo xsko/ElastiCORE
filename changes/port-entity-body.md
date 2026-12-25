@@ -10,7 +10,8 @@
 - How: the generated interface names each relation (`@SentReference(of = Store.class, field = "clerk", key = {"clerkId"}, sends = {"clerkId", "name"})`), and the port runtime reads it when it writes a body.
 - **When upgrading:** a port that sends an entity sends less of the rows it refers to. Look at what the other system reads of them, and write a DTO of the port's own for more. With `httpPort: spring` such a
   port stays on the port runtime and the build says so (port guide, 2.7). A project with its own copy of the runtime (`runtimePackages`) copies the classes of `http` and `entity.Proxies` again.
-- Checked: `PortEntityBodyTest` on Spring Boot 3 and 4 (Jackson 2 and 3, Hibernate 6 and 7), `PortReferencesTest`.
+- Checked: `PortEntityBodyTest` on Spring Boot 3 and 4 (Jackson 2 and 3, Hibernate 6 and 7), `PortReferencesTest`; and `elasticore-behavior` `ReferenceInValueTest`,
+  where the running application sends such a body as JSON and as a form (over JPA, hexagonal Kotlin and layered Java).
 - Files: `PortReferences` (new), `SentReference` (new, `io.elasticore.runtime.port`), `SentReferences` (new), `HttpCodecs` (both runtimes), `HttpApiClient`, `HttpServiceProxyFactory`, `MultipartParts`,
   `PortBaseRules`, `SpringHttpPorts`; port guide, migration guide
 
