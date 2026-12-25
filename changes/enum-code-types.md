@@ -1,0 +1,20 @@
+### Bug Fixes (3.0 code - an enumeration whose code is no text)
+
+#### `code: int`, `long`, `decimal` and `boolean` compile and work
+- Why: `@json(code)` on a number wrote `gen.writeString(value.getCode())`, which does not compile; a `long` constant had no `L`, a `decimal` one was a `double`; and with `@json` and no `@db` the class of
+  a text code did not compile either on Spring Boot 3, for want of an import. Such a project did not build, but for a number with `@db` alone, and in Kotlin on Spring Boot 4.
+- Now a code of each type is itself in the constant, in the JSON (`"speed": 20`, not `"20"`), in the look-up, the JPA column, the TypeScript client and `GET /schema/info`. A number sent as text is read; a code nobody
+  has is a 400 that names the field.
+- **What cannot be a code stops the build** with the file and the line: a word, a fraction or a number too large for its field, a value left out, `Y` for a boolean (a text: `string(1)`), and a code that is a date or a list.
+  Those did not compile.
+- **A code of more than two digits behind the point** has its digits in the JPA column: it was Hibernate's `numeric(38,2)`, which rounds `2.2525` to `2.25`.
+- **When upgrading**, a project that compiled:
+  - over MyBatis the column of a code of any type stays the `VARCHAR(50)` it was, and there is no migration: the code is written, compared and read as text (`20`, `0.0125`, `true`). Until now it was bound as a number, which
+    PostgreSQL does not compare with a text. A column you made a number yourself works as before. Rows of 3.1.0-rc5 with a number code were read and found by the new code on H2.
+  - a decimal code, which compiled as `new java.math.BigDecimal("2.2525")` alone: with two digits the rows are read as before. With more they were stored rounded, and never read. Run the change of the column
+    first, then `UPDATE item SET rate = 2.2525 WHERE rate = 2.25;`.
+  - the TypeScript client of a number code: `Speed.SLOW` is `10`, where it was `"10"` and equal to nothing the server sent.
+- The 2.x generator and the 2.x-compatible output are as they were.
+- Checked: `EnumCodeTypesTest`, `EnumCodesTest`; `elasticore-behavior` `EnumCodeTest`. Applications with each type of code, named by `@db`, `@json`, both, neither and another field, run on H2 over JPA and MyBatis, in Java
+  and Kotlin, on Spring Boot 3 and 4; over MongoDB they were compiled.
+- Files: `EnumValues` (new), `EnumBaseRules`, `KotlinEnumRules`, `TypeScriptEnumRules`, `RulesGenRunner`, `JpaEntityBaseRules`, `ConvertedEnumTypeHandler`; DSL and migration guides.

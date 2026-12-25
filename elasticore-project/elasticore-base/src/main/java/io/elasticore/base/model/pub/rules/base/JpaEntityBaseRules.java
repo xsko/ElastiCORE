@@ -446,6 +446,17 @@ public class JpaEntityBaseRules implements CodeRules {
         if (f.hasDsl("lob")) large(e, f);
     }
 
+    /**
+     * The digits of an enumeration's decimal code: without them the column is Hibernate's numeric(38,2), and a code with
+     * more digits behind the point is rounded in it to one no constant has.
+     */
+    private static void digits(EntitySpec e, FieldSpec f, AnnoCode column) {
+        FieldSpec code = ctx(e).compatible() ? null : e.enumCode(f.coreItemType());
+        if (code == null || !code.isBigDecimal() || !code.hasPrecisionScale()) return;
+        column.val("precision", code.precision());
+        column.val("scale", code.scale());
+    }
+
     /** What the DSL says of the field's column, under the name given - its own, or one behind a prefix (columnBehind). */
     private AnnoCode column(EntitySpec e, FieldSpec f, String dbName, boolean notNull, boolean unique) {
         boolean isEnum = !f.isList() && e.isKnownEnum(f.coreItemType());
@@ -468,6 +479,7 @@ public class JpaEntityBaseRules implements CodeRules {
         } else if (isEnum) {
             String len = e.enumDbLength(f.coreItemType());
             if (!len.isEmpty() && !ctx(e).compatible()) col.valRaw("length", "%s", len);
+            digits(e, f, col);
         }
         if ((f.isBigDecimal() || f.isMoney()) && f.hasPrecisionScale()) {
             col.val("precision", f.precision());
@@ -603,6 +615,7 @@ public class JpaEntityBaseRules implements CodeRules {
         String length = e.enumDbLength(f.coreItemType());
         if (!ctx(e).compatible() && !length.isEmpty() && !f.hasDsl("jpa:enumerated"))
             code.valRaw("length", "%s", length);
+        if (!f.hasDsl("jpa:enumerated")) digits(e, f, code);
         ctx(e).field(f)
                 // 2.x's extra space after "(" here is a genuine template quirk;
                 // AnnoCode always renders "(attr" with none, so this one line

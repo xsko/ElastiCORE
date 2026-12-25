@@ -1089,8 +1089,8 @@ enumeration:
 ### Meta 어노테이션
 | 어노테이션 | 설명 |
 |-----------|------|
-| `@db(field)` | DB 저장시 사용할 필드 |
-| `@json(field)` | JSON 직렬화시 사용할 필드. 상수 이름으로 보내는 JSON 입력도 받으려면: `enumInputByName` (3.0 코드, `elasticore-env-guide.md` 6-8) |
+| `@db(field)` | DB 저장시 사용할 필드: 문자열, 숫자(`int`, `long`, `decimal(9,4)`), `boolean`. JPA 는 컬럼도 그 타입이고, MyBatis 는 문자열 컬럼이며 문자열로 정렬됩니다 |
+| `@json(field)` | JSON 직렬화시 사용할 필드. 숫자는 숫자로 나갑니다(`20`). 상수 이름으로 보내는 JSON 입력도 받으려면: `enumInputByName` (3.0 코드, `elasticore-env-guide.md` 6-8) |
 
 ### 필드 어노테이션
 | 어노테이션 | 설명 |
