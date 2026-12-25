@@ -138,9 +138,10 @@ final class EnumKeys {
             b.append("-- ")
                     .append(db.title(oracleVersion))
                     .append(", the column is a number; it fits a text with the number in it too\n");
-            for (String s : keys.numbersReplaced(db, oracleVersion)) b.append(s).append(";\n");
+            List<String> replaced = keys.numbersReplaced(db, oracleVersion);
+            for (String s : replaced) b.append(s).append(";\n");
             List<String> inPlace = keys.numbersInPlace(db);
-            if (inPlace.isEmpty()) continue;
+            if (inPlace.isEmpty() || inPlace.equals(replaced)) continue;
             b.append("-- ")
                     .append(db.title(oracleVersion))
                     .append(", the column is a text with the number in it, and the foreign keys are called fk_...\n");

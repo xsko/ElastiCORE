@@ -103,6 +103,10 @@ public class EnumKeyUpgradeTest {
 
     /** Puts back what 3.0 wrote: the converter alone, which Hibernate does not apply to an id. The base of the merge too. */
     private static void asBefore(GeneratedProject p) throws IOException {
+        asBefore(p, 4); // Mark, Topic, Rack, Slot
+    }
+
+    private static void asBefore(GeneratedProject p, int classes) throws IOException {
         GeneratedCache cache = GeneratedCache.load(p.project);
         int changed = 0;
         for (String path : new ArrayList<String>(cache.paths())) {
@@ -122,7 +126,7 @@ public class EnumKeyUpgradeTest {
             changed++;
         }
         cache.save();
-        assertEquals(4, changed, "Mark, Topic, Rack, Slot");
+        assertEquals(classes, changed);
     }
 
     private static String line(String text, String start) {
@@ -428,9 +432,11 @@ public class EnumKeyUpgradeTest {
     // ---- each database's words ------------------------------------------------------
 
     private static EnumKeyCodes keys(String... codes) {
-        EnumKeyCodes.Key key = new EnumKeyCodes.Key("Topic", "kind", Arrays.asList(codes));
-        Column kind =
-                Column.of("kind", ColumnType.TEXT).length(3).nullable(false).enumKey(key);
+        return keys(Column.of("kind", ColumnType.TEXT).length(3), codes);
+    }
+
+    private static EnumKeyCodes keys(Column of, String... codes) {
+        Column kind = of.nullable(false).enumKey(new EnumKeyCodes.Key("Topic", "kind", Arrays.asList(codes)));
         Schema s = new Schema();
         s.table(new Table("topic", "Topic").column(kind).primaryKey("kind"));
         s.table(new Table("remark", "Remark")
@@ -503,6 +509,103 @@ public class EnumKeyUpgradeTest {
         assertTrue(swapped.onceOnly());
         assertTrue(EnumKeys.statements(swapped, Collections.singletonList(Database.H2), 0)
                 .contains("-- Run them once only: a code is the number of another constant.\n"));
+        // PostgreSQL would meet the 1 that is still to become 2: a new column takes the codes there.
+        assertEquals(swapped.numbersReplaced(Database.POSTGRESQL, 0), swapped.numbersInPlace(Database.POSTGRESQL));
+        String said = EnumKeys.statements(swapped, Collections.singletonList(Database.POSTGRESQL), 0);
+        assertFalse(said.contains("the column is a text with the number in it"), said);
+        assertEquals(said.indexOf("ADD COLUMN kind_new"), said.lastIndexOf("ADD COLUMN kind_new"), said);
         assertTrue(keys("O'K", "1").numbersInPlace(Database.H2).get(1).contains("WHEN '0' THEN 'O''K' END"));
+    }
+
+    /** A code that is a boolean: the number of a constant was 0 or 1, and a column of booleans had it as one. */
+    @Test
+    public void aCodeThatIsABoolean() {
+        EnumKeyCodes keys = keys(Column.of("kind", ColumnType.BOOLEAN), "true", "false");
+        for (Database db : Database.values()) {
+            boolean bit = db == Database.ORACLE || db == Database.SQLSERVER;
+            String yes = bit ? "1" : "true";
+            String no = bit ? "0" : "false";
+            if (db != Database.POSTGRESQL)
+                assertEquals(
+                        "UPDATE topic SET kind = CASE kind WHEN " + no + " THEN " + yes + " WHEN " + yes + " THEN " + no
+                                + " END WHERE kind IN (" + no + ", " + yes + ")",
+                        keys.numbersInPlace(db).get(1),
+                        db.id);
+            String replaced = String.join("\n", keys.numbersReplaced(db, 0));
+            assertTrue(
+                    replaced.contains("topic SET kind_new = CASE CAST(kind AS "
+                            + db.type(Column.of("kind", ColumnType.INTEGER)) + ") WHEN 0 THEN " + yes + " WHEN 1 THEN "
+                            + no + " END"),
+                    db.id + replaced);
+        }
+        assertTrue(keys.onceOnly(), "true was the second constant and is the first");
+        EnumKeyCodes same = keys(Column.of("kind", ColumnType.BOOLEAN), "false", "true");
+        assertTrue(same.numbersInPlace(Database.H2).isEmpty());
+        assertFalse(same.onceOnly());
+    }
+
+    /** The codes 3.0 compiled beside a text and an int: a boolean, and a decimal written as the Java of it. */
+    @Test
+    public void aCodeOfAnotherTypeIsGivenToTheRows() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Berth:",
+                "    meta: entity",
+                "    fields:",
+                "      share: Share @id",
+                "  Gate:",
+                "    meta: entity",
+                "    fields:",
+                "      lane: Lane @id",
+                "enumeration:",
+                "  Share:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: decimal(5,2)",
+                "      label: string(20)",
+                "    enum:",
+                "      HALF: new java.math.BigDecimal(\"1.50\"), Half",
+                "      MORE: new java.math.BigDecimal(\"2.25\"), More",
+                "  Lane:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: boolean",
+                "      label: string(20)",
+                "    enum:",
+                "      WIDE: true, Wide",
+                "      NARROW: false, Narrow",
+                "");
+        for (String language : new String[] {"java", "kotlin"}) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", model)) {
+                p.again("elasticore.ddl.databases=h2");
+                asBefore(p, 2);
+                String log = p.again("elasticore.ddl.databases=h2").log;
+                assertTrue(log.contains("Run them once only"), log);
+                try (Connection c = DriverManager.getConnection("jdbc:h2:mem:")) {
+                    execute(c, script(p.named("schema-h2.sql")));
+                    execute(
+                            c,
+                            Arrays.asList(
+                                    "INSERT INTO berth (share) VALUES (0), (1)",
+                                    "INSERT INTO gate (lane) VALUES (FALSE)"));
+                    execute(c, statements(log, BY_SCRIPT));
+                    assertEquals("1.50,2.25", rows(c, "SELECT share FROM berth ORDER BY 1"), language);
+                    assertEquals("TRUE", rows(c, "SELECT lane FROM gate"), language + ": WIDE, the first");
+                }
+                try (Connection c = DriverManager.getConnection("jdbc:h2:mem:")) {
+                    execute(
+                            c,
+                            Arrays.asList(
+                                    "CREATE TABLE berth (share TINYINT NOT NULL CHECK (share BETWEEN 0 AND 1), PRIMARY KEY (share))",
+                                    "CREATE TABLE gate (lane TINYINT NOT NULL CHECK (lane BETWEEN 0 AND 1), PRIMARY KEY (lane))",
+                                    "INSERT INTO berth (share) VALUES (0), (1)",
+                                    "INSERT INTO gate (lane) VALUES (0)"));
+                    execute(c, statements(log, BY_HIBERNATE));
+                    assertEquals("1.50,2.25", rows(c, "SELECT share FROM berth ORDER BY 1"), language);
+                    assertEquals("TRUE", rows(c, "SELECT lane FROM gate"), language + ": WIDE, the first");
+                }
+            }
+        }
     }
 }

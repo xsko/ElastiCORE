@@ -190,7 +190,8 @@ ALTER TABLE topic ADD PRIMARY KEY (kind);
 ```
 
 The numbers are the constants' places in the enumeration as it was when the rows were made: where you reordered it since, correct them.
-The statements may run twice, unless a code is itself the number of another constant - they say so then. With
+The statements may run twice, unless a code is itself the number of another constant - they say so then, and PostgreSQL gets the
+form for a number alone, since it would refuse the shorter one. With
 `ddl { migration = 'flyway' }` the next migration has it among the changes to review, commented out, once: the schema has not changed, so
 no later one shows it. `ddl-auto: update` does not do it: Hibernate 6.6 makes the column a text at the start and leaves the number in it,
 which the form for a number takes too. **The 3.0 behaviour:** there is no setting for it.

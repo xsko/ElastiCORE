@@ -1,3 +1,22 @@
+enumeration:
+  UrgencyLevel:
+    meta: enum @db(code) @json(code) -- How soon
+    fields:
+      code:  string(3) @code
+      label: string(20)
+    enum:
+      HIGH: HGH, Today
+      LOW:  LOW, This week
+
+  StepNumber:
+    meta: enum @db(no) -- Which step, kept as a number
+    fields:
+      no:    int
+      label: string(20)
+    enum:
+      INTAKE: 10, Intake
+      REVIEW: 20, Review
+
 entity:
   Code:
     meta: entity @abstract(entity) @expose(20) @jpa:Inheritance(strategy = InheritanceType.TABLE_PER_CLASS) -- A code of any kind
@@ -24,6 +43,27 @@ entity:
       status: Code @ManyToOne
       tags: List<Tag> @OneToMany(mappedBy="note")
       parties: List<Party> @OneToMany(mappedBy="note")
+
+  # A key that is a constant of an enumeration: its column, and those that refer to it, have the constant's code.
+  Urgency:
+    meta: entity @expose(20) -- How soon a task is to be done
+    fields:
+      grade: UrgencyLevel @id
+      days: int
+
+  Step:
+    meta: entity @expose(20) -- A step of a case
+    fields:
+      stepNo: StepNumber @id
+      name: string(50)
+
+  Task:
+    meta: entity @expose(20) -- What is to be done in a step
+    fields:
+      taskId: long @id @sequence
+      title: string(50)
+      urgency: Urgency @ManyToOne
+      step: Step @ManyToOne
 
   # @deleted in a JOINED hierarchy: the column is in the root's table, and a delete of a person keeps both rows.
   Party:
