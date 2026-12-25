@@ -548,7 +548,7 @@ public class DtoBaseRules implements CodeRules {
         if (!ctx(e).compatible()) {
             // What @view leaves out of the answers, the field says itself (JsonViews): the answers of a controller that
             // names no view, a command, a sign-in, the export and GraphQL read it here.
-            FieldAccess access = FieldAccess.of(f, JsonViews.of(e, f));
+            FieldAccess access = FieldAccess.ofTheMarks(f, JsonViews.of(e, f));
             if (namesTheMember) access = access.named();
             readOnly = access.shown && !access.set;
             writeOnly = !access.shown && access.set;

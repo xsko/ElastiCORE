@@ -128,6 +128,9 @@ public class RefThroughValuesTest {
     public void written(String mode) throws Exception {
         boolean boxed = !"mybatis".equals(mode);
         String model = boxed ? BOXED + dto(OWN, FEE, CITY, TEL) : VALUES + dto(OWN, FEE, CITY);
+        // The buyer's own DTO has the place where a Spot has one.
+        model = model.replace(
+                "  Spot:\n    meta: entity @embeddable\n", "  Spot:\n    meta: entity @embeddable @dto\n");
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", mode, "", model)) {
             String write = method(
                     p, "public static void mapping(SaleDTO from, Sale to, boolean isSkipNull, MappingContext c)");

@@ -403,6 +403,9 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   caller that sent an earlier `To` to make up for them stops doing that.
 - `./gradlew elcore` (the same releases) generates the code the build does, where it was the 2.x generator in every project. An
   `elcore` task written by hand stops at a project's 3.0 code and says so: use the plugin's.
+- A field of a related row in a layered DTO over JPA (`buyerTitle @ref(buyer.title)`) is written only where the row's own API
+  takes it; "@ref(fieldPath)" in `elasticore-annotation-guide.md` lists the fields that are read alone now. A client that
+  changed one of them under the other DTO's name sends it to the row's own API.
 - Native queries over JPA (`nativeQuery: true` in `repository:`, or your own `@Query(nativeQuery = true)`) work on every Spring
   Boot version. An application with one did not start on 3.4 and later (`NoSuchFieldError: allowComplexParsing`, on 4.1
   `NoSuchMethodError`), and on 3.3 the query failed when it was called: `elasticore-base` brought JSqlParser 4.0 along, and Spring

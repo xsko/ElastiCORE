@@ -369,6 +369,15 @@ public class ControllerBaseRules implements CodeRules {
         return out;
     }
 
+    /** Whether the entity's own API has no request that changes a row: @readonly, or an @expose that leaves them out. */
+    public static boolean servesNoUpdate(EntitySpec e) {
+        if (e.hasMeta("readonly")) return true;
+        if (!e.hasMeta("expose")) return false;
+        java.util.Set<String> gone = restExcluded(e, true);
+        gone.addAll(exposeOmitted(e));
+        return gone.contains("update") && gone.contains("batchUpdate");
+    }
+
     /** The section id, and the @expose(methods) name, of POST /export. */
     public static final String EXPORT = "export";
 

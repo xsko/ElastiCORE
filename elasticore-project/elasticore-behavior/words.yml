@@ -99,6 +99,7 @@ words:
   inside: INSD
   io: IO
   issued: ISSU
+  issuer: ISSR
   java: JAVA
   keeper: KPR
   kind: KIND
@@ -180,6 +181,7 @@ words:
   secret: SCRT
   seen: SEEN
   serial: SRL
+  series: SRS
   share: SHR
   sheet: SHT
   shelf: SHLF
@@ -222,6 +224,7 @@ words:
   twin: TWIN
   version: VER
   vessel: VSSL
+  voucher: VCHR
   voyage: VYG
   weight: WGHT
   withdrawn: WTHD

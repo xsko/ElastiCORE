@@ -262,6 +262,7 @@ public class MapperBaseRules implements CodeRules {
             // So is a @formula column, computed by the database on read. In
             // every output, the 2.x-compatible one too (MapperSrcPublisher).
             if (f.hasDsl("formula")) continue;
+            if (!code.compatible()) WriteGuardRules.taken(code, e, f);
 
             // The identity of a reference marked @updatable(false) (IdReferences
             // carries it over) is written when the row has none - on create -
@@ -913,15 +914,12 @@ public class MapperBaseRules implements CodeRules {
      * A part of a value object the DTO holds under a name of its own (homeFee @ref(home.fee), pinTel @ref(box.pin.tel)),
      * written into the value - made where the row has none, as there is no row to look for. A value of a related row is
      * written with that row, over JPA, whose update writes every row it changed, and only when the relation points at
-     * one. Not written: what the server sets (@readonly), and a path through a second row, its own service's to change.
+     * one. A part the value is made with (@updatable(false)) is written where it has none. Not written: what no request
+     * writes of the value (WriteGuardRules), and a path through a second row, its own service's to change.
      */
     private void writePart(SourceCode code, EntitySpec e, FieldSpec f, String first, String[] path) {
         java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
         if (through.size() != path.length - 1 || code.isSystemManaged(first)) return;
-        for (int i = 0; i < through.size(); i++) {
-            io.elasticore.base.model.entity.Field next = ServiceAccessRules.fieldOf(through.get(i), path[i + 1].trim());
-            if (next == null || next.hasAnnotation("readonly", "noinput")) return;
-        }
         boolean jpa = io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(e.config("mode"))
                 == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
         Syntax syntax = code.syntax();
@@ -947,12 +945,14 @@ public class MapperBaseRules implements CodeRules {
             holder = held;
         }
         String part = path[path.length - 1];
-        String shown = MaskedFields.unlessShown(syntax, e, f, syntax.getter(holder, part), sent);
+        String stored = syntax.getter(holder, part);
+        String only = code.isRefOnce(f.name()) ? String.format(" && %s == null", stored) : "";
+        only += MaskedFields.unlessShown(syntax, e, f, stored, sent);
         String write = syntax.statement(syntax.setter(holder, part, sent));
         for (String block : new String[] {REV_TAIL, REV_TAIL_EM}) {
             code.line(block, "        if(%s){", asked);
             for (String line : made) code.line(block, "            %s", line);
-            code.line(block, "            %s%s", shown.isEmpty() ? "" : "if(" + shown.substring(4) + ") ", write)
+            code.line(block, "            %s%s", only.isEmpty() ? "" : "if(" + only.substring(4) + ") ", write)
                     .line(block, "        }");
         }
     }

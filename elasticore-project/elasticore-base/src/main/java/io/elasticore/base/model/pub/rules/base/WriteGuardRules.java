@@ -55,6 +55,58 @@ public class WriteGuardRules implements CodeRules {
     }
 
     /**
+     * A field of a related row a DTO shows ({@code buyerTitle @ref(buyer.title)}) is written back where a request may
+     * set it through the row's own DTO, and nowhere else (taken): what its JSON takes, by FieldAccess, and its mapping
+     * writes, so @jsonignore, @updatable(false), a lifecycle's state and "--" hold on this way too. A part of a value
+     * object of the DTO's own row goes as the value sent whole goes, whether or not the value's DTO has it: this DTO
+     * is the one that says how the row is sent. Before mapper-fields (20).
+     */
+    @Rule(value = "v3-mapper-ref-own-mapping", target = "mapper", order = 10)
+    void refsWriteWhatTheRowTakes(EntitySpec e) {
+        SourceCode c = ctx(e);
+        for (FieldSpec f : e.dtoFields()) {
+            java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
+            String[] path = String.valueOf(f.dslValue("ref")).split("\\.", -1);
+            boolean related = false;
+            for (int i = 0; i < through.size(); i++) {
+                io.elasticore.base.model.entity.Entity at = through.get(i);
+                related |= !at.getMetaInfo().hasMetaAnnotation("embeddable");
+                SourceCode own = e.ownMappingOf(at.getIdentity().getName());
+                if (own == null) continue;
+                String next = path[i + 1].trim();
+                boolean leftOut = related && own.getEntity().leftOutOfDto(next);
+                if (leftOut || !own.takes(next, related)) c.refReadOnly(f.name());
+                else if (!own.takes(next, true)) c.refOnce(f.name());
+            }
+        }
+    }
+
+    /**
+     * Says that a request writes the field, and whether an update does: not one the row is made with
+     * (@updatable(false), @view(create,read), a field of a split root), and not an html one, which only the service of
+     * the row cleans before it is stored. A value object a DTO carries as it is is read whole by both.
+     */
+    static void taken(SourceCode c, EntitySpec e, FieldSpec f) {
+        boolean whole =
+                e.hasMeta("embeddable") && io.elasticore.base.model.pub.rules.verify.SpecFactory.valueObjectsInDto();
+        boolean set = FieldAccess.of(f, null).set;
+        boolean create = whole && set;
+        boolean update = whole && set;
+        for (FieldSpec d : e.dtoFields()) {
+            if (!d.name().equals(f.name()) || !FieldAccess.of(d, null).set) continue;
+            create |= JsonViews.in(JsonViews.CREATE, e, d);
+            update |= JsonViews.in(JsonViews.UPDATE, e, d);
+        }
+        if (!create && !update) return;
+        c.taken(
+                f.name(),
+                update
+                        && "to".equals(c.mapperTarget(f.name()))
+                        && !"false".equals(f.dslValue("updatable"))
+                        && !f.hasDsl(HtmlRules.HTML));
+    }
+
+    /**
      * Whether the DSL says the server, not a request, sets this field:
      * @readonly or @noinput on a field that is not the identity. The identity
      * keeps its write: "@id @genid @readonly" only hides a generated key from

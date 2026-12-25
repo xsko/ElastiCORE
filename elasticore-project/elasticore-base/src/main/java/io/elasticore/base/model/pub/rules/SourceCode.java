@@ -905,6 +905,35 @@ public final class SourceCode {
         return readOnlyRefs.contains(dtoFieldName);
     }
 
+    private final java.util.Set<String> onceRefs = new java.util.HashSet<String>();
+
+    /** States that a part of a value object a DTO field with @ref reads is written only where the row has none yet. */
+    public SourceCode refOnce(String dtoFieldName) {
+        onceRefs.add(dtoFieldName);
+        return this;
+    }
+
+    /** Whether a rule said the part is written only where the row has none yet. */
+    public boolean isRefOnce(String dtoFieldName) {
+        return onceRefs.contains(dtoFieldName);
+    }
+
+    // ---- what a request writes of the entity --------------------------------
+
+    private final java.util.Map<String, Boolean> taken = new java.util.HashMap<String, Boolean>();
+
+    /** States that the mapper writes this entity field from a DTO: when the row is made and, or not, when it changes. */
+    public SourceCode taken(String entityFieldName, boolean onUpdate) {
+        taken.put(entityFieldName, onUpdate);
+        return this;
+    }
+
+    /** Whether a request writes this entity field: any request, or one that changes a row there is. */
+    public boolean takes(String entityFieldName, boolean onUpdate) {
+        Boolean update = taken.get(entityFieldName);
+        return update != null && (update || !onUpdate);
+    }
+
     private final java.util.Set<String> hiddenRefs = new java.util.HashSet<String>();
 
     /**

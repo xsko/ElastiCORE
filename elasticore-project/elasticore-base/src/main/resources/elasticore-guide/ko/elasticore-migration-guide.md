@@ -403,6 +403,9 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   하루 앞당겨 보내던 쪽은 그 처리를 뺍니다.
 - `./gradlew elcore`(같은 릴리스들)는 빌드가 생성하는 코드를 생성합니다. 전에는 모든 프로젝트에서 2.x 생성기였습니다. 손으로 쓴
   `elcore` 태스크는 3.0 코드가 있는 프로젝트에서 멈추고 그렇게 알립니다: 플러그인의 태스크를 씁니다.
+- JPA 를 쓰는 layered DTO 에서 관계된 행의 필드(`buyerTitle @ref(buyer.title)`)는 그 행의 API 가 받는 것만 씁니다. 이제 읽기만
+  하는 필드는 `elasticore-annotation-guide.md` 의 "@ref(fieldPath)" 에 있습니다. 그런 필드를 다른 DTO 의 이름으로 바꾸던
+  클라이언트는 그 행의 API 로 보냅니다.
 - JPA 의 네이티브 쿼리(`repository:` 의 `nativeQuery: true`, 직접 쓴 `@Query(nativeQuery = true)`)가 모든 Spring Boot 버전에서
   동작합니다. 전에는 네이티브 쿼리가 있는 애플리케이션이 3.4 이상에서 시작하지 못했고(`NoSuchFieldError: allowComplexParsing`,
   4.1 은 `NoSuchMethodError`), 3.3 에서는 그 쿼리를 부를 때 실패했습니다. `elasticore-base` 가 JSqlParser 4.0 을 함께 가져왔고,

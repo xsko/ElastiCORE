@@ -1,0 +1,35 @@
+entity:
+  Issuer:
+    meta: entity @root @editable @dto @expose(20) @jsonview -- what a request writes of it, and what it does not
+    fields:
+      issuerId: long @id @sequence
+      title:    string(30)
+      grade:    string(9) @readonly
+      series:   string(9) @view(create,read)
+      origin:   string(9) @updatable(false)
+      score:    string(9) @jsonignore
+      memo:     string(30)
+
+  Voucher:
+    meta: entity @root @editable @dto @expose(20) -- shows fields of its issuer under names of its own
+    fields:
+      voucherId: long @id @sequence
+      name:      string(50)!
+      issuer:    Issuer @ManyToOne
+
+dto:
+  IssuerDTO:
+    meta: dto @template(Issuer)
+    fields:
+      memo: --
+
+  VoucherDTO:
+    meta: dto @template(Voucher)
+    fields:
+      issuerNo:     long @ref(issuer.issuerId)
+      issuerTitle:  string(30) @ref(issuer.title)
+      issuerGrade:  string(9) @ref(issuer.grade)
+      issuerSeries: string(9) @ref(issuer.series)
+      issuerOrigin: string(9) @ref(issuer.origin)
+      issuerScore:  string(9) @ref(issuer.score)
+      issuerMemo:   string(30) @ref(issuer.memo)

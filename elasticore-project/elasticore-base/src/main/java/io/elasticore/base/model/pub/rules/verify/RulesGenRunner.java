@@ -5,7 +5,9 @@ import io.elasticore.base.ModelDomain;
 import io.elasticore.base.extract.FileBasedSourceFileAccessFactory;
 import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.ModelComponentItems;
+import io.elasticore.base.model.core.ListMap;
 import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.module.LineText;
 import io.elasticore.base.model.pub.rules.ArtifactTarget;
 import io.elasticore.base.model.pub.rules.EntitySpec;
@@ -13,7 +15,9 @@ import io.elasticore.base.model.pub.rules.RuleCatalog;
 import io.elasticore.base.model.pub.rules.RuleEngine;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.base.ControllerBaseRules;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
+import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.plugin.BuildSettings;
 import io.elasticore.base.util.BuildDir;
 import io.elasticore.base.util.FileOrder;
@@ -3126,6 +3130,7 @@ public final class RulesGenRunner {
                 if (spec.isEmbeddableType(entityName)) {
                     spec.knownListMappedDtos(io.elasticore.base.model.pub.jpa.ListMappedDtos.of(runModels));
                 }
+                if (v3 || kotlin) spec.ownMappings(this::ownMapping);
                 SourceCode code = sectionEngine("jpa-mapper",
                         kotlin ? "jpa-mapper-assemble-kt" : "jpa-mapper-assemble")
                         .run(spec, "mapper");
@@ -3153,6 +3158,47 @@ public final class RulesGenRunner {
             failed++;
             notes.add(entityName + " mapper section: " + e);
         }
+    }
+
+    /** The mappings ownMapping wrote, by the domain whose rules wrote them and the type's name. */
+    private final Map<String, SourceCode> ownMappings = new java.util.HashMap<String, SourceCode>();
+
+    /**
+     * How a request writes a row, or a value object, through its own DTO - for the mapper of another one that reaches
+     * it by {@code @ref} (WriteGuardRules): written by the same rules, and never to a file. A field the DTO has none of
+     * is read as if it had it (EntitySpec.leftOutOfDto tells them apart), so a type without a DTO is read too; one whose
+     * own API changes no row takes nothing. Null for no type of the run.
+     */
+    private SourceCode ownMapping(String type) {
+        String key = currentModel.getInternalDomainName() + "/" + type;
+        if (ownMappings.containsKey(key)) return ownMappings.get(key);
+        SourceCode made = null;
+        List<ECoreModel> models = new ArrayList<ECoreModel>();
+        models.add(currentModel);
+        models.addAll(runModels);
+        for (ECoreModel m : models) {
+            Entity row =
+                    m.getEntityModels() == null ? null : m.getEntityModels().findByName(type);
+            if (row == null) continue;
+            // Not SpecFactory.fromDto, which writes the relations into a DTO whose own turn to be written has not come.
+            EntitySpec spec = SpecFactory.fromEntity(row, m, m.getInternalDomainName());
+            io.elasticore.base.model.dto.DataTransfer dto = m.getDataTransferModels() == null
+                    ? null
+                    : m.getDataTransferModels().findByName(spec.dtoClassName());
+            ListMap<String, Field> stored = row.getAllFieldListMap();
+            ListMap<String, Field> sent = dto == null ? null : dto.getAllFieldListMap();
+            spec.viewed(dto == null ? JsonViews.mode(row, m) : JsonViews.mode(dto, m), true, stored);
+            for (Field f : stored.getList()) {
+                if (sent == null || !sent.containsKey(f.getName())) spec.addDtoField(f);
+            }
+            made = ControllerBaseRules.servesNoUpdate(spec)
+                    ? new RuleEngine().run(spec, "mapper")
+                    : sectionEngine("jpa-mapper", kotlin ? "jpa-mapper-assemble-kt" : "jpa-mapper-assemble")
+                            .run(spec, "mapper");
+            break;
+        }
+        ownMappings.put(key, made);
+        return made;
     }
 
     /**

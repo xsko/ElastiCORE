@@ -1934,6 +1934,19 @@ public final class EntitySpec {
         return searchedEntity;
     }
 
+    /** The mapping of a row's own DTO, or of a value object's, by the type's name. Null outside of a mapper. */
+    private java.util.function.Function<String, SourceCode> ownMappings;
+
+    public EntitySpec ownMappings(java.util.function.Function<String, SourceCode> byType) {
+        this.ownMappings = byType;
+        return this;
+    }
+
+    /** How a request writes the type through its own DTO (SourceCode.takes), or null: nothing is known of it. */
+    public SourceCode ownMappingOf(String type) {
+        return ownMappings == null ? null : ownMappings.apply(type);
+    }
+
     /** The entity a relation of this one points at, or null when it was not registered. */
     private final java.util.Map<String, String> softDeleteColumns = new java.util.HashMap<String, String>();
 
