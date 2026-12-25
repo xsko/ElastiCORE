@@ -26,6 +26,7 @@ public final class Items<T extends ModelComponent> {
     }
 
     /** Adds an item where another one stands, before it; at the end where that one is not here. */
+    @SuppressWarnings("ReferenceEquality") // the very item, not one of the same name in another's list
     public Items<T> addItemBefore(T other, T item) {
         Map<ComponentIdentity, T> all = new LinkedHashMap<>();
         for (Map.Entry<ComponentIdentity, T> each : itemMap.entrySet()) {

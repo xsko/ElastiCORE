@@ -64,6 +64,8 @@ class NamesInTables {
 
     private void read(String resource) {
         Map<String, String> keys = new HashMap<>();
+        // The entities keyed by a relation, and what it points at.
+        Map<String, String> keyed = new HashMap<>();
         // The relations once every key is known.
         List<Runnable> relations = new ArrayList<>();
         try (InputStream in = NamesInTables.class.getResourceAsStream(resource);
@@ -80,9 +82,18 @@ class NamesInTables {
                 }
                 m = FIELD.matcher(line);
                 if (!m.matches()) continue;
-                if (line.contains("@Id")) keys.put(entity, m.group(1));
+                if (line.contains("@Id")) {
+                    keys.put(entity, m.group(1));
+                    if (m.group(4) != null) keyed.put(entity, m.group(2));
+                }
                 if (m.group(3) != null) held.put(m.group(1), m.group(3).toLowerCase(Locale.ROOT));
-                else relations.add(relation(held, m.group(1), keys, m.group(2), m.group(4).toLowerCase(Locale.ROOT)));
+                else relations.add(relation(
+                            held,
+                            m.group(1),
+                            keys,
+                            keyed,
+                            m.group(2),
+                            m.group(4).toLowerCase(Locale.ROOT)));
             }
         } catch (IOException e) {
             throw new IllegalStateException(e);
@@ -92,12 +103,19 @@ class NamesInTables {
 
     /** A relation's column is said as it is without a dictionary, unless a field of the row's own holds it. */
     private static Runnable relation(
-            Map<String, String> held, String field, Map<String, String> keys, String target, String column) {
+            Map<String, String> held,
+            String field,
+            Map<String, String> keys,
+            Map<String, String> keyed,
+            String target,
+            String column) {
         return () -> {
-            String key = keys.get(target);
-            if (!held.containsValue(column)) {
-                held.put(field + Character.toUpperCase(key.charAt(0)) + key.substring(1), column);
+            StringBuilder name = new StringBuilder(field);
+            for (String at = target; at != null; at = keyed.get(at)) {
+                String key = keys.get(at);
+                name.append(Character.toUpperCase(key.charAt(0))).append(key.substring(1));
             }
+            if (!held.containsValue(column)) held.put(name.toString(), column);
         };
     }
 }

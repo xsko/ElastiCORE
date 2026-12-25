@@ -88,6 +88,11 @@ public class ReferenceKeyTest {
                 try (GeneratedProject p =
                         GeneratedProject.ok(architecture, language, "jpa", "    testCode: contract\n", MODEL + KEYS)) {
                     String ddl = p.again("elasticore.ddl.databases=h2").named("schema-h2.sql");
+                    // The file that lists the fields has the relation for the id, and says that it is in the key.
+                    assertTrue(
+                            p.named("schema.yml")
+                                    .matches("(?s).*\\n      bill: Bill @foreignKey\\(bill_bill_id\\)[^\\n]*@Id\\n.*"),
+                            at);
                     for (String[] key : ORDER) {
                         String entity = key[0];
                         List<String> names = new ArrayList<String>();

@@ -50,8 +50,8 @@ class ReferenceKeyTest extends Behavior {
     void theOrderOfAKey() {
         long a = resort("A");
         long b = resort("B");
-        order("/shop/chalet", new String[] {"resortId", "spot"}, a, b);
-        order("/shop/pylon", new String[] {"spot", "resortId"}, a, b);
+        order("/shop/chalet", new String[] {"resortId", "plot"}, a, b);
+        order("/shop/pylon", new String[] {"plot", "resortId"}, a, b);
         order("/shop/trail", new String[] {"start", "resortId", "finish"}, a, b);
     }
 
