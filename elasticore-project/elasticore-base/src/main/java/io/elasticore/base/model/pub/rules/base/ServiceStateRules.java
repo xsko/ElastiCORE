@@ -193,9 +193,9 @@ public class ServiceStateRules implements CodeRules {
         }
         if (e.hasMeta("readonly")) return e.getName() + " is @readonly, and no command changes it";
         if (e.hasMeta("abstract") || e.hasMeta("embeddable")) return e.getName() + " has no row of its own";
-        if (e.pkFields().size() != 1)
+        if (e.servedKey().size() != 1)
             return "a command names its row by a single key, and " + e.getName() + " has "
-                    + e.pkFields().size();
+                    + e.servedKey().size();
         return e.getName() + " is not written by the layered rule sets";
     }
 
@@ -314,7 +314,7 @@ public class ServiceStateRules implements CodeRules {
 
     private static String command(SourceCode c, EntitySpec e, Store store, String command, boolean kt) {
         Syntax s = c.syntax();
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         String id = pk.name();
         String dto = e.getName() + "DTO";
         String end = kt ? "" : ";";
@@ -559,7 +559,7 @@ public class ServiceStateRules implements CodeRules {
         c.addMethod(m.toString());
 
         // By id (and by key: POST /delete deletes each by id), after the access check.
-        String id = orDefault(c.varValue("pkDtoInfo2"), e.pkFields().get(0).name());
+        String id = orDefault(c.varValue("pkDtoInfo2"), e.servedKey().get(0).name());
         c.varLine(
                 "accessDelete",
                 kt
@@ -612,7 +612,7 @@ public class ServiceStateRules implements CodeRules {
         if (commands.isEmpty()) return;
         SourceCode c = ctx(e);
         boolean kt = c.syntax() == Syntax.KOTLIN;
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         String service = orDefault(c.varValue("entityName"), e.varName()) + "Service";
         String dto = e.getName() + "DTO";
         String pkType = kt ? c.syntax().typeName(pk.typeName()) : pk.typeName();
@@ -646,7 +646,7 @@ public class ServiceStateRules implements CodeRules {
         if (commands.isEmpty()) return;
         SourceCode c = ctx(e);
         boolean kt = c.syntax() == Syntax.KOTLIN;
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         String dto = e.getName() + "DTO";
         String pkType = kt ? c.syntax().typeName(pk.typeName()) : pk.typeName();
         StringBuilder all = new StringBuilder();

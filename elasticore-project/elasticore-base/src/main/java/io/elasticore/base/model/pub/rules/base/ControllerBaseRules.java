@@ -178,8 +178,7 @@ public class ControllerBaseRules implements CodeRules {
      * primary key field takes part, so a composite key produces
      * "/{a}/{b}" and a two-argument signature. An @extend child without a
      * key of its own is addressed by the one it inherits, as 2.x does and as
-     * its service is (issue 475); only the 2.x-compatible run writes a
-     * controller for such a child.
+     * its service is (issue 475).
      */
     private void primaryKeyVars(SourceCode c, EntitySpec e) {
         StringBuilder path = new StringBuilder();
@@ -393,7 +392,7 @@ public class ControllerBaseRules implements CodeRules {
         if (c.compatible()
                 || !exports(e)
                 || c.isMethodExcluded(EXPORT)
-                || e.pkFields().isEmpty()) return;
+                || e.servedKey().isEmpty()) return;
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         boolean paged = "Page".equals(c.varValue("searchReturnType"));
         String srch = c.varValue("searchDTOClassName");
@@ -401,7 +400,7 @@ public class ControllerBaseRules implements CodeRules {
         String service = e.varName() + "Service";
         String runtime = "io.elasticore.springboot3.export.SearchExport";
         StringBuilder keys = new StringBuilder();
-        for (FieldSpec f : e.pkFields()) keys.append(", ").append(RuleText.quote(f.name()));
+        for (FieldSpec f : e.servedKey()) keys.append(", ").append(RuleText.quote(f.name()));
         String view = e.jsonView()
                 ? String.format(kotlin ? "%s.Views.Read::class.java" : "%s.Views.Read.class", e.pkg("dto"))
                 : "null";

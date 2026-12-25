@@ -204,6 +204,12 @@ User:
 A parent that is no Entity or DTO of any domain is a DSL warning (`unresolved @extend parent 'X' - no matching Entity or DTO found in any domain`, which `elcoreValidate -Pstrict` fails on), not an error:
 a class you wrote by hand can be the parent on purpose. Name it by its full class name (`com.acme.support.BaseRecord`), which is not looked up - by its simple name it warns. A parent of another domain (a shared `@abstract` base in `common`) is named simply, `@extend(AuditEntity)`, and imported from its domain, in every mode, language and architecture the 3.0 code writes. It stays in that domain, and no other domain keeps a copy of it: a type name is unique across all domains (a name two domains declare is a DSL warning - rename one). Written with its domain, `common:AuditEntity`, as 2.x accepted, it is read the same.
 
+**A child without a key of its own** has its parent's. With `@expose`, `@service` or `@repository` it is served by that key, as in 2.x
+(JPA, since 3.1.0): `Supplier` with `@extend(Company) @expose` gets `JpaRepository<Supplier, String>`, a service and a controller at
+`/supplier/{companyId}`. For a composite key the key class is the parent's (`CompanyIdentity`). The same holds for a `@rollup` child. MyBatis
+and MongoDB read and write a row by a key of the entity's own: such a child gets none of these there, and a DSL warning names it (a child with `@repository` alone has no repository over MyBatis, and the warning that `@repository` is not written there yet names it; `@service` does not give it one). A subclass
+of an `@abstract(entity)` is served through its root (see `@abstract`).
+
 ### @embeddable
 > **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for a value object that holds another value object, a relation or a collection (stops the build)
 JPA `@Embeddable` value object. Used for addresses, coordinates and so on.

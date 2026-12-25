@@ -204,6 +204,12 @@ User:
 어느 도메인의 Entity 나 DTO 도 아닌 부모는 오류가 아니라 DSL 경고입니다 (`unresolved @extend parent 'X' - no matching Entity or DTO found in any domain`, `elcoreValidate -Pstrict` 는 이것으로 실패):
 직접 작성한 클래스를 일부러 부모로 둘 수 있습니다. 전체 클래스 이름(`com.acme.support.BaseRecord`)으로 적으세요 - 찾아보지 않습니다. 단순 이름이면 경고합니다. 다른 도메인의 부모(`common` 의 공통 `@abstract` 기반 클래스)는 단순 이름 `@extend(AuditEntity)` 로 적고, 그 도메인에서 import 됩니다 - 3.0 코드가 쓰는 모든 모드, 언어, 아키텍처에서. 부모는 자기 도메인에 그대로 있고 다른 도메인은 복사본을 두지 않습니다: 타입 이름은 모든 도메인에서 하나뿐입니다 (두 도메인이 같은 이름을 선언하면 DSL 경고 - 하나의 이름을 바꾸세요). 2.x 처럼 도메인을 붙여 `common:AuditEntity` 로 적어도 같게 읽습니다.
 
+**자기 키가 없는 자식**은 부모의 키를 씁니다. `@expose`, `@service`, `@repository` 를 붙이면 2.x 처럼 그 키로 서비스합니다
+(JPA, 3.1.0 부터): `@extend(Company) @expose` 를 붙인 `Supplier` 에는 `JpaRepository<Supplier, String>`, 서비스와
+`/supplier/{companyId}` 컨트롤러가 생깁니다. 복합 키이면 키 클래스는 부모의 것(`CompanyIdentity`)입니다. `@rollup` 자식도 같습니다. MyBatis 와
+MongoDB 는 엔티티 자신의 키로 행을 읽고 쓰므로 이런 자식에는 아무것도 만들지 않고, DSL 경고로 그 이름을 알립니다 (`@repository` 만 붙인 자식은 MyBatis 에서 저장소가 없고, `@repository` 를 아직 쓰지 않는다는 경고가 알립니다. `@service` 를 붙여도 저장소는 생기지 않습니다).
+`@abstract(entity)` 의 하위 클래스는 루트를 통해 서비스합니다 (`@abstract` 참고).
+
 ### @embeddable
 > **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 다른 값 객체, 관계 또는 컬렉션을 담은 값 객체 (빌드 중단)
 JPA `@Embeddable` 값 객체. 주소, 좌표 등에 사용.

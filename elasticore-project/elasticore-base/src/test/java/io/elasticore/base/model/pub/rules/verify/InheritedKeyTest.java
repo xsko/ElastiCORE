@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * An exposed @extend child of an entity with a key (issue 475). 2.x writes its repository and serves it by the key
  * it inherits. The 2.x-compatible output wrote no repository, while its helper injected one, and a controller whose
- * by-id endpoints took no key: it did not compile. It now writes what 2.x writes. The 3.0 code still writes no
- * repository, service or controller for such a child; serving it by the inherited key is a change of its own.
+ * by-id endpoints took no key: it did not compile. It now writes what 2.x writes. The 3.0 code serves such a child by
+ * the inherited key too (InheritedKeyServiceTest).
  *
  * <p>The issue's model as a whole - an embeddable with a DTO that the child inherits with @dtype, and the embeddable's
  * own search DTO, declared @searchable(BusinessInfo) - is checked here the same way, file by file against the 2.x
@@ -162,19 +162,6 @@ public class InheritedKeyTest {
                 unstamped(found(compatible, "CrmMapper.java")),
                 "CrmMapper.java"));
         org.junit.jupiter.api.Assertions.assertAll(checks);
-    }
-
-    @Test
-    public void the30CodeStillWritesNothingForIt() throws Exception {
-        File v3 = project(MODEL);
-        assertEquals(0, run(v3, "elasticore.rules.v3"));
-        found(v3, "CompanyRepository.java");
-        for (String file :
-                new String[] {"SupplierRepository.java", "SupplierCoreService.java", "SupplierController.java"}) {
-            assertFalse(exists(v3, file), file);
-        }
-        String helper = found(v3, "CrmRepositoryHelper.java");
-        assertFalse(helper.contains("SupplierRepository"), helper);
     }
 
     /**
@@ -326,12 +313,6 @@ public class InheritedKeyTest {
             out.append(line).append('\n');
         }
         return out.toString();
-    }
-
-    private static boolean exists(File project, String fileName) {
-        List<File> hits = new ArrayList<File>();
-        collect(project, fileName, hits);
-        return !hits.isEmpty();
     }
 
     private static String found(File project, String fileName) throws IOException {

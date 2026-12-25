@@ -161,7 +161,7 @@ public class HexUseCaseRules implements CodeRules, ArtifactContributor {
     }
 
     private boolean applies(EntitySpec e) {
-        return e.hasMeta("expose") && e.pkField() != null && e.aggregateRoot();
+        return e.hasMeta("expose") && e.served() && e.aggregateRoot();
     }
 
     /**
@@ -271,7 +271,7 @@ public class HexUseCaseRules implements CodeRules, ArtifactContributor {
      */
     private String pkParams(Syntax s, EntitySpec e) {
         StringBuilder out = new StringBuilder();
-        for (FieldSpec f : e.pkFields()) {
+        for (FieldSpec f : e.servedKey()) {
             if (out.length() > 0) out.append(", ");
             out.append(s.parameter(s.nullableType(f.typeName()), f.name()));
         }

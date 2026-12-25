@@ -258,7 +258,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         // Any identifier of the key's type: the matcher is registered by
         // any(), and the elvis hands the non-null parameter a value when
         // any() answers null - which it does for every object type.
-        FieldSpec id = e.pkField();
+        FieldSpec id = e.servedKeyField();
         String type = RuleText.simpleName(id.typeName());
         c.var("mockSetUp", "")
          .var("queryMock", "query")
@@ -304,7 +304,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         String root = e.getName();
         String var = e.varName();
-        FieldSpec id = e.pkField();
+        FieldSpec id = e.servedKeyField();
 
         c.addImport("java.util.Optional");
         importEntity(c, e);
@@ -361,7 +361,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         String root = e.getName();
         String var = e.varName();
-        FieldSpec id = e.pkField();
+        FieldSpec id = e.servedKeyField();
         String springRepository = root + "Repository";
 
         c.addImport("java.util.Optional");
@@ -657,8 +657,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
     public static boolean applies(EntitySpec e) {
         // A root nothing serves has no Spring Data repository generated, so
         // an adapter for it would import a class that does not exist.
-        return e.aggregateRoot() && e.pkCount() == 1 && e.pkField() != null
-                && (e.hasMeta("expose") || e.hasMeta("service"));
+        return e.aggregateRoot() && e.servedKey().size() == 1 && (e.hasMeta("expose") || e.hasMeta("service"));
     }
 
     /** A root whose application service is handed ports rather than the helper. */

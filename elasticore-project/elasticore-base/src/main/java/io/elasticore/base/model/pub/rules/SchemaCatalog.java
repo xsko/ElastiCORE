@@ -241,7 +241,7 @@ public final class SchemaCatalog {
         out.put("label", label != null ? label.text() : s.entity.getName());
         out.put("labels", label != null ? label.translations() : Collections.<String, String>emptyMap());
         out.put("path", s.path);
-        out.put("key", key(s.entity.pkFields()));
+        out.put("key", key(s.entity.servedKey()));
         out.put("dto", s.dto);
         out.put("searchDto", s.searchDto);
         return out;
@@ -317,9 +317,9 @@ public final class SchemaCatalog {
         }
         if (relation == null || relation.isList()) return null;
         EntitySpec target = model.entity(simple(relation.coreItemType()));
-        if (target == null || target.pkFields().isEmpty()) return null;
+        if (target == null || target.servedKey().isEmpty()) return null;
         List<String> keys = new ArrayList<String>();
-        for (FieldSpec k : target.pkFields()) keys.add(k.name());
+        for (FieldSpec k : target.servedKey()) keys.add(k.name());
         if (!keyName.isEmpty() && !keys.contains(keyName)) return null;
 
         Map<String, Object> out = new LinkedHashMap<String, Object>();

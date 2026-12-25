@@ -1467,6 +1467,7 @@ e.fields()               // 자기 필드
 e.allFields()            // 상속 포함
 e.dtoFields()            // DTO 쪽 필드
 e.pkFields()             // @id/@pk 필드들
+e.servedKey()            // 3.0 코드가 서비스에 쓰는 키: 자기 키, JPA 에서는 없으면 상속받은 키
 e.parentName()           // 상속하는 클래스: @extend, 없으면 자기 키가 없는 entity 의 @rollup(entity=X) 대상
 e.hasMeta("expose")      // 메타 애노테이션
 e.metaValue("dynamicupdate")

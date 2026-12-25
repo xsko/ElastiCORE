@@ -742,6 +742,31 @@ public final class EntitySpec {
     }
 
     /**
+     * The key the 3.0 code writes the entity's repository, service and controller by: its own or, over JPA, the one
+     * it inherits through @extend or from its @rollup target, as 2.x serves such a child (issue 475). Empty for a
+     * subclass of an @abstract(entity), whose rows are served through that root, and for such a child over MyBatis
+     * and MongoDB, which read and write a row by a key of the entity's own.
+     */
+    public List<FieldSpec> servedKey() {
+        RulesConfig.Persistence store = RulesConfig.persistenceOfMode(config("mode"));
+        boolean byOwnKeyOnly = abstractEntityAbove != null
+                || store == RulesConfig.Persistence.MYBATIS
+                || store == RulesConfig.Persistence.MONGO;
+        return byOwnKeyOnly ? pkFields() : pkFieldsOrInherited();
+    }
+
+    /** The first field of servedKey(), or null when there is none. */
+    public FieldSpec servedKeyField() {
+        List<FieldSpec> key = servedKey();
+        return key.isEmpty() ? null : key.get(0);
+    }
+
+    /** Whether the 3.0 code has a key to serve the entity by (servedKey). */
+    public boolean served() {
+        return !servedKey().isEmpty();
+    }
+
+    /**
      * The class a composite key is written as: the entity's own &lt;Entity&gt;Identity, or, for an entity without a key
      * of its own (an @extend or @rollup child), that of the model that declared every key field it inherits -
      * Hibernate gives a child its root's id type, and only the root's class is written. 2.x named a

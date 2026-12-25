@@ -79,14 +79,13 @@ public class RepositoryHelperBaseRules implements CodeRules {
             if (e.pkFieldsOrInherited().isEmpty()) continue;
             if (e.hasMeta("embeddable")) continue;
             // The v3 and Kotlin runs write a repository only for an entity
-            // with a service, or @repository, and a key of its own
-            // (RulesGenRunner); an @extend child or an entity with none of
-            // them has none to inject, and naming it failed the compile.
+            // with a service, or @repository, and a key it is served by
+            // (RulesGenRunner); any other has none to inject, and naming it
+            // failed the compile.
             // Over MyBatis @repository writes no mapper yet.
             boolean repositoryOnly =
                     e.hasMeta("repository") && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(d);
-            if (!c.compatible()
-                    && (e.pkField() == null || !(e.hasMeta("expose") || e.hasMeta("service") || repositoryOnly)))
+            if (!c.compatible() && (!e.served() || !(e.hasMeta("expose") || e.hasMeta("service") || repositoryOnly)))
                 continue;
             inject(c, e.getName());
         }

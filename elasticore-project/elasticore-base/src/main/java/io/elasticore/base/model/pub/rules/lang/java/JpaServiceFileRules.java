@@ -254,7 +254,7 @@ public class JpaServiceFileRules implements CodeRules {
      */
     private void idResetVar(SourceCode c, EntitySpec e) {
         StringBuilder reset = new StringBuilder();
-        for (FieldSpec pk : e.pkFields()) {
+        for (FieldSpec pk : e.servedKey()) {
             String gen = pk.generationType();
             boolean generated = (gen != null && !gen.isEmpty()) || pk.hasDsl("sequence") || pk.hasDsl("identity");
             if (!generated) continue;
@@ -316,8 +316,8 @@ public class JpaServiceFileRules implements CodeRules {
      * The by-id method parameter list and the identifier expressions built
      * from it, ported from ServiceSrcPublisher's sb/sb2/sb3. A composite key
      * (more than one @id/@pk field) is passed as separate parameters and
-     * wrapped into the generated &lt;Entity&gt;Identity only where a single
-     * id argument is actually needed - the JpaRepository calls.
+     * wrapped into the generated &lt;Entity&gt;Identity (an inheriting child's is its
+     * parent's) only where a single id argument is actually needed - the JpaRepository calls.
      *
      *   pkDtoDefine    "Type1 field1 ,Type2 field2"   - findById/deleteById's own parameter list
      *   pkDtoParamInfo "dto.getField1() ,dto.getField2()" - calling deleteById(...) from a KeyDTO
@@ -326,7 +326,7 @@ public class JpaServiceFileRules implements CodeRules {
      */
     private String pkVars(SourceCode c, EntitySpec e) {
         Syntax syntax = c.syntax();
-        List<FieldSpec> pks = e.pkFields();
+        List<FieldSpec> pks = e.servedKey();
         boolean composite = pks.size() > 1;
 
         StringBuilder define = new StringBuilder();
@@ -356,7 +356,7 @@ public class JpaServiceFileRules implements CodeRules {
         String pkDtoInfo;
         String pkDtoInfo2;
         if (composite) {
-            String identityType = String.format("%sIdentity", e.getName());
+            String identityType = e.identityClassName();
             pkDtoInfo = syntax.newInstance(identityType, fromDto.toString());
             pkDtoInfo2 = syntax.newInstance(identityType, fromArgs.toString());
         } else {
