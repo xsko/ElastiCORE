@@ -2361,6 +2361,10 @@ public final class RulesGenRunner {
                 currentModel = model;
                 if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model);
                 else if (!typescript) warnReferenceColumnUnused(model);
+                if (!typescript) {
+                    LanguageWords.checked(
+                            model, kotlin, shapes(io.elasticore.base.model.pub.rules.ddd.DddCommandRules.class));
+                }
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);
                 SpecFactory.prepareEncrypt(model);

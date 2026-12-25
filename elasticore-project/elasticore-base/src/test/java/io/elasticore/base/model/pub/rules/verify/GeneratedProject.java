@@ -55,7 +55,7 @@ final class GeneratedProject implements AutoCloseable {
     /**
      * Generates the model.
      *
-     * @param config lines of env.yml's config, each ending in a line break, or ""
+     * @param config lines of env.yml's config, each ending in a line break, and "  namespace:" with some of its own, or ""
      */
     static GeneratedProject of(
             String architecture, String language, String mode, String springBoot, String config, String model)
@@ -66,7 +66,9 @@ final class GeneratedProject implements AutoCloseable {
         write(
                 new File(dir, "env.yml"),
                 "elasticore:\n  enable: true\n  config:\n    domainName: crm\n    framework: springboot\n    mode: "
-                        + mode + "\n    j2ee: jakarta\n" + config + "  namespace:\n    base: io.acme.crm\n");
+                        + mode + "\n    j2ee: jakarta\n" + config
+                        + (config.contains("  namespace:\n") ? "" : "  namespace:\n")
+                        + "    base: io.acme.crm\n");
         write(new File(dir, "model/model.yml"), model);
 
         String[] saved = new String[KEYS.length];

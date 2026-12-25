@@ -1469,6 +1469,10 @@ and the controller did not compile. The 3.0 code stops the build there:
 Key it by the value (`orderId: long @id` and `itemSeq: int @id`, a composite key as in the DSL guide's "Composite key"),
 or leave the entity unexposed.
 
+No field, constant, command, method, parameter or class can be called by a word of the language the code is written in: `long`, `default`, `return` ... in Java, `object`, `in`, `when` ... in Kotlin. From 3.1.0 the build stops there
+(before, the code did not compile): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.
+Any other name is free. Where a generated method has the name for something of its own (a key called `e`, `row`, `found` ...), its parameter is `e_`; the path, the JSON and the column keep `e`.
+
 ### 10.4 @audited and relationships (Relationships with Audited Entities)
 
 When an entity is `@audited` (Hibernate Envers), every relationship field to a non-audited entity needs the `@org.hibernate.envers.NotAudited` annotation.
