@@ -31,7 +31,12 @@ public class KotlinIdentityFileRules implements CodeRules {
 
     /** What the entity says of a relation, which its key in the key class is not. */
     private static final String[] RELATION = {
-        "ManyToOne", "OneToOne", "JoinColumn", "JoinColumns", "ForeignKey", "Column"
+        "jakarta.persistence.ManyToOne",
+        "jakarta.persistence.OneToOne",
+        "jakarta.persistence.JoinColumn",
+        "jakarta.persistence.JoinColumns",
+        "jakarta.persistence.ForeignKey",
+        "jakarta.persistence.Column"
     };
 
     @Rule(value = "kt-identity-file", target = "identity", order = 90, phase = Rule.Phase.TAIL)
@@ -55,7 +60,7 @@ public class KotlinIdentityFileRules implements CodeRules {
                 }
                 // A relation is its row's key here; its columns are the entity's to say (@JoinColumn).
                 if (e.isRelatedKey(f)) {
-                    for (String relation : RELATION) c.field(f).removeAnnotation("jakarta.persistence." + relation);
+                    for (String relation : RELATION) c.field(f).removeAnnotation(relation);
                     c.field(f).type(io.elasticore.base.model.pub.rules.Syntax.KOTLIN.typeName(e.keyTypeName(f)));
                 }
             } else {
