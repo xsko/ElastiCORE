@@ -1,0 +1,49 @@
+// A failed test's message, in the log. Gradle names the exception and its line, and leaves what was expected and what came
+// to the report, which on CI is an artifact to download. Its long form has the message and no end: a test that looks for a
+// line in a generated file gives the whole file as its message. So the failure is written here, with the message cut.
+//
+// Every build of the repository applies this: the root for its modules, and the Gradle plugin, a build of its own.
+
+/** Lines of a message that are written: the first ones, and the last, where JUnit says what it expected. */
+def FIRST = 60
+def LAST = 10
+def WIDTH = 500
+
+def cut = { String text ->
+    def lines = text.readLines()*.replaceAll(/\s+$/, '')
+    if (lines.size() > FIRST + LAST + 1) {
+        def left = lines.size() - FIRST - LAST
+        lines = lines.take(FIRST) + ["... $left lines more, in the test report ...".toString()] + lines.takeRight(LAST)
+    }
+    lines.collect { it.length() <= WIDTH ? it : it.take(WIDTH - 100) + ' ... ' + it.substring(it.length() - 95) }
+}
+
+/** The name as Gradle writes it, without the task and the test JVM at its head: class > method. */
+def nameOf = { TestDescriptor test ->
+    def names = []
+    for (def d = test; d != null; d = d.parent) if (d.className != null) names.add(0, d == test || d.parent?.className != null ? d.displayName : d.className.tokenize('.').last())
+    names.join(' > ')
+}
+
+def said = { TestDescriptor test, TestResult result ->
+    def out = ['', nameOf(test) + ' FAILED']
+    result.failures.each { failure ->
+        def details = failure.details
+        def trace = (details.stacktrace ?: '').readLines()
+        // Where in the test it is: the innermost line of its own class.
+        def own = test.className ? test.className.tokenize('.').last().tokenize('$').first() : ''
+        def at = trace.findResult { line -> (line =~ /^\s+at .*\((${java.util.regex.Pattern.quote(own)}\.\w+:\d+)\)/).with { it.find() ? it.group(1) : null } }
+        out << "    ${details.className}${at ? " at $at" : ''}".toString()
+        if (details.message) out.addAll(cut(details.message).collect { '    ' + it })
+        trace.findAll { it.startsWith('Caused by: ') }.each { out.addAll(cut(it).collect { line -> '    ' + line }) }
+    }
+    out.join('\n')
+}
+
+tasks.withType(Test).configureEach { task ->
+    // Written below, so Gradle's own line on it stays out - as late as this, for a module says its events after this file.
+    doFirst { task.testLogging.events = task.testLogging.events - org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED }
+    afterTest { test, result ->
+        if (result.resultType == TestResult.ResultType.FAILURE) logger.lifecycle(said(test, result))
+    }
+}

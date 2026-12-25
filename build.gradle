@@ -138,7 +138,8 @@ subprojects {
             junitXml.required = true
         }
     }
-    
+    apply from: rootProject.file('gradle/test-log.gradle')
+
     // Only elasticore-base is published from here. The runtime libraries
     // configure their own publication; the samples (templates, pet store) and
     // the elasticore-project container used to be published too - an empty

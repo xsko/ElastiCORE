@@ -148,3 +148,4 @@ sourceSets.main.java.srcDir(sharedWithMaven)
 test {
     useJUnitPlatform()
 }
+apply from: file('../../gradle/test-log.gradle')
