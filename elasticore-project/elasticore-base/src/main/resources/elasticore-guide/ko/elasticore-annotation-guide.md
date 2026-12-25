@@ -1188,7 +1188,7 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
   일치 검색으로도 추측한 값이 맞는지는 확인할 수 있습니다. 짧거나 추측하기 쉬운 값은 `@searchBypass`(4.3)로 검색에서 빼세요.
 - **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`. 위의 String 처럼 어느 응답도 보여 주지 않는 것은 `eq` 입니다(3.1.0).
   화면에 기간 검색이 필요하면 필드에 `@search(between)` 을 직접 씁니다
-- **기타 타입** -> `eq`
+- **기타 타입** -> `eq`. 이런 필드에 `@search` 만 적어도 같은 일치 검색입니다. `date` 도 그렇습니다 (JPA 는 3.1.0 부터. 그전에는 매퍼가 컴파일되지 않았습니다)
 
 `auto`의 런타임 로직 (생성되는 `setSpec` 메서드):
 ```java

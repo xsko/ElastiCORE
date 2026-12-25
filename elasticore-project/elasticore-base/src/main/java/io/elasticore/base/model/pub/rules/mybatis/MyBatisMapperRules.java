@@ -831,8 +831,12 @@ public class MyBatisMapperRules implements CodeRules {
             } else {
                 io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                         "[elcore3] %s.%s: mode: mybatis searches the row and the rows it joins; %s is further"
-                                + " than that - search by a column of %s or of a row it points at",
-                        e.domainClassName(), e.getName(), cond[1], e.getName()));
+                                + " than that - search by a column of %s or of a row it points at%s",
+                        e.domainClassName(),
+                        e.getName(),
+                        cond[1],
+                        e.getName(),
+                        MyBatisSearchRules.byItsKey(e, cond[1])));
             }
         }
         return out;

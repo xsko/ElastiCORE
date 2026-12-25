@@ -1574,7 +1574,10 @@ public class EncryptFieldTest {
                     false,
                     0,
                     new String[1]);
-            assertTrue(
+            // JPA alone compares a whole value with one: what only the loader says is searched, no other store carries
+            // over.
+            assertEquals(
+                    "jpa".equals(m[0]) || !"auto".equals(row),
                     found(twin, "EnOrderFind." + ext).contains("EnContact buyer")
                             || found(twin, "EnOrderFind." + ext).contains("buyer: EnContact"),
                     said + ": the twin searches the value");

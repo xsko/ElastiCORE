@@ -421,8 +421,13 @@ public class MongoRepositoryRules implements CodeRules {
         } else if (out == null) {
             io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                     "[elcore3] %s.%s: mode: mongo searches the document, its embedded values and a reference's id;"
-                            + " %s is not stored in the %s document - search by a value of %s",
-                    e.domainClassName(), e.getName(), cond[1], e.getName(), e.getName()));
+                            + " %s is not stored in the %s document - search by a value of %s%s",
+                    e.domainClassName(),
+                    e.getName(),
+                    cond[1],
+                    e.getName(),
+                    e.getName(),
+                    MyBatisSearchRules.byItsKey(e, cond[1])));
         }
         return out;
     }

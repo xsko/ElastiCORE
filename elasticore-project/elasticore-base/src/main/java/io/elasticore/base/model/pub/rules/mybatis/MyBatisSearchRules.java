@@ -40,8 +40,11 @@ public class MyBatisSearchRules implements CodeRules {
         boolean searched = f.hasDsl("search") || f.hasDslAny("searchable", "s", "srch", "filter");
         if (!searched && derived == null) return;
         // A relation's id the search DTO flattened carries an @searchable(eq) of the generator's: written only
-        // when the relation carries a @search of its own.
-        boolean written = searched && !f.flattenedUnsearched();
+        // when the relation carries a @search of its own. What the loader says for an @dto entity's fields (autosearch)
+        // is nobody's either; of a field the search DTO declares itself, it is what the model asks for.
+        boolean written = searched
+                && !f.flattenedUnsearched()
+                && (f.declaredInDto() || !f.hasDsl(io.elasticore.base.model.entity.EntityAnnotation.AUTOSEARCH));
         // As in the mapper: the search DTO dropped it for its flattened id.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
@@ -186,6 +189,23 @@ public class MyBatisSearchRules implements CodeRules {
      */
     public static boolean isDerived(String[] condition) {
         return condition.length > 4 && DERIVED.equals(condition[4]);
+    }
+
+    /**
+     * What a refused search by a whole row (person: Person @s(eq), carried into a declared search DTO) says to write
+     * instead: only JPA compares a row with a row, every store its key. Empty for any other path.
+     */
+    public static String byItsKey(EntitySpec e, String path) {
+        FieldSpec relation = null;
+        for (FieldSpec f : MyBatisSql.fields(e)) if (f.name().equals(path)) relation = f;
+        EntitySpec target =
+                relation == null || !MyBatisSql.holdsKey(e, relation) ? null : e.related(relation.coreItemType());
+        FieldSpec key = target == null ? null : target.pkField();
+        return key == null
+                ? ""
+                : String.format(
+                        ", such as its key: declare %s%s in the search DTO with @search(eq) @ref(%s.%s)",
+                        relation.name(), key.capitalName(), relation.name(), key.name());
     }
 
     /** A condition as its four words - operator, path, property, type - without the derived mark. */

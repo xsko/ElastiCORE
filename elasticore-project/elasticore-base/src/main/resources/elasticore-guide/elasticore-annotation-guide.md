@@ -1188,7 +1188,7 @@ In an `@expose` entity, a field without `@search` gets a type-based automatic as
   An exact search still confirms a value someone guesses: leave a short or guessable one out of the search with `@searchBypass` (4.3).
 - **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`; one that no answer shows, as for a String above -> `eq` (3.1.0).
   Where a screen needs its range, write `@search(between)` on the field
-- **Other types** -> `eq`
+- **Other types** -> `eq`. A bare `@search` written on such a field is the same equality, a `date` among them (over JPA from 3.1.0: before, the mapper did not compile)
 
 The runtime logic of `auto` (the generated `setSpec` method):
 ```java

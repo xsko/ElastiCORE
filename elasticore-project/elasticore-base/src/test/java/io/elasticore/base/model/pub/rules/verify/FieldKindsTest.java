@@ -27,6 +27,37 @@ public class FieldKindsTest {
     }
 
     @Test
+    @DisplayName("JPA: a bare @search is a pattern of a text alone; another value is compared as it is")
+    public void aBareSearchOfNoText() throws Exception {
+        String model = thing(
+                "@editable @expose(20)",
+                "title: string(20) @search",
+                "count: int @search",
+                "heldOn: date @search",
+                "kind: Kind @search",
+                "shown: Kind @dtype(String) @search",
+                "price: money(10.2) @search");
+        for (String language : new String[] {"java", "kotlin"}) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", model)) {
+                String mapper = p.file("CrmMapper");
+                // A text, and the enumeration the search DTO declares as one.
+                has(mapper, "sp=setSpec(sp, \"title\", ", language);
+                has(mapper, "sp=setSpec(sp, \"shown\", ", language);
+                for (String field : new String[] {"count", "heldOn", "kind", "price"}) {
+                    assertFalse(
+                            mapper.contains("setSpec(sp, \"" + field + "\""), language + " " + field + "\n" + mapper);
+                    assertTrue(
+                            java.util.regex.Pattern.compile(
+                                            "c\\.equal\\(r\\.get(<[\\w.]+>)?\\(\"" + field + "\"\\)," + field)
+                                    .matcher(mapper)
+                                    .find(),
+                            language + " " + field + "\n" + mapper);
+                }
+            }
+        }
+    }
+
+    @Test
     @DisplayName("Kotlin: an event and a factory name an int as Kotlin does")
     public void anEventAndAFactoryOfAnInt() throws Exception {
         String model = thing("@factory(open) @expose(20) @event(Made(count))", "count: int! @editable", "on: boolean!");
@@ -224,6 +255,77 @@ public class FieldKindsTest {
             String failures = String.join("\n", p.failures);
             has(failures, "Loan states.state.return: return is a word of Java", "layered");
             assertFalse(failures.contains("Loan.switch") || failures.contains("@factory"), failures);
+        }
+    }
+
+    private static final String ORDERS = String.join(
+            "\n",
+            "entity:",
+            "  Person:",
+            "    meta: entity @root @editable @dto @expose(20)",
+            "    fields:",
+            "      personId: long @id @sequence",
+            "      name: string(40)",
+            "  Place:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      city: string(20)",
+            "  Purchase:",
+            "    meta: entity @root @editable @dto @expose(20)",
+            "    fields:",
+            "      purchaseId: long @id @sequence",
+            "      person: Person @ManyToOne%s",
+            "      shipTo: Place @Embedded",
+            "      memo: string(20)",
+            "dto:",
+            "  PurchaseSrchDTO:",
+            "    meta: dto @searchable(entity=Purchase, pageSize=20)",
+            "    fields:",
+            "      note: string(10)",
+            "");
+
+    @Test
+    @DisplayName(
+            "MyBatis and MongoDB: a declared search DTO of an @dto entity builds, without the rows nobody searches by")
+    public void aRelationNobodySearches() throws Exception {
+        for (String mode : new String[] {"mybatis", "mongo"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String at = mode + " " + language;
+                try (GeneratedProject p =
+                        GeneratedProject.ok("layered", language, mode, "", String.format(ORDERS, ""))) {
+                    String srch = p.file("PurchaseSrchDTO");
+                    has(srch, "memo", at);
+                    assertFalse(
+                            srch.matches("(?s).*(Person person|Place shipTo|var person|var shipTo).*"),
+                            at + "\n" + srch);
+                    assertFalse(p.log.contains("Purchase.person"), p.log);
+                }
+            }
+            // Written by the developer, it still stops the build - and says what to write instead.
+            try (GeneratedProject p =
+                    GeneratedProject.of("layered", "java", mode, "3", "", String.format(ORDERS, " @s(eq)"))) {
+                assertEquals(1, p.code, p.log);
+                has(
+                        p.failures.toString(),
+                        ", such as its key: declare personPersonId in the search DTO with @search(eq) @ref(person.personId)",
+                        mode);
+            }
+            try (GeneratedProject p = GeneratedProject.ok(
+                    "layered",
+                    "java",
+                    mode,
+                    "",
+                    String.format(ORDERS, "")
+                            .replace(
+                                    "      note: string(10)\n",
+                                    "      personPersonId: long @search(eq) @ref(person.personId)\n"))) {
+                has(p.file("PurchaseSrchDTO"), "Long personPersonId;", mode);
+            }
+        }
+        // JPA compares a row with a row: the search DTO keeps both, as 2.x's.
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", String.format(ORDERS, ""))) {
+            has(p.file("PurchaseSrchDTO"), "private Person person;", "jpa");
+            has(p.file("PurchaseSrchDTO"), "private Place shipTo;", "jpa");
         }
     }
 
