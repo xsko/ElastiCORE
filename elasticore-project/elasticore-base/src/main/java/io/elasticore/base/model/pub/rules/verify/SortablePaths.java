@@ -118,7 +118,7 @@ final class SortablePaths {
     }
 
     /** Whether the DTO says of the field that it has none of that name (--). */
-    private static boolean takenOut(DataTransfer dto, String name) {
+    static boolean takenOut(DataTransfer dto, String name) {
         ListMap<String, Field> fields = dto.getAllFieldListMap();
         Field d = fields == null ? null : fields.get(name);
         return d != null && d.hasAnnotation("disable");

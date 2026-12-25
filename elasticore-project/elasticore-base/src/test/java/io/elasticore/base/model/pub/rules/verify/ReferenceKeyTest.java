@@ -168,4 +168,27 @@ public class ReferenceKeyTest {
         }
         GeneratedProject.of("layered", "java", "mybatis", "3", "", layered).close();
     }
+
+    /** The model says it itself: the server sets the reference, or the DTO has none. */
+    @Test
+    public void whatNoRequestIsToWriteIsNotSaid() throws Exception {
+        String model = MODEL.replace("  Passport:\n" + ROOT, "  Passport:\n    meta: entity @dto");
+        String said = "Memo.passport: Passport is keyed by the relation bill";
+        String line = "      passport: Passport @ManyToOne @s(eq)\n";
+        String[] silent = {
+            model.replace(line, line.replace("@s(eq)", "@readonly")),
+            model.replace(line, line.replace("@s(eq)", "@noinput")),
+            model.replace("  Memo:\n" + ROOT, "  Memo:\n" + ROOT + " @readonly"),
+            model + "dto:\n  MemoDTO:\n    meta: dto @template(Memo)\n    fields:\n      passport: --\n"
+        };
+        for (String one : silent) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", one)) {
+                assertFalse(p.log.contains(said), one + p.log);
+            }
+        }
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertTrue(
+                    p.log.contains(said) && p.log.contains("or mark it @readonly where your service sets it"), p.log);
+        }
+    }
 }

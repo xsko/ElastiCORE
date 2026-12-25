@@ -193,7 +193,8 @@ final class IdReferences {
                 Entity target = target(f, model);
                 if (target == null
                         || f.isPrimaryKey()
-                        || f.hasAnnotation("joinby", "joinfield", "cascade", "embedded", "transient")) continue;
+                        || f.hasAnnotation("joinby", "joinfield", "cascade", "embedded", "transient")
+                        || noRequestWrites(entity, f, model)) continue;
                 if (f.hasAnnotation("onetomany", "manytomany")
                         || (f.getAnnotation("onetoone") != null
                                 && f.getAnnotation("onetoone").getProperties() != null
@@ -207,7 +208,7 @@ final class IdReferences {
                 values(f.getName(), target, model, values, 0);
                 io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
                         "[%s] %s.%s: %s is keyed by %s, and a request cannot point at such a row: what it sends for %s is"
-                                + " not written. Keep the key in fields of %s's own in its place (%s), or set it in your service.",
+                                + " not written. Keep the key in fields of %s's own in its place (%s), or mark it @readonly where your service sets it.",
                         model.getInternalDomainName(),
                         name,
                         f.getName(),
@@ -218,6 +219,14 @@ final class IdReferences {
                         String.join(", ", values)));
             }
         }
+    }
+
+    /** Whether the model says itself that no request writes the reference: the server sets it, or the DTO has none (--). */
+    private static boolean noRequestWrites(Entity entity, Field f, ECoreModel model) {
+        if (f.hasAnnotation("readonly", "noinput") || entity.getMetaInfo().hasMetaAnnotation("readonly")) return true;
+        io.elasticore.base.model.dto.DataTransfer dto =
+                SortablePaths.dtoNamed(entity.getIdentity().getName() + "DTO", model);
+        return dto != null && SortablePaths.takenOut(dto, f.getName());
     }
 
     private static List<Field> keyOf(Entity target) {

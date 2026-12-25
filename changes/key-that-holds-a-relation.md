@@ -21,7 +21,8 @@
 
 #### A reference a request cannot write is said
 - `line: Line @ManyToOne`, where `Line` has a key of several fields, or one that is a relation in the layered code: the DTO shows what it can of it, and the mapper writes none, so a request that sent it was answered 200 without it. That is as it was, and a DSL warning says it now:
-  `[shop] Note.line: Line is keyed by 2 fields, and a request cannot point at such a row: what it sends for line is not written. Keep the key in fields of Note's own in its place (lineBillId: long, lineSeq: int), or set it in your service.`
+  `[shop] Note.line: Line is keyed by 2 fields, and a request cannot point at such a row: what it sends for line is not written. Keep the key in fields of Note's own in its place (lineBillId: long, lineSeq: int), or mark it @readonly where your service sets it.`
+  Nothing is said where the model says itself that no request writes it: `@readonly` or `@noinput` on the reference, a `@readonly` entity, `line: --` in its DTO.
 - When upgrading: `elcoreValidate -Pstrict` fails on a DSL warning, and so on this one.
 
 #### Upgrading, and what was checked
