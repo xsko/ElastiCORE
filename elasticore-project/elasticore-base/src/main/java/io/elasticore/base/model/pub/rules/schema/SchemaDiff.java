@@ -247,8 +247,7 @@ public final class SchemaDiff {
      * the history is not for SQL Server. {@code was}, {@code now}: the Oracle
      * versions the state's tables and the model's are for.
      */
-    private static void columns(
-            Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
+    private static void columns(Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
         for (Column c : t.columns()) {
             Column o = old.column(c.name);
             if (o == null) {
@@ -331,8 +330,18 @@ public final class SchemaDiff {
         }
         for (Column o : old.columns()) {
             if (t.column(o.name) != null) continue;
-            Change ch = new Change(String.format("%s.%s is no longer in the model - drop it once its values are not needed",
-                    t.name, o.name), false);
+            // Where an enumeration had its values here until 3.1, they may be the new column's.
+            String taker = old.left().get(o.name);
+            Change ch = new Change(
+                    String.format(
+                                    "%s.%s is no longer in the model - drop it once its values are not needed",
+                                    t.name, o.name)
+                            + (taker == null
+                                    ? ""
+                                    : String.format(
+                                            ": those of %s were kept in it before 3.1, copy them first if they are",
+                                            taker)),
+                    false);
             for (Database db : Database.values()) ch.sql(db, db.dropColumn(t.name, o.name));
             out.add(ch);
         }
@@ -344,13 +353,15 @@ public final class SchemaDiff {
      * the column it is on.
      */
     private static Schema renamed(Schema state, Schema after, List<Change> out) {
+        // Once: a state that has the names of the DSL changes as the DSL does.
+        if (state.enumColumns() || !after.enumColumns()) return state;
         Map<String, Table> tables = new java.util.HashMap<String, Table>();
         for (Table t : after.tables()) {
             Table old = state.table(t.name);
             if (old == null) continue;
             ColumnRename.Plan plan = ColumnRename.plan(old, t);
             Map<String, String> due = plan.renames;
-            if (due.isEmpty() && plan.copies.isEmpty()) continue;
+            if (due.isEmpty() && plan.copies.isEmpty() && plan.left.isEmpty()) continue;
             Map<String, String> calls = new java.util.HashMap<String, String>();
             for (Column c : old.columns()) calls.put(c.name, c.name);
             List<String> names = new ArrayList<String>();
@@ -372,6 +383,8 @@ public final class SchemaDiff {
             }
             Table made = called(old, calls);
             copies(plan, made, t, after.oracleVersion(), out);
+            for (Map.Entry<String, String> left : plan.left.entrySet())
+                made.left(calls.get(left.getKey()), left.getValue());
             tables.put(t.name, made);
         }
         return tables.isEmpty() ? state : state.with(tables);
@@ -399,16 +412,20 @@ public final class SchemaDiff {
         }
         for (Map.Entry<Map<String, String>, List<String>> each : same.entrySet()) {
             List<String> sets = new ArrayList<String>();
-            for (Map.Entry<String, String> set : each.getKey().entrySet()) sets.add(set.getKey() + " = " + set.getValue());
+            for (Map.Entry<String, String> set : each.getKey().entrySet())
+                sets.add(set.getKey() + " = " + set.getValue());
             List<String> values = new ArrayList<String>();
-            for (String entity : each.getValue()) if (t.rows().containsKey(entity)) values.add(t.rows().get(entity));
+            for (String entity : each.getValue())
+                if (t.rows().containsKey(entity)) values.add(t.rows().get(entity));
             boolean told = values.size() == each.getValue().size();
             Change ch = new Change(
                     String.format(
                             "%s: the rows of %s take %s along, which others of the table keep%s",
                             t.name,
                             String.join(", ", each.getValue()),
-                            String.join(", ", new LinkedHashSet<String>(each.getKey().values())),
+                            String.join(
+                                    ", ",
+                                    new LinkedHashSet<String>(each.getKey().values())),
                             told ? "" : " - say which rows they are"),
                     told);
             String sql = "UPDATE " + t.name + " SET " + String.join(", ", sets)

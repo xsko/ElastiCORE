@@ -29,8 +29,27 @@ public final class Table {
 
     private final Map<String, String> rows = new LinkedHashMap<String, String>();
 
-    /** The fields an earlier release kept in a column of another name: entity.name then, and the name now (ColumnRename). */
-    private final Map<String, String> renamed = new LinkedHashMap<String, String>();
+    /** Where the values of an enumeration field were before 3.1 and are now, in the rows of an entity (ColumnRename). */
+    static final class Move {
+        final String entity;
+        final String was;
+        final String now;
+
+        /** Whether the last build did not have the field. */
+        final boolean fresh;
+
+        Move(String entity, String was, String now, boolean fresh) {
+            this.entity = entity;
+            this.was = was;
+            this.now = now;
+            this.fresh = fresh;
+        }
+    }
+
+    private final List<Move> moves = new ArrayList<Move>();
+
+    /** The columns each field was read with, by entity.field; none for a table that is not read off a class. */
+    private final Map<String, java.util.Set<String>> read = new java.util.HashMap<String, java.util.Set<String>>();
 
     /** Whether the DDL says what its columns hold (ddl comments on for its domain): only then are they compared. */
     private boolean comments;
@@ -80,14 +99,35 @@ public final class Table {
         return Collections.unmodifiableMap(rows);
     }
 
-    /** Says what the column of a field, {@code Entity.column} by an earlier release's name, is called. */
-    Table renamed(String field, String name) {
-        renamed.put(field, name);
-        return this;
+    /** The columns whose values may be another's: {name, the other}. */
+    private final Map<String, String> left = new LinkedHashMap<String, String>();
+
+    void left(String name, String other) {
+        left.put(name, other);
     }
 
-    Map<String, String> renamed() {
-        return Collections.unmodifiableMap(renamed);
+    Map<String, String> left() {
+        return left;
+    }
+
+    void moved(String entity, String was, String now, boolean fresh) {
+        moves.add(new Move(entity, was, now, fresh));
+    }
+
+    List<Move> moves() {
+        return Collections.unmodifiableList(moves);
+    }
+
+    /** Says that a class has the field in the column; a value object's field is the entity's that holds the value. */
+    public void read(String entity, String field, String column) {
+        String key = entity + "." + field;
+        if (!read.containsKey(key)) read.put(key, new java.util.HashSet<String>());
+        read.get(key).add(column);
+    }
+
+    /** The columns the class has the field in; null where no class was read. */
+    java.util.Set<String> columnsOf(String entity, String field) {
+        return read.get(entity + "." + field);
     }
 
     /** Puts a column in place of the one of its name. */

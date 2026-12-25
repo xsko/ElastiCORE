@@ -89,9 +89,31 @@ final class NamedColumns {
     /** The fields kept in a column of another name than theirs, and the column of theirs: since 3.1 or, over MyBatis, before. */
     private final IdentityHashMap<Field, String> byField = new IdentityHashMap<Field, String>();
 
-    /** Reads the names of every model, then the indexes: an entity's column may come from another model's entity. */
-    static NamedColumns read(List<ECoreModel> models) {
+    /** The columns the schema.yml of the last build had, by Entity.field; empty without one. */
+    private Map<String, String> last = new HashMap<String, String>();
+
+    /**
+     * Whether the last build had the entity without the field: a column by the field's name was another's then. An
+     * entity it did not have may be one that is called otherwise now.
+     */
+    private boolean fresh(Renamed r) {
+        boolean known = false;
+        for (String field : r.listed) {
+            if (last.containsKey(field)) return false;
+            String entity = field.substring(0, field.indexOf('.') + 1);
+            for (String had : last.keySet()) known |= had.startsWith(entity);
+        }
+        return known;
+    }
+
+    /**
+     * Reads the names of every model, then the indexes: an entity's column may come from another model's entity.
+     *
+     * @param schemaYml what the last build wrote, or null
+     */
+    static NamedColumns read(List<ECoreModel> models, String schemaYml) {
         NamedColumns out = new NamedColumns();
+        if (schemaYml != null) out.last = columnsOf(schemaYml);
         for (ECoreModel m : models) for (Entity e : entitiesOf(m)) for (Field f : fieldsOf(e)) out.name(m, e, f);
         if (out.byField.isEmpty()) return out;
         for (ECoreModel m : models) {
@@ -128,7 +150,8 @@ final class NamedColumns {
             // Round in a circle: the first goes over a name in between.
             if (next == null) {
                 next = left.get(0);
-                next.hint = "`" + next.now + "` is the name of another until then: rename that one to a name in between first";
+                next.hint = "`" + next.now
+                        + "` is the name of another until then: rename that one to a name in between first";
             } else if (next.hint == null && holderOf(next.now, next, renamed) != null) {
                 next.hint = "once `" + next.now + "` is free";
             }
@@ -161,10 +184,11 @@ final class NamedColumns {
         List<ColumnRename> beside = new ArrayList<ColumnRename>();
         for (Renamed r : renamed) {
             for (Map.Entry<String, Set<String>> e : r.having.entrySet()) {
-                out.add(new ColumnRename(e.getKey(), r.was, r.now, e.getValue()));
+                ColumnRename one = new ColumnRename(e.getKey(), r.field.getName(), r.was, r.now, e.getValue());
+                out.add(fresh(r) ? one.fresh() : one);
                 for (String name : new String[] {r.was, r.now}) {
                     for (String other : keeping(name, e.getKey()))
-                        beside.add(new ColumnRename(other, name, name, tables.get(other)));
+                        beside.add(new ColumnRename(other, name, name, name, tables.get(other)));
                 }
             }
         }
@@ -188,12 +212,8 @@ final class NamedColumns {
     private static final Pattern SCHEMA_ENTITY = Pattern.compile("  (\\w+):\\s*");
     private static final Pattern SCHEMA_COLUMN = Pattern.compile("      (\\w+): .*?@Column\\(name = \"([^\"]+)\".*");
 
-    /**
-     * The columns that change with this build, by field ({@code was TAB now}): those the schema.yml the last build
-     * wrote still calls by the old name. A model whose migrations rename them is left out.
-     */
-    Map<String, String> changedSince(
-            String schemaYml, Predicate<ECoreModel> migrated, Predicate<ECoreModel> generated) {
+    /** The columns a schema.yml has, by Entity.field, as Spring writes them. */
+    private static Map<String, String> columnsOf(String schemaYml) {
         Map<String, String> columns = new HashMap<String, String>();
         String entity = null;
         for (String line : schemaYml.split("\\r?\\n", -1)) {
@@ -205,6 +225,16 @@ final class NamedColumns {
                         entity + "." + m.group(1),
                         MyBatisSql.springName(m.group(2)).toLowerCase(Locale.ROOT));
         }
+        return columns;
+    }
+
+    /**
+     * The columns that change with this build, by field ({@code was TAB now}): those the schema.yml the last build
+     * wrote still calls by the old name. A model whose migrations rename them is left out.
+     */
+    Map<String, String> changedSince(
+            String schemaYml, Predicate<ECoreModel> migrated, Predicate<ECoreModel> generated) {
+        Map<String, String> columns = columnsOf(schemaYml);
         Map<String, String> out = new LinkedHashMap<String, String>();
         for (Renamed r : renamed) {
             boolean old = false;
@@ -231,7 +261,9 @@ final class NamedColumns {
             write.run();
         } finally {
             for (Renamed r : waiting)
-                r.field.getAnnotationMap().put(Field.NAMED_COLUMN, Annotation.create(Field.NAMED_COLUMN, named.get(r.field)));
+                r.field
+                        .getAnnotationMap()
+                        .put(Field.NAMED_COLUMN, Annotation.create(Field.NAMED_COLUMN, named.get(r.field)));
         }
     }
 

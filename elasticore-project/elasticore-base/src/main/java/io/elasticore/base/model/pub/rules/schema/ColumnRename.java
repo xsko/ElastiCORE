@@ -11,31 +11,54 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A field whose column the generator calls otherwise now, in the tables its entity's rows lie in - or one that keeps its
- * column beside such a field of another entity in the same table: then the two names are the same.
+ * An enumeration field whose column has the name the DSL gives it since 3.1 and had the field's name before, in the tables
+ * its entity's rows lie in - or a field of another entity in such a table that keeps a column of one of the names: then
+ * the two are the same.
  *
- * It is marked on the table (Table.renamed), and the state a migration leaves keeps the marks: a column named rank may be
- * the field rank's, as an earlier release kept it, or the field role's, as this one does, and the names alone do not say.
+ * The state of a history says once for all which of the two it is written with (Schema.enumColumns): one that does not say
+ * it has every such column by the field's name, and the build that goes on from it makes them the model's, all at once.
  */
 public final class ColumnRename {
 
     private final String entity;
+    private final String field;
     private final String was;
     private final String now;
     private final Set<String> tables;
+    private boolean fresh;
+
+    /** Says that the last build did not have the field. */
+    public ColumnRename fresh() {
+        this.fresh = true;
+        return this;
+    }
 
     /** {@code tables}: the entity, and those above it in whose table its rows lie too. */
-    public ColumnRename(String entity, String was, String now, Collection<String> tables) {
+    public ColumnRename(String entity, String field, String was, String now, Collection<String> tables) {
         this.entity = entity;
+        this.field = field;
         this.was = was;
         this.now = now;
         this.tables = new LinkedHashSet<String>(tables);
     }
 
-    /** Says on a table of the model what the field's column was called before. */
-    public void mark(Table t) {
-        if (t.entity() != null && tables.contains(t.entity()) && t.column(now) != null)
-            t.renamed(entity + "." + was, now);
+    public String toString() {
+        return entity + "." + field;
+    }
+
+    /**
+     * Says on a table of the model where the field's values were and are.
+     *
+     * @return whether the class the table was read off still has the field by the old name: it was not generated since,
+     *     or its developer has it so. Then the values stay where they are.
+     */
+    public boolean mark(Table t) {
+        if (t.entity() == null || !tables.contains(t.entity())) return false;
+        Set<String> read = t.columnsOf(entity, field);
+        boolean behind = !was.equals(now) && read != null && !read.contains(now) && read.contains(was);
+        String name = behind ? was : now;
+        if (t.column(name) != null) t.moved(entity, was, name, fresh);
+        return behind;
     }
 
     /** What makes the columns of a table of the state those of the model. */
@@ -49,29 +72,40 @@ public final class ColumnRename {
          * there still: by the entity, {name, the one it is copied from}.
          */
         final Map<String, Map<String, String>> copies = new LinkedHashMap<String, Map<String, String>>();
+
+        /** The columns of the state whose values a new one cannot take: {the one before, the new one}. */
+        final Map<String, String> left = new LinkedHashMap<String, String>();
     }
 
-    /** The renames alone: {name, name before}. */
-    public static Map<String, String> due(Table state, Table model) {
-        return plan(state, model).renames;
+    /** The renames alone, {name, name before}: none from a state that has the names of the DSL. */
+    public static Map<String, String> due(Schema state, Table had, Table model) {
+        return state.enumColumns() ? new LinkedHashMap<String, String>() : plan(had, model).renames;
     }
 
     static Plan plan(Table state, Table model) {
+        Plan out = new Plan();
         // Who has its values in a column of the state, by the column they go to.
         Map<String, Map<String, Set<String>>> users = new LinkedHashMap<String, Map<String, Set<String>>>();
-        for (Map.Entry<String, String> mark : model.renamed().entrySet()) {
-            String from = columnThen(state, model, mark.getKey(), mark.getValue());
-            if (from == null) continue;
-            if (!users.containsKey(from)) users.put(from, new LinkedHashMap<String, Set<String>>());
-            Map<String, Set<String>> to = users.get(from);
-            if (!to.containsKey(mark.getValue())) to.put(mark.getValue(), new LinkedHashSet<String>());
-            to.get(mark.getValue()).add(entityOf(mark.getKey()));
+        for (Table.Move move : model.moves()) {
+            // A field that is new had no column: the one of its name was another's.
+            if (move.fresh) continue;
+            Column had = state.column(move.was);
+            // One of the key is left to change by hand.
+            if (had == null || state.primaryKey().contains(move.was)) continue;
+            // Another kind of value was something else's: a field that is gone.
+            if (had.type != model.column(move.now).type) {
+                out.left.put(move.was, move.now);
+                continue;
+            }
+            if (!users.containsKey(move.was)) users.put(move.was, new LinkedHashMap<String, Set<String>>());
+            Map<String, Set<String>> to = users.get(move.was);
+            if (!to.containsKey(move.now)) to.put(move.now, new LinkedHashSet<String>());
+            to.get(move.now).add(move.entity);
         }
-        Plan out = new Plan();
         for (Map.Entry<String, Map<String, Set<String>>> from : users.entrySet()) {
             String to = from.getValue().keySet().iterator().next();
-            if (from.getValue().size() == 1 && !to.equals(from.getKey()) && !out.renames.containsKey(to))
-                out.renames.put(to, from.getKey());
+            if (from.getValue().size() != 1 || to.equals(from.getKey())) continue;
+            if (!out.renames.containsKey(to)) out.renames.put(to, from.getKey());
         }
         // A name is free for a rename when no one stays with it. Each one that is not takes another's from it.
         boolean changed = true;
@@ -86,7 +120,9 @@ public final class ColumnRename {
         }
         for (Map.Entry<String, Map<String, Set<String>>> from : users.entrySet()) {
             for (Map.Entry<String, Set<String>> to : from.getValue().entrySet()) {
-                if (to.getKey().equals(from.getKey()) || from.getKey().equals(out.renames.get(to.getKey()))) continue;
+                if (to.getKey().equals(from.getKey())
+                        || from.getKey().equals(out.renames.get(to.getKey()))
+                        || to.getKey().equals(out.left.get(from.getKey()))) continue;
                 for (String entity : to.getValue()) {
                     if (!out.copies.containsKey(entity)) out.copies.put(entity, new LinkedHashMap<String, String>());
                     out.copies.get(entity).put(to.getKey(), from.getKey());
@@ -94,30 +130,6 @@ public final class ColumnRename {
             }
         }
         return out;
-    }
-
-    /**
-     * The column of the state a field has its values in, when they are the model's to keep: null for a field the state
-     * has another column of already, by the DSL's change, and for one it has none of. A column of the key is left to
-     * change by hand, and one of another type or length held something else: a field that is gone.
-     */
-    private static String columnThen(Table state, Table model, String field, String now) {
-        String was = field.substring(field.lastIndexOf('.') + 1);
-        String then = state.renamed().get(field);
-        if (then != null && !then.equals(was)) return then.equals(now) ? now : null;
-        String others = entityOf(field) + ".";
-        for (Map.Entry<String, String> mark : state.renamed().entrySet()) {
-            // The column is another field's of the entity, which got the name before.
-            if (!mark.getKey().equals(field) && mark.getKey().startsWith(others) && mark.getValue().equals(was))
-                return null;
-        }
-        Column had = state.column(was);
-        if (had == null || state.primaryKey().contains(was)) return null;
-        return was.equals(now) || had.sameStorage(model.column(now)) ? was : null;
-    }
-
-    private static String entityOf(String field) {
-        return field.substring(0, field.lastIndexOf('.'));
     }
 
     /**
@@ -144,7 +156,8 @@ public final class ColumnRename {
             } else {
                 from = left.keySet().iterator().next();
                 to = between(from, there, reserved);
-                for (Map.Entry<String, String> en : left.entrySet()) if (en.getValue().equals(from)) en.setValue(to);
+                for (Map.Entry<String, String> en : left.entrySet())
+                    if (en.getValue().equals(from)) en.setValue(to);
             }
             out.add(new String[] {from, to});
             there.remove(from);

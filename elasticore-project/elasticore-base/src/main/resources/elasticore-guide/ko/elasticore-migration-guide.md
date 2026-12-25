@@ -154,7 +154,8 @@ EXEC sp_rename 'member.role', 'role_cd', 'COLUMN';
 한 테이블을 쓰는 자식들(`@rollup`)은 컬럼을 함께 쓸 수 있습니다. 하나는 `kind` 를 그대로 두고 다른 하나가 `kind @column(kind_cd)` 가 되면,
 `kind_cd` 를 추가하고 그 엔티티의 행만 값을 복사합니다: `UPDATE payment SET kind_cd = kind WHERE dtype IN ('CARD')`.
 
-`ddl { migration = 'flyway' }` 를 쓰면 다음 빌드가 이 모두를 마이그레이션으로 쓰고, 값은 그대로 남습니다.
+`ddl { migration = 'flyway' }` 를 쓰면 다음 빌드가 이 모두를 마이그레이션으로 한 번 쓰고, 값은 그대로 남습니다. 그 뒤의 컬럼 이름은 DSL 이 정합니다:
+나중에 두 필드가 이름을 서로 바꾸면 다른 필드와 마찬가지로 알려 주지 않습니다.
 `ddl-auto: update` 면 Hibernate 가 `role` 옆에 빈 `role_cd` 를 추가해 모든 행이 역할 없는 행으로 읽힙니다. 먼저 이름을 바꾸세요.
 `validate` 면 그 컬럼이 생길 때까지 애플리케이션이 시작되지 않습니다. 직접 쓴 SQL(네이티브 쿼리, `@formula`, 포트의 SQL,
 뷰)도 `role_cd` 로 고칩니다. **3.0 의 동작:** 필드에서 그 표기를 빼거나, 지금 컬럼의 이름을 적습니다:

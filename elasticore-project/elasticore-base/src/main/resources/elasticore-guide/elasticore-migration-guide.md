@@ -154,7 +154,8 @@ Where a name goes from one enumeration to another the order counts, or a field r
 Children of one table (`@rollup`) may share the column: where one keeps `kind` and another has `kind @column(kind_cd)` now, add
 `kind_cd` and copy the values of that one's rows: `UPDATE payment SET kind_cd = kind WHERE dtype IN ('CARD')`.
 
-With `ddl { migration = 'flyway' }` the next build writes all of that as a migration, and the values stay. With
+With `ddl { migration = 'flyway' }` the next build writes all of that as a migration, once, and the values stay. After it the name is the DSL's:
+two fields that change names with each other later are not told, as for any other field. With
 `ddl-auto: update` Hibernate would add `role_cd` empty beside `role`, and every row read as if it had no role: rename first. With
 `validate` the application does not start until the column is there. SQL you wrote yourself - a native query, a `@formula`, a
 port's SQL, a view - has to say `role_cd` too. **The 3.0 behaviour:** take the word off the field, or name the column it has:

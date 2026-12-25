@@ -238,7 +238,7 @@ final class DdlRun {
                 }
             }
             dropForeignKeysLeaving(schema, g);
-            if (!sourcesRead(schema, g)) continue;
+            if (!sourcesRead(schema, g) || !classesNamed(schema, g)) continue;
             if (schema.isEmpty() || !commentsFit(schema, g)) continue;
             if (erdDir != null) writeErd(g, en.getKey().isEmpty() ? erdName : g.name, schema, domains);
             else write(g, schema);
@@ -478,6 +478,26 @@ final class DdlRun {
     }
 
     /**
+     * Marks where the enumerations' values were and are (ColumnRename). elcoreDdl as the first run after the upgrade reads
+     * classes that have them where they were: a migration by the model's names would be for others, so none is written.
+     */
+    private boolean classesNamed(Schema schema, Group g) {
+        Set<String> behind = new java.util.TreeSet<String>();
+        for (ColumnRename r : renamed) {
+            for (Table t : schema.tables()) {
+                if (r.mark(t)) behind.add(r.toString());
+            }
+        }
+        schema.enumColumnsAsMarked();
+        if (behind.isEmpty() || !Boolean.getBoolean("elasticore.ddl.only")) return true;
+        problems.add(String.format(
+                "[elcore3] ddl: the tables are read off the generated entity sources, and those of %s have the column of"
+                        + " before 3.1 - run elcore3 first; nothing was written for %s",
+                String.join(", ", behind), g.name));
+        return false;
+    }
+
+    /**
      * A column the reader left out - its type has no column type, a type that did not resolve most
      * often - while the migration history holds it (issue 447). The migration would drop it, the state
      * forget it, and the run after the type is fixed add it again, which a database that has it refuses.
@@ -611,7 +631,6 @@ final class DdlRun {
         }
         if (!g.migration) return;
         if (names != null) schema.withoutNaming().putAll(names.without(schema));
-        for (ColumnRename r : renamed) for (Table t : schema.tables()) r.mark(t);
 
         File dir = migrationDir(g);
         File stateFile = new File(dir, "schema-state.json");
@@ -626,6 +645,7 @@ final class DdlRun {
                         relative(stateFile), e.getMessage()));
                 return;
             }
+            schema.enumColumnsAsIn(state);
             if (!columnsRead(schema, state, stateFile, g)) return;
             if (!namesKept(schema, state, stateFile, g)) return;
         }

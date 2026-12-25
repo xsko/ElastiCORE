@@ -240,7 +240,8 @@ public final class PhysicalNames {
         boolean base = f.getTypeInfo().isBaseType();
         String today = base ? StringUtils.camelToSnake(f.getName()) : spring(f.getName());
         if (explicit != null) {
-            // A history 3.1.0-rc5 or an earlier release wrote has an enumeration's column by the field's name, whatever the
+            // A history 3.1.0-rc5 or an earlier release wrote has an enumeration's column by the field's name, whatever
+            // the
             // DSL gave it (NamedColumns): a dictionary turned on over it has to list that one.
             before.put(f, base ? Collections.singletonList(explicit) : Arrays.asList(explicit, today));
             keep(f, explicit);
@@ -986,7 +987,7 @@ public final class PhysicalNames {
             Map<String, String> out = new HashMap<String, String>();
             // In a history of before the dictionary, a name that went from one enumeration to another is still the
             // first one's: the names a column may have had do not tell the two apart.
-            if (then.isEmpty()) out.putAll(ColumnRename.due(had, t));
+            if (then.isEmpty()) out.putAll(ColumnRename.due(state, had, t));
             for (By by : new By[] {By.JPA_NAME, By.NAME, By.OTHER_NAME}) {
                 for (Column c : t.columns()) {
                     if (out.containsKey(c.name)) continue;

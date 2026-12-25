@@ -1189,7 +1189,8 @@ public final class RulesGenRunner {
         }
         // What @column names on an enumeration, which the code 2.x generates does not read.
         if (v3 || kotlin) {
-            runner.namedColumns = NamedColumns.read(allModels);
+            File last = new File(schemaRootOf(basePath, modulePaths), "schema.yml");
+            runner.namedColumns = NamedColumns.read(allModels, last.isFile() ? readText(last) : null);
             if (!runner.namedColumns.renames().isEmpty()) runner.findHistories(loader);
         }
         // After the context map, which reads the model as the DSL wrote it. The naming dictionary first: the

@@ -821,9 +821,11 @@ public class DdlMigrationTest {
             System.setProperty("elasticore.ddl.now", "20260103000000");
             run(project);
             assertEquals(2, migrations(project).length, Arrays.toString(migrations(project)));
-            // The other one goes later: it is the last there, so the column is renamed.
-            String later = change(project, payments(" @column(KIND_CD)", " @column(BANK_KIND)"), "20260104000000");
-            assertTrue(later.contains("\nALTER TABLE payment ALTER COLUMN kind RENAME TO bank_kind;\n"), later);
+            // One of them called otherwise behind it, with the value its rows have: they are not copied over again.
+            model(project, payments(" @column(KIND_CD)", "").replace("  Card:", "  Plastic:"));
+            System.setProperty("elasticore.ddl.now", "20260104000000");
+            run(project);
+            assertEquals(2, migrations(project).length, Arrays.toString(migrations(project)));
 
             try (Connection c =
                     DriverManager.getConnection("jdbc:h2:mem:kinds" + System.nanoTime() + ";DB_CLOSE_DELAY=-1")) {
@@ -832,9 +834,8 @@ public class DdlMigrationTest {
                     st.execute("INSERT INTO payment (dtype, amount, kind) VALUES ('CARD', 1, 'FST'), ('BANK', 2, 'SLW')");
                 }
                 execute(c, change);
-                execute(c, later);
                 try (Statement st = c.createStatement();
-                        ResultSet r = st.executeQuery("SELECT kind_cd, bank_kind FROM payment ORDER BY amount")) {
+                        ResultSet r = st.executeQuery("SELECT kind_cd, kind FROM payment ORDER BY amount")) {
                     assertTrue(r.next());
                     assertEquals("FST", r.getString(1));
                     assertTrue(r.next());
@@ -856,7 +857,7 @@ public class DdlMigrationTest {
         String head = String.join("\n", enumeration);
         System.setProperty(DdlConfig.DATABASES, "h2");
         System.setProperty(DdlConfig.MIGRATION, "flyway");
-        File project = project(head + "      oldRole: string(10) @column(role)\n", "jpa");
+        File project = project(head + "      oldRole: string(3) @column(role)\n", "jpa");
         System.setProperty("elasticore.ddl.now", "20260101000000");
         run(project);
         String change = change(project, head + "      role: Role @column(ROLE_CD)\n", "20260102000000");
@@ -868,6 +869,86 @@ public class DdlMigrationTest {
         run(project);
         change = change(project, head + "      role: Role @column(ROLE_CD)\n", "20260102000000");
         assertTrue(change.contains("\nALTER TABLE member ALTER COLUMN role RENAME TO role_cd;\n"), change);
+    }
+
+    private static final String FLAG = "\"enumColumns\" : \"named\"";
+
+    private static File state(File project) {
+        return new File(project, "src/main/resources/db/migration/schema-state.json");
+    }
+
+    /** What changes behind the upgrade is the DSL's change: an entity called otherwise, a swap taken back, a new one. */
+    @Test
+    public void theUpgradeIsMadeOnce() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        String words = ranks(" @column(rank)", " @column(role)", "");
+        File project = project(ranks("", "", ""), "jpa");
+        System.setProperty("elasticore.ddl.now", "20260101000000");
+        run(project);
+        // Without a name of the DSL there is one reading of the state, and nothing said of it.
+        assertFalse(read(state(project)).contains("enumColumns"), read(state(project)));
+        change(project, words, "20260102000000");
+        assertTrue(read(state(project)).contains(FLAG), read(state(project)));
+
+        // The entity called otherwise, on the table it has: no column of it changes.
+        model(project, words.replace("  Member:", "  Person:").replace("columnList=\"name\")", "columnList=\"name\") @table(member)"));
+        System.setProperty("elasticore.ddl.now", "20260103000000");
+        run(project);
+        assertEquals(2, migrations(project).length, Arrays.toString(migrations(project)));
+
+        // The swap taken back has the same columns: as for any other field, it is not seen in them. The unique index is.
+        String back = change(project, ranks("", "", ""), "20260104000000");
+        assertFalse(back.contains("COLUMN"), back);
+        assertTrue(back.contains("CREATE UNIQUE INDEX uk_member_role ON member (role)"), back);
+        assertTrue(read(state(project)).contains(FLAG), "once and for good");
+        back = change(project, words, "20260104000001");
+        assertFalse(back.contains("COLUMN"), back);
+
+        // Another name later: a new column, and the old one to review.
+        String change = change(project, words.replace("@column(rank)", "@column(rk)"), "20260105000000");
+        assertFalse(change.contains("RENAME"), change);
+        assertTrue(change.contains("ADD COLUMN rk "), change);
+    }
+
+    /** elcoreDdl first behind the upgrade reads the classes of before: no migration by names they do not have. */
+    @Test
+    public void theDdlAloneWaitsForTheClasses() throws Exception {
+        for (String last : new String[] {"rank_cd", "role"}) {
+            File project = project(ranks("", "", ""), "jpa");
+            System.setProperty(DdlConfig.DATABASES, "h2");
+            System.setProperty(DdlConfig.MIGRATION, "flyway");
+            System.setProperty("elasticore.ddl.now", "20260101000000");
+            run(project);
+            String before = read(state(project));
+            model(project, ranks(" @column(rank)", " @column(" + last + ")", ""));
+            System.setProperty("elasticore.ddl.now", "20260102000000");
+            System.setProperty("elasticore.ddl.only", "true");
+            String log;
+            try {
+                log = run(project, 1);
+            } finally {
+                System.clearProperty("elasticore.ddl.only");
+            }
+            assertTrue(
+                    log.contains("Member.rank, Member.role have the column of before 3.1 - run elcore3 first; nothing was"
+                            + " written"),
+                    log);
+            assertEquals(1, migrations(project).length);
+            assertEquals(before, read(state(project)));
+            // The build writes the classes and the migration, and the DDL alone has nothing to add.
+            run(project);
+            assertEquals(2, migrations(project).length);
+            assertTrue(read(state(project)).contains(FLAG));
+            System.setProperty("elasticore.ddl.only", "true");
+            try {
+                System.setProperty("elasticore.ddl.now", "20260103000000");
+                run(project);
+            } finally {
+                System.clearProperty("elasticore.ddl.only");
+            }
+            assertEquals(2, migrations(project).length);
+        }
     }
 
     /** A state that starts from the model as it is has the names of now: nothing is renamed behind it. */

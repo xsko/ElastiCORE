@@ -42,6 +42,9 @@ public final class Schema {
     private final Set<String> takenOverOn = new LinkedHashSet<String>();
     /** The Oracle version the tables are for (ddl { oracleVersion }); 0 when unsaid, as below 23. */
     private int oracleVersion;
+
+    /** Whether an enumeration's column has the name the DSL gives it. A state that does not say so has each by the field's. */
+    private boolean enumColumns;
     /**
      * What a table ("mbr") and a column ("mbr.mbr_id") the naming dictionary named would be called without it; none
      * without a dictionary. By it a name the dictionary gives otherwise is told from one the DSL changed.
@@ -180,7 +183,7 @@ public final class Schema {
      * keeps the names in lower case, so turning the setting on or off is no change of the schema.
      */
     public Schema upperCase() {
-        Schema out = new Schema().oracleVersion(oracleVersion);
+        Schema out = new Schema().oracleVersion(oracleVersion).enumColumns(enumColumns);
         out.databases.addAll(databases);
         out.takenOver.addAll(upper(takenOver));
         out.takenOverOn.addAll(takenOverOn);
@@ -202,10 +205,7 @@ public final class Schema {
             copy.of(t.entity());
             for (Map.Entry<String, String> r : t.rows().entrySet())
                 copy.rows(upper(t.discriminator()), r.getKey(), r.getValue());
-            for (Map.Entry<String, String> r : t.renamed().entrySet()) {
-                int dot = r.getKey().lastIndexOf('.') + 1;
-                copy.renamed(r.getKey().substring(0, dot) + upper(r.getKey().substring(dot)), upper(r.getValue()));
-            }
+            for (Table.Move m : t.moves()) copy.moved(m.entity, upper(m.was), upper(m.now), m.fresh);
             out.tables.put(copy.name, copy);
         }
         for (Sequence s : sequences.values()) {
@@ -214,9 +214,31 @@ public final class Schema {
         return out;
     }
 
+    /** Says that the columns of enumerations have the names of the DSL, as they do since 3.1. */
+    private Schema enumColumns(boolean named) {
+        this.enumColumns = named;
+        return this;
+    }
+
+    /** The same, where a table has a column that is called otherwise for it (ColumnRename.mark). */
+    public Schema enumColumnsAsMarked() {
+        for (Table t : tables.values()) for (Table.Move m : t.moves()) enumColumns |= !m.was.equals(m.now);
+        return this;
+    }
+
+    /** The same, where the state it goes on from says so: that is said once and for good. */
+    public Schema enumColumnsAsIn(Schema state) {
+        enumColumns |= state.enumColumns;
+        return this;
+    }
+
+    public boolean enumColumns() {
+        return enumColumns;
+    }
+
     /** The same schema with these tables in place of those of their names. */
     Schema with(Map<String, Table> others) {
-        Schema out = new Schema().oracleVersion(oracleVersion);
+        Schema out = new Schema().oracleVersion(oracleVersion).enumColumns(enumColumns);
         out.databases.addAll(databases);
         out.takenOver.addAll(takenOver);
         out.takenOverOn.addAll(takenOverOn);
@@ -248,6 +270,8 @@ public final class Schema {
         for (String d : databases) dbs.add(d);
         // Only when said: a state of a history without it reads as it did.
         if (oracleVersion > 0) root.put("oracleVersion", oracleVersion);
+        // Only where the DSL names one: no other state has two readings.
+        if (enumColumns) root.put("enumColumns", "named");
         if (!takenOver.isEmpty()) {
             // Only when there is one: a state of a history these migrations built reads as it did.
             ArrayNode to = root.putArray("takenOver");
@@ -307,16 +331,6 @@ public final class Schema {
                 for (String s : i.columns) ic.add(s);
                 if (i.unique) in.put("unique", true);
             }
-            // Only of a table that has one: whose a column is that an earlier release called otherwise.
-            if (!t.renamed().isEmpty()) {
-                ObjectNode rn = tn.putObject("renamed");
-                for (Map.Entry<String, String> r : t.renamed().entrySet()) rn.put(r.getKey(), r.getValue());
-                if (t.discriminator() != null) {
-                    tn.put("discriminator", t.discriminator());
-                    ObjectNode of = tn.putObject("rows");
-                    for (Map.Entry<String, String> r : t.rows().entrySet()) of.put(r.getKey(), r.getValue());
-                }
-            }
         }
         ArrayNode ss = root.putArray("sequences");
         for (Sequence s : sequences.values()) {
@@ -343,6 +357,7 @@ public final class Schema {
         }
         for (JsonNode d : root.path("databases")) s.databases.add(d.asText());
         s.oracleVersion = root.path("oracleVersion").asInt(0);
+        s.enumColumns = "named".equals(root.path("enumColumns").asText());
         for (JsonNode n : root.path("takenOver")) s.takenOver.add(n.asText());
         for (JsonNode d : root.path("takenOverOn")) s.takenOverOn.add(d.asText());
         java.util.Iterator<Map.Entry<String, JsonNode>> without =
@@ -375,16 +390,6 @@ public final class Schema {
             }
             for (JsonNode in : tn.path("indexes")) {
                 t.index(new Table.Index(in.path("name").asText(), texts(in.path("columns")), in.path("unique").asBoolean(false)));
-            }
-            java.util.Iterator<Map.Entry<String, JsonNode>> renamed = tn.path("renamed").fields();
-            while (renamed.hasNext()) {
-                Map.Entry<String, JsonNode> r = renamed.next();
-                t.renamed(r.getKey(), r.getValue().asText());
-            }
-            java.util.Iterator<Map.Entry<String, JsonNode>> rows = tn.path("rows").fields();
-            while (rows.hasNext()) {
-                Map.Entry<String, JsonNode> r = rows.next();
-                t.rows(tn.path("discriminator").asText(), r.getKey(), r.getValue().asText());
             }
             s.tables.put(t.name, t);
         }

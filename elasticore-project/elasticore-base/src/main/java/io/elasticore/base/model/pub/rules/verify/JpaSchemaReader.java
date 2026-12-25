@@ -598,6 +598,7 @@ public final class JpaSchemaReader {
                 tell(root, c, rootTable);
                 List<Mapped> own = columnsOf(c);
                 for (Mapped m : own) addTo(rootTable, m.column.nullable(true), m);
+                read(c, own, rootTable);
                 joinTables(c, rootTable, s);
                 indexes(c, rootTable);
                 elementCollections(c, rootTable, s);
@@ -629,6 +630,7 @@ public final class JpaSchemaReader {
                 addTo(t, m.column, m);
                 if (m.key) pk.add(m.column.name);
             }
+            read(c, cols, t);
             if (joined) {
                 // JOINED: the subclass's key is its root's, and points at the table of the entity it extends.
                 pk.clear();
@@ -662,6 +664,10 @@ public final class JpaSchemaReader {
         return s;
     }
 
+    private static void read(JClass c, List<Mapped> columns, Table t) {
+        for (Mapped m : columns) if (m.field != null) t.read(c.simple, m.field, m.column.name);
+    }
+
     private String discriminatorOf(JClass root) {
         OrmMapping.Anno dc = root.anno("DiscriminatorColumn");
         return dc == null ? "dtype" : physical(text(dc.arg("name"), "dtype"));
@@ -689,6 +695,14 @@ public final class JpaSchemaReader {
         final String fkColumn;
         final String attribute;
         final boolean audited;
+
+        /** The field, of the class or of the value object it holds. */
+        String field;
+
+        Mapped of(String field) {
+            this.field = field;
+            return this;
+        }
 
         Mapped(Column column, boolean key, String fkTable, String fkColumn, String attribute, boolean audited) {
             this.column = column;
@@ -803,7 +817,8 @@ public final class JpaSchemaReader {
                         String name = names.containsKey(p.name) ? physical(names.get(p.name)) : m.column.name;
                         Column col = m.column.named(name);
                         if (!required && !explicit) col = col.nullable(true);
-                        out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited));
+                        out.add(new Mapped(col, f.has("EmbeddedId"), m.fkTable, m.fkColumn, m.attribute, audited)
+                                .of(m.field));
                     }
                 }
             }
@@ -820,7 +835,7 @@ public final class JpaSchemaReader {
         c = c.nullable(!required).comment(comment(f));
         OrmMapping.Anno gv = f.anno("GeneratedValue");
         if (key && gv != null && String.valueOf(gv.arg("strategy")).endsWith("IDENTITY")) c = c.identity(true);
-        out.add(new Mapped(c, key, null, null, name, audited));
+        out.add(new Mapped(c, key, null, null, name, audited).of(f.name));
         return out;
     }
 

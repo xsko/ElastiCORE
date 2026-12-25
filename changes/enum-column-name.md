@@ -26,10 +26,15 @@
 - A name may go from one enumeration to another: `role @column(rank)` beside `rank @column(rank_cd)`, or two that change places. The migration
   renames the end of a chain first and goes over a third name for two that change places, so each field keeps its values; the lists for
   a project without migrations say which goes first. After it a column called `rank` is the `role`'s, which the names do not tell: `schema-state.json`
-  says it (`"renamed": {"Member.role": "rank"}`, in a table that has such a column), and a later build renames nothing again.
+  says `"enumColumns": "named"`, where the DSL names such a column. A state without it has every enumeration by its field's name, and the
+  build that goes on from it makes all of them the DSL's, once. The state keeps it from then on, and a name is changed as any other field's: a new
+  column, the old one to review.
 - Where a child of the same table (`@rollup`) keeps the old name, the column stays: the migration adds the new one and copies the values,
   `UPDATE payment SET kind_cd = kind WHERE dtype IN ('CARD')`, in the audit table too.
-- A column of another type or length than the enumeration's held something else, a field that is gone: it is not renamed, and waits for review.
+- A code of another length in the same build is a rename, and then a wider column, or a narrower one to review. Where the column held another kind
+  of value, or the `schema.yml` of the last build has the entity without the field, it was another field's: a new column, and the old one to review.
+- `elcoreDdl` run before the code is generated again refuses, as it does without the sources: the classes still have the old columns. `elcoreDdl
+  --squash` leaves the migration of the upgrade alone: commit it as it is.
 - The 2.x generator and `output = 'v2'` read no `@column` on an enumeration, as ever; the template now has one, so that the compatibility
   checks hold it.
 - Checked: `NamedColumnsTest` compares the columns in the entity, `orm.xml`, the mapper XML, the DDL of the four databases, `schema.yml` and the semantic

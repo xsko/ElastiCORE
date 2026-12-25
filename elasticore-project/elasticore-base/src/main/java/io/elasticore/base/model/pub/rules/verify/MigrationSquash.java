@@ -140,6 +140,13 @@ final class MigrationSquash {
             refuseBaseline(stateFile);
             return;
         }
+        if (was != null && now.enumColumns() && !base.enumColumns()) {
+            refuse("the migrations of this session give the columns of enumerations the names of the DSL ("
+                    + relative(stateFile)
+                    + ", \"enumColumns\"), which is made once - commit them as they are, and squash"
+                    + " what comes after");
+            return;
+        }
         String from = was == null ? NONE : hash(was);
         String to = stateHash(stateFile);
 
