@@ -205,12 +205,14 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     /**
      * An entity that holds another by id, itself or through a member, and is
      * saved through its own service: a read-only one has no save to follow.
+     * One that joins it on a field of its own (@joinBy) holds the row before
+     * until it is read again, too.
      */
     private boolean readsBack(EntitySpec e) {
         if (e.hasMeta("readonly")) return false;
         if (e.aggregateReferencesById(e.getName())) return true;
         for (FieldSpec f : e.fields()) {
-            if (f.dslValue("idref") != null) return true;
+            if (f.dslValue("idref") != null || (f.hasDslAny("joinby", "joinfield") && !f.isList())) return true;
         }
         return false;
     }

@@ -144,7 +144,7 @@ public class RefThroughValuesTest {
                 // A related row there is none of is not made up.
                 has(
                         write,
-                        "        if(hasValue(from.getBuyerCity()) && hasValue(to.getBuyer())){\n"
+                        "        if(buyerKept && hasValue(from.getBuyerCity()) && hasValue(to.getBuyer())){\n"
                                 + "            if(to.getBuyer().getPlace() == null) to.getBuyer().setPlace(new Spot());\n"
                                 + "            to.getBuyer().getPlace().setCity(from.getBuyerCity());\n"
                                 + "        }\n");

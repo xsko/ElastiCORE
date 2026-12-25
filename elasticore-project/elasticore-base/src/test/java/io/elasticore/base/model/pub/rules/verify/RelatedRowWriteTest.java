@@ -209,12 +209,13 @@ public class RelatedRowWriteTest {
         String config = "    annotations:\n      hide: \"" + JSON + "JsonIgnore\"\n";
         try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", config, TOLD)) {
             Set<String> written = new TreeSet<String>();
-            Matcher m = Pattern.compile("[(= ]from\\.(?:get)?((?:[bB]uyer|[oO]wn)[A-Z]\\w+)").matcher(p.file("CrmMapper"));
+            Matcher m = Pattern.compile("[(= ]from\\.(?:get)?((?:[bB]uyer|[oO]wn)[A-Z]\\w+)")
+                    .matcher(p.file("CrmMapper"));
             while (m.find()) written.add(m.group(1).toLowerCase());
             written.removeAll(Arrays.asList("buyerid", "buyerbuyerid"));
             assertEquals(
-                    new TreeSet<String>(Arrays.asList(
-                            "buyertitle", "buyerkept", "buyercity", "buyerside", "owncity", "ownside")),
+                    new TreeSet<String>(
+                            Arrays.asList("buyertitle", "buyerkept", "buyercity", "buyerside", "owncity", "ownside")),
                     written,
                     p.file("CrmMapper"));
         }
@@ -364,5 +365,115 @@ public class RelatedRowWriteTest {
             assertTrue(mapper.contains("to.getRate().setText(from.getRateText());"), mapper);
             assertTrue(mapper.contains("to.getSlip().setMark(from.getSlipMark());"), mapper);
         }
+    }
+
+    // ---- the relation and the row's fields in one request
+
+    private static final String POINTING = String.join(
+            "\n",
+            "entity:",
+            "  Buyer:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      buyerId: long @id @sequence",
+            "      title: string(20)",
+            "      place: Place @embedded(place)",
+            "  Place:",
+            "    meta: entity @embeddable @dto",
+            "    fields:",
+            "      town: string(20)",
+            sale("Bare", "buyer: Buyer @ManyToOne"),
+            sale("Keyed", "buyer: Buyer @ManyToOne"),
+            sale("Nest", "buyer: Buyer @ManyToOne @dtype(BuyerDTO)"),
+            sale("Joined", "buyerNo: long", "buyer: Buyer @ManyToOne @joinBy(buyerNo)"),
+            "dto:",
+            shown("Bare", ""),
+            shown("Keyed", "      buyerNo: long @ref(buyer.buyerId)\n"),
+            shown("Nest", ""),
+            shown("Joined", ""),
+            "");
+
+    private static String sale(String name, String... fields) {
+        return "  " + name
+                + ":\n    meta: entity @root @editable @expose(20)\n    fields:\n      saleId: long @id @sequence\n      "
+                + String.join("\n      ", fields);
+    }
+
+    private static String shown(String name, String key) {
+        return "  " + name + "DTO:\n    meta: dto @template(" + name + ")\n    fields:\n" + key
+                + "      buyerTitle: string(20) @ref(buyer.title)\n      buyerTown: string(20) @ref(buyer.place.town)";
+    }
+
+    /** Asked before anything is set: whether the row had the relation, and the request names none or the same row. */
+    @ParameterizedTest
+    @CsvSource({"java", "kotlin"})
+    public void aRequestThatPointsElsewhereWritesNothingOfTheRow(String language) throws Exception {
+        boolean java = "java".equals(language);
+        try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", POINTING)) {
+            String kept = java ? "boolean buyerKept = to.getBuyer() != null" : "val buyerKept = to.buyer != null";
+            assertEquals(kept + (java ? ";" : ""), line(p, "Bare", "buyerKept ="));
+            assertEquals(
+                    kept
+                            + (java
+                                    ? " && (!hasValue(from.getBuyerNo()) || java.util.Objects.equals(from.getBuyerNo(), to.getBuyer().getBuyerId()));"
+                                    : " && (!hasValue(from.buyerNo) || from.buyerNo == to.buyer?.buyerId)"),
+                    line(p, "Keyed", "buyerKept ="));
+            assertEquals(
+                    kept
+                            + (java
+                                    ? " && (!hasValue(from.getBuyer()) || java.util.Objects.equals(from.getBuyer().getBuyerId(), to.getBuyer().getBuyerId()));"
+                                    : " && (!hasValue(from.buyer) || from.buyer?.buyerId == to.buyer?.buyerId)"),
+                    line(p, "Nest", "buyerKept ="));
+            assertEquals(
+                    kept
+                            + (java
+                                    ? " && (!hasValue(from.getBuyerNo()) || java.util.Objects.equals(from.getBuyerNo(), to.getBuyerNo()));"
+                                    : " && (!hasValue(from.buyerNo) || from.buyerNo == to.buyerNo)"),
+                    line(p, "Joined", "buyerKept ="));
+            for (String name : new String[] {"Bare", "Keyed", "Nest", "Joined"}) {
+                String body = written(p, name);
+                assertTrue(body.indexOf("buyerKept =") < body.indexOf("setVal("), body);
+                for (String l : body.split("\n")) {
+                    if (l.contains("if(") && l.matches(".*from\\.(getBuyerT|buyerT).*")) {
+                        assertTrue(l.trim().startsWith("if(buyerKept && hasValue(from."), l);
+                    }
+                }
+            }
+            // The answer shows the row pointed at, not what was sent of it.
+            assertTrue(line(p, "Nest", "em.getReference(").contains(java ? "e.getBuyerId()" : "e.buyerId"));
+            assertTrue(
+                    written(p, "Joined").contains("if(!buyerKept && em != null && hasValue(to."), written(p, "Joined"));
+            assertTrue(line(p, "Joined", "em.find(").startsWith(java ? "to.setBuyer(" : "to.buyer = "));
+        }
+    }
+
+    /** Where no request writes the row there is nothing to ask: a domain model's mapper, and 2.x's as it is. */
+    @Test
+    public void nothingIsAskedWhereTheRowIsReadAlone() throws Exception {
+        try (GeneratedProject p = GeneratedProject.ok(
+                "hexagonal", "java", "jpa", "", POINTING.replace("      buyerNo: long @ref(buyer.buyerId)\n", ""))) {
+            assertFalse(p.file("CrmMapper").contains("Kept"));
+        }
+        String v2 = "      buyerTown: string(20) @ref(buyer.place.town)";
+        try (GeneratedProject p = GeneratedProject.compatible(POINTING.replace(v2, ""))) {
+            assertFalse(p.file("CrmMapper").contains("Kept"));
+        }
+    }
+
+    /** The mapping of a request with the EntityManager, which the service calls. */
+    private static String written(GeneratedProject p, String name) throws Exception {
+        String text = p.file("CrmMapper");
+        Matcher m = Pattern.compile("(?s)(?:static void|fun) mapping\\((?:" + name + "DTO from|from: ?" + name
+                        + "DTO\\??)[^)]*\\bem\\b[^)]*\\) ?(?:: Unit ?)?\\{(.*?)\\n    \\}")
+                .matcher(text);
+        String longest = "";
+        while (m.find()) if (m.group(1).length() > longest.length()) longest = m.group(1);
+        assertFalse(longest.isEmpty(), "no mapping of " + name + " in\n" + text);
+        return longest;
+    }
+
+    private static String line(GeneratedProject p, String name, String part) throws Exception {
+        for (String l : written(p, name).split("\n")) if (l.contains(part)) return l.trim();
+        throw new AssertionError(part + " is not in " + written(p, name));
     }
 }

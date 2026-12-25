@@ -408,6 +408,9 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 - JPA 를 쓰는 layered DTO 에서 관계된 행의 필드(`buyerTitle @ref(buyer.title)`)는 그 행의 API 가 받는 것만 씁니다. 이제 읽기만
   하는 필드는 `elasticore-annotation-guide.md` 의 "@ref(fieldPath)" 에 있습니다. 그런 필드를 다른 DTO 의 이름으로 바꾸던
   클라이언트는 그 행의 API 로 보냅니다.
+- 이런 필드는 요청이 관계를 그대로 둘 때만 씁니다. 관계와 필드를 한 번에 바꾸는 요청(`buyerNo: 2, buyerTitle: "..."`)과 필드를 넣은
+  생성 요청은 이제 관계된 행을 바꾸지 않습니다. 그 행의 API 로 바꾸세요. 전에는 판매를 읽은 그대로 `buyerNo` 만 2 로 바꿔 보내면 구매자 2 의
+  이름이 구매자 1 의 이름으로 바뀌었습니다. 이런 필드 옆에서 다른 행을 고를 수 있는 화면이 있다면, 그렇게 바뀐 행이 있는지 확인하세요.
 - JPA 의 네이티브 쿼리(`repository:` 의 `nativeQuery: true`, 직접 쓴 `@Query(nativeQuery = true)`)가 모든 Spring Boot 버전에서
   동작합니다. 전에는 네이티브 쿼리가 있는 애플리케이션이 3.4 이상에서 시작하지 못했고(`NoSuchFieldError: allowComplexParsing`,
   4.1 은 `NoSuchMethodError`), 3.3 에서는 그 쿼리를 부를 때 실패했습니다. `elasticore-base` 가 JSqlParser 4.0 을 함께 가져왔고,

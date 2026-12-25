@@ -408,6 +408,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - A field of a related row in a layered DTO over JPA (`buyerTitle @ref(buyer.title)`) is written only where the row's own API
   takes it; "@ref(fieldPath)" in `elasticore-annotation-guide.md` lists the fields that are read alone now. A client that
   changed one of them under the other DTO's name sends it to the row's own API.
+- Such a field is written only while the request leaves the relation where it is. A request that changed the relation and the field at once
+  (`buyerNo: 2, buyerTitle: "..."`), and a create that set one, no longer change the related row: change it by its own API. Before, a
+  sale pointed at buyer 2 and sent back as it was read gave buyer 2 the name of buyer 1. Look at rows changed that way if your
+  screens let a user choose another row next to such a field.
 - Native queries over JPA (`nativeQuery: true` in `repository:`, or your own `@Query(nativeQuery = true)`) work on every Spring
   Boot version. An application with one did not start on 3.4 and later (`NoSuchFieldError: allowComplexParsing`, on 4.1
   `NoSuchMethodError`), and on 3.3 the query failed when it was called: `elasticore-base` brought JSqlParser 4.0 along, and Spring

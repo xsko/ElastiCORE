@@ -68,14 +68,56 @@ class RelatedRowTest extends Behavior {
         assertThat(read.at("issuerOrigin").asText()).isEqualTo("O1");
     }
 
+    /** Read, pointed at another issuer and sent back whole, as a form does it: the values are the first issuer's. */
+    @Test
+    @DisplayName("a voucher pointed at another issuer and sent back as it was read changes neither of the two")
+    void pointedAtAnother() {
+        long first = issuer();
+        long second = post(VISITOR, "/shop/issuer", of("title", "T9", "series", "S9", "origin", "O9")).is(200).id("issuerId");
+        long voucher = voucher(first);
+
+        Map<String, Object> sent = sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuerRef(), second);
+        assertThat(sent.get("issuerTitle").toString()).contains("T1");
+        shows(put(VISITOR, "/shop/voucher", sent).is(200), second, "T9");
+        shows(get(VISITOR, "/shop/voucher/" + voucher).is(200), second, "T9");
+        assertThat(stored.row("issuer", "issuerId", second).get("title")).isEqualTo("T9");
+        assertThat(stored.row("issuer", "issuerId", second).get("series")).isEqualTo("S9");
+        assertThat(stored.row("issuer", "issuerId", first).get("title")).isEqualTo("T1");
+        unchanged(first);
+
+        // The same in a batch, back to the first.
+        put(VISITOR, "/shop/voucher/batch", list(sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuerRef(), first))).is(200);
+        shows(get(VISITOR, "/shop/voucher/" + voucher).is(200), first, "T1");
+        assertThat(stored.row("issuer", "issuerId", first).get("title")).isEqualTo("T1");
+        assertThat(stored.row("issuer", "issuerId", second).get("title")).isEqualTo("T9");
+    }
+
+    private void shows(Answer voucher, long issuer, String title) {
+        assertThat(voucher.id(issuerRef())).isEqualTo(issuer);
+        assertThat(voucher.at("issuerTitle").asText()).as(voucher.text()).isEqualTo(title);
+    }
+
+    @Test
+    @DisplayName("sent back with the issuer it has, a changed title is that issuer's")
+    void pointedAtTheSame() {
+        long issuer = issuer();
+        long voucher = voucher(issuer);
+        put(VISITOR, "/shop/voucher", sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), "issuerTitle", "T2")).is(200);
+        boolean written = LAYERED && "jpa".equals(STORE);
+        assertThat(stored.row("issuer", "issuerId", issuer).get("title")).isEqualTo(written ? "T2" : "T1");
+        shows(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuer, written ? "T2" : "T1");
+        unchanged(issuer);
+    }
+
     @Test
     @DisplayName("a create of a voucher points at the issuer and leaves the same")
     void createdForAnIssuer() {
         long issuer = issuer();
-        Map<String, Object> sent = of("name", "C", issuerRef(), issuer, "issuerGrade", "G2");
+        Map<String, Object> sent = of("name", "C", issuerRef(), issuer, "issuerTitle", "T2", "issuerGrade", "G2");
         sent.putAll(of("issuerSeries", "S2", "issuerOrigin", "O2", "issuerMemo", "M2", "issuerScore", "C2"));
         long voucher = post(VISITOR, "/shop/voucher", sent).is(200).id("voucherId");
 
+        assertThat(stored.row("issuer", "issuerId", issuer).get("title")).isEqualTo("T1");
         unchanged(issuer);
         assertThat(get(VISITOR, "/shop/voucher/" + voucher).is(200).at("issuerTitle").asText()).isEqualTo("T1");
     }

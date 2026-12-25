@@ -77,6 +77,7 @@ public class MapperBaseRules implements CodeRules {
             MembersByKey.keepShown(code, e);
 
         forwardPass(code, e, entityNames);
+        if (!code.compatible()) keepRelated(code, e);
         reversePass(code, e, dtoNames);
         reverseRefPass(code, e);
     }
@@ -243,6 +244,146 @@ public class MapperBaseRules implements CodeRules {
         }
     }
 
+    /** What the write side of the mapper calls it that a relation of the entity stays where it was, by the relation. */
+    private final java.util.Map<String, String> relatedKept = new java.util.LinkedHashMap<String, String>();
+
+    /**
+     * What a DTO says of a related row by a @ref is written into it only where the row had the relation before and the
+     * request leaves it there: it names none, or the same key. A request that points at another row says which one, not
+     * what it is called - the values it sends beside the key are, as a form sends them back, those of the row before.
+     * Asked before anything is set.
+     */
+    private void keepRelated(SourceCode code, EntitySpec e) {
+        relatedKept.clear();
+        for (FieldSpec f : e.dtoFields()) {
+            String relation = shownOfARow(code, e, f);
+            if (relation == null || relatedKept.containsKey(relation)) continue;
+            if (code.isRefReadOnly(f.name()) && !readAgain(code, e, relation)) continue;
+            String kept = relation + "Kept";
+            relatedKept.put(relation, kept);
+            Syntax s = code.syntax();
+            String row = s.getter("to", relation);
+            StringBuilder same = new StringBuilder(row).append(" != null");
+            for (String[] key : keysOfTheRelation(code, e, relation)) {
+                same.append(
+                        s == Syntax.KOTLIN
+                                ? String.format(" && (!hasValue(%s) || %s == %s)", key[0], key[1], key[2])
+                                : String.format(
+                                        " && (!hasValue(%s) || java.util.Objects.equals(%s, %s))",
+                                        key[0], key[1], key[2]));
+            }
+            for (String block : new String[] {REV_BODY, REV_BODY_EM}) {
+                code.line(
+                                block,
+                                "        // What the request says of the %s row is written where it still points at it.",
+                                relation)
+                        .line(block, "        %s", s.localVar("boolean", kept, same.toString()));
+            }
+        }
+    }
+
+    /**
+     * Every way the DTO names the row of the relation: what is there when it does, the key it says, and the one of the
+     * row before.
+     */
+    private static java.util.List<String[]> keysOfTheRelation(SourceCode code, EntitySpec e, String relation) {
+        java.util.List<String[]> out = new java.util.ArrayList<String[]>();
+        Syntax s = code.syntax();
+        String type = entityField(e, relation).typeName();
+        String row = s.getter("to", relation);
+        String joined = joinedOn(code, e, relation);
+        java.util.List<String> keys = new java.util.ArrayList<String>();
+        for (FieldSpec key : MembersByKey.keyOf(e, type)) keys.add(key.name());
+        if (keys.isEmpty() && globalPkOf(type) != null) keys.add(globalPkOf(type));
+        for (FieldSpec d : e.dtoFields()) {
+            String sent = s.getter("from", d.name());
+            String ref = d.dslValue("ref");
+            if (joined != null && d.name().equals(joined)) {
+                out.add(new String[] {sent, sent, s.getter("to", joined)});
+            } else if (ref == null && d.name().equals(relation)) {
+                for (String key : keys) {
+                    out.add(new String[] {sent, s.getter(sent, key), s.getter(row, key)});
+                }
+            } else if (relation.equals(refRelation(e, d, false))) {
+                for (String key : keys) {
+                    if (!readsTheKey(ref, key)) continue;
+                    out.add(new String[] {sent, sent, joined == null ? s.getter(row, key) : s.getter("to", joined)});
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The relation of the entity whose row the DTO's field shows a value of, its key aside; null for any other field. */
+    private static String shownOfARow(SourceCode code, EntitySpec e, FieldSpec f) {
+        String ref = f.dslValue("ref");
+        String relation = ref == null || code.isRefHidden(f.name()) ? null : refRelation(e, f, false);
+        FieldSpec held = relation == null ? null : entityField(e, relation);
+        if (held == null || held.isBaseType() || held.isList() || embeddable(e, held.typeName())) return null;
+        if (SearchDtoBaseRules.flattensAReferenceById(e, f) || hasCascade(e, relation)) return null;
+        for (FieldSpec key : MembersByKey.keyOf(e, held.typeName())) if (readsTheKey(ref, key.name())) return null;
+        return relation;
+    }
+
+    /** The field a relation is joined on where a request may set it, or null. */
+    private static String joinedOn(SourceCode code, EntitySpec e, String relation) {
+        String field = readOnlyJoinOwner(e, relation);
+        return field == null || entityField(e, field) == null || code.isSystemManaged(field) ? null : field;
+    }
+
+    /**
+     * The answer shows the row the relation points at now, as the next read does: of one joined on a field of its own
+     * (@joinBy) the entity holds the row before, or none on a create, until it is read again.
+     */
+    private void readTheRowJoinedNow(SourceCode code, EntitySpec e) {
+        Syntax s = code.syntax();
+        for (java.util.Map.Entry<String, String> one : relatedKept.entrySet()) {
+            if (!readAgain(code, e, one.getKey())) continue;
+            String joined = joinedOn(code, e, one.getKey());
+            String key = s.getter("to", joined);
+            code.line(REV_TAIL_EM, "        if(!%s && em != null && hasValue(%s))", one.getValue(), key)
+                    .line(
+                            REV_TAIL_EM,
+                            "            %s",
+                            s.statement(s.setter(
+                                    "to",
+                                    one.getKey(),
+                                    String.format(
+                                            "em.find(%s, %s)",
+                                            s.javaClassLiteral(
+                                                    entityField(e, one.getKey()).typeName()),
+                                            key))));
+        }
+    }
+
+    /** Of a relation joined on a field a request sets. A domain model's has no setter: its class reads it alone. */
+    private static boolean readAgain(SourceCode code, EntitySpec e, String relation) {
+        return managedByJpa(e) && !code.hasRule("ddd-mapper-ref") && joinedOn(code, e, relation) != null;
+    }
+
+    private static boolean managedByJpa(EntitySpec e) {
+        return io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(e.config("mode"))
+                == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
+    }
+
+    /**
+     * A nested DTO of a row this DTO shows more of names the row: the entity holds the row itself, so what is written
+     * reaches it and the answer shows what is stored. Any other conversion as it is.
+     */
+    private Conversion pointing(SourceCode code, EntitySpec e, FieldSpec f, Conversion made) {
+        java.util.List<FieldSpec> key = relatedKept.containsKey(f.name()) && "toEntity".equals(made.method)
+                ? MembersByKey.keyOf(e, f.typeName())
+                : java.util.Collections.<FieldSpec>emptyList();
+        if (key.size() != 1 || !managedByJpa(e)) return made;
+        String sent = code.syntax().getter("e", key.get(0).name());
+        String row = String.format("em.getReference(%s, %s)", code.syntax().javaClassLiteral(f.typeName()), sent);
+        return Conversion.of(
+                made.method,
+                code.syntax() == Syntax.KOTLIN
+                        ? String.format("if (em != null && hasValue(%s)) %s else %s", sent, row, made.func)
+                        : String.format("em != null && hasValue(%s) ? %s : %s", sent, row, made.func));
+    }
+
     /** DTO to entity: walks the entity's fields, once per overload. */
     private void reversePass(SourceCode code, EntitySpec e, java.util.Set<String> dtoNames) {
         java.util.List<FieldSpec> walk = e.allFields().isEmpty() ? e.fields() : e.allFields();
@@ -306,7 +447,7 @@ public class MapperBaseRules implements CodeRules {
             if (!plain.skip)
                 emitSetter(code, REV_BODY, f, keeping(code, e, f, read, plain), code.mapperTarget(f.name()), once);
 
-            Conversion managed = conversion(e, read, false, true);
+            Conversion managed = pointing(code, e, f, conversion(e, read, false, true));
             if (!managed.skip)
                 emitSetter(
                         code,
@@ -858,12 +999,20 @@ public class MapperBaseRules implements CodeRules {
                 String shown = code.compatible() || path.length != 2
                         ? ""
                         : MaskedFields.unlessShown(syntax, e, f, syntax.getter(relRead, childField), read);
+                String kept = code.compatible() ? null : relatedKept.get(relField);
                 for (String block : new String[]{REV_TAIL, REV_TAIL_EM}) {
-                    code.line(block, "        if(hasValue(%s) && hasValue(%s)%s)", read, relRead, shown)
+                    code.line(
+                                    block,
+                                    "        if(%shasValue(%s) && hasValue(%s)%s)",
+                                    kept == null ? "" : kept + " && ",
+                                    read,
+                                    relRead,
+                                    shown)
                             .line(block, "            %s", syntax.statement(syntax.setter(relRead, childField, read)));
                 }
             }
         }
+        if (!code.compatible()) readTheRowJoinedNow(code, e);
         for (java.util.List<String> check : madeByParts.values()) {
             for (String line : check) code.line(REV_TAIL, "%s", line).line(REV_TAIL_EM, "%s", line);
         }
@@ -1029,14 +1178,14 @@ public class MapperBaseRules implements CodeRules {
     private void writePart(SourceCode code, EntitySpec e, FieldSpec f, String first, String[] path) {
         java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
         if (through.size() != path.length - 1 || code.isSystemManaged(first)) return;
-        boolean jpa = io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(e.config("mode"))
-                == io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
+        boolean jpa = managedByJpa(e);
         for (int i = 0; i < through.size(); i++) {
             if (!through.get(i).getMetaInfo().hasMetaAnnotation("embeddable") && (i > 0 || !jpa)) return;
         }
         Syntax syntax = code.syntax();
         String sent = syntax.getter("from", f.name());
-        String asked = String.format("hasValue(%s)", sent);
+        String kept = relatedKept.get(first);
+        String asked = String.format("%shasValue(%s)", kept == null ? "" : kept + " && ", sent);
         String holder = "to";
         // Each getter on the way, asked in turn: whether the last one has nothing, and whether it has something.
         java.util.List<String> missing = new java.util.ArrayList<String>();
