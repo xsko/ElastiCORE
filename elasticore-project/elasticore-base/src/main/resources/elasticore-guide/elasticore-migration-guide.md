@@ -359,6 +359,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 
 ### Smaller changes
 
+- **Rows a database port wrote with an enumeration** (`port:` with `meta: dbms`, 3.0 and 3.1 until now): an `UPDATE` or `INSERT` whose parameter is an enumeration kept by `@db(...)` stored the place
+  of the constant (0, 1, over JPA) or its name (over MyBatis), not its code, and a read of such a row answers 500. The new code writes the code; it does not repair the rows. For `OPEN: OPN`, `SHUT: SHT`:
+  `SELECT * FROM item WHERE status NOT IN ('OPN', 'SHT')` finds them; `UPDATE item SET status = 'OPN' WHERE status IN ('0', 'OPEN')` and `... 'SHT' WHERE status IN ('1', 'SHUT')` repair them. A `boolean` code,
+  and numbers that are places too (1, 2), do not show it: over JPA the second constant was stored as `true`, whatever its code.
 - A field with `@default` (also in the 3.0 releases after 3.0.261221): the DTO of an entity starts empty, and the default is
   given where a row is made. An update that leaves the field out keeps what is stored, where it wrote the default over it - look
   at the rows partial updates went over. `new ItemDTO().getStock()` is `null`, and in Kotlin a required one is declared `Int?`:

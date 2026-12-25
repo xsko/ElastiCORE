@@ -2362,6 +2362,19 @@ public final class EntitySpec {
         return this;
     }
 
+    /** The field each enumeration with @db is stored by. */
+    private final java.util.Map<String, FieldSpec> enumCodes = new java.util.HashMap<String, FieldSpec>();
+
+    public EntitySpec enumCode(String enumName, Field code) {
+        enumCodes.put(enumName, new FieldSpec(code, this));
+        return this;
+    }
+
+    /** The field an enumeration is stored by; null for one stored by the constant's name, or no enumeration. */
+    public FieldSpec enumCode(String typeName) {
+        return enumCodes.get(typeName);
+    }
+
     /** True when the domain declares any enum, which decides its import line. */
     public boolean hasEnums() {
         return !enumDbLength.isEmpty();

@@ -947,6 +947,13 @@ class MappingUtils {
             // ignore
         }
         try {
+            // A code that is a number or a boolean, which convertEnumToString wrote as text.
+            Object byCode = io.elasticore.springboot3.entity.EnumCodes.constant(enumClass, value);
+            if (byCode != null) return byCode;
+        } catch (RuntimeException e) {
+            // ignore
+        }
+        try {
             @SuppressWarnings({"unchecked", "rawtypes"})
             Object enumValue = Enum.valueOf((Class<Enum>) enumClass, value);
             return enumValue;

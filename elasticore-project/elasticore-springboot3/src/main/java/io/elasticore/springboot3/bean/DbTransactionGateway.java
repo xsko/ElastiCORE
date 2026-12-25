@@ -75,7 +75,7 @@ public class DbTransactionGateway extends SqlPortGateway {
         Query query = entry.getNativeQuery()
                 ? entityManager.createNativeQuery(sql, Tuple.class)
                 : entityManager.createQuery(sql, Tuple.class);
-        bindQueryParameters(query, sql, input);
+        bindQueryParameters(query, sql, input, entry.getNativeQuery());
         if (first > 0) query.setFirstResult(first);
         if (max >= 0) query.setMaxResults(max);
         @SuppressWarnings("unchecked")
@@ -92,14 +92,14 @@ public class DbTransactionGateway extends SqlPortGateway {
     @Override
     protected long count(String sql, Object input, String dataSource) {
         Query countQuery = getEntityManager(dataSource).createNativeQuery(sql);
-        bindQueryParameters(countQuery, sql, input);
+        bindQueryParameters(countQuery, sql, input, true);
         return ((Number) countQuery.getSingleResult()).longValue();
     }
 
     @Override
     protected int update(String sql, Object input, String dataSource) {
         Query query = getEntityManager(dataSource).createNativeQuery(sql);
-        bindQueryParameters(query, sql, input);
+        bindQueryParameters(query, sql, input, true);
         return query.executeUpdate();
     }
 
@@ -145,7 +145,7 @@ public class DbTransactionGateway extends SqlPortGateway {
             for (Object item : inputList) {
                 if (item == null)
                     continue;
-                bindQueryParameters(query, rawSql, item);
+                bindQueryParameters(query, rawSql, item, true);
                 total += query.executeUpdate();
             }
         } else {
@@ -155,7 +155,7 @@ public class DbTransactionGateway extends SqlPortGateway {
                     continue;
                 String processedQuery = processConditionalQuery(rawSql, item);
                 Query query = entityManager.createNativeQuery(processedQuery);
-                bindQueryParameters(query, processedQuery, item);
+                bindQueryParameters(query, processedQuery, item, true);
                 total += query.executeUpdate();
             }
         }
@@ -178,10 +178,11 @@ public class DbTransactionGateway extends SqlPortGateway {
      * @param query the JPA Query object to bind parameters to
      * @param sql the SQL string containing named parameters
      * @param input the input object containing parameter values
+     * @param sqlOfTheDatabase whether the statement is SQL, which knows an enum by its code, and not JPQL
      */
-    private void bindQueryParameters(Query query, String sql, Object input) {
+    private void bindQueryParameters(Query query, String sql, Object input, boolean sqlOfTheDatabase) {
         for (Map.Entry<String, Object> p : parameters(sql, input).entrySet()) {
-            query.setParameter(p.getKey(), p.getValue());
+            query.setParameter(p.getKey(), sqlOfTheDatabase ? bound(p.getValue()) : p.getValue());
         }
     }
 }

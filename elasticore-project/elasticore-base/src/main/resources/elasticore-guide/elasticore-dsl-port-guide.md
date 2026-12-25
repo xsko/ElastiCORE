@@ -643,7 +643,7 @@ A method that returns one value converts the first column of the result row to t
 `null`. If the parameter is one value (`long`, `string`, date, enum), it is bound to `:name` in the SQL by that name, and if it is one DTO, it is
 bound by its getters (From 3.0.261027-rc2 - before that, a single `long` parameter, `long` and `decimal` returns, and a `string` return did not work). To bind
 by name, the parameter names must be kept in the compiled class (`-parameters`) - the Gradle and Maven plugins of Spring Boot turn it on.
-You can also use `decimal` in a list, such as `List<decimal>`.
+You can also use these words in a list, such as `List<decimal>`, `List<string>` or `List<date>`. An enumeration is bound by its `@db` code, alone, in a list and as a property of the DTO; without `@db` by its place over JPA and its name over MyBatis.
 
 **DML method name rule**: if the method name contains `update`, `delete` or `insert`, it runs with `executeUpdate`.
 
@@ -706,7 +706,7 @@ int affected = orderPortService.insertOrderBatch(items);  // 2 (total affected r
 - A null element in the List is skipped
 - A List of `Map` elements is supported as well as DTO elements
 - **A List of simple values is not a batch target**: a List of a simple type such as `list<long>` or `list<string>`
-  runs only once, as before, for IN clause binding (`WHERE id IN (:ids)`) - also as the method's only parameter (up to 3.0.261116 a lone list was bound as null). A result row's enum field is read from its `@db` code (`fromCode`), the constant's name, or an ordinal.
+  runs only once, as before, for IN clause binding (`WHERE id IN (:ids)`) - also as the method's only parameter (up to 3.0.261116 a lone list was bound as null). A result row's enum field is read from its `@db` code, the constant's name, or, where the code is no number, an ordinal.
 
 ```yaml
 # A List of simple values is bound to the IN clause (not a batch)

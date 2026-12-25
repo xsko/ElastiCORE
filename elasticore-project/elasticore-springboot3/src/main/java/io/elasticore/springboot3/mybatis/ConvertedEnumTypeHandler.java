@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.mybatis;
 
+import io.elasticore.springboot3.entity.EnumCodes;
 import jakarta.persistence.AttributeConverter;
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
@@ -67,7 +68,7 @@ public class ConvertedEnumTypeHandler<E extends Enum<E>> extends BaseTypeHandler
         if (value == null) {
             ps.setNull(i, jdbcType != null ? jdbcType.TYPE_CODE : java.sql.Types.VARCHAR);
         } else {
-            ps.setObject(i, value);
+            EnumCodes.bind(ps, i, value);
         }
     }
 
@@ -91,18 +92,8 @@ public class ConvertedEnumTypeHandler<E extends Enum<E>> extends BaseTypeHandler
         if (raw == null) return null;
         if (columnType.isInstance(raw)) return raw;
         if (columnType == String.class) return String.valueOf(raw).trim();
-        if (raw instanceof Number) {
-            Number n = (Number) raw;
-            if (columnType == Integer.class) return n.intValue();
-            if (columnType == Long.class) return n.longValue();
-            if (columnType == Short.class) return n.shortValue();
-        }
-        if (raw instanceof String) {
-            String s = ((String) raw).trim();
-            if (columnType == Integer.class) return Integer.valueOf(s);
-            if (columnType == Long.class) return Long.valueOf(s);
-            if (columnType == Short.class) return Short.valueOf(s);
-        }
+        Object code = EnumCodes.as(raw, columnType);
+        if (code != null) return code;
         return raw;
     }
 

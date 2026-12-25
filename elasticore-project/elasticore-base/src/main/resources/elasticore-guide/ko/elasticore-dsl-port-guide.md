@@ -643,7 +643,7 @@ port:
 `null` 입니다. 파라미터가 값 하나(`long`·`string`·날짜·enum)이면 SQL 의 `:이름` 에 그 이름으로 묶이고, DTO 하나이면 그 getter 로
 묶입니다 (3.0.261027-rc2 부터 - 그 전에는 `long` 파라미터 하나, `long`·`decimal` 반환, `string` 반환이 동작하지 않았습니다). 이름으로
 묶으려면 컴파일된 클래스에 파라미터 이름이 남아 있어야 합니다(`-parameters`) - Spring Boot 의 Gradle·Maven 플러그인이 켭니다.
-`List<decimal>` 처럼 목록에도 `decimal` 을 쓸 수 있습니다.
+`List<decimal>`, `List<string>`, `List<date>` 처럼 목록에도 이 타입들을 쓸 수 있습니다. enum 은 하나일 때, 목록일 때, DTO 의 속성일 때 모두 `@db` 코드로 묶입니다. `@db` 가 없으면 JPA 는 순번, MyBatis 는 상수 이름으로 묶입니다.
 
 **DML 메서드명 규칙**: 메서드명에 `update`, `delete`, `insert`가 포함되면 `executeUpdate`로 실행됩니다.
 
@@ -706,7 +706,7 @@ int affected = orderPortService.insertOrderBatch(items);  // 2 (총 영향 행 �
 - List 요소 중 null은 건너뜀
 - DTO 요소뿐 아니라 `Map` 요소의 List도 지원
 - **단순 값 List는 배치 대상이 아님**: `list<long>`, `list<string>` 등 단순 타입 List는
-  기존처럼 IN 절 바인딩(`WHERE id IN (:ids)`) 용도로 한 번만 실행됩니다 - 메서드의 유일한 파라미터여도 같습니다 (3.0.261116 까지는 혼자 온 List 가 null 로 바인딩됨). 결과 행의 enum 필드는 `@db` 코드(`fromCode`), 상수 이름, 순번으로 읽습니다.
+  기존처럼 IN 절 바인딩(`WHERE id IN (:ids)`) 용도로 한 번만 실행됩니다 - 메서드의 유일한 파라미터여도 같습니다 (3.0.261116 까지는 혼자 온 List 가 null 로 바인딩됨). 결과 행의 enum 필드는 `@db` 코드, 상수 이름, 또는 코드가 숫자가 아니면 순번으로 읽습니다.
 
 ```yaml
 # 단순 값 List는 IN 절 바인딩 (배치 아님)

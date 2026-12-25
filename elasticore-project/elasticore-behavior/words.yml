@@ -42,6 +42,7 @@ words:
   cupboard: CPBD
   deck: DECK
   decks: DCKS
+  degree: DGR
   depth: DPTH
   desk: DSK
   diesel: DSL
@@ -110,6 +111,7 @@ words:
   passage: PSSG
   password: PSWD
   permit: PRMT
+  phase: PHS
   phone: PHN
   pieces: PCS
   pier: PIER
@@ -124,6 +126,7 @@ words:
   pylon: PYLN
   quantity: QTY
   ratio: RTO
+  reach: RCH
   reading: RDNG
   refused: RFSD
   report: RPT
@@ -136,8 +139,10 @@ words:
   secret: SCRT
   seen: SEEN
   serial: SRL
+  share: SHR
   ship: SHIP
   side: SIDE
+  signal: SGNL
   size: SZ
   slot: SLOT
   sold: SOLD
@@ -163,9 +168,11 @@ words:
   twin: TWIN
   version: VER
   vessel: VSSL
+  voyage: VYG
   weight: WGHT
   worth: WRTH
   writer: WRTR
+  zone: ZN
 
 classes:
   id: ID

@@ -50,6 +50,9 @@ public class DbmsPortInputTest {
 
         String byIds(java.util.List<Long> ids);
 
+        /** As Kotlin compiles a parameter of List<RoundingMode>. */
+        String byModes(java.util.List<? extends java.math.RoundingMode> modes);
+
         String byCodes(String[] codes);
 
         String byNumbers(long[] numbers);
@@ -57,6 +60,13 @@ public class DbmsPortInputTest {
         int deleteByIds(java.util.List<Long> ids);
 
         int insertRows(java.util.List<Search> rows);
+    }
+
+    @Test
+    public void aListKotlinWritesWithAWildcardIsBoundByItsName() throws Exception {
+        java.util.List<java.math.RoundingMode> modes = java.util.List.of(java.math.RoundingMode.UP);
+        port.byModes(modes);
+        assertEquals(modes, ((Map<?, ?>) inputOf("byModes")).get(parameterName("byModes", 0)));
     }
 
     /**

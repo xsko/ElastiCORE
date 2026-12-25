@@ -3,6 +3,8 @@ package io.elasticore.springboot3.bean;
 import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.ResultSetExtractor;
+import io.elasticore.springboot3.entity.EnumCodes;
+import org.springframework.jdbc.core.SqlTypeValue;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
@@ -95,6 +97,25 @@ public class JdbcDbmsGateway extends SqlPortGateway {
     }
 
     private MapSqlParameterSource source(String sql, Object input) {
-        return new MapSqlParameterSource(parameters(sql, input));
+        MapSqlParameterSource source = new MapSqlParameterSource();
+        for (Map.Entry<String, Object> p : parameters(sql, input).entrySet())
+            source.addValue(p.getKey(), stored(p.getValue()));
+        return source;
+    }
+
+    /** Where there is no JPA an enum is kept as text: by its code, whatever its type, or by its name without one. */
+    private static Object stored(Object value) {
+        if (value instanceof Enum<?> constant) {
+            if (!EnumCodes.has(constant.getDeclaringClass())) return constant.name();
+            Object code = EnumCodes.stored(constant);
+            return code == null
+                    ? null
+                    : (SqlTypeValue) (ps, index, sqlType, typeName) -> EnumCodes.bind(ps, index, code);
+        }
+        if (!(value instanceof java.util.Collection<?> all) || all.stream().noneMatch(one -> one instanceof Enum<?>))
+            return value;
+        java.util.List<Object> out = new java.util.ArrayList<>(all.size());
+        for (Object one : all) out.add(stored(one));
+        return out;
     }
 }

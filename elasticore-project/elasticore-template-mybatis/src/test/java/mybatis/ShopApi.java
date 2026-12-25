@@ -90,6 +90,43 @@ public abstract class ShopApi {
         assertEquals("Food", child.get("parent").get("name").asText(), child.toString());
     }
 
+    // ---- an enumeration whose code is a number --------------------------------
+
+    @Autowired
+    io.elasticore.sample.mybatis.shop.application.port.out.ErrandDb errands;
+
+    @Test
+    public void aNumberCodeIsKeptAndComparedAsText() throws Exception {
+        String name = unique();
+        long errandId = id(create("errand", "{\"name\":\"" + name + "\",\"urgency\":20}"), "errandId");
+        assertEquals("20", jdbc.queryForObject("SELECT urgency FROM errand WHERE errand_id = ?", String.class, errandId));
+        assertEquals(20, body(perform(get(API + "/errand/" + errandId), 200)).get("urgency").asInt());
+        assertEquals(1, total("errand", "{\"name\":\"" + name + "\",\"urgency\":20}"));
+        assertEquals(0, total("errand", "{\"name\":\"" + name + "\",\"urgency\":10}"));
+
+        var low = io.elasticore.sample.mybatis.shop.domain.model.Urgency.LOW;
+        var high = io.elasticore.sample.mybatis.shop.domain.model.Urgency.HIGH;
+        assertEquals(List.of(name), errands.namesOf(high, name));
+        assertTrue(errands.namesIn(List.of(low, high)).contains(name));
+        assertEquals(1, errands.updateUrgency(name, low));
+        assertEquals(10, body(perform(get(API + "/errand/" + errandId), 200)).get("urgency").asInt());
+        create("errand", "{\"name\":\"" + unique() + "\"}");
+    }
+
+    /** A project that made the column a number itself: the same statements write and find it. */
+    @Test
+    public void aNumberCodeInAColumnThatIsANumber() {
+        jdbc.execute("CREATE TABLE own_errand (id INTEGER, urgency INTEGER)");
+        try {
+            var high = io.elasticore.sample.mybatis.shop.domain.model.Urgency.HIGH;
+            assertEquals(1, errands.insertOwn(7L, high));
+            assertEquals(20, jdbc.queryForObject("SELECT urgency FROM own_errand", Integer.class));
+            assertEquals(List.of(7L), errands.ownOf(high));
+        } finally {
+            jdbc.execute("DROP TABLE own_errand");
+        }
+    }
+
     // ---- @deleted -------------------------------------------------------------
 
     @Test

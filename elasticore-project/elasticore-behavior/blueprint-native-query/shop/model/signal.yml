@@ -1,0 +1,60 @@
+enumeration:
+  Phase:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(3)
+      name: string(20)
+    enum:
+      RISING:  RSE,Rising
+      FALLING: FLL,Falling
+
+  Degree:
+    meta: enum @db(code) @json(code) -- 1 is the code of the first and the place of the second
+    fields:
+      code: int
+      name: string(20)
+    enum:
+      MILD:  1,Mild
+      SHARP: 2,Sharp
+
+entity:
+  Signal:
+    # The table and the columns by name, as the port's SQL says them.
+    meta: entity @root @editable @expose(20) @table(signals) -- read and changed by a port's SQL
+    fields:
+      signalId: long @id @sequence
+      name:     string(50)! @column(name)
+      phase:    Phase @column(phase) @search(eq)
+      degree:   Degree @column(degree) @search(eq)
+
+port:
+  SignalDb:
+    meta: dbms
+    methods:
+      namesIn:
+        params:
+          phase: Phase
+        return: List<string>
+        query: SELECT name FROM signals WHERE phase = :phase ORDER BY name
+      namesOf:
+        params:
+          degrees: list<Degree>
+        return: List<string>
+        query: SELECT name FROM signals WHERE degree IN (:degrees) ORDER BY name
+      namesLike:
+        params:
+          input: SignalSrchDTO
+        return: List<string>
+        query: SELECT name FROM signals WHERE phase = :phase AND degree = :degree ORDER BY name
+      degreeOf:
+        params:
+          name: string
+        return: Degree
+        query: SELECT degree FROM signals WHERE name = :name
+      updateBoth:
+        params:
+          name: string
+          phase: Phase
+          degree: Degree
+        return: int
+        query: UPDATE signals SET phase = :phase, degree = :degree WHERE name = :name

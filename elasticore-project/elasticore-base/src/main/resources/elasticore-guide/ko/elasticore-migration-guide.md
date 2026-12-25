@@ -359,6 +359,10 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 
 ### 작은 변경 (Smaller changes)
 
+- **DB 포트가 enum 으로 쓴 행** (`meta: dbms` 인 `port:`, 3.0 과 지금까지의 3.1): `@db(...)` 로 저장하는 enum 을 파라미터로 받는 `UPDATE`·`INSERT` 가 코드 대신 상수의 순번(JPA: 0, 1)이나
+  이름(MyBatis)을 저장했고, 그런 행을 읽으면 500 이 납니다. 새 코드는 코드를 저장하지만, 이미 있는 행을 고치지는 않습니다. `OPEN: OPN`, `SHUT: SHT` 라면
+  `SELECT * FROM item WHERE status NOT IN ('OPN', 'SHT')` 로 찾고, `UPDATE item SET status = 'OPN' WHERE status IN ('0', 'OPEN')` 와 `... 'SHT' WHERE status IN ('1', 'SHUT')` 로 고칩니다. `boolean` 코드와
+  순번과 겹치는 숫자(1, 2)는 행만 보고는 알 수 없습니다: JPA 에서는 코드와 상관없이 둘째 상수가 `true` 로 저장됐습니다.
 - `@default` 가 있는 필드(3.0.261221 이후의 3.0 릴리스도 같음): 엔티티의 DTO 는 빈 채로 시작하고, 기본값은 행을 만들 때
   들어갑니다. 필드를 보내지 않은 수정은 저장된 값을 그대로 둡니다. 전에는 기본값으로 덮어썼으니, 일부 필드만 보내는 수정이 지나간
   행을 확인하세요. `new ItemDTO().getStock()` 은 `null` 이고, Kotlin 의 필수 필드는 `Int?` 로 선언됩니다: 새 DTO 에서
