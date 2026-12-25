@@ -778,6 +778,52 @@ public class EncryptFieldTest {
             "      tel: string(20) @encrypt @s(eq)",
             "");
 
+    /**
+     * Kotlin writes a parent's method again only as an override: the class that inherits a searched encrypted field
+     * has none of its own, and one with a field of its own beside it calls the parent's first.
+     */
+    @Test
+    public void kotlinIndexesAnInheritedFieldInItsOwnClass() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+                String at = mode + "-" + architecture;
+                File project =
+                        run("elcore-enc-frames-" + at, architecture, "kotlin", mode, FRAMES, false, 0, new String[1]);
+                String person = found(project, "EnPerson.kt");
+                assertTrue(
+                        section(person, "    open fun indexEncrypted() {")
+                                .contains("this.phoneBidx = io.elasticore.springboot3.crypto.Bidx.of(this.phone)"),
+                        at + "\n" + person);
+                assertEquals(0, occurrences(found(project, "EnNamed.kt"), "fun indexEncrypted"), at);
+                assertEquals(0, occurrences(found(project, "EnGuest.kt"), "fun indexEncrypted"), at);
+                for (String[] own : new String[][] {
+                    {"EnVip", "this.cardBidx = io.elasticore.springboot3.crypto.Bidx.ofDigits(this.card)"},
+                    {"EnPatron", "this.telBidx = io.elasticore.springboot3.crypto.Bidx.of(this.tel)"}
+                }) {
+                    String text = found(project, own[0] + ".kt");
+                    String method = section(text, "    override fun indexEncrypted() {");
+                    assertTrue(method.contains("super.indexEncrypted()"), at + "\n" + text);
+                    assertTrue(method.contains(own[1]), at + "\n" + text);
+                    assertEquals(1, occurrences(method, "Bidx."), at + "\n" + text);
+                }
+                // The row's write asks for it wherever the field is declared.
+                if ("mybatis".equals(mode) && "layered".equals(architecture)) {
+                    String core = found(project, "EnGuestCoreService.kt");
+                    assertEquals(2, occurrences(core, "entity.indexEncrypted()"), core);
+                }
+            }
+        }
+    }
+
+    /** In Java each class writes every index it has: an override needs no word there. */
+    @Test
+    public void javaIndexesEveryFieldInTheEntity() throws Exception {
+        File project = run("elcore-enc-frames-java", "layered", "java", "jpa", FRAMES, false, 0, new String[1]);
+        String patron = section(found(project, "EnPatron.java"), "public void indexEncrypted() {");
+        assertEquals(3, occurrences(patron, "Bidx.of"), patron);
+        assertFalse(patron.contains("super."), patron);
+    }
+
     /** An @dto member's fields are searched by the loader's word, not the model's: kept encrypted, with no index. */
     @Test
     public void anAggregateMembersFieldIsEncryptedWithoutASearch() throws Exception {

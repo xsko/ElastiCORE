@@ -3071,8 +3071,8 @@ Customer:
   조건, `words:` - 매번 글자가 다른 컬럼에서는 일부, 범위, 대소문자를 찾을 수 없기 때문; 관계를 거쳐
   암호화 필드에 닿는 검색 (`@ref(customer.phone)`, `words: customer.phone`); 단일 문자열이 아닌 필드,
   키, `@unique` 와 함께, `@formula` 와 함께, 또는 `digits`·`policy`·`length` 외의 옵션; 값 객체의 암호화 필드를 찾는 검색 (`a search (@s(eq)) of an encrypted field of a value object is not written yet`);
-  애그리거트 멤버의 검색되는 암호화 필드; Kotlin 에서 클래스와 그 부모 양쪽에 둔 검색되는 암호화 필드
-  (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); 암호화 필드를 같음 외로 찾거나
+  애그리거트 멤버의 암호화 필드를 찾는 검색 - 검색을 적지 않으면 `@dto` 멤버의 필드도 암호화되어 저장되고
+  검색 DTO 에는 들어가지 않습니다; 암호화 필드를 같음 외로 찾거나
   엔티티의 `@search(eq)` 없이 찾는 선언한 검색 DTO; MongoDB; 값을 보낸 그대로 저장할 2.x 호환 출력과
   2.x 생성기.
 - **정렬하지 않음:** 검색의 `sortCode` / `sortColumn` 이 암호화 필드나 그 블라인드 인덱스를 가리키면 엔티티에 없는 속성처럼

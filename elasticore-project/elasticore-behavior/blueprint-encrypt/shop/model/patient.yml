@@ -16,3 +16,27 @@ entity:
       memo:   string(100) @encrypt
       father: Kin @Embedded
       mother: Kin @embedded(mother)
+
+  Reachable:
+    meta: entity @abstract -- an encrypted column with an index, for whoever takes it over
+    fields:
+      mobile: string(20) @encrypt(digits, policy=phone-cipher, length=300) @s(eq)
+
+  Donor:
+    meta: entity @root @editable @expose(20) @extend(Reachable) -- the parent's index alone
+    fields:
+      donorId: long @id @sequence
+      gifts:   List<Gift> @OneToMany(mappedBy="donor") @dtype(List<GiftDTO>)
+
+  Gift:
+    meta: entity @aggregate(Donor) @dto -- a member's encrypted column, which nothing searches
+    fields:
+      giftNo:  string(20) @id
+      donor:   Donor @ManyToOne
+      receipt: string(30) @encrypt
+
+  Nurse:
+    meta: entity @root @editable @expose(20) @extend(Reachable) -- the parent's index and one of its own
+    fields:
+      nurseId: long @id @sequence
+      pager:   string(20) @encrypt @s(eq)

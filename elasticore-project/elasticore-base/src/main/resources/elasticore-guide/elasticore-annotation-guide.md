@@ -3071,8 +3071,8 @@ Customer:
   ignore-case conditions, `words:` - since a part, a range or a case cannot be found in a column whose text differs each time; a
   search through a relation that reaches an encrypted field (`@ref(customer.phone)`, `words: customer.phone`); `@encrypt` on a field
   that is not a single string, on a key, with `@unique`, with `@formula`, or with an option other
-  than `digits`, `policy` and `length`; a search of a value object's encrypted field (`a search (@s(eq)) of an encrypted field of a value object is not written yet`); a searched encrypted field on a member of an aggregate; in Kotlin, searched encrypted fields both in a class and in
-  its parent (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); a declared search DTO that searches an encrypted field other
+  than `digits`, `policy` and `length`; a search of a value object's encrypted field (`a search (@s(eq)) of an encrypted field of a value object is not written yet`); a search of an encrypted field on a member of an aggregate - without one the member's
+  field is kept encrypted, under `@dto` too, and is in no search DTO; a declared search DTO that searches an encrypted field other
   than by equality, or one without the entity's `@search(eq)`; MongoDB; the 2.x-compatible output and the 2.x generator, which
   would store the value as sent.
 - **Not sorted by:** a search's `sortCode` / `sortColumn` naming an encrypted field or its blind index answers 400

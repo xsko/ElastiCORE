@@ -381,29 +381,26 @@ public class EncryptRules implements CodeRules {
         SourceCode c = ctx(e);
         if (c.compatible()) return;
         Syntax s = c.syntax();
+        String signature = "public void indexEncrypted() {";
+        boolean inherited = false;
         if (s == Syntax.KOTLIN) {
-            // A Kotlin method cannot be written again below: the parent's covers its own fields.
-            boolean inherited = false;
-            boolean own = false;
-            for (FieldSpec index : indexes) {
-                if (index.isParentField()) inherited = true;
-                else own = true;
+            // A Kotlin method is written again below only as an override: the parent's covers the parent's fields.
+            List<FieldSpec> own = new ArrayList<FieldSpec>();
+            for (FieldSpec f : e.fields()) {
+                if (f.blindIndexOf() != null) own.add(f);
             }
-            if (inherited && own) {
-                ModelCheck.fail(String.format(
-                        "[%s] %s: searched encrypted fields both here and in %s - in Kotlin keep them in one class of"
-                                + " the hierarchy (indexEncrypted() is written once)",
-                        e.domainClassName(), e.getName(), e.parentName()));
-                return;
-            }
-            if (inherited) return;
+            if (own.isEmpty()) return;
+            inherited = own.size() < indexes.size();
+            indexes = own;
+            signature = (inherited ? "override " : e.hasMeta("abstract") ? "open " : "") + "fun indexEncrypted() {";
         }
         c.varLine("fieldList", "")
                 .varLine("fieldList", "/**")
                 .varLine("fieldList", " * Writes the blind index of each encrypted field searched by equality. Called")
                 .varLine("fieldList", " * just before the row is written (BlindIndexListener under JPA).")
                 .varLine("fieldList", " */");
-        c.varLine("fieldList", s == Syntax.KOTLIN ? "fun indexEncrypted() {" : "public void indexEncrypted() {");
+        c.varLine("fieldList", signature);
+        if (inherited) c.varLine("fieldList", "    super.indexEncrypted()");
         for (FieldSpec index : indexes) {
             String value =
                     String.format("%s(%s)", bidxCall(index), s.getter("this", s.escapeName(index.dslValue(INDEX_OF))));
