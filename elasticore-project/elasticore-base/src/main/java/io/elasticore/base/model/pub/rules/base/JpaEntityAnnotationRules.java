@@ -183,8 +183,27 @@ public class JpaEntityAnnotationRules implements CodeRules {
      */
     @Rule(value = "v3-class-native-annotations", order = 7)
     void nativeAnnotations(EntitySpec e) {
+        boolean split = io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(e);
         for (String line : e.nativeEntityAnnotationLines()) {
+            // On the class with the table (hierarchyAnnotations): Hibernate refuses one on a mapped superclass.
+            if (split && HIERARCHY.matcher(line).find()) continue;
             ctx(e).ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
+        }
+    }
+
+    /** The annotations that say how the classes of a hierarchy are kept, as JPA reads them off the entity alone. */
+    private static final java.util.regex.Pattern HIERARCHY = java.util.regex.Pattern.compile(
+            "^\\s*@(?:jakarta\\.persistence\\.)?(?:Inheritance|DiscriminatorColumn|DiscriminatorValue)\\b");
+
+    /** Those of them the DSL writes (@jpa:Inheritance), for the class of a split entity that has the table. */
+    public static void hierarchyAnnotations(EntitySpec e) {
+        SourceCode c = ctx(e);
+        for (String line : e.nativeEntityAnnotationLines()) {
+            if (!HIERARCHY.matcher(line).find()) continue;
+            c.ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
+            java.util.regex.Matcher type = java.util.regex.Pattern.compile("\\b(Inheritance|Discriminator)\\w*")
+                    .matcher(line);
+            while (type.find()) c.addImport("jakarta.persistence." + type.group());
         }
     }
 

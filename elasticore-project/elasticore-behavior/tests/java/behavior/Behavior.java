@@ -236,6 +236,14 @@ abstract class Behavior {
         Assumptions.assumeFalse("mongo".equals(STORE), "MongoDB makes no unique index for a one-to-one");
     }
 
+    /**
+     * An entity that extends one with rows of its own, and a composite key, are JPA's: MyBatis stops the build (env guide,
+     * "Not yet written"), and a MongoDB document of such an entity has no service: blueprint-inheritance is JPA's alone.
+     */
+    static void tablesAreInherited() {
+        Assumptions.assumeTrue("jpa".equals(STORE), "an entity that extends one with rows of its own is mapped by JPA");
+    }
+
     /** {@code @snapshot} and {@code @invariant} are the domain model's: ddd and hexagonal. */
     static void domainRulesHold() {
         Assumptions.assumeFalse(LAYERED, "@snapshot and @invariant are not in the layered bundles");

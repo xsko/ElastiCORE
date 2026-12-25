@@ -221,6 +221,26 @@ public final class SpecFactory {
         return false;
     }
 
+    /** The entities with a behaviour class above one, of this domain or another, the nearest first; told to the spec. */
+    private static java.util.List<String> splitAbove(EntitySpec spec, Entity entity, ECoreModel model) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        boolean nearest = true;
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        String parent = parentOf(entity, model);
+        while (parent != null && seen.add(parent)) {
+            ECoreModel its = model.getEntityModels().findByName(parent) == null ? modelOf(parent) : model;
+            if (its == null) break;
+            Entity above = its.getEntityModels().findByName(parent);
+            if (nearest && !above.getMetaInfo().hasMetaAnnotation("abstract")) {
+                spec.entityExtends(entity.getIdentity().getName(), parent);
+                nearest = false;
+            }
+            if (splitsForBehavior(above, its)) out.add(parent);
+            parent = parentOf(above, its);
+        }
+        return out;
+    }
+
     /** Tells the spec which enumerations are the key of an entity (SourceCode.withKeyEnums). */
     private static void teachKeyEnums(EntitySpec spec, Entity entity) {
         io.elasticore.base.model.core.ListMap<String, Field> fields =
@@ -269,8 +289,12 @@ public final class SpecFactory {
             teachKeyEnums(spec, entity);
             String owner = ownersOf(model).get(entityName);
             if (owner != null) spec.knownOwnerField(entityName, owner);
-            if (splitsForBehavior(entity, model)) spec.entitySplitForBehavior(entityName);
-            else if (lifecycleInService(entity))
+            java.util.List<String> above = splitAbove(spec, entity, model);
+            if (!above.isEmpty()) spec.entitySplitAbove(entityName, above);
+            if (splitsForBehavior(entity, model)) {
+                spec.entitySplitForBehavior(entityName);
+                for (String extended : above) spec.entityExtendedBySplit(extended);
+            } else if (lifecycleInService(entity))
                 spec.entityLifecycleInService(entityName, entity.getStates().keySet());
             // An aggregate one of whose entities holds another by id: the
             // root's service reads the saved row back (DddReferenceRules).

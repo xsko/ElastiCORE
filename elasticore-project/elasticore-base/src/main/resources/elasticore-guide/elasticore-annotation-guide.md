@@ -213,6 +213,9 @@ a class you wrote by hand can be the parent on purpose. Name it by its full clas
 and MongoDB read and write a row by a key of the entity's own: such a child gets none of these there, and a DSL warning names it (a child with `@repository` alone has no repository over MyBatis, and the warning that `@repository` is not written there yet names it; `@service` does not give it one). A subclass
 of an `@abstract(entity)` is served through its root (see `@abstract`).
 
+**A parent with rows of its own** (not `@abstract`; JPA) has its table strategy from `@jpa:Inheritance(strategy = InheritanceType.JOINED)`. Under ddd and hexagonal both classes have a behavior class:
+a field the parent keeps for itself is closed to the child's requests as well, and is set when the row is made. A parent that is plain data says `@editable`.
+
 ### @embeddable
 > **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for a value object that holds another value object, a relation or a collection (stops the build)
 JPA `@Embeddable` value object. Used for addresses, coordinates and so on.

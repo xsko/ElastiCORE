@@ -213,6 +213,9 @@ JPA 에서 테이블이 있는 엔티티(`@abstract` 가 아닌 부모)를 상�
 MongoDB 는 엔티티 자신의 키로 행을 읽고 쓰므로 이런 자식에는 아무것도 만들지 않고, DSL 경고로 그 이름을 알립니다 (`@repository` 만 붙인 자식은 MyBatis 에서 저장소가 없고, `@repository` 를 아직 쓰지 않는다는 경고가 알립니다. `@service` 를 붙여도 저장소는 생기지 않습니다).
 `@abstract(entity)` 의 하위 클래스는 루트를 통해 서비스합니다 (`@abstract` 참고).
 
+**자기 행을 가진 부모** (`@abstract` 가 아닌 부모, JPA)의 테이블 전략은 `@jpa:Inheritance(strategy = InheritanceType.JOINED)` 로 정합니다. ddd 와 hexagonal 에서는 부모와 자식 모두 behavior 클래스가 생깁니다.
+부모가 잠근 필드는 자식의 요청으로도 바꿀 수 없고, 행을 만들 때만 값을 받습니다. 부모가 단순 데이터이면 `@editable` 을 붙입니다.
+
 ### @embeddable
 > **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 다른 값 객체, 관계 또는 컬렉션을 담은 값 객체 (빌드 중단)
 JPA `@Embeddable` 값 객체. 주소, 좌표 등에 사용.

@@ -11,6 +11,7 @@ words:
   badge: BDG
   berth: BRTH
   board: BRD
+  boat: BOAT
   body: BDY
   booth: BTH
   breaker: BRKR
@@ -30,6 +31,7 @@ words:
   crate: CRT
   crew: CREW
   deck: DECK
+  decks: DCKS
   desk: DSK
   diesel: DSL
   dock: DCK
@@ -54,12 +56,14 @@ words:
   held: HLD
   hidden: HDN
   holder: HLDR
+  hook: HOOK
   huge: HUGE
   issued: ISSU
   kind: KIND
   kit: KIT
   label: LBL
   lead: LEAD
+  length: LEN
   licence: LIC
   line: LN
   liner: LNR
@@ -100,6 +104,7 @@ words:
   reading: RDNG
   refused: RFSD
   report: RPT
+  rigging: RGNG
   role: ROLE
   rotor: RTR
   sample: SMPL
@@ -110,6 +115,7 @@ words:
   ship: SHIP
   side: SIDE
   size: SZ
+  slot: SLOT
   sold: SOLD
   spare: SPR
   speed: SPD

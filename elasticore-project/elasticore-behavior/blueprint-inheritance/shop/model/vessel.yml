@@ -1,0 +1,19 @@
+entity:
+  Vessel:
+    meta: entity @root @expose(20) @jpa:Inheritance(strategy = InheritanceType.JOINED) -- one with rows of its own, which another extends
+    fields:
+      vesselId: long @id @sequence
+      name:    string(50)!
+      length:  int
+
+  FerryBoat:
+    meta: entity @extend(Vessel) @expose(20) -- a vessel that has decks as well
+    fields:
+      decks: int
+
+  Rigging:
+    meta: entity @repository -- keyed by the vessel it is on and its slot; no request reaches it
+    fields:
+      vessel: Vessel @id @ManyToOne
+      slot:  int @id @column(slot_no)
+      hook:  string(20)

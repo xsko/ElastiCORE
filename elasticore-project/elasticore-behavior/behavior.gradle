@@ -36,6 +36,8 @@ if (store != 'mybatis') models << file("$shared/blueprint-value-lists")
 if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 // blueprint-native-query/ is SQL, which MongoDB does not run.
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
+// blueprint-inheritance/ is what JPA alone maps: an entity that extends one with rows of its own, a relation in a key.
+if (store == 'jpa') models << file("$shared/blueprint-inheritance")
 models.each { model ->
 	fileTree(model).each { f ->
 		def target = file("src/main/resources/blueprint/${model.toPath().relativize(f.toPath())}")

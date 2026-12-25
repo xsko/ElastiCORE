@@ -198,7 +198,8 @@ public final class AggregateLifecycle {
             hooks.computeIfAbsent("beforeInsert", k -> new ArrayList<String>()).add(index);
             hooks.computeIfAbsent("beforeUpdate", k -> new ArrayList<String>()).add(index);
         }
-        if (hooks.isEmpty()) return;
+        // A class that extends this one calls its moments before its own (below), so it has them all.
+        if (hooks.isEmpty() && !e.isExtendedEntity()) return;
 
         String declaration = c.varValue("classDeclaration");
         if (kotlin) {
@@ -210,6 +211,7 @@ public final class AggregateLifecycle {
         } else if (declaration != null) {
             c.var("classDeclaration", declaration.replaceFirst("\\s*\\{\\s*$", " implements " + LIFECYCLE + " {"));
         }
+        if (hooks.isEmpty()) return;
         c.varLine("fieldList", "")
                 .varLine(
                         "fieldList",
@@ -231,6 +233,11 @@ public final class AggregateLifecycle {
             c.varLine("fieldList", "");
             if (!kotlin) c.varLine("fieldList", "@Override");
             c.varLine("fieldList", "%s", signature);
+            if (!events && e.entityAbove() != null) {
+                // Kotlin asks which of the two a class has them from: the interface it declares, or its parent.
+                String above = kotlin ? "super<" + e.parentName() + ">." : "super.";
+                c.varLine("fieldList", "    %s%s()%s", above, h.getKey(), kotlin ? "" : ";");
+            }
             for (String call : h.getValue()) {
                 c.varLine("fieldList", "    %s", kotlin && events ? call + ".toMutableList()" : call);
             }

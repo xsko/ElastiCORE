@@ -2024,6 +2024,52 @@ public final class EntitySpec {
         return splitForBehavior.contains(entityName);
     }
 
+    /** The entities with a behaviour class each entity of the model extends, the nearest first. */
+    private final java.util.Map<String, List<String>> splitAbove = new java.util.HashMap<String, List<String>>();
+
+    /** Registers the entities with a behaviour class above one; the ones above that has one itself are extended. */
+    public EntitySpec entitySplitAbove(String entityName, List<String> above) {
+        splitAbove.put(entityName, above);
+        return this;
+    }
+
+    /** The entities with a behaviour class this one extends (@extend, @rollup), the nearest first. */
+    public List<String> splitAbove() {
+        List<String> above = splitAbove.get(getName());
+        return above == null ? java.util.Collections.<String>emptyList() : above;
+    }
+
+    private final java.util.Set<String> extendedBySplit = new java.util.HashSet<String>();
+
+    public EntitySpec entityExtendedBySplit(String entityName) {
+        extendedBySplit.add(entityName);
+        return this;
+    }
+
+    /** Whether an entity with a behaviour class of its own extends this one. */
+    public boolean isExtendedBySplit() {
+        return extendedBySplit.contains(getName());
+    }
+
+    /** Each entity that extends one with rows of its own, by its name, with the nearest of those. */
+    private final java.util.Map<String, String> rowsAbove = new java.util.HashMap<String, String>();
+
+    /** Registers that an entity extends one that is no frame (@abstract). */
+    public EntitySpec entityExtends(String entityName, String above) {
+        rowsAbove.put(entityName, above);
+        return this;
+    }
+
+    /** The entity with rows of its own this one extends, frames between them left out; null for none. */
+    public String entityAbove() {
+        return rowsAbove.get(getName());
+    }
+
+    /** Whether an entity extends this one, which has rows of its own. */
+    public boolean isExtendedEntity() {
+        return rowsAbove.containsValue(getName());
+    }
+
     /**
      * The entities whose lifecycle (states:) the layered CoreService writes (ServiceStateRules, issue 320), each
      * with its state fields: a DTO's fields are read from the DSL again and do not carry the mark the entity's do.
