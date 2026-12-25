@@ -22,7 +22,8 @@ class PortEnumTest extends Behavior {
     private ApplicationContext context;
 
     private String signal(String name, String phase, int degree) {
-        post(VISITOR, "/shop/signal", of("name", name, "phase", phase, "degree", degree)).is(200);
+        post(VISITOR, "/shop/signal", of("name", name, "phase", phase, "degree", degree))
+                .is(200);
         return name;
     }
 
@@ -40,7 +41,10 @@ class PortEnumTest extends Behavior {
         Object input = search.getDeclaredConstructor().newInstance();
         set(input, "Phase", "FALLING");
         set(input, "Degree", "SHARP");
-        assertThat(method("namesLike").invoke(port(), input)).asList().contains(sharp).doesNotContain(mild);
+        assertThat(method("namesLike").invoke(port(), input))
+                .asList()
+                .contains(sharp)
+                .doesNotContain(mild);
     }
 
     @Test
@@ -50,8 +54,10 @@ class PortEnumTest extends Behavior {
         assertThat(call("updateBoth", name, "FALLING", "SHARP")).isEqualTo(1);
         assertThat(String.valueOf(call("degreeOf", name))).isEqualTo("SHARP");
 
-        Answer found = post(VISITOR, "/shop/signal/search", of("phase", "FLL", "degree", 2)).is(200);
-        assertThat(found.at("content")).anyMatch(row -> name.equals(row.path("name").asText()));
+        Answer found = post(VISITOR, "/shop/signal/search", of("phase", "FLL", "degree", 2))
+                .is(200);
+        assertThat(found.at("content"))
+                .anyMatch(row -> name.equals(row.path("name").asText()));
     }
 
     private Object port() throws ClassNotFoundException {

@@ -4,8 +4,10 @@ import io.elasticore.base.model.pub.rules.base.RuleText;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -124,13 +126,14 @@ public final class EnumValues {
     /**
      * What the enumeration's lines say that no code can be written for, one sentence each: a value that is none of its
      * column's type, and a code of a type that is neither a text nor a number nor a boolean. Java written out -
-     * {@code Long.MAX_VALUE}, null - is not looked into.
+     * {@code Long.MAX_VALUE} - is not looked into.
+     *
+     * @param columns whether the code is kept in a column: over MongoDB a decimal has whatever digits it has
      */
-    public static List<String> problems(String domain, EnumSpec e) {
+    public static List<String> problems(String domain, EnumSpec e, boolean columns, boolean kotlin) {
         List<String> out = new ArrayList<String>();
         for (FieldSpec f : e.fields()) {
-            boolean code = f.name().equals(e.dbFieldName()) || f.name().equals(e.jsonFieldName());
-            if (code && !f.isStringType() && !number(f) && !bool(f)) {
+            if (code(e, f) && !f.isStringType() && !number(f) && !bool(f)) {
                 out.add(String.format(
                         "[%s] enum %s: '%s' is %s, which is no code - @db and @json take a text, a number or a boolean",
                         domain, e.getName(), f.name(), RuleText.simpleName(f.typeName())));
@@ -138,14 +141,117 @@ public final class EnumValues {
         }
         for (EnumSpec.Constant c : e.constants()) {
             for (int i = 0; i < c.values().size() && i < e.fields().size(); i++) {
-                String why = problem(e.fields().get(i), c.values().get(i), c.name());
+                FieldSpec f = e.fields().get(i);
+                String why = problem(f, c.values().get(i), c.name());
+                if (why == null && columns && f.name().equals(e.dbFieldName()))
+                    why = digits(e, f, c.values().get(i));
+                // A field of the Kotlin enumeration has a value, whatever the constant.
+                if (why == null && kotlin && none(f, c.values().get(i)))
+                    why = "is null, and a field of the Kotlin enumeration takes none: give it a value";
                 if (why == null) continue;
-                out.add(String.format(
-                        "[%s] enum %s.%s: field '%s' %s",
-                        domain, e.getName(), c.name(), e.fields().get(i).name(), why));
+                out.add(String.format("[%s] enum %s.%s: field '%s' %s", domain, e.getName(), c.name(), f.name(), why));
             }
         }
         return out;
+    }
+
+    /**
+     * What the lines say that builds and loses a constant, one sentence each: a code that another constant has, which is
+     * read as that one, and null, which is no code (in Kotlin a problem, said there).
+     */
+    public static List<String> warnings(String domain, EnumSpec e, boolean kotlin) {
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < e.fields().size(); i++) {
+            FieldSpec f = e.fields().get(i);
+            if (!code(e, f)) continue;
+            boolean stored = f.name().equals(e.dbFieldName());
+            boolean sent = f.name().equals(e.jsonFieldName());
+            String goes = stored && sent ? "stored and sent" : stored ? "stored" : "sent";
+            Map<Object, String> firsts = new HashMap<Object, String>();
+            for (EnumSpec.Constant c : e.constants()) {
+                if (i >= c.values().size() || c.values().get(i) == null) continue;
+                String text = EnumSpec.unquoted(c.values().get(i));
+                String why = null;
+                if (none(f, c.values().get(i))) {
+                    if (kotlin) continue;
+                    why = "is null, which is no code: " + c.name() + " is " + goes
+                            + " as no value, and read back as none. Give it a code of its own";
+                } else {
+                    // 1.5 is the code 1.50, and 0x10 is 16.
+                    BigDecimal n = number(f) ? EnumSpec.number(text) : null;
+                    String first = firsts.putIfAbsent(n == null ? text : n.stripTrailingZeros(), c.name());
+                    if (first != null)
+                        why = "has the value of " + first + ", " + text + ": " + c.name() + " is " + goes
+                                + " as it, and read back as " + first + ". Give each constant a code of its own";
+                }
+                if (why != null)
+                    out.add(String.format(
+                            "[%s] enum %s.%s: field '%s' %s", domain, e.getName(), c.name(), f.name(), why));
+            }
+        }
+        return out;
+    }
+
+    /** Whether the field is what {@code @db} or {@code @json} names. */
+    private static boolean code(EnumSpec e, FieldSpec f) {
+        return f.name().equals(e.dbFieldName()) || f.name().equals(e.jsonFieldName());
+    }
+
+    /** Whether a value is Java's null; in a field of texts it is the text of these four letters. */
+    private static boolean none(FieldSpec f, String value) {
+        return value != null && !f.isStringType() && "null".equals(value.trim());
+    }
+
+    /** Whether a constant has null in the field, which a look-up by it has to pass over. */
+    public static boolean anyNone(EnumSpec e, FieldSpec f) {
+        int at = e.fields().indexOf(f);
+        for (EnumSpec.Constant c : e.constants()) {
+            if (at >= 0 && at < c.values().size() && none(f, c.values().get(at))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A decimal code with more digits than its column: JPA stores it rounded, and reads it as no constant's. A field
+     * without digits has Hibernate's numeric(38,2). So had every decimal code before, which only Java written out was
+     * built with: such a one of more than two digits has rounded rows.
+     */
+    private static String digits(EnumSpec e, FieldSpec f, String value) {
+        BigDecimal n = scaled(f) && value != null ? EnumSpec.number(EnumSpec.unquoted(value)) : null;
+        if (n == null) return null;
+        boolean said = f.hasPrecisionScale();
+        int behind = said ? f.scale() : 2;
+        int before = said ? f.precision() - f.scale() : 36;
+        boolean fraction = behind(n) > behind;
+        if (!fraction && before(n) <= before) return null;
+        // The type every constant of the enumeration fits.
+        int most = behind;
+        int whole = said ? before : 5;
+        int at = e.fields().indexOf(f);
+        for (EnumSpec.Constant c : e.constants()) {
+            BigDecimal other = at < c.values().size()
+                    ? EnumSpec.number(EnumSpec.unquoted(c.values().get(at)))
+                    : null;
+            if (other == null) continue;
+            most = Math.max(most, behind(other));
+            whole = Math.max(whole, before(other));
+        }
+        int has = fraction ? behind(n) : before(n);
+        return "value '" + n.toPlainString() + "' has " + has + (has == 1 ? " digit " : " digits ")
+                + (fraction ? "behind" : "before") + " the point, and the field keeps " + (fraction ? behind : before)
+                + ": make it decimal(" + (whole + most) + "," + most + ")"
+                + (behind(n) > 2 && value.indexOf('(') >= 0
+                        ? ". Rows JPA stored of it are rounded: \"Rows with a rounded decimal code\" in"
+                                + " elasticore-migration-guide.md has the statements"
+                        : "");
+    }
+
+    private static int behind(BigDecimal n) {
+        return n.signum() == 0 ? 0 : Math.max(0, n.stripTrailingZeros().scale());
+    }
+
+    private static int before(BigDecimal n) {
+        return n.signum() == 0 ? 0 : Math.max(0, n.precision() - n.scale());
     }
 
     private static String problem(FieldSpec f, String value, String constant) {

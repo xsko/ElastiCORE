@@ -359,6 +359,11 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 
 ### 작은 변경 (Smaller changes)
 
+- **반올림되어 저장된 decimal 코드** (Rows with a rounded decimal code. JPA 에서 enum 의 `@db` 필드가 `decimal` 이고 소수점 아래가 두 자리보다 긴 코드, `new java.math.BigDecimal("2.2525")`): 컬럼이 `code: decimal(9,4)` 일 때도
+  `DECIMAL(38,2)` 였습니다. 행은 `2.25` 로 저장됐고, 읽을 때마다 500 이 났습니다. 이제 컬럼은 필드의 자릿수를 갖고, 코드가 필드보다 길면 빌드가 멈춥니다. 빌드가 알려 주는 타입으로
+  바꾸세요. 그다음 컬럼과 행을 고칩니다. 컬럼을 그대로 두면 새 행도 반올림됩니다. H2 와 PostgreSQL: `ALTER TABLE item ALTER COLUMN rate SET DATA TYPE DECIMAL(9,4);`,
+  `UPDATE item SET rate = 2.2525 WHERE rate = 2.25;`. `ddl { migration = 'flyway' }` 의 마이그레이션에는 앞의 문장이 검토용 주석으로 들어 있습니다. 두 코드가 같은 수로 반올림됐다면 행만 보고는
+  어느 것이었는지 알 수 없습니다. MyBatis 는 그런 행을 쓸 수 없었고, MongoDB 는 모든 자릿수를 저장합니다.
 - **DB 포트가 enum 으로 쓴 행** (`meta: dbms` 인 `port:`, 3.0 과 지금까지의 3.1): `@db(...)` 로 저장하는 enum 을 파라미터로 받는 `UPDATE`·`INSERT` 가 코드 대신 상수의 순번(JPA: 0, 1)이나
   이름(MyBatis)을 저장했고, 그런 행을 읽으면 500 이 납니다. 새 코드는 코드를 저장하지만, 이미 있는 행을 고치지는 않습니다. `OPEN: OPN`, `SHUT: SHT` 라면
   `SELECT * FROM item WHERE status NOT IN ('OPN', 'SHT')` 로 찾고, `UPDATE item SET status = 'OPN' WHERE status IN ('0', 'OPEN')` 와 `... 'SHT' WHERE status IN ('1', 'SHUT')` 로 고칩니다. `boolean` 코드와

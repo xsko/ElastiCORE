@@ -104,16 +104,16 @@ public class EnumBaseRules implements CodeRules {
                     && e.jsonFieldName().equals(e.dbFieldName());
             boolean v3 = !ctx(e).compatible();
             if (sameField) {
-                lookup(body, enumName, jsonField, true, true, byName, v3);
+                lookup(body, e, jsonField, true, true, byName, v3);
                 needsJson = true;
                 needsDb = true;
             } else {
                 if (jsonField != null) {
-                    lookup(body, enumName, jsonField, true, false, byName, v3);
+                    lookup(body, e, jsonField, true, false, byName, v3);
                     needsJson = true;
                 }
                 if (dbField != null) {
-                    lookup(body, enumName, dbField, false, true, false, v3);
+                    lookup(body, e, dbField, false, true, false, v3);
                     needsDb = true;
                 }
             }
@@ -184,7 +184,7 @@ public class EnumBaseRules implements CodeRules {
      */
     private void lookup(
             CodeStringBuilder cb,
-            String enumName,
+            EnumSpec e,
             FieldSpec f,
             boolean withJson,
             boolean withDb,
@@ -192,6 +192,7 @@ public class EnumBaseRules implements CodeRules {
             boolean v3) {
         cb.block("");
 
+        String enumName = e.getName();
         String fieldName = f.name();
         String type = f.typeName();
         String capitalNm = f.capitalName();
@@ -207,8 +208,10 @@ public class EnumBaseRules implements CodeRules {
         }
         cb.line("for (%s type : %s.values())", enumName, enumName).block();
         // 1.5 and 1.50, as a DECIMAL column answers it, are one code.
-        if (v3 && EnumValues.scaled(f)) cb.line("if (type.%s.compareTo(%s) == 0) return type;", fieldName, fieldName);
-        else cb.line("if (type.%s.equals(%s)) return type;", fieldName, fieldName);
+        String same = v3 && EnumValues.scaled(f) ? "type.%s.compareTo(%s) == 0" : "type.%s.equals(%s)";
+        // A constant without a code is nobody's, and is no end of the look-up.
+        String some = v3 && EnumValues.anyNone(e, f) ? "type." + fieldName + " != null && " : "";
+        cb.line("if (" + some + same + ") return type;", fieldName, fieldName);
         cb.end();
         cb.line("throw new IllegalArgumentException(\"Unknown %s %s: \" + %s);",
                 enumName, fieldName, fieldName);

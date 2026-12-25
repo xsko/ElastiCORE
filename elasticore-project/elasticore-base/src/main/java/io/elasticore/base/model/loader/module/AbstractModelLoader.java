@@ -876,11 +876,23 @@ public class AbstractModelLoader implements ConstantParam {
 
     static {
         String[][] words = {
-            {"string", "String"}, {"object", "Object"}, {"integer", "Integer"}, {"int", "Integer"}, {"long", "Long"},
-            {"short", "Short"}, {"byte", "Byte"}, {"double", "Double"}, {"float", "Float"}, {"boolean", "Boolean"},
-            {"decimal", "java.math.BigDecimal"}, {"bigdecimal", "java.math.BigDecimal"},
-            {"biginteger", "java.math.BigInteger"}, {"date", "java.time.LocalDate"},
-            {"datetime", "java.time.LocalDateTime"}, {"time", "java.time.LocalTime"}, {"timestamp", "java.time.Instant"}
+            {"string", "String"},
+            {"object", "Object"},
+            {"integer", "Integer"},
+            {"int", "Integer"},
+            {"long", "Long"},
+            {"short", "Short"},
+            {"byte", "Byte"},
+            {"double", "Double"},
+            {"float", "Float"},
+            {"boolean", "Boolean"},
+            {"decimal", "java.math.BigDecimal"},
+            {"bigdecimal", "java.math.BigDecimal"},
+            {"biginteger", "java.math.BigInteger"},
+            {"date", "java.time.LocalDate"},
+            {"datetime", "java.time.LocalDateTime"},
+            {"time", "java.time.LocalTime"},
+            {"timestamp", "java.time.Instant"}
         };
         for (String[] word : words) RESULT_WORDS.put(word[0], word[1]);
     }

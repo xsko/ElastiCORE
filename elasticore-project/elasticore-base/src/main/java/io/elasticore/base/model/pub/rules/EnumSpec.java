@@ -178,10 +178,15 @@ public final class EnumSpec {
     /** A number in plain digits, also where the line has the Java of it: new java.math.BigDecimal("2.25"). */
     private static String stored(FieldSpec f, String value) {
         if (f.isStringType()) return value;
-        String digits = value.trim().replaceFirst("^new\\s+(?:java\\.math\\.)?Big\\w+\\(\"([^\"]+)\"\\)$", "$1");
-        java.math.BigDecimal number = FieldFacts.javaNumber(digits);
+        java.math.BigDecimal number = number(value);
         if (number == null) return value;
         return number.signum() == 0 ? "0" : number.stripTrailingZeros().toPlainString();
+    }
+
+    /** The number a value is, also where the line has the Java or the Kotlin of it; null for what is none. */
+    static java.math.BigDecimal number(String value) {
+        return FieldFacts.javaNumber(value.trim()
+                .replaceFirst("^(?:new\\s+)?(?:java\\.math\\.)?Big\\w+(?:\\.valueOf)?\\(\"?([^\"()]+)\"?\\)$", "$1"));
     }
 
     /** The declared field of the given name, or null. */

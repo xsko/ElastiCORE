@@ -3325,9 +3325,13 @@ public final class RulesGenRunner {
             io.elasticore.base.model.pub.rules.EnumSpec spec = SpecFactory.fromEnum(em, model);
             if (readsNames && spec.readsInputByName()) refuseNameCodeCollisions(model, spec);
             if (v3 || kotlin || typescript) {
+                String domain = model.getInternalDomainName();
+                boolean columns = !RulesConfig.mongo(model.getConfig("mode"));
                 for (String problem :
-                        io.elasticore.base.model.pub.rules.EnumValues.problems(model.getInternalDomainName(), spec))
+                        io.elasticore.base.model.pub.rules.EnumValues.problems(domain, spec, columns, kotlin))
                     io.elasticore.base.model.pub.rules.ModelCheck.fail(problem);
+                for (String warning : io.elasticore.base.model.pub.rules.EnumValues.warnings(domain, spec, kotlin))
+                    io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(warning);
             }
             emitEnum(spec, name, target(model.getNamespace("enumeration"), name));
         }

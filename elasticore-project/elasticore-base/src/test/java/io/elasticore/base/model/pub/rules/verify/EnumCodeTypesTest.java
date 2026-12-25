@@ -207,6 +207,21 @@ class EnumCodeTypesTest {
                 "2026-01-02",
                 "Kind: 'code' is LocalDate, which is no code - @db and @json take a text, a number or a boolean"
             },
+            {
+                "decimal",
+                "0.0125",
+                "Kind.ONE: field 'code' value '0.0125' has 4 digits behind the point, and the field keeps 2: make it decimal(9,4)"
+            },
+            {
+                "decimal(5,2)",
+                "new java.math.BigDecimal(\"1.251\")",
+                "Kind.ONE: field 'code' value '1.251' has 3 digits behind the point, and the field keeps 2: make it decimal(6,3)"
+            },
+            {
+                "decimal(3,2)",
+                "100.00",
+                "Kind.ONE: field 'code' value '100.00' has 3 digits before the point, and the field keeps 1: make it decimal(5,2)"
+            },
         };
         for (String[] r : refused) {
             for (String language : new String[] {"java", "kotlin"}) {
@@ -219,6 +234,129 @@ class EnumCodeTypesTest {
                             p.log);
                 }
             }
+        }
+    }
+
+    @Test
+    @DisplayName(
+            "a decimal code fits its field: over MyBatis as over JPA; over MongoDB, and in a field that is no code, it has the digits it has")
+    void theDigitsOfADecimal() throws Exception {
+        String stop = "has 4 digits behind the point, and the field keeps 2: make it decimal(9,4)";
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered", "java", "mybatis", "3", "", model("@db(code)", "decimal", "2.2525", "1"))) {
+            assertEquals(1, p.code, p.log);
+            assertTrue(p.log.contains(stop), p.log);
+        }
+        String noColumn = model("@db(code)", "decimal", "2.2525", "1");
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered", "java", "mongo", "3", "", noColumn.substring(0, noColumn.indexOf("port:")))) {
+            assertEquals(0, p.code, p.log);
+            assertTrue(p.file("Kind").contains("BigDecimal(\"2.2525\")"), p.file("Kind"));
+        }
+        for (String meta : new String[] {"@json(code)", "@db(label)", ""}) {
+            try (GeneratedProject p =
+                    GeneratedProject.of("layered", "java", "jpa", "3", "", model(meta, "decimal", "2.2525", "1"))) {
+                assertEquals(0, p.code, meta + p.log);
+            }
+        }
+        // Written out in Java a code was built before, in a column of two digits: the rows of a longer one are said.
+        String rows = ". Rows JPA stored of it are rounded: \"Rows with a rounded decimal code\" in"
+                + " elasticore-migration-guide.md has the statements";
+        String[][] stops = {
+            {"decimal", "new java.math.BigDecimal(\"2.2525\")", "make it decimal(9,4)" + rows},
+            {"decimal(9,1)", "new java.math.BigDecimal(\"2.2525\")", "make it decimal(12,4)" + rows},
+            {"decimal", "2.2525", "make it decimal(9,4)"},
+            {"decimal(9,1)", "new java.math.BigDecimal(\"2.25\")", "make it decimal(10,2)"},
+            {"decimal(5,2)", "new java.math.BigDecimal(\"123456.00\")", "make it decimal(8,2)"}
+        };
+        for (String[] s : stops) {
+            try (GeneratedProject p =
+                    GeneratedProject.of("layered", "java", "jpa", "3", "", model("@db(code)", s[0], s[1], "1"))) {
+                assertEquals(1, p.code, p.log);
+                assertTrue(p.log.contains(s[2]), s[2] + p.log);
+                assertEquals(s[2].endsWith(rows), p.log.contains(rows), p.log);
+            }
+        }
+        // Zeros at the end are no digits, and the type said fits every constant.
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered", "java", "jpa", "3", "", model("@db(code)", "decimal(5,2)", "1.50000", "-999.99"))) {
+            assertEquals(0, p.code, p.log);
+        }
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered", "java", "jpa", "3", "", model("@db(code)", "decimal(5,2)", "0.0125", "123456"))) {
+            assertTrue(
+                    p.log.contains(
+                            "'0.0125' has 4 digits behind the point, and the field keeps 2: make it decimal(10,4)"),
+                    p.log);
+            assertTrue(
+                    p.log.contains(
+                            "'123456' has 6 digits before the point, and the field keeps 3: make it decimal(10,4)"),
+                    p.log);
+        }
+    }
+
+    @Test
+    @DisplayName("two constants of one code are said, by their value: 1.5 and 1.50, 16 and 0x10, two texts")
+    void twoConstantsOfOneCode() throws Exception {
+        String[][] same = {
+            {"@db(code) @json(code)", "int", "16", "0x10", "stored and sent"},
+            {"@db(code)", "decimal(5,2)", "1.5", "1.50", "stored"},
+            {"@json(code)", "string(3)", "AAA", "AAA", "sent"},
+        };
+        for (String[] s : same) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                try (GeneratedProject p =
+                        GeneratedProject.of("layered", language, "jpa", "3", "", model(s[0], s[1], s[2], s[3]))) {
+                    assertEquals(0, p.code, p.log);
+                    assertTrue(
+                            p.log.contains(
+                                    "crm/model/model.yml:9: [crm] enum Kind.TWO: field 'code' has the value of ONE, "
+                                            + s[3] + ": TWO is " + s[4]
+                                            + " as it, and read back as ONE. Give each constant a code of its own"),
+                            p.log);
+                }
+            }
+        }
+        // A field that is neither is no code, and two that differ are two.
+        for (String[] s : new String[][] {{"@db(label)", "int", "1", "1"}, {"@db(code)", "string(4)", "1.5", "1.50"}}) {
+            try (GeneratedProject p =
+                    GeneratedProject.of("layered", "java", "jpa", "3", "", model(s[0], s[1], s[2], s[3]))) {
+                assertFalse(p.log.contains("read back as"), p.log);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a constant whose code is null is said, and the look-up passes over it; Kotlin has no such field")
+    void aCodeThatIsNull() throws Exception {
+        for (String type : new String[] {"int", "decimal(5,2)"}) {
+            for (String boot : new String[] {"3", "4"}) {
+                try (GeneratedProject p = GeneratedProject.of(
+                        "layered", "java", "jpa", boot, "", model("@db(code) @json(code)", type, "null", "2"))) {
+                    assertEquals(0, p.code, p.log);
+                    assertTrue(
+                            p.log.contains(
+                                    "crm/model/model.yml:8: [crm] enum Kind.ONE: field 'code' is null, which is no"
+                                            + " code: ONE is stored and sent as no value, and read back as none."),
+                            p.log);
+                    assertTrue(p.file("Kind").contains("if (type.code != null && type.code."), p.file("Kind"));
+                }
+            }
+            try (GeneratedProject p =
+                    GeneratedProject.of("layered", "kotlin", "jpa", "3", "", model("@db(code)", type, "null", "2"))) {
+                assertEquals(1, p.code, p.log);
+                assertTrue(
+                        p.log.contains(
+                                "Kind.ONE: field 'code' is null, and a field of the Kotlin enumeration takes none"),
+                        p.log);
+                assertFalse(p.log.contains("which is no code"), p.log);
+            }
+        }
+        // The four letters are a text like any other.
+        try (GeneratedProject p =
+                GeneratedProject.of("layered", "java", "jpa", "3", "", model("@db(code)", "string(4)", "null", "B"))) {
+            assertFalse(p.log.contains("is null"), p.log);
+            assertTrue(p.file("Kind").contains("if (type.code.equals(code)) return type;"), p.file("Kind"));
         }
     }
 

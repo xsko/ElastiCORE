@@ -359,6 +359,11 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 
 ### Smaller changes
 
+- **Rows with a rounded decimal code** (over JPA: an enumeration whose `@db` field is a `decimal`, and a code with more than two digits behind the point, `new java.math.BigDecimal("2.2525")`): the column was
+  `DECIMAL(38,2)`, also for `code: decimal(9,4)`. A row was stored with `2.25`, and every read of it answered 500. The column has the digits of the field now, and the build stops where a code has more than its field: write the
+  type it names. Then change the column, or new rows are rounded too, and the rows. On H2 and PostgreSQL: `ALTER TABLE item ALTER COLUMN rate SET DATA TYPE DECIMAL(9,4);` and
+  `UPDATE item SET rate = 2.2525 WHERE rate = 2.25;`. A migration of `ddl { migration = 'flyway' }` has the first of the two commented out, for you to review. Where two codes were rounded to one number, the rows do not say
+  which it was. MyBatis could not write such a row, and MongoDB keeps every digit.
 - **Rows a database port wrote with an enumeration** (`port:` with `meta: dbms`, 3.0 and 3.1 until now): an `UPDATE` or `INSERT` whose parameter is an enumeration kept by `@db(...)` stored the place
   of the constant (0, 1, over JPA) or its name (over MyBatis), not its code, and a read of such a row answers 500. The new code writes the code; it does not repair the rows. For `OPEN: OPN`, `SHUT: SHT`:
   `SELECT * FROM item WHERE status NOT IN ('OPN', 'SHT')` finds them; `UPDATE item SET status = 'OPN' WHERE status IN ('0', 'OPEN')` and `... 'SHT' WHERE status IN ('1', 'SHUT')` repair them. A `boolean` code,

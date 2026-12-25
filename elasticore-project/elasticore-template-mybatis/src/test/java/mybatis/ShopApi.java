@@ -99,8 +99,13 @@ public abstract class ShopApi {
     public void aNumberCodeIsKeptAndComparedAsText() throws Exception {
         String name = unique();
         long errandId = id(create("errand", "{\"name\":\"" + name + "\",\"urgency\":20}"), "errandId");
-        assertEquals("20", jdbc.queryForObject("SELECT urgency FROM errand WHERE errand_id = ?", String.class, errandId));
-        assertEquals(20, body(perform(get(API + "/errand/" + errandId), 200)).get("urgency").asInt());
+        assertEquals(
+                "20", jdbc.queryForObject("SELECT urgency FROM errand WHERE errand_id = ?", String.class, errandId));
+        assertEquals(
+                20,
+                body(perform(get(API + "/errand/" + errandId), 200))
+                        .get("urgency")
+                        .asInt());
         assertEquals(1, total("errand", "{\"name\":\"" + name + "\",\"urgency\":20}"));
         assertEquals(0, total("errand", "{\"name\":\"" + name + "\",\"urgency\":10}"));
 
@@ -109,7 +114,11 @@ public abstract class ShopApi {
         assertEquals(List.of(name), errands.namesOf(high, name));
         assertTrue(errands.namesIn(List.of(low, high)).contains(name));
         assertEquals(1, errands.updateUrgency(name, low));
-        assertEquals(10, body(perform(get(API + "/errand/" + errandId), 200)).get("urgency").asInt());
+        assertEquals(
+                10,
+                body(perform(get(API + "/errand/" + errandId), 200))
+                        .get("urgency")
+                        .asInt());
         create("errand", "{\"name\":\"" + unique() + "\"}");
     }
 
@@ -123,7 +132,8 @@ public abstract class ShopApi {
             assertEquals(20, jdbc.queryForObject("SELECT urgency FROM own_errand", Integer.class));
             assertEquals(List.of(7L), errands.ownOf(high));
             assertEquals(1, errands.insertOwn(8L, null));
-            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM own_errand WHERE urgency IS NULL", Integer.class));
+            assertEquals(
+                    1, jdbc.queryForObject("SELECT COUNT(*) FROM own_errand WHERE urgency IS NULL", Integer.class));
         } finally {
             jdbc.execute("DROP TABLE own_errand");
         }

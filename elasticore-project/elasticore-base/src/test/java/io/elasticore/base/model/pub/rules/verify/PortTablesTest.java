@@ -20,7 +20,8 @@ class PortTablesTest {
     }
 
     @Test
-    @DisplayName("a table that is no entity, and one whose entity is called otherwise, are read where nothing says JPQL")
+    @DisplayName(
+            "a table that is no entity, and one whose entity is called otherwise, are read where nothing says JPQL")
     void aTableNeedBeNoEntity() throws Exception {
         for (String mode : new String[] {"jpa", "mybatis"}) {
             for (String language : new String[] {"java", "kotlin"}) {

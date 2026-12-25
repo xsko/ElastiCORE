@@ -26,8 +26,9 @@ class ResultWordsTest {
     };
 
     private static String model(String section) {
-        StringBuilder out = new StringBuilder("entity:\n  Item:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
-                + "      itemId: long @id @sequence\n      name: string(20)\n");
+        StringBuilder out =
+                new StringBuilder("entity:\n  Item:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
+                        + "      itemId: long @id @sequence\n      name: string(20)\n");
         out.append(section);
         boolean port = section.startsWith("port:");
         for (int i = 0; i < WORDS.length; i++) {
@@ -57,7 +58,8 @@ class ResultWordsTest {
                 assertEquals(0, p.code, p.log);
                 String file = p.file(section[1]);
                 for (int i = 0; i < WORDS.length; i++) {
-                    String type = file.substring(file.indexOf("fun m" + i + "(")).split("\n", 2)[0];
+                    String type =
+                            file.substring(file.indexOf("fun m" + i + "(")).split("\n", 2)[0];
                     assertTrue(type.contains(": " + WORDS[i][1]), WORDS[i][0] + "\n" + type);
                 }
             }
@@ -71,9 +73,16 @@ class ResultWordsTest {
                 + "        nativeQuery: true\n        query: SELECT COUNT(*) FROM item WHERE name = :p\n";
         String entity = "entity:\n  Item:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
                 + "      itemId: long @id @sequence\n      name: string(20)\n";
-        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", entity
-                + "port:\n  ItemDb:\n    meta: dbms\n    methods:\n" + String.format(methods, "")
-                + "repository:\n  Item:\n    methods:\n" + String.format(methods, "- id: ").replace("count:\n", "count\n"))) {
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered",
+                "java",
+                "jpa",
+                "3",
+                "",
+                entity
+                        + "port:\n  ItemDb:\n    meta: dbms\n    methods:\n" + String.format(methods, "")
+                        + "repository:\n  Item:\n    methods:\n"
+                        + String.format(methods, "- id: ").replace("count:\n", "count\n"))) {
             assertEquals(0, p.code, p.log);
             assertTrue(p.file("ItemDb").contains("Long count("), p.file("ItemDb"));
             assertTrue(p.file("ItemRepository").contains("long count("), p.file("ItemRepository"));

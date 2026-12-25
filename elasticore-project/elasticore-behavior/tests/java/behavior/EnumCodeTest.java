@@ -18,7 +18,19 @@ class EnumCodeTest extends Behavior {
         long id = post(
                         VISITOR,
                         VOYAGE,
-                        of("name", "far", "speed", 20, "reach", 3000000000L, "share", 0.0125, "lane", false, "zone", "SO"))
+                        of(
+                                "name",
+                                "far",
+                                "speed",
+                                20,
+                                "reach",
+                                3000000000L,
+                                "share",
+                                0.0125,
+                                "lane",
+                                false,
+                                "zone",
+                                "SO"))
                 .is(200)
                 .id("voyageId");
 
@@ -34,11 +46,16 @@ class EnumCodeTest extends Behavior {
         for (Object[] by : new Object[][] {
             {"speed", 20}, {"reach", 3000000000L}, {"share", 0.0125}, {"lane", false}, {"zone", "SO"}
         }) {
-            JsonNode found = post(VISITOR, VOYAGE + "/search", of((String) by[0], by[1])).is(200).at("content");
-            assertThat(found).as("found by " + by[0]).anyMatch(row -> row.path("voyageId").asLong() == id);
+            JsonNode found = post(VISITOR, VOYAGE + "/search", of((String) by[0], by[1]))
+                    .is(200)
+                    .at("content");
+            assertThat(found)
+                    .as("found by " + by[0])
+                    .anyMatch(row -> row.path("voyageId").asLong() == id);
         }
 
-        put(VISITOR, VOYAGE, of("voyageId", id, "speed", 10, "reach", 4, "share", 0.5, "lane", true)).is(200);
+        put(VISITOR, VOYAGE, of("voyageId", id, "speed", 10, "reach", 4, "share", 0.5, "lane", true))
+                .is(200);
         read = get(VISITOR, VOYAGE + "/" + id).is(200);
         assertThat(read.at("speed").asInt()).isEqualTo(10);
         assertThat(read.at("reach").asLong()).isEqualTo(4);
@@ -65,8 +82,14 @@ class EnumCodeTest extends Behavior {
         long fare = post(VISITOR, "/shop/fare", of("tollSpeed", 20)).is(200).id("fareId");
         String path = "/shop/fare/" + fare;
         assertThat(get(VISITOR, path).is(200).at("tollSpeed").asInt()).isEqualTo(20);
-        assertThat(post(VISITOR, "/shop/fare/search", of("tollSpeed", 20)).is(200).at("content")).hasSize(1);
-        assertThat(post(VISITOR, "/shop/fare/search", of("tollSpeed", 10)).is(200).at("content")).isEmpty();
+        assertThat(post(VISITOR, "/shop/fare/search", of("tollSpeed", 20))
+                        .is(200)
+                        .at("content"))
+                .hasSize(1);
+        assertThat(post(VISITOR, "/shop/fare/search", of("tollSpeed", 10))
+                        .is(200)
+                        .at("content"))
+                .isEmpty();
 
         send(VISITOR, "DELETE", path, null).is(200);
         for (String speed : new String[] {"SLOW", "FAST"}) {
@@ -111,14 +134,17 @@ class EnumCodeTest extends Behavior {
     @Test
     @DisplayName("a number written as a text is read, and a code nobody has is the client's mistake")
     void whatIsAccepted() {
-        long id = post(VISITOR, VOYAGE, of("name", "text", "speed", "20")).is(200).id("voyageId");
+        long id =
+                post(VISITOR, VOYAGE, of("name", "text", "speed", "20")).is(200).id("voyageId");
         assertThat(get(VISITOR, VOYAGE + "/" + id).is(200).at("speed").asInt()).isEqualTo(20);
 
         post(VISITOR, VOYAGE, of("name", "nobody", "speed", 7)).is(400);
         post(VISITOR, VOYAGE, of("name", "word", "speed", "quick")).is(400);
         post(VISITOR, VOYAGE, of("name", "share", "share", 0.7)).is(400);
 
-        long none = post(VISITOR, VOYAGE, of("name", "none", "speed", null)).is(200).id("voyageId");
-        assertThat(get(VISITOR, VOYAGE + "/" + none).is(200).at("speed").isValueNode()).isFalse();
+        long none =
+                post(VISITOR, VOYAGE, of("name", "none", "speed", null)).is(200).id("voyageId");
+        assertThat(get(VISITOR, VOYAGE + "/" + none).is(200).at("speed").isValueNode())
+                .isFalse();
     }
 }

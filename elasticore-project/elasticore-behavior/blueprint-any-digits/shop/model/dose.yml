@@ -1,0 +1,17 @@
+enumeration:
+  Dose:
+    meta: enum @db(code) @json(code) -- a decimal without digits, of which a column keeps two and a document all
+    fields:
+      code: decimal
+      name: string(20)
+    enum:
+      DROP:  0.0125,Drop
+      SPOON: 5,Spoon
+
+entity:
+  Potion:
+    meta: entity @root @editable @expose(20) -- kept by such a code
+    fields:
+      potionId: long @id @sequence
+      name:     string(50)!
+      dose:     Dose @search(eq)
