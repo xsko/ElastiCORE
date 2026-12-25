@@ -67,7 +67,7 @@ class OwnFieldsTest {
         may("mongo/MongoDddRules.java", 1, CLASS_FILE);
         may("mongo/MongoEntityFileRules.java", 2, CLASS_FILE);
         may("mybatis/MyBatisEntityFileRules.java", 1, CLASS_FILE);
-        may("mybatis/MyBatisSql.java", 3, "puts them together with those of the @abstract classes above");
+        may("mybatis/MyBatisSql.java", 4, "puts them together with those of the classes above, or tells them apart");
 
         may("base/MapperBaseRules.java", 1, BOTH);
         may("base/MapperSpecRules.java", 1, DTO);

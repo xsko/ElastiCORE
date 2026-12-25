@@ -260,13 +260,27 @@ public final class MyBatisSql {
         if (type == null) return out;
         String prefix = f.dslValueAny("embedded.prefix", "embedded");
         for (FieldSpec p : fields(type)) {
-            if (p.hasDsl("formula")) continue;
+            if (p.hasDsl("formula") || isReferenceFromAbove(type, p)) continue;
             String column = prefix != null && !prefix.isEmpty()
                     ? springName(prefix + "_" + p.raw().getEmbeddedColumn())
                     : column(p);
             out.add(new Part(p, column));
         }
         return out;
+    }
+
+    private static boolean isReference(EntitySpec value, FieldSpec p) {
+        return p.isEntityRef() && !p.isList() && !isEmbedded(value, p);
+    }
+
+    /**
+     * Whether a value object has the reference from a class it extends - an audit base entities have too. It was never
+     * stored, without a word, so the model goes on building and is told; one the value declares itself is refused.
+     */
+    public static boolean isReferenceFromAbove(EntitySpec value, FieldSpec p) {
+        if (!isReference(value, p)) return false;
+        for (FieldSpec own : value.ownFields()) if (own.name().equals(p.name())) return false;
+        return true;
     }
 
     /** What an embedded value holds that its columns cannot: another embedded value, a relation, a collection. */
@@ -286,7 +300,15 @@ public final class MyBatisSql {
         }
         for (FieldSpec p : fields(type)) {
             if (p.hasDsl("formula")) continue;
-            if (p.isList() || isEmbedded(e, p) || p.isEntityRef()) {
+            if (isReferenceFromAbove(type, p)) {
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s: mode: mybatis does not store %s, which the value object %s takes from a class above:"
+                                + " it has no column. Put the reference on the entity that holds the value, %s.",
+                        e.domainClassName(), e.getName(), f.name(), p.name(), type.getName(), e.getName()));
+            } else if (isReference(type, p)) {
+                out.add(f.name() + "." + p.name() + ": an embedded value holds only values (put the reference on "
+                        + e.getName() + ", the entity that holds the value)");
+            } else if (p.isList() || isEmbedded(e, p) || p.isEntityRef()) {
                 out.add(f.name() + "." + p.name() + ": an embedded value holds only values");
             } else if (!isEnum(e, p) && "OTHER".equals(jdbcType(e, p))) {
                 out.add(f.name() + "." + p.name() + ": type " + p.typeName());

@@ -105,6 +105,45 @@ class InheritedReferenceTest {
         }
     }
 
+    /** Over MyBatis a value object has no column for a reference: one of a class above is said, its own refused. */
+    @ParameterizedTest
+    @CsvSource({
+        "layered,java,true,true",
+        "layered,java,false,true",
+        "layered,kotlin,true,true",
+        "hexagonal,java,false,true",
+        "hexagonal,java,true,false",
+        "hexagonal,kotlin,true,true"
+    })
+    void overMyBatisAValueObjectGoesWithoutIt(String architecture, String language, boolean dto, boolean builds)
+            throws Exception {
+        String above = "  Above:\n    meta: entity @abstract\n    fields:\n      note: string(9)\n"
+                + "      agent: Buyer @ManyToOne\n";
+        String inherited = above + value("Place", " @extend(Above)", "");
+        String own = value("Place", "", "      agent: Buyer @ManyToOne\n");
+        if (!dto) {
+            inherited = inherited.replace("@embeddable @dto", "@embeddable");
+            own = own.replace("@embeddable @dto", "@embeddable");
+        }
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, "mybatis", "3", "", BUYER + inherited)) {
+            assertEquals(builds, p.failures.isEmpty(), p.failures.toString());
+            if (builds) {
+                assertTrue(p.log.contains("PlaceDesk.home: mode: mybatis does not store agent"), p.log);
+                assertTrue(p.log.contains("Put the reference on the entity that holds the value, PlaceDesk."), p.log);
+                String mapper = p.named("PlaceDeskRepository.xml");
+                assertTrue(mapper.contains("home_note"), mapper);
+                assertFalse(mapper.contains("agent"), mapper);
+            } else {
+                String said = p.failures.toString();
+                assertTrue(said.contains("Place.agent: PlaceDTO refers to another entity"), said);
+                assertFalse(said.contains("leave @dto off"), said);
+            }
+        }
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, "mybatis", "3", "", BUYER + own)) {
+            assertTrue(p.failures.toString().contains("put the reference on"), p.log);
+        }
+    }
+
     private static String value(String name, String above, String line) {
         return "  " + name + ":\n    meta: entity @embeddable @dto" + above + "\n    fields:\n      street: string(9)\n"
                 + line + "  " + name + "Desk:\n    meta: entity @root @editable @dto @expose(20)\n    fields:\n"

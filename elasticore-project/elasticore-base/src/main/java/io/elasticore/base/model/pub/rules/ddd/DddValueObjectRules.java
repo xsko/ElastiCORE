@@ -12,6 +12,7 @@ import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.base.HiddenReference;
 import io.elasticore.base.model.pub.rules.base.MapperBaseRules;
 import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,21 +46,33 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
     /**
      * What it says to the mapper, by running for it: a value object has no setters, so its DTO is made into one by the
      * constructor (MapperBaseRules.makeWhole). A reference in it is set by its key alone, after the value is made - by
-     * a setter there is none of - so its DTO cannot send one.
+     * a setter there is none of - so its DTO cannot send one. MyBatis stores none either (MyBatisSql.unsupportedParts):
+     * without @dto it refuses the value's own as well, so that is no way out there.
      */
     @Rule(value = MapperBaseRules.MADE_WHOLE, target = "mapper", order = 5)
     void madeWhole(EntitySpec e) {
         if (!e.isEmbeddableType(e.getName())) return;
+        boolean mybatis = MyBatisSql.applies(e);
+        String relation = null;
         for (FieldSpec f : e.dtoFields()) {
-            String relation = f.dslValue("ref") == null ? null : MapperBaseRules.refRelation(e, f, false);
-            if (relation == null) continue;
-            ModelCheck.fail(String.format(
-                    "[%s] %s.%s: %s refers to another entity, and a value object of ddd and hexagonal is made whole from"
-                            + " its DTO, which cannot set a reference - put the reference on the entity that holds the"
-                            + " value, or leave @dto off %s: the DTOs carry the value itself",
-                    e.domainClassName(), e.getName(), relation, e.dtoClassName(), e.getName()));
-            return;
+            if (relation == null && f.dslValue("ref") != null) relation = MapperBaseRules.refRelation(e, f, false);
         }
+        // One of a class above is in no DTO there.
+        if (mybatis && e.isKnownDto(e.dtoClassName())) {
+            for (FieldSpec f : e.allFields()) {
+                if (relation == null && MyBatisSql.isReferenceFromAbove(e, f)) relation = f.name();
+            }
+        }
+        if (relation == null) return;
+        ModelCheck.fail(String.format(
+                "[%s] %s.%s: %s refers to another entity, and a value object of ddd and hexagonal is made whole from"
+                        + " its DTO, which cannot set a reference - put the reference on the entity that holds the"
+                        + " value%s",
+                e.domainClassName(),
+                e.getName(),
+                relation,
+                e.dtoClassName(),
+                mybatis ? "" : ", or leave @dto off " + e.getName() + ": the DTOs carry the value itself"));
     }
 
     @Rule(value = "ddd-value-object", target = "entity", order = 80, phase = Rule.Phase.TAIL)

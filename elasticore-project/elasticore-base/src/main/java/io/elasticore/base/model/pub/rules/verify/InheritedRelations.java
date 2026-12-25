@@ -8,6 +8,7 @@ import io.elasticore.base.model.dto.DataTransfer;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.util.StringUtils;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,9 +42,11 @@ final class InheritedRelations {
     /**
      * Writes them into the DTOs of the model; a second call finds nothing left to do.
      *
-     * @param jpa whether a search compares a row with a row: the whole relation, which it has, stays in the search DTO
+     * @param store JPA's search compares a row with a row: the whole relation, which it has, stays in the search DTO.
+     *     MyBatis stores none in a value object (MyBatisSql.isReferenceFromAbove), so the DTO of one gets none.
      */
-    static void apply(ECoreModel model, boolean jpa) {
+    static void apply(ECoreModel model, RulesConfig.Persistence store) {
+        boolean jpa = store == RulesConfig.Persistence.JPA;
         if (model.getDataTransferModels() == null) return;
         ModelComponentItems<DataTransfer> dtos = model.getDataTransferModels().getItems();
         List<DataTransfer> generated = new ArrayList<DataTransfer>();
@@ -56,6 +59,8 @@ final class InheritedRelations {
             Entity entity = SpecFactory.shownBy(dto, model);
             ListMap<String, Field> all = entity == null ? null : entity.getAllFieldListMap();
             if (all == null) continue;
+            if (store == RulesConfig.Persistence.MYBATIS && entity.getMetaInfo().hasMetaAnnotation("embeddable"))
+                continue;
             for (Field f : all.getList()) {
                 if (entity.getItems().findByName(f.getName()) == null
                         && dto.getItems().findByName(f.getName()) == null) carry(dto, f, model, jpa);
