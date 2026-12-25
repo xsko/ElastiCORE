@@ -204,6 +204,31 @@ class KindsTest extends Behavior {
         }
     }
 
+    @Test
+    @DisplayName(
+            "constants called open and value: the key and the default of a row, by the name in the path and by the code elsewhere")
+    void constantsCalledByWordsOfKotlin() {
+        Answer made = post(VISITOR, "/shop/tariff", of("offer", "OPN", "label", "from nine"))
+                .is(200);
+        assertThat(made.at("after").asText()).isEqualTo("VAL");
+        post(VISITOR, "/shop/tariff", of("offer", "VAL", "after", "CLO", "label", "half price"))
+                .is(200);
+
+        assertThat(get(VISITOR, "/shop/tariff/open").is(200).at("offer").asText())
+                .isEqualTo("OPN");
+        assertThat(get(VISITOR, "/shop/tariff/value").is(200).at("after").asText())
+                .isEqualTo("CLO");
+        JsonNode found =
+                post(VISITOR, "/shop/tariff/search", of("after", "VAL")).is(200).at("content");
+        assertThat(found).hasSize(1);
+        assertThat(found.get(0).path("offer").asText()).isEqualTo("OPN");
+
+        for (String offer : new String[] {"open", "value"}) {
+            send(VISITOR, "DELETE", "/shop/tariff/" + offer, null).is(200);
+            get(VISITOR, "/shop/tariff/" + offer).is(404);
+        }
+    }
+
     /** Whether a search by the value finds the row. */
     private boolean found(long id, String field, Object value) {
         for (int page = 0; ; page++) {

@@ -14,6 +14,7 @@ import io.elasticore.base.model.pub.rules.ArtifactTarget;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.QuerySpec;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.base.ServiceStateRules;
 import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
 import io.elasticore.base.model.pub.rules.ddd.DddCommandRules;
@@ -164,7 +165,7 @@ final class LanguageWords {
                 words.fields(name, e.getItems(), false);
                 if (e.getEnumConstantItems() == null) continue;
                 for (EnumConstant constant : e.getEnumConstantItems().getItemList()) {
-                    words.name("enum " + name, constant.getIdentity().getName(), "no constant of an enumeration", "");
+                    words.constant("enum " + name, constant.getIdentity().getName());
                 }
             }
         }
@@ -276,6 +277,24 @@ final class LanguageWords {
 
     private void type(String name) {
         if (words().contains(name) || (!kotlin && JAVA_CLASSES.contains(name))) refused(name, name, "no class", "");
+    }
+
+    /**
+     * A constant is a member of its class in Kotlin, and every enumeration has a name and an ordinal there; entries stands
+     * in its way with the Kotlin of Spring Boot 4 alone.
+     */
+    private void constant(String owner, String name) {
+        boolean own = "name".equals(name)
+                || "ordinal".equals(name)
+                || ("entries".equals(name) && RulesConfig.springBootMajor() >= 4);
+        if (kotlin && own) {
+            ModelCheck.fail(String.format(
+                    "[%s] %s.%s: every enumeration of Kotlin has a member %s of its own, and no constant can be called"
+                            + " that - give it another name",
+                    domain, owner, name, name));
+        } else {
+            name(owner, name, "no constant of an enumeration", "");
+        }
     }
 
     private void name(String owner, String name, String what, String hint) {

@@ -454,6 +454,43 @@ public class FieldKindsTest {
     }
 
     @Test
+    @DisplayName(
+            "a constant Kotlin takes for a modifier is declared in backticks, and one every enumeration has is refused")
+    public void aConstantCalledByAWordOfKotlin() throws Exception {
+        // KotlinConstantNamesTest compiles them, and every other word.
+        String model =
+                "entity:\n  Loan:\n    meta: entity @root @editable @expose(20)\n    fields:\n      loanId: long @id\n"
+                        + "      state: Phase @s(eq) @default(Phase.open)\nenumeration:\n  Phase:\n    meta: enum @db(code)\n    fields:\n"
+                        + "      code: string(1) @code\n    enum:\n      open: O\n      value: V\n      get: G\n";
+        for (String mode : MODES) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", mode, "", model)) {
+                has(p.file("Phase"), "    `open`(\"O\")\n    ,`value`(\"V\")\n    ,get(\"G\");", mode);
+                has(p.file("Loan"), "= Phase.open", mode);
+            }
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", mode, "", model)) {
+                has(p.file("Phase"), "    open(\"O\")\n    ,value(\"V\")\n    ,get(\"G\");", mode);
+            }
+        }
+        String ofItsOwn = model + "      name: N\n      ordinal: R\n      entries: E\n";
+        for (String springBoot : new String[] {"3", "4"}) {
+            try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", springBoot, "", ofItsOwn)) {
+                assertEquals(0, p.code, p.log);
+            }
+            try (GeneratedProject p = GeneratedProject.of("layered", "kotlin", "jpa", springBoot, "", ofItsOwn)) {
+                assertEquals(1, p.code, p.log);
+                String failures = String.join("\n", p.failures);
+                String said = "[crm] enum Phase.%1$s: every enumeration of Kotlin has a member %1$s of its own, and no"
+                        + " constant can be called that - give it another name";
+                has(failures, ":16: " + String.format(said, "name"), springBoot);
+                has(failures, ":17: " + String.format(said, "ordinal"), springBoot);
+                // Kotlin 1.9 reads a constant called entries.
+                assertEquals("4".equals(springBoot), failures.contains(String.format(said, "entries")), failures);
+                assertEquals("4".equals(springBoot) ? 3 : 2, p.failures.size(), failures);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("a word is free where the build writes nothing of that name, as before")
     public void aWordNothingIsWrittenOf() throws Exception {
         String[][] runs = {

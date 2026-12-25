@@ -50,7 +50,7 @@ public class KotlinEnumRules implements CodeRules {
         StringList constantLine = StringList.create(NEXT_CONSTANT);
         for (EnumSpec.Constant c : e.constants()) {
             StringList one = StringList.create(",");
-            one.append(c.name()).append("(");
+            one.append(KotlinKeywords.declaredConstant(c.name())).append("(");
             for (int i = 0; i < c.values().size() && i < e.fields().size(); i++) {
                 one.add(EnumValues.literal(e.fields().get(i), c.values().get(i), true));
             }

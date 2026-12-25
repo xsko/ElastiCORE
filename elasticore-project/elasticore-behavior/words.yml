@@ -9,6 +9,7 @@ area:
 words:
   active: ACTV
   address: ADDR
+  after: AFTR
   aisle: AISL
   alloy: ALOY
   amount: AMNT
@@ -141,6 +142,7 @@ words:
   motif: MTF
   night: NIGHT
   note: NOTE
+  offer: OFFR
   office: OFC
   open: OPN
   order: ORD
@@ -225,6 +227,7 @@ words:
   summed: SMD
   tags: TAGS
   talk: TALK
+  tariff: TRFF
   tel: TEL
   tent: TNT
   text: TXT

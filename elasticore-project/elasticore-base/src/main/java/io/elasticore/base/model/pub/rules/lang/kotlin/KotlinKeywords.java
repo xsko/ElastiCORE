@@ -1,5 +1,8 @@
 package io.elasticore.base.model.pub.rules.lang.kotlin;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -31,6 +34,55 @@ public final class KotlinKeywords {
     /** A keyword closing the name on a package or import line. */
     private static final Pattern LAST = Pattern.compile(
             "^(\\s*(?:package|import)\\s+[\\w.`]*\\.)(" + HARD + ")(\\s*)$");
+
+    /**
+     * What kotlinc takes for the beginning of the next declaration where an
+     * enumeration declares a constant: the modifiers of Kotlin 1.9 and 2.2,
+     * constructor, init and context. Read off the compilers, which
+     * KotlinConstantNamesTest asks for them.
+     */
+    private static final Set<String> DECLARING = new HashSet<String>(Arrays.asList(
+            "abstract",
+            "actual",
+            "annotation",
+            "companion",
+            "const",
+            "constructor",
+            "context",
+            "contract",
+            "crossinline",
+            "data",
+            "enum",
+            "expect",
+            "external",
+            "final",
+            "header",
+            "impl",
+            "infix",
+            "init",
+            "inline",
+            "inner",
+            "internal",
+            "lateinit",
+            "noinline",
+            "open",
+            "operator",
+            "out",
+            "override",
+            "private",
+            "protected",
+            "public",
+            "reified",
+            "sealed",
+            "suspend",
+            "tailrec",
+            "value",
+            "vararg"));
+
+    /** The name of a constant where its enumeration declares it. Everywhere else it is written as it is. */
+    static String declaredConstant(String name) {
+        return DECLARING.contains(name) ? "`" + name + "`" : name;
+    }
 
     public static String escapeQualifiedNames(String source) {
         if (source == null || source.isEmpty()) return source;

@@ -80,6 +80,14 @@ def releasedGenerator = rootProject.configurations.create('releasedGenerator') {
 }
 rootProject.dependencies.add(releasedGenerator.name, "io.elasticore:elasticore-base:$upgradeFrom")
 
+// The Kotlin compilers of the BOMs of Spring Boot 3 and 4 (kotlin.version), which KotlinConstantNamesTest asks which names
+// a constant can have. Another version here is asked the same.
+def kotlinCompilers = [3: '1.9.25', 4: '2.2.21'].collectEntries { boot, version ->
+    def compiler = configurations.create("kotlinOfBoot$boot") { canBeConsumed = false }
+    dependencies.add(compiler.name, "org.jetbrains.kotlin:kotlin-compiler-embeddable:$version")
+    [boot, compiler]
+}
+
 dependencies {
 
     bundled 'com.github.jsqlparser:jsqlparser:4.0'
@@ -172,6 +180,11 @@ test {
     def released = releasedGenerator.incoming.artifactView { lenient = true }.files
     inputs.files(released).withPropertyName('releasedGenerator').withNormalizer(ClasspathNormalizer)
     jvmArgumentProviders.add({ ["-Delcore.released.classpath=${released.asPath}".toString()] } as CommandLineArgumentProvider)
+    kotlinCompilers.each { boot, configuration ->
+        def compiler = configuration.incoming.artifactView { lenient = true }.files
+        inputs.files(compiler).withPropertyName("kotlinOfBoot$boot").withNormalizer(ClasspathNormalizer)
+        jvmArgumentProviders.add({ ["-Delcore.kotlin.boot${boot}=${compiler.asPath}".toString()] } as CommandLineArgumentProvider)
+    }
     // What the nightly job says of the models made at random (Seeds, Nightly, SecondBuild): with another the tests run again.
     ['ELCORE_SEED', 'ELCORE_ROUNDS', 'ELCORE_NIGHTLY', 'ELCORE_BUILD_TWICE'].each {
         inputs.property(it, System.getenv(it) ?: '')

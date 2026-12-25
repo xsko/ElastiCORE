@@ -18,6 +18,16 @@ enumeration:
       SILVER: SLV, Silver
       COPPER: CPR, Copper
 
+  Offer:
+    meta: enum @db(code) @json(code)
+    fields:
+      code:  string(3) @code
+      label: string(20)
+    enum:
+      open:   OPN, Open
+      value:  VAL, Of value
+      closed: CLO, Closed
+
 entity:
   # Rows whose key is no long and no string, each named by another row and holding members with such keys.
   Coin:
@@ -87,6 +97,13 @@ entity:
       metal: Metal @id
       ingot: Ingot @ManyToOne
       motif: string(50)
+
+  Tariff:
+    meta: entity @root @editable @expose(20) -- constants called by words Kotlin begins a declaration with
+    fields:
+      offer: Offer @id
+      after: Offer! @s(eq) @default(Offer.value)
+      label: string(50)
 
   # The names the generated code has for things of its own (row, refused, found ...) as fields, one of them as the key, and a
   # word of the language MyBatis reads its tests in (gt) as one that is searched.
