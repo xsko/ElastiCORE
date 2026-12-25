@@ -43,7 +43,21 @@ public class DtoBaseRules implements CodeRules {
         // Nor that the administrator's value was taken out of what someone else sent, or that no row is named.
         if (!ctx(e).compatible() && (ServiceAccessRules.adminOnly(f) || namesAMember(ctx(e), e, f))) return;
         String init = f.initTypeName();
-        if (init != null && !init.isEmpty()) ctx(e).field(f).type(init);
+        if (init == null || init.isEmpty()) return;
+        ctx(e).field(f).type(init);
+        if (!"boolean".equals(init)
+                || ctx(e).compatible()
+                || ctx(e).syntax() != io.elasticore.base.model.pub.rules.Syntax.JAVA) return;
+        // Lombok calls the getter of a primitive boolean isActive, and every generated class reads getActive.
+        String active = RuleText.capital(f.name());
+        ctx(e).field(f)
+                .after("public boolean is%s() {", active)
+                .after("    return %s;", f.name())
+                .after("}")
+                .after("")
+                .after("public boolean get%s() {", active)
+                .after("    return %s;", f.name())
+                .after("}");
     }
 
     /** Whether a reference inside the aggregate is joined on the field (@joinBy). */

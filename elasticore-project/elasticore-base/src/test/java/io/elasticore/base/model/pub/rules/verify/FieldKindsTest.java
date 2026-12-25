@@ -27,6 +27,94 @@ public class FieldKindsTest {
     }
 
     @Test
+    @DisplayName("a default of a decimal and of a biginteger is an object made as the language makes one")
+    public void aDefaultThatIsAnObject() throws Exception {
+        String model = thing(
+                        "@editable @expose(20)",
+                        "ratio: decimal(5.2)! @default(1.5)",
+                        "none: decimal(5.2) @default(0)",
+                        "huge: biginteger @default(9)",
+                        "least: biginteger @default(-3)",
+                        "said: biginteger @default(java.math.BigInteger.ONE)")
+                + "dto:\n  AskedDTO:\n    meta: dto\n    fields:\n      ratio: decimal(5.2) @default(1.5)\n"
+                + "      huge: biginteger @default(9)\n";
+        for (String mode : MODES) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", mode, "", model)) {
+                String entity = p.file("Thing");
+                has(entity, "BigDecimal ratio = new BigDecimal(\"1.5\");", mode);
+                has(entity, "BigDecimal none = BigDecimal.ZERO;", mode);
+                has(entity, "BigInteger huge = new java.math.BigInteger(\"9\");", mode);
+                has(entity, "BigInteger least = new java.math.BigInteger(\"-3\");", mode);
+                has(entity, "BigInteger said = java.math.BigInteger.ONE;", mode);
+                String dto = p.file("AskedDTO");
+                has(dto, "ratio = new java.math.BigDecimal(\"1.5\");", mode);
+                has(dto, "huge = new java.math.BigInteger(\"9\");", mode);
+            }
+            try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", mode, "", model)) {
+                String entity = p.file("Thing");
+                has(entity, "= BigDecimal(\"1.5\")", mode);
+                has(entity, "= java.math.BigInteger(\"9\")", mode);
+                String dto = p.file("AskedDTO");
+                has(dto, "= java.math.BigDecimal(\"1.5\")", mode);
+                has(dto, "= java.math.BigInteger(\"9\")", mode);
+                assertFalse((entity + dto).contains("new BigDecimal"), mode + "\n" + entity + dto);
+                assertFalse((entity + dto).contains("new java.math."), mode + "\n" + entity + dto);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("such a default of a member's DTO is read by its root's mapper, and by the contract tests")
+    public void aDefaultReadWithoutAFileOfItsOwn() throws Exception {
+        String model = thing(
+                        "@editable @expose(20)",
+                        "ratio: decimal(5.2)! @default(1.5)",
+                        "parts: List<Part> @OneToMany(mappedBy=\"thing\") @dtype(List<PartDTO>)")
+                .replace(
+                        "enumeration:",
+                        "  Part:\n    meta: entity @aggregate(Thing)\n    fields:\n      partId: long @id @sequence\n"
+                                + "      thing: Thing @ManyToOne\n      ratio: decimal(5.2)\n      huge: biginteger\n"
+                                + "dto:\n  PartDTO:\n    meta: dto @template(Part)\n    fields:\n      partId: long\n"
+                                + "      ratio: decimal(5.2)! @default(1.5)\n      huge: biginteger @default(9)\nenumeration:");
+        for (String mode : MODES) {
+            for (String architecture : new String[] {"layered", "ddd"}) {
+                for (String language : new String[] {"java", "kotlin"}) {
+                    try (GeneratedProject p =
+                            GeneratedProject.ok(architecture, language, mode, "    testCode: \"contract\"\n", model)) {
+                        String at = mode + " " + architecture + " " + language;
+                        String mapper = p.file("CrmMapper");
+                        String made = "kotlin".equals(language) ? "java.math." : "new java.math.";
+                        has(mapper, made + "BigDecimal(\"1.5\")", at);
+                        has(mapper, made + "BigInteger(\"9\")", at);
+                        assertFalse("kotlin".equals(language) && mapper.contains("new java.math."), mapper);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName(
+            "Java: a boolean @primitive of a DTO has the getter every generated class reads, and Lombok's beside it")
+    public void aPrimitiveBooleanIsRead() throws Exception {
+        String model = thing(
+                "@editable @expose(20)", "active: boolean! @primitive", "count: int! @primitive", "open: boolean");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            String dto = p.file("ThingDTO");
+            has(dto, "private boolean active;", "java");
+            has(dto, "public boolean getActive() {\n", "java");
+            has(dto, "public boolean isActive() {\n", "java");
+            assertFalse(dto.contains("getCount()"), dto);
+            assertFalse(dto.contains("getOpen()"), dto);
+            // The entity keeps the object, whose getter Lombok calls getActive.
+            assertFalse(p.file("Thing").contains("getActive()"), p.file("Thing"));
+        }
+        try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", "jpa", "", model)) {
+            assertFalse(p.file("ThingDTO").contains("getActive"), p.file("ThingDTO"));
+        }
+    }
+
+    @Test
     @DisplayName("JPA: a bare @search is a pattern of a text alone; another value is compared as it is")
     public void aBareSearchOfNoText() throws Exception {
         String model = thing(

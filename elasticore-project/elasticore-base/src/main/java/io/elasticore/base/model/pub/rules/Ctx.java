@@ -19,6 +19,11 @@ public final class Ctx {
         return code;
     }
 
+    /** The file being written for the entity, or null where the spec is only read (DtoDefaults, the contract tests). */
+    public static SourceCode codeOf(EntitySpec e) {
+        return e.code();
+    }
+
     public static SourceCode ctx(DomainSpec d) {
         SourceCode code = d.code();
         if (code == null) {
