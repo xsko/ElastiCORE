@@ -7,4 +7,5 @@
   change. The mapper of a domain with 500 or fewer is written as before.
 - When upgrading: a Kotlin mapper over JPA with 501 to some 540 conditions compiled with 3.1.0-rc5, and is written in that form now. An edit of yours in one of its `toSpec` is marked as a conflict in the file, and the build asks you to resolve it.
 - Checked: `FieldKindsTest.moreConditionsThanOneKotlinClassHolds`; `elasticore-behavior` has a domain of 572 conditions and one of exactly 500, all of them ranges, compiled and searched over HTTP in Java and in Kotlin, layered and hexagonal (`ManySearchesTest`).
+  A Kotlin build names no generation, and a layered one was not taken for 3.0 code here; it is now, everywhere the generator asks: `KotlinWithoutAGenerationTest` compares its files with those of `output = 'v3'`, in each store and architecture.
 - Files: `KotlinMapperSpecShellRules.java`, `MapperSpecShellRules.java`, `RulesGenRunner.java`.

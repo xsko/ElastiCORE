@@ -718,6 +718,9 @@ public final class RulesGenRunner {
                 || declaredArchitecture == RulesConfig.Architecture.HEXAGONAL) {
             v3 = true;
         }
+        // Kotlin is 3.0 code in every architecture, and a layered build does not say so: the plugin passes its language
+        // alone.
+        if (kotlin) v3 = true;
         // 2.x's code is layered Java: there is no 2.x domain model, hexagon
         // or Kotlin to keep.
         if (v2Asked && (v3 || kotlin)) {

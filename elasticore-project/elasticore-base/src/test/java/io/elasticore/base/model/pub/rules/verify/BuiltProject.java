@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules.verify;
 
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.plugin.BuildSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -10,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,10 +46,25 @@ final class BuiltProject implements AutoCloseable {
         this.language = language;
         this.mode = mode;
         this.dir = Files.createTempDirectory("elcore-built").toFile();
-        set("elasticore.architecture", architecture);
-        set("elasticore.language", language);
-        set("elasticore.rules.v3", "true");
-        set("elasticore.springBoot", "3");
+        settings.putAll(passedByThePlugin(dir, architecture, language, "3"));
+    }
+
+    /**
+     * What both plugins pass for a build file that says these words, from the class they have it from: a Kotlin build
+     * names no generation, a Java one here says output = 'v3'.
+     *
+     * @param switches what the command line adds: force, ts
+     */
+    static Map<String, String> passedByThePlugin(
+            File dir, String architecture, String language, String springBoot, String... switches) {
+        BuildSettings build = new BuildSettings(BuildSettings.Tool.GRADLE);
+        build.architecture = architecture;
+        build.language = language;
+        build.springBoot = springBoot;
+        if (!"kotlin".equals(language)) build.output = "v3";
+        List<String> said = Arrays.asList(switches);
+        return build.ruleEngineProperties(
+                dir, Collections.<String>emptyList(), name -> said.contains(name) ? "" : null);
     }
 
     /** A setting of the build file, by the property the plugin passes it as; null takes it out. */
