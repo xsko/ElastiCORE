@@ -217,6 +217,15 @@ public final class Table {
         return Collections.unmodifiableList(foreignKeys);
     }
 
+    /** Marks the unique index on that column alone (Index.toReview). */
+    public void uniqueToReview(String column) {
+        for (int i = 0; i < indexes.size(); i++) {
+            Index x = indexes.get(i);
+            if (!x.unique || x.columns.size() != 1 || !x.columns.get(0).equalsIgnoreCase(column)) continue;
+            indexes.set(i, new Index(x.name, x.columns, true, true));
+        }
+    }
+
     public List<Index> indexes() {
         return Collections.unmodifiableList(indexes);
     }
@@ -254,10 +263,18 @@ public final class Table {
         public final List<String> columns;
         public final boolean unique;
 
+        /** A rule asks for it and not the model: where a table with rows gets it, it waits for review. */
+        public final boolean toReview;
+
         public Index(String name, List<String> columns, boolean unique) {
+            this(name, columns, unique, false);
+        }
+
+        public Index(String name, List<String> columns, boolean unique, boolean toReview) {
             this.name = name;
             this.columns = Collections.unmodifiableList(new ArrayList<String>(columns));
             this.unique = unique;
+            this.toReview = toReview;
         }
 
         @Override

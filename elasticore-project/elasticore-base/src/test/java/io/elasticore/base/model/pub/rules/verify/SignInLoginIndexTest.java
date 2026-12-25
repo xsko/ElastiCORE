@@ -1,11 +1,13 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** The unique index of the login of a {@code @signin} entity, its own or one of an {@code @abstract} class. */
@@ -69,6 +71,38 @@ class SignInLoginIndexTest {
             assertTrue(
                     p.annotations("Member", "mail").contains("@Indexed(unique = true, sparse = true)"),
                     p.file("Member"));
+        }
+    }
+
+    /** Looked for before the row is written, on a create and where an update changes it: the index is for two at once. */
+    @ParameterizedTest
+    @CsvSource({
+        "layered,java,jpa",
+        "hexagonal,java,mybatis",
+        "layered,java,mongo",
+        "layered,kotlin,jpa",
+        "hexagonal,kotlin,mybatis"
+    })
+    void aTakenLoginIsRefusedBeforeTheInsert(String architecture, String language, String mode) throws Exception {
+        try (GeneratedProject p =
+                GeneratedProject.ok(architecture, language, mode, "", String.format(MEMBER, "mail", ""))) {
+            String service = p.file("MemberCoreService");
+            boolean java = "java".equals(language);
+            assertTrue(
+                    service.contains(java ? "    loginIsFree(dto.getMail());" : "    loginIsFree(dto.mail)"), service);
+            assertTrue(
+                    service.contains(
+                            java
+                                    ? "if (dto.getMail() != null && !dto.getMail().equals(entity.getMail())) loginIsFree(dto.getMail());"
+                                    : "if (dto.mail != entity.mail) loginIsFree(dto.mail)"),
+                    service);
+            assertTrue(service.contains("DuplicateKeyException(\"A Member with this mail exists already\")"), service);
+            assertTrue(service.contains("jpa".equals(mode) ? ".findAll(" : ".findAllByLogin(mail)"), service);
+        }
+        // Without a sign-in a login is as unique as the model says.
+        try (GeneratedProject p = GeneratedProject.ok(
+                architecture, language, mode, "", String.format(MEMBER, "mail", "").replace("@signin ", ""))) {
+            assertFalse(p.file("MemberCoreService").contains("loginIsFree"), p.file("MemberCoreService"));
         }
     }
 }

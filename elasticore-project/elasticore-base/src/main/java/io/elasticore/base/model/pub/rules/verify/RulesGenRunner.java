@@ -648,6 +648,7 @@ public final class RulesGenRunner {
         io.elasticore.base.util.ConsoleLog.clearKey(DeprecatedDsl.NOTICE);
         SpecFactory.applicationSignIns(-1, null);
         io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.forgetOutboxes();
+        io.elasticore.base.model.pub.rules.base.ServiceAccessRules.forgetLogins();
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.aggregateBoundaries(null);
         io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.upperCase(false);
 

@@ -23,7 +23,8 @@ class SignInTest extends Behavior {
         long id = signUp(login, "first").is(200).id("signerId");
         signIn(login, "first").is(200);
 
-        signUp(login, "second").is(409);
+        // Looked for before the row is written: a table from before it had the unique index answers the same.
+        assertThat(signUp(login, "second").is(409).text()).contains("with this login exists already");
 
         assertThat(signIn(login, "first").is(200).at("signerId").asLong()).isEqualTo(id);
         signIn(login, "second").is(401);
@@ -36,7 +37,8 @@ class SignInTest extends Behavior {
         signUp(login, "first").is(200);
         long other = signUp(login + "b", "other").is(200).id("signerId");
 
-        put(user(other), "/account/signer", of("signerId", other, "name", "Lee", "login", login)).is(409);
+        put(user(other), "/account/signer", of("signerId", other, "name", "Lee", "login", login))
+                .is(409);
 
         signIn(login, "first").is(200);
         signIn(login + "b", "other").is(200);

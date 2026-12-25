@@ -850,7 +850,11 @@ public class ServiceAccessRules implements CodeRules {
                         "    if (dto.%s() == null) dto.%s(new %s().%s());",
                         getterName(f.name()), setterName(f.name()), entity, getterName(f.name()));
         }
+        String login = e.hasMeta("signin") ? loginField(e) : null;
+        if (login != null && e.leftOutOfDto(login)) login = null;
+        if (login != null) m.stmt("loginIsFree(" + getter(kt, "dto", login) + ")");
         m.stmt("hashPasswords(dto)").end();
+        if (login != null) loginIsFree(m, e, c, kt, login);
 
         // ---- a @readonly owner: no request carries it, and the mapper does
         // not write it, so the claim above never reached the row - stored
@@ -933,6 +937,12 @@ public class ServiceAccessRules implements CodeRules {
             }
             m.add("    }");
         }
+        if (login != null) {
+            String sent = getter(kt, "dto", login);
+            String has = getter(kt, "entity", login);
+            if (kt) m.add("    if (%s != %s) loginIsFree(%s)", sent, has, sent);
+            else m.add("    if (%s != null && !%s.equals(%s)) loginIsFree(%s);", sent, sent, has, sent);
+        }
         m.stmt("hashPasswords(dto)");
         if (refreshesWithPassword(e) && pk != null && passwords.size() == 1 && !sentPasswords.isEmpty()) {
             // @signin(refresh=password): the session that changes its own password keeps going, with the new stamp.
@@ -986,6 +996,30 @@ public class ServiceAccessRules implements CodeRules {
         carriedOut(e, c, kt, dto);
 
         authenticate(e, c, kt, passwords);
+    }
+
+    /**
+     * A login is one row's: another with it is refused before it is written, with the answer the unique index gives (409).
+     * The index is for two at the same moment; a table from before it had one, whose migration waits for review, has this.
+     */
+    private static void loginIsFree(Lines m, EntitySpec e, SourceCode c, boolean kt, String login) {
+        FieldSpec field = null;
+        for (FieldSpec f : e.allFields()) if (f.name().equals(login)) field = f;
+        String type = field == null ? "String" : field.typeName();
+        String taken = "org.springframework.dao.DuplicateKeyException(\"A " + e.getName() + " with this " + login
+                + " exists already\")";
+        m.add("/** The %s names one %s: a taken one is refused. */", login, e.getName());
+        if (kt) {
+            m.add("private fun loginIsFree(%s: %s?) {", login, c.syntax().typeName(type))
+                    .add("    if (%s != null && %s.isNotEmpty()) throw %s", login, byLogin(e, c, true, login), taken)
+                    .add("}")
+                    .add("");
+            return;
+        }
+        m.add("private void loginIsFree(%s %s) {", type, login)
+                .add("    if (%s != null && !%s.isEmpty()) throw new %s;", login, byLogin(e, c, false, login), taken)
+                .add("}")
+                .add("");
     }
 
     private static void setNull(Lines m, boolean kt, String field) {
@@ -1075,6 +1109,23 @@ public class ServiceAccessRules implements CodeRules {
         return out;
     }
 
+    /** The rows of that login, as each store reads them. */
+    private static String byLogin(EntitySpec e, SourceCode c, boolean kt, String login) {
+        String query = orDefault(c.varValue("qryRef"), "repository");
+        if ("mybatis".equals(c.varValue("persistence")) || "mongo".equals(c.varValue("persistence"))) {
+            return query + ".findAllByLogin(" + login + ")";
+        }
+        String get = kt ? "r.get<Any>(\"%s\")" : "r.get(\"%s\")";
+        String same = "cb.equal(" + String.format(get, login) + ", " + login + ")";
+        // @deleted: a deleted row signs in no more (the MyBatis findAllByLogin says the same).
+        if (SoftDelete.applies(e)) {
+            same = "cb.and(" + same + ", cb.isNull(" + String.format(get, SoftDelete.field(e).name()) + "))";
+        }
+        return kt
+                ? query + ".findAll(Specification<" + e.getName() + "> { r, _, cb -> " + same + " })"
+                : query + ".findAll((Specification<" + e.getName() + ">) (r, q, cb) -> " + same + ")";
+    }
+
     /**
      * Signing in: a field marked @login and one marked @password give the
      * service authenticate(login, password) - the row, or empty. A login
@@ -1087,17 +1138,11 @@ public class ServiceAccessRules implements CodeRules {
         FieldSpec password = passwords.get(0);
         String entity = e.getName();
         String dto = entity + "DTO";
-        String query = orDefault(c.varValue("qryRef"), "repository");
         String mapper = orDefault(c.varValue("mapperName"), e.domainClassName() + "Mapper");
 
-        // @deleted: a deleted row signs in no more (the MyBatis findAllByLogin says the same).
-        FieldSpec deleted = SoftDelete.field(e);
-        boolean kept = SoftDelete.applies(e);
         StringBuilder m = new StringBuilder();
         m.append("    /** The ").append(entity).append(" this ").append(loginName).append(" and password belong to, or empty. */\n");
         if (kt) {
-            String byLogin = "cb.equal(r.get<Any>(\"" + loginName + "\"), " + loginName + ")";
-            if (kept) byLogin = "cb.and(" + byLogin + ", cb.isNull(r.get<Any>(\"" + deleted.name() + "\")))";
             m.append("    open fun authenticate(")
                     .append(loginName)
                     .append(": String?, password: String?): Optional<")
@@ -1107,16 +1152,8 @@ public class ServiceAccessRules implements CodeRules {
                     .append(loginName)
                     .append(" == null || password == null) return Optional.empty()\n")
                     .append("        val found = ")
-                    .append(query);
-            if ("mybatis".equals(c.varValue("persistence")) || "mongo".equals(c.varValue("persistence"))) {
-                m.append(".findAllByLogin(").append(loginName).append(")\n");
-            } else {
-                m.append(".findAll(Specification<")
-                        .append(entity)
-                        .append("> { r, _, cb -> ")
-                        .append(byLogin)
-                        .append(" })\n");
-            }
+                    .append(byLogin(e, c, true, loginName))
+                    .append("\n");
             m.append("        if (found.size != 1) {\n")
                     .append("            passwordHasher.hash(password)\n")
                     .append("            return Optional.empty()\n")
@@ -1131,18 +1168,7 @@ public class ServiceAccessRules implements CodeRules {
         } else {
             m.append("    public Optional<").append(dto).append("> authenticate(String ").append(loginName).append(", String password) {\n")
              .append("        if (").append(loginName).append(" == null || password == null) return Optional.empty();\n")
-             .append("        List<").append(entity).append("> found = ").append(query);
-            if ("mybatis".equals(c.varValue("persistence")) || "mongo".equals(c.varValue("persistence"))) {
-                m.append(".findAllByLogin(").append(loginName).append(");\n");
-            } else {
-                String byLogin = "cb.equal(r.get(\"" + loginName + "\"), " + loginName + ")";
-                if (kept) byLogin = "cb.and(" + byLogin + ", cb.isNull(r.get(\"" + deleted.name() + "\")))";
-                m.append(".findAll((Specification<")
-                        .append(entity)
-                        .append(">) (r, q, cb) -> ")
-                        .append(byLogin)
-                        .append(");\n");
-            }
+             .append("        List<").append(entity).append("> found = ").append(byLogin(e, c, false, loginName)).append(";\n");
             m.append("        if (found.size() != 1) {\n")
                     .append("            passwordHasher.hash(password);\n")
                     .append("            return Optional.empty();\n")
@@ -1630,6 +1656,7 @@ public class ServiceAccessRules implements CodeRules {
     @Rule(value = "access-signin-login-unique", target = "entity", order = 31)
     void uniqueLogin(EntitySpec e, FieldSpec f) {
         if (!uniqueBySignIn(e, f)) return;
+        LOGINS.put(e.getName(), f.dbColumnName() == null ? snake(f.name()) : f.dbColumnName());
         ctx(e).field(f).merge(io.elasticore.base.model.pub.rules.AnnoCode.of("jakarta.persistence.%s", "Column")
                 .valRaw("unique", "true"));
     }
@@ -1644,7 +1671,25 @@ public class ServiceAccessRules implements CodeRules {
                 || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return;
         for (FieldSpec f : e.allFields()) {
             if (!e.takesOver(f) || !uniqueBySignIn(e, f)) continue;
-            e.index(null, f.dbColumnName() == null ? snake(f.name()) : f.dbColumnName(), "true");
+            String column = f.dbColumnName() == null ? snake(f.name()) : f.dbColumnName();
+            LOGINS.put(e.getName(), column);
+            e.index(null, column, "true");
+        }
+    }
+
+    /** The column of the login of each entity of this run whose table has a unique index for the sign-in alone. */
+    private static final Map<String, String> LOGINS =
+            java.util.Collections.synchronizedMap(new LinkedHashMap<String, String>());
+
+    public static void forgetLogins() {
+        LOGINS.clear();
+    }
+
+    /** Such an index waits for review where the table has rows (DdlRun): the generated class does not say who asked for it. */
+    public static void loginsToReview(io.elasticore.base.model.pub.rules.schema.Schema schema) {
+        for (io.elasticore.base.model.pub.rules.schema.Table t : schema.tables()) {
+            String column = t.entity() == null ? null : LOGINS.get(t.entity());
+            if (column != null) t.uniqueToReview(column);
         }
     }
 

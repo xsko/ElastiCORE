@@ -80,9 +80,13 @@ public final class MyBatisTables {
         }
         for (FieldSpec f : MyBatisSql.fields(e)) {
             // The login of a sign-in, as the JPA entity says it.
-            if (f != pk && (f.unique() || ServiceAccessRules.uniqueBySignIn(e, f)) && MyBatisSql.isValue(e, f)) {
-                t.index(new Table.Index(Table.constraintName("uk_", name, MyBatisSql.springName(f.name())),
-                        Collections.singletonList(MyBatisSql.column(f)), true));
+            boolean login = ServiceAccessRules.uniqueBySignIn(e, f);
+            if (f != pk && (f.unique() || login) && MyBatisSql.isValue(e, f)) {
+                t.index(new Table.Index(
+                        Table.constraintName("uk_", name, MyBatisSql.springName(f.name())),
+                        Collections.singletonList(MyBatisSql.column(f)),
+                        true,
+                        login));
             }
             if (!MyBatisSql.isEmbedded(e, f)) continue;
             // In each place the value is embedded: by its column, which has the prefix.

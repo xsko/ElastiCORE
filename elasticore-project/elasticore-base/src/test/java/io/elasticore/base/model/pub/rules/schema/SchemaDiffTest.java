@@ -778,4 +778,25 @@ public class SchemaDiffTest {
             assertFalse(c.description.startsWith("drop index"), c.description);
         }
     }
+
+    /** An index a rule asks for, and not the model: a table with rows gets it when somebody has looked at them. */
+    @Test
+    public void anIndexARuleAsksForWaitsForReviewWhereThereAreRows() {
+        Schema before = of(Column.of("login", ColumnType.TEXT).length(20));
+        Schema after = of(Column.of("login", ColumnType.TEXT).length(20));
+        after.table("item").index(new Table.Index("uk_item_login", Collections.singletonList("login"), true));
+        SchemaDiff.Change runs = only(before, after);
+        assertTrue(runs.safe, runs.description);
+
+        after.table("item").uniqueToReview("LOGIN");
+        SchemaDiff.Change waits = only(before, after);
+        assertTrue(!waits.safe && waits.description.contains("uk_item_login"), waits.description);
+        String sql = SchemaDiff.render(Collections.singletonList(waits), Database.H2, 0, "Changes");
+        assertTrue(sql.contains("\n-- SELECT login FROM item GROUP BY login HAVING COUNT(login) > 1;\n"), sql);
+        assertTrue(sql.contains("\n-- CREATE UNIQUE INDEX uk_item_login ON item (login);"), sql);
+        assertTrue(!sql.contains("\nCREATE"), sql);
+
+        // A new table has it from the start.
+        for (SchemaDiff.Change c : SchemaDiff.between(new Schema(), after)) assertTrue(c.safe, c.description);
+    }
 }

@@ -2661,8 +2661,8 @@ role included - until it expires. Say @signin(refresh=request) to end it with it
   the request chooses ...` DSL 경고를 냅니다. 키를 생성되게 해도 됩니다.
 - **로그인은 유일.** 엔티티 줄에 `@signin` 이 있으면 `@login` 컬럼에 `unique = true` 가 붙습니다 - 위 조건에 걸려 로그인
   API 를 만들지 않을 때도 붙어서, `@access` 를 고쳐도 테이블은 바뀌지 않습니다 (이미 `@unique` 이거나, 키이거나,
-  그 컬럼 하나만의 unique `@Index` 가 있으면 그대로). 이미 있는 로그인으로 가입하거나 로그인을 바꾸면 다른 제약 위반처럼
-  409 입니다. 같은 로그인이 두 행이면 `authenticate` 가 둘 다 거절하므로, 남의 로그인으로 행을 만들어 그 사람을 못 들어오게
+  그 컬럼 하나만의 unique `@Index` 가 있으면 그대로). 이미 있는 로그인으로 가입하거나 그런 로그인으로 바꾸면 409 입니다.
+  3.1.0 부터 서비스가 저장하기 전에 먼저 찾아보므로, 제약이 없는 테이블에서도 같습니다. 같은 로그인이 두 행이면 `authenticate` 가 둘 다 거절하므로, 남의 로그인으로 행을 만들어 그 사람을 못 들어오게
   하는 일을 DB 가 막습니다. 이미 운영 중인 DB 는 마이그레이션으로 unique 제약을 더합니다 (중복이 있으면 먼저 정리).
   MyBatis 는 DDL 에, MongoDB 는 문서에 유일 인덱스가 있습니다(`spring.data.mongodb.auto-index-creation=true` 로 만듦). 둘 다 3.1.0 부터입니다.
 - **애플리케이션에 `@signin` 엔티티는 하나만.** 세션은 맨 키만 들고 있어, 둘이면 판매자 7 이 고객 7 로 읽힙니다. 한 번의

@@ -846,6 +846,7 @@ final class DdlRun {
         }
 
         String version = version();
+        io.elasticore.base.model.pub.rules.base.ServiceAccessRules.loginsToReview(schema);
         List<SchemaDiff.Change> changes = SchemaDiff.between(cased(state), cased(schema));
         Map<File, String> planned = new LinkedHashMap<File, String>();
         for (Database db : g.databases) {

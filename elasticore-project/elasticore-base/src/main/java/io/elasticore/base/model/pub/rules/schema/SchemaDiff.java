@@ -41,6 +41,14 @@ public final class SchemaDiff {
             this.safe = safe;
         }
 
+        /** The same change, waiting for review on every database. */
+        Change(Change of, String why) {
+            this(of.description + why, false);
+            sql.putAll(of.sql);
+            notes.addAll(of.notes);
+            only.addAll(of.only);
+        }
+
         void reviewOn(Database db) {
             reviewOn.add(db);
         }
@@ -201,6 +209,7 @@ public final class SchemaDiff {
             for (Table.Index i : t.indexes()) {
                 if (old.indexes().contains(i)) continue;
                 Change c = createIndex(t, i, takenOverOn(before, i.name), before);
+                if (i.toReview) c = new Change(c, " - rows that share a value make it fail: look first");
                 if (i.unique && !uniqueBy(old, i.columns)) {
                     String key = String.join(", ", i.columns);
                     c.notes.add("It fails where rows share a value. These are the ones to look at first:");
@@ -925,6 +934,7 @@ public final class SchemaDiff {
             sb.append("-- ---- to review ----------------------------------------------------------\n\n");
             for (Change c : review) {
                 sb.append("-- ").append(c.description).append("\n");
+                for (String note : c.notes) sb.append("-- ").append(note).append("\n");
                 for (String s : c.sql(db)) {
                     for (String line : s.split("\n")) sb.append("-- ").append(line).append("\n");
                     sb.setLength(sb.length() - 1);

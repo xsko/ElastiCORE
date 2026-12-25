@@ -508,11 +508,14 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`). 같은 키를 가진 두 번째 행은 409 로 답합니다. 다음 마이그레이션이 이
   인덱스를 만들며, 두 행이 키를 함께 쓰고 있으면 실패합니다. 먼저 확인하세요: `SELECT vip_profile_profile_id FROM customer GROUP BY
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. 여러 행이 함께 가리키는 관계는 `@ManyToOne` 입니다.
-- MyBatis: DDL 이 `@signin` 엔티티의 `@login` 컬럼을 JPA 처럼 유일하게 만듭니다
-  (`CREATE UNIQUE INDEX uk_customer_login ...`). 이미 쓰는 로그인 값에는 409 로 답합니다. 다음 마이그레이션이 인덱스를 만들고, 두 행이
-  같은 값을 가지면 실패합니다 - 먼저 보십시오: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`. 마이그레이션에도
-  인덱스 위에 주석으로 있습니다. 겹치는 행마다 다른 로그인 값을 주거나, 아무도 쓰지 않는 행을 지우십시오. MongoDB: 문서에 유일
-  인덱스가 붙고 `spring.data.mongodb.auto-index-creation=true` 일 때 만들어집니다. 아니면 직접 만드십시오.
+- 이미 있는 로그인 값으로 가입하거나 그런 값으로 수정하면, 저장하기 전에 409(`already-exists`)로 답합니다. 모든 저장소에서 같습니다.
+  동시에 들어온 두 요청을 막는 유일 인덱스는 MyBatis(`CREATE UNIQUE INDEX uk_customer_login ...`)와 `@abstract` 클래스의 `@login` 에
+  새로 생겼습니다. 새 테이블에는 바로 만들고, 이미 있는 테이블이면 다음 마이그레이션에 검토용 주석으로 들어갑니다: 두 행이 같은 로그인
+  값을 가지면 실패하기 때문입니다. 먼저 보십시오: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`. 두 행이 가진
+  로그인 값으로는 아무도 로그인하지 못합니다: 둘 다 401 입니다. 어느 행이 본인의 것인지 확인하고(먼저 만든 행, 주문이 있는 행), 다른
+  행에는 다른 로그인 값을 주거나 지운 뒤, 주석을 푸십시오. 직접 `@unique` 를 붙인 로그인 필드의 인덱스는 다른 필드처럼 바로 실행됩니다.
+  MongoDB: 문서에 인덱스가 붙고, `spring.data.mongodb.auto-index-creation=true` 이면서 같은 로그인 값을 가진 문서가 둘 이상 없을 때
+  만들어집니다. 아니면 직접 만드십시오.
 - 다른 루트로 가는 관계의 `@editable` 과 `@behavior` 가, `ddd` 와 `hexagonal` 에서 그 관계를 보관하는 식별자에도 적용됩니다:
   `@editable` 이면 `PUT` 이 `buyerId` 를 바꾸고(전에는 거절했습니다), `@behavior` 면 생성을 포함한 어떤 요청도 넣지 못합니다.
 - 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
