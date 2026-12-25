@@ -2483,6 +2483,37 @@ public final class SpecFactory {
         return spec;
     }
 
+    /**
+     * Makes domains whose Q is one file name each other's entities in it.
+     *
+     * @param domains in the order the Q names them; an entity of one name is in one of them only
+     */
+    static void shareQuery(String queryPackage, java.util.List<io.elasticore.base.model.pub.rules.DomainSpec> domains) {
+        // By the simple name: an entity the Q names comes before a type of another domain with its name.
+        java.util.Map<String, String> imports = new java.util.TreeMap<String, String>();
+        for (io.elasticore.base.model.pub.rules.DomainSpec d : domains) {
+            for (io.elasticore.base.model.pub.rules.EntitySpec e : d.entities()) {
+                if (!e.isMappedSuperclass()) imports.put(e.getName(), d.pkg("entity") + "." + e.getName());
+            }
+        }
+        for (io.elasticore.base.model.pub.rules.DomainSpec d : domains) {
+            for (io.elasticore.base.model.pub.rules.EntitySpec e : d.entities()) {
+                if (e.isMappedSuperclass()) continue;
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : e.allFields()) {
+                    String type = f.isBaseType() ? null : f.coreItemType();
+                    String whole = type == null || type.isEmpty() ? null : fqcnAcrossDomains(type);
+                    if (whole != null) imports.putIfAbsent(type, whole);
+                }
+            }
+        }
+        java.util.List<String> others = new java.util.ArrayList<String>();
+        for (String whole : imports.values()) {
+            if (!whole.equals(queryPackage + whole.substring(whole.lastIndexOf('.')))) others.add(whole);
+        }
+        java.util.Collections.sort(others);
+        for (io.elasticore.base.model.pub.rules.DomainSpec d : domains) d.queryDomains(domains, others);
+    }
+
     /** Whether a DTO of the domain names the views: its own @jsonview is enough, with none on an entity. */
     private static boolean dtoDeclaresViews(ECoreModel model) {
         if (model.getDataTransferModels() == null) return false;

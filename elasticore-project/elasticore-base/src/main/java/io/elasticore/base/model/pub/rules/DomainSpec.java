@@ -180,6 +180,56 @@ public final class DomainSpec {
         return foreignEntityPackages.get(entityName);
     }
 
+    private String queryPackage;
+    private List<DomainSpec> queryDomains = java.util.Collections.singletonList(this);
+    private List<String> queryImports = java.util.Collections.emptyList();
+
+    /** The package its Q class goes into; null in the code 2.x generates, which asks the entity package. */
+    public DomainSpec queryPackage(String packageName) {
+        this.queryPackage = packageName;
+        return this;
+    }
+
+    public String queryPackage() {
+        return queryPackage;
+    }
+
+    /**
+     * The domains whose Q is this one's file: they share the package, and one class names the entities of all of them.
+     *
+     * @param imports the types it names of other packages, whole
+     */
+    public DomainSpec queryDomains(List<DomainSpec> domains, List<String> imports) {
+        this.queryDomains = domains;
+        this.queryImports = imports;
+        return this;
+    }
+
+    /** The domains whose entities its Q names, in the order it names them: itself, where it shares none. */
+    public List<DomainSpec> queryDomains() {
+        return queryDomains;
+    }
+
+    public List<String> queryImports() {
+        return queryImports;
+    }
+
+    /** Whether its Q names the entities of several domains. */
+    public boolean sharesQuery() {
+        return queryDomains.size() > 1;
+    }
+
+    /** The package of an entity a shared Q names, whichever of the domains has it; null for any other type. */
+    public String sharedQueryEntity(String entityName) {
+        if (!sharesQuery()) return null;
+        for (DomainSpec d : queryDomains) {
+            for (EntitySpec e : d.entities) {
+                if (!e.isMappedSuperclass() && e.getName().equals(entityName)) return d.pkg("entity");
+            }
+        }
+        return null;
+    }
+
     private String customPageableInterface;
     private String customSortableInterface;
 

@@ -12,7 +12,8 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 /**
  * The Q class, ported from the second artifact EntitySrcFilePublisher emits.
  *
- * One class per domain, holding a nested type per entity that names the
+ * One class per domain - or per package, where domains share it (DomainSpec.queryDomains) -
+ * holding a nested type per entity that names the
  * entity's fields: each field offers the metadata a Specification is built
  * from, its own name as a constant, and - for a relation - a way to carry on
  * into the entity it points at.
@@ -61,9 +62,10 @@ public class QBaseRules implements CodeRules {
     void vars(DomainSpec d) {
         SourceCode c = ctx(d);
 
-        for (EntitySpec e : d.entities()) {
-            if (e.isMappedSuperclass()) continue;
-            entityMeta(c, d, e);
+        for (DomainSpec of : d.queryDomains()) {
+            for (EntitySpec e : of.entities()) {
+                if (!e.isMappedSuperclass()) entityMeta(c, of, e);
+            }
         }
 
         if (!c.hasVarLines(MEMBERS)) {
@@ -71,9 +73,29 @@ public class QBaseRules implements CodeRules {
             return;
         }
 
-        c.var("packageName", d.pkg("entity"));
+        header(c, d);
+    }
 
-        if (!d.qImports().isEmpty()) c.varLines("importList", d.qImports());
+    /** The package and the imports, in either language. */
+    public static void header(SourceCode c, DomainSpec d) {
+        c.var("packageName", d.sharesQuery() ? d.queryPackage() : d.pkg("entity"));
+        java.util.List<String> imports = d.sharesQuery() ? d.queryImports() : d.qImports();
+        if (!imports.isEmpty()) c.varLines("importList", imports);
+    }
+
+    /**
+     * What stands before the nested type a relation goes on into: nothing in the same Q, else the package of the other
+     * domain's. Null for a type no Q names, and for an entity whose Q is a class of the same full name in another
+     * module: from here that name is this class (RulesGenRunner says so).
+     */
+    public static String qualifier(DomainSpec d, EntitySpec e, String type, boolean compatible) {
+        if (d.sharedQueryEntity(type) != null) return "";
+        if (e.isKnownEntity(type)) {
+            String prefix = d.qPackageOf(type);
+            return prefix == null || prefix.isEmpty() ? "" : prefix + ".Q.";
+        }
+        String pkg = foreignQueryPackage(type, compatible);
+        return pkg == null || pkg.equals(d.queryPackage()) ? null : pkg + ".Q.";
     }
 
     /** The nested type that names one entity's fields. */
@@ -155,14 +177,7 @@ public class QBaseRules implements CodeRules {
             // One in another domain is reached through that domain's Q, since
             // an unqualified name would resolve to this one. The entity
             // resolves across every loaded domain, as 2.x resolves it.
-            String qualifier = null;
-            if (e.isKnownEntity(type)) {
-                String prefix = d.qPackageOf(type);
-                qualifier = (prefix == null || prefix.isEmpty()) ? "" : String.format("%s.Q.", prefix);
-            } else {
-                String pkg = foreignQueryPackage(type, c.compatible());
-                if (pkg != null) qualifier = String.format("%s.Q.", pkg);
-            }
+            String qualifier = qualifier(d, e, type, c.compatible());
             if (qualifier != null) {
                 c.varLine(MEMBERS, "    public final %s$%s<T> %s() {return new %s$%s(get%s());}",
                         qualifier, type, name, qualifier, type, capital);

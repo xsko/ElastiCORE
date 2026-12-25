@@ -373,6 +373,15 @@ public class Q {
 }
 ```
 
+**One `Q` for a package.** The domains of a module whose entities are in one package (with `mapping: xml`, whose `persistence` is one
+package) share a `Q`. It names the entities of all of them, also when `-Pdomain` generates one, and a relation goes on from an entity
+of the one domain to one of the other: `Q.Member.ticket().title(Op.EQ, "a")`. Domains with packages of their own have a `Q` each.
+
+- Two modules with one such package have a `Q` each, of one full name: in one application one hides the other. A relation from the one
+  module's entity to the other's has no method in `Q` to go on with, and a DSL warning names it. Give one of the two domains a
+  package of its own (`namespace: entity:`, with `mapping: xml` `persistence:`).
+- A build without a module whose entities go into the package leaves its `Q` as it was, and says so (`elasticore-env-guide.md` 12.6).
+
 ---
 
 ## 5. FieldInfo class

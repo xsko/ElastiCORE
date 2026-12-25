@@ -34,12 +34,12 @@ public class KotlinQRules implements CodeRules {
     void vars(DomainSpec d) {
         SourceCode c = ctx(d);
         c.requireSyntax(Syntax.KOTLIN, "kt-q-vars");
-        c.var("packageName", d.pkg("entity"));
-        if (!d.qImports().isEmpty()) c.varLines("importList", d.qImports());
+        QBaseRules.header(c, d);
 
-        for (EntitySpec e : d.entities()) {
-            if (e.isMappedSuperclass()) continue;
-            entityMeta(c, d, e);
+        for (DomainSpec of : d.queryDomains()) {
+            for (EntitySpec e : of.entities()) {
+                if (!e.isMappedSuperclass()) entityMeta(c, of, e);
+            }
         }
         if (!c.hasVarLines(MEMBERS)) c.dontMake();
     }
@@ -113,14 +113,7 @@ public class KotlinQRules implements CodeRules {
         // Only a single relation can be carried on into; a collection has no
         // one row to continue from.
         if (!f.isList()) {
-            String qualifier = null;
-            if (e.isKnownEntity(type)) {
-                String prefix = d.qPackageOf(type);
-                qualifier = (prefix == null || prefix.isEmpty()) ? "" : String.format("%s.Q.", prefix);
-            } else {
-                String pkg = QBaseRules.foreignQueryPackage(type, false);
-                if (pkg != null) qualifier = String.format("%s.Q.", pkg);
-            }
+            String qualifier = QBaseRules.qualifier(d, e, type, false);
             if (qualifier != null) {
                 c.varLine(MEMBERS, "    fun %s(): %sQ%s<T> = %sQ%s(get%s())",
                         name, qualifier, type, qualifier, type, capital);
@@ -144,13 +137,15 @@ public class KotlinQRules implements CodeRules {
      * because its type and value namespaces are separate.
      */
     private String entityLiteral(DomainSpec d, String entityName) {
-        String pkg = d.pkg("entity");
+        String shared = d.sharedQueryEntity(entityName);
+        String pkg = shared != null ? shared : d.pkg("entity");
         return classLiteral((pkg == null || pkg.isEmpty())
                 ? entityName : String.format("%s.%s", pkg, entityName));
     }
 
     /** The item type of a field, qualified when it is an entity this Q names. */
     private String itemLiteral(DomainSpec d, EntitySpec e, String type) {
+        if (d.sharedQueryEntity(type) != null) return entityLiteral(d, type);
         if (e.isKnownEntity(type)) {
             String prefix = d.qPackageOf(type);
             if (prefix == null || prefix.isEmpty()) return entityLiteral(d, type);

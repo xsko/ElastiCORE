@@ -1235,6 +1235,7 @@ public final class RulesGenRunner {
         // before anything is written: a type taken across a boundary nobody
         // opened is the model's problem, said once for the whole project.
         ContextMap contextMap = ContextMap.of(loader, name -> runner.leftOut().hasDomain(name));
+        runner.crossing = contextMap.references();
         for (String w : contextMap.warnings()) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
         for (String w : io.elasticore.base.model.loader.DslLocations.oneNameInTwoModules()) {
             io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
@@ -1345,6 +1346,10 @@ public final class RulesGenRunner {
         // Before a class is written: the ones there say how the keys of the rows are kept.
         if (!typescript && captured == null) {
             runner.keptByNumber = EnumKeys.keptByNumber(allModels, runner.enumCodes, runner::projectSources);
+        }
+        for (String key : loader.contexts().keySet()) {
+            if (domainFilter == null || domainFilter.contains(loader.domainDirNameOf(key)))
+                runner.toGenerate.addAll(loader.modelsOf(key));
         }
         for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
             String domainDirName = loader.domainDirNameOf(en.getKey());
@@ -2651,6 +2656,7 @@ public final class RulesGenRunner {
         io.elasticore.base.model.pub.rules.ErrorCatalog.begin();
 
         for (ECoreModel model : models) {
+            toGenerate.remove(model);
             if (!generatedModels.add(model)) continue;
             packageModuleMap = model.getNamespaceModuleRedirectMap();
             workOn(model);
@@ -2720,6 +2726,7 @@ public final class RulesGenRunner {
                 SpecFactory.collectEntityImports(spec, entity, model);
                 specs.add(spec);
                 generateEntityArtifacts(entity, spec, model);
+                if (!typescript) classOf.put(entityFile(model, spec), model);
             }
             warnWithoutControl(model);
 
@@ -3593,7 +3600,7 @@ public final class RulesGenRunner {
         markMyBatisResourceDirs(model);
         // Q is the JPA Criteria's metadata; a MyBatis domain has none.
         if (persistence() == RulesConfig.Persistence.MONGO) emitMongoRepositories(specs);
-        else if (!mybatis) emitDomain(domain, "Q", ArtifactTarget.java(queryPackage(model), "Q"), "jpa-q");
+        else if (!mybatis) emitQuery(domain, model, "jpa-q");
         else emitMyBatisMappers(domain, model, specs);
 
         // The domain's mapper, in 2.x emission order: the forward mappings
@@ -4708,7 +4715,7 @@ public final class RulesGenRunner {
             markMyBatisResourceDirs(model);
             emitMyBatisMappers(domain, model, specs);
         } else {
-            emitDomain(domain, "Q", target(queryPackage(model), "Q"), "jpa-q-kt");
+            emitQuery(domain, model, "jpa-q-kt");
         }
         assembleMapper(domain, model);
         emitDomain(domain, "repositoryHelper",
@@ -7075,10 +7082,243 @@ public final class RulesGenRunner {
         int at = content.indexOf(from);
         if (at < 0) return content;
         String imports = "\n\nimport " + entityPkg + ".*" + semi;
-        String enumPkg = currentModel.getNamespace("enumeration");
+        // A package nothing is written into is an error of both compilers.
+        boolean enums = currentModel.getEnumModels() != null
+                && currentModel.getEnumModels().getItems().size() > 0;
+        String enumPkg = enums ? currentModel.getNamespace("enumeration") : null;
         if (enumPkg != null && !enumPkg.equals(entityPkg)) imports += "\nimport " + enumPkg + ".*" + semi;
         return content.substring(0, at) + "package " + out.packageName() + semi + imports
                 + content.substring(at + from.length());
+    }
+
+    // ---- one Q for the domains that share its package ----------------------------------------
+
+    @SuppressWarnings("ReferenceEquality") // two modules may each have a domain of one name
+    private static boolean same(ECoreModel one, ECoreModel other) {
+        return one == other;
+    }
+
+    /** The types the domains take from each other, and where. */
+    private List<ContextMap.Reference> crossing = java.util.Collections.emptyList();
+
+    /** The domains of this run that are not generated yet. */
+    private final java.util.Set<ECoreModel> toGenerate =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
+
+    /**
+     * The file of each entity's class, and the domain this run wrote it for last. Two domains that both have a Customer
+     * in one package write one file, and that domain's is what is left of it.
+     */
+    private final Map<String, ECoreModel> classOf = new java.util.HashMap<String, ECoreModel>();
+
+    /** The names of Q this run has said something of two modules about. */
+    private final java.util.Set<String> queriesSaid = new java.util.HashSet<String>();
+
+    /** What the generator answers while it is at another domain. */
+    private <T> T at(ECoreModel model, java.util.function.Supplier<T> question) {
+        ECoreModel savedModel = currentModel;
+        Map<String, String> savedModules = packageModuleMap;
+        String savedRoot = domainRoot;
+        currentModel = model;
+        packageModuleMap = model.getNamespaceModuleRedirectMap();
+        domainRoot = placeOf.containsKey(model) ? placeOf.get(model)[1] : domainRoot;
+        try {
+            return question.get();
+        } finally {
+            currentModel = savedModel;
+            packageModuleMap = savedModules;
+            domainRoot = savedRoot;
+        }
+    }
+
+    private String fileOf(ArtifactTarget out) {
+        return canonical(new File(rootFor(out) + "/" + out.relativePath())).getPath();
+    }
+
+    private String entityFile(ECoreModel model, EntitySpec spec) {
+        return at(model, () -> fileOf(target(model.getNamespace("entity"), entityClassName(spec))));
+    }
+
+    private String domainOf(ECoreModel model) {
+        String key = placeOf.containsKey(model) ? placeOf.get(model)[0] : model.getInternalDomainName();
+        return key.substring(key.lastIndexOf('/') + 1);
+    }
+
+    /** The entities of a domain as its Q names them; none where it has no Q: over MyBatis, over MongoDB, without a table. */
+    private List<EntitySpec> queried(ECoreModel model) {
+        return at(model, () -> {
+            List<EntitySpec> out = new ArrayList<EntitySpec>();
+            if (persistence() != RulesConfig.Persistence.JPA || model.getEntityModels() == null) return out;
+            ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
+            for (int i = 0; i < entities.size(); i++) {
+                EntitySpec spec = entitySpec(entities.get(i), domainOf(model), model, runModels);
+                if (!spec.isMappedSuperclass()) out.add(spec);
+            }
+            return out;
+        });
+    }
+
+    /**
+     * The Q of a domain. Domains of one module whose Q is one file get one text, made of the models of all of them in
+     * their order, so it is the same whichever of them this run generates; the last of those writes it, when the class of
+     * every entity is there.
+     */
+    private void emitQuery(io.elasticore.base.model.pub.rules.DomainSpec domain, ECoreModel model, String ruleSet) {
+        ArtifactTarget out = target(queryPackage(model), "Q");
+        if (!v3 && !kotlin) {
+            emitDomain(domain, "Q", out, ruleSet);
+            return;
+        }
+        String label = String.format("    %-12s %s", "Q", out.relativePath());
+        String file = fileOf(out);
+        List<ECoreModel> sharing = new ArrayList<ECoreModel>();
+        java.util.IdentityHashMap<ECoreModel, List<EntitySpec>> entities =
+                new java.util.IdentityHashMap<ECoreModel, List<EntitySpec>>();
+        List<ECoreModel> elsewhere = new ArrayList<ECoreModel>();
+        for (ECoreModel m : runModels) {
+            ArtifactTarget its = m == null ? null : at(m, () -> target(queryPackage(m), "Q"));
+            if (its == null || !out.relativePath().equals(its.relativePath())) continue;
+            List<EntitySpec> specs = queried(m);
+            if (specs.isEmpty()) continue;
+            boolean here = file.equals(at(m, () -> fileOf(its)));
+            (here ? sharing : elsewhere).add(m);
+            entities.put(m, specs);
+        }
+        if (!elsewhere.isEmpty() && !sharing.isEmpty()) {
+            sayOneQueryInTwoModules(out, model, entities.get(model), sharing, elsewhere);
+        }
+        for (ECoreModel m : sharing) {
+            if (!toGenerate.contains(m)) continue;
+            skipped++;
+            System.out.println(label + "  SKIP(written with " + domainOf(m) + ", which shares it)");
+            return;
+        }
+        if (notWrittenTo(out) == null && new File(file).isFile() && leftOut().writesQuery(relative(new File(file)))) {
+            leftWhole.add(relative(new File(file)) + " (without what changed in " + domainOf(model) + ")");
+            skipped++;
+            System.out.println(label + "  SKIP(names entities of a module that is not among this run's)");
+            return;
+        }
+        domain.queryPackage(out.packageName());
+        if (sharing.size() > 1) domain = shared(out, model, sharing, entities);
+        emitDomain(domain, "Q", out, ruleSet);
+    }
+
+    private io.elasticore.base.model.pub.rules.DomainSpec shared(
+            ArtifactTarget out,
+            ECoreModel model,
+            List<ECoreModel> sharing,
+            java.util.IdentityHashMap<ECoreModel, List<EntitySpec>> entities) {
+        Map<String, List<ECoreModel>> having = new java.util.HashMap<String, List<ECoreModel>>();
+        for (ECoreModel m : sharing) {
+            for (EntitySpec e : entities.get(m)) {
+                having.computeIfAbsent(e.getName(), k -> new ArrayList<ECoreModel>())
+                        .add(m);
+            }
+        }
+        List<io.elasticore.base.model.pub.rules.DomainSpec> domains =
+                new ArrayList<io.elasticore.base.model.pub.rules.DomainSpec>();
+        io.elasticore.base.model.pub.rules.DomainSpec own = null;
+        for (ECoreModel m : sharing) {
+            List<EntitySpec> named = new ArrayList<EntitySpec>();
+            for (EntitySpec e : entities.get(m)) {
+                List<ECoreModel> of = having.get(e.getName());
+                if (of.size() == 1 || same(leftOf(e.getName(), of, entities), m)) named.add(e);
+            }
+            io.elasticore.base.model.pub.rules.DomainSpec d = SpecFactory.fromDomain(domainOf(m), m, named);
+            domains.add(d.queryPackage(out.packageName()));
+            if (same(m, model)) own = d;
+        }
+        SpecFactory.shareQuery(out.packageName(), domains);
+        return own;
+    }
+
+    /**
+     * Of domains that each have an entity of one name, the one whose class is on disk: the last this run wrote the file
+     * for (classOf). Where it generates none of them, the file is of an earlier run, and says it by its fields.
+     */
+    private ECoreModel leftOf(
+            String name, List<ECoreModel> of, java.util.IdentityHashMap<ECoreModel, List<EntitySpec>> entities) {
+        ECoreModel left = null;
+        ECoreModel read = null;
+        for (ECoreModel m : of) {
+            for (EntitySpec e : entities.get(m)) {
+                if (!e.getName().equals(name)) continue;
+                if (same(classOf.get(entityFile(m, e)), m)) left = m;
+                String text = at(m, () -> entityOnDisk(m, entityClassName(e)));
+                boolean its = text != null;
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+                    its = its
+                            && java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(f.name()) + "\\b")
+                                    .matcher(text)
+                                    .find();
+                }
+                if (its) read = m;
+            }
+        }
+        return left != null ? left : read != null ? read : of.get(of.size() - 1);
+    }
+
+    /**
+     * Two modules whose Q has one full name. A domain that takes a type of the other's has both on its class path, where
+     * the one hides the other: a DSL warning. Without such a type they may be two applications, and it is a note.
+     */
+    private void sayOneQueryInTwoModules(
+            ArtifactTarget out,
+            ECoreModel model,
+            List<EntitySpec> specs,
+            List<ECoreModel> sharing,
+            List<ECoreModel> elsewhere) {
+        String name = out.packageName() + ".Q";
+        String write = xmlMapping() ? "namespace: persistence:" : "namespace: entity:";
+        boolean taken = false;
+        for (ECoreModel other : elsewhere) {
+            boolean said = false;
+            for (ContextMap.Reference r : crossing) {
+                boolean from = r.from().equals(domainOf(model)) && r.to().equals(domainOf(other));
+                for (ECoreModel m : sharing) {
+                    taken |= (r.from().equals(domainOf(m)) && r.to().equals(domainOf(other)))
+                            || (r.from().equals(domainOf(other)) && r.to().equals(domainOf(m)));
+                }
+                if (!from) continue;
+                String method = specs == null ? null : navigation(specs, r);
+                if (method == null && said) continue;
+                said = true;
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce("[" + model.getInternalDomainName() + "] "
+                        + r.where() + ": " + r.type() + " is of the domain " + domainOf(other) + " in the module "
+                        + moduleNameOf(other) + ", and the Q of both domains is " + name
+                        + ": one class name in two modules, where one hides the other. "
+                        + (method == null ? "" : "Q is written without " + method + "() of it. ") + "Write " + write
+                        + " with a package of its own in the env.yml of one of them");
+            }
+        }
+        if (taken || !queriesSaid.add(name)) return;
+        java.util.Set<String> modules = new java.util.LinkedHashSet<String>();
+        for (ECoreModel m : runModels) {
+            if (sharing.contains(m) || elsewhere.contains(m)) modules.add(moduleNameOf(m) + " (" + domainOf(m) + ")");
+        }
+        notes.add("[elcore3] " + name + " is written in the modules " + String.join(", ", modules)
+                + ": if these modules run as one application, one of them hides the other - write " + write
+                + " with a package of its own in the env.yml of one domain");
+    }
+
+    /** The method of Q that would go on into the entity: ticket, of Member.ticket; null where there is none. */
+    private static String navigation(List<EntitySpec> specs, ContextMap.Reference r) {
+        for (EntitySpec e : specs) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+                if (!r.where().equals(e.getName() + "." + f.name()) || f.isList()) continue;
+                return io.elasticore.base.model.pub.rules.base.QBaseRules.foreignQueryPackage(r.type(), false) == null
+                        ? null
+                        : f.name();
+            }
+        }
+        return null;
+    }
+
+    private String moduleNameOf(ECoreModel model) {
+        String root = placeOf.get(model)[1];
+        String module = moduleOf(root);
+        return module == null || module.isEmpty() ? new File(root).getName() : module.replaceFirst("/$", "");
     }
 
     /** A class of the domain model package: the entity or the enumeration namespace. */

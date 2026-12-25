@@ -1,0 +1,22 @@
+### Bug Fixes (3.0 code over JPA - the `Q` class)
+
+#### Domains whose entities are in one package have one `Q`, with the entities of all of them
+- Why: each domain wrote `Q` for itself, to the same file, and the last one's was left. The other domains' entities were not in it, a relation between entities of the two did not compile (`Q.java: cannot find
+  symbol`), every build wrote the file twice again, and `elcoreValidate` right after a build ended with 1 (`stale: Q.java`).
+- Now the domains of a module whose `Q` is one file (one entity package; with `mapping: xml` one persistence package) get one text, in Java and Kotlin: the entities of all of them, the same whichever domain
+  `-Pdomain` names. A relation goes on from one domain's entity to the other's: `Q.Member.ticket().title(Op.EQ, "a")`.
+- Two domains with an entity of one name in one package write one class, and the last is left. `Q` names the fields of that one.
+- A build that is not told of a module whose entities go into the package leaves `Q` as it was, and says so.
+- Two modules with one such package each have a `Q`, of one full name. Where an entity of the one refers to an entity of the other, the project did not compile. Now it does: `Q` has no method for that relation, and a
+  DSL warning names the relation, the method and the namespace to change. Without a type of the other's the build prints a note, which `-Pstrict` does not count: two applications may share a package name.
+- **When upgrading**: a project whose domains have packages of their own gets the same `Q` files. In one that shares a package the next build adds the entities that were missing.
+- The 2.x generator and the 2.x-compatible output are as they were.
+- Checked: `SharedQueryClassTest`, `MovedDomainTest` (its two runs that had to allow a file written twice no longer do).
+- Files: `RulesGenRunner`, `SpecFactory`, `DomainSpec`, `QBaseRules`, `KotlinQRules`, `LeftOutModules`; dev guide.
+
+#### `mapping: xml`: `Q` of a domain without an enumeration compiles
+- Why: with an entity package that is not the enumerations', `Q` imported the enumerations' package whether or not the domain has one: `Q.java: package com.acme.crm.code does not exist`. The samples' own domain without an
+  enumeration had that import too.
+- Now it is imported where the domain writes an enumeration into it. No other `import x.*` names a package that may be empty: 33 domains without enumerations, DTOs or value objects, in each combination
+  of JPA, MyBatis and MongoDB, Java and Kotlin, layered, ddd and hexagonal, compile but for this one.
+- **When upgrading**: such a project did not compile. One with an enumeration in each domain gets the same files.

@@ -259,6 +259,17 @@ public final class LeftOutModules {
             return above && itsName;
         }
 
+        /** Whether a Q the run writes names its entities too: its namespace names the module and the package of it. */
+        boolean writesQuery(String path) {
+            if (env == null || env.getNsMap() == null || !wroteElsewhere(path, "")) return false;
+            if (RulesConfig.persistenceOfMode(config("mode")) != RulesConfig.Persistence.JPA) return false;
+            String persistence = env.getNsMap().get("persistence");
+            String pkg = !"xml".equalsIgnoreCase(config("mapping"))
+                    ? env.getNsMap().get("entity")
+                    : persistence != null ? persistence : env.getNsMap().get("repository");
+            return packageOf(path.substring(("/" + path).indexOf("/src/")), "").equals(pkg);
+        }
+
         private boolean inItsPackages(String pkg) {
             for (String ns : env.getNsMap().values()) {
                 if (ns != null && (pkg.equals(ns) || pkg.startsWith(ns + "."))) return true;
@@ -355,6 +366,14 @@ public final class LeftOutModules {
                 boolean unknown = d.env == null || d.env.getNsMap() == null;
                 if (m.holds(path) ? unknown || d.inItsPackages(pkg) : d.wroteElsewhere(path, "")) return true;
             }
+        }
+        return false;
+    }
+
+    /** Whether the Q the run would write has the entities of one of their domains in it. */
+    boolean writesQuery(String path) {
+        for (Module m : modules()) {
+            for (Domain d : m.domains) if (d.writesQuery(path)) return left(m);
         }
         return false;
     }
