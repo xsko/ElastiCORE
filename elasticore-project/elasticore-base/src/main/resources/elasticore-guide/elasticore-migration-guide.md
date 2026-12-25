@@ -475,6 +475,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   out of the query, and out of a row you read and send back.
 - A reference in a value object (`home.clerk`) is answered with its key and plain fields where the DTO holds the value itself (ddd, hexagonal, MongoDB).
   Look at the screens that read other fields of it; the annotation guide (`@embeddable`) says which are plain, and where to put the reference for more.
+- A reference in a value object to a row that is not there, in ddd and hexagonal: 404 with the code `reference.Store.home.clerk`. 3.0 looked none up: over JPA the
+  answer was a 409 or a 500. An update sends the whole value, so one that points at a row deleted since is refused too, as for a reference of the entity.
 - A list of references in a value object (`helpers: List<Clerk> @ManyToMany`) over JPA: the next migration creates its join table, which the project DDL did not
   have. Where Hibernate made that table, take the statement out of the migration.
 - A list in a value object that an entity has twice (`home`, `work`), over JPA: each place has a table of its own, `store_home_helpers` and `store_work_helpers`, and the

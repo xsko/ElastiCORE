@@ -1,0 +1,135 @@
+package io.elasticore.base.model.pub.rules;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A reference a value object of an entity holds, {@code home.cell} of a Store: the values on the way to it, the class of
+ * the row it names and the row's key. A rule writes from it what reads the reference in an entity at hand.
+ */
+public final class ValueReference {
+
+    /** A value on the way, from the entity's own field on. */
+    public static final class Step {
+        public final String field;
+        /** The class of the value, by its full name. */
+        public final String type;
+
+        public final boolean list;
+
+        public Step(String field, String type, boolean list) {
+            this.field = field;
+            this.type = type;
+            this.list = list;
+        }
+    }
+
+    private final List<Step> way;
+    private final String field;
+    private final String type;
+    private final List<String> keys;
+    private final String keyClass;
+
+    /**
+     * @param type the class of the row, by its full name
+     * @param keys the fields of its key
+     * @param keyClass the class of them together, by its full name; null for a key of one field
+     */
+    public ValueReference(List<Step> way, String field, String type, List<String> keys, String keyClass) {
+        this.way = new ArrayList<Step>(way);
+        this.field = field;
+        this.type = type;
+        this.keys = new ArrayList<String>(keys);
+        this.keyClass = keyClass;
+    }
+
+    /** The way from the entity to the reference, {@code home.cell}. */
+    public String path() {
+        StringBuilder path = new StringBuilder();
+        for (Step step : way) path.append(step.field).append('.');
+        return path.append(field).toString();
+    }
+
+    /** The class of the row, by its full name. */
+    public String type() {
+        return type;
+    }
+
+    /** The class of the row without its package. */
+    public String simpleType() {
+        return type.substring(type.lastIndexOf('.') + 1);
+    }
+
+    /** The fields of the row's key. */
+    public List<String> keys() {
+        return keys;
+    }
+
+    /** The key of the row {@code at}, as the store takes it: its field, or a new instance of the key class. */
+    public String keyOf(Syntax syntax, String at) {
+        List<String> values = new ArrayList<String>();
+        for (String key : keys) values.add(syntax.getter(at, key));
+        return keyClass == null ? values.get(0) : syntax.newInstance(keyClass, String.join(", ", values));
+    }
+
+    /**
+     * Source that hands the reference to a call, for a method of the entity.
+     *
+     * @param call the statement, with {@code %s} where the reference is read
+     */
+    public List<String> read(Syntax syntax, String call) {
+        return syntax == Syntax.KOTLIN ? kotlin(call) : java(call);
+    }
+
+    /** {@code if (this.home != null && this.home.getStop() != null) call(this.home.getStop().getCell())}. */
+    private List<String> java(String call) {
+        StringBuilder open = new StringBuilder();
+        StringBuilder there = new StringBuilder();
+        String at = "this";
+        int lists = 0;
+        for (Step step : way) {
+            at = at.equals("this") ? "this." + step.field : Syntax.JAVA.getter(at, step.field);
+            there.append(there.length() == 0 ? "" : " && ").append(at).append(" != null");
+            if (!step.list) continue;
+            String one = "one" + (++lists == 1 ? "" : String.valueOf(lists));
+            open.append("if (").append(there).append(") for (");
+            open.append(step.type)
+                    .append(' ')
+                    .append(one)
+                    .append(" : ")
+                    .append(at)
+                    .append(") ");
+            at = one;
+            there.setLength(0);
+            there.append(one).append(" != null");
+        }
+        List<String> lines = new ArrayList<String>();
+        lines.add(open + "if (" + there + ")");
+        for (String line : String.format(call, Syntax.JAVA.getter(at, field)).split("\n", -1)) lines.add("    " + line);
+        return lines;
+    }
+
+    /** {@code call(this.home?.stop?.cell)}, within a {@code forEach} for a list on the way. */
+    private List<String> kotlin(String call) {
+        List<String> lines = new ArrayList<String>();
+        String at = "this";
+        int lists = 0;
+        for (Step step : way) {
+            at = Syntax.KOTLIN.getter(at, step.field);
+            if (!step.list) continue;
+            String one = "one" + (++lists == 1 ? "" : String.valueOf(lists));
+            lines.add(indent(lists - 1) + at + "?.filterNotNull()?.forEach { " + one + " ->");
+            at = one;
+        }
+        for (String line : String.format(call, Syntax.KOTLIN.getter(at, field)).split("\n", -1))
+            lines.add(indent(lists) + line);
+        for (int i = lists; i > 0; i--) lines.add(indent(i - 1) + "}");
+        return lines;
+    }
+
+    private static String indent(int times) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < times; i++) out.append("    ");
+        return out.toString();
+    }
+}

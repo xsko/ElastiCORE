@@ -221,6 +221,32 @@ class ReferenceInValueTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a row that is not there is not found, at every depth and in a list, and the row is as it was")
+    void aRowThatIsNotThere() {
+        aWardenWithEveryMark();
+        Assumptions.assumeFalse(LAYERED, "the layered code finds out at the foreign key");
+        long id = duty("duty " + System.nanoTime());
+        JsonNode before = get(VISITOR, "/shop/duty/" + id).is(200).body();
+
+        Map<String, Object> none = of("wardenId", 987654321);
+        Map<String, Map<String, Object>> cases = new TreeMap<>();
+        cases.put("stand.warden", of("stand", of("city", "Jeju", "warden", none)));
+        cases.put("stand.deputy", of("stand", of("city", "Jeju", "deputy", none)));
+        cases.put("watch.stand.warden", of("watch", of("stand", of("warden", none))));
+        cases.put("spare.helpers", of("spare", of("helpers", list(of("wardenId", warden), none))));
+        cases.forEach((way, body) -> {
+            assertThat(post(VISITOR, "/shop/duty", body).is(404).at("code").asText()).isEqualTo("reference.Duty." + way);
+            body.put("dutyId", id);
+            Answer refused = put(VISITOR, "/shop/duty", body).is(404);
+            assertThat(refused.at("detail").asText()).isEqualTo("Warden 987654321 does not exist");
+        });
+        Map<String, Object> noKey = of("dutyId", id, "stand", of("city", "Jeju", "warden", of("name", "x")));
+        assertThat(put(VISITOR, "/shop/duty", noKey).is(400).at("detail").asText()).contains("stand.warden", "wardenId");
+
+        assertThat(get(VISITOR, "/shop/duty/" + id).is(200).body()).isEqualTo(before);
+    }
+
+    @Test
     @DisplayName("GraphQL's schema has the same fields of it, and answers them")
     void graphQlHasThePlainFields() {
         aWardenWithEveryMark();

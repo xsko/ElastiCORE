@@ -332,8 +332,9 @@ from `findById` back to `update`, the stored hash does not go in as the "new pas
 **A value object that refers to an entity** (`clerk: Clerk @ManyToOne` in `Place`): where the DTO holds the value itself (ddd, hexagonal, MongoDB), an answer has of
 `clerk` its key and its plain fields, those that `Clerk`'s own API shows as they are. Left out are a field with a mask, `@encrypt`, `@access(admin)` or any mark that
 keeps it out of the answers, a value object with such a part, relations and lists. Of an entity with `@access` or `@owner` on its meta line only the key is there.
-GraphQL, the export and a port that sends the value have the same fields. A request names the entity by its key and stores nothing else of it. For more in the
-answer, put the reference on the entity that holds the value object. A key that no answer shows stops the build.
+GraphQL, the export and a port that sends the value have the same fields. A request names the entity by its key and stores nothing else of it; in ddd and hexagonal a key
+of no row is a 404 (`reference.Store.home.clerk`), and one that is not whole a 400. For more in the answer, put the reference
+on the entity that holds the value object. A key that no answer shows stops the build.
 
 ### @table(name) / @tbl(name)
 Sets the table name explicitly. If not set, the entity name is converted to snake_case.

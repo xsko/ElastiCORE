@@ -573,6 +573,16 @@ public final class SpecFactory {
         return new String[] {type, enumPackage(type)};
     }
 
+    /** The class of an entity's key of several fields, by its full name; null for a key of one, or of none. */
+    static String keyClassNamed(Entity entity) {
+        String name = entity.getIdentity().getName();
+        ECoreModel its = modelOf(name);
+        int keys = 0;
+        for (Field f : fieldsOf(entity)) if (f.hasAnnotation(EntityAnnotation.META_ID, "pk")) keys++;
+        String[] named = keys < 2 || its == null ? null : keyOfRelated(name, its, new java.util.HashSet<String>());
+        return named == null || named[1] == null ? null : named[1] + "." + named[0];
+    }
+
     /** The domain's env.yml config, for a rule to read by dotted key. */
     static io.elasticore.base.model.pub.rules.ConfigSource configOf(final ECoreModel model) {
         return new io.elasticore.base.model.pub.rules.ConfigSource() {
@@ -3450,21 +3460,23 @@ public final class SpecFactory {
                         ? g.getTypeInfo().getCoreItemType()
                         : g.getTypeInfo().getDefaultTypeName();
                 if (!name.equals(item)) continue;
-                // @cascade, or cascade / orphanRemoval on the relation itself, to one row or many.
-                String said = property(g, "onetomany", "cascade")
-                        + property(g, "onetoone", "cascade")
-                        + property(g, "manytoone", "cascade");
-                boolean orphans = "true".equalsIgnoreCase(property(g, "onetomany", "orphanRemoval"))
-                        || "true".equalsIgnoreCase(property(g, "onetoone", "orphanRemoval"));
-                if (g.hasAnnotation("cascade") || orphans || !said.trim().isEmpty()) {
-                    return all.get(i).getIdentity().getName();
-                }
+                if (cascades(g)) return all.get(i).getIdentity().getName();
             }
         }
         return null;
     }
 
-    private static String property(Field f, String annotation, String name) {
+    /** Whether the relation is saved with its holder: marked cascade, or by the relation itself (cascade, orphanRemoval). */
+    static boolean cascades(Field g) {
+        String said = property(g, "onetomany", "cascade")
+                + property(g, "onetoone", "cascade")
+                + property(g, "manytoone", "cascade");
+        boolean orphans = "true".equalsIgnoreCase(property(g, "onetomany", "orphanRemoval"))
+                || "true".equalsIgnoreCase(property(g, "onetoone", "orphanRemoval"));
+        return g.hasAnnotation("cascade") || orphans || !said.trim().isEmpty();
+    }
+
+    static String property(Field f, String annotation, String name) {
         io.elasticore.base.model.core.Annotation a = f.getAnnotation(annotation);
         String value = a == null || a.getProperties() == null
                 ? null
@@ -3481,11 +3493,14 @@ public final class SpecFactory {
 
     /**
      * Tells a spec which entities name rows of other aggregates by identity
-     * (an @idof field, written by the id-reference rewrite) - directly, or
-     * through a collection of members of their own aggregate that do.
+     * (an @idof field, written by the id-reference rewrite) - directly, in a value
+     * object, or through a collection of members of their own aggregate that do.
      */
     static void registerReferencing(EntitySpec spec, ECoreModel model) {
         for (String name : facts(model).referencing) spec.knownReferencing(name);
+        Entity entity = model.getEntityModels().findByName(spec.getName());
+        if (entity == null) return;
+        for (Field f : fieldsOf(entity)) spec.valueReferences(f.getName(), ValueReferences.of(f, model));
     }
 
     /**
@@ -3689,8 +3704,9 @@ public final class SpecFactory {
             roots.put(name, root == null ? name : root);
         }
         for (Entity candidate : entities) {
+            if (candidate.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
             for (Field f : fieldsOf(candidate)) {
-                if (f.hasAnnotation("idof")) {
+                if (f.hasAnnotation("idof") || !ValueReferences.of(f, model).isEmpty()) {
                     referencing.add(candidate.getIdentity().getName());
                     break;
                 }
@@ -3941,7 +3957,7 @@ public final class SpecFactory {
     }
 
     /** Every field of an entity, inherited and derived ones included. */
-    private static java.util.Collection<Field> fieldsOf(Entity entity) {
+    static java.util.Collection<Field> fieldsOf(Entity entity) {
         io.elasticore.base.model.core.ListMap<String, Field> fields = entity.getAllFieldListMap();
         return fields == null ? java.util.Collections.<Field>emptyList() : fields.values();
     }

@@ -7,6 +7,8 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.ValueReference;
+import io.elasticore.base.model.pub.rules.base.RuleText;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -285,6 +287,9 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
      *
      * The code reference.&lt;Entity&gt;.&lt;relation&gt; is the one @snapshot refuses
      * a missing source with; the generated API answers both with 404.
+     *
+     * A reference in a value object is there as an object, with the key the request
+     * gave it: reference.&lt;Entity&gt;.home.cell.
      */
     @Rule(value = "ddd-reference-exists", target = "entity", order = 97, phase = Rule.Phase.TAIL)
     void requireReferences(EntitySpec e) {
@@ -309,6 +314,10 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                 body.add(String.format("    throw new io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", String.valueOf(this.%s));",
                         code, type, id.name(), id.name()));
             }
+        }
+        for (FieldSpec f : e.fields()) {
+            for (ValueReference reference : e.valueReferences(f.name()))
+                body.addAll(inAValue(e, reference, c.syntax()));
         }
         for (FieldSpec f : e.fields()) {
             // The same members SpecFactory.registerReferencing counted: owned, or cascaded to.
@@ -345,6 +354,24 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                 "io.elasticore.springboot3.domain.Lookup");
         for (String line : body) c.varLine("fieldList", "    %s", line);
         c.varLine("fieldList", "}");
+    }
+
+    /** The lookup of the row a value object of the entity refers to, by the key of the object there (ReferencedRows). */
+    private static java.util.List<String> inAValue(EntitySpec e, ValueReference reference, Syntax syntax) {
+        String code = missingCode(e, reference.path());
+        recordMissing(e, reference.path(), reference.simpleType());
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (String name : reference.keys()) names.add(RuleText.quote(name));
+        return reference.read(
+                syntax,
+                String.format(
+                                "io.elasticore.springboot3.domain.ReferencedRows.require(lookup, %s, %s, %%s,%n        %s, %s)%s",
+                                RuleText.quote(code),
+                                syntax.javaClassLiteral(reference.type()),
+                                syntax.lambdaSpaced("row", reference.keyOf(syntax, "row")),
+                                String.join(", ", names),
+                                syntax == Syntax.KOTLIN ? "" : ";")
+                        .replace("\r\n", "\n"));
     }
 
     /**

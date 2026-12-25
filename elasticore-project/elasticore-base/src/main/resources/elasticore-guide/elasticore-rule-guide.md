@@ -910,7 +910,7 @@ versions) check the following before writing. The 2.x-compatible bundle (`jpa-sp
 | The `version` sent with an update differs from the row's | Refuses (`ObjectOptimisticLockingFailureException`) | 409 |
 | A value sent with an update violates a constraint (`@Size` etc.) | Refuses (`ConstraintViolationException`). Checks only the fields sent | 400 |
 | Update of a row that does not exist | `EntityNotFoundException` | 404 |
-| The row the request points to does not exist - references another aggregate by id (`loan.memberId`, `itemId` of an order line) | `InvariantViolationException`, code `reference.<Entity>.<relation>` (DDD bundle, `requireReferences` before save) | 404 - `Member 99 does not exist` |
+| The row the request points to does not exist - references another aggregate by id (`loan.memberId`, `itemId` of an order line), itself or in a value object (`home.clerk`) | `InvariantViolationException`, code `reference.<Entity>.<relation>` (DDD bundle, `requireReferences` before save) | 404 - `Member 99 does not exist` |
 | A command or delete that cannot be done in the current state (`states:`) | `InvariantViolationException`, code `state.…` | 409 |
 | Any other invariant violation | `InvariantViolationException` (subclass of `IllegalStateException`) | 422 |
 | A hand-written rule refuses (`beforeSave`, root method) | `io.elasticore.springboot3.validation.BadRequestException` (bad request), `NotFoundException` (the row pointed to does not exist), `ConflictException` (conflicts with what is stored - no copies left to lend, already returned), `security.ForbiddenException`, `security.NotSignedInException`, `http.PortCallException` (the other system that was called failed) | 400, 404, 409, 403, 401, 502 - the message thrown goes out as `detail`. If you give a message code, it is translated to the request language (see "Translating a hand-written refusal" below) |
@@ -1079,7 +1079,8 @@ With no `Accept-Language`, or a language with no translation, it is (the field b
 | `state.<Entity>.<field>.<command>` | Lifecycle: a command came when not in a start state (`states:`) | `{0}` current state, `{1}` allowed states (codes); by their labels: `{2}` field, `{3}` entity, `{4}` current state, `{5}` allowed states |
 | `invariant.<Entity>.<field>.min` / `.max` / `.minsize` / `.maxsize` | Field range invariant | by their labels: `{0}` field, `{1}` entity |
 | `invariant.<Entity>.<condition>` | `@invariant(condition, 'sentence')` - a name made from the condition expression (`items.size > 0` -> `items-size-gt-0`) | by their labels: `{0}` the first field the condition reads, `{1}` entity |
-| `reference.<Entity>.<relation>` | The row the request pointed to by id does not exist - reference to another aggregate (checked before save), the source of a `@snapshot` (404) | identifier |
+| `reference.<Entity>.<relation>` | The row the request pointed to by id does not exist - reference to another aggregate (checked before save), the source of a `@snapshot` (404); in a value object the way to it, `reference.Store.home.clerk` | identifier |
+| `reference-incomplete` | A reference to a row whose key has several fields came with some of them only (400) | `{0}` the reference, `{1}` the missing fields |
 | `upstream` | A call to another system failed (`PortCallException`, 502) | - |
 | `unreadable`, `method-not-allowed`, `unsupported-media-type`, `not-acceptable` | Refusal before the controller (`RequestShapeErrors`; title `error.<code>.title`, sentence `error.<code>`) | 405 `{0}` method, 415 `{0}` body format, 406 `{0}` formats it can give |
 | `error.no-such-path`, `error.missing-value` | The sentence for a path that does not exist (404 `not-found`), the field message for a missing parameter | `{0}` path / - |

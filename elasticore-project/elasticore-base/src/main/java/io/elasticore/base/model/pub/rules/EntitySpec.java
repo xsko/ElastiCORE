@@ -414,6 +414,21 @@ public final class EntitySpec {
         return referencingEntities.contains(entityName);
     }
 
+    private final java.util.Map<String, List<ValueReference>> valueReferences =
+            new java.util.HashMap<String, List<ValueReference>>();
+
+    /** Registers the references the value object in that field holds, at any depth. */
+    public EntitySpec valueReferences(String fieldName, List<ValueReference> references) {
+        if (!references.isEmpty()) valueReferences.put(fieldName, references);
+        return this;
+    }
+
+    /** The references in the value object of that field whose rows have to be there; none for any other field. */
+    public List<ValueReference> valueReferences(String fieldName) {
+        List<ValueReference> references = valueReferences.get(fieldName);
+        return references == null ? java.util.Collections.<ValueReference>emptyList() : references;
+    }
+
     /**
      * A reference that says what becomes of it when the row it points to is deleted:
      * {@code post: Post @onDelete(cascade)} on Comment.
