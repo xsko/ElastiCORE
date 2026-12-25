@@ -7349,9 +7349,7 @@ public final class RulesGenRunner {
         try {
             return readStatus(f);
         } catch (RuntimeException e) {
-            // A first line that is no stamp at all - empty, as a generated TypeScript DTO with
-            // nothing to import starts - which HashUtils fails on: not a stamped file, so not this
-            // pass's. A merged one is removeStaleMerged's.
+            // A stamp that cannot be read: not a stamped file, so not this pass's. A merged one is removeStaleMerged's.
             return null;
         }
     }
