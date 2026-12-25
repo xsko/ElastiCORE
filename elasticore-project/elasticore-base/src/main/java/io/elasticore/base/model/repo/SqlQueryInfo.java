@@ -146,7 +146,8 @@ public class SqlQueryInfo {
         this.setVarNameList = StringUtils.extractVariablesSet(this.sqlTxt);
         this.columnNameList = StringUtils.extractFirstSelectColumnNames(this.sqlTxt);
 
-        if (tableList == null) return null;
+        // No table: a query that could not be read, or one that names none - SELECT 1, select nextval('seq').
+        if (tableList == null || tableList.isEmpty()) return null;
 
         this.targetTableName = tableList.get(0);
 

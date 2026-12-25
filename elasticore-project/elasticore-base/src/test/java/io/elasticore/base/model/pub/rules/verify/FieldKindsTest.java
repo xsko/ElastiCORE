@@ -545,4 +545,22 @@ public class FieldKindsTest {
         }
     }
 
+    @Test
+    @DisplayName("a query of no table is read: SELECT 1, or a sequence's next value")
+    public void aQueryOfNoTable() throws Exception {
+        String model = thing("@editable @expose(20)", "title: string(20)")
+                + String.join(
+                        "\n",
+                        "repository:",
+                        "  Thing:",
+                        "    methods:",
+                        "      - id: ready",
+                        "        return: long",
+                        "        query: \"SELECT 1\"",
+                        "        nativeQuery: true",
+                        "");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            has(p.file("ThingRepository"), "SELECT 1", "jpa");
+        }
+    }
 }
