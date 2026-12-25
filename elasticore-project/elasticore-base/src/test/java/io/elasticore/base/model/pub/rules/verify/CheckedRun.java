@@ -24,9 +24,9 @@ import java.util.stream.Stream;
 
 /**
  * A run of the generator for a test, held to what is true of every run, whatever the model: a test calls it in place of
- * RulesGenRunner.run, and every model of every test is a case of these rules too.
+ * RulesGenRunner, and every model of every test is a case of these rules too.
  */
-final class CheckedRun {
+public final class CheckedRun {
 
     /** What holds for every run. */
     enum Rule {
@@ -42,6 +42,14 @@ final class CheckedRun {
     }
 
     private CheckedRun() {}
+
+    /**
+     * A run of a model that has to pass, for a test in any package and as the main class of a JVM of its own. A refusal is
+     * an error here: RulesGenRunner.main ends the JVM, and with it every test that is still to run.
+     */
+    public static void main(String[] args) {
+        if (run() != 0) throw new AssertionError("the generator refused the model, and said why above\n" + model());
+    }
 
     static int run() {
         return run(EnumSet.allOf(Rule.class));
@@ -139,7 +147,7 @@ final class CheckedRun {
                 another |= !w.group(3).startsWith("UNCHANGED")
                         || !w.group(2).equals(writes.get(0).group(2));
             }
-            if (!another || saidOf(log, writes)) continue;
+            if (!another || saidOf(log, writes) || asIn2x(log, writes)) continue;
             out.add("one run wrote a source file twice, the second over the first:"
                     + writes.stream().map(w -> "\n" + w.group()).collect(Collectors.joining()));
         }
@@ -155,6 +163,13 @@ final class CheckedRun {
                     && line.toLowerCase(Locale.ROOT).contains(name.toLowerCase(Locale.ROOT))) return true;
         }
         return false;
+    }
+
+    /** The key class of an entity in the 2.x-compatible output: 2.x wrote it for each DTO of the entity, the last stays. */
+    private static boolean asIn2x(String log, List<Matcher> writes) {
+        if (!log.contains("[elcore3] mode      : 2.x-compatible")) return false;
+        String path = writes.get(0).group(2);
+        return path.endsWith("KeyDTO.java") && writes.stream().allMatch(w -> path.equals(w.group(2)));
     }
 
     private static final Pattern FRAME = Pattern.compile("^\\s+at [\\w.$<>/]+\\([^)]*\\)\\s*$");

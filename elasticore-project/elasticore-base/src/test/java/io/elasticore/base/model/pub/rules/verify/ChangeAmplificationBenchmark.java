@@ -172,7 +172,7 @@ public class ChangeAmplificationBenchmark {
         java.io.PrintStream out = System.out;
         System.setOut(new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
         try {
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             System.setOut(out);
             for (int i = 0; i < props.length; i++) {

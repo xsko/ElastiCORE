@@ -1,7 +1,7 @@
 package io.elasticore.base.util;
 
 import io.elasticore.base.extract.ModelExtractor;
-import io.elasticore.base.model.pub.rules.verify.RulesGenRunner;
+import io.elasticore.base.model.pub.rules.verify.CheckedRun;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -204,7 +204,7 @@ public class InitializedProjectTest {
             System.setProperty("elasticore.rules.v3", "true");
             System.setProperty("elasticore.rules.force", "true");
 
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             restore("elasticore.base.path", basePath);
             restore("elasticore.rules.v3", v3);

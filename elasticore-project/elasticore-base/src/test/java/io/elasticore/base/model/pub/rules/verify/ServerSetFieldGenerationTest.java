@@ -78,7 +78,7 @@ public class ServerSetFieldGenerationTest {
             System.setProperty("elasticore.architecture", "hexagonal");
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

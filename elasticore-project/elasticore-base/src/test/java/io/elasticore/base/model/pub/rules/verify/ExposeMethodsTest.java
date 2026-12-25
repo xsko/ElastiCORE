@@ -451,7 +451,7 @@ public class ExposeMethodsTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
             if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             System.setOut(out);
             System.setErr(err);

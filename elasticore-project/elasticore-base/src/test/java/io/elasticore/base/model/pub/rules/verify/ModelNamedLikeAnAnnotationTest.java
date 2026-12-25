@@ -75,8 +75,12 @@ public class ModelNamedLikeAnAnnotationTest {
     @Test
     public void theRuleEngineWritesItInFullOnLayeredJava() throws Exception {
         Path project = project("layered", BOARD, env3());
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=layered",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=layered",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
         assertTrue(anyFileContains(project, "@org.hibernate.annotations.Comment(\"comment text\")"), tree(project));
         assertNoSimpleComment(project);
     }
@@ -85,8 +89,13 @@ public class ModelNamedLikeAnAnnotationTest {
     @Test
     public void theRuleEngineWritesItInFullOnLayeredJavaKeeping2x() throws Exception {
         Path project = project("layered-v2", BOARD, env3());
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=layered",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8", "-Delasticore.rules.v2=true");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=layered",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8",
+                "-Delasticore.rules.v2=true");
         assertTrue(anyFileContains(project, "@org.hibernate.annotations.Comment(\"comment text\")"), tree(project));
         assertNoSimpleComment(project);
     }
@@ -94,8 +103,12 @@ public class ModelNamedLikeAnAnnotationTest {
     @Test
     public void theRuleEngineWritesItInFullOnHexagonal() throws Exception {
         Path project = project("hexagonal", BOARD, env3());
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=hexagonal",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=hexagonal",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
         assertTrue(anyFileContains(project, "@org.hibernate.annotations.Comment(\"comment text\")"), tree(project));
         assertTrue(anyFileContains(project, "@org.hibernate.annotations.Comment(\"title\")"),
                 "Post refers to the Comment entity too, so its own labels are written in full\n" + tree(project));
@@ -105,8 +118,12 @@ public class ModelNamedLikeAnAnnotationTest {
     @Test
     public void theRuleEngineWritesItInFullInKotlin() throws Exception {
         Path project = project("kotlin", BOARD, env3());
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=layered",
-                "-Delasticore.language=kotlin", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=layered",
+                "-Delasticore.language=kotlin",
+                "-Delasticore.springBoot=4.0.8");
         assertTrue(anyFileContains(project, "org.hibernate.annotations.Comment(\"comment text\")"), tree(project));
         assertNoSimpleComment(project);
     }
@@ -139,8 +156,12 @@ public class ModelNamedLikeAnAnnotationTest {
                 + "      SMALL: S\n"
                 + "      LARGE: L\n";
         Path project = project("fixed-lines", model, env3());
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=hexagonal",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=hexagonal",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
         int checked = assertImportedWhereUsed(project, "Size", "jakarta.validation.constraints.Size")
                 + assertImportedWhereUsed(project, "Schema", "io.swagger.v3.oas.annotations.media.Schema");
         assertTrue(checked > 0, "no generated file writes @Size or @Schema by its simple name\n" + tree(project));
@@ -181,8 +202,12 @@ public class ModelNamedLikeAnAnnotationTest {
                 + "      joinColumnId: long @id @sequence\n"
                 + "      label:        string(10) -- label\n";
         Path project = project("fixed-and-built", model, env3());
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=hexagonal",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=hexagonal",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
         int checked = assertImportedWhereUsed(project, "Setter", "lombok.Setter")
                 + assertImportedWhereUsed(project, "JoinColumn", "jakarta.persistence.JoinColumn");
         assertTrue(checked > 0, "no generated file writes @Setter or @JoinColumn by its simple name\n" + tree(project));
@@ -195,8 +220,12 @@ public class ModelNamedLikeAnAnnotationTest {
         assertTrue(read(v2.resolve("src/main/java/io/board/entity/Reply.java")).contains("@Comment(\"comment text\")"));
 
         Path v3 = project("control-v3", CONTROL, env3());
-        generate(v3, RulesGenRunner.class.getName(), "-Delasticore.architecture=hexagonal",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                v3,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=hexagonal",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
         assertTrue(anyFileContains(v3, COMMENT_IMPORT), tree(v3));
         assertFalse(anyFileContains(v3, "@org.hibernate.annotations.Comment("), tree(v3));
     }

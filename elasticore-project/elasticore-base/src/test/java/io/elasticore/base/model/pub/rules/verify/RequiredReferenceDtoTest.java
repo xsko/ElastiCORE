@@ -104,8 +104,13 @@ public class RequiredReferenceDtoTest {
     @Test
     public void v3LayeredRequiresTheKeyAndNotTheNestedObject() throws Exception {
         Path project = project("v3", BOARD);
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.rules.v3=true",
-                "-Delasticore.architecture=layered", "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.rules.v3=true",
+                "-Delasticore.architecture=layered",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
 
         String comment = read(dto(project, "CommentDTO"));
         String post = block(comment, "private PostDTO post;");
@@ -147,8 +152,12 @@ public class RequiredReferenceDtoTest {
     @Test
     public void hexagonalRequiresTheIdItReferencesBy() throws Exception {
         Path project = project("hexagonal", LIBRARY);
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=hexagonal",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=hexagonal",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
 
         String loan = read(dto(project, "LoanDTO"));
         String memberId = block(loan, "private Long memberId;");
@@ -175,8 +184,13 @@ public class RequiredReferenceDtoTest {
         Path compatible = project("compatible", BOARD, env2x());
         // Layered Java is the v3 code by default since 3.0.261028-rc3; the
         // 2.x-compatible code is asked for, as output = 'v2' asks.
-        generate(compatible, RulesGenRunner.class.getName(), "-Delasticore.architecture=layered",
-                "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8", "-Delasticore.rules.v2=true");
+        generate(
+                compatible,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=layered",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8",
+                "-Delasticore.rules.v2=true");
         Path v2 = project("v2", BOARD, env2x());
         generate(v2, ModelExtractor.class.getName());
 
@@ -203,8 +217,12 @@ public class RequiredReferenceDtoTest {
     @Test
     public void kotlinPutsTheConstraintOnTheKey() throws Exception {
         Path project = project("kotlin", BOARD);
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.architecture=layered",
-                "-Delasticore.language=kotlin", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.architecture=layered",
+                "-Delasticore.language=kotlin",
+                "-Delasticore.springBoot=4.0.8");
 
         String comment = read(kotlinDto(project, "CommentDTO"));
         // The types stay nullable: the constraint moves, the declaration does not.
@@ -219,8 +237,13 @@ public class RequiredReferenceDtoTest {
     @Test
     public void typeScriptDeclaresTheKeyAndNotTheNestedObjectRequired() throws Exception {
         Path project = project("typescript", BOARD);
-        generate(project, RulesGenRunner.class.getName(), "-Delasticore.rules.ts=true",
-                "-Delasticore.architecture=layered", "-Delasticore.language=java", "-Delasticore.springBoot=4.0.8");
+        generate(
+                project,
+                CheckedRun.class.getName(),
+                "-Delasticore.rules.ts=true",
+                "-Delasticore.architecture=layered",
+                "-Delasticore.language=java",
+                "-Delasticore.springBoot=4.0.8");
 
         String comment = read(tsFile(project, "CommentDTO"));
         assertTrue(comment.contains("    post?: PostDTO;\n"), comment);

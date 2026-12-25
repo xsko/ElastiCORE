@@ -3,7 +3,7 @@ package io.elasticore.base.model.pub.ossie;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.elasticore.base.model.pub.rules.RuleCatalog;
-import io.elasticore.base.model.pub.rules.verify.RulesGenRunner;
+import io.elasticore.base.model.pub.rules.verify.CheckedRun;
 import io.elasticore.base.model.pub.rules.verify.SpecFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -840,7 +840,7 @@ public class OssieExportTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.publisher.rules", "ossie-export");
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

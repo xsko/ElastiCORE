@@ -237,7 +237,7 @@ public class SortTermGenerationTest {
             System.setProperty("elasticore.rules.force", "true");
             if (v3 && "layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
             if (!v3) System.setProperty("elasticore.rules.v2", "true");
-            RulesGenRunner.main(new String[0]);
+            CheckedRun.main(new String[0]);
         } finally {
             System.setOut(out);
             System.setErr(err);
