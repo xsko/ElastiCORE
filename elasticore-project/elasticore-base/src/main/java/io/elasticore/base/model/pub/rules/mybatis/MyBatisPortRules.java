@@ -259,7 +259,7 @@ public class MyBatisPortRules implements CodeRules {
      * stood in is still closed. Alternative orders, each kept by a condition,
      * all go: the SQL is cut at the first.
      */
-    static String withoutOrderBy(String sql) {
+    public static String withoutOrderBy(String sql) {
         List<int[]> orders = ordersBy(sql);
         int at = orders.isEmpty() ? -1 : orders.get(0)[0];
         if (at < 0 || PAGES.matcher(topLevel(sql).substring(at)).find()) return sql;

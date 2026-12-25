@@ -12,6 +12,7 @@ blueprint-nested-values/  a value object inside a value object, which MyBatis re
 blueprint-value-lists/    a list of an enumeration, which MyBatis refuses: not in its combinations
 blueprint-hierarchies/    entities that extend one another, each with rows, which is JPA's: in its combinations alone
 blueprint-native-query/  a query in SQL, which MongoDB does not run: not in its combinations
+blueprint-native-page/  a page of what SQL finds, which MyBatis refuses too: in JPA's combinations only
 blueprint-inheritance/  an entity that extends one with rows of its own, and a relation in a composite key: JPA alone
 blueprint-reference-key/  a key that refers to another aggregate, held by its id: ddd and hexagonal
 blueprint-reference-keys/ the same in a key of several fields: JPA

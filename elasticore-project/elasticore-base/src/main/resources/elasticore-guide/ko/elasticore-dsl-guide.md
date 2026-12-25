@@ -1167,7 +1167,7 @@ export const NotificationKindColumns: Record<NotificationKind, { mutable: boolea
 ---
 
 ## 6. Repository 정의
-> **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 JPQL, `Stream` 반환, 쿼리로 읽히지 않는 이름, 멤버가 있는 layered 루트의 `deleteBy...` (빌드 중단)
+> **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 JPQL, `Stream`·`Slice` 반환, `Page` 를 답하는 네이티브 쿼리, 쿼리로 읽히지 않는 이름, 멤버가 있는 layered 루트의 `deleteBy...` (빌드 중단)
 
 엔티티의 Spring Data 리포지터리에 쿼리 메서드를 추가합니다. **키는 엔티티 이름**이고,
 메서드는 `methods` **목록**으로 적습니다.
@@ -1185,6 +1185,21 @@ repository:
         nativeQuery: false    # true 면 Native SQL
         pageable: false       # true 면 마지막 파라미터로 Pageable 추가
 ```
+
+> **페이징**: `pageable: true` 는 `nativeQuery: true` 와 함께 써도 `Pageable` 을 추가합니다. `return: Page<...>` 나 `Slice<...>` 만 적어도 같습니다.
+> 네이티브 쿼리가 `Page` 를 답하면 빌드가 `countQuery` 도 씁니다. `WITH`, `UNION`, `DISTINCT`, 서브쿼리가 있어도 됩니다. 정렬은 네이티브
+> 쿼리에서 **컬럼** 이름으로(`Sort.by("on_hand")`), JPQL 에서 속성 이름으로 합니다. 페이징하는 쿼리에는 `LIMIT`, `OFFSET`, `FETCH`, `TOP` 을 쓰지 않습니다.
+> 페이지가 자기 것을 붙입니다(DSL 경고로 알림). MyBatis 는 네이티브 쿼리의 `pageable: true` 를 읽지 않고 경고합니다: SQL 에서 나눕니다.
+>
+> 네이티브 쿼리를 정렬할 때 **`InvalidDataAccessResourceUsageException` 이 나고 SQL 에 `order by UNION.on_hand` 나 `order by JOIN.on_hand` 가 보이면**:
+> Spring Data 가 첫 테이블 바로 뒤의 단어를 별칭으로 읽은 것입니다. `JOIN` 앞에 별칭을 적고(`FROM stock s JOIN ...`), `UNION` 은 서브쿼리에
+> 넣습니다(`SELECT * FROM (... UNION ...) u`). 정렬하지 않으면 그대로 동작합니다. 정렬은 `FOR UPDATE` 뒤에도 붙어 오류가 나므로, 이런 쿼리는 `ORDER BY` 를
+> SQL 안에 적습니다. 전체 건수는 잠금 없이 세므로, `SKIP LOCKED` 를 쓰면 다른 트랜잭션이 잡고 있는 행도 건수에 들어갑니다.
+>
+> **`NonUniqueDiscoveredSqlAliasException: Encountered a duplicated sql alias`**: 엔티티를 답하는 네이티브 쿼리에 이름이 같은 열이 둘 있습니다. 두 테이블에
+> 다 `name` 이 있는 `SELECT p.*, c.name` 이 그렇습니다. `c.name AS category_name` 으로 적거나 `p.*` 만 답하게 합니다. 빌드가 경고하지만, `p.*, c.*` 에서는
+> 다른 테이블의 열을 몰라 경고하지 못합니다. `ddl.databases` 에 적은 데이터베이스가 거절할 페이지도 경고합니다. Oracle: DTO 행에서 이름이 같은 열 둘,
+> 그리고 첫 페이지가 아닌 페이지의 `FOR UPDATE`. SQL Server: `DISTINCT` 나 `GROUP BY` 와 함께 쓴, `AS` 없는 계산 열.
 
 > **`return:` 을 생략한 파생 쿼리**는 이름대로 답합니다: `find`·`read`·`get`·`query`·`search`·`stream`...`By` 는 `List<Entity>` (`pageable: true` 면 `Page<Entity>`), `countBy` 는 `long`, `existsBy` 는 `boolean`, `deleteBy`·`removeBy` 와 그 밖의 이름은 `void` (3.0.261119 까지는 모두 `void` 였습니다). `@encrypt` 필드로 찾는 메서드는 아무것도 찾지 못하며, DSL 경고가 나옵니다(어노테이션 가이드 "@encrypt").
 

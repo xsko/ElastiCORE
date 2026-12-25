@@ -323,11 +323,9 @@ input ProductSrchInput {
   launchDateFrom: Date
   launchDateTo: Date
   createdBy: String
-  createDateFrom: DateTime
-  createDateTo: DateTime
+  createDate: DateTime
   lastModifiedBy: String
-  lastModifiedDateFrom: DateTime
-  lastModifiedDateTo: DateTime
+  lastModifiedDate: DateTime
   sortCode: String
   pageNumber: Int
   pageSize: Int

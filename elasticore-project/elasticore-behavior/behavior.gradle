@@ -36,6 +36,8 @@ if (store != 'mybatis') models << file("$shared/blueprint-value-lists")
 if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 // blueprint-native-query/ is SQL, which MongoDB does not run.
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
+// blueprint-native-page/ is such SQL answered a page at a time, which MyBatis refuses as well.
+if (store == 'jpa') models << file("$shared/blueprint-native-page")
 // blueprint-inheritance/ is what JPA alone maps: an entity that extends one with rows of its own, a relation in a key.
 if (store == 'jpa') models << file("$shared/blueprint-inheritance")
 // blueprint-reference-key/ and -keys/ are what ddd and hexagonal hold by its id: a key that refers to another aggregate. One

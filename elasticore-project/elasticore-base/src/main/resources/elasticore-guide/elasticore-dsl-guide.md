@@ -1167,7 +1167,7 @@ export const NotificationKindColumns: Record<NotificationKind, { mutable: boolea
 ---
 
 ## 6. Repository definition
-> **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for JPQL, a `Stream` return, a name that does not read as a query, `deleteBy...` on a layered root with members (stops the build)
+> **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for JPQL, a `Stream` or `Slice` return, a native query that answers a `Page`, a name that does not read as a query, `deleteBy...` on a layered root with members (stops the build)
 
 Adds query methods to an entity's Spring Data repository. **The key is the entity name**, and
 you write the methods as a `methods` **list**.
@@ -1185,6 +1185,21 @@ repository:
         nativeQuery: false    # true for native SQL
         pageable: false       # true adds Pageable as the last parameter
 ```
+
+> **Paging**: `pageable: true` adds the `Pageable`, with `nativeQuery: true` as well, and so does `return: Page<...>` or `Slice<...>` alone.
+> Over a native `Page` the build writes the `countQuery` too, also for a query with `WITH`, `UNION`, `DISTINCT` or a subquery. A native query
+> sorts by **column** (`Sort.by("on_hand")`), JPQL by property. Leave `LIMIT`, `OFFSET`, `FETCH` and `TOP` out of a paged query: the page writes its own
+> (a DSL warning says so). MyBatis does not read `pageable: true` on a native query and says so: page it in the SQL.
+>
+> **`InvalidDataAccessResourceUsageException` with `order by UNION.on_hand` or `order by JOIN.on_hand` in its SQL**, when a native query is sorted: Spring
+> Data takes the word behind the first table for its alias. Name one before the `JOIN` (`FROM stock s JOIN ...`), and put a `UNION` in a subquery
+> (`SELECT * FROM (... UNION ...) u`). Without a sort the query works as it is. A sort is also written behind a `FOR UPDATE`, which is a syntax error:
+> such a query has its `ORDER BY` in the SQL. Its page is counted without the lock, so with `SKIP LOCKED` the total includes the rows others hold.
+>
+> **`NonUniqueDiscoveredSqlAliasException: Encountered a duplicated sql alias`**: a native query that answers entities has two columns of one name, as
+> `SELECT p.*, c.name` where both tables have `name`. Write `c.name AS category_name`, or answer `p.*` alone. The build warns of it, except in
+> `p.*, c.*`, where it does not know the other table's columns. It also warns of a page a database in `ddl.databases` would refuse. Oracle: two columns
+> of one name in a DTO's rows, and `FOR UPDATE` on any page but the first. SQL Server: a calculated column without `AS` beside `DISTINCT` or `GROUP BY`.
 
 > **A derived query without `return:`** answers by its name: `find`/`read`/`get`/`query`/`search`/`stream`...`By` a `List<Entity>` (a `Page<Entity>` with `pageable: true`), `countBy` a `long`, `existsBy` a `boolean`; `deleteBy`/`removeBy` and any other name stay `void` (up to 3.0.261119 every one was `void`). One over an `@encrypt` field finds nothing, and is a DSL warning (annotation guide, "@encrypt").
 
