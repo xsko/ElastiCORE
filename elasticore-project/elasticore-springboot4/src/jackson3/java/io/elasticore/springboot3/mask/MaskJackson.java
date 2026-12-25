@@ -1,15 +1,22 @@
 package io.elasticore.springboot3.mask;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.converter.AbstractJacksonHttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.json.AbstractJackson2HttpMessageConverter;
+import org.springframework.util.ReflectionUtils;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.TokenStreamContext;
 import tools.jackson.databind.BeanDescription;
 import tools.jackson.databind.JacksonModule;
+import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationConfig;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.cfg.MapperBuilder;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.BeanPropertyWriter;
 import tools.jackson.databind.ser.ValueSerializerModifier;
@@ -30,7 +37,7 @@ public class MaskJackson {
 
     /** The module, for a JsonMapper the application builds itself. */
     public static JacksonModule module() {
-        SimpleModule module = new SimpleModule("elasticore-mask");
+        SimpleModule module = new SimpleModule(MaskJackson2.NAME);
         module.setSerializerModifier(new ValueSerializerModifier() {
             @Override
             public List<BeanPropertyWriter> changeProperties(
@@ -48,6 +55,34 @@ public class MaskJackson {
             }
         });
         return module;
+    }
+
+    /** The mapper with the module: itself where it has it, else one built again with it - a mapper does not change. */
+    @SuppressWarnings("unchecked") // built again by its own builder, so of its own class
+    public static <M extends ObjectMapper> M with(M mapper) {
+        if (isIn(mapper)) return mapper;
+        MapperBuilder<?, ?> again = mapper.rebuild();
+        return (M) again.addModule(module()).build();
+    }
+
+    private static boolean isIn(ObjectMapper mapper) {
+        return mapper.registeredModules().stream().anyMatch(has -> MaskJackson2.NAME.equals(has.getModuleName()));
+    }
+
+    /** A web converter on Jackson, 3 or 2, writes with the module from here on; any other converter is left as it is. */
+    static void addTo(HttpMessageConverter<?> converter) {
+        if (converter instanceof AbstractJackson2HttpMessageConverter jackson2) MaskJackson2.addTo(jackson2);
+        if (!(converter instanceof AbstractJacksonHttpMessageConverter<?> jackson)) return;
+        ObjectMapper mapper = jackson.getMapper();
+        if (!isIn(mapper)) {
+            // It takes its mapper once, in the constructor. Set there and not in a converter made anew: one of the
+            // application's own class says more than its mapper.
+            Field own = ConverterModules.field(AbstractJacksonHttpMessageConverter.class, "defaultMapper");
+            ReflectionUtils.setField(own, converter, with(mapper));
+        }
+        UnaryOperator<ObjectMapper> with = MaskJackson::with;
+        ConverterModules.mappersOfTypes(
+                converter, AbstractJacksonHttpMessageConverter.class, "mapperRegistrations", with);
     }
 
     static final class MaskSerializer extends StdSerializer<Object> {

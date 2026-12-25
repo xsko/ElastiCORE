@@ -6081,6 +6081,9 @@ public final class RulesGenRunner {
                             return entity.hasMeta("expose")
                                     && !io.elasticore.base.model.pub.rules.base.ControllerBaseRules.exposeOmitted(
                                                     entity)
+                                            .contains("search")
+                                    && !io.elasticore.base.model.pub.rules.base.ControllerBaseRules.restExcluded(
+                                                    entity, true)
                                             .contains("search");
                         }
 

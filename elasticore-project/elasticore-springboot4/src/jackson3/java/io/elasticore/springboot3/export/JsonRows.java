@@ -40,16 +40,17 @@ final class JsonRows {
         this.mapper = mapper;
     }
 
-    /** The application's JsonMapper; without one (no context, no bean), a default one that masks. */
+    /** The application's JsonMapper; without one (no context, no bean), a default one. It masks, as the response does. */
     static JsonRows of(ApplicationContext context) {
-        ObjectMapper found = null;
+        JsonMapper found = null;
         if (context != null) {
-            found = context.getBeanProvider(ObjectMapper.class).getIfAvailable();
+            // Not an ObjectMapper: Spring Boot's mappers for XML and CBOR are beans of that type as well.
+            found = context.getBeanProvider(JsonMapper.class).getIfAvailable();
         }
         if (found == null) {
-            found = JsonMapper.builder().addModule(MaskJackson.module()).build();
+            found = JsonMapper.builder().build();
         }
-        return new JsonRows(found);
+        return new JsonRows(MaskJackson.with(found));
     }
 
     /**

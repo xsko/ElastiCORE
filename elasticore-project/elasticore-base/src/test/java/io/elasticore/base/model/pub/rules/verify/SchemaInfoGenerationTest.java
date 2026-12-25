@@ -489,6 +489,61 @@ public class SchemaInfoGenerationTest {
         }
     }
 
+    /** A reference to an entity of another domain names the search it is picked from, where that domain serves one. */
+    @Test
+    public void aSearchAnotherDomainDoesNotServeIsNotNamed() throws Exception {
+        String[][] offices = {
+            {"@expose(20)", "true"},
+            {"@expose(20) @restExclude(search)", "false"},
+            {"@expose(pageSize=20, methods=\"create,read\")", "false"}
+        };
+        for (String[] office : offices) {
+            File project = Files.createTempDirectory("elcore-schema").toFile();
+            try {
+                File common = new File(project, "src/main/resources/blueprint/common");
+                assertTrue(new File(common, "model").mkdirs());
+                Files.write(
+                        new File(common, "env.yml").toPath(),
+                        String.join(
+                                        "\n",
+                                        "elasticore:",
+                                        "  enable: true",
+                                        "  config:",
+                                        "    domainName: common",
+                                        "    framework: springboot",
+                                        "    mode: jpa",
+                                        "    j2ee: jakarta",
+                                        "  namespace:",
+                                        "    base: com.acme.common",
+                                        "    control: com.acme.common.control",
+                                        "")
+                                .getBytes(StandardCharsets.UTF_8));
+                Files.write(
+                        new File(common, "model/model.yml").toPath(),
+                        String.join(
+                                        "\n",
+                                        "entity:",
+                                        "  Office:",
+                                        "    meta: entity @root " + office[0] + " -- Office",
+                                        "    fields:",
+                                        "      officeId: long @id @sequence",
+                                        "")
+                                .getBytes(StandardCharsets.UTF_8));
+                // Without the declared ItemDTO, which shows no reference.
+                String model = MODEL.substring(0, MODEL.indexOf("dto:"))
+                        .replace(
+                                "      product:  Product @ManyToOne\n",
+                                "      product:  Product @ManyToOne\n      office:   Office @ManyToOne\n");
+                generate(project, model, "jpa", "layered", "java", SETTING, false);
+                String json = read(find(project, "desk-schema.json"));
+                assertTrue(json.contains("\"entity\": \"Office\""), json);
+                assertEquals(office[1], String.valueOf(json.contains("office/search\"")), office[0] + "\n" + json);
+            } finally {
+                delete(project);
+            }
+        }
+    }
+
     /** An enumeration of another domain: its values are named by that domain's label bundle. */
     @Test
     public void anEnumerationOfAnotherDomainIsNamedByItsDomain() throws Exception {

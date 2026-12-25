@@ -98,6 +98,23 @@ abstract class Behavior {
         }
     }
 
+    /** The text of an answer in the format asked for, to a body in the format said: the API speaks more than JSON. */
+    String exchange(Caller caller, String method, String path, String sent, String body, String asked) {
+        MockHttpServletRequestBuilder request =
+                MockMvcRequestBuilders.request(HttpMethod.valueOf(method), "/api" + path).header("Accept", asked);
+        if (caller.id() != null) request.header(BehaviorApp.USER, caller.id()).header(BehaviorApp.ROLE, caller.role());
+        if (body != null) request.contentType(sent).content(body.getBytes(StandardCharsets.UTF_8));
+        try {
+            MockHttpServletResponse response = mvc.perform(request).andReturn().getResponse();
+            String text = response.getContentAsString(StandardCharsets.UTF_8);
+            assertThat(response.getStatus()).as(text).isEqualTo(200);
+            assertThat(response.getContentType()).startsWith(asked);
+            return text;
+        } catch (Exception e) {
+            throw new AssertionError(method + " " + path + " did not answer in " + asked + ": " + e, e);
+        }
+    }
+
     Answer get(Caller caller, String path) {
         return send(caller, "GET", path, null);
     }

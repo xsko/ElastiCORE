@@ -58,6 +58,12 @@ entity:
       writerId: long @readonly
       text:     string(200)
 
+  Profile:
+    meta: entity @root @editable @expose(20) @owner(holder) @access(read=public, create=public, update=owner) -- keyed by who makes it
+    fields:
+      holder: long @id
+      text:   string(200)
+
   Report:
     meta: entity @root @editable @expose(20) @access(read=MANAGER, create=public) -- read by managers only
     fields:
