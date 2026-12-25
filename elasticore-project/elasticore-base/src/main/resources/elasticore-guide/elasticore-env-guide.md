@@ -564,6 +564,8 @@ the document does not store - the other side of a one-to-one (`mappedBy`), which
 you wrote `@search` on that relation.
 
 Indexes are created only with `spring.data.mongodb.auto-index-creation=true` (Spring Data's default is off).
+The `@login` of a `@signin` entity has a unique one only where you write `@unique` on it: MongoDB does not make it while two documents share a value, and with that setting the application would not start. The service refuses a
+taken login (409) without it; the index is for two sign-ups at the same moment. Find the documents that share one first: `db.member.aggregate([{$group: {_id: "$mail", n: {$sum: 1}}}, {$match: {n: {$gt: 1}}}])`.
 A write is one document - there is no transaction around several (a batch update is its documents one by one), except below.
 
 **ddd and hexagonal** (since 3.1): `architecture = 'ddd'` or `'hexagonal'` with `mode: mongo` writes the domain model over Spring

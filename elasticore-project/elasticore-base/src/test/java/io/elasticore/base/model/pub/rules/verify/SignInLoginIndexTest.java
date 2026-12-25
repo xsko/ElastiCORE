@@ -53,24 +53,32 @@ class SignInLoginIndexTest {
         }
     }
 
+    /**
+     * An index nobody asked for would keep the application from starting while two documents share a login. The build says
+     * what to write, and the model's own @unique is the index.
+     */
     @Test
-    void theLoginIsUniqueOverMongoDb() throws Exception {
+    void overMongoDbTheModelAsksForTheIndex() throws Exception {
+        String said = "Member: MongoDB has no unique index for the login mail";
         try (GeneratedProject p =
                 GeneratedProject.ok("layered", "java", "mongo", "", String.format(MEMBER, "mail", ""))) {
-            String member = p.file("Member");
-            assertTrue(
-                    member.contains("name = \"uk_member_mail\", def = \"{'mail': 1}\", unique = true, sparse = true"),
-                    member);
-            assertEquals(3, p.lines("Member.java", "@CompoundIndex(").size(), member);
-            assertTrue(member.contains("ix_name") && member.contains("uk_member_code"), member);
+            assertFalse(p.file("Member").contains("uk_member_mail"), p.file("Member"));
+            assertFalse(p.file("Login").contains("@Indexed"), p.file("Login"));
+            assertTrue(p.log.contains(said), p.log);
+            assertTrue(p.log.contains("db.member.aggregate([{$group:{_id:\"$mail\",n:{$sum:1}}},{$match:{n:{$gt:1}}}])"), p.log);
         }
-        String own = String.format(MEMBER, "mail", "")
-                .replace("      mail: string(80)! @login\n", "")
-                .replace("      name: string(9)\n", "      name: string(9)\n      mail: string(80)! @login\n");
-        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "mongo", "", own)) {
+        try (GeneratedProject p =
+                GeneratedProject.ok("layered", "java", "mongo", "", String.format(MEMBER, "mail", " @unique"))) {
             assertTrue(
-                    p.annotations("Member", "mail").contains("@Indexed(unique = true, sparse = true)"),
+                    p.file("Member")
+                            .contains("name = \"uk_member_mail\", def = \"{'mail': 1}\", unique = true, sparse = true"),
                     p.file("Member"));
+            assertFalse(p.log.contains(said), p.log);
+        }
+        // The other stores have it in their schema, and nothing to say.
+        try (GeneratedProject p =
+                GeneratedProject.ok("layered", "java", "mybatis", "", String.format(MEMBER, "mail", ""))) {
+            assertFalse(p.log.contains("MongoDB"), p.log);
         }
     }
 

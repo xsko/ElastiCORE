@@ -41,12 +41,3 @@ spring:
       on-profile: mybatis
 mybatis:
   mapper-locations: classpath*:behavior/**/*.xml
----
-spring:
-  config:
-    activate:
-      on-profile: mongo
-  data:
-    mongodb:
-      # The unique indexes the documents declare: Spring Data makes none by default.
-      auto-index-creation: true

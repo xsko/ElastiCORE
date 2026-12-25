@@ -8,7 +8,6 @@ import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.base.RuleText;
-import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
 import io.elasticore.base.model.pub.rules.schema.Table;
 
@@ -120,7 +119,7 @@ public class MongoEntityFileRules implements CodeRules {
                 }
                 c.field(f).ensure(field);
             }
-            if ((f.unique() || ServiceAccessRules.uniqueBySignIn(e, f)) && f != pk && document) {
+            if (f.unique() && f != pk && document) {
                 c.field(f)
                         .ensure(AnnoCode.of(INDEX + "Indexed")
                                 .val("unique", true)
@@ -146,9 +145,7 @@ public class MongoEntityFileRules implements CodeRules {
         List<String> paths = new ArrayList<String>();
         for (FieldSpec f : MyBatisSql.fields(e)) {
             String own = stored(f);
-            // The login of a sign-in as well, as over JPA.
-            boolean unique = f.unique() || ServiceAccessRules.uniqueBySignIn(e, f);
-            if (unique && f.declaringAbstract() && f != e.pkField() && !f.isList()) paths.add(own);
+            if (f.unique() && f.declaringAbstract() && f != e.pkField() && !f.isList()) paths.add(own);
             if (!e.isEmbeddableType(f.coreItemType())) continue;
             for (ValuePart part : e.valueParts(f.coreItemType())) {
                 if (!part.in(e).unique() || part.in(e).isList()) continue;

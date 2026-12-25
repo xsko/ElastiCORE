@@ -410,7 +410,8 @@ entity's own fields only, mostly without a word:
 **What to do:** look at the DTOs of such entities in the diff, and mark a relation the API is not to have (`@readonly`, `@access(admin)`, or
 `buyer: --` in a DTO of your own). Where the build names fields a `PUT` sets, write `@editable` on them in `Base` to keep it, or `@readonly` to
 close them. Code of yours goes on compiling and working: `getBuyer()`, a JPQL query or a `Specification` over `buyer`, and `setBuyer(buyer)`, which sets `buyerId` too - it is
-deprecated and goes after 3.1; call `setBuyerId(buyer.getBuyerId())`. A relation several aggregates see differently (`Base` is the parent of a
+deprecated and goes after 3.1; call `setBuyerId(buyer.getBuyerId())`. After `setBuyerId` with another key
+`getBuyer()` is `null` until the row is read again. A relation several aggregates see differently (`Base` is the parent of a
 member of the buyer too) stays an object, as with `@objectref`; so does one whose key a DTO of yours names (`buyerBuyerId: long
 @ref(buyer.buyerId)`), and that line goes on working. Take the line out to have `buyerId`.
 
@@ -514,8 +515,8 @@ member of the buyer too) stays an object, as with `@objectref`; so does one whos
   out, since it fails while two rows share a login. Look first: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`.
   Nobody signs in with a login two rows have: both get 401. Find out which of the rows is the person's - the older one, the one with
   the orders - give the other one another login or remove it, and take the comment marks off. A login you mark `@unique` yourself has
-  its index as any other field, not to review. MongoDB: the document has the index, made where
-  `spring.data.mongodb.auto-index-creation=true` and only while no two documents share a login; otherwise make it yourself.
+  its index as any other field, not to review. MongoDB: write `@unique` on the login
+  once no two documents share one; the build says so, with the query that finds them (env guide, MongoDB).
 - `@editable` and `@behavior` on a relation to another root hold for the identity it is held by, under `ddd` and `hexagonal`: with
   `@editable` a `PUT` changes `buyerId`, which it refused; with `@behavior` no request sets it, a create included.
 - `@search(words:...)` over the entity's own `@encrypt` field stops the build, as the annotation guide says: such a word search found

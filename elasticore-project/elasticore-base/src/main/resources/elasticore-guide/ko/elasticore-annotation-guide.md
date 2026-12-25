@@ -2664,7 +2664,7 @@ role included - until it expires. Say @signin(refresh=request) to end it with it
   그 컬럼 하나만의 unique `@Index` 가 있으면 그대로). 이미 있는 로그인으로 가입하거나 그런 로그인으로 바꾸면 409 입니다.
   3.1.0 부터 서비스가 저장하기 전에 먼저 찾아보므로, 제약이 없는 테이블에서도 같습니다. 같은 로그인이 두 행이면 `authenticate` 가 둘 다 거절하므로, 남의 로그인으로 행을 만들어 그 사람을 못 들어오게
   하는 일을 DB 가 막습니다. 이미 운영 중인 DB 는 마이그레이션으로 unique 제약을 더합니다 (중복이 있으면 먼저 정리).
-  MyBatis 는 DDL 에, MongoDB 는 문서에 유일 인덱스가 있습니다(`spring.data.mongodb.auto-index-creation=true` 로 만듦). 둘 다 3.1.0 부터입니다.
+  MyBatis 는 3.1.0 부터 DDL 에 유일 인덱스가 있습니다. MongoDB 에서는 같은 로그인을 가진 문서가 없을 때 로그인 필드에 `@unique` 를 직접 붙입니다. 빌드가 알려 줍니다(env 가이드, MongoDB).
 - **애플리케이션에 `@signin` 엔티티는 하나만.** 세션은 맨 키만 들고 있어, 둘이면 판매자 7 이 고객 7 로 읽힙니다. 한 번의
   생성 안에서 컨트롤러가 같은 애플리케이션에 생기는 엔티티끼리 셉니다: 단일 모듈 프로젝트는 모든 도메인이 하나의
   애플리케이션이고, 멀티 모듈(`elasticore.modules`)에서는 컨트롤러가 생기는 모듈(`control` 의 `모듈명://` 이 가리키는 모듈,

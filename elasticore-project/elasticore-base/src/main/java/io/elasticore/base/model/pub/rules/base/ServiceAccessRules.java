@@ -1482,6 +1482,15 @@ public class ServiceAccessRules implements CodeRules {
         return e.isKnownEnum(type) || "String".equals(type);
     }
 
+    private static String storedLogin(EntitySpec e, String login) {
+        for (FieldSpec f : e.allFields()) {
+            if (!f.name().equals(login)) continue;
+            String named = io.elasticore.base.model.pub.rules.mongo.MongoDocs.explicitName(f);
+            return named != null ? named : login;
+        }
+        return login;
+    }
+
     private static void warnSignIn(EntitySpec e, String what) {
         io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(
                 String.format("[%s] %s: %s", e.domainClassName(), e.getName(), what));
@@ -1505,6 +1514,19 @@ public class ServiceAccessRules implements CodeRules {
             warnSignIn(e, login + " is @login but not unique (@unique, or a unique @Index on it alone): authenticate"
                     + " refuses a " + login + " two rows share, so whoever creates a row with someone's " + login
                     + " locks them out.");
+        }
+        if (login != null
+                && e.hasMeta("signin")
+                && io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)
+                && !loginUnique(e)) {
+            warnSignIn(
+                    e,
+                    String.format(
+                            "MongoDB has no unique index for the login %1$s, so two sign-ups at the same moment can store one"
+                                    + " twice, and nobody signs in with it then. Write @unique on %1$s once no two documents"
+                                    + " share one: db.%2$s.aggregate([{$group:{_id:\"$%3$s\",n:{$sum:1}}},{$match:{n:{$gt:1}}}])"
+                                    + " lists those that do",
+                            login, io.elasticore.base.model.pub.rules.mongo.MongoDocs.collection(e), storedLogin(e, login)));
         }
         if (!signsIn(e)) return;
         if (SoftDelete.applies(e) && !refreshesPerRequest(e)) {

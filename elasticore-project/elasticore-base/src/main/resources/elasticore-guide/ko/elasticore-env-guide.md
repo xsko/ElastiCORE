@@ -564,6 +564,8 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 그 관계에 `@search` 를 직접 쓴 경우에만 빌드가 경고합니다.
 
 인덱스는 `spring.data.mongodb.auto-index-creation=true` 일 때만 만들어집니다(Spring Data 기본값은 off).
+`@signin` 엔티티의 `@login` 에는 직접 `@unique` 를 붙였을 때만 유일 인덱스가 생깁니다: 같은 값을 가진 문서가 둘이면 MongoDB 가 인덱스를 만들지 못하고, 이 설정을 켠 애플리케이션은 시작하지 못합니다. 인덱스가 없어도 이미
+쓰는 로그인은 서비스가 거절합니다(409). 인덱스는 동시에 들어온 두 가입을 막습니다. 먼저 같은 값을 가진 문서를 찾으세요: `db.member.aggregate([{$group: {_id: "$mail", n: {$sum: 1}}}, {$match: {n: {$gt: 1}}}])`.
 쓰기는 문서 하나 단위이고 여러 문서를 묶는 트랜잭션은 없습니다(일괄 수정은 문서를 하나씩). 아래의 경우만 예외입니다.
 
 **ddd 와 hexagonal** (3.1 부터): `mode: mongo` 에 `architecture = 'ddd'` 또는 `'hexagonal'` 이면 Spring Data MongoDB 위에

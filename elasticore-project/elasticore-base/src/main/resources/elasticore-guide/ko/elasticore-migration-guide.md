@@ -410,7 +410,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 **할 일:** diff 에서 이런 엔티티의 DTO 를 보고, API 에 두지 않을 관계에 표시를 하십시오(`@readonly`, `@access(admin)`, 또는
 직접 쓴 DTO 에 `buyer: --`). 빌드가 `PUT` 이 바꾸는 필드를 알려 주면, 계속 받으려면 `Base` 의 그 필드에 `@editable` 을, 막으려면 `@readonly`
 를 붙입니다. 직접 쓴 코드는 그대로 컴파일되고 동작합니다: `getBuyer()`, `buyer` 를 쓰는 JPQL 이나 `Specification`, `buyerId` 도 함께 넣는 `setBuyer(buyer)`. 이
-메서드는 deprecated 이고 3.1 다음에 없어집니다: `setBuyerId(buyer.getBuyerId())` 를 쓰십시오. 애그리거트마다 다르게 보이는 관계(`Base` 가
+메서드는 deprecated 이고 3.1 다음에 없어집니다: `setBuyerId(buyer.getBuyerId())` 를 쓰십시오. `setBuyerId` 로 다른 키를 넣으면
+행을 다시 읽을 때까지 `getBuyer()` 는 `null` 입니다. 애그리거트마다 다르게 보이는 관계(`Base` 가
 그 buyer 의 구성원의 부모이기도 할 때)는 `@objectref` 처럼 객체로 남습니다. 직접 쓴 DTO 가 키를 이름으로 적은 관계(`buyerBuyerId: long
 @ref(buyer.buyerId)`)도 객체로 남고, 그 줄은 그대로 동작합니다. `buyerId` 로 바꾸려면 그 줄을 지우십시오.
 
@@ -514,8 +515,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   값을 가지면 실패하기 때문입니다. 먼저 보십시오: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`. 두 행이 가진
   로그인 값으로는 아무도 로그인하지 못합니다: 둘 다 401 입니다. 어느 행이 본인의 것인지 확인하고(먼저 만든 행, 주문이 있는 행), 다른
   행에는 다른 로그인 값을 주거나 지운 뒤, 주석을 푸십시오. 직접 `@unique` 를 붙인 로그인 필드의 인덱스는 다른 필드처럼 바로 실행됩니다.
-  MongoDB: 문서에 인덱스가 붙고, `spring.data.mongodb.auto-index-creation=true` 이면서 같은 로그인 값을 가진 문서가 둘 이상 없을 때
-  만들어집니다. 아니면 직접 만드십시오.
+  MongoDB: 같은 로그인 값을 가진 문서가 없을 때 로그인 필드에 `@unique` 를 붙이십시오. 빌드가 그런 문서를 찾는 조회문과 함께 알려
+  줍니다(env 가이드, MongoDB).
 - 다른 루트로 가는 관계의 `@editable` 과 `@behavior` 가, `ddd` 와 `hexagonal` 에서 그 관계를 보관하는 식별자에도 적용됩니다:
   `@editable` 이면 `PUT` 이 `buyerId` 를 바꾸고(전에는 거절했습니다), `@behavior` 면 생성을 포함한 어떤 요청도 넣지 못합니다.
 - 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
