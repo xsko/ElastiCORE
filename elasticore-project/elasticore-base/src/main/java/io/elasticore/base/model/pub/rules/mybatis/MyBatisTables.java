@@ -42,7 +42,7 @@ public final class MyBatisTables {
 
     static Table table(EntitySpec e, Set<String> tables) {
         String name = MyBatisSql.table(e);
-        Table t = new Table(name, e.domainClassName() + "." + e.getName());
+        Table t = new Table(name, e.domainClassName() + "." + e.getName()).of(e.getName());
         FieldSpec pk = e.pkField();
         for (FieldSpec f : MyBatisSql.fields(e)) {
             if (MyBatisSql.isValue(e, f)) {

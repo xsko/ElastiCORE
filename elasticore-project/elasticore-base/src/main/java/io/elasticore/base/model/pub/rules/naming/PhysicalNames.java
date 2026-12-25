@@ -16,6 +16,7 @@ import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
 import io.elasticore.base.model.pub.rules.schema.Column;
+import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import io.elasticore.base.model.pub.rules.schema.Schema;
@@ -239,7 +240,8 @@ public final class PhysicalNames {
         boolean base = f.getTypeInfo().isBaseType();
         String today = base ? StringUtils.camelToSnake(f.getName()) : spring(f.getName());
         if (explicit != null) {
-            // The JPA code kept an enumeration in the column of the field's name until 3.1 (NamedColumns).
+            // A history 3.1.0-rc5 or an earlier release wrote has an enumeration's column by the field's name, whatever the
+            // DSL gave it (NamedColumns): a dictionary turned on over it has to list that one.
             before.put(f, base ? Collections.singletonList(explicit) : Arrays.asList(explicit, today));
             keep(f, explicit);
             return;
@@ -982,6 +984,9 @@ public final class PhysicalNames {
             String was = bases.get(had);
             String is = bases.get(t);
             Map<String, String> out = new HashMap<String, String>();
+            // In a history of before the dictionary, a name that went from one enumeration to another is still the
+            // first one's: the names a column may have had do not tell the two apart.
+            if (then.isEmpty()) out.putAll(ColumnRename.due(had, t));
             for (By by : new By[] {By.JPA_NAME, By.NAME, By.OTHER_NAME}) {
                 for (Column c : t.columns()) {
                     if (out.containsKey(c.name)) continue;

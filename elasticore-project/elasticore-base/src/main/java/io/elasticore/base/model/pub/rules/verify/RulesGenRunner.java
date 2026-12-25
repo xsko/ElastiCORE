@@ -1376,8 +1376,19 @@ public final class RulesGenRunner {
         // describes. Every domain is loaded regardless of the filter, so the
         // file reflects the whole project and is safe to regenerate - the same
         // guarantee the extractor gives it.
-        runner.sayRenamedColumns(new File(schemaRootOf(basePath, modulePaths), "schema.yml"));
-        writeSchema(loader, basePath, modulePaths);
+        java.util.Set<ECoreModel> written =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
+        for (String key : loader.contexts().keySet()) {
+            // A client's run writes no column, unless the project has the client alone.
+            if (domainFilter == null || domainFilter.contains(loader.domainDirNameOf(key)))
+                if (!typescript || !runner.holdsServerCode()) written.addAll(loader.modelsOf(key));
+        }
+        runner.sayRenamedColumns(new File(schemaRootOf(basePath, modulePaths), "schema.yml"), written);
+        final BlueprintLoader all = loader;
+        final String base = basePath;
+        final String modules = modulePaths;
+        if (runner.namedColumns == null) writeSchema(loader, basePath, modulePaths);
+        else runner.namedColumns.asTheCodeIs(() -> writeSchema(all, base, modules));
 
         // The context map beside it, where a domain declared itself a context.
         if (contextMap.declared()) writeContextMap(contextMap, schemaRootOf(basePath, modulePaths));
@@ -1615,15 +1626,21 @@ public final class RulesGenRunner {
      * Said by the build that calls the columns otherwise, and by no later one: the schema.yml it is about to write
      * over has the old names. A project moving from the code 2.x generates has one too, a new project none.
      */
-    private void sayRenamedColumns(File schema) {
+    private void sayRenamedColumns(File schema, java.util.Set<ECoreModel> written) {
         if (namedColumns == null || !schema.isFile()) return;
         String before = readText(schema);
         if (before == null) return;
-        List<String> columns = UpgradeSection.renamedColumns(namedColumns.changedSince(before, histories::contains));
+        List<String> columns = UpgradeSection.renamedColumns(namedColumns.changedSince(before, histories::contains, written::contains));
         if (columns.isEmpty()) return;
         io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] This build calls these columns otherwise - "
                 + String.join("; ", columns) + ". Rename them in the database before the new code runs, and in SQL you"
                 + " wrote yourself (elasticore-migration-guide.md, \"" + UpgradeSection.COLUMN + "\").");
+    }
+
+    /** Whether the server's code is generated into this project, and not a client of it alone. */
+    private boolean holdsServerCode() {
+        for (String f : cachedFiles()) if (f.endsWith(".java") || f.endsWith(".kt")) return true;
+        return false;
     }
 
     /** Where the project-level side-cars go: the same answer for both of them. */

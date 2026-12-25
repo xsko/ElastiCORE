@@ -19,18 +19,22 @@
   column, take the word off the field or name the column there is, `@column(role)`. The migration guide has a section on it.
 - Where no migration renames them the build that changes the columns says so, once: `This build calls these columns otherwise -
   [shop] Member.role: column role is now role_cd` - in a 3.0 project, in one that moves from 2.x, and where the migrations start with that
-  build. It compares with the `schema.yml` the last build wrote; a project without that file is not told.
+  build. It compares with the `schema.yml` the last build wrote; a project without that file is not told. A build of
+  one domain (`-Pdomain`) says that domain's columns, and a client's build none: `schema.yml` keeps the old name of a column until its code is written.
 - A migration renames the column in the tables of the entities that have the field - a subclass's root table, an audit table and a list of values
   among them. Another table that loses a `role` and gets a `role_cd` in the same change has two columns, as before.
 - A name may go from one enumeration to another: `role @column(rank)` beside `rank @column(rank_cd)`, or two that change places. The migration
   renames the end of a chain first and goes over a third name for two that change places, so each field keeps its values; the lists for
   a project without migrations say which goes first. After it a column called `rank` is the `role`'s, which the names do not tell: `schema-state.json`
-  says it (`"renamed": {"rank": "role"}`, in a table that has such a column), and a later build renames nothing again.
+  says it (`"renamed": {"Member.role": "rank"}`, in a table that has such a column), and a later build renames nothing again.
+- Where a child of the same table (`@rollup`) keeps the old name, the column stays: the migration adds the new one and copies the values,
+  `UPDATE payment SET kind_cd = kind WHERE dtype IN ('CARD')`, in the audit table too.
+- A column of another type or length than the enumeration's held something else, a field that is gone: it is not renamed, and waits for review.
 - The 2.x generator and `output = 'v2'` read no `@column` on an enumeration, as ever; the template now has one, so that the compatibility
   checks hold it.
 - Checked: `NamedColumnsTest` compares the columns in the entity, `orm.xml`, the mapper XML, the DDL of the four databases, `schema.yml` and the semantic
   model with the DSL, for every kind of field, over JPA and MyBatis, Java and Kotlin, layered and hexagonal. `DdlMigrationTest` runs the migrations
-  on H2 with a row in the table, a chain and two names that change places among them, renames in the tables of the field alone, and has the build say the columns once. `elasticore-behavior` `NamedColumnsTest` writes, reads, finds and sorts a pupil by its enumerations over HTTP and reads
+  on H2 with a row in the table, a chain, two names that change places and two children of one table among them, renames in the tables of the field alone, and has the build say the columns once. `elasticore-behavior` `NamedColumnsTest` writes, reads, finds and sorts a pupil by its enumerations over HTTP and reads
   the columns, in every combination.
 - Files: `NamedColumns` (new), `Field`, `MyBatisSql`, `RulesGenRunner`, `UpgradeNotes`, `UpgradeSection`; for the rename `ColumnRename` (new), `SchemaDiff`, `Schema`, `Table`, `Database`,
   `DdlRun`, `MigrationSquash`; annotation, DSL, env and migration guides.

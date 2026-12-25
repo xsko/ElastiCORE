@@ -199,8 +199,13 @@ public final class Schema {
                         new Table.ForeignKey(upper(fk.name), upper(fk.columns), upper(fk.table), upper(fk.referenced)));
             }
             for (Table.Index i : t.indexes()) copy.index(new Table.Index(upper(i.name), upper(i.columns), i.unique));
-            for (Map.Entry<String, String> r : t.renamed().entrySet())
-                copy.renamed(upper(r.getKey()), upper(r.getValue()));
+            copy.of(t.entity());
+            for (Map.Entry<String, String> r : t.rows().entrySet())
+                copy.rows(upper(t.discriminator()), r.getKey(), r.getValue());
+            for (Map.Entry<String, String> r : t.renamed().entrySet()) {
+                int dot = r.getKey().lastIndexOf('.') + 1;
+                copy.renamed(r.getKey().substring(0, dot) + upper(r.getKey().substring(dot)), upper(r.getValue()));
+            }
             out.tables.put(copy.name, copy);
         }
         for (Sequence s : sequences.values()) {
@@ -215,6 +220,7 @@ public final class Schema {
         out.databases.addAll(databases);
         out.takenOver.addAll(takenOver);
         out.takenOverOn.addAll(takenOverOn);
+        out.withoutNaming.putAll(withoutNaming);
         for (Table t : tables.values()) out.tables.put(t.name, others.containsKey(t.name) ? others.get(t.name) : t);
         for (Sequence s : sequences.values()) out.sequence(s);
         return out;
@@ -305,6 +311,11 @@ public final class Schema {
             if (!t.renamed().isEmpty()) {
                 ObjectNode rn = tn.putObject("renamed");
                 for (Map.Entry<String, String> r : t.renamed().entrySet()) rn.put(r.getKey(), r.getValue());
+                if (t.discriminator() != null) {
+                    tn.put("discriminator", t.discriminator());
+                    ObjectNode of = tn.putObject("rows");
+                    for (Map.Entry<String, String> r : t.rows().entrySet()) of.put(r.getKey(), r.getValue());
+                }
             }
         }
         ArrayNode ss = root.putArray("sequences");
@@ -369,6 +380,11 @@ public final class Schema {
             while (renamed.hasNext()) {
                 Map.Entry<String, JsonNode> r = renamed.next();
                 t.renamed(r.getKey(), r.getValue().asText());
+            }
+            java.util.Iterator<Map.Entry<String, JsonNode>> rows = tn.path("rows").fields();
+            while (rows.hasNext()) {
+                Map.Entry<String, JsonNode> r = rows.next();
+                t.rows(tn.path("discriminator").asText(), r.getKey(), r.getValue().asText());
             }
             s.tables.put(t.name, t);
         }

@@ -30,6 +30,9 @@ public final class SchemaDiff {
         /** The databases this change waits on for review although it runs as written elsewhere. */
         private final java.util.Set<Database> reviewOn = java.util.EnumSet.noneOf(Database.class);
 
+        /** What to look at first, below the description: comments of the migration. */
+        private final List<String> notes = new ArrayList<String>();
+
         /** The databases this change is for, when not every one: it is not in the others' migrations. */
         private final java.util.Set<Database> only = java.util.EnumSet.noneOf(Database.class);
 
@@ -190,7 +193,15 @@ public final class SchemaDiff {
                     out.add(addForeignKey(t, fk, takenOverOn(before, fk.name), before));
             }
             for (Table.Index i : t.indexes()) {
-                if (!old.indexes().contains(i)) out.add(createIndex(t, i, takenOverOn(before, i.name), before));
+                if (old.indexes().contains(i)) continue;
+                Change c = createIndex(t, i, takenOverOn(before, i.name), before);
+                if (i.unique && !uniqueBy(old, i.columns)) {
+                    String key = String.join(", ", i.columns);
+                    c.notes.add("It fails where rows share a value. These are the ones to look at first:");
+                    c.notes.add("SELECT " + key + " FROM " + t.name + " GROUP BY " + key + " HAVING COUNT("
+                            + (i.columns.size() == 1 ? key : "*") + ") > 1;");
+                }
+                out.add(c);
             }
         }
 
@@ -206,6 +217,11 @@ public final class SchemaDiff {
             if (!kept) out.add(new Change("sequence " + s.name + " is no longer used - drop it by hand", false));
         }
         return out;
+    }
+
+    private static boolean uniqueBy(Table t, List<String> columns) {
+        for (Table.Index i : t.indexes()) if (i.unique && i.columns.equals(columns)) return true;
+        return t.primaryKey().equals(columns);
     }
 
     /** Whether a table of the model still has an index of this name: then the name is not another table's to take. */
@@ -331,10 +347,10 @@ public final class SchemaDiff {
         Map<String, Table> tables = new java.util.HashMap<String, Table>();
         for (Table t : after.tables()) {
             Table old = state.table(t.name);
-            Map<String, String> due = old == null
-                    ? java.util.Collections.<String, String>emptyMap()
-                    : ColumnRename.due(old, t);
-            if (due.isEmpty()) continue;
+            if (old == null) continue;
+            ColumnRename.Plan plan = ColumnRename.plan(old, t);
+            Map<String, String> due = plan.renames;
+            if (due.isEmpty() && plan.copies.isEmpty()) continue;
             Map<String, String> calls = new java.util.HashMap<String, String>();
             for (Column c : old.columns()) calls.put(c.name, c.name);
             List<String> names = new ArrayList<String>();
@@ -354,9 +370,55 @@ public final class SchemaDiff {
                     if (en.getValue().equals(step[0])) en.setValue(step[1]);
                 }
             }
-            tables.put(t.name, called(old, calls));
+            Table made = called(old, calls);
+            copies(plan, made, t, after.oracleVersion(), out);
+            tables.put(t.name, made);
         }
         return tables.isEmpty() ? state : state.with(tables);
+    }
+
+    /**
+     * The columns that take values of another in the rows of some entities: made first where the table has none, then one
+     * statement for the rows of an entity, which reads every column before it writes one. The one they were in stays with
+     * the others that use it.
+     */
+    private static void copies(ColumnRename.Plan plan, Table made, Table t, int oracleVersion, List<Change> out) {
+        Map<Map<String, String>, List<String>> same = new java.util.LinkedHashMap<Map<String, String>, List<String>>();
+        for (Map.Entry<String, Map<String, String>> of : plan.copies.entrySet()) {
+            for (String name : of.getValue().keySet()) {
+                if (made.column(name) != null) continue;
+                Column empty = t.column(name).nullable(true);
+                Change ch = new Change("column " + t.name + "." + name, true);
+                for (Database db : Database.values()) ch.sql(db, db.addColumn(t.name, empty, oracleVersion));
+                comment(ch, t, null, empty);
+                out.add(ch);
+                made.column(empty);
+            }
+            if (!same.containsKey(of.getValue())) same.put(of.getValue(), new ArrayList<String>());
+            same.get(of.getValue()).add(of.getKey());
+        }
+        for (Map.Entry<Map<String, String>, List<String>> each : same.entrySet()) {
+            List<String> sets = new ArrayList<String>();
+            for (Map.Entry<String, String> set : each.getKey().entrySet()) sets.add(set.getKey() + " = " + set.getValue());
+            List<String> values = new ArrayList<String>();
+            for (String entity : each.getValue()) if (t.rows().containsKey(entity)) values.add(t.rows().get(entity));
+            boolean told = values.size() == each.getValue().size();
+            Change ch = new Change(
+                    String.format(
+                            "%s: the rows of %s take %s along, which others of the table keep%s",
+                            t.name,
+                            String.join(", ", each.getValue()),
+                            String.join(", ", new LinkedHashSet<String>(each.getKey().values())),
+                            told ? "" : " - say which rows they are"),
+                    told);
+            String sql = "UPDATE " + t.name + " SET " + String.join(", ", sets)
+                    + (told ? " WHERE " + t.discriminator() + " IN (" + String.join(", ", values) + ")" : "");
+            for (Database db : Database.values()) {
+                // SQL Server reads a script as a whole first, where a column it adds is not there yet.
+                ch.sql(db, db == Database.SQLSERVER ? "EXEC('" + sql.replace("'", "''") + "')" : sql);
+            }
+            out.add(ch);
+        }
     }
 
     /** The table with each column called as said. */
@@ -570,6 +632,7 @@ public final class SchemaDiff {
         for (Change c : changes) {
             if (!c.safeOn(db)) continue;
             sb.append("-- ").append(c.description).append("\n");
+            for (String note : c.notes) sb.append("-- ").append(note).append("\n");
             for (String s : c.sql(db)) sb.append(s).append(";\n");
             sb.append("\n");
         }

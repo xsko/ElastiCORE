@@ -58,6 +58,12 @@ final class NamedColumns {
         /** The field as schema.yml lists it, {@code Entity.field}: where it is declared, and in each heir. */
         final Set<String> listed = new HashSet<String>();
 
+        final Field field;
+        final ECoreModel model;
+
+        /** The entities that have the field, own, inherited or a value object's, each with those whose table its rows lie in. */
+        final Map<String, Set<String>> having = new LinkedHashMap<String, Set<String>>();
+
         /** What has to go before it by hand; null for nothing. */
         String hint;
 
@@ -66,7 +72,9 @@ final class NamedColumns {
             return was + "\t" + now + (hint == null ? "" : "\t" + hint);
         }
 
-        Renamed(String place, Entity declaredIn, String was, String now) {
+        Renamed(String place, ECoreModel model, Entity declaredIn, Field field, String was, String now) {
+            this.model = model;
+            this.field = field;
             this.place = place;
             this.declaredIn = declaredIn;
             this.was = was;
@@ -105,6 +113,13 @@ final class NamedColumns {
      * change places go over a name in between. The migrations find their own for each table (ColumnRename.steps).
      */
     private void order() {
+        for (Renamed r : renamed) {
+            Set<String> others = new java.util.TreeSet<String>();
+            for (String e : r.having.keySet()) others.addAll(keeping(r.was, e));
+            if (!others.isEmpty())
+                r.hint = "`" + r.was + "` stays for " + String.join(", ", others) + ": add `" + r.now
+                        + "` and copy the values of the other rows into it";
+        }
         List<Renamed> left = new ArrayList<Renamed>(renamed);
         renamed.clear();
         while (!left.isEmpty()) {
@@ -114,7 +129,7 @@ final class NamedColumns {
             if (next == null) {
                 next = left.get(0);
                 next.hint = "`" + next.now + "` is the name of another until then: rename that one to a name in between first";
-            } else if (holderOf(next.now, next, renamed) != null) {
+            } else if (next.hint == null && holderOf(next.now, next, renamed) != null) {
                 next.hint = "once `" + next.now + "` is free";
             }
             left.remove(next);
@@ -132,10 +147,41 @@ final class NamedColumns {
         return null;
     }
 
-    /** For the migrations: each in the tables of the entities that have the field. */
+    /** The names of the columns of each entity that is called the same as ever, and the entities its rows lie in. */
+    private final Map<String, Set<String>> kept = new LinkedHashMap<String, Set<String>>();
+
+    private final Map<String, Set<String>> tables = new HashMap<String, Set<String>>();
+
+    /**
+     * For the migrations: each field in the tables of the entities that have it, and the fields of other entities of the
+     * same table that keep a column of one of the names - its values are theirs as well.
+     */
     List<ColumnRename> renames() {
         List<ColumnRename> out = new ArrayList<ColumnRename>();
-        for (Renamed r : renamed) out.add(new ColumnRename(r.was, r.now, r.holders.keySet()));
+        List<ColumnRename> beside = new ArrayList<ColumnRename>();
+        for (Renamed r : renamed) {
+            for (Map.Entry<String, Set<String>> e : r.having.entrySet()) {
+                out.add(new ColumnRename(e.getKey(), r.was, r.now, e.getValue()));
+                for (String name : new String[] {r.was, r.now}) {
+                    for (String other : keeping(name, e.getKey()))
+                        beside.add(new ColumnRename(other, name, name, tables.get(other)));
+                }
+            }
+        }
+        out.addAll(beside);
+        return out;
+    }
+
+    /** The other entities whose rows lie in a table with those of this one and keep a column of the name. */
+    private List<String> keeping(String name, String entity) {
+        List<String> out = new ArrayList<String>();
+        Set<String> mine = tables.get(entity);
+        for (Map.Entry<String, Set<String>> other : kept.entrySet()) {
+            Set<String> its = tables.get(other.getKey());
+            // One above or below it has the column in the same row: that is no other's.
+            if (!other.getValue().contains(name) || mine.contains(other.getKey()) || its.contains(entity)) continue;
+            if (!java.util.Collections.disjoint(mine, its)) out.add(other.getKey());
+        }
         return out;
     }
 
@@ -146,7 +192,8 @@ final class NamedColumns {
      * The columns that change with this build, by field ({@code was TAB now}): those the schema.yml the last build
      * wrote still calls by the old name. A model whose migrations rename them is left out.
      */
-    Map<String, String> changedSince(String schemaYml, Predicate<ECoreModel> migrated) {
+    Map<String, String> changedSince(
+            String schemaYml, Predicate<ECoreModel> migrated, Predicate<ECoreModel> generated) {
         Map<String, String> columns = new HashMap<String, String>();
         String entity = null;
         for (String line : schemaYml.split("\\r?\\n", -1)) {
@@ -163,12 +210,32 @@ final class NamedColumns {
             boolean old = false;
             for (String field : r.listed) old |= r.was.equals(columns.get(field));
             if (!old) continue;
+            if (!generated.test(r.model)) {
+                waiting.add(r);
+                continue;
+            }
             for (ECoreModel holder : r.hadIt.values()) {
                 if (!migrated.test(holder)) out.put(r.place, r.said());
             }
         }
         return out;
     }
+
+    /** The fields whose code this run did not write: it calls the column as before, and a later run says that it changes. */
+    private final List<Renamed> waiting = new ArrayList<Renamed>();
+
+    /** Writes schema.yml with those columns as the code there has them. */
+    void asTheCodeIs(Runnable write) {
+        for (Renamed r : waiting) r.field.getAnnotationMap().remove(Field.NAMED_COLUMN);
+        try {
+            write.run();
+        } finally {
+            for (Renamed r : waiting)
+                r.field.getAnnotationMap().put(Field.NAMED_COLUMN, Annotation.create(Field.NAMED_COLUMN, named.get(r.field)));
+        }
+    }
+
+    private final IdentityHashMap<Field, String> named = new IdentityHashMap<Field, String>();
 
     private void name(ECoreModel model, Entity e, Field f) {
         sayUnread(e, f);
@@ -182,6 +249,7 @@ final class NamedColumns {
         }
         if (column == null) return;
         f.getAnnotationMap().put(Field.NAMED_COLUMN, Annotation.create(Field.NAMED_COLUMN, column));
+        named.put(f, column);
 
         String now = MyBatisSql.springName(column).toLowerCase(Locale.ROOT);
         String was = MyBatisSql.springName(f.getName()).toLowerCase(Locale.ROOT);
@@ -190,7 +258,7 @@ final class NamedColumns {
         if (read) return;
         String place =
                 "[" + model.getInternalDomainName() + "] " + e.getIdentity().getName() + "." + f.getName();
-        Renamed r = new Renamed(place, e, was, now);
+        Renamed r = new Renamed(place, model, e, f, was, now);
         renamed.add(r);
         before.put(f, r);
     }
@@ -200,7 +268,13 @@ final class NamedColumns {
         boolean rows = !isValue(e) && !isFrame(e);
         boolean myBatis = RulesConfig.mybatis(model.getConfig("mode"));
         ListMap<String, Field> all = e.getAllFieldListMap();
+        String name = e.getIdentity().getName();
+        if (rows) {
+            tables.put(name, tablesOf(e, model));
+            kept.put(name, new HashSet<String>());
+        }
         for (Field f : all.getList()) {
+            if (rows) keep(f, null, name);
             Renamed own = before.get(f);
             if (own != null) {
                 own.listed.add(e.getIdentity().getName() + "." + f.getName());
@@ -208,6 +282,7 @@ final class NamedColumns {
             }
             if (!rows) continue;
             for (ValuePart part : partsOf(f)) {
+                keep(part.field, part, name);
                 Renamed r = before.get(part.field);
                 if (r == null) continue;
                 // 3.0 stored what a value object inherits over JPA alone, and there from an @abstract parent alone.
@@ -223,13 +298,27 @@ final class NamedColumns {
 
     /** An entity's rows, and those of the entities above it whose table they lie in too. */
     private static void inRowsOf(Entity e, ECoreModel model, Renamed r, boolean before) {
-        Set<String> seen = new HashSet<String>();
-        for (Entity at = e; at != null; at = parent(at, model)) {
-            String name = at.getIdentity().getName();
-            if (!seen.add(name)) return;
+        Set<String> of = tablesOf(e, model);
+        r.having.put(e.getIdentity().getName(), of);
+        for (String name : of) {
             r.holders.put(name, model);
             if (before) r.hadIt.put(name, model);
         }
+    }
+
+    /** The entity and those above it whose table its rows lie in too. */
+    private static Set<String> tablesOf(Entity e, ECoreModel model) {
+        Set<String> seen = new java.util.LinkedHashSet<String>();
+        Entity at = e;
+        while (at != null && seen.add(at.getIdentity().getName())) at = parent(at, model);
+        return seen;
+    }
+
+    /** Notes the column of a field that is called as ever, in the rows of the entity. */
+    private void keep(Field f, ValuePart part, String entity) {
+        if (before.containsKey(f) || f.getTypeInfo() == null || !inOneColumn(f)) return;
+        String column = f.getDbColumnName() == null ? f.getName() : f.getDbColumnName();
+        kept.get(entity).add(MyBatisSql.springName(column).toLowerCase(Locale.ROOT));
     }
 
     /** The parts of a value object that lie in the row under their own names: no prefix stands before them. */

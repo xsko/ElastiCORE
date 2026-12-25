@@ -127,6 +127,29 @@ public class MigrationSquashTest {
         assertTrue(new File(project, MIGRATION + "/h2").list().length == 2);
     }
 
+    /** The rename of an enumeration's column, made in the session: the one migration has it, and no more. */
+    @Test
+    public void aRenameOfTheSessionStaysOne() throws Exception {
+        String enumeration = "enumeration:\n  Role:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n    enum:\n"
+                + "      ADMIN: ADM\n";
+        String last = model("role: Role @column(rank)", "rank: Role @column(role)", "memo: string(50)") + enumeration;
+        File project = committed("jpa", model("role: Role", "rank: Role") + enumeration);
+        build(project, model("role: Role", "rank: Role", "memo: string(50)") + enumeration, "20260102000001");
+        build(project, last, "20260102000002");
+        squash(project, "20260102000003", 0);
+
+        File once = committed("jpa", model("role: Role", "rank: Role") + enumeration);
+        build(once, last, "20260102000003");
+        for (String db : ALL) {
+            assertArrayEquals(names(once, db), names(project, db), db);
+            String one = names(project, db)[1];
+            assertEquals(read(once, db, one), read(project, db, one), db);
+            assertTrue(read(project, db, one).contains("rank_was"), db);
+        }
+        build(project, last, "20260102000004");
+        assertEquals(2, names(project, "h2").length);
+    }
+
     @Test
     public void aHistoryNotCommittedAtAllBecomesItsFirstMigration() throws Exception {
         File project = project("jpa", model());

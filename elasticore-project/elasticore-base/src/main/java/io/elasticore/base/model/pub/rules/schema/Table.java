@@ -21,7 +21,15 @@ public final class Table {
     private final List<ForeignKey> foreignKeys = new ArrayList<ForeignKey>();
     private final List<Index> indexes = new ArrayList<Index>();
 
-    /** The columns an earlier release called otherwise: the name, and the one before (ColumnRename). */
+    /** The entity whose rows, or whose history or list of values, it keeps; null for a table of none. */
+    private String entity;
+
+    /** Where the rows of several entities lie in it: the column that tells them, and its value for each, as SQL. */
+    private String discriminator;
+
+    private final Map<String, String> rows = new LinkedHashMap<String, String>();
+
+    /** The fields an earlier release kept in a column of another name: entity.name then, and the name now (ColumnRename). */
     private final Map<String, String> renamed = new LinkedHashMap<String, String>();
 
     /** Whether the DDL says what its columns hold (ddl comments on for its domain): only then are they compared. */
@@ -47,9 +55,34 @@ public final class Table {
         return this;
     }
 
-    /** Says that a column of it was called otherwise by an earlier release. */
-    Table renamed(String name, String before) {
-        renamed.put(name, before);
+    /** Whose table it is, by the entity's name in the DSL. */
+    public Table of(String entity) {
+        this.entity = entity;
+        return this;
+    }
+
+    public String entity() {
+        return entity;
+    }
+
+    /** Says what the rows of an entity have in the column that tells them. */
+    public Table rows(String column, String entity, String value) {
+        this.discriminator = column;
+        rows.put(entity, value);
+        return this;
+    }
+
+    String discriminator() {
+        return discriminator;
+    }
+
+    Map<String, String> rows() {
+        return Collections.unmodifiableMap(rows);
+    }
+
+    /** Says what the column of a field, {@code Entity.column} by an earlier release's name, is called. */
+    Table renamed(String field, String name) {
+        renamed.put(field, name);
         return this;
     }
 
