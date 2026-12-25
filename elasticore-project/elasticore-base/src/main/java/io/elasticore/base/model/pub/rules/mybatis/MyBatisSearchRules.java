@@ -48,6 +48,7 @@ public class MyBatisSearchRules implements CodeRules {
         // As in the mapper: the search DTO dropped it for its flattened id.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
         if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
+        if (SearchDtoBaseRules.wholeNobodyAsked(e, f)) return;
         SourceCode c = ctx(e);
         // A @formula is JPA's SELECT expression, not a column of the table:
         // MyBatis cannot search by it. Left out of the conditions, it also
@@ -192,20 +193,33 @@ public class MyBatisSearchRules implements CodeRules {
     }
 
     /**
-     * What a refused search by a whole row (person: Person @s(eq), carried into a declared search DTO) says to write
-     * instead: only JPA compares a row with a row, every store its key. Empty for any other path.
+     * What a refused search by a whole row (person: Person @s(eq), carried into a declared search DTO) or by a whole
+     * value object says to write instead: only JPA compares them whole, every store a row's key and a value's part. Empty
+     * for any other path.
      */
     public static String byItsKey(EntitySpec e, String path) {
-        FieldSpec relation = null;
-        for (FieldSpec f : MyBatisSql.fields(e)) if (f.name().equals(path)) relation = f;
-        EntitySpec target =
-                relation == null || !MyBatisSql.holdsKey(e, relation) ? null : e.related(relation.coreItemType());
-        FieldSpec key = target == null ? null : target.pkField();
-        return key == null
+        FieldSpec whole = null;
+        for (FieldSpec f : MyBatisSql.fields(e)) if (f.name().equals(path)) whole = f;
+        EntitySpec target = whole == null ? null : e.related(whole.coreItemType());
+        if (target == null) return "";
+        boolean value = MyBatisSql.isEmbedded(e, whole);
+        FieldSpec part = null;
+        if (value) {
+            for (FieldSpec f : MyBatisSql.fields(target)) {
+                if (part == null && MyBatisSql.isValue(target, f)) part = f;
+            }
+        } else if (MyBatisSql.holdsKey(e, whole)) {
+            part = target.pkField();
+        }
+        return part == null
                 ? ""
                 : String.format(
-                        ", such as its key: declare %s%s in the search DTO with @search(eq) @ref(%s.%s)",
-                        relation.name(), key.capitalName(), relation.name(), key.name());
+                        ", such as %s: declare %s%s in the search DTO with @search(eq) @ref(%s.%s)",
+                        value ? "a part of it" : "its key",
+                        whole.name(),
+                        part.capitalName(),
+                        whole.name(),
+                        part.name());
     }
 
     /** A condition as its four words - operator, path, property, type - without the derived mark. */

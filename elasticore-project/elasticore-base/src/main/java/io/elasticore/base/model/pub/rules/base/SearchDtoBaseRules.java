@@ -405,6 +405,9 @@ public class SearchDtoBaseRules implements CodeRules {
         // Nor is a collection of them.
         if (listOfRows(e, f)) return new Decision(null);
 
+        // Nor, where only a column is compared, a whole row or value nobody asked to search by.
+        if (wholeNobodyAsked(e, f)) return new Decision(null);
+
         String declared = declaredCondition(f);
         String derived = declared == null ? derivedCondition(e, f, c.compatible()) : null;
         String condition = declared != null ? declared : derived;
@@ -472,6 +475,7 @@ public class SearchDtoBaseRules implements CodeRules {
 
         java.util.List<SearchProperty> properties = decision.properties;
         if (properties.isEmpty()) {
+            sayWholeValue(e, f);
             ctx(e).removeField(f);
             return;
         }
@@ -520,6 +524,20 @@ public class SearchDtoBaseRules implements CodeRules {
             return;
         }
         if (!p.name().equals(f.name())) ctx(e).field(f).rename(p.name());
+    }
+
+    /**
+     * A @search the model writes on a value object (home: Spot @search(eq)): the search DTO an entity is generated with
+     * has a relation by its key, and a value object has none, so nothing searched by it and nothing said so.
+     */
+    private static void sayWholeValue(EntitySpec e, FieldSpec f) {
+        if (ctx(e).compatible() || derived(f) || !searchedByItsFlattenedId(f)) return;
+        if (!MapperBaseRules.embeddable(e, f.typeName())) return;
+        SourceCode.dslWarnOnce(String.format(
+                "[%s] %s.%s: @search on a whole value object is left out of the search DTO %s is generated with - declare"
+                        + " a search DTO (@searchable(entity=%s)) with a field for a part of it, @search(eq)"
+                        + " @ref(%s.<part>).",
+                e.domainClassName(), e.getName(), f.name(), e.getName(), e.getName(), f.name()));
     }
 
     /**
@@ -695,6 +713,23 @@ public class SearchDtoBaseRules implements CodeRules {
     }
 
     /**
+     * Whether a field is a whole row (buyer: Buyer) or a whole value object (home: Spot) that the search DTO only took
+     * over from its entity, or from what the entity extends, and nobody asked to search by: no @search the model says,
+     * not a field the DTO declares. JPA compares a row with a row; MyBatis and MongoDB compare a column or a value of the
+     * document, and the condition they cannot write stopped the build. One the model asks for still stops it: a property
+     * that narrows nothing would be silent.
+     *
+     * Shared by the search DTO and MyBatis's search, which must agree.
+     */
+    public static boolean wholeNobodyAsked(EntitySpec e, FieldSpec f) {
+        return !f.declaredInDto()
+                && !f.isList()
+                && derived(f)
+                && f.isEntityRef()
+                && RulesConfig.persistenceOfMode(e.config("mode")) != RulesConfig.Persistence.JPA;
+    }
+
+    /**
      * Whether a field flattens the key of a relation - customerCustomerId,
      * @ref(customer.customerId) - that is also held by its identity, the
      * field a DDD reference wrote and marked @idof(customer). The two carry
@@ -755,15 +790,6 @@ public class SearchDtoBaseRules implements CodeRules {
         if (!compatible && f.hasDslAny("writeonly", "nooutput", "password")) return null;
         // When a row was deleted: a search never finds a deleted row (SoftDelete).
         if (!compatible && f.hasDsl(SoftDelete.DELETED)) return null;
-        // An embedded value of an @abstract parent: MyBatis and MongoDB search by its fields, never by the whole of it,
-        // and a condition they cannot write stops the build. (One the search DTO declares itself still stops it: a
-        // property that narrows nothing would be silent.)
-        if (!f.declaredInDto()
-                && f.declaringAbstract()
-                && (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(searchDto)
-                        || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(searchDto))
-                && !f.isList()
-                && MapperBaseRules.embeddable(searchDto, f.typeName())) return null;
 
         if (f.isStringType()) return "auto";
         if (f.isDate() || f.isDateTime()) return "between";
