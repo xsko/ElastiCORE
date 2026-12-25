@@ -178,6 +178,7 @@ public final class SchemaDiff {
                 }
             }
             columns(
+                    before,
                     old,
                     t,
                     out,
@@ -251,7 +252,8 @@ public final class SchemaDiff {
      * the history is not for SQL Server. {@code was}, {@code now}: the Oracle
      * versions the state's tables and the model's are for.
      */
-    private static void columns(Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
+    private static void columns(
+            Schema state, Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
         for (Column c : t.columns()) {
             Column o = old.column(c.name);
             if (o == null) {
@@ -334,6 +336,14 @@ public final class SchemaDiff {
         }
         for (Column o : old.columns()) {
             if (t.column(o.name) != null) continue;
+            if (t.neverFilled(o, state)) {
+                Change ch = new Change(
+                        String.format("%s.%s was in the DDL alone: no row could be stored past it", t.name, o.name),
+                        true);
+                for (Database db : Database.values()) ch.sql(db, db.dropColumn(t.name, o.name));
+                out.add(ch);
+                continue;
+            }
             // Where an enumeration had its values here until 3.1, they may be the new column's.
             String taker = old.left().get(o.name);
             Change ch = new Change(

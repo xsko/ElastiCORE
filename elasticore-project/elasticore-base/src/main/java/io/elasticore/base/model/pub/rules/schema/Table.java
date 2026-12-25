@@ -130,6 +130,29 @@ public final class Table {
         return read.get(entity + "." + field);
     }
 
+    /** A column the DDL of before gave the table and nothing ever wrote, and the tables that show it was so. */
+    private String unfilled;
+
+    private List<String> shownBy = new ArrayList<String>();
+
+    /**
+     * Says that the table has not the discriminator a DDL of before gave it: NOT NULL, and not written by Hibernate, so
+     * that no row could be stored. {@code below}: the tables of the entities under this one. Where the state has one of
+     * them, the hierarchy had a table for each already; under a single table there is none, and the column has values.
+     */
+    public Table neverFilled(String column, List<String> below) {
+        unfilled = column;
+        shownBy = new ArrayList<String>(below);
+        return this;
+    }
+
+    /** Whether a column of the state's table is that one. */
+    boolean neverFilled(Column c, Schema state) {
+        if (!c.name.equals(unfilled) || c.nullable) return false;
+        for (String table : shownBy) if (state.table(table) != null) return true;
+        return false;
+    }
+
     /** Puts a column in place of the one of its name. */
     public Table replace(Column c) {
         columns.put(c.name, c);

@@ -224,6 +224,11 @@ abstract class Behavior {
         Assumptions.assumeFalse("mybatis".equals(STORE), "a list of values stops the build under mode: mybatis");
     }
 
+    /** Entities that extend one another, each with rows, are JPA's inheritance: blueprint-hierarchies. */
+    static void entitiesOfOneHierarchyAreKept() {
+        Assumptions.assumeTrue("jpa".equals(STORE), "an entity with rows that extends another is JPA's");
+    }
+
     /**
      * The key of a one-to-one is unique in a table; a MongoDB document has no index for it (env guide, 2.4).
      */

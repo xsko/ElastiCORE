@@ -12,6 +12,7 @@ words:
   board: BRD
   body: BDY
   booth: BTH
+  breaker: BRKR
   buddy: BDDY
   cabin: CBN
   card number: CARD_NO
@@ -19,17 +20,24 @@ words:
   checked: CHK
   city: CITY
   clerk: CLRK
+  clipper: CLPR
   closed: CLSD
   crane: CRN
   crate: CRT
   crew: CREW
+  deck: DECK
   desk: DSK
+  diesel: DSL
   dock: DCK
+  drill: DRLL
   email: EML
+  engine: ENG
+  ferry: FRRY
   gauge: GAUG
   gone: GONE
   goods: GDS
   grade: GRD
+  hammer: HMMR
   hand: HND
   harbor: HRBR
   hidden: HDN
@@ -40,6 +48,7 @@ words:
   lead: LEAD
   licence: LIC
   line: LN
+  liner: LNR
   locker: LCKR
   login: LGN
   maker: MKR
@@ -69,6 +78,7 @@ words:
   reading: RDNG
   report: RPT
   role: ROLE
+  rotor: RTR
   secret: SCRT
   seen: SEEN
   serial: SRL
@@ -76,6 +86,7 @@ words:
   size: SZ
   sold: SOLD
   spare: SPR
+  speed: SPD
   stall: STL
   step: STP
   stock: STCK
@@ -84,9 +95,12 @@ words:
   text: TXT
   ticket: TCKT
   title: TTL
+  tool: TOOL
+  turbo: TRB
   turns: TRN
   twin: TWIN
   version: VER
+  vessel: VSSL
   writer: WRTR
 
 classes:

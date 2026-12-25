@@ -671,13 +671,22 @@ public final class JpaSchemaReader {
                         tableName(entityParent(c, root)), pk));
             }
             Column discriminator = null;
-            if (hasSubclasses(c) && !"JOINED".equals(strategy(c)) && !"TABLE_PER_CLASS".equals(strategy(c))) {
-                OrmMapping.Anno dc = c.anno("DiscriminatorColumn");
-                String name = discriminatorOf(c);
-                int len = dc == null ? 31 : num(dc.arg("length"), 31);
-                discriminator = Column.of(name, ColumnType.TEXT).length(len).nullable(false);
+            boolean above = !entitiesBelow(c).isEmpty();
+            // One between two others has no @Inheritance: how the hierarchy is kept is the root's word, and so is the
+            // discriminator. In a table of its own Hibernate has none, and no row could be written past a NOT NULL one.
+            if (above && (joined || perClass)) t.neverFilled(discriminatorOf(root), tablesOf(entitiesBelow(c)));
+            boolean oneTable = !"JOINED".equals(strategy(root)) && !"TABLE_PER_CLASS".equals(strategy(root));
+            if (above && root == c && oneTable) {
+                discriminator = discriminatorColumn(c);
                 t.column(discriminator);
                 tell(c, c, t);
+            } else if (root == c
+                    && c.anno("DiscriminatorColumn") != null
+                    && !"TABLE_PER_CLASS".equals(strategy(c))
+                    && t.column(discriminatorOf(c)) == null) {
+                // Said by name, Hibernate has it under JOINED too, and with nothing below the entity yet.
+                discriminator = discriminatorColumn(c);
+                t.column(discriminator);
             }
             t.primaryKey(pk);
             joinTables(c, t, s);
@@ -686,7 +695,12 @@ public final class JpaSchemaReader {
             sequences(c, s);
             if (audited(c)) {
                 audited = true;
-                audit(c, joined ? entityParent(c, root) : null, t, discriminator, s);
+                audit(c, cols, joined ? entityParent(c, root) : null, t, discriminator, s);
+                if (above && (joined || perClass)) {
+                    List<String> below = new ArrayList<String>();
+                    for (String table : tablesOf(entitiesBelow(c))) below.add(auditName(table));
+                    s.table(auditName(t.name)).neverFilled(discriminatorOf(root), below);
+                }
             }
         }
         if (audited) revisionTable(s);
@@ -695,6 +709,15 @@ public final class JpaSchemaReader {
 
     private static void read(JClass c, List<Mapped> columns, Table t) {
         for (Mapped m : columns) if (m.field != null) t.read(c.simple, m.field, m.column.name);
+    }
+
+    private Column discriminatorColumn(JClass root) {
+        OrmMapping.Anno dc = root.anno("DiscriminatorColumn");
+        String type = dc == null ? "" : String.valueOf(dc.arg("discriminatorType"));
+        String name = discriminatorOf(root);
+        if (type.endsWith("INTEGER")) return Column.of(name, ColumnType.INTEGER).nullable(false);
+        int length = type.endsWith("CHAR") ? 1 : dc == null ? 31 : num(dc.arg("length"), 31);
+        return Column.of(name, ColumnType.TEXT).length(length).nullable(false);
     }
 
     private String discriminatorOf(JClass root) {
@@ -1237,14 +1260,15 @@ public final class JpaSchemaReader {
      * columns and the revision, and points at its root's audit row; the type
      * of the revision is said once, in the root's.
      */
-    private void audit(JClass c, JClass joinedParent, Table t, Column discriminator, Schema s) {
+    /** {@code cols}: those of the entity's table - under TABLE_PER_CLASS with what the entities above it have. */
+    private void audit(JClass c, List<Mapped> cols, JClass joinedParent, Table t, Column discriminator, Schema s) {
         Table at = s.table(new Table(auditName(t.name), t.source + " (audit)")).of(c.simple);
         if (discriminator != null) tell(c, c, at);
         String rev = physical(revisionField);
         at.column(Column.of(rev, ColumnType.INTEGER).nullable(false));
         if (joinedParent == null) at.column(Column.of(physical(revisionTypeField), ColumnType.TINYINT));
         for (String key : t.primaryKey()) if (t.column(key) != null) at.column(t.column(key).identity(false));
-        for (Mapped m : columnsOf(c)) {
+        for (Mapped m : cols) {
             if (m.key || !m.audited) continue;
             at.column(m.column.nullable(true).identity(false));
         }
@@ -1439,11 +1463,24 @@ public final class JpaSchemaReader {
         return root;
     }
 
-    private boolean hasSubclasses(JClass c) {
+    /** The entities that extend one, at whatever distance: a class that is no entity may stand between. */
+    private List<JClass> entitiesBelow(JClass c) {
+        List<JClass> out = new ArrayList<JClass>();
         for (JClass x : classes.values()) {
-            if (x != c && "entity".equals(x.kind) && superOf(x) == c) return true;
+            if (x == c || !"entity".equals(x.kind)) continue;
+            for (JClass up = superOf(x); up != null; up = superOf(up)) {
+                if (up != c) continue;
+                out.add(x);
+                break;
+            }
         }
-        return false;
+        return out;
+    }
+
+    private List<String> tablesOf(List<JClass> entities) {
+        List<String> out = new ArrayList<String>();
+        for (JClass x : entities) if (!noTableOfItsOwn(x)) out.add(tableName(x));
+        return out;
     }
 
     private static String strategy(JClass c) {

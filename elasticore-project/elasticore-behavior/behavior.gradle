@@ -32,6 +32,8 @@ if (store != 'mongo') models << file("$shared/blueprint-encrypt")
 if (store != 'mybatis') models << file("$shared/blueprint-nested-values")
 // blueprint-value-lists/ is the fourth: nor a list of values.
 if (store != 'mybatis') models << file("$shared/blueprint-value-lists")
+// blueprint-hierarchies/ is JPA's: entities that extend one another, each with rows of its own.
+if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 // blueprint-native-query/ is SQL, which MongoDB does not run.
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
 models.each { model ->
