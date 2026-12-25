@@ -304,6 +304,42 @@ public class KeyKindsTest {
         }
     }
 
+    @Test
+    @DisplayName("MongoDB: a key of an enumeration is the constant's name in every direction, any other field its code")
+    public void anEnumKeyIsItsNameInADocument() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                entity("Grade", "level: Level @id @s(eq)\n      other: Level @s(eq)")
+                        + entity("Pupil", "pupilId: long @id\n      grade: Grade @ManyToOne @s(eq)")
+                        + entity(
+                                "Form",
+                                "formId: long @id\n      lines: List<Line> @OneToMany(mappedBy=\"form\") @dtype(List<LineDTO>)")
+                        + "  Line:\n    meta: entity @aggregate(Form) @dto\n    fields:\n      kept: Level @id\n"
+                        + "      form: Form @ManyToOne",
+                LEVELS.substring(LEVELS.indexOf("enumeration:")));
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String at = architecture + " " + language;
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "mongo", "", model)) {
+                    // One converter, on the field that is no key: Spring Data writes an _id past it, and asks through
+                    // it.
+                    assertEquals(
+                            2, p.file("Grade").split("@(field:)?ValueConverter\\(", -1).length, at + p.file("Grade"));
+                    assertFalse(p.file("Line").contains("ValueConverter"), at + p.file("Line"));
+                    String queries = p.file("GradeRepository");
+                    assertTrue(
+                            queries.matches(
+                                    "(?s).*where\\(\"other\"\\)\\.`?is`?\\(\\S*AttributeValueConverter\\.stored\\(.*"),
+                            at + queries);
+                    assertTrue(
+                            queries.matches("(?s).*where\\(\"level\"\\)\\.`?is`?\\((s\\.getLevel\\(\\)|v)\\).*"),
+                            at + queries);
+                }
+            }
+        }
+    }
+
     /** Whether a line of the file's body names the type. */
     private static boolean names(String text, String type) {
         for (String line : text.split("\n", -1)) {

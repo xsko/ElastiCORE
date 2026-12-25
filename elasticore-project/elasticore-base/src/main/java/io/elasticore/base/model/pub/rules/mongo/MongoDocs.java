@@ -146,8 +146,16 @@ public final class MongoDocs {
         return out;
     }
 
-    /** Whether a value is stored through its JPA converter: an enum with @db, money, quantity. */
+    /**
+     * Whether a value is stored through its JPA converter: an enum with @db, money, quantity. Not a key: Spring Data
+     * writes and reads an _id past the property's converter, and applies it to what a query asks, which then finds none.
+     */
     public static boolean converted(EntitySpec e, FieldSpec f) {
+        return !f.hasDsl("id") && !f.hasDsl("pk") && hasConverter(e, f);
+    }
+
+    /** Whether the type of a value has such a converter, on a key too. */
+    static boolean hasConverter(EntitySpec e, FieldSpec f) {
         if (f.isList()) return false;
         if (f.isMoney() || f.isQuantity()) return true;
         String type = f.coreItemType();

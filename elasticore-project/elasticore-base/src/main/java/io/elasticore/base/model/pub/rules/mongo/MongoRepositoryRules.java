@@ -536,7 +536,7 @@ public class MongoRepositoryRules implements CodeRules {
             } else if (MongoDocs.isReference(at, f)) {
                 why[0] = seg[i] + " is a reference, and mode: mongo stores only its id";
                 return null;
-            } else if (last && MyBatisSql.isValue(at, f) && !MongoDocs.converted(at, f)) {
+            } else if (last && MyBatisSql.isValue(at, f) && !MongoDocs.hasConverter(at, f)) {
                 stored.append(f.name());
             } else {
                 why[0] = seg[i] + " is not a text value of the document";
