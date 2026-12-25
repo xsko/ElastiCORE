@@ -396,14 +396,14 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   two files, a `fields:` or a field written twice in one. One of the two was dropped before too, without a word; the generated
   code does not change. Put the two together, or rename one (`elasticore-dsl-guide.md`, chapter 1). It fails on two names that
   differ in case only as well, where they are one source file on Windows and macOS (`Order`, `order`) or two fields with one getter.
-- ddd and hexagonal over JPA: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")` on a root that other entities
-  extend was written where JPA does not read it, so its rows have the column `dtype` and the name of the entity. They count now. The
-  build prints the statements for the rows once (`ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind
-  = 'Vessel'`): run them before the application starts, or write them into the next migration in place of its `ADD COLUMN`.
-- New DSL warning, ddd and hexagonal over JPA: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")` on a root that
-  other entities extend stands where JPA does not read it, so its rows have the column `dtype` and the name of the entity. That stays
-  so. For the names of the DSL run the statements the warning prints (a rename and an update), and write `@jpa:Inheritance(strategy =
-  InheritanceType.SINGLE_TABLE)` beside the two: only together do they go to the class JPA reads. `ddl-auto: update` renames nothing.
+- ddd and hexagonal over JPA, a root that other entities extend: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")`
+  **with `@jpa:Inheritance` beside it** counts now. Before, it was written where JPA does not read it: the rows have the column `dtype` and the
+  name of the entity, and under `JOINED` neither. The build prints the statements for them once (`ALTER TABLE vessel RENAME COLUMN dtype TO kind;
+  UPDATE vessel SET kind = 'P' WHERE kind = 'Vessel'`): run them before the application starts, or write them into the next migration in place of its `ADD COLUMN`.
+- The same two **without `@jpa:Inheritance`** are read as little as before, and a new DSL warning says so. The rows keep the column `dtype`
+  and the name of the entity: run nothing for the upgrade. For the names of the DSL run the statements the warning prints (a rename and an
+  update), and write `@jpa:Inheritance(strategy = InheritanceType.SINGLE_TABLE)` beside the two: only together do they go to the class
+  JPA reads. `ddl-auto: update` renames nothing.
 - A search's text of white space or control characters alone asks for nothing, in every store and language: the condition is left
   out, and an update by such a search is refused. Before, JPA took a control character, and MyBatis and MongoDB (Java) a no-break or an
   ideographic space, for a value. Each mapper, MyBatis XML and MongoDB repository with a searched text changes by that line.
