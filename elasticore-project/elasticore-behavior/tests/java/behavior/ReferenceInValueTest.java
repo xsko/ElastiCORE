@@ -45,13 +45,24 @@ class ReferenceInValueTest extends Behavior {
     }
 
     private Map<String, Object> stand(String city) {
-        return of("city", city, "warden", of("wardenId", warden));
+        return of("city", city, "warden", of("wardenId", warden), "deputy", of("wardenId", warden));
     }
 
     private long duty(String name) {
-        return post(VISITOR, "/shop/duty", of("name", name, "stand", stand("Seoul"), "watch", of("label", "w", "stand", stand("Busan"))))
+        Map<String, Object> watch = of("label", "w", "stand", stand("Busan"), "helpers", list(of("wardenId", warden)));
+        return post(VISITOR, "/shop/duty", of("name", name, "stand", stand("Seoul"), "watch", watch))
                 .is(200)
                 .id("dutyId");
+    }
+
+    /** The value's own reference, one it takes over from an @abstract class, and one of a list. */
+    private void isPlain(JsonNode duty, JsonNode watch) {
+        isPlain(duty.path("stand").path("warden"));
+        isPlain(duty.path("stand").path("deputy"));
+        isPlain(watch.path("stand").path("warden"));
+        isPlain(watch.path("stand").path("deputy"));
+        assertThat(watch.path("helpers")).hasSize(1);
+        isPlain(watch.path("helpers").get(0));
     }
 
     private void isPlain(JsonNode said) {
@@ -68,11 +79,9 @@ class ReferenceInValueTest extends Behavior {
         long id = duty(name);
 
         JsonNode read = get(VISITOR, "/shop/duty/" + id).is(200).body();
-        isPlain(read.path("stand").path("warden"));
-        isPlain(read.path("watch").path("stand").path("warden"));
+        isPlain(read, read.path("watch"));
         JsonNode found = post(VISITOR, "/shop/duty/search", of("name", name)).is(200).at("content").get(0);
-        isPlain(found.path("stand").path("warden"));
-        isPlain(found.path("watch").path("stand").path("warden"));
+        isPlain(found, found.path("watch"));
 
         String file = post(VISITOR, "/shop/duty/export", of("name", name)).is(200).text();
         assertThat(file).contains("k-pl", "k-ro").doesNotContain("pbkdf2", "RANK-1", "1234", "HINT-1", "SHELF-1", "LOCK-1");
@@ -104,11 +113,12 @@ class ReferenceInValueTest extends Behavior {
         Map<String, Object> before = stored.row("warden", "wardenId", warden);
 
         Map<String, Object> forged = of("wardenId", warden, "name", "forged", "pl", "forged", "ro", "forged", "wo", "forged");
-        put(VISITOR, "/shop/duty", of("dutyId", id, "stand", of("city", "Jeju", "warden", forged))).is(200);
+        put(VISITOR, "/shop/duty", of("dutyId", id, "stand", of("city", "Jeju", "warden", forged, "deputy", forged))).is(200);
 
         assertThat(stored.row("warden", "wardenId", warden)).isEqualTo(before);
         JsonNode read = get(VISITOR, "/shop/duty/" + id).is(200).body().path("stand");
         assertThat(read.path("city").asText()).isEqualTo("Jeju");
         isPlain(read.path("warden"));
+        isPlain(read.path("deputy"));
     }
 }

@@ -261,6 +261,57 @@ public class ValueObjectColumnsTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"java", "kotlin"})
+    @DisplayName(
+            "a list of references in a value has its join table, and a lazy reference is read before it is handed on")
+    public void referencesOfAValue(String language) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String model = CLERK
+                + lines(
+                        "  Frame:",
+                        "    meta: entity @abstract",
+                        "    fields:",
+                        "      boss: Clerk @ManyToOne",
+                        "  Place:",
+                        "    meta: entity @embeddable @extend(Frame)",
+                        "    fields:",
+                        "      city: string(20)",
+                        "      helpers: List<Clerk> @ManyToMany",
+                        "  Site:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      own: Clerk @ManyToOne",
+                        "  Tour:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      place: Place @embedded(in)",
+                        "  Store:",
+                        "    meta: entity @root @editable @expose(20)",
+                        "    fields:",
+                        "      storeId: long @id @sequence",
+                        "      tour: Tour @embedded(tour)",
+                        "      site: Site @embedded(site)");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", model)) {
+            String ddl = p.named("schema-h2.sql");
+            assertTrue(
+                    ddl.contains("CREATE TABLE store_helpers (\n    store_store_id BIGINT NOT NULL,\n"
+                            + "    helpers_clerk_id BIGINT NOT NULL\n);"),
+                    ddl);
+            String mapper = p.file("CrmMapper");
+            assertTrue(mapper.contains("mapper.Copies.of(e, \"place\")"), mapper);
+            // One the row is read with needs no copy.
+            assertFalse(mapper.contains("mapper.Copies.of(e)"), mapper);
+            assertFalse(p.log.contains("two lists of references"), p.log);
+        }
+        String twice = model.replace(
+                "      site: Site @embedded(site)",
+                "      site: Site @embedded(site)\n      home: Place @embedded(home)");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", twice)) {
+            assertTrue(p.log.contains("Store.helpers: two lists of references are the one table store_helpers"), p.log);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"hexagonal, java", "hexagonal, kotlin", "layered, kotlin"})
     @DisplayName("a part taken over from an @abstract class has the one column it is given")
     public void anInheritedPartHasOneColumn(String architecture, String language) throws Exception {

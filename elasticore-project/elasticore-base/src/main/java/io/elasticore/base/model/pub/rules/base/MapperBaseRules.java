@@ -970,7 +970,18 @@ public class MapperBaseRules implements CodeRules {
         }
     }
 
-    /** Whether a value object, or one in it, holds a list or an array. */
+    /**
+     * A reference that is read when it is asked for: one that says so, or that the value takes over from an @abstract
+     * class, whose references to other aggregates are lazy (DddReferenceRules) - the value's own are read with the row.
+     */
+    private static boolean isLazyReference(FieldSpec f) {
+        return !f.isBaseType()
+                && f.isEntityRef()
+                && !f.entity().isEmbeddableType(f.coreItemType())
+                && (f.declaringAbstract() || "lazy".equalsIgnoreCase(f.dslValue("fetch")));
+    }
+
+    /** Whether a value object, or one in it, holds a list or an array, or a reference not read yet. */
     private static boolean holdsContent(EntitySpec e, String type) {
         for (io.elasticore.base.model.pub.rules.ValuePart part : e.allValueParts(type)) {
             if (isContent(part.in(e))) return true;
@@ -980,6 +991,7 @@ public class MapperBaseRules implements CodeRules {
 
     private static boolean isContent(FieldSpec f) {
         return f.isList()
+                || isLazyReference(f)
                 || isArray(f)
                 || f.typeName().startsWith("Set<")
                 || f.typeName().startsWith("Map<");

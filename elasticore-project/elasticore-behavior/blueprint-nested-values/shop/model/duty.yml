@@ -25,8 +25,13 @@ entity:
       cabinet:  Cabinet @embedded(cabinet)
       boss:     Warden @ManyToOne
 
+  Covered:
+    meta: entity @abstract
+    fields:
+      deputy: Warden @ManyToOne
+
   Stand:
-    meta: entity @embeddable
+    meta: entity @embeddable @extend(Covered)
     fields:
       city:   string(20)
       warden: Warden @ManyToOne
@@ -36,6 +41,7 @@ entity:
     fields:
       label: string(20)
       stand: Stand @embedded(stand)
+      helpers: List<Warden> @ManyToMany
 
   Duty:
     meta: entity @root @editable @expose(20, methods="create,read,update,delete,search,export")

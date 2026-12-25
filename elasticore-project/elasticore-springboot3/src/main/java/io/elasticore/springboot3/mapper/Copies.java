@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.mapper;
 
+import io.elasticore.springboot3.entity.Proxies;
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -18,7 +19,8 @@ import java.util.Set;
  * transaction, where a lazy one fails - and a list the application changes in one would change in the other.
  *
  * <p>The values in it that hold lists themselves are named by the generated code. Anything else is what it was: an
- * entity the value refers to is no part of it.
+ * entity the value refers to is no part of it. One that is read when it is asked for is read here, though, for the same
+ * reason as a list: the copy has the entity itself and not Hibernate's stand-in.
  */
 public final class Copies {
 
@@ -69,7 +71,9 @@ public final class Copies {
             System.arraycopy(value, 0, copy, 0, length);
             return copy;
         }
-        return value != null && paths.contains(path) ? again(value, path + ".", paths) : value;
+        return value != null && paths.contains(path)
+                ? again(value, path + ".", paths)
+                : Proxies.real(value, Object.class);
     }
 
     private static Object again(Object value, String at, List<String> paths) {

@@ -469,6 +469,8 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   out of the query, and out of a row you read and send back.
 - A reference in a value object (`home.clerk`) is answered with its key and plain fields where the DTO holds the value itself (ddd, hexagonal, MongoDB).
   Look at the screens that read other fields of it; the annotation guide (`@embeddable`) says which are plain, and where to put the reference for more.
+- A list of references in a value object (`helpers: List<Clerk> @ManyToMany`) over JPA: the next migration creates its join table, which the project DDL did not
+  have. Where Hibernate made that table, take the statement out of the migration.
 - An update keeps a `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly` or `@noinput` part of a value object the DTO holds itself (ddd, hexagonal,
   MyBatis, MongoDB): 3.0 emptied it when a row was sent back as read. To empty one, set it in your service.
 - `schema.yml` says the prefix of an embedded value, `home: Site @Embedded(prefix = "home")`.

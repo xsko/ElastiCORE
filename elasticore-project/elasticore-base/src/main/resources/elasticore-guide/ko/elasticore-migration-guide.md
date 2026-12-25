@@ -469,6 +469,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   읽은 행을 그대로 다시 보내는 화면이라면 그 값에서도 빼야 합니다.
 - DTO 가 값을 그대로 담는 곳(ddd, hexagonal, MongoDB)에서 값 객체 안의 참조(`home.clerk`)는 응답에 키와 일반 필드만 실립니다. 그 밖의 필드를 읽는
   화면이 있는지 확인하세요. 어떤 필드가 일반 필드인지, 더 실으려면 참조를 어디에 두는지는 어노테이션 가이드(`@embeddable`)에 있습니다.
+- 값 객체 안의 참조 목록(`helpers: List<Clerk> @ManyToMany`, JPA): 다음 마이그레이션이 프로젝트 DDL 에 없던 조인 테이블을 만듭니다.
+  Hibernate 가 이미 만든 테이블이라면 마이그레이션에서 그 문장을 빼세요.
 - DTO 가 그대로 담는 값 객체(ddd, hexagonal, MyBatis, MongoDB)의 `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly`, `@noinput` 부분은 수정해도
   남습니다. 3.0 은 읽은 행을 다시 보내면 그 부분을 비웠습니다. 비우려면 서비스에서 직접 비우세요.
 - `schema.yml` 에 담은 값의 접두어가 나옵니다: `home: Site @Embedded(prefix = "home")`.
