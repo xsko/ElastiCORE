@@ -358,9 +358,14 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   Boot version. An application with one did not start on 3.4 and later (`NoSuchFieldError: allowComplexParsing`, on 4.1
   `NoSuchMethodError`), and on 3.3 the query failed when it was called: `elasticore-base` brought JSqlParser 4.0 along, and Spring
   Data reads native queries with the one it finds. It brings none now: an `exclude` you added for that can go. Without a
-  JSqlParser, Spring Data cannot derive the count of a page of a query with `WITH` or `UNION`. Give that `@Query` a `countQuery`,
-  or add `com.github.jsqlparser:jsqlparser` in the version your Spring Data is built with (Spring Boot 3.3: 4.9, 3.5: 5.2, 4.0
-  and 4.1: 5.3). Only a page of a `UNION` query on Spring Boot 3.2 worked before and needs one of the two now.
+  JSqlParser, Spring Data cannot derive the count of a page of your own native `@Query` with `WITH`, `UNION`, `SELECT DISTINCT s.*`,
+  a subquery in its `FROM` or an `ORDER BY` inside a subquery: the call fails with an SQL error. Give it a `countQuery`, or add
+  `com.github.jsqlparser:jsqlparser` in the version your Spring Data is built with (Spring Boot 3.3: 4.9, 3.5: 5.2, 4.0 and 4.1: 5.3).
+- A native query of `repository:` over JPA with `pageable: true` takes the `Pageable` as its last parameter, as the DSL guide says.
+  3.0 left it out: one that returned a `Page` kept the application from starting, one that returned a `List` answered every row. Your
+  code that calls such a method passes one - `PageRequest.of(0, 20)`, or `Pageable.unpaged()` for every row - or the DSL drops
+  `pageable: true`. The same goes for a DTO projection, which answers a `List`. New DSL warnings name native queries that fail when they are
+  called (DSL guide, "Repository definition"), so `elcoreValidate -Pstrict` fails on such a query until it is changed.
 - DSL warnings and model check failures start with the blueprint file and line (#527), and `validate.md` lists the warnings.
   A script that looks for a line starting with `[domain]` looks behind `file.yml:12: ` - or reads `validate.json`.
 - `ossie-export`: `elcoreValidate` checks `semantic_model.yml` as the other generated files. It fails on one that is not up to

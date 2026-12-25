@@ -1,0 +1,45 @@
+entity:
+  Meter:
+    # The table and the column by name, as in blueprint-native-query/: the queries below say them.
+    meta: entity @root @editable @expose(20) @table(meters) -- found a page at a time by the application's own SQL
+    fields:
+      meterId: long @id @sequence
+      name:    string(50)!
+      reading: int @column(reading)
+
+repository:
+  Meter:
+    methods:
+      - id: pageBelow
+        params:
+          most: int
+        return: Page<Meter>
+        query: "SELECT * FROM meters WHERE reading < :most"
+        nativeQuery: true
+        pageable: true
+      # Counts Spring Data cannot write; and a Page takes a Pageable though pageable: true is not said.
+      - id: pageOfWith
+        params:
+          most: int
+        return: Page<Meter>
+        query: "WITH low AS (SELECT * FROM meters WHERE reading < :most) SELECT * FROM low"
+        nativeQuery: true
+      - id: pageOfUnion
+        params:
+          most: int
+        return: Page<Meter>
+        query: "SELECT * FROM (SELECT * FROM meters WHERE reading < :most UNION SELECT * FROM meters WHERE reading = 0) m"
+        nativeQuery: true
+      # A clause the parser of the generator does not know; the count takes no lock.
+      - id: pageHeld
+        params:
+          most: int
+        return: Page<Meter>
+        query: "SELECT * FROM meters WHERE reading < :most FOR UPDATE SKIP LOCKED"
+        nativeQuery: true
+      - id: sliceBelow
+        params:
+          most: int
+        return: Slice<Meter>
+        query: "SELECT * FROM meters WHERE reading < :most"
+        nativeQuery: true

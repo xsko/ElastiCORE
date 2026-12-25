@@ -212,6 +212,14 @@ abstract class Behavior {
     }
 
     /**
+     * A native query answers a Page or a Slice over JPA; MyBatis stops the build (DSL guide, "Repository definition"):
+     * blueprint-native-page is not in its combinations.
+     */
+    static void nativePagesAreAnswered() {
+        Assumptions.assumeTrue("jpa".equals(STORE), "a native query that answers a Page stops the build under mode: mybatis");
+    }
+
+    /**
      * A value object inside a value object is written over JPA and MongoDB; MyBatis stops the build (annotation guide,
      * {@code @embeddable}): blueprint-nested-values is not in those combinations.
      */

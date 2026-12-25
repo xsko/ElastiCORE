@@ -8,6 +8,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.base.RepositoryBaseRules;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 
 import java.util.ArrayList;
@@ -530,13 +531,20 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
         boolean domain;
         /** The DTO a projecting query answers with, or null. */
         String projection;
-        /** list, page, optional or one - how the rows are held. */
+        /** list, page, slice, optional or one - how the rows are held. */
         String container;
 
         /** The adapter's body: a plain delegation, or rows mapped to the DTO. */
         String delegation(boolean kotlin) {
             String call = String.format("repository.%s(%s)", name, args);
             if (projection == null) return call;
+            if ("slice".equals(container)) {
+                String one = "io.elasticore.springboot3.mapper.TupleMapper.one(";
+                return call
+                        + (kotlin
+                                ? ".map { " + one + "it, " + projection + "::class.java) }"
+                                : ".map(row -> " + one + "row, " + projection + ".class))");
+            }
             return String.format("io.elasticore.springboot3.mapper.TupleMapper.%s(%s, %s)",
                     container, call, kotlin ? projection + "::class.java" : projection + ".class");
         }
@@ -557,6 +565,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
             if (returnType.contains("Optional<")) c.addImport("java.util.Optional");
             if (!kotlin && returnType.startsWith("List<")) c.addImport("java.util.List");
             if (returnType.startsWith("Page<")) c.addImport("org.springframework.data.domain.Page");
+            if (RepositoryBaseRules.isSlice(returnType)) c.addImport("org.springframework.data.domain.Slice");
             if (params.contains("Pageable")) c.addImport("org.springframework.data.domain.Pageable");
             for (String t : types) {
                 String pkg = RuleText.componentPackage(t);
@@ -612,9 +621,13 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
             String dto = item != null ? item : declared;
             if (dto != null && e.isKnownDto(dto.trim())) {
                 q.projection = dto.trim();
-                q.container = declared.startsWith("Page<") ? "page"
-                        : declared.startsWith("Optional<") ? "optional"
-                        : declared.startsWith("List<") ? "list" : "one";
+                q.container = declared.startsWith("Page<")
+                        ? "page"
+                        : RepositoryBaseRules.isSlice(declared)
+                                ? "slice"
+                                : declared.startsWith("Optional<")
+                                        ? "optional"
+                                        : declared.startsWith("List<") ? "list" : "one";
             }
             addType(q, item != null ? item : declared);
 
@@ -630,7 +643,7 @@ public class DddRepositoryPortRules implements CodeRules, ArtifactContributor {
                     addType(q, type);
                 }
             }
-            boolean pageable = !m.isNative() && m.isPageable();
+            boolean pageable = RepositoryBaseRules.takesPageable(e, m);
             if (pageable) {
                 if (params.length() > 0) { params.append(", "); args.append(", "); }
                 params.append(syntax.parameter("Pageable", "pageable"));

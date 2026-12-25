@@ -8,6 +8,9 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
+import io.elasticore.base.model.pub.rules.schema.Database;
+import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import io.elasticore.base.model.repo.Method;
 
 import java.util.ArrayList;
@@ -148,7 +151,13 @@ public class RepositoryBaseRules implements CodeRules {
                 }
                 String query = io.elasticore.base.util.StringUtils
                         .splitByDoubleQuotation(method.getQuery());
-                c.varLine("methodList", "@Query(nativeQuery=%s, value=%s)", method.isNative(), query);
+                if (!c.compatible() && method.isNative() && isSelect) refused(e, method);
+                c.varLine(
+                        "methodList",
+                        "@Query(nativeQuery=%s, value=%s%s)",
+                        method.isNative(),
+                        query,
+                        countQuery(c, e, method));
                 namedParams = true;
             }
 
@@ -156,11 +165,15 @@ public class RepositoryBaseRules implements CodeRules {
             // the return type first and closes with a semicolon, Kotlin names
             // the function and puts the return type last.
             Syntax syntax = c.syntax();
-            c.varLine("methodList", "%s", syntax.statement(syntax.methodSignature(
-                            "", returnType(e, method),
-                            method.getName(),
-                            parameters(syntax, method, namedParams))))
-             .varLine("methodList", "");
+            c.varLine(
+                            "methodList",
+                            "%s",
+                            syntax.statement(syntax.methodSignature(
+                                    "",
+                                    returnType(e, method),
+                                    method.getName(),
+                                    parameters(syntax, method, namedParams, takesPageable(c, e, method)))))
+                    .varLine("methodList", "");
         }
 
         // A query a test declared with EntitySpec.query: written the way the
@@ -186,9 +199,80 @@ public class RepositoryBaseRules implements CodeRules {
      */
     private String returnType(EntitySpec e, io.elasticore.base.model.repo.Method method) {
         boolean compatible = ctx(e).compatible();
-        String declared = compatible ? method.getReturnType() : answers(e.getName(), method);
-        if (!compatible) declared = pageableOrList(e, method, declared);
-        return projectionType(e, declared, compatible);
+        if (compatible) return projectionType(e, method.getReturnType(), true);
+        String returned = projectionType(e, pageableOrList(e, method, answers(e.getName(), method)), false);
+        // The repository imports the Page; a Slice is named in full.
+        return isSlice(returned) ? "org.springframework.data.domain." + returned : returned;
+    }
+
+    /** Whether the declared type is a Slice: rows and whether there are more, without a count of them all. */
+    public static boolean isSlice(String declared) {
+        return declared != null && declared.startsWith("Slice<");
+    }
+
+    /**
+     * Whether the method takes a Pageable: pageable: true says so, and a Page or
+     * a Slice says it as well - it is the answer to a request for one, and
+     * Spring Data starts no application whose method answers one without. A
+     * query that changes rows takes none, and one whose params name a Pageable
+     * has it.
+     */
+    public static boolean takesPageable(EntitySpec e, Method method) {
+        if (!reads(method)) return false;
+        if (method.getParams() != null) {
+            for (Field f : method.getParams().getItemList()) {
+                if ("Pageable".equals(f.getTypeInfo().getDefaultTypeName())) return false;
+            }
+        }
+        String returned = pageableOrList(e, method, answers(e.getName(), method));
+        return method.isPageable() || isSlice(returned) || (returned != null && returned.startsWith("Page<"));
+    }
+
+    /** The same in the 2.x-compatible output, where a native query takes none. */
+    private static boolean takesPageable(SourceCode c, EntitySpec e, Method method) {
+        return c.compatible() ? !method.isNative() && method.isPageable() : takesPageable(e, method);
+    }
+
+    /** A native query Hibernate or a database of the project would refuse is said, with what to write instead. */
+    private static void refused(EntitySpec e, Method method) {
+        java.util.Set<String> own = new java.util.LinkedHashSet<String>();
+        for (FieldSpec f : e.fields()) {
+            if (MyBatisSql.isValue(e, f)) own.add(MyBatisSql.column(f).toLowerCase(java.util.Locale.ROOT));
+        }
+        String returned = pageableOrList(e, method, answers(e.getName(), method));
+        String item = returned == null ? null : typeArgument(returned);
+        String row = item == null ? returned : item.trim();
+        java.util.List<String> all = new ArrayList<String>();
+        String twice = NativeCount.twice(method.getQuery(), e.tableName().toLowerCase(java.util.Locale.ROOT), own);
+        if (twice != null && row != null && e.isKnownEntity(row)) {
+            all.add("the SQL answers two columns called " + twice + ", and Hibernate reads no " + row
+                    + " from such a row (NonUniqueDiscoveredSqlAliasException). Answer the columns of its table alone,"
+                    + " or give the other a name of its own (AS).");
+        }
+        if (takesPageable(e, method)) all.addAll(NativeCount.refused(method.getQuery(), returned, databases(e)));
+        for (String why : all) {
+            String said =
+                    String.format("[%s] repository %s.%s: %s", e.domainClassName(), e.getName(), method.getName(), why);
+            if (WARNED_PAGES.add(said)) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", said);
+        }
+    }
+
+    /** The databases the domain's DDL is written for; none when it says none, or one wrongly (said elsewhere). */
+    private static java.util.List<Database> databases(EntitySpec e) {
+        try {
+            return DdlConfig.forDomain(DdlConfig.global(), e::config).databases;
+        } catch (IllegalArgumentException wrong) {
+            return java.util.Collections.emptyList();
+        }
+    }
+
+    /** The count of a native query that answers a Page (NativeCount), as the annotation's last argument. */
+    private static String countQuery(SourceCode c, EntitySpec e, Method method) {
+        if (c.compatible() || !method.isNative()) return "";
+        String returned = pageableOrList(e, method, answers(e.getName(), method));
+        if (returned == null || !returned.startsWith("Page<")) return "";
+        return ", countQuery="
+                + io.elasticore.base.util.StringUtils.splitByDoubleQuotation(NativeCount.of(method.getQuery()));
     }
 
     /** What a statement begins with, its hints, comments and opening parentheses left out. */
@@ -286,10 +370,10 @@ public class RepositoryBaseRules implements CodeRules {
 
     /**
      * Parameter list of one method. A declared query binds its parameters by
-     * name, and a pageable JPQL query takes the Pageable as a trailing one.
+     * name, and the Pageable is a trailing one.
      * The separator is " ," as 2.x writes it.
      */
-    private String parameters(Syntax syntax, Method method, boolean namedParams) {
+    private String parameters(Syntax syntax, Method method, boolean namedParams, boolean pageable) {
         StringBuilder sb = new StringBuilder();
         Items<Field> params = method.getParams();
         if (params != null) {
@@ -301,7 +385,7 @@ public class RepositoryBaseRules implements CodeRules {
                 sb.append(syntax.parameter(f.getTypeInfo().getDefaultTypeName(), f.getName()));
             }
         }
-        if (!method.isNative() && method.isPageable()) {
+        if (pageable) {
             if (sb.length() > 0) sb.append(",");
             sb.append(" ").append(syntax.parameter("Pageable", "pageable"));
         }

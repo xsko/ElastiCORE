@@ -358,9 +358,14 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   동작합니다. 전에는 네이티브 쿼리가 있는 애플리케이션이 3.4 이상에서 시작하지 못했고(`NoSuchFieldError: allowComplexParsing`,
   4.1 은 `NoSuchMethodError`), 3.3 에서는 그 쿼리를 부를 때 실패했습니다. `elasticore-base` 가 JSqlParser 4.0 을 함께 가져왔고,
   Spring Data 는 클래스패스에 있는 JSqlParser 로 네이티브 쿼리를 읽기 때문입니다. 이제 가져오지 않으니, 이 때문에 넣은 `exclude` 는
-  지워도 됩니다. JSqlParser 가 없으면 Spring Data 가 `WITH`, `UNION` 쿼리의 페이지 전체 건수를 구하지 못합니다. 그런 `@Query` 에는
-  `countQuery` 를 적거나, 쓰는 Spring Data 에 맞는 버전의 `com.github.jsqlparser:jsqlparser` 를 넣습니다(Spring Boot 3.3 은 4.9,
-  3.5 는 5.2, 4.0 과 4.1 은 5.3). 전에는 되다가 이제 둘 중 하나가 필요해진 것은 Spring Boot 3.2 의 `UNION` 쿼리 페이지뿐입니다.
+  지워도 됩니다. JSqlParser 가 없으면, 직접 쓴 네이티브 `@Query` 에 `WITH`, `UNION`, `SELECT DISTINCT s.*`, `FROM` 의 서브쿼리,
+  서브쿼리 안의 `ORDER BY` 가 있을 때 Spring Data 가 페이지 전체 건수를 구하지 못해 호출이 SQL 오류로 실패합니다. `countQuery` 를
+  적거나, 쓰는 Spring Data 에 맞는 버전의 `com.github.jsqlparser:jsqlparser` 를 넣습니다(3.3 은 4.9, 3.5 는 5.2, 4.0 과 4.1 은 5.3).
+- JPA 에서 `pageable: true` 인 `repository:` 의 네이티브 쿼리는 DSL 가이드대로 `Pageable` 을 마지막 파라미터로 받습니다. 3.0 은 이것을
+  빠뜨렸습니다: `Page` 를 답하는 쿼리가 있으면 애플리케이션이 시작하지 못했고, `List` 를 답하는 쿼리는 모든 행을 답했습니다. 그런 메서드를
+  부르는 코드는 `PageRequest.of(0, 20)` 을, 모든 행이 필요하면 `Pageable.unpaged()` 를 넘깁니다. 아니면 DSL 에서 `pageable: true` 를
+  뺍니다. `List` 를 답하는 DTO 투영도 같습니다. 호출하면 실패하는 네이티브 쿼리에는 새 DSL 경고가 나옵니다(DSL 가이드, "Repository 정의").
+  그래서 그런 쿼리를 고치기 전에는 `elcoreValidate -Pstrict` 가 실패합니다.
 - DSL 경고와 모델 점검 실패는 블루프린트 파일과 줄로 시작하고(#527), `validate.md` 에 경고 목록이 나옵니다.
   `[domain]` 으로 시작하는 줄을 찾던 스크립트는 `file.yml:12: ` 뒤에서 찾거나 `validate.json` 을 읽습니다.
 - `ossie-export`: `elcoreValidate` 가 `semantic_model.yml` 도 다른 생성 파일처럼 점검합니다. 최신이 아니면 실패하고, `-Pstrict` 는

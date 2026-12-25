@@ -29,7 +29,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @org.springframework.context.annotation.Import({
     IntegrityKindCheck.class, LikeSearchCheck.class, WordsSearchCheck.class, GroupBySummaryCheck.class,
-    EnumKeyRowsCheck.class
+    EnumKeyRowsCheck.class,
+    PagedNativeQueryCheck.class
 })
 class SchemaValidateTest {
 
@@ -39,6 +40,7 @@ class SchemaValidateTest {
     @Autowired WordsSearchCheck words;
     @Autowired GroupBySummaryCheck summary;
     @Autowired EnumKeyRowsCheck enumKeys;
+    @Autowired PagedNativeQueryCheck paged;
 
     /** The rows keyed by an enumeration's number, as before 3.1, take its code by the statements the build says. */
     @Test
@@ -62,6 +64,18 @@ class SchemaValidateTest {
     @Test
     void aSumOfWholeNumbersPastIntegerMaxValueIsALong() {
         summary.sumsWholeNumbersPastIntegerMaxValue();
+    }
+
+    /** A page of the application's own SQL, and the count the build wrote for it. */
+    @Test
+    void aPagedNativeQueryIsCounted() {
+        paged.answersEachPageAndTheCount();
+    }
+
+    /** What the build warns of in such a query is what this database refuses. */
+    @Test
+    void whatTheBuildWarnsOfInAPagedQueryIsRefused() {
+        paged.whatTheBuildWarnsOfIsRefused();
     }
 
     /** One search box over several fields (issue 182). */
