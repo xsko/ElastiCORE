@@ -55,6 +55,7 @@ public final class EntityChecks {
         for (FieldSpec f : e.servedKey()) {
             if (!f.isEntityRef()) continue;
             String type = e.isRelatedKey(f) ? e.keyTypeName(f) : "Long";
+            if (type.endsWith("Identity")) return "the fields of " + type + ", each @id";
             type = "Integer".equals(type)
                     ? "int"
                     : "Long".equals(type) ? "long" : "String".equals(type) ? "string" : type;

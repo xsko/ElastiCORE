@@ -52,14 +52,16 @@ class InheritanceTest extends Behavior {
                 GenericTypeResolver.resolveTypeArguments(riggings.getClass().getInterfaces()[0], CrudRepository.class);
         for (int slot : new int[] {1, 2}) {
             Object rigging = BeanUtils.instantiateClass(types[0]);
-            ReflectionTestUtils.invokeMethod(rigging, "setVessel", vessels.findById(id).orElseThrow());
+            // The row itself, or where another aggregate is held by its id, the id (rule guide, "References by id").
+            if (LAYERED) ReflectionTestUtils.invokeMethod(rigging, "setVessel", vessels.findById(id).orElseThrow());
+            else ReflectionTestUtils.invokeMethod(rigging, "setVesselId", id);
             ReflectionTestUtils.invokeMethod(rigging, "setSlot", slot);
             ReflectionTestUtils.invokeMethod(rigging, "setHook", "h" + slot);
             riggings.save(rigging);
         }
 
         Object key = BeanUtils.instantiateClass(types[1]);
-        ReflectionTestUtils.invokeMethod(key, "setVessel", id);
+        ReflectionTestUtils.invokeMethod(key, LAYERED ? "setVessel" : "setVesselId", id);
         ReflectionTestUtils.invokeMethod(key, "setSlot", 2);
         Optional<Object> found = riggings.findById(key);
         assertThat(found).isPresent();

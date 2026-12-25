@@ -5084,12 +5084,17 @@ public final class RulesGenRunner {
             String twice = io.elasticore.base.model.pub.rules.base.EntityChecks.prefixTwice(spec);
             if (twice != null) preview.note(twice);
         }
+        // A key of several fields the other two stores refuse themselves, and MyBatis writes nothing for @repository.
+        if ((v3 || kotlin)
+                && !typescript
+                && (serviced || (repositoryOnly && persistence() != RulesConfig.Persistence.MYBATIS))
+                && (persistence() == RulesConfig.Persistence.JPA
+                        || spec.servedKey().size() == 1)) {
+            String problem = io.elasticore.base.model.pub.rules.base.EntityChecks.relationInServedKey(
+                    spec, exposed ? "expose" : serviced ? "service" : "repository");
+            if (problem != null) io.elasticore.base.model.pub.rules.ModelCheck.fail(problem);
+        }
         if ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.JPA) {
-            if (serviced || repositoryOnly) {
-                String problem = io.elasticore.base.model.pub.rules.base.EntityChecks.relationInServedKey(
-                        spec, exposed ? "expose" : serviced ? "service" : "repository");
-                if (problem != null) io.elasticore.base.model.pub.rules.ModelCheck.fail(problem);
-            }
             String reserved = io.elasticore.base.model.pub.rules.base.EntityChecks.reservedNames(spec);
             if (reserved != null) io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(reserved);
         }
