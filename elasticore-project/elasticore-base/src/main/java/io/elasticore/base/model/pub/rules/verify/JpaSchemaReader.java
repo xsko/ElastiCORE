@@ -395,7 +395,7 @@ public final class JpaSchemaReader {
 
     private static OrmMapping.Anno columnAnno(String simple, org.w3c.dom.Element x) {
         OrmMapping.Anno c = anno(simple, "name", x.getAttribute("name"));
-        for (String attr : new String[]{"nullable", "unique", "length", "precision", "scale"}) {
+        for (String attr : new String[] {"nullable", "insertable", "unique", "length", "precision", "scale"}) {
             put(c, attr, x.getAttribute(attr), false);
         }
         put(c, "columnDefinition", x.getAttribute("column-definition"), true);
@@ -672,7 +672,7 @@ public final class JpaSchemaReader {
                         s.table(new Table(tableName(root), source(root))).of(root.simple);
                 tell(root, c, rootTable);
                 List<Mapped> own = columnsOf(c);
-                for (Mapped m : own) rootTable.column(m.column.nullable(true));
+                for (Mapped m : own) put(rootTable, m.column.nullable(true), m);
                 foreignKeys(rootTable, own);
                 read(c, own, rootTable);
                 joinTables(c, rootTable, s);
@@ -684,7 +684,8 @@ public final class JpaSchemaReader {
                     Table at = s.table(new Table(auditName(rootTable.name), rootTable.source + " (audit)"))
                             .of(root.simple);
                     tell(root, c, at);
-                    for (Mapped m : own) if (m.audited) at.column(m.column.nullable(true).identity(false));
+                    for (Mapped m : own)
+                        if (m.audited) put(at, m.column.nullable(true).identity(false), m);
                 }
                 continue;
             }
@@ -703,7 +704,7 @@ public final class JpaSchemaReader {
             cols.addAll(columnsOf(c));
             List<String> pk = new ArrayList<String>();
             for (Mapped m : cols) {
-                t.column(m.column);
+                put(t, m.column, m);
                 if (m.key) pk.add(m.column.name);
             }
             foreignKeys(t, cols);
@@ -814,6 +815,14 @@ public final class JpaSchemaReader {
         /** The field, of the class or of the value object it holds. */
         String field;
 
+        /** Whether it is a relation that reads the column of another field, which writes it (@joinBy). */
+        boolean onlyRead;
+
+        Mapped onlyRead(boolean onlyRead) {
+            this.onlyRead = onlyRead;
+            return this;
+        }
+
         /** The enumeration whose code a key is kept by; null for any other column. */
         String enumKey;
 
@@ -843,6 +852,12 @@ public final class JpaSchemaReader {
             this.relation = relation;
             this.unique = unique;
         }
+    }
+
+    /** Where two fields name one column, it is as the one that writes it says. */
+    private static void put(Table t, Column c, Mapped m) {
+        if (m.onlyRead) t.columnRead(c);
+        else t.column(c);
     }
 
     /**
@@ -994,7 +1009,8 @@ public final class JpaSchemaReader {
                         physical(f.name),
                         audited,
                         relation,
-                        f.has("OneToOne")));
+                        f.has("OneToOne"))
+                        .onlyRead(jc != null && "false".equals(String.valueOf(jc.arg("insertable")))));
             }
             return out;
         }
@@ -1040,7 +1056,8 @@ public final class JpaSchemaReader {
                                         audited,
                                         m.relation,
                                         unique)
-                                .of(m.field));
+                                .of(m.field)
+                                .onlyRead(m.onlyRead));
                     }
                 }
             }
@@ -1601,7 +1618,7 @@ public final class JpaSchemaReader {
         for (String key : t.primaryKey()) if (t.column(key) != null) at.column(t.column(key).identity(false));
         for (Mapped m : cols) {
             if (m.key || !m.audited) continue;
-            at.column(m.column.nullable(true).identity(false));
+            put(at, m.column.nullable(true).identity(false), m);
         }
         if (discriminator != null) at.column(discriminator);
         List<String> pk = new ArrayList<String>(t.primaryKey());

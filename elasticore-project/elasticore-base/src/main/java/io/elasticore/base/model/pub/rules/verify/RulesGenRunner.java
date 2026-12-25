@@ -2813,6 +2813,14 @@ public final class RulesGenRunner {
                 if (!typescript) classOf.put(entityFile(model, spec), model);
             }
             warnWithoutControl(model);
+            if ((v3 || kotlin) && !typescript && persistence() != RulesConfig.Persistence.MONGO) {
+                // Specs of its own: what they know of the entities they point at is not the writers' to see.
+                List<EntitySpec> related = new ArrayList<EntitySpec>();
+                for (int i = 0; i < entities.size(); i++)
+                    related.add(entitySpec(entities.get(i), domainDirName, model, allModels));
+                for (EntitySpec spec : related) relateMyBatis(spec, related);
+                TwoFieldsOneColumn.check(related, persistence() == RulesConfig.Persistence.MYBATIS, kotlin);
+            }
 
             generateDtos(domainDirName, model, specs);
             if (!typescript) warnUnenforced(model);

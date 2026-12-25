@@ -671,6 +671,12 @@ public final class DslLocations {
         return own != null ? own : subject(domains(domain), Arrays.asList(type, name), "", false);
     }
 
+    /** Where a field is written, file and line; null unless certain. */
+    public static synchronized String fieldPlace(String domain, String type, String name) {
+        Line line = field(domain, type, name);
+        return line == null ? null : place(line);
+    }
+
     /** The declarations of a name in a section, one a domain; with no name the section's own line. */
     private static List<Line> declared(Collection<Domain> in, String section, String name) {
         List<Line> out = new ArrayList<Line>();

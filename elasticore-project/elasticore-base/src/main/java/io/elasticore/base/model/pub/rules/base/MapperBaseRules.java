@@ -1025,6 +1025,7 @@ public class MapperBaseRules implements CodeRules {
                 // Neither the relation nor the field it is joined on is a request's to set.
                 if (code.isWrittenByRoot(relField) && code.isSystemManaged(owningField)) continue;
                 if (!owningField.equals(f.name())) {
+                    if (ofAnotherType(e, f, relField, relType, owningField)) continue;
                     String write = code.syntax().setterRef(code.mapperTarget(owningField), owningField);
                     FieldSpec owning = entityField(e, owningField);
                     String call = code.compatible() || SpecFactory.domainModel() || owning == null
@@ -1527,6 +1528,49 @@ public class MapperBaseRules implements CodeRules {
             return owner == null || owner.isEmpty() ? null : owner;
         }
         return null;
+    }
+
+    /**
+     * Whether the key the request sends for a relation is of another type than the field that holds it (noted: int beside
+     * card: Card @joinBy(noted), whose key is a long). There is no value to write, and the call never compiled: said as a
+     * failure, with both lines.
+     */
+    private static boolean ofAnotherType(
+            EntitySpec e, FieldSpec sent, String relField, String relType, String owningField) {
+        FieldSpec held = null;
+        for (FieldSpec x : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+            if (x.name().equals(owningField)) held = x;
+        }
+        if (held == null || boxed(held.typeName()).equals(boxed(sent.typeName()))) return false;
+        String place = io.elasticore.base.model.loader.DslLocations.fieldPlace(e.domainName(), e.getName(), relField);
+        io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                "[%s] %s.%s: %s holds the key of %s%s, and the key of %s is %s: write %s with the type of that key",
+                e.domainName(),
+                e.getName(),
+                owningField,
+                boxed(held.typeName()),
+                relField,
+                place == null ? "" : " (" + place + ")",
+                relType,
+                boxed(sent.typeName()),
+                owningField));
+        return true;
+    }
+
+    private static String boxed(String type) {
+        String simple = RuleText.simpleName(type);
+        switch (simple) {
+            case "int":
+                return "Integer";
+            case "long":
+                return "Long";
+            case "short":
+                return "Short";
+            case "char":
+                return "Character";
+            default:
+                return simple.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + simple.substring(1);
+        }
     }
 
     private static String compatibleOrNull(SourceCode code, String value) {

@@ -1,0 +1,128 @@
+package io.elasticore.base.model.pub.rules.verify;
+
+import io.elasticore.base.model.loader.DslLocations;
+import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.ModelCheck;
+import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisTables;
+import io.elasticore.base.model.pub.rules.schema.Column;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Two fields of an entity in one column. A relation read through a field (@joinBy) is such a pair: the field writes the
+ * column, and what the two lines say of it differently is said here. Two that both write it are never stored: Hibernate
+ * does not start on them, and over MyBatis every INSERT and UPDATE names the column twice.
+ */
+final class TwoFieldsOneColumn {
+
+    private TwoFieldsOneColumn() {}
+
+    static void check(List<EntitySpec> entities, boolean mybatis, boolean kotlin) {
+        for (EntitySpec e : entities) {
+            if (e.hasMeta("embeddable")) continue;
+            // Seen to fail in Java; what a Kotlin application does with it is not known.
+            if (!kotlin) writers(e, mybatis);
+            for (FieldSpec f : MyBatisSql.fields(e)) {
+                FieldSpec by = MyBatisSql.joinedBy(e, f);
+                if (by != null) contradiction(e, f, by);
+            }
+        }
+    }
+
+    /** The fields that write each column: one alone may. */
+    private static void writers(EntitySpec e, boolean mybatis) {
+        Map<String, FieldSpec> writes = new LinkedHashMap<String, FieldSpec>();
+        for (FieldSpec f : MyBatisSql.fields(e)) {
+            if (saysItsColumnItself(f)) continue;
+            if (MyBatisSql.isValue(e, f)) {
+                one(e, writes, MyBatisSql.column(f), f, mybatis);
+            } else if (MyBatisSql.isEmbedded(e, f)) {
+                for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
+                    if (MyBatisSql.isValue(e, p.field)) one(e, writes, p.column, f, mybatis);
+                }
+            } else if (MyBatisSql.isToOne(e, f)) {
+                EntitySpec target = e.related(f.coreItemType());
+                if (target == null || target.pkFields().size() != 1) continue;
+                one(e, writes, MyBatisSql.foreignKey(f, target), f, mybatis);
+            }
+        }
+    }
+
+    /** One the database writes, or whose column a JPA annotation of the model's own names. */
+    private static boolean saysItsColumnItself(FieldSpec f) {
+        return f.hasDsl("discriminator")
+                || f.hasDsl("deleted")
+                || f.hasDsl("jpa:column")
+                || f.hasDsl("jpa:joincolumn")
+                || f.hasDsl("jpa:joincolumns")
+                || f.hasDsl("jpa:mapsid")
+                || f.hasDsl("jpa:attributeoverride")
+                || f.hasDsl("jpa:attributeoverrides");
+    }
+
+    private static void one(EntitySpec e, Map<String, FieldSpec> writes, String column, FieldSpec f, boolean mybatis) {
+        FieldSpec first = writes.get(column);
+        if (first == null) {
+            writes.put(column, f);
+            return;
+        }
+        if (first == f) return;
+        String text = String.format(
+                "[%s] %s.%s is stored in the column %s, and so is %s%s: ",
+                e.domainName(), e.getName(), f.name(), column, first.name(), place(e, first));
+        String todo = f.isEntityRef() && MyBatisSql.isValue(e, first)
+                ? " - @joinBy(" + first.name() + ") reads the relation through " + first.name()
+                : " - name another column with @column, or leave one of the two out";
+        if (mybatis) {
+            SourceCode.dslWarnOnce(text + "every create and update fails with \"Duplicate column name\"" + todo);
+        } else {
+            ModelCheck.fail(text + "the application does not start on two fields that write one column" + todo);
+        }
+    }
+
+    private static void contradiction(EntitySpec e, FieldSpec relation, FieldSpec by) {
+        EntitySpec target = e.related(relation.coreItemType());
+        if (target == null || target.pkFields().size() != 1) return;
+        FieldSpec key = target.pkField();
+        if (key == null || !MyBatisSql.isValue(target, key)) return;
+        String of = String.format(
+                "[%s] %s.%s holds the key of %s%s, ",
+                e.domainName(), e.getName(), by.name(), relation.name(), place(e, relation));
+        Column held;
+        Column keyed;
+        try {
+            held = MyBatisTables.column(e, by, "held");
+            keyed = MyBatisTables.column(target, key, "held");
+        } catch (IllegalArgumentException noColumnType) {
+            return;
+        }
+        if (!held.sameStorage(keyed)) {
+            SourceCode.dslWarnOnce(String.format(
+                    "%sand %s.%s is not of its type: %s here, %s there. The column is as %s says; write %s: %s, as the key",
+                    of, target.getName(), key.name(), said(by), said(key), by.name(), by.name(), said(key)));
+        }
+        if (relation.required() && !by.required() && by != e.pkField()) {
+            SourceCode.dslWarnOnce(String.format(
+                    "%swhich is required while %s may be empty. The column is as %s says; write %s: %s!",
+                    of, by.name(), by.name(), by.name(), said(by)));
+        }
+    }
+
+    /** The type as the DSL has it: string(12). */
+    static String said(FieldSpec f) {
+        String info = String.valueOf(f.raw().getTypeInfo().getInitTypeInfo()).trim();
+        if (info.endsWith("!")) info = info.substring(0, info.length() - 1).trim();
+        if (info.contains("(")) return info;
+        if (f.hasPrecisionScale()) return info + "(" + f.precision() + "," + f.scale() + ")";
+        return f.rawLength() > 0 ? info + "(" + f.rawLength() + ")" : info;
+    }
+
+    private static String place(EntitySpec e, FieldSpec f) {
+        String place = DslLocations.fieldPlace(e.domainName(), e.getName(), f.name());
+        return place == null ? "" : " (" + place + ")";
+    }
+}

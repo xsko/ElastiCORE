@@ -54,7 +54,7 @@ class RandomHistoriesTest {
     private static void check(long seed, String project, String[] p) throws Exception {
         Random random = new Random(seed * 37 + project.hashCode());
         List<ColumnModel> first = new ArrayList<ColumnModel>();
-        for (int i = 0; i < 2 * HISTORIES; i++) first.add(ColumnModel.random(random, p[2]));
+        for (int i = 0; i < 3 * HISTORIES; i++) first.add(ColumnModel.random(random, p[2]));
         List<List<ColumnModel>> histories = new ArrayList<List<ColumnModel>>();
         for (ColumnModel m : released(p, first).subList(0, HISTORIES)) {
             List<ColumnModel> history = new ArrayList<ColumnModel>(Arrays.asList(m, m));

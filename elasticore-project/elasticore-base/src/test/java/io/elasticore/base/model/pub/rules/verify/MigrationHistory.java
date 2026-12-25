@@ -203,8 +203,8 @@ final class MigrationHistory implements AutoCloseable {
     private void insert(Map<String, WrittenColumns.Rows> rows) throws SQLException {
         values.clear();
         keys.clear();
-        Set<String> references = new HashSet<String>();
-        for (String[] key : inUse.foreignKeys()) references.add(key[0] + "." + key[1]);
+        Map<String, String[]> references = new LinkedHashMap<String, String[]>();
+        for (String[] key : inUse.foreignKeys()) references.put(key[0] + "." + key[1], key);
         for (Map.Entry<String, WrittenColumns.Rows> e : rows.entrySet()) {
             WrittenColumns.Rows r = e.getValue();
             if (r.ambiguous()) {
@@ -217,8 +217,10 @@ final class MigrationHistory implements AutoCloseable {
             row.put(r.key, value(types.get(r.key)));
             for (Map.Entry<String, String> field : r.columns.entrySet()) {
                 String type = types.get(field.getValue());
-                if (type == null || references.contains(r.table + "." + field.getValue())) continue;
-                String value = value(type);
+                String[] leads = references.get(r.table + "." + field.getValue());
+                if (type == null) continue;
+                String value = leads == null ? value(type) : related(type, leads[2], leads[3]);
+                if (leads != null && value == null) continue;
                 row.put(field.getValue(), value);
                 if (value != null) values.put(e.getKey() + "." + field.getKey(), value);
             }
@@ -233,6 +235,24 @@ final class MigrationHistory implements AutoCloseable {
             } catch (SQLException x) {
                 wrong("no row of " + e.getKey() + " can be stored, " + row + ": " + first(x));
             }
+        }
+    }
+
+    /** The key of a new row of the table a foreign key leads to, which fits into both; null where none can be made. */
+    private String related(String type, String table, String key) throws SQLException {
+        String there = inUse.columns(table).get(key);
+        boolean text = type.startsWith("CHARACTER") && there.startsWith("CHARACTER");
+        if (!text && !type.equals(there)) return null;
+        String value = value(text && there.length() == type.length() && there.compareTo(type) < 0 ? there : type);
+        if (value == null) return null;
+        try (PreparedStatement st =
+                inUse.connection.prepareStatement("INSERT INTO " + table + " (" + key + ") VALUES (?)")) {
+            st.setString(1, value);
+            st.executeUpdate();
+            return value;
+        } catch (SQLException e) {
+            // It needs more than its key, as the column it is for had none before.
+            return null;
         }
     }
 

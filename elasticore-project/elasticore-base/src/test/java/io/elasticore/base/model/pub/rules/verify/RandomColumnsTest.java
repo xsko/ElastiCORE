@@ -99,6 +99,7 @@ class RandomColumnsTest {
         Map<ColumnModel, List<String>> out = new LinkedHashMap<ColumnModel, List<String>>();
         try (BuiltProject project = new BuiltProject(p[0], p[1], p[2])) {
             project.set("elasticore.ddl.databases", "h2").set("elasticore.publisher.rules.add", "ossie-export");
+            project.set("elasticore.ddl.comments", "true");
             for (int i = 0; i < models.size(); i++) {
                 project.domain("d" + i, p[3], models.get(i).yaml(i, !p[0].equals("layered")));
             }
@@ -171,6 +172,13 @@ class RandomColumnsTest {
             if (type != null && t.getValue() != null && !type.equals(t.getValue()))
                 found.add("the DDL makes " + t.getKey() + " a " + type + ", its field is a " + t.getValue());
         }
+        Set<String> required = m.required();
+        required.add("member_id");
+        if (!db.required(table).equals(required))
+            found.add("the DDL makes " + db.required(table) + " NOT NULL, the fields that write them say " + required);
+        Map<String, String> labels = m.labels();
+        if (!db.comments(table).equals(labels))
+            found.add("the DDL says of its columns " + db.comments(table) + ", the DSL " + labels);
         for (String column : m.indexed()) {
             if (!db.indexes(table).contains(Arrays.asList(column)))
                 found.add("the DDL has no index on " + column + ": " + db.indexes(table));

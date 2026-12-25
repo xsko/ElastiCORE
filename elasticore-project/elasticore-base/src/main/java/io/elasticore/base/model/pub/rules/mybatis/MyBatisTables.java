@@ -68,6 +68,12 @@ public final class MyBatisTables {
                         .comment(label(f)));
             }
         }
+        // A relation joined on a field of the row says what the column holds where the field says nothing.
+        for (FieldSpec f : MyBatisSql.fields(e)) {
+            FieldSpec by = MyBatisSql.joinedBy(e, f);
+            Column held = by == null ? null : t.column(MyBatisSql.column(by));
+            if (held != null) t.columnRead(held.comment(label(f)));
+        }
         t.primaryKey(MyBatisSql.column(pk));
         for (FieldSpec f : MyBatisSql.fields(e)) {
             if (!MyBatisSql.holdsKey(e, f)) continue;
@@ -170,7 +176,7 @@ public final class MyBatisTables {
     }
 
     /** A value's column in the shared words: the JDBC type MyBatis binds it as, its size, an enum's code length. */
-    static Column column(EntitySpec e, FieldSpec f, String name) {
+    public static Column column(EntitySpec e, FieldSpec f, String name) {
         String jdbc = MyBatisSql.jdbcType(e, f);
         switch (jdbc) {
             case "VARCHAR": {

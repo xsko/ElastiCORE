@@ -144,6 +144,12 @@ public final class Column {
         return new Column(name, type, length, precision, scale, nullable, identity, nativeKey, ascii, comment, enumKey);
     }
 
+    /** The same column, with what another field in it says and this one does not: its label, the enumeration of its key. */
+    Column alsoSaid(Column other) {
+        Column c = comment == null ? comment(other.comment) : this;
+        return enumKey == null && sameStorage(other) ? c.enumKey(other.enumKey) : c;
+    }
+
     /** A column of another name holding the same - a foreign key holding a key. What the key says is the key's. */
     public Column named(String other) {
         return new Column(other, type, length, precision, scale, nullable, false, ascii).enumKey(enumKey);

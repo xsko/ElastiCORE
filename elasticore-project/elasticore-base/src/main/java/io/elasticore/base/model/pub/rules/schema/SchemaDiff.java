@@ -182,7 +182,18 @@ public final class SchemaDiff {
                 // Dropped above already, when another table takes its name.
                 if (!t.indexes().contains(i) && !moved.contains(key(i.name))) {
                     Change c = byName("drop index " + i.name, takenOverOn(before, i.name), before);
-                    for (Database db : Database.values()) c.sql(db, db.dropIndex(t.name, i.name));
+                    for (Database db : Database.values()) {
+                        // H2 drops no index a foreign key that stays is kept by: the key is made again without it.
+                        List<Table.ForeignKey> on = new ArrayList<Table.ForeignKey>();
+                        for (Table.ForeignKey fk : old.foreignKeys()) {
+                            if (db == Database.H2
+                                    && t.foreignKeys().contains(fk)
+                                    && i.columns.get(0).equals(fk.columns.get(0))) on.add(fk);
+                        }
+                        for (Table.ForeignKey fk : on) c.sql(db, db.dropConstraint(t.name, fk.name));
+                        c.sql(db, db.dropIndex(t.name, i.name));
+                        for (Table.ForeignKey fk : on) c.sql(db, db.addForeignKey(t.name, fk));
+                    }
                     out.add(c);
                 }
             }
@@ -350,7 +361,17 @@ public final class SchemaDiff {
             } else if (!Database.ORACLE.type(o, was).equals(Database.ORACLE.type(c, now))) {
                 out.add(oracleRetyped(old, t, o, was, now));
             }
-            if (o.nullable != c.nullable && !keyColumn) {
+            if (!o.nullable && c.nullable && !keyColumn && t.readRequired(c.name)) {
+                // Until 3.1 the relation's NOT NULL was the column's where its line was the first of the two.
+                Change ch = new Change(
+                        String.format(
+                                "%s.%s may now be empty: the field that writes it is not required, the relation read"
+                                        + " through it is. Mark the field required (!) and the column stays NOT NULL",
+                                t.name, c.name),
+                        false);
+                for (Database db : Database.values()) alterAround(ch, db, old, t, c, db.alterNullable(t.name, c));
+                out.add(ch);
+            } else if (o.nullable != c.nullable && !keyColumn) {
                 Change ch = new Change(
                         String.format(
                                 "%s.%s %s%s",

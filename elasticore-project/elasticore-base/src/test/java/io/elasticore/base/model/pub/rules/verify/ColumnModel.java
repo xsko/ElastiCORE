@@ -66,6 +66,11 @@ final class ColumnModel {
         boolean unique;
         boolean search;
 
+        /** Of the field a relation is read through: whether it is required, and whether it has a label. */
+        boolean must;
+
+        boolean label;
+
         Field(String name) {
             this.name = name;
         }
@@ -78,6 +83,8 @@ final class ColumnModel {
             byName = o.byName;
             unique = o.unique;
             search = o.search;
+            must = o.must;
+            label = o.label;
         }
 
         boolean enumeration() {
@@ -89,11 +96,42 @@ final class ColumnModel {
         }
 
         private String line() {
-            return "      " + name + ": " + type + (given == null ? "" : " @" + word + "(" + given + ")")
+            return "      " + name + ": " + type + (must ? "!" : "")
+                    + (given == null ? "" : " @" + word + "(" + given + ")")
                     + (byName ? " @jpa:Enumerated(STRING)" : "") + (unique ? " @unique" : "")
-                    + (search ? " @search(eq)" : "") + "\n";
+                    + (search ? " @search(eq)" : "") + (label ? " -- of the field" : "") + "\n";
         }
     }
+
+    /** A relation read through one of the entity's own fields (@joinBy): the two lines are in one column. */
+    private static final class Reference {
+        String by;
+        boolean before;
+        boolean must;
+        boolean one;
+        boolean label;
+
+        /** Of the related key, where the field is a text: seldom that of the field. */
+        int length;
+
+        Reference() {}
+
+        Reference(Reference o) {
+            by = o.by;
+            before = o.before;
+            must = o.must;
+            one = o.one;
+            label = o.label;
+            length = o.length;
+        }
+
+        String line(boolean text) {
+            return "      held: " + (text ? "Card" : "Num") + (must ? "!" : "") + (one ? " @OneToOne" : " @ManyToOne")
+                    + " @joinBy(" + by + ")" + (label ? " -- of the relation" : "") + "\n";
+        }
+    }
+
+    private Reference held;
 
     final String mode;
 
@@ -127,6 +165,7 @@ final class ColumnModel {
         places.putAll(o.places);
         innerPrefix = o.innerPrefix;
         indexes.addAll(o.indexes);
+        held = o.held == null ? null : new Reference(o.held);
     }
 
     private static void copy(List<Field> from, List<Field> to) {
@@ -190,7 +229,30 @@ final class ColumnModel {
                             ? WrittenColumns.snake(f.name)
                             : r.nextBoolean() && f.enumeration() ? f.name : f.given);
         }
+        if (r.nextBoolean()) m.hold(r);
         return m;
+    }
+
+    /** A relation through one of the entity's own fields, where one can hold a key. */
+    private void hold(Random r) {
+        List<Field> keys = new ArrayList<Field>();
+        for (Field f : own) if (!f.enumeration()) keys.add(f);
+        if (keys.isEmpty()) return;
+        Field by = keys.get(r.nextInt(keys.size()));
+        by.must = r.nextInt(3) == 0;
+        by.label = r.nextBoolean();
+        held = new Reference();
+        held.by = by.name;
+        held.before = r.nextBoolean();
+        held.must = r.nextInt(3) == 0;
+        held.one = r.nextInt(4) == 0;
+        held.label = r.nextBoolean();
+        held.length = 10 + r.nextInt(30);
+    }
+
+    private Field heldBy() {
+        for (Field f : own) if (held != null && f.name.equals(held.by) && !f.enumeration()) return f;
+        return null;
     }
 
     private static void fields(Random r, List<Field> into, List<String> names, int n, boolean jpa) {
@@ -245,6 +307,21 @@ final class ColumnModel {
         return out;
     }
 
+    /** The columns that may not be empty: as the field that writes one says, whatever a relation read through it does. */
+    Set<String> required() {
+        Set<String> out = new HashSet<String>();
+        for (Field f : own) if (f.must) out.add(f.column());
+        return out;
+    }
+
+    /** What each column holds: the label of its field, else of the relation read through it. */
+    Map<String, String> labels() {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        if (held != null && held.label) out.put(heldBy().column(), "of the relation");
+        for (Field f : own) if (f.label) out.put(f.column(), "of the field");
+        return out;
+    }
+
     /** The column each @Index is on: a name another column of the table has stays that column's. */
     List<String> indexed() {
         List<String> out = new ArrayList<String>();
@@ -256,6 +333,7 @@ final class ColumnModel {
         for (Map.Entry<String, Field> f : paths().entrySet()) {
             if (f.getValue().unique && !f.getKey().contains(".")) out.add(columns.get(f.getKey()));
         }
+        if (held != null && held.one) out.add(heldBy().column());
         return out;
     }
 
@@ -305,10 +383,24 @@ final class ColumnModel {
         List<Field> fields = new ArrayList<Field>();
         fields.add(id);
         fields.addAll(own);
+        if (held != null) {
+            Field key = new Field(text() ? "cardNo" : "numId");
+            key.type = text() ? "string(" + held.length + ") @id" : "long @id";
+            type(out, text() ? "Card" : "Num", (aggregate ? "@root " : "") + "@dto", Arrays.asList(key));
+        }
         type(out, "Member", meta.toString(), fields);
+        if (held != null) {
+            Field by = heldBy();
+            int at = out.lastIndexOf(by.line());
+            out.insert(held.before ? at : at + by.line().length(), held.line(text()));
+        }
         for (Map.Entry<String, String> p : places.entrySet())
             out.append("      ").append(p.getKey()).append(": Place ").append(embedded(p.getValue()));
-        return out.toString().replaceAll("\\b(Role|Kind|Level|Inner|Spot|Place|Base|Member)\\b", "$1" + n);
+        return out.toString().replaceAll("\\b(Role|Kind|Level|Inner|Spot|Place|Base|Member|Card|Num)\\b", "$1" + n);
+    }
+
+    private boolean text() {
+        return heldBy().type.startsWith("string");
     }
 
     private static String embedded(String prefix) {
@@ -341,6 +433,15 @@ final class ColumnModel {
             if (f.byName) out.add("byName:" + f.name);
             if (f.unique) out.add("unique:" + f.name);
             if (f.search) out.add("search:" + f.name);
+            if (f.must) out.add("must:" + f.name);
+            if (f.label) out.add("label:" + f.name);
+        }
+        if (held != null) {
+            out.add("held:");
+            if (held.before) out.add("held:before");
+            if (held.must) out.add("held:must");
+            if (held.one) out.add("held:one");
+            if (held.label) out.add("held:label");
         }
         return out;
     }
@@ -363,7 +464,16 @@ final class ColumnModel {
                 if (what.equals("byName")) f.byName = false;
                 if (what.equals("unique")) f.unique = false;
                 if (what.equals("search")) f.search = false;
+                if (what.equals("must")) f.must = false;
+                if (what.equals("label")) f.label = false;
             }
+        }
+        if (what.equals("held") && m.held != null) {
+            if (name.isEmpty()) m.held = null;
+            else if (name.equals("before")) m.held.before = false;
+            else if (name.equals("must")) m.held.must = false;
+            else if (name.equals("one")) m.held.one = false;
+            else if (name.equals("label")) m.held.label = false;
         }
         return m.tidy().legal() ? m : null;
     }
@@ -380,6 +490,7 @@ final class ColumnModel {
 
     /** Takes out what nothing holds any more: a value object without a place, an index on no column. */
     private ColumnModel tidy() {
+        if (heldBy() == null) held = null;
         if (value.isEmpty()) places.clear();
         if (places.isEmpty()) for (List<Field> of : Arrays.asList(value, valueParent, inner)) of.clear();
         Map<String, String> columns = columns();
@@ -403,7 +514,7 @@ final class ColumnModel {
     private void edit(Random r) {
         List<Field> all = all();
         Field f = all.get(r.nextInt(all.size()));
-        int edit = r.nextInt(9);
+        int edit = r.nextInt(10);
         if (edit == 0 || edit == 1) {
             List<String> names = new ArrayList<String>();
             Collections.addAll(names, NAMES);
@@ -424,9 +535,15 @@ final class ColumnModel {
             if (indexes.isEmpty()) indexes.add(f.given == null ? WrittenColumns.snake(f.name) : f.given);
             else indexes.remove(0);
         } else if (edit == 7) {
-            // From the entity to its parent, or down from there.
+            // From the entity to its parent, or down from there; with what is said of the entity's own alone.
+            f.must = false;
+            f.label = false;
             if (own.remove(f)) parent.add(f);
             else if (parent.remove(f)) own.add(f);
+        } else if (edit == 9) {
+            // The two lines change places, or a relation comes.
+            if (held == null) hold(r);
+            else held.before = !held.before;
         } else if (!places.isEmpty()) {
             if (places.containsKey("second")) places.remove("second");
             else places.put("second", "sec");

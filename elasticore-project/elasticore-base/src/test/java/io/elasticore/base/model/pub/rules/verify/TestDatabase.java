@@ -47,6 +47,26 @@ final class TestDatabase implements AutoCloseable {
         return out;
     }
 
+    /** The columns of a table that may not be empty. */
+    Set<String> required(String table) throws SQLException {
+        Set<String> out = new TreeSet<String>();
+        for (List<String> row : rows(
+                "SELECT LOWER(COLUMN_NAME) FROM INFORMATION_SCHEMA.COLUMNS WHERE LOWER(TABLE_NAME) = ?"
+                        + " AND TABLE_SCHEMA = SCHEMA() AND IS_NULLABLE = 'NO'",
+                table.toLowerCase(Locale.ROOT))) out.add(row.get(0));
+        return out;
+    }
+
+    /** The comments on the columns of a table. */
+    Map<String, String> comments(String table) throws SQLException {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (List<String> row : rows(
+                "SELECT LOWER(COLUMN_NAME), REMARKS FROM INFORMATION_SCHEMA.COLUMNS WHERE LOWER(TABLE_NAME) = ?"
+                        + " AND TABLE_SCHEMA = SCHEMA() AND REMARKS IS NOT NULL",
+                table.toLowerCase(Locale.ROOT))) out.put(row.get(0), row.get(1));
+        return out;
+    }
+
     /** The columns of each index of a table, the primary key's too. */
     Set<List<String>> indexes(String table) throws SQLException {
         Map<String, List<String>> out = new LinkedHashMap<String, List<String>>();
@@ -81,6 +101,8 @@ final class TestDatabase implements AutoCloseable {
         for (List<String> i : rows("SELECT TABLE_NAME, IS_UNIQUE,"
                 + " LISTAGG(COLUMN_NAME, ', ') WITHIN GROUP (ORDER BY ORDINAL_POSITION)"
                 + " FROM INFORMATION_SCHEMA.INDEX_COLUMNS WHERE TABLE_SCHEMA = SCHEMA()"
+                // H2's own, made with a foreign key where the column has no index yet: by the order of the statements.
+                + " AND NOT REGEXP_LIKE(INDEX_NAME, '^fk_.*_index_[0-9a-f]+$', 'i')"
                 + " GROUP BY TABLE_NAME, INDEX_NAME, IS_UNIQUE")) {
             line(out, i.get(0), (i.get(1).equals("TRUE") ? "unique index (" : "index (") + i.get(2) + ")");
         }
@@ -88,7 +110,7 @@ final class TestDatabase implements AutoCloseable {
         return out;
     }
 
-    /** The foreign keys, one line a column: {table, column, table it leads to}. */
+    /** The foreign keys, one line a column: {table, column, table it leads to, column there}. */
     List<String[]> foreignKeys() throws SQLException {
         List<String[]> out = new ArrayList<String[]>();
         for (List<String> table :
@@ -98,7 +120,8 @@ final class TestDatabase implements AutoCloseable {
                     out.add(new String[] {
                         table.get(0).toLowerCase(Locale.ROOT),
                         keys.getString("FKCOLUMN_NAME").toLowerCase(Locale.ROOT),
-                        keys.getString("PKTABLE_NAME").toLowerCase(Locale.ROOT)
+                        keys.getString("PKTABLE_NAME").toLowerCase(Locale.ROOT),
+                        keys.getString("PKCOLUMN_NAME").toLowerCase(Locale.ROOT)
                     });
                 }
             }

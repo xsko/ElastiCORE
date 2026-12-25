@@ -84,9 +84,37 @@ public final class Table {
         return comments;
     }
 
-    /** Adds a column; one already there by the name is kept (a relation read through a column the row holds). */
+    /** The columns that only a relation has named so far, which reads them (@joinBy) and writes none. */
+    private final java.util.Set<String> onlyRead = new java.util.HashSet<String>();
+
+    /** The columns a required relation reads. */
+    private final java.util.Set<String> readRequired = new java.util.HashSet<String>();
+
+    /** Adds a column; one already there by the name is kept, unless a relation only reads it: it is as its writer says. */
     public Table column(Column c) {
-        if (!columns.containsKey(c.name)) columns.put(c.name, c);
+        Column had = columns.get(c.name);
+        if (had == null) columns.put(c.name, c);
+        else if (onlyRead.remove(c.name)) columns.put(c.name, c.alsoSaid(had));
+        return this;
+    }
+
+    /**
+     * Adds a column a relation reads and another field of the row writes: what it is comes from that field, whichever of
+     * the two is first. The relation says what it holds where the field says nothing.
+     */
+    public Table columnRead(Column c) {
+        if (!c.nullable) readRequired.add(c.name);
+        Column had = columns.get(c.name);
+        if (had == null) {
+            columns.put(c.name, c);
+            onlyRead.add(c.name);
+        } else {
+            boolean first = onlyRead.contains(c.name)
+                    && had.comment != null
+                    && c.comment != null
+                    && c.comment.compareTo(had.comment) < 0;
+            columns.put(c.name, (first ? had.comment(c.comment) : had).alsoSaid(c));
+        }
         return this;
     }
 
@@ -173,6 +201,11 @@ public final class Table {
     public Table replace(Column c) {
         columns.put(c.name, c);
         return this;
+    }
+
+    /** Whether a relation that has to be there reads the column. */
+    boolean readRequired(String column) {
+        return readRequired.contains(column);
     }
 
     public Table primaryKey(String... names) {
