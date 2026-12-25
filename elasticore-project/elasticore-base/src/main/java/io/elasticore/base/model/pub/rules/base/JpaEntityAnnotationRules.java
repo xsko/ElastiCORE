@@ -76,7 +76,7 @@ public class JpaEntityAnnotationRules implements CodeRules {
         // A @discriminator field turns the entity into a single-table hierarchy.
         // The enums the two annotations' values name are imported as well: a
         // file imports the types of its annotations, not what their values say.
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.rowFields()) {
             if (!f.hasDsl("discriminator")) continue;
             String type = f.typeName().toUpperCase(java.util.Locale.ROOT);
             if (!java.util.Arrays.asList("STRING", "INTEGER").contains(type)) {

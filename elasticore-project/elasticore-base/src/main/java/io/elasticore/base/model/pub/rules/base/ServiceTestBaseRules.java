@@ -111,9 +111,8 @@ public class ServiceTestBaseRules implements CodeRules {
 
         // The entity fixture takes the entity's fields; the DTO fixture takes
         // the DTO's, because a field the DTO left out has no setter there.
-        sampleData(c, e, "testDataCreation", "entity", e.fields());
-        sampleData(c, e, "testDtoDataCreation", "dto",
-                e.dtoFields().isEmpty() ? e.fields() : e.dtoFields());
+        sampleData(c, e, "testDataCreation", "entity", e.allFields());
+        sampleData(c, e, "testDtoDataCreation", "dto", e.dtoFields().isEmpty() ? e.allFields() : e.dtoFields());
 
         key(c, e);
     }

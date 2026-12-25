@@ -216,9 +216,18 @@ public class DddCollectionRules implements CodeRules {
 
         String owner = ownerField(f);
         if (owner != null) {
-            c.varLine("fieldList", "    member.%s = %s", owner, DddBehaviorRules.self(f.entity(), c.syntax()));
+            c.varLine("fieldList", "    member.%s = %s", owner, self(f, c.syntax()));
         }
         c.varLine("fieldList", "}");
+    }
+
+    /** What a member's owner field is given: in an @abstract class, the entity that extends it. */
+    private static String self(FieldSpec f, Syntax syntax) {
+        EntitySpec e = f.entity();
+        if (e.heirs().isEmpty()) return DddBehaviorRules.self(e, syntax);
+        String owner = e.aggregateOf(f.coreItemType());
+        if (!e.heirs().contains(owner)) owner = e.heirs().get(0);
+        return String.format(syntax == Syntax.KOTLIN ? "this as %s" : "(%s) this", owner);
     }
 
     /** The list itself, from inside the root, behind the view its getter returns. */
@@ -370,8 +379,7 @@ public class DddCollectionRules implements CodeRules {
 
         String owner = ownerField(f);
         if (owner != null) {
-            c.varLine("fieldList", "    %s;", c.syntax().setter("member", owner,
-                    DddBehaviorRules.self(f.entity(), c.syntax())));
+            c.varLine("fieldList", "    %s;", c.syntax().setter("member", owner, self(f, c.syntax())));
         }
         c.varLine("fieldList", "}");
     }

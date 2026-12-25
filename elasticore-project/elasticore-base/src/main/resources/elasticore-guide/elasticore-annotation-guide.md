@@ -171,6 +171,8 @@ Abstract entity. No table is created; for inheritance only.
 AuditEntity:
   meta: entity @abstract
 ```
+An entity that extends it (`@extend(AuditEntity)`) has its fields as its own: in the API, the table, the checks and the documents, relations,
+`@login`, `@stamp` and the field of its `states:` among them (since 3.1.0; a key over MyBatis and MongoDB is the entity's own, see `@extend`).
 
 **`@abstract(entity)` - the root of a hierarchy.**
 > **Works in:** v3 (JPA), Kotlin · **Not in:** MyBatis (mode: mybatis) (stops the build); 2.x-compatible output (output = 'v2') and 2.x generator (read as plain `@abstract`)

@@ -137,21 +137,23 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     }
 
     /**
-     * Whether the class the field is written in has a behaviour class: the entity's own, or that of an entity it
-     * extends, whose setters are as closed to a subclass's requests as to its own. A frame's (@abstract) is not split.
+     * Whether the class that answers for the field has a behaviour class: the entity's own, for its fields and those of
+     * the @abstract classes it takes over, or that of an entity it extends, whose setters are as closed to a subclass's
+     * requests as to its own.
      */
     private static boolean keeps(EntitySpec e, FieldSpec f) {
-        String declaring = f.declaringName();
-        if (declaring != null && e.splitAbove().contains(declaring)) return true;
+        String above = e.answeredAbove(f);
+        if (above != null) return e.splitAbove().contains(above);
         if (f.isParentField()) return false;
-        return splits(e) && (declaring == null || declaring.equals(e.getName()));
+        String declaring = f.declaringName();
+        return splits(e) && (declaring == null || declaring.equals(e.getName()) || e.takesOver(f));
     }
 
     /** The class above whose creation writer the entity's own extends: the nearest with a field it seals; or null. */
     private static String writerAbove(EntitySpec e) {
         for (String above : e.splitAbove()) {
             for (FieldSpec f : e.allFields()) {
-                if (above.equals(f.declaringName()) && sealed(e, f)) return above;
+                if (above.equals(e.answeredAbove(f)) && sealed(e, f)) return above;
             }
         }
         return null;
@@ -252,13 +254,29 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
             if (derived(f)) return;
             // The lifecycle rules say why a stamp is not written here (DddStateRules.warnUnstamped).
             if (f.hasDsl(DddStateRules.STAMP) && !f.hasDsl("behavior")) return;
-            io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
-                    "[%s] %s.%s is @behavior but %s is not - mark the entity @behavior so there is"
-                            + " a class to change it from. The field stays writable.",
-                    e.domainClassName(), e.getName(), f.name(), e.getName()));
+            // Each entity that extends an @abstract class says it for itself.
+            if (!e.isMappedSuperclass()) warnNoBehavior(e, f);
             return;
         }
         protectSetter(c, f);
+    }
+
+    private static void warnNoBehavior(EntitySpec e, FieldSpec f) {
+        io.elasticore.base.util.ConsoleLog.storeLog(
+                "DSL_WARN",
+                String.format(
+                        "[%s] %s.%s is @behavior but %s is not - mark the entity @behavior so there is"
+                                + " a class to change it from. The field stays writable.",
+                        e.domainClassName(), e.getName(), f.name(), e.getName()));
+    }
+
+    /** The same of what the entity takes over from an @abstract class. */
+    @Rule(value = "ddd-behavior-guarded-inherited", target = "entity", order = 61)
+    void inheritedWithoutBehavior(EntitySpec e) {
+        if (splits(e) || e.hasMeta("embeddable")) return;
+        for (FieldSpec f : e.rowFields()) {
+            if (e.takesOver(f) && f.hasDsl("behavior")) warnNoBehavior(e, f);
+        }
     }
 
     /** Whether the field is a member's reference back to the root that holds it. */
@@ -292,7 +310,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
         if (!splits(e)) return;
         SourceCode c = ctx(e);
         List<FieldSpec> sealed = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.rowFields()) {
             if (sealed(e, f)) sealed.add(f);
         }
         if (sealed.isEmpty()) return;
@@ -300,6 +318,20 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
             creationWriterKt(c, e, sealed);
         } else if (c.syntax() == Syntax.JAVA) {
             creationWriterJava(c, e, sealed);
+        }
+    }
+
+    /**
+     * The types this class names of the fields a class above declares, which may be of another domain: what the creation
+     * writer takes, and the rows it looks up and goes through (requireReferences, derive). Before the shell (90).
+     */
+    @Rule(value = "ddd-inherited-types", target = "entity", order = 72)
+    void typesOfTheClassesAbove(EntitySpec e) {
+        if (e.isMappedSuperclass()) return;
+        for (FieldSpec f : e.rowFields()) {
+            if (e.takesOver(f) && (f.isEntityRef() || sealed(e, f))) {
+                io.elasticore.base.model.pub.rules.base.RuleText.registerFieldTypeImport(ctx(e), e, f, e.pkg("entity"));
+            }
         }
     }
 
@@ -376,11 +408,21 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
                 continue;
             }
             c.varLine("fieldList", "    public void set%s(%s value) {", f.capitalName(), javaType(f))
-             .varLine("fieldList", "        if (!settled && value == null) return;")
-             .varLine("fieldList", "        %s.check(settled, \"%s\", \"%s\", %s, %s);", GUARD, name, f.name(),
-                     compared(e, f, false, false), compared(e, f, true, false))
-             .varLine("fieldList", "        %s.this.%s = value;", base, f.name())
-             .varLine("fieldList", "    }");
+                    .varLine("fieldList", "        if (!settled && value == null) return;")
+                    .varLine(
+                            "fieldList",
+                            "        %s.check(settled, \"%s\", \"%s\", %s, %s);",
+                            GUARD,
+                            name,
+                            f.name(),
+                            compared(e, f, false, false),
+                            compared(e, f, true, false))
+                    .varLine(
+                            "fieldList",
+                            e.takesOver(f) ? "        %s.this.set%s(value);" : "        %s.this.%s = value;",
+                            base,
+                            e.takesOver(f) ? f.capitalName() : f.name())
+                    .varLine("fieldList", "    }");
         }
     }
 
@@ -469,7 +511,9 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
      * reference, and asking a proxy for its id does not load it.
      */
     private static String compared(EntitySpec e, FieldSpec f, boolean incoming, boolean kotlin) {
-        String read = incoming ? "value" : (kotlin ? "@@." + f.name() : f.name());
+        // What it takes over is private to the class that declares it, in Java.
+        String held = e.takesOver(f) ? "get" + f.capitalName() + "()" : f.name();
+        String read = incoming ? "value" : (kotlin ? "@@." + f.name() : held);
         if (!f.isEntityRef() || e.isEmbeddableType(f.typeName())) return read;
         String pk = e.pkFieldOf(f.typeName());
         if (pk == null) return read;
@@ -496,7 +540,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     @Rule(value = "ddd-behavior-mapper", target = "mapper", order = 12)
     void mapperSkipsGuarded(EntitySpec e) {
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (!splits(e) && !keeps(e, f)) {
                 if (derived(f)) c.systemManaged(f.name());
                 continue;
@@ -514,7 +558,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     @Rule(value = "ddd-behavior-service-test", target = "service_test", order = 5)
     void serviceTestFixture(EntitySpec e) {
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (!splits(e) && !keeps(e, f)) {
                 if (derived(f)) c.systemManaged(f.name());
                 continue;

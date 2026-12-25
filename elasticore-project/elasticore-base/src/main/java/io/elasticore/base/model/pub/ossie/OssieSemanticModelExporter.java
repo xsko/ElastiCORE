@@ -434,7 +434,13 @@ public final class OssieSemanticModelExporter {
             EnumModel en = enumOf(f);
             Entity target = en == null ? entityOf(f) : null;
             if (f.getTypeInfo().isBaseType() || en != null) {
-                if (leftOutBy(columnOf(f), leftOut) == null) field(fields, f, columnOf(f), null, en);
+                if (leftOutBy(columnOf(f), leftOut) == null)
+                    field(
+                            fields,
+                            io.elasticore.base.model.pub.rules.verify.SpecFactory.asState(entity, f),
+                            columnOf(f),
+                            null,
+                            en);
             } else if (target != null && target.getMetaInfo().hasMetaAnnotation("embeddable")) {
                 embedded(fields, f, target, leftOut);
             } else if (target != null && isTable(target) && !leftOut(f)) {
@@ -674,11 +680,11 @@ public final class OssieSemanticModelExporter {
     private String rowsOf(Entity entity, Entity root) {
         String column = "dtype";
         boolean number = false;
-        ModelComponentItems<Field> own = root.getItems();
-        for (int i = 0; own != null && i < own.size(); i++) {
-            if (!own.get(i).hasAnnotation("discriminator")) continue;
-            column = columnOf(own.get(i));
-            number = "Integer".equals(ossieType(own.get(i)));
+        // Its own, or that of an @abstract class above it, as the JPA class has it.
+        for (Field f : new ArrayList<Field>(root.getAllFieldListMap().values())) {
+            if (!f.hasAnnotation("discriminator")) continue;
+            column = columnOf(f);
+            number = "Integer".equals(ossieType(f));
         }
         String declared = nativeAnnotation(root, DISCRIMINATOR_COLUMN);
         if (declared != null) {

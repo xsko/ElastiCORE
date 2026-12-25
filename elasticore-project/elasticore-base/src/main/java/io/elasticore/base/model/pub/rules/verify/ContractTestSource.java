@@ -1399,7 +1399,7 @@ final class ContractTestSource {
 
         private boolean declaresAnything(EntitySpec e) {
             if (!e.stateMachines().isEmpty() || e.hasMeta("invariant") || ControllerBaseRules.exports(e)) return true;
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.allFields()) {
                 if (f.required()
                         || f.validationMaxLength() >= 0
                         || f.hasDslAny(
@@ -1669,7 +1669,7 @@ final class ContractTestSource {
         /** The references a @snapshot or @compute of the entity reads through: item for @snapshot(item.unitCost). */
         private Set<String> derivedThrough(EntitySpec target) {
             Set<String> out = new java.util.HashSet<String>();
-            for (FieldSpec f : target.fields()) {
+            for (FieldSpec f : target.allFields()) {
                 for (String key : new String[] {"snapshot", "compute"}) {
                     String v = f.dslValue(key);
                     if (v == null) continue;
@@ -3627,12 +3627,8 @@ final class ContractTestSource {
         private String storedCall(FieldSpec f, FieldSpec declared) {
             storageProblem = null;
             boolean own = false;
-            for (FieldSpec x : e.fields()) own |= x.name().equals(f.name());
             // A plain @abstract parent's fields are columns of the entity's own table.
-            EntitySpec parent = s.mongo ? null : MyBatisSql.abstractParent(e);
-            if (parent != null) {
-                for (FieldSpec x : parent.fields()) own |= x.name().equals(f.name());
-            }
+            for (FieldSpec x : e.rowFields()) own |= x.name().equals(f.name());
             if (declared == null || !own) {
                 storageProblem = "it is inherited, and the generator does not name the table it is kept in";
                 return null;

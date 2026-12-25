@@ -240,6 +240,15 @@ final class GeneratedProject implements AutoCloseable {
         }
     }
 
+    /** The lines of a file that have the text. */
+    List<String> lines(String fileName, String text) throws IOException {
+        List<String> out = new ArrayList<String>();
+        for (String line : named(fileName).split("\n", -1)) {
+            if (line.contains(text)) out.add(line.trim());
+        }
+        return out;
+    }
+
     /** Every file of the project, by its path in it. */
     Map<String, String> files() throws IOException {
         Map<String, String> out = new HashMap<String, String>();

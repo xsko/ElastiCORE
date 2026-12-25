@@ -127,6 +127,27 @@ public class ServiceStateRules implements CodeRules {
         }
     }
 
+    /** The type of a state a class above declares (DddStateRules.inheritedStates). Before the class shell (90). */
+    @Rule(value = "service-state-inherited-type", target = "entity", order = 72)
+    void inheritedType(EntitySpec e) {
+        if (!handles(e) || ctx(e).hasRule("ddd-state-inherited-type")) return;
+        for (FieldSpec f : DddStateRules.inheritedStates(e))
+            RuleText.registerFieldTypeImport(ctx(e), e, f, e.pkg("entity"));
+    }
+
+    /** The first state of such a field, in the class of the row. */
+    @Rule(value = "service-state-inherited-initial", target = "entity", order = 94, phase = Rule.Phase.TAIL)
+    void inheritedInitial(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (!handles(e) || c.hasRule("ddd-state-inherited-initial")) return;
+        for (FieldSpec f : DddStateRules.inheritedStates(e)) {
+            for (EntitySpec.StateMachine m : e.stateMachines()) {
+                if (m.field().equals(f.name()) && m.initial() != null && e.lifecycleProblem(m) == null)
+                    DddStateRules.startsIn(c, f, m);
+            }
+        }
+    }
+
     /**
      * What of a lifecycle is not written, said: a lifecycle the generator cannot write, an entity without a
      * service, a composite key or @readonly, a move whose command takes parameters, a stamp on an entity
@@ -238,7 +259,7 @@ public class ServiceStateRules implements CodeRules {
     void mapperSkips(EntitySpec e) {
         if (!writes(e)) return;
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (lifecycleField(e, f)) c.systemManaged(f.name());
         }
     }
@@ -251,7 +272,7 @@ public class ServiceStateRules implements CodeRules {
      */
     private static void noteLifecycle(EntitySpec e, List<String> commands) {
         java.util.Set<String> readOnly = new java.util.LinkedHashSet<String>();
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (lifecycleField(e, f)) readOnly.add(f.name());
         }
         io.elasticore.base.model.pub.rules.UpgradeNotes.record(
@@ -681,7 +702,7 @@ public class ServiceStateRules implements CodeRules {
     }
 
     private static FieldSpec fieldOf(EntitySpec e, String name) {
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.name().equals(name)) return f;
         }
         return null;

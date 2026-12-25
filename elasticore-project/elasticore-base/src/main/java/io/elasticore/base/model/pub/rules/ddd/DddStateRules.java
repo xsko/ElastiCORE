@@ -58,6 +58,47 @@ public class DddStateRules implements CodeRules {
         }
     }
 
+    /** The type of a state a class above declares, for what this one says of it. Before the class shell (90). */
+    @Rule(value = "ddd-state-inherited-type", target = "entity", order = 72)
+    void inheritedType(EntitySpec e) {
+        for (FieldSpec f : inheritedStates(e)) {
+            io.elasticore.base.model.pub.rules.base.RuleText.registerFieldTypeImport(ctx(e), e, f, e.pkg("entity"));
+        }
+    }
+
+    /** The first state of a field an @abstract class declares: that class is one of other entities too, so said here. */
+    @Rule(value = "ddd-state-inherited-initial", target = "entity", order = 94, phase = Rule.Phase.TAIL)
+    void inheritedInitial(EntitySpec e) {
+        for (FieldSpec f : inheritedStates(e)) {
+            for (EntitySpec.StateMachine m : e.stateMachines()) {
+                if (!m.field().equals(f.name())) continue;
+                boolean ok = usable(e, m, null, !DddBehaviorRules.splits(e));
+                if (m.initial() != null && ok) startsIn(ctx(e), f, m);
+            }
+        }
+    }
+
+    /** The states of the entity's lifecycles that an @abstract class above declares. */
+    public static List<FieldSpec> inheritedStates(EntitySpec e) {
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        for (EntitySpec.StateMachine m : e.stateMachines()) {
+            FieldSpec f = field(e, m.field());
+            if (f != null && e.takesOver(f)) out.add(f);
+        }
+        return out;
+    }
+
+    /** A new row starts in the state, whatever makes it: an initializer, as a field of its own has one. */
+    public static void startsIn(SourceCode c, FieldSpec f, EntitySpec.StateMachine m) {
+        boolean kt = c.syntax() == Syntax.KOTLIN;
+        String state = simple(f.typeName()) + "." + m.initial();
+        c.varLine("fieldList", "")
+                .varLine("fieldList", "/** A new row starts in %s. */", m.initial())
+                .varLine("fieldList", kt ? "init {" : "{")
+                .varLine("fieldList", kt ? "    %s = %s" : "    set%s(%s);", kt ? f.name() : f.capitalName(), state)
+                .varLine("fieldList", "}");
+    }
+
     /**
      * Whether the base writes this command as a move: every lifecycle it
      * moves is one the generator accepts. Otherwise the command stays the
@@ -118,6 +159,7 @@ public class DddStateRules implements CodeRules {
             if (!usable(e, m, null, true)) continue;
             FieldSpec field = field(e, m.field());
             String type = simple(field.typeName());
+            String held = e.held(field, kt);
             String mover = "move" + cap(m.field());
             boolean shares = false;
             // The mover is written only where a command of this lifecycle alone calls it.
@@ -154,14 +196,14 @@ public class DddStateRules implements CodeRules {
                 if (kt) {
                     c.varLine("fieldList", "open fun %s(%s) {", move.command(), params)
                      .varLine("fieldList", "    %s(\"%s\", %s.%s, %s)", mover, move.command(), type, move.to(), join(from, ", "));
-                    for (String line : stampLines(stamps, m, move.to(), kt)) c.varLine("fieldList", "%s", line);
+                    for (String line : stampLines(e, stamps, m, move.to(), kt)) c.varLine("fieldList", "%s", line);
                     for (String line : kept(e, cmd, kt)) c.varLine("fieldList", "%s", line);
                     if (event != null) c.varLine("fieldList", "    raise%s()", event);
                     c.varLine("fieldList", "}");
                 } else {
                     c.varLine("fieldList", "public void %s(%s) {", move.command(), params)
                      .varLine("fieldList", "    %s(\"%s\", %s.%s, %s);", mover, move.command(), type, move.to(), join(from, ", "));
-                    for (String line : stampLines(stamps, m, move.to(), kt)) c.varLine("fieldList", "%s", line);
+                    for (String line : stampLines(e, stamps, m, move.to(), kt)) c.varLine("fieldList", "%s", line);
                     for (String line : kept(e, cmd, kt)) c.varLine("fieldList", "%s", line);
                     if (event != null) c.varLine("fieldList", "    raise%s();", event);
                     c.varLine("fieldList", "}");
@@ -172,7 +214,7 @@ public class DddStateRules implements CodeRules {
                 c.varLine("fieldList", "")
                  .varLine("fieldList", "/** Whether %s may be given now: the %s is %s. */", move.command(),
                          m.field(), join(move.from(), " or "));
-                String test = anyOf(m.field(), from);
+                String test = anyOf(held, from);
                 if (kt) {
                     c.varLine("fieldList", "fun can%s(): Boolean = %s", cap(move.command()), test);
                 } else {
@@ -195,29 +237,26 @@ public class DddStateRules implements CodeRules {
                                     mover,
                                     type,
                                     type)
-                            .varLine("fieldList", "    if (this.%s !in from)", m.field())
+                            .varLine("fieldList", "    if (%s !in from)", held)
                             .varLine(
                                     "fieldList",
                                     "        throw io.elasticore.springboot3.validation.InvariantViolationException(\"%s\" + command,",
                                     refusalCode(e, m.field(), ""))
                             .varLine(
                                     "fieldList",
-                                    "            \"%s cannot \" + command + \" when %s is \" + this.%s + \"; it must be \" + from.joinToString(\" or \"),",
+                                    "            \"%s cannot \" + command + \" when %s is \" + %s + \"; it must be \" + from.joinToString(\" or \"),",
                                     e.getName(),
                                     m.field(),
-                                    m.field())
-                            .varLine(
-                                    "fieldList",
-                                    "            this.%s.toString(), from.joinToString(\" or \"),",
-                                    m.field())
+                                    held)
+                            .varLine("fieldList", "            %s.toString(), from.joinToString(\" or \"),", held)
                             .varLine("fieldList", "            %s)", labels(e, m.field(), type, true))
-                            .varLine("fieldList", "    this.%s = to", m.field())
+                            .varLine("fieldList", "    %s = to", held)
                             .varLine("fieldList", "}");
             } else {
                     c.varLine("fieldList", "private void %s(String command, %s to, %s... from) {", mover, type, type)
                             .varLine("fieldList", "    for (%s allowed : from) {", type)
-                            .varLine("fieldList", "        if (allowed == this.%s) {", m.field())
-                            .varLine("fieldList", "            this.%s = to;", m.field())
+                            .varLine("fieldList", "        if (allowed == %s) {", held)
+                            .varLine("fieldList", "            %s;", e.hold(field, "to", false))
                             .varLine("fieldList", "            return;")
                             .varLine("fieldList", "        }")
                             .varLine("fieldList", "    }")
@@ -227,14 +266,14 @@ public class DddStateRules implements CodeRules {
                                     refusalCode(e, m.field(), ""))
                             .varLine(
                                     "fieldList",
-                                    "            \"%s cannot \" + command + \" when %s is \" + this.%s + \"; it must be \" + java.util.Arrays.toString(from),",
+                                    "            \"%s cannot \" + command + \" when %s is \" + %s + \"; it must be \" + java.util.Arrays.toString(from),",
                                     e.getName(),
                                     m.field(),
-                                    m.field())
+                                    held)
                             .varLine(
                                     "fieldList",
-                                    "            String.valueOf(this.%s), java.util.Arrays.toString(from),",
-                                    m.field())
+                                    "            String.valueOf(%s), java.util.Arrays.toString(from),",
+                                    held)
                             .varLine("fieldList", "            %s);", labels(e, m.field(), type, false))
                             .varLine("fieldList", "}");
             }
@@ -273,7 +312,7 @@ public class DddStateRules implements CodeRules {
                     && simple(field.typeName()).equals(simple(p.typeName()));
             String secret = field == null ? null : secretOf(field);
             if (same && secret == null) {
-                out.add(String.format("    this.%s = %s%s", field.name(), p.name(), kt ? "" : ";"));
+                out.add(String.format("    %s%s", e.hold(field, p.name(), kt), kt ? "" : ";"));
             } else {
                 unused.add(p.name());
                 if (secret != null) secrets.add(secretReason(p.name(), secret));
@@ -352,9 +391,9 @@ public class DddStateRules implements CodeRules {
             for (String s : move.from()) from.add(type + "." + s);
             c.varLine("fieldList", " *   %s: %s -> %s", m.field(), join(move.from(), ", "), move.to());
             body.add(String.format("    require%s(\"%s\", %s)%s", cap(m.field()), command, join(from, ", "), end));
-            moves.add(String.format("    this.%s = %s.%s%s", m.field(), type, move.to(), end));
-            moves.addAll(stampLines(stamps, m, move.to(), kt));
-            tests.add("(" + anyOf(m.field(), from) + ")");
+            moves.add(String.format("    %s%s", e.hold(field(e, m.field()), type + "." + move.to(), kt), end));
+            moves.addAll(stampLines(e, stamps, m, move.to(), kt));
+            tests.add("(" + anyOf(e.held(field(e, m.field()), kt), from) + ")");
             said.add("the " + m.field() + " is " + join(move.from(), " or "));
             String event = eventFor(e, move.to());
             if (event != null) events.add(event);
@@ -557,11 +596,12 @@ public class DddStateRules implements CodeRules {
     }
 
     /** The lines that stamp the fields of this lifecycle's state, in the command that moves it there. */
-    static List<String> stampLines(List<Stamp> stamps, EntitySpec.StateMachine m, String state, boolean kt) {
+    static List<String> stampLines(
+            EntitySpec e, List<Stamp> stamps, EntitySpec.StateMachine m, String state, boolean kt) {
         List<String> out = new ArrayList<String>();
         for (Stamp s : stamps) {
             if (s.machine == m && s.state.equals(state)) {
-                out.add(String.format("    this.%s = %s%s", s.field.name(), nowOf(s.field), kt ? "" : ";"));
+                out.add(String.format("    %s%s", e.hold(s.field, nowOf(s.field), kt), kt ? "" : ";"));
             }
         }
         return out;
@@ -659,7 +699,10 @@ public class DddStateRules implements CodeRules {
         List<String> tests = new ArrayList<String>();
         for (EntitySpec.StateMachine m : guards) {
             String type = simple(field(e, m.field()).typeName());
-            tests.add(m.deletable().isEmpty() ? "false" : anyOf(m.field(), qualified(type, m.deletable())));
+            tests.add(
+                    m.deletable().isEmpty()
+                            ? "false"
+                            : anyOf(e.held(field(e, m.field()), kt), qualified(type, m.deletable())));
             ErrorCatalog.record(
                     refusalCode(e, m.field(), EntitySpec.DELETE),
                     "{3} cannot be deleted when {2} is {4}; it must be {5}");
@@ -683,7 +726,9 @@ public class DddStateRules implements CodeRules {
             c.varLine(
                             "fieldList",
                             "    if (!(%s))",
-                            m.deletable().isEmpty() ? "false" : anyOf(m.field(), qualified(type, m.deletable())))
+                            m.deletable().isEmpty()
+                                    ? "false"
+                                    : anyOf(e.held(field(e, m.field()), kt), qualified(type, m.deletable())))
                     .varLine(
                             "fieldList",
                             kt
@@ -692,17 +737,15 @@ public class DddStateRules implements CodeRules {
                             refusalCode(e, m.field(), EntitySpec.DELETE))
                     .varLine(
                             "fieldList",
-                            "            \"%s cannot be deleted when %s is \" + this.%s + \"; it must be %s\",",
+                            "            \"%s cannot be deleted when %s is \" + %s + \"; it must be %s\",",
                             e.getName(),
                             m.field(),
-                            m.field(),
+                            e.held(field(e, m.field()), kt),
                             allowed)
                     .varLine(
                             "fieldList",
-                            kt
-                                    ? "            this.%s.toString(), \"%s\","
-                                    : "            String.valueOf(this.%s), \"%s\",",
-                            m.field(),
+                            kt ? "            %s.toString(), \"%s\"," : "            String.valueOf(%s), \"%s\",",
+                            e.held(field(e, m.field()), kt),
                             allowed)
                     .varLine(
                             "fieldList",
@@ -738,12 +781,12 @@ public class DddStateRules implements CodeRules {
         String states = allowed == null ? (kt ? "*from" : "from") : join(allowed, ", ");
         String list = allowed == null && kt ? "anyOf" : "listOf";
         return String.format(
-                "%s, %s, %s.of(\"%s\", this.%s), %s." + list + "(\"%s\"%s)",
+                "%s, %s, %s.of(\"%s\", %s), %s." + list + "(\"%s\"%s)",
                 DddInvariantRules.label(DddInvariantRules.fieldKey(e, field(e, field)), kt),
                 DddInvariantRules.label(e.getName(), kt),
                 label,
                 type,
-                field,
+                e.held(field(e, field), kt),
                 label,
                 type,
                 states.isEmpty() ? "" : ", " + states);
@@ -757,6 +800,7 @@ public class DddStateRules implements CodeRules {
     /** The check alone, for the commands that move this lifecycle together with another. */
     private void requirer(SourceCode c, EntitySpec e, EntitySpec.StateMachine m, String type, boolean kt, boolean summary) {
         String field = m.field();
+        String held = e.held(field(e, field), kt);
         c.varLine("fieldList", "");
         if (summary) {
             c.varLine("fieldList", "/**")
@@ -768,24 +812,24 @@ public class DddStateRules implements CodeRules {
         }
         if (kt) {
             c.varLine("fieldList", "private fun require%s(command: String, vararg from: %s) {", cap(field), type)
-                    .varLine("fieldList", "    if (this.%s !in from)", field)
+                    .varLine("fieldList", "    if (%s !in from)", held)
                     .varLine(
                             "fieldList",
                             "        throw io.elasticore.springboot3.validation.InvariantViolationException(\"%s\" + command,",
                             refusalCode(e, field, ""))
                     .varLine(
                             "fieldList",
-                            "            \"%s cannot \" + command + \" when %s is \" + this.%s + \"; it must be \" + from.joinToString(\" or \"),",
+                            "            \"%s cannot \" + command + \" when %s is \" + %s + \"; it must be \" + from.joinToString(\" or \"),",
                             e.getName(),
                             field,
-                            field)
-                    .varLine("fieldList", "            this.%s.toString(), from.joinToString(\" or \"),", field)
+                            held)
+                    .varLine("fieldList", "            %s.toString(), from.joinToString(\" or \"),", held)
                     .varLine("fieldList", "            %s)", labels(e, field, type, true))
                     .varLine("fieldList", "}");
         } else {
             c.varLine("fieldList", "private void require%s(String command, %s... from) {", cap(field), type)
                     .varLine("fieldList", "    for (%s allowed : from) {", type)
-                    .varLine("fieldList", "        if (allowed == this.%s) return;", field)
+                    .varLine("fieldList", "        if (allowed == %s) return;", held)
                     .varLine("fieldList", "    }")
                     .varLine(
                             "fieldList",
@@ -793,22 +837,21 @@ public class DddStateRules implements CodeRules {
                             refusalCode(e, field, ""))
                     .varLine(
                             "fieldList",
-                            "            \"%s cannot \" + command + \" when %s is \" + this.%s + \"; it must be \" + java.util.Arrays.toString(from),",
+                            "            \"%s cannot \" + command + \" when %s is \" + %s + \"; it must be \" + java.util.Arrays.toString(from),",
                             e.getName(),
                             field,
-                            field)
-                    .varLine(
-                            "fieldList", "            String.valueOf(this.%s), java.util.Arrays.toString(from),", field)
+                            held)
+                    .varLine("fieldList", "            String.valueOf(%s), java.util.Arrays.toString(from),", held)
                     .varLine("fieldList", "            %s);", labels(e, field, type, false))
                     .varLine("fieldList", "}");
         }
     }
 
-    private static String anyOf(String field, List<String> states) {
+    private static String anyOf(String held, List<String> states) {
         StringBuilder test = new StringBuilder();
         for (String s : states) {
             if (test.length() > 0) test.append(" || ");
-            test.append("this.").append(field).append(" == ").append(s);
+            test.append(held).append(" == ").append(s);
         }
         return test.toString();
     }
@@ -879,7 +922,7 @@ public class DddStateRules implements CodeRules {
     }
 
     static FieldSpec field(EntitySpec e, String name) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.name().equals(name)) return f;
         }
         return null;

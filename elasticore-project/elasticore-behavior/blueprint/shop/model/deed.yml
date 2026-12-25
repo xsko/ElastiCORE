@@ -1,0 +1,96 @@
+# The same fields twice: a Deed and a Grant declare them, a Bond and a Lease take them over from an @abstract class.
+# InheritedFieldsTest sends both the same requests.
+entity:
+  Papers:
+    meta: entity @abstract -- the fields of a Deed, for the rows that take them over
+    fields:
+      issuer: Issuer @ManyToOne
+      guide:  Issuer @OneToOne
+      clerk:  Issuer @ManyToOne @readonly
+      grade:  string(9) @readonly
+      origin: string(9) @updatable(false)
+      series: string(9) @view(create,read)
+      hidden: string(9) @writeonly
+      size:   int @min(1) @max(9)
+      items:  List<BondItem> @OneToMany(mappedBy="bond") @dtype(List<BondItemDTO>)
+
+  Deed:
+    meta: entity @root @editable @dto @expose(20) @jsonview -- declares them
+    fields:
+      deedId: long @id @sequence
+      name:   string(50)!
+      issuer: Issuer @ManyToOne
+      guide:  Issuer @OneToOne
+      clerk:  Issuer @ManyToOne @readonly
+      grade:  string(9) @readonly
+      origin: string(9) @updatable(false)
+      series: string(9) @view(create,read)
+      hidden: string(9) @writeonly
+      size:   int @min(1) @max(9)
+      items:  List<DeedItem> @OneToMany(mappedBy="deed") @dtype(List<DeedItemDTO>)
+
+  DeedItem:
+    meta: entity @aggregate(Deed) @dto
+    fields:
+      itemId: long @id @sequence
+      deed:   Deed @ManyToOne
+      text:   string(50)
+
+  Bond:
+    meta: entity @root @editable @dto @expose(20) @jsonview @extend(Papers) -- takes them over
+    fields:
+      bondId: long @id @sequence
+      name:   string(50)!
+
+  BondItem:
+    meta: entity @aggregate(Bond) @dto
+    fields:
+      itemId: long @id @sequence
+      bond:   Bond @ManyToOne
+      text:   string(50)
+
+  # Of roots that are changed by their commands, where the architecture has them: ddd and hexagonal.
+  Terms:
+    meta: entity @abstract -- the fields of a Grant
+    fields:
+      issuer:   Issuer @ManyToOne @editable
+      price:    int @snapshot(issuer.fee)
+      quantity: int @editable
+      total:    int @compute(price * quantity)
+      code:     string(9)
+      status:   DeedStatus
+      closedAt: datetime @stamp(CLOSED)
+
+  Grant:
+    meta: entity @root @expose(20) -- declares them
+    fields:
+      grantId:  long @id @sequence
+      issuer:   Issuer @ManyToOne @editable
+      price:    int @snapshot(issuer.fee)
+      quantity: int @editable
+      total:    int @compute(price * quantity)
+      code:     string(9)
+      status:   DeedStatus
+      closedAt: datetime @stamp(CLOSED)
+    states:
+      status:
+        initial: OPEN
+        close: OPEN -> CLOSED
+
+  Lease:
+    meta: entity @root @expose(20) @extend(Terms) -- takes them over
+    fields:
+      leaseId: long @id @sequence
+    states:
+      status:
+        initial: OPEN
+        close: OPEN -> CLOSED
+
+enumeration:
+  DeedStatus:
+    meta: enumeration
+    fields:
+      code: string(1)
+    enum:
+      OPEN:   O
+      CLOSED: C

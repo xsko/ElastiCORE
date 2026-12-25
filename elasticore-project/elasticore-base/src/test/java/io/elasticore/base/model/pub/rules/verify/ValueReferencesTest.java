@@ -110,11 +110,14 @@ public class ValueReferencesTest {
         try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", model)) {
             String store = flat(p.file("Store"));
             assertEquals(
-                    "[Store.home.cell, Store.home.deputy, Store.home.drawer, Store.home.helpers, Store.home.stop.clerk,"
-                            + " Store.stops.clerk]",
+                    "[Store.first.clerk, Store.home.cell, Store.home.deputy, Store.home.drawer, Store.home.helpers,"
+                            + " Store.home.stop.clerk, Store.stops.clerk]",
                     asked(store).toString());
             String type = "io.acme.crm.domain.model.";
             for (String line : new String[] {
+                "if (this.getFirst() != null) io.elasticore.springboot3.domain.ReferencedRows.require(lookup,"
+                        + " \"reference.Store.first.clerk\", " + type + "Clerk.class, this.getFirst().getClerk(),"
+                        + " row -> row.getClerkId(), \"clerkId\");",
                 "if (this.home != null) io.elasticore.springboot3.domain.ReferencedRows.require(lookup,"
                         + " \"reference.Store.home.cell\", " + type + "Cell.class, this.home.getCell(), row -> new "
                         + type
@@ -123,10 +126,9 @@ public class ValueReferencesTest {
                 "if (this.home != null && this.home.getStop() != null) io.elasticore",
                 "this.home.getStop().getClerk(), row -> row.getClerkId(), \"clerkId\");",
                 "if (this.stops != null) for (" + type + "Stop one : this.stops) if (one != null) io.elasticore",
-                "super.requireReferences(lookup);",
                 "for (Line member : this.lines) member.requireReferences(lookup);"
             }) assertTrue(store.contains(line), line + "\n" + store);
-            assertEquals("[Frame.first.clerk]", asked(p.file("Frame")).toString());
+            assertFalse(p.file("Frame").contains("requireReferences"), p.file("Frame"));
             assertEquals("[Line.spot.clerk]", asked(p.file("Line")).toString());
             assertFalse(p.file("Plain").contains("requireReferences"), p.file("Plain"));
             assertFalse(p.file("Place").contains("requireReferences"), p.file("Place"));
@@ -144,7 +146,8 @@ public class ValueReferencesTest {
         try (GeneratedProject p = GeneratedProject.ok("hexagonal", "kotlin", "jpa", "", model)) {
             String store = flat(p.file("Store"));
             assertEquals(
-                    "[Store.home.cell, Store.home.deputy, Store.home.drawer, Store.home.stop.clerk, Store.stops.clerk]",
+                    "[Store.first.clerk, Store.home.cell, Store.home.deputy, Store.home.drawer, Store.home.stop.clerk,"
+                            + " Store.stops.clerk]",
                     asked(store).toString());
             String type = "io.acme.crm.domain.model.";
             for (String line : new String[] {
@@ -172,7 +175,7 @@ public class ValueReferencesTest {
                 GeneratedProject.of("ddd", "java", "jpa", "3", "", model("", parts.split(", (?=\\w+:)")))) {
             assertEquals(0, p.code, p.log);
             assertEquals(
-                    "[Store.home.deputy, Store.home.stop.clerk, Store.stops.clerk]",
+                    "[Store.first.clerk, Store.home.deputy, Store.home.stop.clerk, Store.stops.clerk]",
                     asked(p.file("Store")).toString());
         }
     }
@@ -183,7 +186,7 @@ public class ValueReferencesTest {
         String model = model("", "line: Line @ManyToOne");
         try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "mongo", "", model)) {
             assertEquals(
-                    "[Store.home.deputy, Store.home.stop.clerk, Store.stops.clerk]",
+                    "[Store.first.clerk, Store.home.deputy, Store.home.stop.clerk, Store.stops.clerk]",
                     asked(p.file("Store")).toString());
             assertTrue(p.file("StoreCoreService").contains("requireReferences(lookup::find)"), p.log);
         }

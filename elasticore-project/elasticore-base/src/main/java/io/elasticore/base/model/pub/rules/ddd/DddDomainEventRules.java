@@ -262,7 +262,7 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
             // when it spoke, not whatever it is by the time of the flush.
             StringBuilder args = new StringBuilder(identityArguments(e));
             for (FieldSpec f : payloadOf(e, event)) {
-                c.varLine("fieldList", "    final %s %sAtRaise = this.%s;", f.typeName(), f.name(), f.name());
+                c.varLine("fieldList", "    final %s %sAtRaise = %s;", f.typeName(), f.name(), e.held(f, false));
                 if (args.length() > 0) args.append(", ");
                 args.append(f.name()).append("AtRaise");
             }
@@ -436,7 +436,7 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
                 String fn = fieldName.trim();
                 if (fn.isEmpty()) continue;
                 FieldSpec f = null;
-                for (FieldSpec candidate : e.fields()) {
+                for (FieldSpec candidate : e.allFields()) {
                     if (candidate.name().equals(fn)) { f = candidate; break; }
                 }
                 boolean moment = "occurredOn".equals(fn);

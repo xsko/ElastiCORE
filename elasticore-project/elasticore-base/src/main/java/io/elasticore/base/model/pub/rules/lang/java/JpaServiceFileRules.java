@@ -53,7 +53,7 @@ public class JpaServiceFileRules implements CodeRules {
      */
     private void joinFetchVars(SourceCode c, EntitySpec e) {
         c.slot("joinFetchMethod");
-        List<FieldSpec> fetched = JpaServiceCompatFileRules.fetchedRelations(e);
+        List<FieldSpec> fetched = JpaServiceCompatFileRules.fetchedRelations(e, e.allFields());
         if (fetched.isEmpty()) {
             c.var("fetchSpec", "");
             return;

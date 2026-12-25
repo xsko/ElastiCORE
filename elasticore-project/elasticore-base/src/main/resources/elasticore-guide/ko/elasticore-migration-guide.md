@@ -386,6 +386,30 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 이미 있던 것은 바뀌지 않습니다. 컬럼의 타입이 아닌 값은 `null` 이 되고 DSL 경고가 나옵니다. **할 일:** 없습니다. 화면에서
 손으로 유지하던 목록은 이것을 읽게 바꿀 수 있습니다(`elasticore-dsl-guide.md`, "5. Enumeration 정의").
 
+### 엔티티가 @abstract 클래스에서 물려받는 필드 (Fields an entity takes over from an @abstract class)
+
+**대상:** `Base` 가 `@abstract` 인 `@extend(Base)` 엔티티. 3.0 코드의 모든 mode, 언어, 아키텍처에 해당합니다.
+**보이는 것:** `Base` 의 필드가 엔티티에 직접 선언한 필드와 똑같이 동작합니다. 전에는 엔티티 자신의 필드만 보는
+규칙이 있었고, 대부분 아무 말도 하지 않았습니다:
+
+- `Base` 의 관계(`buyer: Buyer @ManyToOne`, `@OneToOne`, 구성원 목록)가 DTO, 검색 DTO, 클라이언트에 들어가고, 요청이 보낸
+  값이 저장됩니다. 전에는 셋 어디에도 없었습니다: 생성은 200 으로 답하고 컬럼은 `NULL` 로 남았습니다.
+- `states:` 가 `Base` 의 필드를 움직일 수 있고, `Base` 의 `@stamp`, `@snapshot`, `@compute` 가 채워집니다. 전에는 라이프사이클을
+  뺀다는 DSL 경고가 나왔습니다.
+- `@signin` 이 `Base` 의 `@login` 과 `@password` 를 찾고, 로그인하는 엔티티의 테이블에서 로그인 값이 유일합니다.
+- `ddd` 와 `hexagonal` 에서 `Base` 필드의 `@editable` 이 그 필드를 `PUT` 에 엽니다. 전에는 자기 `@editable` 필드가 없는 루트에
+  `PUT` 이 없었습니다(405). `@editable` 이 없는 `Base` 필드는 루트 자신의 메서드로만 바뀝니다: 다른 값을 보내는 `PUT` 은
+  422 로 거절합니다. 전에는 그대로 썼습니다.
+- `ddd` 와 `hexagonal` 에서 `Base` 가 다른 루트를 가리키는 관계는 엔티티 자신의 관계처럼 식별자로 보관합니다: 엔티티와
+  DTO 에 `buyerId`. 컬럼은 그대로입니다. 없는 행을 가리키는 키에는 404 로 답합니다(`reference.Sale.buyer`).
+
+**할 일:** diff 에서 이런 엔티티의 DTO 를 보고, API 에 두지 않을 관계에 표시를 하십시오(`@readonly`, `@access(admin)`, 또는
+직접 쓴 DTO 에 `buyer: --`). `ddd` 와 `hexagonal` 에서 `PUT` 으로 바꾸는 `Base` 필드에는 `@editable` 을 붙입니다. 직접 쓴 코드는
+그대로 컴파일되고 동작합니다: `getBuyer()`, `buyer` 를 쓰는 JPQL 이나 `Specification`, `buyerId` 도 함께 넣는 `setBuyer(buyer)`. 이
+메서드는 deprecated 이고 3.1 다음에 없어집니다: `setBuyerId(buyer.getBuyerId())` 를 쓰십시오. 애그리거트마다 다르게 보이는 관계(`Base` 가
+그 buyer 의 구성원의 부모이기도 할 때)는 `@objectref` 처럼 객체로 남습니다. 직접 쓴 DTO 가 키를 이름으로 적은 관계(`buyerBuyerId: long
+@ref(buyer.buyerId)`)도 객체로 남고, 그 줄은 그대로 동작합니다. `buyerId` 로 바꾸려면 그 줄을 지우십시오.
+
 ### 작은 변경 (Smaller changes)
 
 - **반올림되어 저장된 decimal 코드** (Rows with a rounded decimal code. JPA 에서 enum 의 `@db` 필드가 `decimal` 이고 소수점 아래가 두 자리보다 긴 코드, `new java.math.BigDecimal("2.2525")`): 컬럼이 `code: decimal(9,4)` 일 때도

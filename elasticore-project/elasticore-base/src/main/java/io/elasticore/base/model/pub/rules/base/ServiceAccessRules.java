@@ -392,7 +392,7 @@ public class ServiceAccessRules implements CodeRules {
         SourceCode c = ctx(e);
         java.util.Set<String> inDto = new java.util.HashSet<String>();
         for (FieldSpec d : e.dtoFields()) inDto.add(d.name());
-        List<FieldSpec> walk = e.allFields().isEmpty() ? e.fields() : e.allFields();
+        List<FieldSpec> walk = e.allFields();
         for (FieldSpec f : walk) {
             if (f.isBaseType() || f.dslValue("ref") != null || !cascades(f)) continue;
             // A member of this root's own aggregate arrives with it, by design
@@ -1225,7 +1225,7 @@ public class ServiceAccessRules implements CodeRules {
      */
     private void signedInRow(EntitySpec e, SourceCode c, boolean kt, String repo, String keyType, String live) {
         String password = null;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("password")) password = f.name();
         }
         String role = roleText(e, kt, kt ? "it" : "row");
@@ -1398,7 +1398,7 @@ public class ServiceAccessRules implements CodeRules {
                 : levels.containsKey("update") ? "" : levels.containsKey("*") ? " (from *=" + level + ")" : "";
         String key = e.servedKey().get(0).name();
         String password = "password";
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("password")) password = f.name();
         }
         // Owner in every term (owner, REP&owner): it would hold were the owner the key.
@@ -1441,10 +1441,10 @@ public class ServiceAccessRules implements CodeRules {
     }
 
     private static FieldSpec roleCandidate(EntitySpec e) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("role")) return f;
         }
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if ("role".equals(f.name())) return f;
         }
         return null;
@@ -1629,9 +1629,34 @@ public class ServiceAccessRules implements CodeRules {
      */
     @Rule(value = "access-signin-login-unique", target = "entity", order = 31)
     void uniqueLogin(EntitySpec e, FieldSpec f) {
-        if (!e.hasMeta("signin") || !f.name().equals(loginField(e)) || loginUnique(e)) return;
+        if (!uniqueBySignIn(e, f)) return;
         ctx(e).field(f).merge(io.elasticore.base.model.pub.rules.AnnoCode.of("jakarta.persistence.%s", "Column")
                 .valRaw("unique", "true"));
+    }
+
+    /**
+     * One an @abstract class above declares is unique among the rows that sign in, so it is said of their table and not
+     * of the column in that class, which other entities may extend. Before the table's own annotation (5).
+     */
+    @Rule(value = "access-signin-login-inherited", target = "entity", order = 4)
+    void uniqueInheritedLogin(EntitySpec e) {
+        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return;
+        for (FieldSpec f : e.allFields()) {
+            if (!e.takesOver(f) || !uniqueBySignIn(e, f)) continue;
+            e.index(null, f.dbColumnName() == null ? snake(f.name()) : f.dbColumnName(), "true");
+        }
+    }
+
+    /** The same where the table is said by the class beside the regenerated one (ddd-behavior-entity, 10). */
+    @Rule(value = "access-signin-login-inherited-split", target = "behavior", order = 4)
+    void uniqueInheritedLoginOfASplitRoot(EntitySpec e) {
+        uniqueInheritedLogin(e);
+    }
+
+    /** Whether the field is the login of a sign-in, unique because of that alone. */
+    public static boolean uniqueBySignIn(EntitySpec e, FieldSpec f) {
+        return e.hasMeta("signin") && f.name().equals(loginField(e)) && !loginUnique(e);
     }
 
     /** Whether the @login field is unique already: @unique, the key, or a unique @Index on that column alone. */
@@ -1639,7 +1664,7 @@ public class ServiceAccessRules implements CodeRules {
         String login = loginField(e);
         if (login == null) return false;
         FieldSpec f = null;
-        for (FieldSpec each : e.fields()) {
+        for (FieldSpec each : e.allFields()) {
             if (each.name().equals(login)) f = each;
         }
         if (f == null) return false;
@@ -1682,7 +1707,7 @@ public class ServiceAccessRules implements CodeRules {
         String service = e.varName() + "Service";
         String login = loginField(e);
         String password = null;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("password")) password = f.name();
         }
         FieldSpec pk = e.servedKey().get(0);
@@ -1819,7 +1844,7 @@ public class ServiceAccessRules implements CodeRules {
         if (e.hasMeta("readonly")) return null;
         String login = null;
         int passwords = 0;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("login")) login = f.name();
             if (f.hasDsl("password")) passwords++;
         }
@@ -1853,7 +1878,7 @@ public class ServiceAccessRules implements CodeRules {
     static String ownerThroughReference(EntitySpec e) {
         String name = trim(e.metaValue("owner"));
         if (name == null || name.isEmpty()) return "";
-        for (FieldSpec ref : e.fields()) {
+        for (FieldSpec ref : e.allFields()) {
             if (ref.isList() || !ref.isEntityRef()) continue;
             if (ref.dslValueAny("joinby", "joinfield") != null) continue;
             io.elasticore.base.model.entity.Entity target = entityNamed(ref.typeName());

@@ -1226,6 +1226,7 @@ config:
 - `referenceColumn: field` - 식별자 참조마다 컬럼이 관계 필드 이름 + `_id` 입니다: `author: Member` ->
   `author_id`, `editor: Member` -> `editor_id`, 루트가 자기 종류를 가리키는 참조도 (`parent: Post` -> `parent_id`).
   필드에 직접 쓴 `@db(...)` 가 여전히 우선입니다. 바뀌는 것은 테이블뿐이고 id 필드 이름은 그대로(`authorMemberId`). 역시 새 프로젝트용입니다.
+- `@abstract` 클래스가 선언한 관계는 어느 설정에서도 기본 컬럼(`customer_customer_id`)을 유지합니다: 다른 이름은 `@column` 으로 정합니다.
 - layered 는 `referenceColumn` 을 읽지 않고, 빌드가 그렇게 알립니다: `[shop] referenceColumn: short is read by architecture = 'ddd'
   and 'hexagonal' only - ...` (3.0.261120 부터). DSL 경고이므로 설정을 지울 때까지 `elcoreValidate -Pstrict` 가 실패합니다.
 - `adminRole` - `SessionCurrentUser.signIn(request, id, "ADMIN")` 처럼 로그인 때 넣은 역할 중 이 이름이

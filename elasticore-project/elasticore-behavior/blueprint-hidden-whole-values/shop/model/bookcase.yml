@@ -21,3 +21,14 @@ entity:
       shelf:      Bookshelf! @embedded
       spare:      Bookshelf @embedded(spare)
       rack:       Bookrack @embedded
+
+  Holder:
+    meta: entity @abstract -- a value declared in a class above (HiddenWholeValuesTest)
+    fields:
+      shelf: Bookshelf @embedded(held)
+
+  Sled:
+    meta: entity @root @editable @expose(20) @extend(Holder)
+    fields:
+      sledId: long @id @sequence
+      title:  string(50)

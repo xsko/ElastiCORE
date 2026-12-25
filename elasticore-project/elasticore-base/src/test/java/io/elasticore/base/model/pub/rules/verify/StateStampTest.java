@@ -292,7 +292,7 @@ public class StateStampTest {
         String base = java("domain/model/StLetterBase.java");
         assertTrue(
                 base.contains("moveStatus(\"send\", StStatus.SENT, StStatus.READY);\n"
-                        + "this.postedAt = java.time.Instant.now();"),
+                        + "this.setPostedAt(java.time.Instant.now());"),
                 base);
         assertTrue(
                 log.contains(

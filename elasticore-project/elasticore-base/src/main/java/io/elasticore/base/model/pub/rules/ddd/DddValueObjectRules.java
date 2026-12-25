@@ -161,7 +161,7 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
 
     /** The values in the order the constructor that takes them all has them: the object's own, then those it inherits. */
     public static List<FieldSpec> values(EntitySpec e) {
-        return e.allFields().isEmpty() ? e.fields() : e.allFields();
+        return e.allFields();
     }
 
     /** The values the object takes over from the class it extends. */

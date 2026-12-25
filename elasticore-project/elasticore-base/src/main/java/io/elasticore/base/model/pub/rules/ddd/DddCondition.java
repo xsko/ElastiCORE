@@ -227,7 +227,7 @@ final class DddCondition {
     }
 
     static FieldSpec fieldOf(EntitySpec e, String name) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.name().equals(name)) return f;
         }
         return null;

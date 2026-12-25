@@ -67,8 +67,7 @@ public class MapperBaseRules implements CodeRules {
     void fields(EntitySpec e) {
         SourceCode code = ctx(e);
 
-        java.util.Set<String> entityNames =
-                namesOf(e.allFields().isEmpty() ? e.fields() : e.allFields());
+        java.util.Set<String> entityNames = namesOf(e.allFields());
         java.util.Set<String> dtoNames = namesOf(e.dtoFields());
 
         // A row held through a cascade is changed where it stands (emitOneRow), and no service of its own puts a text
@@ -427,7 +426,7 @@ public class MapperBaseRules implements CodeRules {
 
     /** DTO to entity: walks the entity's fields, once per overload. */
     private void reversePass(SourceCode code, EntitySpec e, java.util.Set<String> dtoNames) {
-        java.util.List<FieldSpec> walk = e.allFields().isEmpty() ? e.fields() : e.allFields();
+        java.util.List<FieldSpec> walk = e.allFields();
         for (FieldSpec f : walk) {
             // Its @ref is the DTO's way to read it - unless the path starts at no field of the
             // entity, which the 3.0 code ignores for the column itself (issue 479).
@@ -727,7 +726,7 @@ public class MapperBaseRules implements CodeRules {
     static void makeWhole(SourceCode code, String block, EntitySpec e, boolean withEntityManager) {
         Syntax syntax = code.syntax();
         java.util.Set<String> dtoNames = namesOf(e.dtoFields());
-        java.util.List<FieldSpec> values = e.allFields().isEmpty() ? e.fields() : e.allFields();
+        java.util.List<FieldSpec> values = e.allFields();
         java.util.List<String> args = new java.util.ArrayList<String>();
         for (FieldSpec f : values) {
             String unsaid = syntax.getter("none", f.name());
@@ -1472,7 +1471,7 @@ public class MapperBaseRules implements CodeRules {
      * null. The compatible output keeps writing the relation, as 2.x does.
      */
     private static String readOnlyJoinOwner(EntitySpec e, String relField) {
-        for (FieldSpec rel : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec rel : e.allFields()) {
             if (!rel.name().equals(relField)) continue;
             String owner = rel.dslValueAny("joinby", "joinfield");
             return owner == null || owner.isEmpty() ? null : owner;

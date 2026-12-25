@@ -2,6 +2,7 @@ package behavior;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Assumptions;
@@ -82,6 +83,49 @@ class HiddenWholeValuesTest extends Behavior {
                         .path("aisle")
                         .asText())
                 .isEqualTo("A2");
+    }
+
+    @Test
+    @DisplayName(
+            "a value taken over from an @abstract class: an unknown row is refused, a hidden one is refused, and none is no value")
+    void aValueTakenOverFromAClassAbove() {
+        long shown = pamphlet("a shown guide");
+        long hidden = pamphlet("a hidden guide");
+        stored.set("pamphlets", "pamphletId", hidden, "withheld", 1);
+
+        long sled = post(VISITOR, "/shop/sled", of("title", "no value")).is(200).id("sledId");
+        JsonNode read = get(VISITOR, "/shop/sled/" + sled).is(200).body();
+        assertThat(read.path("shelf").isMissingNode() || read.path("shelf").isNull())
+                .isTrue();
+
+        assertThat(post(
+                                VISITOR,
+                                "/shop/sled",
+                                of("title", "unknown", "shelf", of("aisle", "A", "guide", of("pamphletId", 987654321))))
+                        .is(404)
+                        .at("code")
+                        .asText())
+                .isEqualTo("reference.Sled.shelf.guide");
+        assertThat(post(
+                                VISITOR,
+                                "/shop/sled",
+                                of("title", "hidden", "shelf", of("aisle", "A", "guide", of("pamphletId", hidden))))
+                        .is(404)
+                        .at("code")
+                        .asText())
+                .isEqualTo("reference.Sled.shelf.guide");
+        long withRow = post(
+                        VISITOR,
+                        "/shop/sled",
+                        of("title", "shown", "shelf", of("aisle", "A", "guide", of("pamphletId", shown))))
+                .is(200)
+                .id("sledId");
+        assertThat(get(VISITOR, "/shop/sled/" + withRow)
+                        .is(200)
+                        .at("shelf")
+                        .path("aisle")
+                        .asText())
+                .isEqualTo("A");
     }
 
     @Test

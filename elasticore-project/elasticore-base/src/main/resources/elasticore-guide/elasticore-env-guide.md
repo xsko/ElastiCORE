@@ -1226,6 +1226,7 @@ config:
 - `referenceColumn: field` - the column is the relation field's name + `_id`, for every reference by id: `author: Member` ->
   `author_id`, `editor: Member` -> `editor_id`, and a root's reference to its own kind too (`parent: Post` -> `parent_id`).
   A field's own `@db(...)` still wins. Only the table changes: the id field keeps its name (`authorMemberId`). Also for new projects.
+- A relation an `@abstract` class declares keeps the default column (`customer_customer_id`) under either setting: its `@column` names another.
 - In layered, `referenceColumn` is not read, and the build says so: `[shop] referenceColumn: short is read by architecture = 'ddd'
   and 'hexagonal' only - ...` (since 3.0.261120). It is a DSL warning, so `elcoreValidate -Pstrict` fails until you remove the setting.
 - `adminRole` - if the roles put in at sign-in, as in `SessionCurrentUser.signIn(request, id, "ADMIN")`, include this name,

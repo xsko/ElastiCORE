@@ -181,6 +181,18 @@ public class OssieTablesTest {
                         "    meta: entity @extend(Shape) @rollup(value=CIR)",
                         "    fields:",
                         "      radius: int",
+                        "  Kind:",
+                        "    meta: entity @abstract",
+                        "    fields:",
+                        "      carKind: string(10) @discriminator",
+                        "  Car:",
+                        "    meta: entity @extend(Kind)",
+                        "    fields:",
+                        "      carId: long @id @sequence",
+                        "  Van:",
+                        "    meta: entity @extend(Car) @rollup(value=VAN)",
+                        "    fields:",
+                        "      load: int",
                         "  Pay:",
                         "    meta: entity @jpa:DiscriminatorColumn(name = \"payType\", discriminatorType ="
                                 + " DiscriminatorType.INTEGER)",
@@ -196,6 +208,7 @@ public class OssieTablesTest {
                         "      till: string(20)"));
         List<Map<String, Object>> datasets = list(parse(out[0]), "datasets");
         assertEquals("shape_kind = 'CIR'", extension(named(datasets, "Circle")).get("row_filter"));
+        assertEquals("car_kind = 'VAN'", extension(named(datasets, "Van")).get("row_filter"));
         assertEquals("pay_type = 2", extension(named(datasets, "Card")).get("row_filter"));
         // A number is wanted and the model gives none: said, not guessed.
         assertEquals("pay", named(datasets, "Cash").get("source"));

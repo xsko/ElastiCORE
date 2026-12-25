@@ -222,7 +222,7 @@ public class TypeScriptApiRules implements CodeRules {
                 List<String> said = new ArrayList<String>();
                 for (EntitySpec.StateMachine with : e.machinesOf(move.command())) {
                     String type = null;
-                    for (FieldSpec f : e.fields()) {
+                    for (FieldSpec f : e.allFields()) {
                         if (f.name().equals(with.field())) type = syntax.typeName(f.typeName());
                     }
                     StringBuilder test = new StringBuilder();
@@ -250,7 +250,7 @@ public class TypeScriptApiRules implements CodeRules {
             List<String> said = new ArrayList<String>();
             for (EntitySpec.StateMachine m : guards) {
                 String type = null;
-                for (FieldSpec f : e.fields()) {
+                for (FieldSpec f : e.allFields()) {
                     if (f.name().equals(m.field())) type = syntax.typeName(f.typeName());
                 }
                 StringBuilder test = new StringBuilder();
@@ -317,7 +317,7 @@ public class TypeScriptApiRules implements CodeRules {
         if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.signsIn(e)) {
             String login = io.elasticore.base.model.pub.rules.base.ServiceAccessRules.loginField(e);
             String password = "password";
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.allFields()) {
                 if (f.hasDsl("password")) password = f.name();
             }
             method(
@@ -535,7 +535,7 @@ public class TypeScriptApiRules implements CodeRules {
         // The state enums the lifecycle checks compare against: values (OrderStatus.PLACED).
         Set<String> states = new LinkedHashSet<String>();
         for (EntitySpec.StateMachine machine : e.stateMachines()) {
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.allFields()) {
                 if (f.name().equals(machine.field())) states.add(syntax.typeName(f.typeName()));
             }
         }

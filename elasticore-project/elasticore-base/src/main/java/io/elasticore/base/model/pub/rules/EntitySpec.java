@@ -246,7 +246,7 @@ public final class EntitySpec {
      */
     public String lifecycleProblem(StateMachine m) {
         FieldSpec field = null;
-        for (FieldSpec f : fields) {
+        for (FieldSpec f : allFields()) {
             if (f.name().equals(m.field())) field = f;
         }
         String why = null;
@@ -1724,6 +1724,79 @@ public final class EntitySpec {
         return allFields.isEmpty() ? fields : allFields;
     }
 
+    private final java.util.Set<String> takenOver = new java.util.HashSet<String>();
+
+    /** A field an @abstract class above declares (SpecFactory.framesAbove). */
+    public EntitySpec takesOver(String fieldName) {
+        takenOver.add(fieldName);
+        return this;
+    }
+
+    /** Whether the field comes from an @abstract class above, which has no rows: this entity's class answers for it. */
+    public boolean takesOver(FieldSpec f) {
+        return takenOver.contains(f.name());
+    }
+
+    private final java.util.Map<String, String> answeredAbove = new java.util.HashMap<String, String>();
+
+    /** A field a class above with rows of its own answers for: one it declares, or takes over itself. */
+    public EntitySpec answeredAbove(String fieldName, String entityName) {
+        answeredAbove.put(fieldName, entityName);
+        return this;
+    }
+
+    /** The class above that answers for the field, or null where this entity's own does. */
+    public String answeredAbove(FieldSpec f) {
+        return answeredAbove.get(f.name());
+    }
+
+    /**
+     * The fields the entity's class answers for: its own, then those of the @abstract classes above it. A class above
+     * with rows of its own answers for what it declares: its methods are called through super.
+     */
+    public List<FieldSpec> rowFields() {
+        if (allFields.isEmpty()) return fields;
+        java.util.Set<String> own = new java.util.HashSet<String>();
+        for (FieldSpec f : fields) own.add(f.name());
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        for (FieldSpec f : allFields) {
+            if (own.contains(f.name()) || takesOver(f)) out.add(f);
+        }
+        return out;
+    }
+
+    /** A field as the entity's class reads it: one it takes over is private to the class that declares it, in Java. */
+    public String held(FieldSpec f, boolean kotlin) {
+        return kotlin || !isAbove(f) ? "this." + f.name() : "this.get" + f.capitalName() + "()";
+    }
+
+    /** Whether a class above declares the field: this one's own is read and written by its name. */
+    private boolean isAbove(FieldSpec f) {
+        for (FieldSpec own : fields) {
+            if (own.name().equals(f.name())) return false;
+        }
+        return true;
+    }
+
+    /** The assignment of a field in the entity's class, as {@link #held} reads it. */
+    public String hold(FieldSpec f, String value, boolean kotlin) {
+        return kotlin || !isAbove(f)
+                ? "this." + f.name() + " = " + value
+                : "this.set" + f.capitalName() + "(" + value + ")";
+    }
+
+    /** The first class above with rows of its own, or null. */
+    private String classWithRowsAbove;
+
+    public EntitySpec rowsAbove(String entityName) {
+        this.classWithRowsAbove = entityName;
+        return this;
+    }
+
+    public String rowsAbove() {
+        return classWithRowsAbove;
+    }
+
     /**
      * Whether the spec carries its entity's own field list (addAllField) - a DTO's spec does, beside the DTO's
      * fields it walks - so that allFields() is the entity's and not a fallback to the fields walked.
@@ -1798,11 +1871,30 @@ public final class EntitySpec {
      * category is not its own parent, and a category tree is not one
      * aggregate - read the other way it made every parent cascade deletes
      * into its children, which is not what the model said.
+     *
+     * An @abstract class has no aggregate: what it declares is in that of the
+     * entity that extends it.
      */
     public boolean sameAggregate(String typeName) {
         String theirs = aggregateOf(typeName);
+        for (String row : heirs) {
+            String root = aggregateOf(row);
+            if (theirs != null && theirs.equals(root == null ? row : root) && !typeName.equals(row)) return true;
+        }
         if (theirs == null || !theirs.equals(ownAggregate())) return false;
         return !typeName.equals(getName());
+    }
+
+    private final List<String> heirs = new ArrayList<String>();
+
+    public EntitySpec heir(String entityName) {
+        if (!heirs.contains(entityName)) heirs.add(entityName);
+        return this;
+    }
+
+    /** The entities with rows that extend an @abstract class; none for any other spec. */
+    public List<String> heirs() {
+        return heirs;
     }
 
     /** Primary key field name per entity, needed to resolve @ref(rel.pk). */

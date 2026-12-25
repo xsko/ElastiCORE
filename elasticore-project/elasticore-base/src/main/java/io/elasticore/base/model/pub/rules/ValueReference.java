@@ -103,17 +103,37 @@ public final class ValueReference {
      * @param call the statement, with {@code %s} where the reference is read
      */
     public List<String> read(Syntax syntax, String call) {
-        return syntax == Syntax.KOTLIN ? kotlin(call) : java(call);
+        return read(syntax, call, null);
+    }
+
+    /**
+     * The same of an entity whose field holds the value: a field the entity takes over from an @abstract class is
+     * private there, so Java reads it through its accessor.
+     */
+    public List<String> read(Syntax syntax, String call, EntitySpec e) {
+        return syntax == Syntax.KOTLIN ? kotlin(call, e) : java(call, e);
+    }
+
+    /** The first field the entity reads, as the entity's class reads it. */
+    private static String first(Step step, EntitySpec e, Syntax syntax) {
+        if (e == null) return null;
+        for (FieldSpec f : e.allFields()) {
+            if (f.name().equals(step.field)) return e.held(f, syntax == Syntax.KOTLIN);
+        }
+        return null;
     }
 
     /** {@code if (this.home != null && this.home.getStop() != null) call(this.home.getStop().getCell())}. */
-    private List<String> java(String call) {
+    private List<String> java(String call, EntitySpec e) {
         StringBuilder open = new StringBuilder();
         StringBuilder there = new StringBuilder();
         String at = "this";
         int lists = 0;
+        boolean first = true;
         for (Step step : way) {
-            at = at.equals("this") ? "this." + step.field : Syntax.JAVA.getter(at, step.field);
+            String via = first ? first(step, e, Syntax.JAVA) : null;
+            at = via != null ? via : at.equals("this") ? "this." + step.field : Syntax.JAVA.getter(at, step.field);
+            first = false;
             there.append(there.length() == 0 ? "" : " && ").append(at).append(" != null");
             if (!step.list) continue;
             String one = "one" + (++lists == 1 ? "" : String.valueOf(lists));
@@ -135,12 +155,15 @@ public final class ValueReference {
     }
 
     /** {@code call(this.home?.stop?.cell)}, within a {@code forEach} for a list on the way. */
-    private List<String> kotlin(String call) {
+    private List<String> kotlin(String call, EntitySpec e) {
         List<String> lines = new ArrayList<String>();
         String at = "this";
         int lists = 0;
+        boolean first = true;
         for (Step step : way) {
-            at = Syntax.KOTLIN.getter(at, step.field);
+            String via = first ? first(step, e, Syntax.KOTLIN) : null;
+            at = via != null ? via : Syntax.KOTLIN.getter(at, step.field);
+            first = false;
             if (!step.list) continue;
             String one = "one" + (++lists == 1 ? "" : String.valueOf(lists));
             lines.add(indent(lists - 1) + at + "?.filterNotNull()?.forEach { " + one + " ->");

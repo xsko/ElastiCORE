@@ -2486,6 +2486,7 @@ public final class RulesGenRunner {
         }
         ECoreModel saved = currentModel;
         try {
+            // In every domain first: a class of one may be extended in another.
             for (ECoreModel model : models) {
                 if (model == null) continue;
                 currentModel = model;
@@ -2494,8 +2495,15 @@ public final class RulesGenRunner {
                 if (model.getEntityModels() == null) continue;
                 SpecFactory.prepareTransient(model);
                 if (!typescript) SpecFactory.prepareValueLists(model);
-                if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model);
+                if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model, models);
                 else if (!typescript) warnReferenceColumnUnused(model);
+            }
+            for (ECoreModel model : models) {
+                if (model == null || model.getEntityModels() == null) continue;
+                currentModel = model;
+                // A client of a 2.x server describes what 2.x answers.
+                if (!typescript || serverIsClean())
+                    InheritedRelations.apply(model, persistence() == RulesConfig.Persistence.JPA);
                 if (!typescript) IdReferences.sayNotWritten(model);
                 if (!typescript) LanguageWords.checked(model, kotlin);
                 SpecFactory.prepareCounts(model);
@@ -3924,6 +3932,7 @@ public final class RulesGenRunner {
         if (inAHistory == null) inAHistory = SpecFactory.inAHistory(allModels);
         SpecFactory.knownInAHistory(spec, inAHistory);
         SpecFactory.registerParentReferencing(spec, model, allModels);
+        SpecFactory.registerExtending(spec, entity, allModels);
         return spec;
     }
 
@@ -4249,9 +4258,7 @@ public final class RulesGenRunner {
             ModelComponentItems<Entity> items = m.getEntityModels().getItems();
             for (int i = 0; i < items.size(); i++) {
                 Entity entity = items.get(i);
-                ModelComponentItems<io.elasticore.base.model.entity.Field> fields = entity.getItems();
-                for (int j = 0; j < fields.size(); j++) {
-                    io.elasticore.base.model.entity.Field f = fields.get(j);
+                for (io.elasticore.base.model.entity.Field f : SpecFactory.fieldsOf(entity)) {
                     if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) continue;
                     String target = f.getTypeInfo().getCoreItemType();
                     String domain = mybatisEntities.get(target);
@@ -4289,9 +4296,7 @@ public final class RulesGenRunner {
             ModelComponentItems<Entity> items = m.getEntityModels().getItems();
             for (int i = 0; i < items.size(); i++) {
                 Entity entity = items.get(i);
-                ModelComponentItems<io.elasticore.base.model.entity.Field> fields = entity.getItems();
-                for (int j = 0; j < fields.size(); j++) {
-                    io.elasticore.base.model.entity.Field f = fields.get(j);
+                for (io.elasticore.base.model.entity.Field f : SpecFactory.fieldsOf(entity)) {
                     if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) continue;
                     ECoreModel other = owner.get(f.getTypeInfo().getCoreItemType());
                     if (other == null || RulesConfig.mongo(other.getConfig("mode")) == mongo) continue;
@@ -8082,7 +8087,9 @@ public final class RulesGenRunner {
             return;
         }
         for (EntitySpec e : specs) {
-            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+            // A column of the row's table, which an @abstract class has none of.
+            if (e.isMappedSuperclass()) continue;
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.rowFields()) {
                 String mappedBy =
                         io.elasticore.base.model.pub.rules.base.JpaEntityAnnotationRules.inverseOneToOne(e, f);
                 if (mappedBy == null) continue;
@@ -8541,8 +8548,7 @@ public final class RulesGenRunner {
     /** The DTO's fields this mapper section took the reverse write of away for being @readonly / @noinput. */
     private void noteServerSet(String dtoName, EntitySpec spec, SourceCode code) {
         List<io.elasticore.base.model.pub.rules.FieldSpec> fields =
-                new ArrayList<io.elasticore.base.model.pub.rules.FieldSpec>(
-                        spec.allFields().isEmpty() ? spec.fields() : spec.allFields());
+                new ArrayList<io.elasticore.base.model.pub.rules.FieldSpec>(spec.allFields());
         fields.addAll(spec.dtoFields());
         for (io.elasticore.base.model.pub.rules.FieldSpec f : fields) {
             if (!io.elasticore.base.model.pub.rules.base.WriteGuardRules.serverSet(f)

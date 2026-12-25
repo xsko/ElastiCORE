@@ -393,7 +393,7 @@ public final class MembersByKey {
      * inserted first, as a member is, so the save's merge does not reach the row that has its key.
      */
     public static boolean cascadesToAGivenKey(EntitySpec e) {
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.isList() || !f.hasDsl("onetoone") || !savedThrough(f)) continue;
             if (given(keyOf(e, f.coreItemType()))) return true;
         }
@@ -512,7 +512,7 @@ public final class MembersByKey {
     /** The key fields of the member, inherited ones too. */
     private static List<FieldSpec> keyOf(EntitySpec e) {
         List<FieldSpec> key = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDslAny("id", "pk")) key.add(f);
         }
         return key;

@@ -479,7 +479,7 @@ public class DddMapperRules implements CodeRules {
      */
     static boolean owns(EntitySpec e, String relation, String member) {
         if (member.equals(e.ownAggregate())) return false;
-        for (FieldSpec own : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec own : e.allFields()) {
             if (!own.name().equals(relation)) continue;
             return ServiceAccessRules.cascades(own)
                     || (heldByRoot(e, member) && own.hasDsl("onetoone"))
@@ -642,16 +642,9 @@ public class DddMapperRules implements CodeRules {
         return relation == null || !relation.hasDsl("cascade");
     }
 
-    /**
-     * The relation the ref reads through, looked for the way the mapper looks
-     * for it - the entity's full field list first and its own second, because
-     * a field arriving through @extend is in one and not the other.
-     */
+    /** The relation the ref reads through, the entity's own or one it takes over. */
     private FieldSpec relationNamed(EntitySpec e, String name) {
         for (FieldSpec rel : e.allFields()) {
-            if (rel.name().equals(name)) return rel;
-        }
-        for (FieldSpec rel : e.fields()) {
             if (rel.name().equals(name)) return rel;
         }
         return null;

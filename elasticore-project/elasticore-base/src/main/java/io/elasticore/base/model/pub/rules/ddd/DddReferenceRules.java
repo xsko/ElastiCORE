@@ -98,13 +98,59 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                 c.field(f)
                  .merge(AnnoCode.of(JPA, relationOf(f)).valRaw("fetch", "FetchType.LAZY"))
                  .comment("Another aggregate, to read. The reference is %s; change that to point elsewhere.", byId);
-                readOnly(c, e, f);
+                if (e.isMappedSuperclass() && c.syntax() == Syntax.KOTLIN) keepSetterKt(e, c, f, byId);
+                else readOnly(c, e, f);
                 continue;
             }
             c.field(f)
              .merge(AnnoCode.of(JPA, relationOf(f)).valRaw("fetch", "FetchType.LAZY"))
              .comment("Another aggregate: referenced, never written through.");
         }
+    }
+
+    /**
+     * Before 3.1 a relation of an @abstract class stayed an object, and the application's own code sets it: that code goes
+     * on compiling, and what it sets is the reference. After the file shell (90), in Java; Kotlin's is the property's own.
+     */
+    @Rule(value = "ddd-reference-inherited-setter", target = "entity", order = 94, phase = Rule.Phase.TAIL)
+    void keepSetter(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (!e.isMappedSuperclass() || c.syntax() != Syntax.JAVA) return;
+        for (FieldSpec f : e.fields()) {
+            String byId = f.dslValue("idref");
+            if (byId == null || byId.isEmpty() || !crossesBoundary(e, f)) continue;
+            String id = cap(byId);
+            c.varLine("fieldList", "")
+                    .varLine("fieldList", "/**")
+                    .varLine("fieldList", " * Points at another %s.", f.typeName())
+                    .varLine(
+                            "fieldList", " * @deprecated since 3.1 the reference is %s: call {@link #set%s}.", byId, id)
+                    .varLine("fieldList", " */")
+                    .varLine("fieldList", "@Deprecated")
+                    .varLine("fieldList", "public void set%s(%s %s) {", f.capitalName(), f.typeName(), f.name())
+                    .varLine("fieldList", "    this.%s = %s;", f.name(), f.name())
+                    .varLine(
+                            "fieldList",
+                            "    this.%s = %s == null ? null : %s.get%s();",
+                            byId,
+                            f.name(),
+                            f.name(),
+                            cap(e.keyFieldOf(f.coreItemType())))
+                    .varLine("fieldList", "}");
+        }
+    }
+
+    private static void keepSetterKt(EntitySpec e, SourceCode c, FieldSpec f, String byId) {
+        c.field(f)
+                .modifier("var")
+                .accessor(String.format(
+                        "    @Deprecated(\"Since 3.1 the reference is %1$s: set that.\")%n    set(value) {%n"
+                                + "        field = value%n        %1$s = value?.%2$s%n    }",
+                        byId, e.keyFieldOf(f.coreItemType())));
+    }
+
+    private static String cap(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     /** No setter: nothing writes the object, only its id. */
@@ -211,7 +257,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     private boolean readsBack(EntitySpec e) {
         if (e.hasMeta("readonly")) return false;
         if (e.aggregateReferencesById(e.getName())) return true;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.dslValue("idref") != null || (f.hasDslAny("joinby", "joinfield") && !f.isList())) return true;
         }
         return false;
@@ -224,7 +270,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     @Rule(value = "ddd-reference-by-id-mapper", target = "mapper", order = 11)
     void mapperWritesTheId(EntitySpec e) {
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.dslValue("idref") != null) c.systemManaged(f.name());
         }
     }
@@ -300,41 +346,44 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
      *
      * A reference in a value object is there as an object, with the key the request
      * gave it: reference.&lt;Entity&gt;.home.cell.
+     *
+     * <p>What the entity takes over from an @abstract class is checked here with its own, by its own name; that class
+     * has no rows.
      */
     @Rule(value = "ddd-reference-exists", target = "entity", order = 97, phase = Rule.Phase.TAIL)
     void requireReferences(EntitySpec e) {
-        if (e.hasMeta("embeddable") || !e.references(e.getName())) return;
+        if (e.hasMeta("embeddable") || e.isMappedSuperclass() || !e.references(e.getName())) return;
         SourceCode c = ctx(e);
         boolean kt = c.syntax() == Syntax.KOTLIN;
         java.util.List<String> body = new java.util.ArrayList<String>();
-        for (FieldSpec id : e.fields()) {
+        for (FieldSpec id : e.rowFields()) {
             String relation = id.dslValue("idof");
             if (relation == null) continue;
             FieldSpec rel = field(e, relation);
             if (rel == null || rel.typeName() == null) continue;
             String type = rel.typeName().replace("?", "").trim();
+            String held = e.held(id, kt);
             String code = missingCode(e, relation);
             recordMissing(e, relation, type);
             // One it is stored with may be a row the filter of its entity hides by now.
-            String stored = e.mayBeHidden(type)
-                    ? String.format(" && !lookup.stored(this, \"%s\", this.%s)", id.name(), id.name())
-                    : "";
+            String stored =
+                    e.mayBeHidden(type) ? String.format(" && !lookup.stored(this, \"%s\", %s)", id.name(), held) : "";
             if (kt) {
                 body.add(String.format(
-                        "if (this.%s != null && lookup.find(%s::class.java, this.%s) == null%s)",
-                        id.name(), type, id.name(), stored));
-                body.add(String.format("    throw io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", this.%s.toString())",
-                        code, type, id.name(), id.name()));
+                        "if (%s != null && lookup.find(%s::class.java, %s) == null%s)", held, type, held, stored));
+                body.add(String.format(
+                        "    throw io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + %s + \" does not exist\", %s.toString())",
+                        code, type, held, held));
             } else {
                 body.add(String.format(
-                        "if (this.%s != null && lookup.find(%s.class, this.%s) == null%s)",
-                        id.name(), type, id.name(), stored));
-                body.add(String.format("    throw new io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", String.valueOf(this.%s));",
-                        code, type, id.name(), id.name()));
+                        "if (%s != null && lookup.find(%s.class, %s) == null%s)", held, type, held, stored));
+                body.add(String.format(
+                        "    throw new io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + %s + \" does not exist\", String.valueOf(%s));",
+                        code, type, held, held));
             }
         }
         // By a field of the entity's own (@joinBy), marked by IdReferences.
-        for (FieldSpec rel : e.fields()) {
+        for (FieldSpec rel : e.rowFields()) {
             String by = rel.dslValue("joinkey");
             if (by == null) continue;
             recordMissing(e, rel.name(), rel.coreItemType());
@@ -345,26 +394,28 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                     c.syntax().getter("this", by),
                     by));
         }
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.rowFields()) {
             for (ValueReference reference : e.valueReferences(f.name()))
                 body.addAll(inAValue(e, reference, c.syntax()));
         }
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.rowFields()) {
             // The same members SpecFactory.registerReferencing counted: owned, or cascaded to.
             if (!f.isList() || !f.isEntityRef() || !e.references(f.coreItemType())) continue;
             if (!DddCollectionRules.owns(e, f) && !f.hasDsl("cascade")) continue;
+            String held = e.held(f, kt);
             if (kt) {
-                body.add(String.format("this.%s?.forEach { it.requireReferences(lookup) }", f.name()));
+                body.add(String.format("%s?.forEach { it.requireReferences(lookup) }", held));
             } else {
-                body.add(String.format("if (this.%s != null) for (%s member : this.%s) member.requireReferences(lookup);",
-                        f.name(), f.coreItemType(), f.name()));
+                body.add(String.format(
+                        "if (%s != null) for (%s member : %s) member.requireReferences(lookup);",
+                        held, f.coreItemType(), held));
             }
         }
-        // The class this one extends (@extend) may check references itself: the
-        // model counts an entity as referencing by every field it has, inherited
-        // ones included, while the body above reads only its own. With nothing of
-        // its own to add, the parent's method is this class's - one written here
-        // would replace it. With something to add, the parent's checks run first.
+        // A class above with rows of its own (@extend) may check references itself:
+        // the model counts an entity as referencing by every field it has, those
+        // included, while the body above leaves them out. With nothing to add, the
+        // parent's method is this class's - one written here would replace it. With
+        // something to add, the parent's checks run first.
         boolean inherits = inheritsReferences(e);
         if (body.isEmpty() && inherits) return;
         if (inherits) body.add(0, kt ? "super.requireReferences(lookup)" : "super.requireReferences(lookup);");
@@ -398,7 +449,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         String code = missingCode(e, reference.path());
         recordMissing(e, reference.path(), reference.simpleType());
         if (reference.joined())
-            return reference.read(syntax, byItsKey(syntax, code, reference.type(), "%s", reference.heldPath()));
+            return reference.read(syntax, byItsKey(syntax, code, reference.type(), "%s", reference.heldPath()), e);
         // One the row is stored with may be hidden by now.
         boolean orStored = e.mayBeHidden(reference.simpleType());
         java.util.List<String> names = new java.util.ArrayList<String>();
@@ -413,19 +464,17 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                                 syntax.lambdaSpaced("row", reference.keyOf(syntax, "row")),
                                 String.join(", ", names),
                                 syntax == Syntax.KOTLIN ? "" : ";")
-                        .replace("\r\n", "\n"));
+                        .replace("\r\n", "\n"),
+                e);
     }
 
     /**
-     * Whether the class this entity extends already has requireReferences:
-     * its @extend parent is itself counted as referencing (and so has the
-     * method, or inherits it the same way). Kotlin's all-open plugin opens the
-     * parent's method, so the child overrides it.
+     * Whether a class above already has requireReferences: the first one with rows of its own is itself counted as
+     * referencing (and so has the method, or inherits it the same way). Kotlin's all-open plugin opens the parent's
+     * method, so the child overrides it.
      */
     static boolean inheritsReferences(EntitySpec e) {
-        String parent = e.parentName();
-        return parent != null && !parent.trim().isEmpty() && !parent.equals(e.getName())
-                && e.references(parent.trim());
+        return e.rowsAbove() != null && e.references(e.rowsAbove());
     }
 
     /**
@@ -511,7 +560,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     }
 
     private static FieldSpec field(EntitySpec e, String name) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.name().equals(name)) return f;
         }
         return null;

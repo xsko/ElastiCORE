@@ -119,7 +119,7 @@ public final class MongoDocs {
         if (!toOne(e, f) || ownCollection(e.getName())) return false;
         EntitySpec holder = e.related(f.coreItemType());
         if (holder == null) return false;
-        for (FieldSpec h : holder.fields()) {
+        for (FieldSpec h : holder.allFields()) {
             if (h.isEntityRef() && e.getName().equals(h.coreItemType())) return true;
         }
         return false;

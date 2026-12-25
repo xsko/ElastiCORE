@@ -389,7 +389,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
      */
     public static boolean nothingEditable(EntitySpec e) {
         if (!DddBehaviorRules.splits(e)) return false;
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.hasDsl("editable")) return false;
         }
         return true;

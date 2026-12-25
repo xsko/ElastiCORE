@@ -150,7 +150,7 @@ public class JpaServiceCompatFileRules implements CodeRules {
 
     private void joinFetchVars(SourceCode c, EntitySpec e) {
         List<String> fetches = new ArrayList<String>();
-        for (FieldSpec f : fetchedRelations(e)) {
+        for (FieldSpec f : fetchedRelations(e, e.fields())) {
             fetches.add(String.format("root.fetch(%s, JoinType.LEFT);", RuleText.quote(f.name())));
         }
         c.var("needJoinProcess", String.valueOf(!fetches.isEmpty()))
@@ -158,15 +158,15 @@ public class JpaServiceCompatFileRules implements CodeRules {
     }
 
     /**
-     * The relations fetched with the root: the entity's own fields whose
-     * type is an entity of the domain, when table.autoJoin is on or the
-     * field is marked @fetchjoin. The v3 service, which fetches none of
-     * them, names the same ones in its warning.
+     * The relations fetched with the root: those of the fields whose type
+     * is an entity of the domain, when table.autoJoin is on or the field is
+     * marked @fetchjoin. 2.x asks the entity's own fields, the v3 service
+     * those it takes over from a class it extends too.
      */
-    static List<FieldSpec> fetchedRelations(EntitySpec e) {
+    static List<FieldSpec> fetchedRelations(EntitySpec e, List<FieldSpec> fields) {
         boolean autoJoin = autoJoin(e);
         List<FieldSpec> fetched = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : fields) {
             Field raw = f.raw();
             String itemType = raw != null ? raw.getTypeInfo().getCoreItemType() : f.coreItemType();
             if (itemType == null || !e.isKnownEntity(itemType)) continue;

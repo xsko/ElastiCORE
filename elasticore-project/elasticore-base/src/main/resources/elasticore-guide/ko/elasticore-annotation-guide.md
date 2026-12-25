@@ -171,6 +171,8 @@ Article:
 AuditEntity:
   meta: entity @abstract
 ```
+상속하는 엔티티(`@extend(AuditEntity)`)는 그 필드를 자기 필드로 가집니다: API, 테이블, 검사, 문서 모두에서 그렇고, 관계와 `@login`,
+`@stamp`, `states:` 의 필드도 같습니다 (3.1.0 부터; MyBatis 와 MongoDB 에서 키는 엔티티 자신의 것입니다, `@extend` 참고).
 
 **`@abstract(entity)` - 계층의 루트.**
 > **동작:** v3 (JPA), Kotlin · **안 됨:** MyBatis (mode: mybatis) (빌드 중단); 2.x-compatible output (output = 'v2') 와 2.x generator (일반 `@abstract` 로 읽음)

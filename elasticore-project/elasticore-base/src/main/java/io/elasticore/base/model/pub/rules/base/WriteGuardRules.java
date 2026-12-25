@@ -40,7 +40,7 @@ public class WriteGuardRules implements CodeRules {
     @Rule(value = "v3-mapper-system-managed", target = "mapper", order = 11)
     void mapperSkipsThem(EntitySpec e) {
         SourceCode c = ctx(e);
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.systemManaged() || serverSet(f)) c.systemManaged(f.name());
             // The row a relation points at is said by its key: the id field beside it (idref), or the DTO's flattened
             // one. A field the model joins it on (@joinBy) says itself whether a request writes it.

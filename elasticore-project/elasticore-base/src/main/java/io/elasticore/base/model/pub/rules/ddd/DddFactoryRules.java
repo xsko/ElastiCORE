@@ -133,7 +133,7 @@ public class DddFactoryRules implements CodeRules, ArtifactContributor {
      */
     private List<FieldSpec> requiredFields(EntitySpec e) {
         List<FieldSpec> out = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (!f.required() || f.isList()) continue;
             if (f.hasDsl("id") || f.hasDsl("genid") || f.hasDsl("sequence")) continue;
             out.add(f);

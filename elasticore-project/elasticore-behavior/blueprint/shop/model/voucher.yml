@@ -9,6 +9,7 @@ entity:
       origin:   string(9) @updatable(false)
       score:    string(9) @jsonignore
       desk:     string(9)! @default("D1")
+      fee:      int
       memo:     string(30)
 
   Voucher:

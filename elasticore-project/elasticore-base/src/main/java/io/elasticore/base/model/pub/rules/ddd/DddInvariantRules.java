@@ -127,7 +127,7 @@ public class DddInvariantRules implements CodeRules,
     public static boolean marksRemoval(EntitySpec e) {
         if (e.hasMeta("abstract") || e.hasMeta("embeddable")) return false;
         if (!(e.aggregateRoot() && (e.hasMeta("invariant") || hasFieldBounds(e)))) return false;
-        return !(e.parentName() != null && e.rootHasInvariants(e.parentName()));
+        return !(e.rowsAbove() != null && e.rootHasInvariants(e.rowsAbove()));
     }
 
     /**
@@ -155,7 +155,7 @@ public class DddInvariantRules implements CodeRules,
      * the row is written, and a rule about one field is written on that field.
      */
     static boolean hasFieldBounds(EntitySpec e) {
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.isList()) {
                 if (f.dslValueAny("minsize", "maxsize") != null) return true;
                 continue;
@@ -186,7 +186,7 @@ public class DddInvariantRules implements CodeRules,
         // Declared once, on the topmost root that promises: a subclass
         // redeclaring them would clash in Kotlin (no override) and shadow in
         // Java, and JPA runs the inherited @PreRemove for it anyway.
-        if (e.parentName() != null && e.rootHasInvariants(e.parentName())) return;
+        if (e.rowsAbove() != null && e.rootHasInvariants(e.rowsAbove())) return;
         SourceCode c = ctx(e);
         if (c.syntax() == Syntax.KOTLIN) {
             c.varLine("fieldList", "")
@@ -532,8 +532,8 @@ public class DddInvariantRules implements CodeRules,
      * declares it - an inherited field is its parent's.
      */
     static String fieldKey(EntitySpec e, FieldSpec f) {
-        String type = f.isParentField() && e.parentName() != null ? e.parentName() : e.getName();
-        return type + "." + f.name();
+        String type = f.declaringName();
+        return (type == null || type.isEmpty() ? e.getName() : type) + "." + f.name();
     }
 
     /** A word of a condition that may name a field. */
@@ -544,7 +544,7 @@ public class DddInvariantRules implements CodeRules,
         String code = condition.replaceAll("'[^']*'|\"[^\"]*\"", " ");
         java.util.regex.Matcher m = WORD.matcher(code);
         while (m.find()) {
-            for (FieldSpec f : e.fields()) {
+            for (FieldSpec f : e.allFields()) {
                 if (f.name().equals(m.group())) return fieldKey(e, f);
             }
         }
@@ -577,7 +577,7 @@ public class DddInvariantRules implements CodeRules,
 
         // The field bounds first: they read one value each, and a violated one
         // is the plainer thing to report.
-        for (FieldSpec f : e.fields()) {
+        for (FieldSpec f : e.allFields()) {
             if (f.isList()) {
                 addSizeBounds(out, e, f, var, syntax);
                 continue;
