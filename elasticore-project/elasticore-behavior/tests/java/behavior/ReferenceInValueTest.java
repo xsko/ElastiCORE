@@ -70,6 +70,34 @@ class ReferenceInValueTest extends Behavior {
         assertThat(plain.values()).noneMatch(v -> v.isMissingNode() || v.isNull());
     }
 
+    @Test
+    @DisplayName(
+            "a value with a DTO of its own takes the key of the reference it has from the class above, and keeps it where none is sent")
+    void theKeyInADtoOfTheValue() {
+        valuesHoldValues();
+        Assumptions.assumeTrue(
+                LAYERED, "the DTOs of ddd and hexagonal carry the value itself, and the reference in it");
+        long first = post(ADMIN, "/shop/warden", of("name", "first")).is(200).id("wardenId");
+        long second = post(ADMIN, "/shop/warden", of("name", "second")).is(200).id("wardenId");
+
+        long id = post(VISITOR, "/shop/quay", of("buoy", of("label", "north", "wardenWardenId", first)))
+                .is(200)
+                .id("quayId");
+        isTended(id, "north", first);
+        put(VISITOR, "/shop/quay", of("quayId", id, "buoy", of("label", "south")))
+                .is(200);
+        isTended(id, "south", first);
+        put(VISITOR, "/shop/quay", of("quayId", id, "buoy", of("label", "east", "wardenWardenId", second)))
+                .is(200);
+        isTended(id, "east", second);
+    }
+
+    private void isTended(long quay, String label, long by) {
+        JsonNode buoy = get(VISITOR, "/shop/quay/" + quay).is(200).at("buoy");
+        assertThat(buoy.path("label").asText()).as(buoy.toString()).isEqualTo(label);
+        assertThat(buoy.path("wardenWardenId").asLong()).as(buoy.toString()).isEqualTo(by);
+    }
+
     private Map<String, Object> stand(String city) {
         return of("city", city, "warden", of("wardenId", warden), "deputy", of("wardenId", warden));
     }

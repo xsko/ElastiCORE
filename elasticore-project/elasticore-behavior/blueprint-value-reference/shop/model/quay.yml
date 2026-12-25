@@ -1,0 +1,16 @@
+entity:
+  Tended:
+    meta: entity @abstract
+    fields:
+      warden: Warden @ManyToOne
+
+  Buoy:
+    meta: entity @embeddable @dto @extend(Tended) -- a value with a DTO of its own, and a reference from the class above
+    fields:
+      label: string(20)
+
+  Quay:
+    meta: entity @root @editable @expose(20)
+    fields:
+      quayId: long @id @sequence
+      buoy:   Buoy @embedded(buoy)

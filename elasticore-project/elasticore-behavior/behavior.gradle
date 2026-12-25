@@ -33,6 +33,11 @@ if (store != 'mongo') models << file("$shared/blueprint-encrypt")
 if (store != 'mybatis') models << file("$shared/blueprint-nested-values")
 // blueprint-value-lists/ is the fourth: nor a list of values.
 if (store != 'mybatis') models << file("$shared/blueprint-value-lists")
+// blueprint-value-reference/ is a value with @dto that refers to a row: refused by MyBatis, and in Java under ddd and hexagonal,
+// where a value is made whole from its DTO. Without @dto (Stand of blueprint-nested-values/) it is in those two as well.
+if (store != 'mybatis' && (elasticore.architecture.get() == 'layered' || elasticore.language.get() == 'kotlin')) {
+	models << file("$shared/blueprint-value-reference")
+}
 // blueprint-hierarchies/ is JPA's: entities that extend one another, each with rows of its own.
 if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 // blueprint-many-searches/ too: more searches in one domain than a class holds, and just as many, Specifications with JPA alone.
@@ -163,7 +168,6 @@ sourceSets {
 
 test {
 	systemProperty 'behavior.store', store
-	systemProperty 'behavior.language', kotlin ? 'kotlin' : 'java'
 	systemProperty 'behavior.architecture', elasticore.architecture.get()
 	systemProperty 'behavior.naming', naming
 	systemProperty 'spring.profiles.active', store

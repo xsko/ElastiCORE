@@ -33,7 +33,6 @@ entity:
       wTags:   List<string> @jpa:ElementCollection @readonly
       wShapes: List<Shape> @readonly
       wNooks:  List<Nook> @readonly
-      wWarden: Warden @ManyToOne
       wGuards: List<Warden> @ManyToMany
 
   Part:

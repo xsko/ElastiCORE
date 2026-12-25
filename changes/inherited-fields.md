@@ -13,8 +13,11 @@
 - After: the two are generated alike. A relation of `Base` is in the DTO, stored, answered, searched and sorted by; members of a list that `Base`
   declares belong to the root that extends it. Each entity is checked and named by itself (`reference.Sale.buyer`, not `reference.Base.buyer`).
 - A value object (`@embeddable @dto`) that extends `Base` goes by the same rule: a reference of `Base` is in its DTO, and the row it names is stored in each
-  place the value is held. Where a value object cannot have a reference of its own (MyBatis; its DTO under `ddd` and `hexagonal` in Java), the build refuses
-  one of `Base` as it refuses the value's own, as in 3.1.0-rc5.
+  place the value is held. Where a value object cannot have a reference of its own (MyBatis; with `@dto` in Java under `ddd` and `hexagonal`, where the value is
+  made whole from its DTO), the build refuses one of `Base` as it refuses the value's own, and says what to write: the reference on the entity that holds the
+  value, or no `@dto` on the value, which the DTOs carry itself then. In Java under `ddd` and `hexagonal` such a model compiled on neither 3.0.261221 nor 3.1.0-rc5. In Kotlin it
+  ran on both and builds here: an update that leaves the value alone and a read of a row with a stored reference answered 500 there and answer 200 now. Over MyBatis both built it,
+  with no column for the reference: one that was sent was answered with 200 and not stored.
 - Under `ddd` and `hexagonal` a relation of `Base` to another root is held by its identity (`buyerId`, the relation beside it to read), as one of the
   entity's own is, once every entity that extends `Base` would hold it that way. The column stays. `setBuyer(buyer)` stays too, for code of the
   application, and sets `buyerId`: it is deprecated and goes after 3.1. A buyer that is new when it is set has its key stored
@@ -35,7 +38,7 @@
   layered the DTO of an entity gains the relations of an entity above it too (`Engine.maker` in `Diesel @extend(Engine)`), as `ddd` and `hexagonal` had them.
   A sign-in or a lifecycle that was left out is generated. Where its
   commands are written they alone move the state - a client that set it with `PUT` sends the command (`POST /sale/1/close`); a root that has none (`@editable` on its `meta:` under `ddd` and `hexagonal`) goes on taking the state in a
-  `PUT`, and the build says so. Migration guide, "Fields an entity takes over from an @abstract class".
+  `PUT`, and the build says so. What ran and is refused now is one model: over MyBatis, a value object with a relation of `Base`, which was never stored. Migration guide, "Fields an entity takes over from an @abstract class".
 - New DSL warnings, on which a `-Pstrict` build that passed stops: the fields a `PUT` sets (above), and in layered an `@abstract` class with `@snapshot` or `@compute`, which only
   `ddd` and `hexagonal` work out - said of an entity's own fields before.
 - What stays: the 2.x-compatible output and 2.x itself; a key over MyBatis and MongoDB, which is the entity's own (a DSL warning says so); a value object
