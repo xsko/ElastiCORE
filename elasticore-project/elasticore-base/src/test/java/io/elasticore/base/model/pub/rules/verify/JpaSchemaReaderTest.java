@@ -57,6 +57,32 @@ public class JpaSchemaReaderTest {
         return r.schema(Arrays.asList(entities));
     }
 
+    /** sealed and permits are words by their place alone: a field may be called so, and its table is there. */
+    @Test
+    public void aFieldCalledByAWordOfTheNewerJava() throws Exception {
+        dir = Files.createTempDirectory("jpa-reader");
+        source(
+                "acme/Parcel.java",
+                String.join(
+                        "\n",
+                        "package acme;",
+                        "import jakarta.persistence.*;",
+                        "@Entity",
+                        "public class Parcel {",
+                        "    @Id private Long parcelId;",
+                        "    private Boolean sealed;",
+                        "    private Integer permits;",
+                        "    @Column(name = \"record_text\", length = 20) private String record;",
+                        "    public Parcel sealed(Boolean sealed) { this.sealed = sealed; return this; }",
+                        "}"));
+        source(
+                "acme/Way.java",
+                "package acme;\npublic sealed interface Way permits Way.Road {\n    record Road(int km) implements Way {}\n}\n");
+        List<String> columns = new ArrayList<String>();
+        for (Column c : read("acme.Parcel").table("parcel").columns()) columns.add(c.name);
+        assertEquals(Arrays.asList("parcel_id", "sealed", "permits", "record_text"), columns);
+    }
+
     @Test
     public void namesTypesAndRelationsAreHibernates() throws Exception {
         dir = Files.createTempDirectory("jpa-reader");

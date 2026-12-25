@@ -175,7 +175,9 @@ public final class JpaSchemaReader {
 
     /** Reads every .java and .kt under the given source roots. */
     public JpaSchemaReader read(List<File> roots) {
-        StaticJavaParser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17);
+        // Whatever Java there is, unchecked: with JAVA_17 the parser takes sealed and permits for words no field may be
+        // called by, and the table of an entity that has one was missing.
+        StaticJavaParser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.RAW);
         this.roots.addAll(roots);
         for (File root : roots) {
             if (root == null || !root.isDirectory()) continue;
