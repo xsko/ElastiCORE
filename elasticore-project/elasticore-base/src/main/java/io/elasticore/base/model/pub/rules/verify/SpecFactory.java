@@ -1487,8 +1487,9 @@ public final class SpecFactory {
             io.elasticore.base.model.repo.Method m = methods.get(i);
             // stream is a gRPC word: a port of another protocol has no way to send a
             // type many times. Said, not refused - the method still generates, returning
-            // the type without the word, which is all such a port can return.
-            if (isServerStreaming(m.getReturnType())) {
+            // the type without the word, which is all such a port can return. A proto
+            // port comes this way too, though its interface is not written (PortBaseRules).
+            if (isServerStreaming(m.getReturnType()) && !"proto".equals(spec.protocol())) {
                 io.elasticore.base.model.pub.rules.ModelCheck.warn(String.format(
                         "[elcore3] %s.%s returns %s, and %s is no proto port:"
                                 + " stream is only read on a proto port.",

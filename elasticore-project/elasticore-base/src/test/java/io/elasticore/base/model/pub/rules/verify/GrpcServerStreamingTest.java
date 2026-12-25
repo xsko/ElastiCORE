@@ -92,6 +92,8 @@ public class GrpcServerStreamingTest {
         File project = project(MODEL);
         Generated generated = run(project);
         assertEquals(0, generated.exitCode);
+        // What a proto port writes is no misuse to say: only a port of another protocol cannot send it.
+        assertFalse(generated.said.contains("stream is only read on a proto port"), generated.said);
 
         assertTrue(
                 found(project, "FileServePortService.proto")
