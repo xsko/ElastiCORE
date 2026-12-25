@@ -128,7 +128,7 @@ public class ExposePageSizeTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         } finally {

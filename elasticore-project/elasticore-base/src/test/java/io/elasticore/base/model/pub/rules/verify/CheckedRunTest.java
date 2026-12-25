@@ -4,9 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -50,8 +57,9 @@ class CheckedRunTest {
     @Test
     @DisplayName("a warning that names the class and says that the two are one file is enough")
     void aWarningIsEnough() {
-        String warning = "model.yml:8: [shop] DTO OrderKeyDTO here and OrderKeyDTO of Order on line 2 are written as one"
-                + " file, io.acme.dto.OrderKeyDTO, and only one of them is left; rename one";
+        String warning =
+                "model.yml:8: [shop] DTO OrderKeyDTO here and OrderKeyDTO of Order on line 2 are written as one"
+                        + " file, io.acme.dto.OrderKeyDTO, and only one of them is left; rename one";
         assertEquals(Collections.emptyList(), broken(DTO + "WROTE", DTO + "WROTE", warning));
         one("twice", broken(DTO + "WROTE", DTO + "WROTE", warning.replace("OrderKeyDTO", "ShelfKeyDTO")));
     }
@@ -69,10 +77,23 @@ class CheckedRunTest {
     }
 
     @Test
+    @DisplayName("every test runs the generator through CheckedRun: the models of all of them are cases of the rules")
+    void everyTest() throws Exception {
+        List<String> past = new ArrayList<String>();
+        try (Stream<Path> all = Files.walk(Paths.get("src/test/java"))) {
+            for (Path f : all.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toList())) {
+                String name = f.getFileName().toString();
+                if (name.equals("CheckedRun.java") || name.equals("CheckedRunTest.java")) continue;
+                String text = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
+                if (text.contains("RulesGenRunner.run(")) past.add(name);
+            }
+        }
+        assertEquals(Collections.emptyList(), past, "these call RulesGenRunner.run: write CheckedRun.run()");
+    }
+
+    @Test
     @DisplayName("a run without a rule gives its reason")
     void aReason() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> CheckedRun.runWithout(CheckedRun.Rule.NO_STACK_TRACE, " "));
+        assertThrows(IllegalArgumentException.class, () -> CheckedRun.runWithout(CheckedRun.Rule.NO_STACK_TRACE, " "));
     }
 }

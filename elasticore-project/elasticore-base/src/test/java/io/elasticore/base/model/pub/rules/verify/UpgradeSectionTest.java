@@ -221,7 +221,7 @@ public class UpgradeSectionTest {
             File p = Files.createTempDirectory("elcore-upgrade-said").toFile();
             projects.add(p);
             CarriedRowTest.blueprint(p, "jpa", CarriedRowTest.MODEL, said);
-            CarriedRowTest.generate(p, "layered", "java", () -> RulesGenRunner.run(new String[0]));
+            CarriedRowTest.generate(p, "layered", "java", () -> CheckedRun.run());
             check(p, "layered");
             // 3.0 carried only for readers (any case); any other value was public there, and readers is 3.1's default.
             boolean carriedIn30 = "readers".equalsIgnoreCase(said);
@@ -285,7 +285,7 @@ public class UpgradeSectionTest {
         File p = Files.createTempDirectory("elcore-upgrade-mybatis").toFile();
         projects.add(p);
         CarriedRowTest.blueprint(p, "mybatis", model, null);
-        CarriedRowTest.generate(p, "layered", "java", () -> RulesGenRunner.run(new String[0]));
+        CarriedRowTest.generate(p, "layered", "java", () -> CheckedRun.run());
         check(p, "layered");
         String section = section(report(p));
         assertEquals("None found.", item(section, UpgradeSection.ONE_TO_ONE).trim(), section);
@@ -324,7 +324,7 @@ public class UpgradeSectionTest {
             File p = Files.createTempDirectory("elcore-upgrade-column").toFile();
             projects.add(p);
             CarriedRowTest.blueprint(p, mode, model, null);
-            CarriedRowTest.generate(p, "layered", "java", () -> RulesGenRunner.run(new String[0]));
+            CarriedRowTest.generate(p, "layered", "java", () -> CheckedRun.run());
             check(p, "layered");
             String listed = item(section(report(p)), UpgradeSection.COLUMN);
             assertTrue(listed.contains("rename them in the database"), listed);
@@ -550,7 +550,7 @@ public class UpgradeSectionTest {
         File p = Files.createTempDirectory(name).toFile();
         projects.add(p);
         CarriedRowTest.blueprint(p, "jpa", model, null);
-        CarriedRowTest.generate(p, architecture, "java", () -> RulesGenRunner.run(new String[0]));
+        CarriedRowTest.generate(p, architecture, "java", () -> CheckedRun.run());
         assertTrue(new File(p, ".elasticore/generated-base.zip").isFile(), "a merge base");
         return p;
     }
@@ -580,7 +580,7 @@ public class UpgradeSectionTest {
             System.setProperty(RulesGenRunner.PROP_MIGRATION_CHECK, "true");
             System.setOut(new PrintStream(
                     captured, true, java.nio.charset.Charset.defaultCharset().name()));
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

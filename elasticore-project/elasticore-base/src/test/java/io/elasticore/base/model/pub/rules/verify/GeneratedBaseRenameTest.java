@@ -429,7 +429,7 @@ public class GeneratedBaseRenameTest {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.clearProperty("elasticore.rules.force");
             System.setProperty("elasticore.merge", "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             System.setErr(errOut);

@@ -750,7 +750,7 @@ public class SchemaInfoGenerationTest {
             System.setProperty("elasticore.rules.force", "true");
             if (v2) System.setProperty("elasticore.rules.v2", "true");
             else System.clearProperty("elasticore.rules.v2");
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

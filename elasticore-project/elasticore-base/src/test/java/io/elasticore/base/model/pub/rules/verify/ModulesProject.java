@@ -183,7 +183,7 @@ abstract class ModulesProject {
         System.setProperty("elasticore.ddl.now", String.format("202601010000%02d", ++clock));
         int[] code = new int[1];
         forgetLoaded();
-        String log = heard(() -> code[0] = RulesGenRunner.run(new String[0]));
+        String log = heard(() -> code[0] = CheckedRun.run());
         assertEquals(expected, code[0], log);
         return log;
     }

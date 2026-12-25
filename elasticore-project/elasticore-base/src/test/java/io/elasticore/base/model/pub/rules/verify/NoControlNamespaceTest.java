@@ -287,7 +287,7 @@ public class NoControlNamespaceTest {
             System.clearProperty("elasticore.rules.v2");
             System.clearProperty("elasticore.rules.v3");
             if (output != null) System.setProperty(output, "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }

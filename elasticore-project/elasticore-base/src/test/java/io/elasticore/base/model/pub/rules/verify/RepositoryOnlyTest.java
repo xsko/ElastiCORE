@@ -154,7 +154,7 @@ public class RepositoryOnlyTest {
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
             System.setOut(new PrintStream(captured, true, "UTF-8"));
-            assertEquals(0, RulesGenRunner.run(new String[0]), "the run failed: " + project);
+            assertEquals(0, CheckedRun.run(), "the run failed: " + project);
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

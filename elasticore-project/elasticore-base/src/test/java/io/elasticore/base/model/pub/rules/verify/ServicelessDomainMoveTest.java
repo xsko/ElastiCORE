@@ -198,7 +198,7 @@ public class ServicelessDomainMoveTest {
         try {
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }

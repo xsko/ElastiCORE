@@ -150,7 +150,7 @@ public class FetchJoinTest {
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty(v3 ? "elasticore.rules.v3" : "elasticore.rules.v2", "true");
             System.setOut(new PrintStream(printed, true, "UTF-8"));
-            assertEquals(0, RulesGenRunner.run(new String[0]), "the run failed: " + project);
+            assertEquals(0, CheckedRun.run(), "the run failed: " + project);
         } finally {
             System.setOut(original);
             for (int i = 0; i < keys.length; i++) {

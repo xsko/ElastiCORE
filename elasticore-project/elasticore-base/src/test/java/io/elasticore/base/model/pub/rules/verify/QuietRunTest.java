@@ -186,7 +186,7 @@ public class QuietRunTest {
             System.setOut(new PrintStream(captured, true, "UTF-8"));
             for (Map.Entry<String, String> e : properties.entrySet()) System.setProperty(e.getKey(), e.getValue());
             ConsoleLog.quietWhenTheBuildIs();
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             ConsoleLog.sayAll();
             System.setOut(out);

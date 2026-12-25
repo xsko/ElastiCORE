@@ -356,7 +356,7 @@ public class ArchTestPackagesTest {
             System.setProperty("elasticore.architecture", "hexagonal");
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
-            assertEquals(0, RulesGenRunner.run(new String[0]), "the run's exit: " + project);
+            assertEquals(0, CheckedRun.run(), "the run's exit: " + project);
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

@@ -482,7 +482,7 @@ public class ExposeMethodsTest {
             if (architecture != null) System.setProperty("elasticore.architecture", architecture);
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.ts", "true");
-            assertTrue(RulesGenRunner.run(new String[0]) == 0, "the TypeScript run failed: " + project);
+            assertTrue(CheckedRun.run() == 0, "the TypeScript run failed: " + project);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

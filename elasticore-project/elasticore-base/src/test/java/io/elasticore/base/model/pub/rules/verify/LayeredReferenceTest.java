@@ -137,7 +137,7 @@ public class LayeredReferenceTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
-            assertEquals(0, RulesGenRunner.run(new String[0]));
+            assertEquals(0, CheckedRun.run());
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         } finally {

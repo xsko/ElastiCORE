@@ -550,7 +550,7 @@ public class MigrationSquashTest {
         int code;
         try {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             System.setErr(err);

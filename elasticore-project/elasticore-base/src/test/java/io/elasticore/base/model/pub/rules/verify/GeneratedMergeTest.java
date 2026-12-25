@@ -1451,7 +1451,7 @@ public class GeneratedMergeTest {
             else System.clearProperty("elasticore.rules.force");
             if (unsaid) System.clearProperty("elasticore.merge");
             else if (System.getProperty("elasticore.merge") == null) System.setProperty("elasticore.merge", "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             System.setErr(errOut);

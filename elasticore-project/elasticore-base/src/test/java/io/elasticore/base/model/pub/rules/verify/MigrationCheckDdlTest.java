@@ -197,7 +197,7 @@ public class MigrationCheckDdlTest {
             System.setProperty("elasticore.ddl.now", "202601010000" + (10 + runs++));
             if (check) System.setProperty(RulesGenRunner.PROP_MIGRATION_CHECK, "true");
             for (Map.Entry<String, String> en : props.entrySet()) System.setProperty(en.getKey(), en.getValue());
-            exit = RulesGenRunner.run(new String[0]);
+            exit = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

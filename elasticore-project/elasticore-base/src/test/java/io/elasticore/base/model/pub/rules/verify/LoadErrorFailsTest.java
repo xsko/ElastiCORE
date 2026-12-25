@@ -153,7 +153,7 @@ public class LoadErrorFailsTest {
             System.setProperty("elasticore.architecture", "hexagonal");
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

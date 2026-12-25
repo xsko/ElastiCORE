@@ -265,7 +265,7 @@ public class SampleErdTest {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.rules.force", "true");
             for (Map.Entry<String, String> s : settings.entrySet()) System.setProperty(s.getKey(), s.getValue());
-            assertEquals(0, RulesGenRunner.run(new String[0]), "the run failed: " + project);
+            assertEquals(0, CheckedRun.run(), "the run failed: " + project);
         } finally {
             for (int i = 0; i < KEYS.length; i++) {
                 if (saved[i] == null) System.clearProperty(KEYS[i]);

@@ -357,7 +357,7 @@ public class GenerationExitTest {
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
             if (listing) System.setProperty("elasticore.rules.list", "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         } finally {

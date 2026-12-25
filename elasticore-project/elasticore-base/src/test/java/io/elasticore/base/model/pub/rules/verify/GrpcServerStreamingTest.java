@@ -212,7 +212,7 @@ public class GrpcServerStreamingTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.rules.v3", "true");
-            int code = RulesGenRunner.run(new String[0]);
+            int code = CheckedRun.run();
             return new Generated(code, new String(bytes.toByteArray(), StandardCharsets.UTF_8));
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);

@@ -228,7 +228,7 @@ public class MigrationCheckTest {
             }
             System.setOut(new PrintStream(
                     captured, true, java.nio.charset.Charset.defaultCharset().name()));
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

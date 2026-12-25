@@ -545,7 +545,7 @@ public class OtherDomainTypesTest {
             if (springBoot != null) System.setProperty("elasticore.springBoot", springBoot);
             if (v2) System.setProperty("elasticore.rules.v2", "true");
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

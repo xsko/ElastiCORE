@@ -792,7 +792,7 @@ public class ValidateTest {
             if (strict) System.setProperty("elasticore.validate.strict", "true");
             if (ddl) System.setProperty(io.elasticore.base.model.pub.rules.schema.DdlConfig.DATABASES, "postgresql");
             for (Map.Entry<String, String> en : extra.entrySet()) System.setProperty(en.getKey(), en.getValue());
-            exit = RulesGenRunner.run(new String[0]);
+            exit = CheckedRun.run();
         } finally {
             System.setOut(out);
             for (int i = 0; i < keys.length; i++) {

@@ -92,7 +92,7 @@ public class DefaultGenerationTest {
         File project = project(null);
         System.setProperty("elasticore.rules.v2", "true");
         System.setProperty("elasticore.rules.v3", "true");
-        assertEquals(1, RulesGenRunner.run(new String[0]));
+        assertEquals(1, CheckedRun.run());
     }
 
     @Test
@@ -101,7 +101,7 @@ public class DefaultGenerationTest {
         System.setProperty("elasticore.base.path", project.getAbsolutePath());
         System.setProperty("elasticore.architecture", "hexagonal");
         System.setProperty("elasticore.rules.v2", "true");
-        assertEquals(1, RulesGenRunner.run(new String[0]));
+        assertEquals(1, CheckedRun.run());
     }
 
     @Test
@@ -117,7 +117,7 @@ public class DefaultGenerationTest {
         try {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.rules.force", "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }
@@ -143,7 +143,7 @@ public class DefaultGenerationTest {
         File project = project("jpa-springboot-v3");
         System.setProperty("elasticore.base.path", project.getAbsolutePath());
         System.setProperty("elasticore.rules.v2", "true");
-        assertEquals(1, RulesGenRunner.run(new String[0]));
+        assertEquals(1, CheckedRun.run());
         assertNull(find(project, "Note.java"));
     }
 
@@ -154,7 +154,7 @@ public class DefaultGenerationTest {
         System.setProperty("elasticore.rules.v2", "true");
         // The rule-dev guide's own example: refused before its class is looked up.
         System.setProperty("elasticore.publisher.rules.add", "com.acme.rules.AcmeRules");
-        assertEquals(1, RulesGenRunner.run(new String[0]));
+        assertEquals(1, CheckedRun.run());
         assertNull(find(project, "Note.java"));
     }
 
@@ -238,7 +238,7 @@ public class DefaultGenerationTest {
         Files.write(mode.toPath(), "compatible".getBytes(StandardCharsets.UTF_8));
         System.setProperty("elasticore.base.path", project.getAbsolutePath());
         System.setProperty("elasticore.rules.force", "true");
-        assertEquals(1, RulesGenRunner.run(new String[0]));
+        assertEquals(1, CheckedRun.run());
         assertNull(find(project, "Note.java"));
     }
 
@@ -287,7 +287,7 @@ public class DefaultGenerationTest {
             System.setOut(new PrintStream(bytes, true, "UTF-8"));
             int code;
             try {
-                code = RulesGenRunner.run(new String[0]);
+                code = CheckedRun.run();
             } finally {
                 System.setOut(out);
                 System.clearProperty("elasticore.architecture");
@@ -315,7 +315,7 @@ public class DefaultGenerationTest {
         System.setOut(new PrintStream(bytes, true, "UTF-8"));
         int code;
         try {
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }
@@ -348,7 +348,7 @@ public class DefaultGenerationTest {
         System.setOut(new PrintStream(bytes, true, "UTF-8"));
         int code;
         try {
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }
@@ -392,7 +392,7 @@ public class DefaultGenerationTest {
         Files.delete(new File(project, "build/elasticore/server.mode").toPath());
         System.clearProperty("elasticore.rules.v2");
         System.setProperty("elasticore.base.path", project.getAbsolutePath());
-        assertEquals(1, RulesGenRunner.run(new String[0]));
+        assertEquals(1, CheckedRun.run());
         assertEquals(note, new String(Files.readAllBytes(find(project, "Note.java")), StandardCharsets.UTF_8));
 
         // A project that has moved has a merge base: a file of the 2.x code left in it says nothing any more.
@@ -453,7 +453,7 @@ public class DefaultGenerationTest {
             System.setProperty("elasticore.base.path", project.getAbsolutePath());
             System.setProperty("elasticore.rules.force", "true");
             for (String s : switches) System.setProperty(s, "true");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }

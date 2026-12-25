@@ -196,7 +196,7 @@ public class LanguageSwitchTest {
             System.setProperty("elasticore.language", language);
             System.clearProperty("elasticore.rules.force");
             System.clearProperty("elasticore.merge");
-            code = RulesGenRunner.run(new String[0]);
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }

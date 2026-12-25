@@ -1835,7 +1835,7 @@ public class EncryptFieldTest {
             if ("typescript".equals(language)) System.setProperty("elasticore.rules.ts", "true");
             System.setProperty(DdlConfig.DATABASES, "postgresql");
             if (migration) System.setProperty(DdlConfig.MIGRATION, "flyway");
-            int code = RulesGenRunner.run(new String[0]);
+            int code = CheckedRun.run();
             if (exit != null) assertEquals(exit.intValue(), code, "the run's exit: " + project);
         } finally {
             System.setOut(out);

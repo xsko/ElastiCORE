@@ -328,7 +328,7 @@ public class CommandParamKeptTest {
             System.setProperty("elasticore.architecture", architecture);
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         } finally {

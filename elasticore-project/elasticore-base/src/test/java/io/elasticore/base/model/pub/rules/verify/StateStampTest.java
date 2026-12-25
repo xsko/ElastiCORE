@@ -207,7 +207,7 @@ public class StateStampTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
             if (typescript) System.setProperty("elasticore.rules.ts", "true");
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

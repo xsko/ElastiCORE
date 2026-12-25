@@ -84,7 +84,7 @@ public class RuntimePackagesGenerationTest {
         int status;
         try {
             System.setOut(new PrintStream(captured, true, "UTF-8"));
-            status = RulesGenRunner.run(new String[0]);
+            status = CheckedRun.run();
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         } finally {

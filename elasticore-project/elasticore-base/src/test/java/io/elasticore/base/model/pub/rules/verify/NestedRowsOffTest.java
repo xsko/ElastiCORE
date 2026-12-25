@@ -64,7 +64,7 @@ public class NestedRowsOffTest {
     }
 
     private static String current(File project, String architecture, String language) throws Exception {
-        return CarriedRowTest.generate(project, architecture, language, () -> RulesGenRunner.run(new String[0]));
+        return CarriedRowTest.generate(project, architecture, language, () -> CheckedRun.run());
     }
 
     /** public: the output before the setting, and the warning says which setting keeps the row out. */

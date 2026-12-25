@@ -190,7 +190,7 @@ public class RefusedWriteGenerationTest {
             System.setProperty("elasticore.language", language);
             System.setProperty("elasticore.rules.force", "true");
             if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
-            assertEquals(0, RulesGenRunner.run(new String[0]), "the run failed: " + project);
+            assertEquals(0, CheckedRun.run(), "the run failed: " + project);
         } finally {
             for (int i = 0; i < keys.length; i++) {
                 if (saved[i] == null) System.clearProperty(keys[i]);

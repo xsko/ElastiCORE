@@ -362,7 +362,7 @@ public class MaskRoundTripTest {
             if ("layered".equals(architecture)) System.setProperty("elasticore.rules.v3", "true");
             if (runtimePackages != null) System.setProperty(RuntimePackages.PROPERTY, runtimePackages);
             System.setProperty(DdlConfig.DATABASES, "postgresql");
-            int code = RulesGenRunner.run(new String[0]);
+            int code = CheckedRun.run();
             assertEquals(0, code, "the run's exit: " + project);
         } finally {
             System.setOut(out);
