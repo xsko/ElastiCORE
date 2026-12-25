@@ -184,6 +184,32 @@ class CheckedRunTest {
     }
 
     @Test
+    @DisplayName("a run of several modules leaves the project the test has, whose second build is of all of them")
+    void theProjectAfterModules() throws Exception {
+        String[] after = new String[1];
+        try (BuiltProject p = new BuiltProject("layered", "java", "jpa")) {
+            for (String module : new String[] {"app", "web"}) {
+                String blueprint = module + "/src/main/resources/blueprint/" + module;
+                p.write(
+                        blueprint + "/env.yml",
+                        "elasticore:\n  enable: true\n  config:\n    domainName: " + module
+                                + "\n    framework: springboot\n    mode: jpa\n    j2ee: jakarta\n"
+                                + "  namespace:\n    base: io.acme." + module + "\n");
+                p.write(
+                        blueprint + "/model/model.yml",
+                        "entity:\n  Tag" + module + ":\n    fields:\n      tagId: long @id\n");
+            }
+            p.set("elasticore.modules", new File(p.dir, "app") + "," + new File(p.dir, "web"));
+            p.build(() -> {
+                int code = CheckedRun.run();
+                after[0] = System.getProperty("elasticore.base.path");
+                return code;
+            });
+            assertEquals(p.dir.getAbsolutePath(), after[0]);
+        }
+    }
+
+    @Test
     @DisplayName("a run without a rule gives its reason")
     void aReason() {
         assertThrows(IllegalArgumentException.class, () -> CheckedRun.runWithout(CheckedRun.Rule.NO_STACK_TRACE, " "));

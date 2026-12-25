@@ -65,7 +65,10 @@ public final class CheckedRun {
     static int runWithout(Rule rule, String reason) {
         if (reason == null || reason.trim().isEmpty())
             throw new IllegalArgumentException("a reason for a run without " + rule);
-        return run(EnumSet.complementOf(EnumSet.of(rule)), rule);
+        Set<Rule> rules = EnumSet.complementOf(EnumSet.of(rule));
+        // A file with two texts is written again by every build: each takes the place of the other.
+        if (rule == Rule.NO_FILE_TWICE) rules.remove(Rule.SECOND_BUILD_CHANGES_NOTHING);
+        return run(rules, rule);
     }
 
     private static int run(Set<Rule> rules, Rule without) {
@@ -79,7 +82,7 @@ public final class CheckedRun {
             if (given == null || given.trim().isEmpty()) System.setProperty(NOW, nextSecond());
             System.setOut(new Copy(out, log));
             System.setErr(new Copy(err, log));
-            code = RulesGenRunner.run(new String[0]);
+            code = generate();
         } finally {
             System.setOut(out);
             System.setErr(err);
@@ -91,10 +94,11 @@ public final class CheckedRun {
             broken.add("this run keeps " + without + ": take the line that runs it without the rule away");
         if (code == 0 && rules.contains(Rule.SECOND_BUILD_CHANGES_NOTHING) && SecondBuild.fits()) {
             try {
-                PrintStream none = new Copy(new PrintStream(new ByteArrayOutputStream()), new StringBuffer());
+                StringBuffer second = new StringBuffer();
+                PrintStream none = new Copy(new PrintStream(new ByteArrayOutputStream()), second);
                 System.setOut(none);
                 System.setErr(none);
-                broken.addAll(SecondBuild.wrong(() -> RulesGenRunner.run(new String[0]), log.toString()));
+                broken.addAll(SecondBuild.wrong(CheckedRun::generate, log.toString(), second));
             } finally {
                 System.setOut(out);
                 System.setErr(err);
@@ -104,8 +108,20 @@ public final class CheckedRun {
         return code;
     }
 
+    /** One run. That of several modules leaves the last one as the project, as its JVM ends with it: a test's goes on. */
+    private static int generate() {
+        String base = System.getProperty(BASE);
+        try {
+            return RulesGenRunner.run(new String[0]);
+        } finally {
+            if (base != null) System.setProperty(BASE, base);
+        }
+    }
+
     /** The time a run writes into a migration's version, for a test. */
     private static final String NOW = "elasticore.ddl.now";
+
+    static final String BASE = "elasticore.base.path";
 
     private static LocalDateTime last = LocalDateTime.MIN;
 
@@ -210,9 +226,12 @@ public final class CheckedRun {
 
     /** The key class of an entity in the 2.x-compatible output: 2.x wrote it for each DTO of the entity, the last stays. */
     private static boolean asIn2x(String log, List<Matcher> writes) {
-        if (!log.contains("[elcore3] mode      : 2.x-compatible")) return false;
         String path = writes.get(0).group(2);
-        return path.endsWith("KeyDTO.java") && writes.stream().allMatch(w -> path.equals(w.group(2)));
+        return isKeyClassOf2x(log, path) && writes.stream().allMatch(w -> path.equals(w.group(2)));
+    }
+
+    static boolean isKeyClassOf2x(String log, String path) {
+        return log.contains("[elcore3] mode      : 2.x-compatible") && path.endsWith("KeyDTO.java");
     }
 
     private static final Pattern FRAME = Pattern.compile("^\\s+at [\\w.$<>/]+\\([^)]*\\)\\s*$");
@@ -230,7 +249,7 @@ public final class CheckedRun {
 
     /** The blueprint of the run, for the message: what to try it again with. */
     private static String model() {
-        String base = System.getProperty("elasticore.base.path");
+        String base = System.getProperty(BASE);
         if (base == null) return "";
         List<Path> files = new ArrayList<Path>();
         try (Stream<Path> all = Files.walk(new File(base).toPath())) {
