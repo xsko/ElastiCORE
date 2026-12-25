@@ -42,6 +42,21 @@ class InheritanceTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a key of several fields taken from an @abstract parent serves the row: it is made, read, changed and deleted")
+    void aKeyOfSeveralFieldsFromAParent() {
+        for (int door : new int[] {1, 2}) {
+            post(VISITOR, "/shop/cupboard", of("storey", 7, "door", door, "content", "c" + door)).is(200);
+        }
+        assertThat(get(VISITOR, "/shop/cupboard/7/2").is(200).at("content").asText()).isEqualTo("c2");
+        put(VISITOR, "/shop/cupboard", of("storey", 7, "door", 2, "content", "new")).is(200);
+        assertThat(get(VISITOR, "/shop/cupboard/7/2").is(200).at("content").asText()).isEqualTo("new");
+        assertThat(get(VISITOR, "/shop/cupboard/7/1").is(200).at("content").asText()).isEqualTo("c1");
+        send(VISITOR, "DELETE", "/shop/cupboard/7/1", null).is(200);
+        get(VISITOR, "/shop/cupboard/7/1").is(404);
+        get(VISITOR, "/shop/cupboard/7/2").is(200);
+    }
+
+    @Test
     @DisplayName("a row keyed by a relation and a number is found by the related row's key and the number")
     @SuppressWarnings("unchecked")
     void aRelationInAKey() {

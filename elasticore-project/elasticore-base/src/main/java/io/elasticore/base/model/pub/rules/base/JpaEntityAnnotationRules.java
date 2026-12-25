@@ -142,9 +142,18 @@ public class JpaEntityAnnotationRules implements CodeRules {
         if (e.hasMeta("dynamicinsert")) {
             c.ensureClassAnnotation(AnnoCode.of("org.hibernate.annotations.DynamicInsert"));
         }
-        if (e.pkCount() > 1) {
-            c.ensureClassAnnotation(AnnoCode.raw("jakarta.persistence.IdClass",
-                    "@IdClass(%s)", c.syntax().classLiteral(e.getName() + "Identity")));
+        // A key of several fields taken from an @abstract parent is said here too: that one is no entity, and Spring
+        // Data
+        // starts no repository of an entity whose key class nothing names. A parent with rows of its own says it
+        // itself.
+        boolean inherited = !c.compatible()
+                && e.pkCount() == 0
+                && e.entityAbove() == null
+                && e.pkFieldsOrInherited().size() > 1;
+        if (e.pkCount() > 1 || inherited) {
+            String keyClass = inherited ? e.identityClassName() : e.getName() + "Identity";
+            c.ensureClassAnnotation(AnnoCode.raw(
+                    "jakarta.persistence.IdClass", "@IdClass(%s)", c.syntax().classLiteral(keyClass)));
         }
         softDelete(c, e);
     }
