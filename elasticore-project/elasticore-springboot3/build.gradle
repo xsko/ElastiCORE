@@ -115,6 +115,9 @@ dependencies {
     testImplementation 'org.springframework.graphql:spring-graphql-test'
     testImplementation 'jakarta.servlet:jakarta.servlet-api'
     testImplementation 'org.springframework:spring-webmvc'
+    // Formats Spring MVC answers in where an application has the library (ConverterModulesTest).
+    testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-cbor'
+    testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-smile'
     testImplementation 'jakarta.validation:jakarta.validation-api'
     testImplementation 'org.hibernate.validator:hibernate-validator'
     testImplementation 'org.apache.tomcat.embed:tomcat-embed-el'

@@ -12,7 +12,7 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.BeanPropertyWriter;
 import com.fasterxml.jackson.databind.ser.PropertyWriter;
 import io.elasticore.springboot3.mask.Mask;
-import io.elasticore.springboot3.mask.MaskJackson;
+import io.elasticore.springboot3.mask.MaskJackson2;
 import io.elasticore.springboot3.mask.Masks;
 import java.io.IOException;
 import java.io.StringWriter;
@@ -41,7 +41,7 @@ final class JsonRows {
         this.mapper = mapper;
     }
 
-    /** The application's ObjectMapper; without one (no context, no bean), a default one that masks. */
+    /** The application's ObjectMapper; without one (no context, no bean), a default one. It masks, as the response does. */
     static JsonRows of(ApplicationContext context) {
         ObjectMapper found = null;
         if (context != null) {
@@ -50,10 +50,9 @@ final class JsonRows {
         if (found == null) {
             found = new ObjectMapper()
                     .findAndRegisterModules()
-                    .registerModule(MaskJackson.module())
                     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         }
-        return new JsonRows(found);
+        return new JsonRows(MaskJackson2.with(found));
     }
 
     /**

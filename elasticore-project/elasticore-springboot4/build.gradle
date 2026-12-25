@@ -99,6 +99,11 @@ dependencies {
     testImplementation 'org.springframework.graphql:spring-graphql-test'
     testImplementation 'jakarta.servlet:jakarta.servlet-api'
     testImplementation 'org.springframework:spring-webmvc'
+    // Spring Boot's web layer, and formats it answers in where an application has the library (ConverterModulesOnBoot4Test).
+    testImplementation 'org.springframework.boot:spring-boot-webmvc'
+    testImplementation 'org.springframework.boot:spring-boot-http-converter'
+    testImplementation 'tools.jackson.dataformat:jackson-dataformat-cbor'
+    testImplementation 'tools.jackson.dataformat:jackson-dataformat-smile'
     testImplementation 'jakarta.validation:jakarta.validation-api'
     testImplementation 'org.hibernate.validator:hibernate-validator'
     testImplementation 'org.apache.tomcat.embed:tomcat-embed-el'
