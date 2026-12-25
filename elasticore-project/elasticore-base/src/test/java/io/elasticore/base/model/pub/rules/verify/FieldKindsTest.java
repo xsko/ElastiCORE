@@ -98,12 +98,25 @@ public class FieldKindsTest {
             "Java: a boolean @primitive of a DTO has the getter every generated class reads, and Lombok's beside it")
     public void aPrimitiveBooleanIsRead() throws Exception {
         String model = thing(
-                "@editable @expose(20)", "active: boolean! @primitive", "count: int! @primitive", "open: boolean");
+                        "@editable @expose(20)",
+                        "active: boolean! @primitive",
+                        "isBig: boolean! @primitive",
+                        "count: int! @primitive",
+                        "open: boolean")
+                + "dto:\n  AskedDTO:\n    meta: dto\n    fields:\n      isActive: boolean @primitive\n"
+                + "      active: boolean @primitive\n";
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
             String dto = p.file("ThingDTO");
             has(dto, "private boolean active;", "java");
             has(dto, "public boolean getActive() {\n", "java");
             has(dto, "public boolean isActive() {\n", "java");
+            has(dto, "public boolean getIsBig() {\n", "java");
+            has(dto, "public void setIsBig(boolean isBig) {\n", "java");
+            assertFalse(dto.contains(" isIsBig()") || dto.contains(" isBig()"), dto);
+            // Nothing generated reads it: Lombok's isActive() and setActive(), its JSON's active, are there as before.
+            String asked = p.file("AskedDTO");
+            assertFalse(asked.contains("Active("), asked);
+            has(asked, "private boolean isActive;", "java");
             assertFalse(dto.contains("getCount()"), dto);
             assertFalse(dto.contains("getOpen()"), dto);
             // The entity keeps the object, whose getter Lombok calls getActive.
@@ -111,6 +124,13 @@ public class FieldKindsTest {
         }
         try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", "jpa", "", model)) {
             assertFalse(p.file("ThingDTO").contains("getActive"), p.file("ThingDTO"));
+        }
+        // A command's parameters are read by the service.
+        String command = thing("@expose(20)", "title: string(20)")
+                .replace("enumeration:", "    commands:\n      mark:\n        flag: boolean! @primitive\nenumeration:");
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", command)) {
+            has(p.file("ThingMarkCommand"), "public boolean getFlag() {\n", "ddd");
+            has(p.file("ThingCoreService"), ".getFlag()", "ddd");
         }
     }
 

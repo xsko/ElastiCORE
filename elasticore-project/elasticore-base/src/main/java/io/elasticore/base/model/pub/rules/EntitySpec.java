@@ -1524,6 +1524,19 @@ public final class EntitySpec {
         return fields;
     }
 
+    private boolean commandParameters;
+
+    /** Says that the DTO holds a command's parameters, which the service hands to the entity one by one. */
+    public EntitySpec commandParameters(boolean holds) {
+        this.commandParameters = holds;
+        return this;
+    }
+
+    /** Whether generated code reads the DTO's field: the mapper one its entity has, the service a command's. */
+    public boolean readsDtoField(FieldSpec f) {
+        return commandParameters || (viewedFields != null && viewedFields.containsKey(f.name()));
+    }
+
     public boolean isKnownEntity(String typeName) {
         return knownEntities.contains(typeName);
     }

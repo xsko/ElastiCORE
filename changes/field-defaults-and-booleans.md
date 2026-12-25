@@ -7,6 +7,8 @@
 #### Java: an entity with a `boolean @primitive` field compiles
 - What happened: its DTO declares `private boolean active`, whose getter Lombok calls `isActive()`, and the mapper reads `getActive()`: `cannot find symbol`.
 - Now that DTO has both, `isActive()` and `getActive()`. The JSON is the same.
-- When upgrading: a DTO with a `boolean @primitive` field that belongs to no entity compiled; it gains `getActive()`.
+- A field named `isActive`: the entity's DTO, which did not compile, has `getIsActive()` and `setIsActive()`, and its JSON says `isActive`, as without `@primitive`.
+- So has the DTO of a command's parameters (`SalesOrderShipCommand`), which the service reads.
+- When upgrading: a DTO of no entity compiled, and nothing in it changes: `isActive` stays Lombok's `isActive()` and `setActive()`, `active` in the JSON.
 - Checked: `FieldKindsTest.aDefaultThatIsAnObject`, `aPrimitiveBooleanIsRead`; `elasticore-behavior` `KindsTest.aFieldOfEveryType`.
 - Files: `DefaultValueLiteral.java`, `DtoBaseRules.java`.

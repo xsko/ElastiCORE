@@ -891,6 +891,8 @@ public final class SpecFactory {
             else spec.rollupParent(rollupParentOf(entity, model));
             Field deleted = deletedFieldOf(entity, model);
             spec.softDeleteField(deleted == null ? null : deleted.getName());
+        } else if (entityName == null) {
+            spec.commandParameters(holdsCommandParameters(dto.getIdentity().getName(), model));
         }
 
         // The DTO's own fields, expanded: what @template brought in, minus
@@ -1830,6 +1832,20 @@ public final class SpecFactory {
 
         if (httpMethod == null) httpMethod = implied;
         op.endpoint(url, httpMethod, contentType);
+    }
+
+    /** Whether the DTO is the one made of a command's parameters (EntityModelLoader.commandDtoName). */
+    private static boolean holdsCommandParameters(String dtoName, ECoreModel model) {
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity entity = all.get(i);
+            if (entity.getCommands() == null) continue;
+            for (String command : entity.getCommands().keySet()) {
+                if (dtoName.equals(io.elasticore.base.model.loader.module.EntityModelLoader.commandDtoName(
+                        entity.getIdentity().getName(), command))) return true;
+            }
+        }
+        return false;
     }
 
     /**
