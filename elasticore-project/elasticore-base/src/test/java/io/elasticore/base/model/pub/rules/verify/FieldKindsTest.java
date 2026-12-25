@@ -180,6 +180,93 @@ public class FieldKindsTest {
         }
     }
 
+    private static final String VISITS = String.join(
+            "\n",
+            "entity:",
+            "  Geo:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      lat: string(10)",
+            "  Spot:",
+            "    meta: entity @abstract",
+            "    fields:",
+            "      fee: decimal(12.5)",
+            "  Site:",
+            "    meta: entity @embeddable @extend(Spot)",
+            "    fields:",
+            "      city: string(30)%s",
+            "  Fair:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      fairId: long @id @sequence",
+            "      name: string(30)",
+            "      home: Site @embedded(home)",
+            "  Visit:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      visitId: long @id @sequence",
+            "      fair: Fair @ManyToOne",
+            "%s",
+            "");
+
+    @Test
+    @DisplayName(
+            "@snapshot takes a part of a value object, of one inside it too, and is null where the value is absent")
+    public void aSnapshotOfAValuesPart() throws Exception {
+        for (String mode : MODES) {
+            // MyBatis keeps no value object inside a value object.
+            boolean deep = !"mybatis".equals(mode);
+            String model = String.format(
+                    VISITS,
+                    deep ? "\n      geo: Geo" : "",
+                    "      name: string(30) @snapshot(fair.name)\n      fee: decimal(12.5) @snapshot(fair.home.fee)"
+                            + (deep ? "\n      lat: string(10) @snapshot(fair.home.geo.lat)" : ""));
+            for (String architecture : new String[] {"ddd", "hexagonal"}) {
+                String at = mode + " " + architecture;
+                try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", model)) {
+                    String visit = p.file("Visit");
+                    has(visit, "this.name = source.getName();", at);
+                    has(visit, "this.fee = source.getHome() == null ? null : source.getHome().getFee();", at);
+                    if (deep) {
+                        has(
+                                visit,
+                                "this.lat = source.getHome() == null || source.getHome().getGeo() == null ? null"
+                                        + " : source.getHome().getGeo().getLat();",
+                                at);
+                    }
+                }
+                try (GeneratedProject p = GeneratedProject.ok(architecture, "kotlin", mode, "", model)) {
+                    String visit = p.file("Visit");
+                    has(visit, "this.name = source.name", at);
+                    has(visit, "this.fee = source.home?.fee", at);
+                    if (deep) has(visit, "this.lat = source.home?.geo?.lat", at);
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("@snapshot of what is no field of the row is said, and the field is left as it is")
+    public void aSnapshotOfNothing() throws Exception {
+        String model = String.format(
+                VISITS,
+                "",
+                "      a: string(30) @snapshot(fair.nome)\n      b: string(30) @snapshot(fair.home.cty)\n"
+                        + "      c: string(30) @snapshot(fair.name.first)\n      d: string(30) @snapshot(fair.city)");
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", model)) {
+            String at = "[Crm] Visit.%s: @snapshot(%s): %s; it is left as it is.";
+            has(p.log, String.format(at, "a", "fair.nome", "nome is no field of Fair"), "field");
+            has(p.log, String.format(at, "b", "fair.home.cty", "cty is no field of Site"), "part");
+            has(
+                    p.log,
+                    String.format(
+                            at, "c", "fair.name.first", "name is no value object of Fair, whose parts could be taken"),
+                    "no value object");
+            has(p.log, String.format(at, "d", "fair.city", "city is no field of Fair"), "a part without its value");
+            assertFalse(p.file("Visit").contains("source."), p.file("Visit"));
+        }
+    }
+
     @Test
     @DisplayName("an event compares its own o and other, and has one occurredOn")
     public void anEventOfFieldsCalledAsItsOwn() throws Exception {

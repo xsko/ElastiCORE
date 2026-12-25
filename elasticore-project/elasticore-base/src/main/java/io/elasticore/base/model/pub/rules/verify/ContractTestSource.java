@@ -1663,7 +1663,9 @@ final class ContractTestSource {
                 for (String key : new String[] {"snapshot", "compute"}) {
                     String v = f.dslValue(key);
                     if (v == null) continue;
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\.")
+                    // The first word of a path alone: fair of fair.home.fee.
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                                    "(?<![A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*)\\.")
                             .matcher(v);
                     while (m.find()) out.add(m.group(1));
                 }

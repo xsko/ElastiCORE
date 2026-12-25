@@ -2894,6 +2894,7 @@ PurchaseOrder:
 - `@snapshot` fills the value only when it is empty - even if the product price changes later, the order line stays as it is, also when a `PUT` sends it back.
   An entry that points the line to another item (`itemId`) has the value taken again, from that one.
   If the referenced row does not exist, 404 (`Item 99 does not exist`, code `reference.OrderLine.item`).
+  A part of a value object of that row is written with its path, `@snapshot(fair.home.fee)`, and is null where the row has no such value (from 3.1.0).
 - `@compute` is recalculated on every save. If one of the operands is null, the result is null too.
 - **It is different from `@formula`**: `@formula("...")` is a Hibernate SQL expression that the database calculates.
 

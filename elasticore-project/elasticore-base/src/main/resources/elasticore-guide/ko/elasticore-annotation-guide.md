@@ -2894,6 +2894,7 @@ PurchaseOrder:
 - `@snapshot` 은 값이 비었을 때만 채웁니다 - 이후 상품 가격이 바뀌어도, `PUT` 으로 그 줄을 되돌려 보내도 주문 줄은 그대로.
   줄이 가리키는 품목(`itemId`)을 바꿔 보내면 새 품목에서 다시 가져옵니다.
   참조한 행이 없으면 404 (`Item 99 does not exist`, 코드 `reference.OrderLine.item`).
+  그 행이 가진 값 객체의 일부는 `@snapshot(fair.home.fee)` 처럼 경로로 적습니다. 그 행에 값 객체가 없으면 null 입니다 (3.1.0 부터).
 - `@compute` 는 저장할 때마다 다시 계산합니다. 피연산자 중 하나가 null 이면 결과도 null.
 - **`@formula` 와 다릅니다**: `@formula("...")` 는 DB 가 계산하는 Hibernate SQL 식입니다.
 
