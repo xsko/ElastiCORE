@@ -708,6 +708,36 @@ public final class EntitySpec {
         return null;
     }
 
+    /** The type of the related entity's key and its package (null for a type of no package), by the key that is a relation. */
+    private final java.util.Map<String, String[]> relatedKeys = new java.util.HashMap<String, String[]>();
+
+    /** Registers what a key that is a relation is in the entity's key class: the related entity's key. */
+    public EntitySpec relatedKey(String fieldName, String type, String pkg) {
+        relatedKeys.put(fieldName, new String[] {type, pkg});
+        return this;
+    }
+
+    /**
+     * The type of a key field in the key class (&lt;Entity&gt;Identity): the field's own, or, for a relation
+     * (bill: Bill @id @ManyToOne), the related entity's key's. JPA asks for that: the row is found by the key's
+     * value, and with the entity in its place Hibernate kept a serialized entity in a column of its own.
+     */
+    public String keyTypeName(FieldSpec f) {
+        String[] related = relatedKeys.get(f.name());
+        return related == null ? f.typeName() : related[0];
+    }
+
+    /** The class to import for keyTypeName, or null for none; for a key that is a relation. */
+    public String relatedKeyImport(FieldSpec f) {
+        String[] related = relatedKeys.get(f.name());
+        return related == null || related[1] == null ? null : related[1] + "." + related[0];
+    }
+
+    /** Whether the key field is a relation, whose key stands for it in the key class. */
+    public boolean isRelatedKey(FieldSpec f) {
+        return relatedKeys.containsKey(f.name());
+    }
+
     /** Number of primary key fields; more than one means an @IdClass composite key. */
     public int pkCount() {
         int n = 0;

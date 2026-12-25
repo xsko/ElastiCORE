@@ -502,6 +502,37 @@ public final class SpecFactory {
         return v != null ? v : a.getProperties().getProperty(key.toLowerCase());
     }
 
+    /**
+     * What a key that is a relation is in the key class: the type of the related entity's key and its package, or the
+     * related entity's own key class where that is one of several fields; null where it cannot be told.
+     */
+    private static String[] keyOfRelated(String entityName, ECoreModel model, java.util.Set<String> seen) {
+        if (!seen.add(entityName)) return null;
+        ECoreModel its = model.getEntityModels().findByName(entityName) == null ? modelOf(entityName) : model;
+        Entity related = its == null ? null : its.getEntityModels().findByName(entityName);
+        if (related == null || related.getAllFieldListMap() == null) return null;
+        java.util.List<Field> keys = new java.util.ArrayList<Field>();
+        io.elasticore.base.model.core.ListMap<String, Field> fields = related.getAllFieldListMap();
+        for (Field f : fields.getList()) {
+            if (f.hasAnnotation(EntityAnnotation.META_ID, "pk")) keys.add(f);
+        }
+        if (keys.isEmpty()) return null;
+        if (keys.size() > 1) {
+            // The class is written for the entity that declares the key (EntitySpec.identityClassName).
+            io.elasticore.base.model.MetaInfo declaring =
+                    declaresKey(related) ? null : keys.get(0).getParentMetaInfo();
+            String owner = declaring == null ? null : declaring.getMetaAnnotationValue("name");
+            return new String[] {(owner == null ? entityName : owner) + "Identity", its.getNamespace("entity")};
+        }
+        Field key = keys.get(0);
+        String type = key.getTypeInfo().getDefaultTypeName();
+        if (key.getTypeInfo().isBaseType()) return new String[] {type, null};
+        if (globalEntity(key.getTypeInfo().getCoreItemType()) != null) {
+            return keyOfRelated(key.getTypeInfo().getCoreItemType(), its, seen);
+        }
+        return new String[] {type, enumPackage(type)};
+    }
+
     /** The domain's env.yml config, for a rule to read by dotted key. */
     static io.elasticore.base.model.pub.rules.ConfigSource configOf(final ECoreModel model) {
         return new io.elasticore.base.model.pub.rules.ConfigSource() {
@@ -750,6 +781,12 @@ public final class SpecFactory {
 
         // v3 clean mode inputs (harmless for the 2.x-compatible path)
         spec.tablePrefix(model.getConfig("table.prefix", ""));
+
+        for (io.elasticore.base.model.pub.rules.FieldSpec key : spec.pkFieldsOrInherited()) {
+            if (!key.isEntityRef()) continue;
+            String[] related = keyOfRelated(key.coreItemType(), model, new java.util.HashSet<String>());
+            if (related != null) spec.relatedKey(key.name(), related[0], related[1]);
+        }
 
         return spec;
     }

@@ -1978,7 +1978,8 @@ and the controller did not compile. The 3.0 code stops the build there:
 ```
 
 Key it by the value (`orderId: long @id` and `itemSeq: int @id`, a composite key as in the DSL guide's "Composite key"),
-or leave the entity unexposed.
+or leave the entity unexposed. The same holds for `@service`, and for a relation that is the whole key (`person: Person @id @OneToOne`), there with `@repository` too: write `personId: long @id` and `person: Person @OneToOne @joinBy(personId)`.
+Without them such a key is written: in `OrderItemIdentity` the relation is its row's key (`Long order`).
 
 ### 8.4 @audited entities and relationships
 

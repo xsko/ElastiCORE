@@ -373,6 +373,56 @@ public class KeyKindsTest {
         }
     }
 
+    @Test
+    @DisplayName("JPA: a relation in a composite key is its row's key in the key class, which has no column of its own")
+    public void aRelationInACompositeKey() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                entity("Grade", "level: Level @id") + entity("Bill", "billId: long @id @sequence"),
+                "  Line:",
+                "    meta: entity%s @dto",
+                "    fields:",
+                "      bill: Bill @id @ManyToOne",
+                "      grade: Grade @id @ManyToOne",
+                "      seq: int @id @column(line_no)",
+                "  Seal:",
+                "    meta: entity @dto",
+                "    fields:",
+                "      line: Line @id @ManyToOne",
+                "      no: string(3) @id",
+                LEVELS.substring(LEVELS.indexOf("enumeration:")).replace("\n    ", "\n    "));
+        try (GeneratedProject p =
+                GeneratedProject.ok("layered", "java", "jpa", "", String.format(model, " @repository"))) {
+            String key = p.file("LineIdentity");
+            assertTrue(key.contains("private Long bill;"), key);
+            assertTrue(key.contains("private Level grade;"), key);
+            assertTrue(key.contains("private Integer seq;"), key);
+            // With one @Column here Hibernate adds a column for the relation to the entity's own.
+            assertFalse(key.contains("@Column") || key.contains("@ManyToOne"), key);
+            assertTrue(p.file("SealIdentity").contains("private LineIdentity line;"), p.file("SealIdentity"));
+            assertTrue(p.file("Line").contains("private Bill bill;"), p.file("Line"));
+        }
+        try (GeneratedProject p =
+                GeneratedProject.ok("ddd", "kotlin", "jpa", "", String.format(model, " @repository"))) {
+            String key = p.file("LineIdentity");
+            assertTrue(key.contains("var bill: Long? = null"), key);
+            assertTrue(key.contains("constructor(bill: Long?, grade: Level?, seq: Int?)"), key);
+            assertFalse(key.contains("@Column") || key.contains("@ManyToOne"), key);
+        }
+        for (String served : new String[] {"service", "expose(20)"}) {
+            try (GeneratedProject p =
+                    GeneratedProject.of("layered", "java", "jpa", "3", "", String.format(model, " @" + served))) {
+                assertEquals(1, p.code, p.log);
+                assertTrue(
+                        p.failures
+                                .toString()
+                                .contains("Crm.Line: its composite key holds the relation bill: Bill, grade: Grade"),
+                        p.failures.toString());
+                assertTrue(p.failures.toString().contains("(billId: long @id)"), p.failures.toString());
+            }
+        }
+    }
 
     private static final String INHERITED = String.join(
             "\n",

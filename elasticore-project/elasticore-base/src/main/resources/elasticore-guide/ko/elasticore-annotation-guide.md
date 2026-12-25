@@ -1979,6 +1979,7 @@ entity:
 ```
 
 키를 값으로 두거나(`orderId: long @id` 와 `itemSeq: int @id`, DSL 가이드의 "복합 키"), 엔티티를 노출하지 마세요.
+`@service` 도 같습니다. 관계 하나가 키 전체일 때(`person: Person @id @OneToOne`)는 `@repository` 도 안 됩니다. `personId: long @id` 와 `person: Person @OneToOne @joinBy(personId)` 로 쓰세요. 이 어노테이션들이 없으면 관계가 든 키도 생성됩니다. `OrderItemIdentity` 에는 관계 대신 그 행의 키가 들어갑니다 (`Long order`).
 
 ### 8.4 @audited 엔티티와 연관관계
 

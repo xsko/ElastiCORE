@@ -795,19 +795,25 @@ public final class JpaSchemaReader {
      */
     private List<Mapped> keyColumns(JClass entity) {
         List<Mapped> out = new ArrayList<Mapped>();
+        // Two entities that are each a part of the other's key have no first column to read.
+        if (!readingKeys.add(entity)) {
+            warnings.add(
+                    entity.simple + ": its key holds a relation whose key leads back to it - its columns are left out");
+            return out;
+        }
         JClass root = inheritanceRoot(entity);
         for (JClass x = root; x != null; x = superOf(x)) {
             for (JField f : x.fields) {
                 if (!f.has("Id") && !f.has("EmbeddedId")) continue;
-                if (f.has("ManyToOne") || f.has("OneToOne")) {
-                    warnings.add(entity.simple + "." + f.name + ": a key that is a relation is not read - its columns are left out");
-                    continue;
-                }
                 for (Mapped m : columns(x, f, "", null)) if (m.key) out.add(m);
             }
         }
+        readingKeys.remove(entity);
         return out;
     }
+
+    /** The entities whose key is being read: a relation in a key has the columns of the related key. */
+    private final java.util.Set<JClass> readingKeys = new java.util.HashSet<JClass>();
 
     /** The columns one field maps to; an embedded value gives several, a collection none. */
     private List<Mapped> columns(JClass owner, JField f, String prefix, Map<String, String> overrides) {
@@ -830,7 +836,9 @@ public final class JpaSchemaReader {
                         ? physical(text(jc.arg("name"), null))
                         : physical(f.name + "_" + k.column.name);
                 boolean required = (jc != null && "false".equals(String.valueOf(jc.arg("nullable"))))
-                        || "false".equals(String.valueOf(anyArg(f, "optional"))) || f.has("NotNull");
+                        || "false".equals(String.valueOf(anyArg(f, "optional")))
+                        || f.has("NotNull")
+                        || f.has("Id");
                 Column col = k.column.named(name).nullable(!required);
                 // Hibernate puts a relation's @Comment on its join column when there is one.
                 if (keys.size() == 1) col = col.comment(comment(f));

@@ -5044,8 +5044,9 @@ public final class RulesGenRunner {
             if (twice != null) preview.note(twice);
         }
         if ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.JPA) {
-            if (exposed) {
-                String problem = io.elasticore.base.model.pub.rules.base.EntityChecks.relationInExposedKey(spec);
+            if (serviced || repositoryOnly) {
+                String problem = io.elasticore.base.model.pub.rules.base.EntityChecks.relationInServedKey(
+                        spec, exposed ? "expose" : serviced ? "service" : "repository");
                 if (problem != null) io.elasticore.base.model.pub.rules.ModelCheck.fail(problem);
             }
             String reserved = io.elasticore.base.model.pub.rules.base.EntityChecks.reservedNames(spec);

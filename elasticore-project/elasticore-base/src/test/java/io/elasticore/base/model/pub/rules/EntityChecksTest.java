@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What a JPA entity cannot be generated or created as, said before its code
@@ -43,18 +44,37 @@ public class EntityChecksTest {
                 "[elcore3] Shop.LedgerLine: its composite key holds the relation order: Ledger, and an exposed entity's"
                         + " controller takes each key field in the path, which a relation cannot be - key it by the"
                         + " related key's value (ledgerId: long @id), or do not expose it",
-                EntityChecks.relationInExposedKey(line));
+                EntityChecks.relationInServedKey(line, "expose"));
+        assertEquals(
+                "[elcore3] Shop.LedgerLine: its composite key holds the relation order: Ledger, and @service finds a row"
+                        + " by its key's value, which a relation is not - key it by the related key's value"
+                        + " (ledgerId: long @id), or take @service off",
+                EntityChecks.relationInServedKey(line, "service"));
+        // Spring Data finds a row by the key class, which has the related key's value.
+        assertNull(EntityChecks.relationInServedKey(line, "repository"));
     }
 
     @Test
-    public void aCompositeKeyByValueOrASingleKeyIsNotSaid() {
+    public void aCompositeKeyByValueIsNotSaid() {
         EntitySpec byValue = spec("OrderItem")
                 .addField(loader.parse("orderId", "long @id"))
                 .addField(loader.parse("itemSeq", "int @id"))
                 .addField(loader.parse("ledger", "Ledger @ManyToOne"));
-        assertNull(EntityChecks.relationInExposedKey(byValue));
-        EntitySpec single = spec("Note").addField(loader.parse("ledger", "Ledger @id @ManyToOne"));
-        assertNull(EntityChecks.relationInExposedKey(single));
+        assertNull(EntityChecks.relationInServedKey(byValue, "expose"));
+        assertNull(EntityChecks.relationInServedKey(byValue, "service"));
+    }
+
+    @Test
+    public void aRelationThatIsTheKeyIsSaid() {
+        EntitySpec single = spec("Note")
+                .addField(loader.parse("ledger", "Ledger @id @OneToOne"))
+                .relatedKey("ledger", "String", null);
+        assertEquals(
+                "[elcore3] Shop.Note: its key is the relation ledger: Ledger, and @expose finds a row by its key's"
+                        + " value, which a relation is not - key it by the related key's value (ledgerId: string @id),"
+                        + " or take @expose off",
+                EntityChecks.relationInServedKey(single, "expose"));
+        assertTrue(EntityChecks.relationInServedKey(single, "repository").endsWith(", or take @repository off"));
     }
 
     @Test

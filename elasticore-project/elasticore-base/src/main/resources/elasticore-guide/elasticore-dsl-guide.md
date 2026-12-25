@@ -1467,7 +1467,8 @@ and the controller did not compile. The 3.0 code stops the build there:
 ```
 
 Key it by the value (`orderId: long @id` and `itemSeq: int @id`, a composite key as in the DSL guide's "Composite key"),
-or leave the entity unexposed.
+or leave the entity unexposed. The same holds for `@service`, and for a relation that is the whole key (`person: Person @id @OneToOne`), there with `@repository` too: write `personId: long @id` and `person: Person @OneToOne @joinBy(personId)`.
+Without them such a key is written: in `OrderItemIdentity` the relation is its row's key (`Long order`).
 
 No field, constant, command, method, parameter or class can be called by a word of the language the code is written in: `long`, `default`, `return` ... in Java, `object`, `in`, `when` ... in Kotlin. From 3.1.0 the build stops there
 (before, the code did not compile): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.

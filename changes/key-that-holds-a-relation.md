@@ -1,0 +1,17 @@
+### Bug Fixes (JPA - a key that holds a relation)
+
+#### `bill: Bill @id @ManyToOne` beside `seq: int @id`
+- What happened: the key class held the entity (`private Bill bill` in `LineIdentity`), where JPA asks for its key. Hibernate then kept a serialized `Bill` in a column of its own, `bill varbinary(255)`, beside `bill_bill_id`, and a row
+  could not be found by its key's values. The project DDL left the key's column out of every table that refers to such a row, with the warning `a key that is a relation is not read`. With `@service` the code did not compile
+  (`BillDTO cannot be converted to Bill`).
+- Now `LineIdentity` has `private Long bill`, or the related entity's own key class where that key has several fields, and the DDL has the tables Hibernate maps. Java and Kotlin.
+- With `@service` the build stops and says what to write, as it did with `@expose`:
+  `[elcore3] Shop.Line: its composite key holds the relation bill: Bill, and @service finds a row by its key's value, which a relation is not - key it by the related key's value (billId: long @id), or take @service off`.
+
+#### `person: Person @id @OneToOne` as the only key
+- What happened: with `@expose`, `@service` or `@repository` the code did not compile (`JpaRepository<Passport, Person>`). Spring Data starts no repository for such an entity either.
+- Now the build stops at the three with the sentence above. Without them the entity is written as before.
+- When upgrading: the key class of an entity with a relation in its composite key changes its type, and code that makes one hands over the key (`new LineIdentity(bill.getBillId(), 1)`). A database Hibernate made has the
+  extra column, which nothing reads any more and which is `NOT NULL`: drop it. The code 2.x generates does not change.
+- Checked: `KeyKindsTest.aRelationInACompositeKey`, `EntityChecksTest`; `elasticore-behavior` `InheritanceTest.aRelationInAKey`; relations of relations, and one to a key of an enumeration, started on H2 with Hibernate's tables beside the DDL's.
+- Files: `JpaIdentityRules.java`, `KotlinIdentityFileRules.java`, `JpaSchemaReader.java`, `EntityChecks.java`, `SpecFactory.java`, `EntitySpec.java`, `RulesGenRunner.java`; annotation guide 8.3, DSL guide 10.3 (en and ko).

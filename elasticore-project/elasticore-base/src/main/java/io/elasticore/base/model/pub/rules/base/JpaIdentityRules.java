@@ -30,7 +30,19 @@ public class JpaIdentityRules extends JpaEntityBaseRules {
 
     @Rule(value = "jpa-identity-column", target = "identity", order = 30)
     void identityColumn(EntitySpec e, FieldSpec f) {
-        if (isKey(f)) column(e, f);
+        if (!isKey(f)) return;
+        if (!ctx(e).compatible() && holdsRelation(e)) {
+            // A relation is its row's key here. The columns are the entity's to say: with one @Column in this class
+            // Hibernate adds a column for the relation to the entity's own.
+            if (e.isRelatedKey(f)) ctx(e).field(f).type(e.keyTypeName(f));
+            return;
+        }
+        column(e, f);
+    }
+
+    private static boolean holdsRelation(EntitySpec e) {
+        for (FieldSpec f : e.pkFields()) if (e.isRelatedKey(f)) return true;
+        return false;
     }
 
     @Rule(value = "jpa-identity-file", target = "identity", order = 90, phase = Rule.Phase.TAIL)
@@ -75,12 +87,20 @@ public class JpaIdentityRules extends JpaEntityBaseRules {
         c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
         c.ensureClassAnnotation(AnnoCode.of("lombok.EqualsAndHashCode"));
         for (FieldSpec f : e.fields()) {
-            if (isKey(f)) RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
+            if (!isKey(f)) continue;
+            if (e.isRelatedKey(f)) registerRelatedKeyImport(c, e, f);
+            else RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
         }
         c.var("entityClassName", e.getName())
          .var("classAnnotationList", c.renderClassAnnotations())
          .var("importList", RuleText.stripTrailing(c.renderImports()))
          .varLines("fieldList", RuleText.linesOf(RuleText.stripTrailing(c.renderFieldBlock(1))));
+    }
+
+    /** The class of the related key: its enumeration, or its own key class in another package. */
+    public static void registerRelatedKeyImport(SourceCode c, EntitySpec e, FieldSpec f) {
+        String type = e.relatedKeyImport(f);
+        if (type != null && !type.equals(e.pkg("entity") + "." + e.keyTypeName(f))) c.addImport("%s", type);
     }
 
     private static boolean isKey(FieldSpec f) {
