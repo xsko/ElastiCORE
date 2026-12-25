@@ -12,7 +12,7 @@
 
 #### `person: Person @id @OneToOne` as the only key
 - What happened: with `@expose`, `@service` or `@repository` the code did not compile (`JpaRepository<Passport, Person>`). Spring Data starts no repository for such an entity either.
-- Now the build stops at the three with the sentence above, over MyBatis and MongoDB too. Without them the entity is written as before.
+- Now the build stops at the three with the sentence above, over MyBatis and MongoDB too, wherever a repository is written for the entity. Without them the entity is written as before, and so is a member under ddd and hexagonal, which has no repository.
 - Under ddd and hexagonal a relation to another aggregate's root is held by its id (`vesselId`), in a key too: there it is a value already.
 - When upgrading: the key class of an entity with a relation in its composite key changes its type, and code that makes one hands over the key (`new LineIdentity(bill.getBillId(), 1)`). A database Hibernate made has the
   extra column, which nothing reads any more and which is `NOT NULL`: drop it. The code 2.x generates does not change.

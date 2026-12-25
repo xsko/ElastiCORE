@@ -528,6 +528,43 @@ public class KeyKindsTest {
             assertTrue(key.contains("constructor(bill: Long?, grade: Level?, seq: Int?)"), key);
             assertFalse(key.contains("@Column") || key.contains("@ManyToOne"), key);
         }
+        // A member under ddd and hexagonal has no repository, so nothing finds it by such a key: its root holds it.
+        String member = String.join(
+                "\n",
+                "entity:",
+                entity("Bill", "billId: long @id @sequence\n      seal: Seal @OneToOne(mappedBy=\"bill\")"),
+                "  Seal:",
+                "    meta: entity @aggregate(Bill) @repository @dto",
+                "    fields:",
+                "      bill: Bill @id @OneToOne",
+                "      text: string(20)",
+                "");
+        for (String architecture : new String[] {"ddd", "hexagonal"}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", member)) {
+                assertNull(p.file("SealRepository"), architecture);
+            }
+        }
+        // Layered it has one, but for MyBatis, which writes none for the word.
+        String alone = member.replace("@aggregate(Bill) ", "@root ").replaceAll("\n      seal: [^\n]*", "");
+        for (String mode : MODES) {
+            for (String model2 : new String[] {member, alone}) {
+                boolean refused = !"mybatis".equals(mode);
+                try (GeneratedProject p = GeneratedProject.of("layered", "java", mode, "3", "", model2)) {
+                    assertEquals(refused ? 1 : 0, p.code, mode + "\n" + p.log);
+                    assertEquals(
+                            refused,
+                            p.failures
+                                    .toString()
+                                    .contains("Crm.Seal: its key is the relation bill: Bill, and @repository"),
+                            mode + p.failures);
+                }
+            }
+            String served = alone.replace("@repository", "@service");
+            try (GeneratedProject p = GeneratedProject.of("layered", "java", mode, "3", "", served)) {
+                assertTrue(
+                        p.failures.toString().contains("bill: Bill, and @service finds a row by"), mode + p.failures);
+            }
+        }
         for (String served : new String[] {"service", "expose(20)"}) {
             try (GeneratedProject p =
                     GeneratedProject.of("layered", "java", "jpa", "3", "", String.format(model, " @" + served))) {

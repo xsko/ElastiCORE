@@ -5084,16 +5084,6 @@ public final class RulesGenRunner {
             String twice = io.elasticore.base.model.pub.rules.base.EntityChecks.prefixTwice(spec);
             if (twice != null) preview.note(twice);
         }
-        // A key of several fields the other two stores refuse themselves, and MyBatis writes nothing for @repository.
-        if ((v3 || kotlin)
-                && !typescript
-                && (serviced || (repositoryOnly && persistence() != RulesConfig.Persistence.MYBATIS))
-                && (persistence() == RulesConfig.Persistence.JPA
-                        || spec.servedKey().size() == 1)) {
-            String problem = io.elasticore.base.model.pub.rules.base.EntityChecks.relationInServedKey(
-                    spec, exposed ? "expose" : serviced ? "service" : "repository");
-            if (problem != null) io.elasticore.base.model.pub.rules.ModelCheck.fail(problem);
-        }
         if ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.JPA) {
             String reserved = io.elasticore.base.model.pub.rules.base.EntityChecks.reservedNames(spec);
             if (reserved != null) io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(reserved);
@@ -5683,12 +5673,7 @@ public final class RulesGenRunner {
                 return false;
             }
             String text = code.render();
-            if ("repository".equals(target)
-                    && (v3 || kotlin)
-                    && !typescript
-                    && persistence() != RulesConfig.Persistence.MONGO) {
-                LanguageWords.queriesOf(spec, kotlin);
-            }
+            if (REPOSITORIES.contains(target) && (v3 || kotlin) && !typescript) repositoryWritten(spec);
             write(label, out, text);
             recordSchemaInfo(spec, target, out, code, text);
             if (!code.declaredFields().isEmpty()) wrote(out, spec.getName(), text, code.declaredFields());
@@ -5710,6 +5695,25 @@ public final class RulesGenRunner {
             failed(label, out, e);
             return false;
         }
+    }
+
+    /** The targets of the three stores' repositories. */
+    private static final java.util.Set<String> REPOSITORIES = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "repository",
+            io.elasticore.base.model.pub.rules.mongo.MongoRepositoryRules.TARGET,
+            io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.REPOSITORY));
+
+    /**
+     * What an entity cannot have a repository with. Asked where one is written: a member under ddd or hexagonal gets none,
+     * nor does @repository over MyBatis, whatever the DSL says of them.
+     */
+    private void repositoryWritten(EntitySpec spec) {
+        if (persistence() != RulesConfig.Persistence.MONGO) LanguageWords.queriesOf(spec, kotlin);
+        // A key of several fields the other two stores refuse themselves.
+        if (persistence() != RulesConfig.Persistence.JPA && spec.servedKey().size() != 1) return;
+        String word = spec.hasMeta("expose") ? "expose" : spec.hasMeta("service") ? "service" : "repository";
+        String problem = io.elasticore.base.model.pub.rules.base.EntityChecks.relationInServedKey(spec, word);
+        if (problem != null) io.elasticore.base.model.pub.rules.ModelCheck.fail(problem);
     }
 
     /**
