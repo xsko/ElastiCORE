@@ -907,6 +907,7 @@ config:
 - 함께 옮겨지는 것: enum 의 DB 변환기 -> `persistence` 네임스페이스의 `XxxConverter`, 조회 메타 클래스
   `Q` -> `persistence` 네임스페이스. 멤버 삭제 검사의 프록시 풀기는 런타임 `Proxies.real()` 로.
 - 개발자 소유 행위 클래스(`SalesOrder`)의 `@Entity`/`@Table`/`@DynamicUpdate` 도 걷어냅니다 (나머지 코드는 그대로).
+- 키 필드가 여럿인 엔티티에는 `@IdClass` 가 남습니다(파일의 `<id-class>` 와 함께). Spring Data 가 키 클래스를 엔티티에서 읽기 때문에, 없으면 API 로 그런 행을 저장할 수 없습니다.
 - Hibernate 전용 기능: `@DynamicUpdate` 는 XML 형태가 없어 빠집니다(모든 컬럼 UPDATE). `@Formula`, Envers
   (`@Audited`) 등은 클래스에 남기고 경고합니다.
 - **남는 의존**(메타데이터 수준): Spring Data 의 감사 어노테이션(`@CreatedDate` 등)과 도메인 이벤트 발행

@@ -907,6 +907,7 @@ config:
 - Also moved: the DB converter of an enum -> `XxxConverter` in the `persistence` namespace, the query meta class
   `Q` -> the `persistence` namespace. The proxy unwrapping in the member delete check uses the runtime `Proxies.real()`.
 - It also removes `@Entity`/`@Table`/`@DynamicUpdate` from the developer-owned behavior class (`SalesOrder`) (the rest of the code stays).
+- `@IdClass` stays on an entity whose key has several fields, beside the `<id-class>` of the file: Spring Data reads the key's class off the entity, and without it no such row is saved through the API.
 - Hibernate-only features: `@DynamicUpdate` has no XML form, so it is dropped (UPDATE of all columns). `@Formula`, Envers
   (`@Audited`) and the like stay on the class, with a warning.
 - **Remaining dependencies** (metadata level): the auditing annotations of Spring Data (`@CreatedDate` and so on), publishing of domain events

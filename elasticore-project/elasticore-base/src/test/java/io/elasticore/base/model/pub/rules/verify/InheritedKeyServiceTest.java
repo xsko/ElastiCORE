@@ -348,7 +348,8 @@ public class InheritedKeyServiceTest {
                 assertContains(annotated.file("PairChild" + end), "@IdClass(" + literal + ")");
                 assertContains(annotated.file("PairNote" + end), "@IdClass(" + literal + ")");
                 Run mapped = run(model, language, architecture, "jpa", "    mapping: xml\n");
-                assertFalse(mapped.file("PairChild" + end).contains("@IdClass"), mapped.file("PairChild" + end));
+                // Spring Data reads it there, whatever the file says.
+                assertContains(mapped.file("PairChild" + end), "@IdClass(" + literal + ")");
                 java.util.regex.Matcher child = java.util.regex.Pattern.compile(
                                 "(?s)<entity class=\"[\\w.]*PairChild\".*?</entity>")
                         .matcher(mapped.file("orm.xml"));

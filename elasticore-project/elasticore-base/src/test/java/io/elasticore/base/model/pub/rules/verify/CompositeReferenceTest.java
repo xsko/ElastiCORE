@@ -48,7 +48,10 @@ public class CompositeReferenceTest {
                     String seq = kotlin ? "from.lineSeq" : "from.getLineSeq()";
                     String at = architecture + " " + language + "\n" + mapper;
                     assertTrue(mapper.contains(NAMED + room + ", \"lineSeq\", " + seq + ")"), at);
-                    assertTrue(mapper.contains("LineIdentity(" + room + ", " + seq + "), \"Note.line\", " + room + ", " + seq + ")"), at);
+                    assertTrue(
+                            mapper.contains("LineIdentity(" + room + ", " + seq + "), \"Note.line\", " + room + ", "
+                                    + seq + ")"),
+                            at);
                     // The key of the row it points at is not a request's to change.
                     assertFalse(mapper.contains("to.getLine().set") || mapper.contains("to.line?.seq ="), at);
                     assertFalse(p.log.contains("Note.line:"), p.log);
@@ -67,26 +70,30 @@ public class CompositeReferenceTest {
             assertTrue(p.log.contains("[crm] Note.line: Line is keyed by 2 fields, and a request cannot"), p.log);
         }
         try (GeneratedProject p = GeneratedProject.typescript("layered", "jpa", HALF)) {
-            assertTrue(p.file("NoteDTO").contains("lineSeq: { label: \"lineSeq\", readOnly: true }"), p.file("NoteDTO"));
+            assertTrue(
+                    p.file("NoteDTO").contains("lineSeq: { label: \"lineSeq\", readOnly: true }"), p.file("NoteDTO"));
         }
         // Held by its id under ddd, the relation has its value in the DTO.
         try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", HALF)) {
-            assertTrue(p.file("CrmMapper").contains("\"lineRoomId\", from.getLineRoomId(), \"lineSeq\""), p.file("CrmMapper"));
+            assertTrue(
+                    p.file("CrmMapper").contains("\"lineRoomId\", from.getLineRoomId(), \"lineSeq\""),
+                    p.file("CrmMapper"));
         }
     }
 
     /** A DTO of the project's own that shows a part of the key writes none of it. */
     @Test
     public void aPartOfTheKeyInADtoIsShownAlone() throws Exception {
-        String model = MODEL + String.join(
-                "\n",
-                "dto:",
-                "  NoteCardDTO:",
-                "    meta: dto @template(Note)",
-                "    fields:",
-                "      line: --",
-                "      place: int @ref(line.seq)",
-                "");
+        String model = MODEL
+                + String.join(
+                        "\n",
+                        "dto:",
+                        "  NoteCardDTO:",
+                        "    meta: dto @template(Note)",
+                        "    fields:",
+                        "      line: --",
+                        "      place: int @ref(line.seq)",
+                        "");
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
             assertFalse(p.file("CrmMapper").contains("to.getLine().set"), p.file("CrmMapper"));
         }
@@ -114,15 +121,21 @@ public class CompositeReferenceTest {
                     assertTrue(line.contains("optional = false"), at + line);
                     String note = p.file("Note") + p.file("NoteBase");
                     assertFalse(note.contains("JoinColumn("), at + note);
-                    assertTrue(p.log.contains("Note.kept: @column(kept_line) names one column, and a row of Line is"), p.log);
+                    assertTrue(
+                            p.log.contains("Note.kept: @column(kept_line) names one column, and a row of Line is"),
+                            p.log);
                     String mapper = p.file("CrmMapper");
                     assertTrue(
                             mapper.contains(
                                     language.equals("java") ? " && to.getKept() == null)" : " && to.kept == null)"),
                             at + mapper);
                     String ddl = p.again("elasticore.ddl.databases=h2").named("schema-h2.sql");
-                    for (String column : new String[] {"line_room INTEGER NOT NULL", "line_seq INTEGER NOT NULL", "kept_room INTEGER,", "kept_seq INTEGER,"})
-                        assertTrue(ddl.contains(column), at + column + ddl);
+                    for (String column : new String[] {
+                        "line_room INTEGER NOT NULL",
+                        "line_seq INTEGER NOT NULL",
+                        "kept_room INTEGER,",
+                        "kept_seq INTEGER,"
+                    }) assertTrue(ddl.contains(column), at + column + ddl);
                 }
             }
         }
@@ -140,6 +153,32 @@ public class CompositeReferenceTest {
                     String line = p.file("Line") + p.file("LineBase");
                     assertTrue(line.contains("@IdClass(PlacedIdentity"), architecture + language + line);
                     assertTrue(p.file("CrmMapper").contains("PlacedIdentity("), p.file("CrmMapper"));
+                }
+            }
+        }
+    }
+
+    /** Spring Data reads the key's class off the entity alone: without it no such row is saved. */
+    @Test
+    public void theKeyClassStaysNamedWithOrmXml() throws Exception {
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String at = architecture + " " + language;
+                String config = "    mapping: xml\n    archTest: true\n";
+                try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", config, MODEL)) {
+                    String line = p.file("Line");
+                    assertTrue(
+                            line.contains("@IdClass(LineIdentity")
+                                    && line.contains("import jakarta.persistence.IdClass"),
+                            at + line);
+                    assertFalse(
+                            line.contains("@Entity") || line.contains("@Id\n") || line.contains("@Table"), at + line);
+                    assertTrue(p.named("orm.xml").contains("LineIdentity\"/>"), p.named("orm.xml"));
+                    boolean said = false;
+                    for (java.util.Map.Entry<String, String> f : p.files().entrySet())
+                        said |= f.getKey().startsWith("src/test/")
+                                && f.getValue().contains("jakarta[.]persistence[.]IdClass");
+                    assertTrue(said, at);
                 }
             }
         }

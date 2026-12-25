@@ -252,10 +252,11 @@ final class ArchitectureTestSource {
                 "domainNamesNoPersistence",
                 "mapping: xml - the domain names no persistence technology; its mapping is META-INF/orm.xml."
                         + (audited ? " Envers (@Audited) stays: it has no XML form." : "")
-                        + (coded ? CODED : ""),
+                        + (coded ? CODED : "")
+                        + (severalKeyFields(model) ? SEVERAL : ""),
                 join(domain),
                 "\"jakarta.persistence..\", \"javax.persistence..\", \"org.hibernate..\"",
-                (audited ? "envers " : "") + (coded ? "key" : "")
+                (audited ? "envers " : "") + (coded ? "key " : "") + (severalKeyFields(model) ? "several" : "")
             });
         }
         // The same words as before where nothing of the project's own was placed.
@@ -327,10 +328,11 @@ final class ArchitectureTestSource {
                 "domainNamesNoPersistence",
                 "mapping: xml - the entities name no persistence technology; their mapping is META-INF/orm.xml."
                         + (audited ? " Envers (@Audited) stays: it has no XML form." : "")
-                        + (coded ? CODED : ""),
+                        + (coded ? CODED : "")
+                        + (severalKeyFields(model) ? SEVERAL : ""),
                 join(entities),
                 "\"jakarta.persistence..\", \"javax.persistence..\", \"org.hibernate..\"",
-                (audited ? "envers " : "") + (coded ? "key" : "")
+                (audited ? "envers " : "") + (coded ? "key " : "") + (severalKeyFields(model) ? "several" : "")
             });
         }
         String doc = " * The layers, checked on every build: the web uses the services, the services\n"
@@ -412,6 +414,9 @@ final class ArchitectureTestSource {
 
     private static final String CODED = " A key that is an enumeration stays annotated: an <id> takes no converter.";
 
+    private static final String SEVERAL =
+            " @IdClass stays on an entity whose key has several fields: Spring Data reads it there.";
+
     /** What the rule forbids depending on: the packages, less Envers where the domain is audited, and the key's own words. */
     private static String should(String[] r) {
         if (r.length >= 5 && r[4].startsWith("except:")) {
@@ -427,11 +432,26 @@ final class ArchitectureTestSource {
                         ? ".and(DescribedPredicate.not(JavaClass.Predicates.resideInAPackage(\"org.hibernate.envers..\")))"
                         : "")
                 + (r[4].contains("key")
-                        ? ".and(DescribedPredicate.not(com.tngtech.archunit.core.domain.properties.HasName.Predicates"
-                                + ".nameMatching(\"jakarta[.]persistence[.](Id|Column|Convert)"
-                                + "|org[.]hibernate[.]annotations[.](Type|Parameter)\")))"
+                        ? less("jakarta[.]persistence[.](Id|Column|Convert)"
+                                + "|org[.]hibernate[.]annotations[.](Type|Parameter)")
                         : "")
+                + (r[4].contains("several") ? less("jakarta[.]persistence[.]IdClass") : "")
                 + ")";
+    }
+
+    private static String less(String names) {
+        return ".and(DescribedPredicate.not(com.tngtech.archunit.core.domain.properties.HasName.Predicates"
+                + ".nameMatching(\"" + names + "\")))";
+    }
+
+    /** Whether an entity of the domain has a key of several fields, whose class it names (OrmMapping). */
+    private static boolean severalKeyFields(ECoreModel model) {
+        io.elasticore.base.model.ModelComponentItems<io.elasticore.base.model.entity.Entity> all =
+                model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            if (SpecFactory.keyFieldsOf(all.get(i).getIdentity().getName()).size() > 1) return true;
+        }
+        return false;
     }
 
     private static boolean audited(ECoreModel model) {

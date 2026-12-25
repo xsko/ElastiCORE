@@ -7,5 +7,4 @@
 - When upgrading from a release: the class gains the annotation, and the child the API the entry named above describes. The table stays.
 - Checked: `InheritedKeyServiceTest.aChildOfAnAbstractParentsKeyOfSeveralFieldsNamesItsClass`; `elasticore-behavior` `InheritanceTest.aKeyOfSeveralFieldsFromAParent`, which starts the application and makes, reads, changes and deletes such a row over HTTP, Java and Kotlin,
   layered and hexagonal; ddd the same way outside of the build, on Hibernate 6.4, 6.6 and 7.2.
-- With `mapping: xml` the application starts too, and no row whose key has several fields can be saved through its API there, inherited or its own: Spring Data looks for `@IdClass` on the class, and `orm.xml` has it instead (`Cannot resolve Id type`). That is so in every release.
 - Files: `JpaEntityAnnotationRules.java`.

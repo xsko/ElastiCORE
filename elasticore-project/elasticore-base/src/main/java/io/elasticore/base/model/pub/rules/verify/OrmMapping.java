@@ -491,6 +491,9 @@ final class OrmMapping {
     private void removeJpaAndDropped(List<Object[]> pending, List<String> out) {
         for (Object[] p : pending) {
             Anno a = (Anno) p[1];
+            // Spring Data reads the class of a key of several fields off the entity, and has no other way: beside the
+            // <id-class> of the file the annotation stays.
+            if (a.simple.equals("IdClass")) continue;
             if (isJpa(a) || (a.fqcn != null && DROPPED.contains(a.fqcn))) out.set((Integer) p[0], null);
             if (hibernateXml(a)) {
                 out.set((Integer) p[0], null);

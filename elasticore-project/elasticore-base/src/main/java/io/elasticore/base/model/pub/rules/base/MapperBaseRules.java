@@ -596,7 +596,8 @@ public class MapperBaseRules implements CodeRules {
                 pkRefWriteBack(code, REV_TAIL_EM, f, relField, childField, relType, true, noStub);
             } else if (!code.compatible()
                     && path.length == 2
-                    && io.elasticore.base.model.pub.rules.verify.SpecFactory.keyFieldsOf(relType).contains(childField)) {
+                    && io.elasticore.base.model.pub.rules.verify.SpecFactory.keyFieldsOf(relType)
+                            .contains(childField)) {
                 // A part of a key of several fields says which row the relation points at, with the others; it is never
                 // written into the row there is.
                 if (inverseKey || code.isWrittenByRoot(relField)) continue;
@@ -669,9 +670,7 @@ public class MapperBaseRules implements CodeRules {
                                         ? named + " != " + values.get(i)
                                         : "!" + values.get(i) + ".equals(" + named + ")");
             }
-            asked += syntax == Syntax.KOTLIN
-                    ? " && (" + same + ")"
-                    : " && (" + current + " == null || " + same + ")";
+            asked += syntax == Syntax.KOTLIN ? " && (" + same + ")" : " && (" + current + " == null || " + same + ")";
         }
         String row = String.format(
                 "io.elasticore.springboot3.mapper.References.row(em, %s, %s, %s, %s)",
