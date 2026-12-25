@@ -144,8 +144,13 @@ final class IdReferences {
                 if (GuardMarks.adminOnly(f)) line.append(" @access(admin)");
                 // The identity is what the DTO carries of the relation, so a relation never answered is not told by it.
                 if (f.hasAnnotation("writeonly", "nooutput")) line.append(" @writeonly");
+                // A reference in the key is there by the identity: the relation is read-only, and a row could not be
+                // saved.
+                boolean key = f.isPrimaryKey() || f.hasAnnotation("pk");
+                if (key) line.append(" @id");
                 Field id = parser.parse(idName, line.toString(), entity);
                 entity.addDerivedField(id);
+                if (key) f.getAnnotationMap().keySet().removeAll(java.util.Arrays.asList("id", "pk"));
 
                 f.getAnnotationMap().put("joinby", Annotation.create("joinby", idName));
                 f.getAnnotationMap().put("idref", Annotation.create("idref", idName));

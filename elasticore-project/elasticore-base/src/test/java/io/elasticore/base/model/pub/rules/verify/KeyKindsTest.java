@@ -524,8 +524,14 @@ public class KeyKindsTest {
         try (GeneratedProject p =
                 GeneratedProject.ok("ddd", "kotlin", "jpa", "", String.format(model, " @repository"))) {
             String key = p.file("LineIdentity");
-            assertTrue(key.contains("var bill: Long? = null"), key);
-            assertTrue(key.contains("constructor(bill: Long?, grade: Level?, seq: Int?)"), key);
+            // Another aggregate's root is held by its id there: the id is in the key, and the relation is read-only.
+            assertTrue(key.contains("var billId: Long? = null"), key);
+            assertTrue(key.contains("constructor(grade: Level?, seq: Int?, billId: Long?)"), key);
+            String line = p.file("Line");
+            assertTrue(
+                    line.matches("(?s).*@Id\\s+@Column\\(name = \"bill_bill_id\"\\)\\s+var billId: Long\\?.*"), line);
+            assertFalse(
+                    line.matches("(?s).*@Id\\s+@ManyToOne[^\\n]*\\s+@JoinColumn\\(name = \"bill_bill_id\".*"), line);
             assertFalse(key.contains("@Column") || key.contains("@ManyToOne"), key);
         }
         // A member under ddd and hexagonal has no repository, so nothing finds it by such a key: its root holds it.
