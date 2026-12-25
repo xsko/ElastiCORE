@@ -1,19 +1,32 @@
 package io.elasticore.springboot3.http;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamWriteFeature;
 import com.fasterxml.jackson.core.exc.StreamWriteException;
+import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.Module;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.SerializationConfig;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.introspect.Annotated;
+import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.fasterxml.jackson.databind.introspect.JacksonAnnotationIntrospector;
+import com.fasterxml.jackson.databind.jsontype.TypeSerializer;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.fasterxml.jackson.databind.node.BinaryNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.POJONode;
+import com.fasterxml.jackson.databind.ser.BeanPropertyWriter;
+import com.fasterxml.jackson.databind.ser.BeanSerializerModifier;
+import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -26,7 +39,10 @@ import org.springframework.util.MultiValueMap;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 
 /**
  * The JSON and XML codecs a port's WebClient reads and writes with, on
@@ -53,7 +69,11 @@ final class HttpCodecs {
             .disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
             .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
             .setNodeFactory(new JsonNodeFactory(true))
-            .setAnnotationIntrospector(new WriteOnlyAsReadWrite());
+            .setAnnotationIntrospector(new WriteOnlyAsReadWrite())
+            .registerModule(new SimpleModule("elasticore-own-fields").setSerializerModifier(new OwnFields()));
+
+    /** What the parts of a multipart body are read from: the form's mapper, which keeps a file as it is. */
+    private static final ObjectMapper PARTS = FORM.copy().registerModule(filesKept());
 
     /**
      * What a GET's query is read from: the JSON's names and values, a date as text. A WRITE_ONLY property stays out,
@@ -88,12 +108,132 @@ final class HttpCodecs {
         }
     }
 
+    /**
+     * A WRITE_ONLY property in a request: written where it is the request's own object's, and not in an object inside
+     * that one, which is its JSON.
+     */
+    private static final class OwnField extends BeanPropertyWriter {
+        private static final long serialVersionUID = 1L;
+
+        OwnField(BeanPropertyWriter property) {
+            super(property);
+        }
+
+        @Override
+        public void serializeAsField(Object bean, JsonGenerator tree, SerializerProvider provider) throws Exception {
+            if (tree.getOutputContext().getParent().inRoot()) {
+                super.serializeAsField(bean, tree, provider);
+            }
+        }
+    }
+
+    private static final class OwnFields extends BeanSerializerModifier {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public List<BeanPropertyWriter> changeProperties(
+                SerializationConfig config, BeanDescription bean, List<BeanPropertyWriter> properties) {
+            properties.replaceAll(property -> {
+                JsonProperty said = property.getAnnotation(JsonProperty.class);
+                return said != null && said.access() == JsonProperty.Access.WRITE_ONLY
+                        ? new OwnField(property)
+                        : property;
+            });
+            return properties;
+        }
+    }
+
+    /** Keeps a file in the tree as the object it is. */
+    private static final class FileKept extends StdSerializer<Object> {
+        private static final long serialVersionUID = 1L;
+
+        FileKept() {
+            super(Object.class);
+        }
+
+        @Override
+        public void serialize(Object file, JsonGenerator tree, SerializerProvider provider) throws IOException {
+            tree.writeEmbeddedObject(file);
+        }
+
+        @Override
+        public void serializeWithType(Object file, JsonGenerator tree, SerializerProvider provider, TypeSerializer type)
+                throws IOException {
+            serialize(file, tree, provider);
+        }
+    }
+
+    private static Module filesKept() {
+        SimpleModule files = new SimpleModule("elasticore-files");
+        for (Class<?> file : MultipartParts.FILES) {
+            files.addSerializer(file, new FileKept());
+        }
+        return files;
+    }
+
     /** Adds a form field for each property the JSON of an object holds, under the property's JSON name. */
     static void addFormFields(MultiValueMap<String, String> form, Object source) {
         JsonNode tree = FORM.valueToTree(source);
         for (Iterator<String> names = tree.fieldNames(); names.hasNext(); ) {
             String name = names.next();
             add(form, name, tree.get(name));
+        }
+    }
+
+    /**
+     * Adds the parts of a multipart body: the fields a form of the same object has, each under the name of its Java
+     * field. A file is sent as it is, a byte array as its bytes, and an object inside the object as its JSON. A value
+     * that only a getter computes is no part, and a map's parts are its keys.
+     */
+    static void addParts(MultiValueMap<String, Object> parts, Object source) {
+        JsonNode tree = PARTS.valueToTree(source);
+        if (!tree.isObject()) {
+            throw new IllegalArgumentException("A multipart body is an object whose fields are the parts, and "
+                    + source.getClass().getName() + " has no named values. Put it in a DTO.");
+        }
+        Map<String, String> fields = source instanceof Map ? Collections.emptyMap() : fieldsByName(source.getClass());
+        for (Iterator<String> names = tree.fieldNames(); names.hasNext(); ) {
+            String name = names.next();
+            String part = fields.getOrDefault(name, name);
+            if (part != null) {
+                addPart(parts, part, tree.get(name));
+            }
+        }
+    }
+
+    /** The Java field of each property, by the property's JSON name; null for a getter that reads no field. */
+    private static Map<String, String> fieldsByName(Class<?> type) {
+        Map<String, String> fields = new HashMap<>();
+        for (BeanPropertyDefinition property : PARTS.getSerializationConfig()
+                .introspect(PARTS.constructType(type))
+                .findProperties()) {
+            fields.put(
+                    property.getName(),
+                    property.getField() != null
+                            ? property.getField().getName()
+                            : MultipartParts.fieldRead(
+                                    type, property.getAccessor().getName()));
+        }
+        return fields;
+    }
+
+    /** A list is one part for each element, and null is no part, as in a form. */
+    private static void addPart(MultiValueMap<String, Object> parts, String name, JsonNode value) {
+        Object kept = value.isPojo()
+                ? ((POJONode) value).getPojo()
+                : value.isBinary() ? ((BinaryNode) value).binaryValue() : null;
+        if (value.isArray()) {
+            for (JsonNode element : value) {
+                addPart(parts, name, element);
+            }
+        } else if (MultipartParts.isFile(kept)) {
+            parts.add(name, MultipartParts.file(kept));
+        } else if (kept instanceof byte[]) {
+            parts.add(name, kept);
+        } else if (value.isObject()) {
+            parts.add(name, MultipartParts.json(json(value)));
+        } else if (!value.isNull()) {
+            parts.add(name, text(value));
         }
     }
 
@@ -137,8 +277,12 @@ final class HttpCodecs {
                 add(form, name, element);
             }
         } else if (!value.isNull()) {
-            form.add(name, value.isTextual() ? value.textValue() : content(json(value)));
+            form.add(name, text(value));
         }
+    }
+
+    private static String text(JsonNode value) {
+        return value.isTextual() ? value.textValue() : content(json(value));
     }
 
     /** A value's JSON text, a decimal in plain digits where Jackson writes it so. */

@@ -325,6 +325,16 @@ port:
         return: UploadResponse
 ```
 
+**`@contentType` 이 없는 파라미터**는 이렇게 보냅니다:
+
+- 파일(`FileSystemResource`, 그 밖의 `Resource`, `MultipartFile`)은 파라미터 이름의 파트로 나갑니다. 파일 목록은 파일마다 파트 하나입니다. 위의
+  `description` 같은 단순 값은 쿼리로 나갑니다.
+- 객체는 필드마다 파트가 됩니다. 나가는 필드는 같은 객체를 form 으로 보낼 때와 같습니다(2.2). `@writeonly` 필드는 보내고, `@jsonignore` 필드와
+  null 은 보내지 않습니다. 날짜, 소수, enum 은 form 과 같은 문자열입니다. 리스트는 원소마다 파트 하나, 객체 안의 객체는
+  JSON(`application/json`), 객체 안의 파일은 파일 그대로 보냅니다.
+- 파트 이름은 DSL 의 필드 이름입니다. `@json(other_name)` 으로 JSON 과 form 의 이름을 바꾼 필드도 파트는 필드 이름으로 나가고, 빌드가 알려 줍니다.
+- 객체가 여럿이면 마지막 하나만 보냅니다. 그중 하나에 `@contentType` 을 쓰면 아래처럼 각각 파트가 됩니다.
+
 #### Per-Field Content-Type 지정 (Postman 스타일)
 
 Postman에서 multipart/form-data 요청 시 각 필드에 개별 Content-Type을 지정하는 것처럼,

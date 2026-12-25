@@ -44,7 +44,6 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -788,10 +787,11 @@ public class HttpApiClient {
                 else if (sendObj instanceof MultiValueMap) {
                     requestSpec.body(BodyInserters.fromMultipartData((MultiValueMap<String, ?>) sendObj));
                 }
-                // EXISTING: POJO auto-convert (unchanged)
+                // An object: each field a part, as a form has it
                 else {
-                    MultiValueMap<String, Object> multipartData = convertToMultiValueMap(sendObj);
-                    requestSpec.body(BodyInserters.fromMultipartData(multipartData));
+                    MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+                    HttpCodecs.addParts(parts, sendObj);
+                    requestSpec.body(BodyInserters.fromMultipartData(parts));
                 }
             } else if (mediaType != null && mediaType.isCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED)) {
                 if (sendObj instanceof String) {
@@ -813,37 +813,6 @@ public class HttpApiClient {
     }
 
 
-
-    private static MultiValueMap<String, Object> convertToMultiValueMap(Object obj) {
-        MultiValueMap<String, Object> multipartData = new LinkedMultiValueMap<>();
-
-        if (obj == null) {
-            return multipartData;
-        }
-
-        Class<?> clazz = obj.getClass();
-
-        while (clazz != null && clazz != Object.class) {
-            for (Field field : clazz.getDeclaredFields()) {
-                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
-                    continue;
-                }
-
-                field.setAccessible(true);
-                try {
-                    Object value = field.get(obj);
-                    if (value != null) {
-                        multipartData.add(field.getName(), value);
-                    }
-                } catch (IllegalAccessException e) {
-                    log.warn("Failed to access field: {}", field.getName(), e);
-                }
-            }
-            clazz = clazz.getSuperclass();
-        }
-
-        return multipartData;
-    }
 
     /**
      * Converts a POJO to MultiValueMap for application/x-www-form-urlencoded requests.

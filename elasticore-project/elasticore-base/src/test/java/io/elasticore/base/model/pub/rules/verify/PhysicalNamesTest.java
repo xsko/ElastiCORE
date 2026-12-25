@@ -347,6 +347,36 @@ public class PhysicalNamesTest {
     }
 
     @Test
+    @DisplayName(
+            "JPA: the join table of a list of references in a value is named where the value is, by the dictionary")
+    public void theJoinTableOfAValuesList() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        naming(WORDS);
+        String list = VALUES.replace(
+                                "      city: string(50)\n",
+                                "      city: string(50)\n      tags: List<Tag> @ManyToMany\n")
+                        .replace(" @index(columnList=\"home_zip_code\")", "")
+                + "  Tag:\n    meta: entity @root @dto\n    fields:\n      tagId: long @id @sequence\n";
+        String field = "      home: Address @embedded(home)\n";
+        assertTrue(list.contains(field), list);
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", list)) {
+            String named =
+                    "joinTable = @JoinTable(name = \"cr_quot_tag\", joinColumns = {@JoinColumn(name = \"quot_id\")},"
+                            + " inverseJoinColumns = {@JoinColumn(name = \"tag_id\")})";
+            assertTrue(p.file("CrmQuote").contains(named), p.file("CrmQuote"));
+            assertTrue(p.named("schema-h2.sql")
+                    .contains("CREATE TABLE cr_quot_tag (\n    quot_id BIGINT NOT NULL,\n    tag_id"));
+        }
+        // Beside the entity's own list the prefixes are in the name, as in a column.
+        String own = list.replace(field, field + "      tags: List<Tag> @ManyToMany\n");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "kotlin", "jpa", "", own)) {
+            String ddl = p.named("schema-h2.sql");
+            assertTrue(ddl.contains("CREATE TABLE cr_quot_tag ("), ddl);
+            assertTrue(ddl.contains("CREATE TABLE cr_quot_hm_crt_tag ("), ddl);
+        }
+    }
+
+    @Test
     @DisplayName("JPA: a list of plain values has a table and columns by the dictionary, as one of value objects")
     public void theTableOfAListOfPlainValues() throws Exception {
         System.setProperty(DdlConfig.DATABASES, "h2");

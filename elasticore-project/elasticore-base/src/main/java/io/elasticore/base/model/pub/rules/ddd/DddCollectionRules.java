@@ -106,9 +106,9 @@ public class DddCollectionRules implements CodeRules {
             // never given its owner - the ORM then drops it without a word on
             // the next save. The one written below is a read-only view.
             c.field(f)
-             .add(AnnoCode.raw("lombok.Setter", "@Setter(AccessLevel.NONE)"))
-             .add(AnnoCode.raw("lombok.Getter", "@Getter(AccessLevel.NONE)"))
-             .comment("Members of this aggregate. Changed one at a time, through this root.");
+                    .add(DddReferenceRules.withheldSetter(e))
+                    .add(AnnoCode.raw("lombok.Getter", "@Getter(AccessLevel.NONE)"))
+                    .comment("Members of this aggregate. Changed one at a time, through this root.");
         }
     }
 

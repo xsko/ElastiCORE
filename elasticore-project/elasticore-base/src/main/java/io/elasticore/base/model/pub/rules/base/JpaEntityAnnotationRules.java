@@ -134,6 +134,11 @@ public class JpaEntityAnnotationRules implements CodeRules {
                             e.tableOf()));
         }
 
+        // The values of an @abstract class: a table for each entity that extends it is said on the entity.
+        ValueLists.check(e);
+        java.util.List<AnnoCode> lists = ValueLists.inherited(e);
+        if (!lists.isEmpty()) c.ensureClassAnnotation(JpaEntityBaseRules.associationOverrides(e, lists));
+
         if (e.hasMeta("immutable")) {
             c.ensureClassAnnotation(AnnoCode.of("org.hibernate.annotations.Immutable"));
         } else if (!"false".equals(e.metaValue("dynamicupdate"))) {

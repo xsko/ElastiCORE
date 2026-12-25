@@ -91,6 +91,26 @@ class ReferenceInValueTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a value held twice has the list of each place apart, and a row sent back as read adds nothing to them")
+    void aListForEachPlace() {
+        aWardenWithEveryMark();
+        long other = post(ADMIN, "/shop/warden", of("name", "other")).is(200).id("wardenId");
+        Map<String, Object> watch = of("label", "w", "helpers", list(of("wardenId", warden)));
+        Map<String, Object> spare = of("label", "s", "helpers", list(of("wardenId", other), of("wardenId", warden)));
+        long id = post(VISITOR, "/shop/duty", of("name", "twice", "watch", watch, "spare", spare))
+                .is(200)
+                .id("dutyId");
+        for (int i = 0; i < 3; i++) {
+            Answer read = get(VISITOR, "/shop/duty/" + id).is(200);
+            assertThat(read.at("watch").path("helpers").findValuesAsText("wardenId"))
+                    .containsExactly(String.valueOf(warden));
+            assertThat(read.at("spare").path("helpers").findValuesAsText("wardenId"))
+                    .containsExactlyInAnyOrder(String.valueOf(other), String.valueOf(warden));
+            put(VISITOR, "/shop/duty", sentBack(read, "name", "twice " + i)).is(200);
+        }
+    }
+
+    @Test
     @DisplayName("GraphQL's schema has the same fields of it, and answers them")
     void graphQlHasThePlainFields() {
         aWardenWithEveryMark();

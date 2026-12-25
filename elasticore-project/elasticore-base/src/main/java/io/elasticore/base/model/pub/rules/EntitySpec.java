@@ -589,6 +589,30 @@ public final class EntitySpec {
         return optionalEmbeddables.contains(embeddableName);
     }
 
+    private final java.util.Set<String> ofEntityAbove = new java.util.HashSet<String>();
+
+    /** Registers a field an entity above this one has, or an @abstract class above that: it is of that entity's row. */
+    public EntitySpec knownOfEntityAbove(String field) {
+        ofEntityAbove.add(field);
+        return this;
+    }
+
+    public boolean ofEntityAbove(String field) {
+        return ofEntityAbove.contains(field);
+    }
+
+    private final java.util.Set<String> inSeveralTables = new java.util.HashSet<String>();
+
+    /** Registers a class without a table - a value object, an @abstract one - that the rows of several entities have. */
+    public EntitySpec knownInSeveralTables(String className) {
+        inSeveralTables.add(className);
+        return this;
+    }
+
+    public boolean inSeveralTables(String className) {
+        return inSeveralTables.contains(className);
+    }
+
     /** Declares a business command; its parameters are parsed like fields. */
     public EntitySpec addCommand(String name, List<Field> params) {
         List<FieldSpec> specs = new ArrayList<FieldSpec>();

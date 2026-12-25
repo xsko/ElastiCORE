@@ -463,14 +463,22 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   which no database takes, so the script did not run. The next migration adds the whole key; the old one is in no database, so nothing drops it.
 - A project with its own copy of the runtime (`runtimePackages`): copy the classes again from the 3.1 sources. The generated code calls methods an
   older copy has not (`MappingContext.forValue`, `MaskedParts.keepEach`); the build lists the classes, and a method that is missing does not compile.
-- A list of codes (`moods: List<Mood>`) over JPA: the next migration has the change of its column `code`, from a number to the type the enumeration is stored in,
-  as a comment to review, and in Kotlin adds the table. Where Hibernate made the table both are there already: leave the comment, take the table out.
+- A port that sends an object as `multipart/form-data` without `@contentType`: the parts are the fields a form of the object has. A `@jsonignore` field is no part any
+  more, nor is a field without a getter, and an entity in a value object is its key and plain fields. The parts have the names they had. A number, a date
+  and an enum are text, a list is one part for each element and an object inside is JSON; 3.0 wrote these as XML (`<Long>12</Long>`), and a date not at all. A
+  file as the parameter itself (`file: FileSystemResource`) is sent as the file, where 3.0 sent its path. Look at what the other system reads of them.
 - GraphQL: a `@view(read)` field is in no input type any more. What was sent in it was never stored; a mutation that still names it is refused, so take it
   out of the query, and out of a row you read and send back.
 - A reference in a value object (`home.clerk`) is answered with its key and plain fields where the DTO holds the value itself (ddd, hexagonal, MongoDB).
   Look at the screens that read other fields of it; the annotation guide (`@embeddable`) says which are plain, and where to put the reference for more.
 - A list of references in a value object (`helpers: List<Clerk> @ManyToMany`) over JPA: the next migration creates its join table, which the project DDL did not
   have. Where Hibernate made that table, take the statement out of the migration.
+- A value object with a list of references that an entity has twice (`home`, `work`), over JPA: each place has a join table of its own, `store_home_helpers` and
+  `store_work_helpers`, and the build says so. 3.0 had one, `store_helpers`: each list read the rows of both, and every save wrote them again. Which row was
+  whose is not in it. The next migration creates the two; copy the rows into both and take out what does not belong, or enter the lists again:
+  `INSERT INTO store_home_helpers SELECT DISTINCT * FROM store_helpers;`. The same list of codes, plain values or value objects stops the build now.
+- A list of codes in a value object that two entities have, or in an `@abstract` class that two extend: a table for each entity, `store_roles` and `desk_roles`, where
+  the one table (`place_roles`) refused the rows by its two foreign keys. If you made that table without them, copy its rows by the key each entity has.
 - An update keeps a `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly` or `@noinput` part of a value object the DTO holds itself (ddd, hexagonal,
   MyBatis, MongoDB): 3.0 emptied it when a row was sent back as read. To empty one, set it in your service.
 - `schema.yml` says the prefix of an embedded value, `home: Site @Embedded(prefix = "home")`.

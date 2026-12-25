@@ -284,6 +284,11 @@ twice. A column is then named after the field (`hall_zip_code`), whatever its `@
 (3.1.0: under JPA they were lost where Hibernate makes the tables). The prefix does not reach into a `@formula`: one that reads a column
 of the value is a DSL warning - put it on the entity. The key of a relation in the value has the prefix as well, `hall_clerk` (3.1.0).
 
+**A list in a value object** is a table of its own in each place the value is in (JPA, 3.1.0). A list of references, `helpers: List<Clerk> @ManyToMany`, has the
+name JPA gives it, `fair_helpers`, where the entity has the value once. Where it has the value twice, or a list of that name itself, the prefix is in the
+name: `fair_hall_helpers`, `fair_annex_helpers`. For a list of codes, plain values or value objects JPA has no such name: with the value twice in one
+entity the build stops and names the two. A value object that holds a list cannot be the entry of a list itself.
+
 **`@unique`** on a field of a value object is a unique index in each place the value is embedded, `uk_fair_hall_zip_code` (3.1.0) - in MongoDB one of
 the document. Rows without the value do not count; a taken value answers 409. In a list of them it is one over the entries of all rows, `uk_place_spots_no`.
 

@@ -43,7 +43,11 @@ public class KotlinEntityFileRules implements CodeRules {
     void invariantCollections(EntitySpec e, FieldSpec f) {
         SourceCode c = ctx(e);
         if (c.syntax() != Syntax.KOTLIN || !f.isList() || !f.isEntityRef()) return;
-        c.field(f).type(String.format("MutableList<%s>", f.coreItemType()));
+        c.field(f).type(listType(f));
+    }
+
+    public static String listType(FieldSpec f) {
+        return String.format("MutableList<%s>", f.coreItemType());
     }
 
     @Rule(value = "kt-entity-file", order = 90, phase = Rule.Phase.TAIL)

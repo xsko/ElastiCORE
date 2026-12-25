@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules.base;
 
 import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.CodeRules;
+import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.PortSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
@@ -9,6 +10,7 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
@@ -39,6 +41,33 @@ public class PortBaseRules implements CodeRules {
                 p.id(), op.name(), does, of, String.join(", ", kept), of, of));
     }
 
+    /**
+     * The parts of a multipart body are named after the fields: that is what the other system has always been sent, so a
+     * field that has another name in the JSON is said.
+     */
+    private static void namesOfParts(PortSpec p, PortSpec.Operation op) {
+        String contentType = op.contentType() == null ? "" : op.contentType().toLowerCase(Locale.ROOT);
+        if (!contentType.contains("multipart/form-data")) return;
+        String body = null;
+        for (String[] param : op.params()) {
+            // A part of its own (@contentType) is the JSON of the object, by the names of the JSON.
+            if (param[0].startsWith("@MultipartContentType")) return;
+            if (!PortSpec.Operation.isSimple(param))
+                body = PortSpec.Operation.typeOf(param).trim();
+        }
+        for (FieldSpec f : ReferenceInValue.fieldsOf(body)) {
+            String json = f.dslValueAny("jsonproperty", "json");
+            if (json == null
+                    || json.isEmpty()
+                    || json.equals(f.name())
+                    || !FieldAccess.of(f, JsonViews.of(f.entity(), f)).set) continue;
+            SourceCode.dslWarnOnce(String.format(
+                    "[elcore3] %s.%s sends %s as multipart/form-data, where the part is called %s: @json(%s) names it in JSON"
+                            + " and in a form. If the other system wants the part %s, name the field so.",
+                    p.id(), op.name(), body, f.name(), json, json));
+        }
+    }
+
     @Rule(value = "port-vars", target = "port", order = 10)
     void vars(PortSpec p) {
         if ("proto".equalsIgnoreCase(p.protocol())) {
@@ -59,6 +88,7 @@ public class PortBaseRules implements CodeRules {
             for (PortSpec.Operation op : p.operations()) {
                 for (String[] param : op.params()) anEntityItself(p, op, "sends", PortSpec.Operation.typeOf(param));
                 anEntityItself(p, op, "reads its answer into", op.returnType());
+                namesOfParts(p, op);
             }
         }
         if (p.springHttp()) {
@@ -218,14 +248,21 @@ public class PortBaseRules implements CodeRules {
                         .render());
             }
 
-            c.varLine("methodList", "%s", c.syntax().statement(
-                            // The runtime hands back the response body as it
-                            // came, and an empty response has none - so what a
-                            // port returns is a value that may be absent.
-                            c.syntax().methodSignature("",
-                                    c.syntax().nullableType(op.returnType()), op.name(),
-                                    signature(c.syntax(), op))))
-             .varLine("methodList", "");
+            c.varLine(
+                            "methodList",
+                            "%s",
+                            c.syntax()
+                                    .statement(
+                                            // The runtime hands back the response body as it
+                                            // came, and an empty response has none - so what a
+                                            // port returns is a value that may be absent.
+                                            c.syntax()
+                                                    .methodSignature(
+                                                            "",
+                                                            c.syntax().nullableType(op.returnType()),
+                                                            op.name(),
+                                                            signature(c, op))))
+                    .varLine("methodList", "");
         }
     }
 
@@ -239,11 +276,18 @@ public class PortBaseRules implements CodeRules {
         return sb.toString();
     }
 
-    private static String signature(Syntax syntax, PortSpec.Operation op) {
+    private static String signature(SourceCode c, PortSpec.Operation op) {
         StringBuilder sb = new StringBuilder();
         for (String[] param : op.params()) {
             if (sb.length() > 0) sb.append(", ");
-            sb.append(syntax.parameter(param[0], param[1]));
+            String declared = param[0];
+            String type = PortSpec.Operation.typeOf(param);
+            if (c.syntax() == Syntax.KOTLIN && !c.compatible() && declared.endsWith(" " + type)) {
+                // A Kotlin parameter has its annotation before the name, where Java's stands before the type.
+                sb.append(declared, 0, declared.length() - type.length());
+                declared = type;
+            }
+            sb.append(c.syntax().parameter(declared, param[1]));
         }
         return sb.toString();
     }

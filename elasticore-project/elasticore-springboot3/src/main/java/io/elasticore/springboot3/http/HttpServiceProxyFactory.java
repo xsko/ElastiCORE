@@ -374,7 +374,9 @@ public class HttpServiceProxyFactory {
             // Check if this is a multipart request with @MultipartContentType annotations
             boolean isMultipartWithContentTypes = false;
             Parameter[] methodParams = method.getParameters();
-            if (contentType != null && contentType.toLowerCase().contains("multipart/form-data")) {
+            boolean isMultipart =
+                    contentType != null && contentType.toLowerCase(Locale.ROOT).contains("multipart/form-data");
+            if (isMultipart) {
                 logger.debug("[MULTIPART-CHECK] contentType: {}, paramCount: {}", contentType, methodParams.length);
                 for (Parameter param : methodParams) {
                     if (param.isAnnotationPresent(MultipartContentType.class)) {
@@ -440,7 +442,7 @@ public class HttpServiceProxyFactory {
                         } else if (arg != null) {
                             // The last object is the one sent. A null argument is none: it leaves the
                             // object beside it where it is, and a simple value that is null stays out.
-                            mainReqObject = arg;
+                            mainReqObject = isMultipart ? MultipartParts.body(paramName, arg) : arg;
                         }
                     }
                 }

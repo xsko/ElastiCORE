@@ -96,8 +96,17 @@ final class OrmMapping {
             "AssociationOverrides"));
 
     private static final Set<String> CLASS_SUPPORTED = new HashSet<String>(Arrays.asList(
-            "Entity", "MappedSuperclass", "Embeddable", "Table", "EntityListeners", "Inheritance",
-            "DiscriminatorColumn", "DiscriminatorValue", "IdClass", "Access"));
+            "Entity",
+            "MappedSuperclass",
+            "Embeddable",
+            "Table",
+            "EntityListeners",
+            "Inheritance",
+            "DiscriminatorColumn",
+            "DiscriminatorValue",
+            "IdClass",
+            "Access",
+            "AssociationOverrides"));
 
     // ---- what was read --------------------------------------------------
 
@@ -880,6 +889,7 @@ final class OrmMapping {
                 if (method != null) x.append("        <").append(tag).append(" method-name=\"").append(method).append("\"/>\n");
             }
         }
+        if (!"embeddable".equals(cm.kind)) associationOverrides(x, "        ", cm.annos);
         writeAttributes(x, cm);
         x.append("    </").append(cm.kind).append(">\n");
     }
@@ -1031,18 +1041,7 @@ final class OrmMapping {
         }
         if (kind.startsWith("many-to-") || kind.startsWith("one-to-")) {
             Anno table = find(m.annos, "JoinTable");
-            if (table != null) {
-                body.append(inner).append("<join-table");
-                if (table.arg("name") != null) attr(body, "name", table.arg("name"));
-                body.append(">\n");
-                for (Object jc : list(table.arg("joinColumns"))) {
-                    if (jc instanceof Anno) column(body, inner + "    ", "join-column", (Anno) jc);
-                }
-                for (Object jc : list(table.arg("inverseJoinColumns"))) {
-                    if (jc instanceof Anno) column(body, inner + "    ", "inverse-join-column", (Anno) jc);
-                }
-                body.append(inner).append("</join-table>\n");
-            }
+            if (table != null) joinTable(body, inner, table);
             for (Anno a : m.annos) {
                 if (a.simple.equals("JoinColumn")) column(body, inner, "join-column", a);
             }
@@ -1062,19 +1061,37 @@ final class OrmMapping {
                 if (o.arg("column") instanceof Anno) column(body, inner + "    ", "column", (Anno) o.arg("column"));
                 body.append(inner).append("</attribute-override>\n");
             }
-            for (Anno o : overrides(m.annos, "AssociationOverride")) {
-                body.append(inner).append("<association-override");
-                attr(body, "name", o.arg("name"));
-                body.append(">\n");
-                for (Object c : list(o.arg("joinColumns"))) column(body, inner + "    ", "join-column", (Anno) c);
-                body.append(inner).append("</association-override>\n");
-            }
+            associationOverrides(body, inner, m.annos);
         }
         if (body.length() == 0) {
             e.append("/>\n");
         } else {
             e.append(">\n").append(body).append(ind).append("</").append(kind).append(">\n");
         }
+    }
+
+    private static void associationOverrides(StringBuilder body, String ind, List<Anno> annos) {
+        for (Anno o : overrides(annos, "AssociationOverride")) {
+            body.append(ind).append("<association-override");
+            attr(body, "name", o.arg("name"));
+            body.append(">\n");
+            for (Object c : list(o.arg("joinColumns"))) column(body, ind + "    ", "join-column", (Anno) c);
+            if (o.arg("joinTable") instanceof Anno) joinTable(body, ind + "    ", (Anno) o.arg("joinTable"));
+            body.append(ind).append("</association-override>\n");
+        }
+    }
+
+    private static void joinTable(StringBuilder body, String ind, Anno table) {
+        body.append(ind).append("<join-table");
+        if (table.arg("name") != null) attr(body, "name", table.arg("name"));
+        body.append(">\n");
+        for (Object jc : list(table.arg("joinColumns"))) {
+            if (jc instanceof Anno) column(body, ind + "    ", "join-column", (Anno) jc);
+        }
+        for (Object jc : list(table.arg("inverseJoinColumns"))) {
+            if (jc instanceof Anno) column(body, ind + "    ", "inverse-join-column", (Anno) jc);
+        }
+        body.append(ind).append("</join-table>\n");
     }
 
     /** The overrides of a kind among the annotations: each by itself, or in the annotation that holds several. */

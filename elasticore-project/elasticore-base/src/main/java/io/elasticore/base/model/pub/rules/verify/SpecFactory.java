@@ -3495,10 +3495,15 @@ public final class SpecFactory {
     private static final class ModelFacts {
         final java.util.Set<String> referencing;
         final java.util.Set<String> optionalEmbeddables;
+        final java.util.Set<String> inSeveralTables;
 
-        ModelFacts(java.util.Set<String> referencing, java.util.Set<String> optionalEmbeddables) {
+        ModelFacts(
+                java.util.Set<String> referencing,
+                java.util.Set<String> optionalEmbeddables,
+                java.util.Set<String> inSeveralTables) {
             this.referencing = referencing;
             this.optionalEmbeddables = optionalEmbeddables;
+            this.inSeveralTables = inSeveralTables;
         }
     }
 
@@ -3513,7 +3518,10 @@ public final class SpecFactory {
     private static synchronized ModelFacts facts(ECoreModel model) {
         int fingerprint = fingerprint(model);
         if (model != factsModel || fingerprint != factsFingerprint || modelFacts == null) {
-            modelFacts = new ModelFacts(referencing(model), optionalEmbeddables(model));
+            modelFacts = new ModelFacts(
+                    referencing(model),
+                    optionalEmbeddables(model),
+                    inSeveralTables(java.util.Collections.singletonList(model)));
             factsModel = model;
             factsFingerprint = fingerprint;
         }
@@ -3713,6 +3721,55 @@ public final class SpecFactory {
      */
     static void registerOptionalEmbeddables(EntitySpec spec, ECoreModel model) {
         for (String name : facts(model).optionalEmbeddables) spec.knownOptionalEmbeddable(name);
+        knownInSeveralTables(spec, facts(model).inSeveralTables);
+    }
+
+    /**
+     * The classes without a table whose fields the rows of more than one entity have, over every model of the run: a
+     * value object two entities embed, an @abstract class two extend. What such a class names - a table for a list - is
+     * one for them all.
+     */
+    public static java.util.Set<String> inSeveralTables(java.util.List<ECoreModel> models) {
+        final java.util.Map<String, Entity> all = new java.util.HashMap<String, Entity>();
+        for (Entity e : entitiesOf(models)) all.put(e.getIdentity().getName(), e);
+        java.util.Map<String, String> rowOf = new java.util.HashMap<String, String>();
+        java.util.Set<String> several = new java.util.HashSet<String>();
+        for (Entity e : all.values()) {
+            if (withoutTable(e)) continue;
+            java.util.Set<String> classes = new java.util.HashSet<String>();
+            for (Entity x = e;
+                    x != null
+                            && (x == e || withoutTable(x))
+                            && classes.add(x.getIdentity().getName()); ) {
+                for (Field f : fieldsOf(x)) embedded(f, all, classes);
+                x = all.get(String.valueOf(extendOf(x)));
+            }
+            for (String name : classes) {
+                String had = rowOf.put(name, e.getIdentity().getName());
+                if (had != null && !had.equals(e.getIdentity().getName())) several.add(name);
+            }
+        }
+        return several;
+    }
+
+    private static boolean withoutTable(Entity e) {
+        return e.getMetaInfo().hasMetaAnnotation("embeddable") || isFrame(e);
+    }
+
+    /** Adds the value object the field holds, those it extends and those inside it. */
+    private static void embedded(Field f, java.util.Map<String, Entity> all, java.util.Set<String> classes) {
+        if (f.getTypeInfo() == null || f.getTypeInfo().isList()) return;
+        Entity value = all.get(f.getTypeInfo().getBaseTypeName());
+        while (value != null
+                && value.getMetaInfo().hasMetaAnnotation("embeddable")
+                && classes.add(value.getIdentity().getName())) {
+            for (Field inside : fieldsOf(value)) embedded(inside, all, classes);
+            value = all.get(String.valueOf(extendOf(value)));
+        }
+    }
+
+    public static void knownInSeveralTables(EntitySpec spec, java.util.Set<String> names) {
+        for (String name : names) spec.knownInSeveralTables(name);
     }
 
     /**
@@ -3723,13 +3780,17 @@ public final class SpecFactory {
      * each spec with {@link #knownOptionalEmbeddables}.
      */
     public static java.util.Set<String> optionalEmbeddables(java.util.List<ECoreModel> models) {
+        return optionalAmong(entitiesOf(models));
+    }
+
+    private static java.util.List<Entity> entitiesOf(java.util.List<ECoreModel> models) {
         java.util.List<Entity> entities = new java.util.ArrayList<Entity>();
         for (ECoreModel model : models) {
             if (model == null || model.getEntityModels() == null) continue;
             ModelComponentItems<Entity> all = model.getEntityModels().getItems();
             for (int i = 0; i < all.size(); i++) entities.add(all.get(i));
         }
-        return optionalAmong(entities);
+        return entities;
     }
 
     /** Tells a spec which value types the run embeds without requiring them. */
@@ -4423,6 +4484,11 @@ public final class SpecFactory {
         if (io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"))
                 != io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA) return;
         spec.tableOf(tableRootOf(entity, model));
+        boolean ofAnEntity = false;
+        for (Entity above : above(entity, model)) {
+            ofAnEntity |= !isFrame(above);
+            if (ofAnEntity) for (Field f : fieldsOf(above)) spec.knownOfEntityAbove(f.getName());
+        }
         ModelComponentItems<Entity> all = model.getEntityModels().getItems();
         for (int i = 0; i < all.size(); i++) {
             Entity below = all.get(i);
@@ -4438,6 +4504,21 @@ public final class SpecFactory {
         }
     }
 
+    /** The classes above one, the nearest first. */
+    private static java.util.List<Entity> above(Entity entity, ECoreModel model) {
+        java.util.List<Entity> out = new java.util.ArrayList<Entity>();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        String parent = parentOf(entity, model);
+        while (parent != null && seen.add(parent)) {
+            Entity above = model.getEntityModels().findByName(parent);
+            if (above == null) above = globalEntity(parent);
+            if (above == null) break;
+            out.add(above);
+            parent = parentOf(above, model);
+        }
+        return out;
+    }
+
     /**
      * The uppermost entity above one, when the rows of both lie in its table: JPA's SINGLE_TABLE, which is what a
      * hierarchy has that says no other. Null for an entity with a table of its own, and for a @rollup, which says it.
@@ -4447,16 +4528,8 @@ public final class SpecFactory {
                 || entity.getMetaInfo().hasMetaAnnotation("rollup")
                 || entity.getMetaInfo().hasMetaAnnotation("embeddable")
                 || isFrame(entity)) return null;
-        java.util.Set<String> seen = new java.util.HashSet<String>();
         Entity root = null;
-        String parent = parentOf(entity, model);
-        while (parent != null && seen.add(parent)) {
-            Entity above = model.getEntityModels().findByName(parent);
-            if (above == null) above = globalEntity(parent);
-            if (above == null) break;
-            if (!isFrame(above)) root = above;
-            parent = parentOf(above, model);
-        }
+        for (Entity above : above(entity, model)) if (!isFrame(above)) root = above;
         if (root == null) return null;
         java.util.Map<String, io.elasticore.base.model.core.Annotation> said =
                 root.getMetaInfo().getMetaAnnotationMap();

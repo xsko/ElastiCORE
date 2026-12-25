@@ -84,7 +84,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
             if (!crossesBoundary(e, f)) continue;
 
             if (f.isList()) {
-                sealCollectionOfOthers(c, f);
+                sealCollectionOfOthers(c, e, f);
                 continue;
             }
 
@@ -96,7 +96,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                 c.field(f)
                  .merge(AnnoCode.of(JPA, relationOf(f)).valRaw("fetch", "FetchType.LAZY"))
                  .comment("Another aggregate, to read. The reference is %s; change that to point elsewhere.", byId);
-                readOnly(c, f);
+                readOnly(c, e, f);
                 continue;
             }
             c.field(f)
@@ -106,13 +106,24 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     }
 
     /** No setter: nothing writes the object, only its id. */
-    private void readOnly(SourceCode c, FieldSpec f) {
+    private void readOnly(SourceCode c, EntitySpec e, FieldSpec f) {
         if (c.syntax() == Syntax.KOTLIN) {
             c.field(f).modifier("final var").accessor("    private set");
         } else if (c.syntax() == Syntax.JAVA) {
             c.addImport("lombok.AccessLevel");
-            c.field(f).ensure(AnnoCode.raw("lombok.Setter", "@Setter(AccessLevel.NONE)"));
+            c.field(f).ensure(withheldSetter(e));
         }
+    }
+
+    /**
+     * No setter for a field that is not to be written from outside. A value object that extends the class takes the field
+     * in its constructor (DddValueObjectRules) and writes it by the setter: that one is for the classes below alone.
+     */
+    static AnnoCode withheldSetter(EntitySpec e) {
+        return AnnoCode.raw(
+                "lombok.Setter",
+                "@Setter(AccessLevel.%s)",
+                e.hasMeta("abstract") && e.isAboveValue() ? "PROTECTED" : "NONE");
     }
 
     /**
@@ -219,7 +230,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
      * part is Lombok's and so Java's; Kotlin's generated property is a var
      * because Hibernate writes it, and sealing it needs the type changed.
      */
-    private void sealCollectionOfOthers(SourceCode c, FieldSpec f) {
+    private void sealCollectionOfOthers(SourceCode c, EntitySpec e, FieldSpec f) {
         String relation = f.hasDsl("manytomany") ? "ManyToMany" : "OneToMany";
         String mappedBy = f.dslProperty("onetomany", "mappedBy");
         if (mappedBy == null) mappedBy = f.dslProperty("manytomany", "mappedBy");
@@ -233,7 +244,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
 
         if (c.syntax() != Syntax.JAVA) return;
         c.addImport("lombok.AccessLevel");
-        c.field(f).add(AnnoCode.raw("lombok.Setter", "@Setter(AccessLevel.NONE)"));
+        c.field(f).add(withheldSetter(e));
     }
 
     /**

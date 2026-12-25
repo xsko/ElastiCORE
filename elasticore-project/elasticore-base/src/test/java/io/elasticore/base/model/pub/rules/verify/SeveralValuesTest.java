@@ -128,58 +128,6 @@ public class SeveralValuesTest {
         }
     }
 
-    @ParameterizedTest
-    @CsvSource({"java", "kotlin"})
-    @DisplayName("the DDL has a table for a list of codes, with the column the enumeration is stored in")
-    public void theTableOfAListOfCodes(String language) throws Exception {
-        String before = System.getProperty(DdlConfig.DATABASES);
-        System.setProperty(DdlConfig.DATABASES, "h2");
-        String model = String.join(
-                "\n",
-                "enumeration:",
-                "  Role:",
-                "    meta: enum @db(code) @json(code)",
-                "    fields:",
-                "      code: string(10)",
-                "    enum:",
-                "      USER: U",
-                "  Level:",
-                "    meta: enum @db(no)",
-                "    fields:",
-                "      no: int",
-                "      label: string",
-                "    enum:",
-                "      LOW: 1, Low",
-                "  Mood:",
-                "    meta: enum",
-                "    fields:",
-                "      label: string",
-                "    enum:",
-                "      CALM: Calm",
-                "entity:",
-                "  Store:",
-                "    meta: entity @root @editable @expose(20)",
-                "    fields:",
-                "      storeId: long @id @sequence",
-                "      roles: List<Role>",
-                "      levels: List<Level>",
-                "      moods: List<Mood>",
-                "");
-        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", model)) {
-            String ddl = p.named("schema-h2.sql");
-            for (String table : new String[] {
-                "store_roles (\n    map_seq BIGINT NOT NULL,\n    code VARCHAR(255)\n",
-                "store_levels (\n    map_seq BIGINT NOT NULL,\n    code INTEGER\n",
-                "store_moods (\n    map_seq BIGINT NOT NULL,\n    code TINYINT\n"
-            }) {
-                assertTrue(ddl.contains("CREATE TABLE " + table), table + "\n" + ddl);
-            }
-        } finally {
-            if (before == null) System.clearProperty(DdlConfig.DATABASES);
-            else System.setProperty(DdlConfig.DATABASES, before);
-        }
-    }
-
     @Test
     @DisplayName("a DTO's list the entity has not is not copied")
     public void aListOfTheDtoAlone() throws Exception {

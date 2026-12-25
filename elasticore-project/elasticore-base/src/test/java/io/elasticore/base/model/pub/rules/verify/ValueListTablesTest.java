@@ -1,0 +1,320 @@
+package io.elasticore.base.model.pub.rules.verify;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * The table of each list a value object holds (JPA): one for every place the value is in, said alike by the entity, its
+ * orm.xml and the DDL; and the build stops where JPA would make one table of two lists.
+ */
+public class ValueListTablesTest {
+
+    @BeforeEach
+    @AfterEach
+    void unset() {
+        System.clearProperty(DdlConfig.DATABASES);
+    }
+
+    private static final String REFERENCES = "helpers: List<Clerk> @ManyToMany";
+
+    /** Clerk, a value Place with the list, and what holds it. */
+    private static String model(String list, String... holders) {
+        return String.join(
+                        "\n",
+                        "enumeration:",
+                        "  Role:",
+                        "    meta: enum @db(code) @json(code)",
+                        "    fields:",
+                        "      code: string(5)",
+                        "      name: string(10)",
+                        "    enum:",
+                        "      A: a,Aa",
+                        "entity:",
+                        "  Clerk:",
+                        "    meta: entity @root @dto",
+                        "    fields:",
+                        "      clerkId: long @id @sequence",
+                        "      name: string(50)",
+                        "  Spot:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      lat: int",
+                        "  Place:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      city: string(20)",
+                        "      " + list)
+                + "\n"
+                + String.join("\n", holders)
+                + "\n";
+    }
+
+    private static String entity(String name, String extend, String... fields) {
+        String id = Character.toLowerCase(name.charAt(0)) + name.substring(1) + "Id";
+        return "  " + name + ":\n    meta: entity @root @editable @dto @expose(20)" + extend + "\n    fields:\n      "
+                + id + ": long @id @sequence\n      " + String.join("\n      ", fields);
+    }
+
+    private static final String TWICE =
+            entity("Store", "", "home: Place @embedded(home)", "work: Place @embedded(work)");
+
+    /** The tables of the DDL a list has: their names, each with its columns. */
+    private static TreeSet<String> tables(GeneratedProject p, String of) throws Exception {
+        TreeSet<String> out = new TreeSet<String>();
+        Matcher m = Pattern.compile("CREATE TABLE (\\w*" + of + ") \\((.*?)\\);", Pattern.DOTALL)
+                .matcher(p.named("schema-h2.sql"));
+        while (m.find()) {
+            out.add(m.group(1) + ": "
+                    + m.group(2).trim().replaceAll("\\s+", " ").replace(" NOT NULL", ""));
+        }
+        return out;
+    }
+
+    private static TreeSet<String> joined(String... names) {
+        TreeSet<String> out = new TreeSet<String>();
+        for (String name : names) out.add(name + ": store_store_id BIGINT, helpers_clerk_id BIGINT");
+        return out;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered, java, ''", "hexagonal, kotlin, ''", "hexagonal, java, xml", "ddd, kotlin, xml"})
+    @DisplayName("a list of references in a value an entity has twice is a table for each, by the value's prefix")
+    public void aTableForEachPlace(String architecture, String language, String mapping) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String config = mapping.isEmpty() ? "" : "    mapping: xml\n";
+        try (GeneratedProject p =
+                GeneratedProject.ok(architecture, language, "jpa", config, model(REFERENCES, TWICE))) {
+            assertEquals(joined("store_home_helpers", "store_work_helpers"), tables(p, "helpers"));
+            String said = mapping.isEmpty() ? p.file("Store") : p.named("orm.xml");
+            for (String place : new String[] {"home", "work"}) {
+                String table = mapping.isEmpty()
+                        ? "AssociationOverride(name = \"helpers\", joinTable = "
+                                + ("kotlin".equals(language) ? "" : "@") + "JoinTable(name = \"store_" + place
+                                + "_helpers\"))"
+                        : "<join-table name=\"store_" + place + "_helpers\">";
+                assertTrue(said.contains(table), table + "\n" + said);
+            }
+            assertTrue(
+                    p.log.contains(
+                            "Store: home.helpers is in the table store_home_helpers, work.helpers is in the table"
+                                    + " store_work_helpers. JPA would give home.helpers and work.helpers one table"),
+                    p.log);
+        }
+    }
+
+    @Test
+    @DisplayName("embedded once, with a prefix or without, the list keeps the name JPA gives it")
+    public void onceItKeepsItsName() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        for (String field : new String[] {"home: Place @embedded(home)", "home: Place @embedded"}) {
+            String once = model(REFERENCES, entity("Store", "", field), entity("Desk", "", field));
+            try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", once)) {
+                TreeSet<String> each = joined("store_helpers");
+                each.add("desk_helpers: desk_desk_id BIGINT, helpers_clerk_id BIGINT");
+                assertEquals(each, tables(p, "helpers"));
+                assertFalse(p.file("Store").contains("JoinTable"), p.file("Store"));
+                assertFalse(p.log.contains("one table"), p.log);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("beside one without a prefix, and beside the entity's own list, the other gives way")
+    public void besideAnother() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String mixed = entity("Store", "", "home: Place @embedded", "work: Place @embedded(work)");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", model(REFERENCES, mixed))) {
+            assertEquals(joined("store_helpers", "store_work_helpers"), tables(p, "helpers"));
+        }
+        String own = entity("Store", "", REFERENCES, "home: Place @embedded");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", model(REFERENCES, own))) {
+            assertEquals(joined("store_helpers", "store_home_helpers"), tables(p, "helpers"));
+        }
+        // One the other side maps is no table of this entity's.
+        String mapped =
+                entity("Store", "", "helpers: List<Clerk> @OneToMany(mappedBy=\"store\")", "home: Place @embedded");
+        String model = model(REFERENCES, mapped)
+                .replace("      name: string(50)", "      name: string(50)\n      store: Store @ManyToOne");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", model)) {
+            assertEquals(joined("store_helpers"), tables(p, "helpers"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"hexagonal, java, ''", "layered, kotlin, ''", "ddd, java, xml"})
+    @DisplayName("in a value in a value, and in the values of an @abstract class, each entity has its own")
+    public void furtherAway(String architecture, String language, String mapping) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String config = mapping.isEmpty() ? "" : "    mapping: xml\n";
+        String site = "  Site:\n    meta: entity @embeddable\n    fields:\n      home: Place @embedded(home)\n"
+                + "      work: Place @embedded(work)";
+        String inside = model(REFERENCES, site, entity("Store", "", "site: Site @embedded(site)"));
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", config, inside)) {
+            assertEquals(joined("store_site_home_helpers", "store_site_work_helpers"), tables(p, "helpers"));
+        }
+        String frame = "  Frame:\n    meta: entity @abstract\n    fields:\n      home: Place @embedded(home)\n"
+                + "      work: Place @embedded(work)";
+        String above = model(
+                REFERENCES,
+                frame,
+                entity("Store", " @extend(Frame)", "name: string(9)"),
+                entity("Desk", " @extend(Frame)", "name: string(9)"));
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", config, above)) {
+            TreeSet<String> each = joined("store_home_helpers", "store_work_helpers");
+            each.add("desk_home_helpers: desk_desk_id BIGINT, helpers_clerk_id BIGINT");
+            each.add("desk_work_helpers: desk_desk_id BIGINT, helpers_clerk_id BIGINT");
+            assertEquals(each, tables(p, "helpers"));
+            String said = mapping.isEmpty() ? p.file("Store") : p.named("orm.xml");
+            assertTrue(said.contains(mapping.isEmpty() ? "name = \"home.helpers\"" : "name=\"home.helpers\""), said);
+        }
+    }
+
+    @Test
+    @DisplayName("an entity that extends one with a table shares its lists' names where the rows are in one table")
+    public void belowAnotherEntity() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String child =
+                "  Kiosk:\n    meta: entity @editable @dto @extend(Store)\n    fields:\n      work: Place @embedded(work)";
+        String model = model(REFERENCES, entity("Store", "", "home: Place @embedded(home)"), child);
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertEquals(joined("store_helpers").first(), tables(p, "helpers").last());
+            assertEquals("[kiosk_work_helpers, store_helpers]", names(p, "helpers"));
+            assertTrue(
+                    p.log.contains(
+                            "Kiosk: work.helpers is in the table kiosk_work_helpers. JPA would give work.helpers and"
+                                    + " home.helpers one table"),
+                    p.log);
+        }
+        String joined = model.replace(
+                        "storeId: long @id @sequence", "storeId: long @id @sequence\n      kind: string(5)")
+                .replace(
+                        "  Store:\n    meta: entity",
+                        "  Store:\n    meta: entity @jpa:Inheritance(strategy=InheritanceType.JOINED)");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", joined)) {
+            assertEquals("[kiosk_helpers, store_helpers]", names(p, "helpers"));
+            assertFalse(p.log.contains("one table"), p.log);
+        }
+    }
+
+    private static String names(GeneratedProject p, String of) throws Exception {
+        TreeSet<String> out = new TreeSet<String>();
+        for (String table : tables(p, of)) out.add(table.substring(0, table.indexOf(':')));
+        return out.toString();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "roles: List<Role>",
+        "tags: List<String> @jpa:ElementCollection",
+        "spots: List<Spot>",
+        "'crew: List<Clerk> @OneToMany @jpa:JoinColumn(name=\"place_id\")'"
+    })
+    @DisplayName("a list JPA names no table for stops the build where two would be one, and goes on where it is one")
+    public void whatJpaCannotTellApart(String list) throws Exception {
+        String name = list.substring(0, list.indexOf(':'));
+        String said = "Store: home." + name + " and work." + name + " would be one table";
+        try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", model(list, TWICE))) {
+            assertTrue(p.failures.toString().contains(said), p.failures + p.log);
+            assertEquals(1, p.failures.size(), p.failures.toString());
+        }
+        String once = model(list, entity("Store", "", "home: Place @embedded(home)"));
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", once)) {
+            assertFalse(p.log.contains("would be one table"), p.log);
+        }
+        // A document has its lists in itself.
+        try (GeneratedProject p = GeneratedProject.ok(
+                "hexagonal", "java", "mongo", "", model(list.replaceAll(" @(jpa|OneToMany).*", ""), TWICE))) {
+            assertFalse(p.log.contains("would be one table"), p.log);
+        }
+    }
+
+    @Test
+    @DisplayName("a list of values that hold a list is refused where the mapping is written, not when Hibernate starts")
+    public void aListInTheEntriesOfAList() throws Exception {
+        String stops = entity("Store", "", "stops: List<Place>");
+        try (GeneratedProject p = GeneratedProject.of("hexagonal", "java", "jpa", "3", "", model(REFERENCES, stops))) {
+            assertTrue(
+                    p.failures
+                            .toString()
+                            .contains("Store.stops is a list of Place, which holds the list helpers itself"),
+                    p.failures.toString());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"java", "kotlin"})
+    @DisplayName("a list of codes in a class several entities have in their rows is a table for each of them")
+    public void codesOfSeveralEntities(String language) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String codes = "roles: List<Role>";
+        String home = "home: Place @embedded";
+        try (GeneratedProject p = GeneratedProject.ok(
+                "hexagonal", language, "jpa", "", model(codes, entity("Store", "", home), entity("Desk", "", home)))) {
+            TreeSet<String> each = new TreeSet<String>();
+            each.add("desk_roles: desk_desk_id BIGINT, code VARCHAR(5)");
+            each.add("store_roles: store_store_id BIGINT, code VARCHAR(5)");
+            assertEquals(each, tables(p, "roles"));
+        }
+        // An @abstract class two entities extend, and one alone: named after the class, as it was.
+        String frame = "  Frame:\n    meta: entity @abstract\n    fields:\n      grades: List<Role>";
+        String store = entity("Store", " @extend(Frame)", "name: string(9)");
+        String desk = entity("Desk", " @extend(Frame)", "name: string(9)");
+        try (GeneratedProject p =
+                GeneratedProject.ok("hexagonal", language, "jpa", "", model(codes, frame, store, desk))) {
+            assertEquals(2, tables(p, "grades").size(), p.named("schema-h2.sql"));
+        }
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", model(codes, frame, store))) {
+            assertEquals(
+                    "[frame_grades: map_seq BIGINT, code VARCHAR(5)]",
+                    tables(p, "grades").toString());
+        }
+        // Under a prefix the entity says the column of the codes, and the DDL has it.
+        try (GeneratedProject p = GeneratedProject.ok(
+                "hexagonal", language, "jpa", "", model(codes, entity("Store", "", home + "(home)")))) {
+            assertEquals(
+                    "[place_roles: map_seq BIGINT, home_roles VARCHAR(5)]",
+                    tables(p, "roles").toString());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"java", "kotlin"})
+    @DisplayName("a value takes over a list of references from an @abstract class")
+    public void aListTheValueTakesOver(String language) throws Exception {
+        String frame = "  Frame:\n    meta: entity @abstract\n    fields:\n      " + REFERENCES;
+        String model = model("note: string(9)", frame, entity("Store", "", "home: Place @embedded"))
+                .replace(
+                        "  Place:\n    meta: entity @embeddable",
+                        "  Place:\n    meta: entity @embeddable @extend(Frame)");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", model)) {
+            if ("java".equals(language)) {
+                assertTrue(p.file("Place").contains("this.setHelpers(helpers);"), p.file("Place"));
+                assertTrue(p.file("Frame").contains("@Setter(AccessLevel.PROTECTED)"), p.file("Frame"));
+            } else {
+                assertTrue(p.file("Frame").contains("open var helpers: MutableList<Clerk>? = null"), p.file("Frame"));
+                assertTrue(p.file("Place").contains("override var helpers: MutableList<Clerk>?"), p.file("Place"));
+            }
+        }
+        // No value extends it: the list is written by no class below.
+        try (GeneratedProject p = GeneratedProject.ok(
+                "hexagonal",
+                "java",
+                "jpa",
+                "",
+                model("note: string(9)", frame, entity("Store", " @extend(Frame)", "home: Place @embedded")))) {
+            assertTrue(p.file("Frame").contains("@Setter(AccessLevel.NONE)"), p.file("Frame"));
+        }
+    }
+}

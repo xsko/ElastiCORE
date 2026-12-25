@@ -250,7 +250,7 @@ public class JpaEntityBaseRules implements CodeRules {
     }
 
     /** Whether the DSL writes JPA's own annotation of that name, as @jpa:ElementCollection does. */
-    private static boolean says(FieldSpec f, String annotation) {
+    static boolean says(FieldSpec f, String annotation) {
         for (String line : f.nativeAnnotationLines())
             if (line.matches("(?s)@?(?:[\\w.]*\\.)?" + annotation + "\\b.*")) return true;
         return false;
@@ -295,6 +295,8 @@ public class JpaEntityBaseRules implements CodeRules {
         String prefix = f.dslValueAny("embedded.prefix", "embedded");
         boolean renamed = prefix != null && !prefix.isEmpty();
         if (!renamed && ctx(e).compatible()) return;
+        java.util.List<AnnoCode> relations = new java.util.ArrayList<AnnoCode>();
+        if (!ctx(e).compatible()) relations.addAll(ValueLists.joinTables(e, f));
 
         // 2.x names the value's own fields alone, and says nothing of them but the name.
         java.util.List<ValuePart> parts =
@@ -304,7 +306,6 @@ public class JpaEntityBaseRules implements CodeRules {
         if (names.isEmpty() && parts.isEmpty()) return;
 
         java.util.List<AnnoCode> overrides = new java.util.ArrayList<AnnoCode>();
-        java.util.List<AnnoCode> relations = new java.util.ArrayList<AnnoCode>();
         for (ValuePart part : parts) {
             boolean lifted = requiredAbove(e, f, part);
             if (!renamed && !lifted) continue;
@@ -334,12 +335,19 @@ public class JpaEntityBaseRules implements CodeRules {
                                     .itemIndent(" ")
                                     .commaLeads()));
         }
-        if (relations.isEmpty()) return;
+        if (!relations.isEmpty()) ctx(e).field(f).ensure(associationOverrides(e, relations));
+    }
+
+    /** The overrides of a value's relations, with the types they name imported. */
+    static AnnoCode associationOverrides(EntitySpec e, java.util.List<AnnoCode> relations) {
         ctx(e).addImport(JPA, "AssociationOverride");
-        ctx(e).addImport(JPA, "JoinColumn");
-        ctx(e).field(f)
-                .ensure(AnnoCode.of(JPA, "AssociationOverrides")
-                        .value(AnnoCode.AnnoList.of(relations).itemIndent(" ").commaLeads()));
+        for (String named : new String[] {"JoinColumn", "JoinTable"}) {
+            for (AnnoCode relation : relations) {
+                if (relation.render().contains(named + "(")) ctx(e).addImport(JPA, named);
+            }
+        }
+        return AnnoCode.of(JPA, "AssociationOverrides")
+                .value(AnnoCode.AnnoList.of(relations).itemIndent(" ").commaLeads());
     }
 
     /**
@@ -406,6 +414,7 @@ public class JpaEntityBaseRules implements CodeRules {
         String name = part.prefixed(prefix);
         if (name == null) name = f.dbColumnName() == null ? part.field.getEmbeddedColumn() : f.dbColumnName();
         if (f.hasDsl("formula")) return AnnoCode.of(JPA, "Column").val("name", name);
+        if (f.isList() && e.isKnownEnum(f.coreItemType())) return codeColumn(e, f, name);
         return column(e, f, name, false, f.unique());
     }
 
@@ -724,7 +733,6 @@ public class JpaEntityBaseRules implements CodeRules {
         }
 
         ctx(e).addImport(JPA, "FetchType");
-        ctx(e).addImport(JPA, "JoinColumn");
         String joinColumn = joinColumn(owner).render();
         // joinColumns is an array of annotations. Java takes the one as it is; Kotlin writes the array in
         // brackets and the annotation in it as a constructor call - joinColumns = [JoinColumn(name = "map_seq")].
@@ -737,25 +745,37 @@ public class JpaEntityBaseRules implements CodeRules {
             // the property is still a List, so the mapper and code that assign one are unchanged.
             ctx(e).field(f).type(String.format("List<@JvmSuppressWildcards %s>", f.coreItemType()));
         }
-        AnnoCode code = AnnoCode.of(JPA, "Column").val("name", "code");
-        // As long as the code, as the column of a single one is; by its name (@jpa:Enumerated) it has no length of its
-        // own.
-        String length = e.enumDbLength(f.coreItemType());
-        if (!ctx(e).compatible() && !length.isEmpty() && !f.hasDsl("jpa:enumerated"))
-            code.valRaw("length", "%s", length);
-        if (!f.hasDsl("jpa:enumerated")) digits(e, f, code);
+        AnnoCode code = codeColumn(e, f, "code");
         ctx(e).field(f)
                 // 2.x's extra space after "(" here is a genuine template quirk;
                 // AnnoCode always renders "(attr" with none, so this one line
                 // stays raw to keep byte-identical output.
                 .ensure(AnnoCode.raw(
-                        String.format(JPA, "ElementCollection"), "@ElementCollection( fetch = FetchType.EAGER)"))
-                .ensure(AnnoCode.of(JPA, "CollectionTable").val("name", table).valRaw("joinColumns", joinColumn))
-                .ensure(code);
+                        String.format(JPA, "ElementCollection"), "@ElementCollection( fetch = FetchType.EAGER)"));
+        // One table by the name of a class several entities have in their rows would be the table of them all, and a
+        // foreign key to each refuses every row: without the name JPA gives each entity its own.
+        if (ctx(e).compatible() || named != null || !e.inSeveralTables(e.getName())) {
+            ctx(e).addImport(JPA, "JoinColumn");
+            ctx(e).field(f)
+                    .ensure(AnnoCode.of(JPA, "CollectionTable")
+                            .val("name", table)
+                            .valRaw("joinColumns", joinColumn));
+        }
+        ctx(e).field(f).ensure(code);
         if (named != null) {
             String column = f.dslProperty(Field.PHYSICAL_TABLE, "target");
             ctx(e).field(f).merge(AnnoCode.of(JPA, "Column").val("name", column));
         }
+    }
+
+    /** The column of a list of codes: as long as the code, as that of a single one is; by its name it says no length. */
+    private static AnnoCode codeColumn(EntitySpec e, FieldSpec f, String name) {
+        AnnoCode code = AnnoCode.of(JPA, "Column").val("name", name);
+        String length = e.enumDbLength(f.coreItemType());
+        if (!ctx(e).compatible() && !length.isEmpty() && !f.hasDsl("jpa:enumerated"))
+            code.valRaw("length", "%s", length);
+        if (!f.hasDsl("jpa:enumerated")) digits(e, f, code);
+        return code;
     }
 
     // ---- 45. @NotAudited ----

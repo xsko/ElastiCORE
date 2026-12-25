@@ -188,6 +188,14 @@ public final class ReferenceInValue {
         return entity.getMetaInfo().hasMetaAnnotation("embeddable");
     }
 
+    /** The fields of a model type, a DTO's or an entity's with those it extends; none for any other type. */
+    static List<FieldSpec> fieldsOf(String type) {
+        DataTransfer dto = named(type, DataTransfer.class);
+        Entity entity = dto == null ? named(type, Entity.class) : null;
+        if (dto == null && entity == null) return new ArrayList<FieldSpec>();
+        return (dto != null ? specOf(dto) : specOf(entity)).fields();
+    }
+
     private static <T> T named(String type, Class<T> kind) {
         ECoreModelContext context = type == null ? null : JsonViews.loaded();
         return context == null ? null : context.findModelComponent(type, kind);

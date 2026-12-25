@@ -7,6 +7,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinEntityFileRules;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -82,7 +83,10 @@ public class ValueObjectBoundaryRules implements CodeRules {
                 for (String rule : rules) c.varLine("fieldList", "@get:%s", rule.substring(1));
                 if (named != null) c.varLine("fieldList", "@set:JsonProperty(%s)", named);
                 boolean set = f.required() && f.dslValue("default") != null;
-                String type = c.syntax().typeName(f.typeName());
+                // A var is overridden by the type the class above gives it (KotlinEntityFileRules).
+                String type = f.isList() && f.isEntityRef()
+                        ? KotlinEntityFileRules.listType(f)
+                        : c.syntax().typeName(f.typeName());
                 c.varLine("fieldList", "override var %s: %s%s", f.name(), type, set ? "" : "?")
                         .varLine("fieldList", "    get() = super.%s", f.name())
                         .varLine("fieldList", "    set(value) {")

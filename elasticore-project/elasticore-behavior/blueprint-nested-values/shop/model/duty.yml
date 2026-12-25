@@ -50,3 +50,4 @@ entity:
       name:   string(50) @search(eq)
       stand:  Stand @embedded(stand)
       watch:  Watch @embedded(watch)
+      spare:  Watch @embedded(spare)

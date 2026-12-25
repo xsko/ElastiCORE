@@ -325,6 +325,16 @@ port:
         return: UploadResponse
 ```
 
+**A parameter without `@contentType`** is sent this way:
+
+- A file (`FileSystemResource`, any `Resource`, a `MultipartFile`) is a part under the parameter's name; a list of files is one part for each. A simple
+  value, `description` above, goes in the query.
+- An object is taken apart: its fields are the parts, and they are the fields a form of the same object has (2.2). A `@writeonly` field is sent, a
+  `@jsonignore` field and a null are not, and a date, a decimal and an enum are the text a form has. A list is one part for each element, an object
+  inside the object is its JSON (`application/json`), and a file in the object is sent as the file.
+- The part is called as the field is in the DSL, also where `@json(other_name)` gives the field another name in JSON and in a form. The build says so.
+- Of several objects the last one alone is sent. Write `@contentType` on one of them, and each is a part of its own, as below.
+
 #### Per-field Content-Type (Postman style)
 
 In Postman, you can set a separate Content-Type on each field of a multipart/form-data request.

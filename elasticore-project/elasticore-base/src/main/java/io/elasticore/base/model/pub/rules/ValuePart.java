@@ -4,6 +4,7 @@ import io.elasticore.base.model.core.ListMap;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
+import io.elasticore.base.model.pub.rules.base.RuleText;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,8 +31,12 @@ public final class ValuePart {
     /** The fields that hold the values inside, on the way to the field: {@code geo} for {@code geo.lat}. */
     public final List<Field> through;
 
-    private ValuePart(Field field, Deque<Field> through) {
+    /** The class that declares the field: the value object, or one it extends. */
+    public final String declaredBy;
+
+    private ValuePart(Field field, Deque<Field> through, String declaredBy) {
         this.field = field;
+        this.declaredBy = declaredBy;
         this.through = Collections.unmodifiableList(new ArrayList<Field>(through));
         StringBuilder path = new StringBuilder();
         for (Field inside : through) path.append(inside.getName()).append('.');
@@ -91,6 +96,19 @@ public final class ValuePart {
         return out;
     }
 
+    private static String declaring(Entity value, Field f, Function<String, Entity> entities) {
+        Set<String> seen = new HashSet<String>();
+        for (Entity x = value; x != null && seen.add(x.getIdentity().getName()); ) {
+            for (int i = 0; i < x.getItems().size(); i++) {
+                if (x.getItems().get(i).getName().equals(f.getName()))
+                    return x.getIdentity().getName();
+            }
+            String above = RuleText.simpleModelName(x.getMetaInfo().getMetaAnnotationValue("extend"));
+            x = above == null ? null : entities.apply(above);
+        }
+        return value.getIdentity().getName();
+    }
+
     private static void add(
             List<ValuePart> out,
             Entity value,
@@ -108,7 +126,7 @@ public final class ValuePart {
                     ? null
                     : entities.apply(f.getTypeInfo().getCoreItemType());
             if (inner == null || !inner.getMetaInfo().hasMetaAnnotation("embeddable")) {
-                out.add(new ValuePart(f, through));
+                out.add(new ValuePart(f, through, declaring(value, f, entities)));
                 continue;
             }
             through.addLast(f);

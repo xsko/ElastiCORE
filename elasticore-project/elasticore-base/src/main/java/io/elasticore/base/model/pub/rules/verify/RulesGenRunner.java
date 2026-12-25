@@ -2519,6 +2519,9 @@ public final class RulesGenRunner {
     /** The value types some entity of the run embeds without requiring them; worked out once, on first use. */
     private java.util.Set<String> optionalEmbeddables;
 
+    /** The classes without a table whose fields the rows of several entities have (SpecFactory.inSeveralTables). */
+    private java.util.Set<String> inSeveralTables;
+
     /** Models already emitted, by identity: the shared context re-offers them. */
     private final java.util.Set<ECoreModel> generatedModels =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
@@ -3761,6 +3764,8 @@ public final class RulesGenRunner {
         // the value type's class, whichever domain writes it.
         if (optionalEmbeddables == null) optionalEmbeddables = SpecFactory.optionalEmbeddables(allModels);
         SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
+        if (inSeveralTables == null) inSeveralTables = SpecFactory.inSeveralTables(allModels);
+        SpecFactory.knownInSeveralTables(spec, inSeveralTables);
         SpecFactory.registerParentReferencing(spec, model, allModels);
         return spec;
     }

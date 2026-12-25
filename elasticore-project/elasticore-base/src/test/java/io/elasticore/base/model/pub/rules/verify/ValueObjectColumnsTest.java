@@ -132,8 +132,9 @@ public class ValueObjectColumnsTest {
                 String said = kotlin ? override.replace("{@", "[").replace("}", "]") : override;
                 assertTrue(home.contains(said), said + "\n" + home);
             }
-            // Only what the value holds the key of; and an attribute's override says nothing of a relation.
-            assertFalse(home.contains("name = \"crew\""), home);
+            // A list is in a table of its own, not in a column; and an attribute's override says nothing of a relation.
+            assertTrue(home.contains("name = \"crew\", joinTable = "), home);
+            assertFalse(above(p.file("Mall"), "site").contains("crew"), p.file("Mall"));
             assertFalse(home.contains("AttributeOverride(name = \"clerk\""), home);
             assertTrue(above(p.file("Mall"), "site").contains("name = \"spot.clerk\""), p.file("Mall"));
         }
@@ -301,13 +302,6 @@ public class ValueObjectColumnsTest {
             assertTrue(mapper.contains("mapper.Copies.of(e, \"place\")"), mapper);
             // One the row is read with needs no copy.
             assertFalse(mapper.contains("mapper.Copies.of(e)"), mapper);
-            assertFalse(p.log.contains("two lists of references"), p.log);
-        }
-        String twice = model.replace(
-                "      site: Site @embedded(site)",
-                "      site: Site @embedded(site)\n      home: Place @embedded(home)");
-        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", twice)) {
-            assertTrue(p.log.contains("Store.helpers: two lists of references are the one table store_helpers"), p.log);
         }
     }
 
