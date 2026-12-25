@@ -12,10 +12,15 @@
   column nullable, as it does for the value's own `!` fields, and the class said `nullable = false`, so Hibernate refused a row without the value
   (400 `required`).
 - Now the holder overrides the column, as it does under a prefix. The column of an entity that extends the same class stays NOT NULL.
+- A required reference in a value (`clerk: Clerk! @ManyToOne`) keeps its `@JoinColumn(nullable = false)` where the entity it names, or a class above
+  that, has a row filter (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`): in an optional value, taken over from an `@abstract` class, and
+  behind a prefix. A row that names one the filter hides is answered 404 and keeps its key, as in 3.0. A row without the value is stored and read, as in 3.0
+  too: the generated DDL leaves the column nullable.
 - **When upgrading:** with the generated DDL nothing changes, but that such an application starts. Where Hibernate made the tables, `ddl-auto: update` adds
   `home_clerk`, empty, beside `clerk_clerk_id`: rename the column first, and take the NOT NULL off (migration guide, "Value objects: inherited fields
   and prefixed columns").
 - Checked: `ValueObjectColumnsTest`; on H2 with the generated DDL and with Hibernate's own, over HTTP: a relation, a required one, one with `@column` and one joined
   on a field (`@joinBy`), embedded plainly, with a prefix, twice and one value further in, to a key of one column and of two; layered and hexagonal Java,
-  layered Kotlin, and `mapping: xml`.
-- Files: `JpaEntityBaseRules`, `JpaSchemaReader`, `OrmMapping`, `ValuePart`
+  layered Kotlin, and `mapping: xml`. References to an entity with a row filter: over HTTP in layered, ddd and hexagonal Java and with
+  `mapping: xml`, a hidden row, a visible one and a row without the value, against 3.1.0-rc5; not run in Kotlin.
+- Files: `EntitySpec`, `SpecFactory`, `RulesGenRunner`, `JpaEntityBaseRules`, `JpaSchemaReader`, `OrmMapping`, `ValuePart`

@@ -357,7 +357,7 @@ public class JpaEntityBaseRules implements CodeRules {
      */
     private static boolean requiredAbove(EntitySpec e, FieldSpec f, ValuePart part) {
         FieldSpec p = part.in(e);
-        if (!p.required() || !p.declaringAbstract()) return false;
+        if (!p.required() || !p.declaringAbstract() || requiredAndFiltered(e, p)) return false;
         // The entries of a list are values that are there.
         boolean optional = !f.required() && !f.isList();
         for (FieldSpec inside : part.throughIn(e)) optional |= !inside.required();
@@ -397,10 +397,21 @@ public class JpaEntityBaseRules implements CodeRules {
         } else {
             columns.add(joinColumn(name));
         }
+        // The override replaces the relation's own @JoinColumn, and what it says.
         if (lifted) for (AnnoCode column : columns) column.valRaw("nullable", "true");
+        else if (requiredAndFiltered(e, f)) for (AnnoCode column : columns) column.valRaw("nullable", "false");
         return AnnoCode.of(JPA, "AssociationOverride")
                 .val("name", part.path)
                 .val("joinColumns", AnnoCode.AnnoList.of(columns));
+    }
+
+    /**
+     * A required reference to an entity with a row filter. Of a nullable column Hibernate reads a row the filter hides
+     * as no reference, and the next change of the value stores that over the key; of one that is not, it does not find
+     * the row that names it. So the column stays as it is declared, in an optional value too.
+     */
+    private static boolean requiredAndFiltered(EntitySpec e, FieldSpec f) {
+        return f.required() && f.isEntityRef() && e.hasRowFilter(f.coreItemType());
     }
 
     /**
@@ -495,8 +506,8 @@ public class JpaEntityBaseRules implements CodeRules {
             }
         }
 
-        // An optional value's columns are nullable, a relation's too (column).
-        boolean required = f.required() && !optionalValue(e);
+        // An optional value's columns are nullable, a relation's too (column), but to an entity with a row filter.
+        boolean required = f.required() && (!optionalValue(e) || requiredAndFiltered(e, f));
         if (joinName == null || joinName.isEmpty()) {
             // No named column: 2.x still enforces NOT NULL on the join.
             if (required) {

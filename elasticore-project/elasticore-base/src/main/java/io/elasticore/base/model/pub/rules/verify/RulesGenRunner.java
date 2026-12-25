@@ -2561,6 +2561,9 @@ public final class RulesGenRunner {
     /** The classes without a table that are in more than one place (SpecFactory.inSeveralPlaces). */
     private java.util.Set<String> inSeveralPlaces;
 
+    /** The entities whose rows Hibernate filters (SpecFactory.rowFilters). */
+    private java.util.Set<String> rowFilters;
+
     /** Models already emitted, by identity: the shared context re-offers them. */
     private final java.util.Set<ECoreModel> generatedModels =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
@@ -3805,6 +3808,8 @@ public final class RulesGenRunner {
         SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
         if (inSeveralPlaces == null) inSeveralPlaces = SpecFactory.inSeveralPlaces(allModels);
         SpecFactory.knownInSeveralPlaces(spec, inSeveralPlaces);
+        if (rowFilters == null) rowFilters = SpecFactory.rowFilters(allModels);
+        SpecFactory.knownRowFilters(spec, rowFilters);
         SpecFactory.registerParentReferencing(spec, model, allModels);
         return spec;
     }

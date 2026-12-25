@@ -306,6 +306,92 @@ public class ValueObjectColumnsTest {
         }
     }
 
+    /** Required references of optional values, to an entity with a row filter (Clerk), one that has it from above, and one without. */
+    private static final String FILTERED = lines(
+            "entity:",
+            "  Kept:",
+            "    meta: entity @abstract @jpa:Where(clause = \"gone = 0\")",
+            "    fields:",
+            "      gone: int @column(gone)",
+            "  Clerk:",
+            "    meta: entity @root @dto @jpa:SQLRestriction(\"gone = 0\")",
+            "    fields:",
+            "      clerkId: long @id @sequence",
+            "      gone: int @column(gone)",
+            "  Guard:",
+            "    meta: entity @root @dto @extend(Kept)",
+            "    fields:",
+            "      guardId: long @id @sequence",
+            "  Agent:",
+            "    meta: entity @root @dto @jpa:DynamicUpdate",
+            "    fields:",
+            "      agentId: long @id @sequence",
+            "  Frame:",
+            "    meta: entity @abstract",
+            "    fields:",
+            "      chief: Clerk! @ManyToOne",
+            "      deputy: Agent! @ManyToOne",
+            "  Place:",
+            "    meta: entity @embeddable @extend(Frame)",
+            "    fields:",
+            "      city: string(50)!",
+            "      clerk: Clerk! @ManyToOne",
+            "      owner: Clerk! @ManyToOne @column(own_id)",
+            "      guard: Guard! @ManyToOne",
+            "      agent: Agent! @ManyToOne",
+            "      other: Clerk @ManyToOne",
+            "  Store:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      storeId: long @id @sequence",
+            "      place: Place @Embedded",
+            "      home: Place @embedded(home)");
+
+    @ParameterizedTest
+    @CsvSource({"layered, ''", "ddd, ''", "hexagonal, ''", "hexagonal, xml"})
+    @DisplayName("a required reference to an entity with a row filter is one in an optional value too")
+    public void aReferenceToAnEntityWithARowFilter(String architecture, String mapping) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String config = mapping.isEmpty() ? "" : "    mapping: xml\n";
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", config, FILTERED)) {
+            // The generated DDL takes a row without the value, whatever the mapping says of the reference.
+            String store = table(p.named("schema-h2.sql"), "store");
+            for (String column :
+                    new String[] {"clerk_clerk_id", "own_id", "chief_clerk_id", "home_clerk", "home_chief"}) {
+                assertTrue(store.contains("    " + column + " BIGINT,\n"), column + "\n" + store);
+            }
+
+            if (!mapping.isEmpty()) {
+                String orm = p.named("orm.xml").replaceAll("\\s+", " ");
+                assertTrue(orm.contains("<join-column name=\"own_id\" nullable=\"false\"/>"), orm);
+                assertTrue(orm.contains("<join-column name=\"home_clerk\" nullable=\"false\"/>"), orm);
+                assertTrue(orm.contains("<join-column name=\"home_agent\"/>"), orm);
+                return;
+            }
+            String place = p.file("Place");
+            for (String field : new String[] {"clerk", "guard"}) {
+                assertTrue(above(place, field).contains("@JoinColumn(nullable = false)"), field + "\n" + place);
+            }
+            assertTrue(above(place, "owner").contains("@JoinColumn(name = \"own_id\", nullable = false)"), place);
+            assertFalse(above(place, "agent").contains("nullable"), place);
+            assertFalse(above(place, "other").contains("nullable"), place);
+
+            // The holder takes the NOT NULL of an @abstract class off, but not of such a reference.
+            String plain = above(p.file("Store"), "place");
+            assertFalse(plain.contains("name = \"chief\""), plain);
+            assertTrue(plain.contains("name = \"deputy_agent_id\", nullable = true"), plain);
+            // Behind a prefix the override stands for the reference's own column, and says it as well.
+            String home = above(p.file("Store"), "home");
+            for (String column : new String[] {"home_clerk", "home_owner", "home_chief", "home_guard"}) {
+                assertTrue(
+                        home.contains("@JoinColumn(name = \"" + column + "\", nullable = false)"),
+                        column + "\n" + home);
+            }
+            assertTrue(home.contains("@JoinColumn(name = \"home_agent\")"), home);
+            assertTrue(home.contains("@JoinColumn(name = \"home_other\")"), home);
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"java", "kotlin"})
     @DisplayName(

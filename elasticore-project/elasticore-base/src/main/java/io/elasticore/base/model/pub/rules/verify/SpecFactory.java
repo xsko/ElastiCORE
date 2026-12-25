@@ -3496,14 +3496,17 @@ public final class SpecFactory {
         final java.util.Set<String> referencing;
         final java.util.Set<String> optionalEmbeddables;
         final java.util.Set<String> inSeveralPlaces;
+        final java.util.Set<String> rowFilters;
 
         ModelFacts(
                 java.util.Set<String> referencing,
                 java.util.Set<String> optionalEmbeddables,
-                java.util.Set<String> inSeveralPlaces) {
+                java.util.Set<String> inSeveralPlaces,
+                java.util.Set<String> rowFilters) {
             this.referencing = referencing;
             this.optionalEmbeddables = optionalEmbeddables;
             this.inSeveralPlaces = inSeveralPlaces;
+            this.rowFilters = rowFilters;
         }
     }
 
@@ -3521,7 +3524,8 @@ public final class SpecFactory {
             modelFacts = new ModelFacts(
                     referencing(model),
                     optionalEmbeddables(model),
-                    inSeveralPlaces(java.util.Collections.singletonList(model)));
+                    inSeveralPlaces(java.util.Collections.singletonList(model)),
+                    rowFilters(java.util.Collections.singletonList(model)));
             factsModel = model;
             factsFingerprint = fingerprint;
         }
@@ -3722,6 +3726,43 @@ public final class SpecFactory {
     static void registerOptionalEmbeddables(EntitySpec spec, ECoreModel model) {
         for (String name : facts(model).optionalEmbeddables) spec.knownOptionalEmbeddable(name);
         knownInSeveralPlaces(spec, facts(model).inSeveralPlaces);
+        knownRowFilters(spec, facts(model).rowFilters);
+    }
+
+    /** Hibernate's filter on the rows of a class, as the DSL writes it: @jpa:SQLRestriction(...), @jpa:Where(...). */
+    private static final java.util.regex.Pattern ROW_FILTER =
+            java.util.regex.Pattern.compile("^\\s*@(?:org\\.hibernate\\.annotations\\.)?(?:SQLRestriction|Where)\\b");
+
+    /** The entities over JPA whose class, or one above it, has a row filter, over every model of the run. */
+    public static java.util.Set<String> rowFilters(java.util.List<ECoreModel> models) {
+        java.util.Set<String> names = new java.util.HashSet<String>();
+        for (ECoreModel model : models) {
+            if (model == null
+                    || io.elasticore.base.model.pub.rules.RulesConfig.mybatis(model.getConfig("mode", "jpa"))
+                    || io.elasticore.base.model.pub.rules.RulesConfig.mongo(model.getConfig("mode", "jpa"))) continue;
+            for (Entity entity : entitiesOf(java.util.Collections.singletonList(model))) {
+                boolean filtered = saysRowFilter(entity);
+                for (Entity above : above(entity, model)) filtered |= saysRowFilter(above);
+                if (filtered) names.add(entity.getIdentity().getName());
+            }
+        }
+        return names;
+    }
+
+    private static boolean saysRowFilter(Entity entity) {
+        java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
+                entity.getMetaInfo().getMetaAnnotationMap();
+        if (meta == null) return false;
+        for (java.util.Map.Entry<String, io.elasticore.base.model.core.Annotation> en : meta.entrySet()) {
+            if (!en.getKey().contains("jpa:") && !en.getKey().contains("entity:")) continue;
+            if (ROW_FILTER.matcher(String.valueOf(en.getValue())).find()) return true;
+        }
+        return false;
+    }
+
+    /** Tells a spec which entities have a row filter. */
+    public static void knownRowFilters(EntitySpec spec, java.util.Set<String> names) {
+        for (String name : names) spec.knownRowFilter(name);
     }
 
     /**

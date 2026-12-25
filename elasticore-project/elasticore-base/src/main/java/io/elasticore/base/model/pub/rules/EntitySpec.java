@@ -589,6 +589,19 @@ public final class EntitySpec {
         return optionalEmbeddables.contains(embeddableName);
     }
 
+    private final java.util.Set<String> withRowFilter = new java.util.HashSet<String>();
+
+    /** Registers an entity over JPA whose class, or one above it, has Hibernate's @SQLRestriction or @Where. */
+    public EntitySpec knownRowFilter(String entityName) {
+        withRowFilter.add(entityName);
+        return this;
+    }
+
+    /** Whether Hibernate leaves rows of that entity out of its reads. */
+    public boolean hasRowFilter(String entityName) {
+        return withRowFilter.contains(entityName);
+    }
+
     private final java.util.Set<String> ofEntityAbove = new java.util.HashSet<String>();
 
     /** Registers a field an entity above this one has, or an @abstract class above that: it is of that entity's row. */
