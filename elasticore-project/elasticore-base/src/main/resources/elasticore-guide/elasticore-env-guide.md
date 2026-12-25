@@ -1352,16 +1352,17 @@ config:
 - `entity` - `name`, `domain`, `label` (in the request's language), `labels` (every other language the DSL writes it in), `path`,
   `key` (the key field; a list of names for a composite key), `dto`, `searchDto`.
 - `fields` - every field of the DTO class with the keys it always had (`type`, `description`, `maxSize`, `enums`, the same values
-  as before); each field the DSL declares also says what the model says - the facts the TypeScript client's `XxxFields` is written from:
+  as before); each field the DSL declares also says what the model says - the facts the TypeScript client's `XxxFields` is written from, and the OpenAPI document:
 
 | Key | What it says |
 |---|---|
 | `kind` | The model's kind of value, in the Ossie export's words: `String`, `Integer`, `Decimal`, `Float`, `Boolean`, `Date`, `Time`, `DateTime`, `DateTimeTz`, `Opaque`; and `Enum`, `Ref` (holds another entity's key), `Money`, `Html`, `List`, `Object` (a value object or a DTO carried inline) |
 | `label`, `labels` | The label in the request's language; the label in every other language the DSL writes it in (`@label(en=...)`) |
-| `required` | A request must carry it (`!`) |
+| `required` | A create must carry it (`!`, `@notblank`). Not a field with a `@default`, and not one a create does not read (`@view`) |
 | `maxLength`, `minLength` | A text's length (`string(30)`, `@length(min=2)`), only where there is one |
 | `min`, `max` | A number's bounds (`@min(0.01)`, `@max(999)`), only where there is one |
-| `readOnly` | No request writes it (`@readonly`, `@ref(...)`, a lifecycle's state, `@compute` ...). A read-only field says no `required`, lengths or bounds |
+| `readOnly` | No request writes it (`@readonly`, `@ref(...)`, a lifecycle's state, `@compute` in ddd and hexagonal ...). A read-only field says no `required`, lengths or bounds |
+| `writeOnly`, `version` | Only where it is so, and then `true` (from 3.1.0-rc6). `writeOnly`: a request writes the field and no answer shows it (`@writeonly`, `@password`, a `@view` without `read`). `version`: the `@jpa:Version` an update sends back as it was read. A field in no request and in no answer (`@jsonignore`) is not listed |
 | `html` | Markup the server cleans (`@html`) |
 | `options` | An enum's values: `value` (as the JSON sends it), `name` (the constant), `label` (in the request's language), `labels` (`label_ko` ... columns) |
 | `ref` | What the key points at: `entity`, `domain`, `key`, `search` (its `POST .../search`, where its controller serves one - for another domain's entity, as its `@expose` says) and `display` (`{field, of}`) only when the DTO has a field that shows that row, `productName @ref(product.name)` - the model has no other display field |

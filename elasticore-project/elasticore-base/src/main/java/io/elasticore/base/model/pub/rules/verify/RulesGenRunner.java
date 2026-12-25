@@ -2659,8 +2659,9 @@ public final class RulesGenRunner {
 
     /**
      * A value object travels in the DTO only where a rule set makes it immutable
-     * - and over MyBatis, whose layered DTO would otherwise leave an embedded
-     * value out, so an address could not be sent or read at all.
+     * - and over MyBatis and MongoDB, whose layered DTO would otherwise leave an
+     * embedded value out, so an address could not be sent or read at all. The
+     * TypeScript client holds what its server does.
      */
     private boolean dtoCarriesValueObjects(ECoreModel model) {
         ECoreModel saved = currentModel;
@@ -2668,8 +2669,8 @@ public final class RulesGenRunner {
             workOn(model);
             return (v3 || kotlin || typescript)
                     && (shapes(io.elasticore.base.model.pub.rules.ImmutableValueObjects.class)
-                            || ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.MYBATIS)
-                            || ((v3 || kotlin) && !typescript && persistence() == RulesConfig.Persistence.MONGO));
+                            || persistence() == RulesConfig.Persistence.MYBATIS
+                            || persistence() == RulesConfig.Persistence.MONGO);
         } finally {
             workOn(saved);
         }

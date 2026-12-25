@@ -638,15 +638,24 @@ public final class FieldSpec {
      * the simple name so either spelling is recognized.
      */
     public boolean systemManaged() {
+        return hasNative("version", "createdby", "createddate", "lastmodifiedby", "lastmodifieddate");
+    }
+
+    /** Whether the field is the row's version: "@jpa:Version", in either spelling. */
+    public boolean version() {
+        return hasNative("version");
+    }
+
+    /** Whether the field has a native annotation ("@jpa:...") of one of these simple names, in lower case. */
+    private boolean hasNative(String... names) {
         java.util.Map<String, io.elasticore.base.model.core.Annotation> map = field.getAnnotationMap();
         if (map == null) return false;
         for (String key : map.keySet()) {
-            String k = key.toLowerCase();
+            String k = key.toLowerCase(java.util.Locale.ROOT);
             if (!k.contains("jpa:")) continue;
             String simple = k.substring(k.lastIndexOf(k.contains(".") ? '.' : ':') + 1);
-            if (simple.equals("version") || simple.equals("createdby") || simple.equals("createddate")
-                    || simple.equals("lastmodifiedby") || simple.equals("lastmodifieddate")) {
-                return true;
+            for (String name : names) {
+                if (simple.equals(name)) return true;
             }
         }
         return false;

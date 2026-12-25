@@ -220,7 +220,10 @@ public final class SchemaCatalog {
         out.put("entity", entity(domain, s, dto));
         Map<String, Object> fields = new LinkedHashMap<String, Object>();
         if (dto != null) {
-            for (FieldSpec f : dto.fields) fields.put(f.name(), field(f, s.entity, dto.fields, model));
+            for (FieldSpec f : dto.fields) {
+                // In no request and in no answer: the DTO alone has it.
+                if (!FieldFacts.nowhere(f)) fields.put(f.name(), field(f, s.entity, dto.fields, model));
+            }
         }
         out.put("fields", fields);
         // What POST /search takes, where the controller serves it and the run wrote its search DTO.
@@ -271,6 +274,8 @@ public final class SchemaCatalog {
         String max = FieldFacts.max(f);
         if (max != null) out.put("max", JsonNumber.of(max));
         out.put("readOnly", FieldFacts.readOnly(f));
+        if (FieldFacts.writeOnly(f)) out.put("writeOnly", true);
+        if (FieldFacts.version(f)) out.put("version", true);
         out.put("html", FieldFacts.html(f));
         EnumSpec type = f.isBaseType() ? null : model.enumeration(simple(f.coreItemType()));
         if (type != null) {

@@ -92,6 +92,10 @@ dependencies {
     // has Apache POI - checked by class name before it is used; without it an .xlsx export answers 406.
     compileOnly 'org.apache.poi:poi-ooxml:5.5.1'
     testImplementation 'org.apache.poi:poi-ooxml:5.5.1'
+    // Only compiled against: what the OpenAPI document says of a generated enumeration and of a Kotlin property
+    // (schema/DocumentedAsSent), where the application has springdoc, which brings swagger-core.
+    compileOnly 'io.swagger.core.v3:swagger-core-jakarta:2.2.47'
+    testImplementation 'io.swagger.core.v3:swagger-core-jakarta:2.2.47'
     // Only compiled against: BeanValidation checks for a provider at run time
     // and does nothing where the application has none.
     compileOnly 'jakarta.validation:jakarta.validation-api'

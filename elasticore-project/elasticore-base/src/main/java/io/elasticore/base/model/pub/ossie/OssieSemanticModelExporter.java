@@ -17,6 +17,8 @@ import io.elasticore.base.model.pub.rules.EntityTable;
 import io.elasticore.base.model.pub.rules.EnumLabelColumns;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.ValuePart;
+import io.elasticore.base.model.pub.rules.base.FieldAccess;
+import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.FileWrites;
@@ -385,7 +387,7 @@ public final class OssieSemanticModelExporter {
 
         List<Field> all = inItsTable(
                 entity, new ArrayList<Field>(entity.getAllFieldListMap().values()));
-        Map<String, String> leftOut = leftOutColumns(all);
+        Map<String, String> leftOut = leftOutColumns(entity, all);
         leftOutOf.put(entity, leftOut);
         List<String> omitted = new ArrayList<String>(leftOut.keySet());
         if (leftOut.containsValue(SENSITIVE)) anySensitive = true;
@@ -840,13 +842,29 @@ public final class OssieSemanticModelExporter {
     }
 
     /**
+     * What leaves out a value of the entity: a mark of {@link #leftOutBy(Field)}, or one that keeps it out of every
+     * answer of the API (FieldAccess: @jsonignore, a @view without read). Not asked of a reference, whose key the API
+     * answers, nor of a key, which the dataset and the relationships to it stand on.
+     */
+    private String valueLeftOutBy(Entity holder, Field f) {
+        String by = leftOutBy(f);
+        if (by != null || isKey(f)) return by;
+        ECoreModel its = models.containsKey(holder) ? models.get(holder) : model;
+        boolean inAValue = holder.getMetaInfo().hasMetaAnnotation("embeddable");
+        if (FieldAccess.shown(f, inAValue, JsonViews.of(JsonViews.mode(holder, its), f, null))) return null;
+        if (f.hasAnnotation("jsonignore", "ignore")) return "@jsonignore";
+        // Shown but for its views, or left out by an annotation of Jackson's the DSL hands on.
+        return FieldAccess.shown(f, inAValue, null) ? "@view" : "@dto";
+    }
+
+    /**
      * The columns of the table the export leaves out, in the order of the fields, each with the mark that leaves
      * it out: a value's, every column of an embedded value, the join column of a reference that is marked or whose
      * target's key is - also where the reference has a field for its identity that nobody wrote (IdReferences).
      * Known before anything is written, so that no field, key or relationship names one of them, wherever in the
      * entity the mark stands.
      */
-    private Map<String, String> leftOutColumns(List<Field> all) {
+    private Map<String, String> leftOutColumns(Entity entity, List<Field> all) {
         Map<String, String> out = new LinkedHashMap<String, String>();
         for (Field f : all) {
             if (f.getTypeInfo().isList() || f.hasAnnotation("transient")) continue;
@@ -855,13 +873,19 @@ public final class OssieSemanticModelExporter {
             if (target == null) {
                 String of = by != null ? null : f.getAnnotationValue("idof");
                 for (Field ref : all) if (ref.getName().equals(of)) by = joinLeftOutBy(ref);
+                if (of == null) by = valueLeftOutBy(entity, f);
                 if (by != null) out.putIfAbsent(columnOf(f), by);
             } else if (target.getMetaInfo().hasMetaAnnotation("embeddable")) {
+                by = valueLeftOutBy(entity, f);
                 for (ValuePart part : partsOf(target)) {
                     String partBy = by;
+                    Entity holder = target;
                     // A mark on a value inside the value leaves out every column of that one.
-                    for (Field inside : part.through) if (partBy == null) partBy = leftOutBy(inside);
-                    if (partBy == null) partBy = leftOutBy(part.field);
+                    for (Field inside : part.through) {
+                        if (partBy == null) partBy = valueLeftOutBy(holder, inside);
+                        holder = entityOf(inside);
+                    }
+                    if (partBy == null) partBy = valueLeftOutBy(holder, part.field);
                     if (partBy != null) out.putIfAbsent(embeddedColumn(f, part), partBy);
                 }
             } else if (isTable(target)) {

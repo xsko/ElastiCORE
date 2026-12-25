@@ -61,6 +61,11 @@ public class MyBatisMapperMemberRules implements CodeRules {
         return inside && MembersByKey.names(entity, e.getName()) ? null : carried;
     }
 
+    /** Whether the layered service writes the row, or the rows, the DTO's field carries with the root that holds them. */
+    public static boolean writesMember(EntitySpec e, FieldSpec f) {
+        return (f.isList() ? member(e, f) : embedded(e, f)) != null;
+    }
+
     /** One member inside the document is changed where it stands, as the domain rules change theirs - not made anew. */
     @Rule(value = "mongo-mapper-member-one-marks", target = "mapper", order = 6)
     void markTheOneInside(EntitySpec e) {

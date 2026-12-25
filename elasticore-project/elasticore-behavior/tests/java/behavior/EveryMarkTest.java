@@ -336,6 +336,61 @@ class EveryMarkTest extends Behavior {
         }
     }
 
+    @Test
+    @DisplayName(
+            "GET /schema/info and the OpenAPI document say of each field, in each place, what the application does with it")
+    void theDocuments() {
+        List<String> wrong = new ArrayList<>();
+        JsonNode info = get(VISITOR, "/shop/veil/schema/info").is(200).at("fields");
+        for (String field : FIELDS) said(wrong, "/schema/info", new Place(false), field, info.path(field));
+        JsonNode schemas = documented();
+        List<Place> places = List.of(
+                new Place(false),
+                new Place(WHOLE, "pane"),
+                new Place(WHOLE, "shade"),
+                new Place(false, "lines", 0),
+                new Place(WHOLE, "lines", 0, "pane"));
+        for (Place place : places) {
+            JsonNode schema = schemas.path("VeilDTO");
+            for (Object p : place.path())
+                if (p instanceof String name)
+                    schema = heldIn(schemas, schema.path("properties").path(name));
+            assertThat(schema.path("properties").isEmpty())
+                    .as(place + " in " + schemas)
+                    .isFalse();
+            for (String field : FIELDS)
+                said(
+                        wrong,
+                        "the OpenAPI document",
+                        place,
+                        field,
+                        schema.path("properties").path(inJson(field)));
+        }
+        assertThat(wrong).isEmpty();
+    }
+
+    /** The schema a property refers to: as it is, in a list, or beside a null. */
+    private static JsonNode heldIn(JsonNode schemas, JsonNode property) {
+        for (JsonNode ref : property.findValues("$ref")) {
+            return schemas.path(ref.asText().substring(ref.asText().lastIndexOf('/') + 1));
+        }
+        return property;
+    }
+
+    /** What a request may set, in a create or an update, and no answer shows is write-only; the other way round, read-only. */
+    private static void said(List<String> wrong, String by, Place place, String field, JsonNode property) {
+        Says says = says(field, place.whole());
+        boolean set = says.created() || says.updated();
+        boolean shown = says.shown() != Shown.NEVER;
+        String expected = set ? shown ? "a field" : "writeOnly" : shown ? "readOnly" : "nothing";
+        String got = property.isMissingNode()
+                ? "nothing"
+                : property.path("readOnly").asBoolean()
+                        ? "readOnly"
+                        : property.path("writeOnly").asBoolean() ? "writeOnly" : "a field";
+        if (!expected.equals(got)) wrong.add(by + " says of " + place + " " + field + ": " + got + ", not " + expected);
+    }
+
     /** Whether the DTO of the combination holds a value object as itself: everywhere but in layered JPA. */
     static final boolean WHOLE = !(LAYERED && "jpa".equals(STORE));
 

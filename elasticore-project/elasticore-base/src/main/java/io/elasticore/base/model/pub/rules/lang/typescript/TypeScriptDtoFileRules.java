@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.rules.lang.typescript;
 
 import io.elasticore.base.model.pub.rules.base.DtoBaseRules;
+import io.elasticore.base.model.pub.rules.base.FieldAccess;
 import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.CodeRules;
@@ -166,9 +167,8 @@ public class TypeScriptDtoFileRules implements CodeRules {
         // reading the reply was promised a field that is never there. Nor
         // is one a create does not read (@view) for a page that makes one.
         for (FieldSpec f : e.ownFields()) {
-            if (f.hasDslAny("writeonly", "nooutput", "password")
-                    || !JsonViews.in(JsonViews.READ, f)
-                    || !JsonViews.in(JsonViews.CREATE, f)) c.field(f).optional();
+            if (!FieldAccess.shown(f) || !JsonViews.in(JsonViews.CREATE, f))
+                c.field(f).optional();
         }
 
         // Render first: what the file imports is what it ended up mentioning,
@@ -245,6 +245,8 @@ public class TypeScriptDtoFileRules implements CodeRules {
          .varLine("metaList", "/** Each field's label and limits, as the DSL declares them. */")
          .varLine("metaList", "export const %sFields = {", base);
         for (FieldSpec f : shown) {
+            // In no request and in no answer: nothing for a screen.
+            if (FieldFacts.nowhere(f)) continue;
             StringBuilder m = new StringBuilder();
             m.append("label: ").append(RuleText.quote(FieldFacts.label(f)));
             // @label(en="Unit cost"): the label in the other languages the DSL gives it.
@@ -254,6 +256,8 @@ public class TypeScriptDtoFileRules implements CodeRules {
             if (FieldFacts.html(f)) m.append(", html: true");
             // A read-only field is asked for nothing else: FieldFacts says none of the rest of it.
             if (FieldFacts.readOnly(f)) m.append(", readOnly: true");
+            if (FieldFacts.writeOnly(f)) m.append(", writeOnly: true");
+            if (FieldFacts.version(f)) m.append(", version: true");
             if (FieldFacts.required(f)) m.append(", required: true");
             Integer maxLength = FieldFacts.maxLength(f);
             if (maxLength != null) m.append(", maxLength: ").append(maxLength);
@@ -321,7 +325,17 @@ public class TypeScriptDtoFileRules implements CodeRules {
                 continue;
             }
             // The same facts XxxFields states (FieldFacts), read-only fields skipped above.
-            if (FieldFacts.required(f)) {
+            if (FieldFacts.required(f) && f.isStringType() && f.hasDsl("notblank")) {
+                // The server's @NotBlank refuses spaces alone too; beside a "!" a missing value is @NotNull's.
+                String blank = String.format("%s != null && String(%s).trim() === ''", v, v);
+                String message = RuleText.quote(label + " is required");
+                if (f.required()) checks.add(String.format("!partial && %s == null", v), message, "NotNull", "{}");
+                checks.add(
+                        f.required() ? blank : String.format("(!partial && %s == null) || (%s)", v, blank),
+                        message,
+                        "NotBlank",
+                        "{}");
+            } else if (FieldFacts.required(f)) {
                 // Only a string can be empty; comparing anything else with '' does not compile.
                 checks.add(
                         f.isStringType()

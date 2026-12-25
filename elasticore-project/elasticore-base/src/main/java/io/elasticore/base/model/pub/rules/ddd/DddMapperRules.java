@@ -458,6 +458,11 @@ public class DddMapperRules implements CodeRules {
         return member != null && owns(e, f.name(), member[1]) ? member : null;
     }
 
+    /** Whether the domain rules write the row, or the rows, the DTO's field carries with the root that holds them. */
+    public static boolean writesMember(EntitySpec e, FieldSpec f) {
+        return (f.isList() ? listMember(e, f) : singleMember(e, f)) != null;
+    }
+
     /** The same for a member the DTO's single field carries, in whichever way the entity holds it. */
     private static String[] memberNamed(EntitySpec e, FieldSpec f) {
         String[] carried = carriedEntity(e, f);
@@ -477,7 +482,7 @@ public class DddMapperRules implements CodeRules {
      * <p>Over MyBatis the last is the root's alone: the adapter stores what a member holds as one by its key, not its
      * row. And what a member says of a row the root holds as one is that row (rootHoldsOne), not one of its own.
      */
-    static boolean owns(EntitySpec e, String relation, String member) {
+    public static boolean owns(EntitySpec e, String relation, String member) {
         if (member.equals(e.ownAggregate())) return false;
         for (FieldSpec own : e.allFields()) {
             if (!own.name().equals(relation)) continue;

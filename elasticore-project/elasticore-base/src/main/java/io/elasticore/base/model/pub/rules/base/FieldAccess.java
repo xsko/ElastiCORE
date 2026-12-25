@@ -1,11 +1,18 @@
 package io.elasticore.base.model.pub.rules.base;
 
 import io.elasticore.base.model.core.Annotation;
+import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
+import io.elasticore.base.model.pub.rules.ddd.DddMapperRules;
+import io.elasticore.base.model.pub.rules.mongo.MongoDocs;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperMemberRules;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
+import io.elasticore.base.model.pub.rules.verify.SpecFactory;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +38,10 @@ import java.util.regex.Pattern;
  * is masked in an answer, what an update keeps ({@link MaskedFields}) and what the DTO of another row writes through a
  * {@code @ref} ({@link WriteGuardRules}) are read off these two. The create and update views are not among them: a request
  * is read by its view (JsonViews), and a value object the DTO holds itself is sent whole.
+ *
+ * <p>What the documents say of a DTO's field - the OpenAPI document, GET /schema/info, the TypeScript client, the
+ * semantic model - is {@link #shown} and {@link #setBy}: the marks, and beside them what the generated code does with
+ * the value a request sends for the field. A document that has a rule of its own says something else than the next one.
  */
 public final class FieldAccess {
 
@@ -54,12 +65,16 @@ public final class FieldAccess {
 
     /** {@code views}: the ones the field is in, null for every view (JsonViews.of). */
     static FieldAccess of(FieldSpec f, Set<String> views) {
+        return of(f, inAValue(f), views);
+    }
+
+    private static FieldAccess of(FieldSpec f, boolean inAValue, Set<String> views) {
         boolean ignored = f.hasDslAny("jsonignore", "ignore");
         boolean shown = !ignored
                 && !f.hasDslAny("writeonly", "nooutput", "password")
                 && (views == null || views.contains(JsonViews.READ));
         boolean set = !ignored && !f.hasDslAny("readonly", "noinput");
-        for (String line : nativeLines(f)) {
+        for (String line : nativeLines(f, inAValue)) {
             Map<String, String> says = arguments(line);
             if (says == null) continue;
             String access = String.valueOf(says.get("access"));
@@ -127,8 +142,16 @@ public final class FieldAccess {
 
     /** What the DSL hands on as it is to the class the JSON is of: the DTO, or a value object a DTO holds itself. */
     private static List<String> nativeLines(FieldSpec f) {
+        return nativeLines(f, inAValue(f));
+    }
+
+    private static boolean inAValue(FieldSpec f) {
+        return f.entity() != null && f.entity().hasMeta("embeddable");
+    }
+
+    private static List<String> nativeLines(FieldSpec f, boolean inAValue) {
         List<String> lines = new ArrayList<String>(f.dtoNativeAnnotationLines());
-        if (f.entity() != null && f.entity().hasMeta("embeddable")) lines.addAll(f.nativeAnnotationLines());
+        if (inAValue) lines.addAll(f.nativeAnnotationLines());
         return lines;
     }
 
@@ -197,5 +220,111 @@ public final class FieldAccess {
     /** The same of a field a request names a row by, which it says whatever the marks do. */
     FieldAccess named() {
         return new FieldAccess(shown, true);
+    }
+
+    // ---- what the documents say ------------------------------------------------------------------
+
+    /**
+     * Whether an answer may show the field of an entity, masked or as it is; {@code inAValue}: the entity is a value
+     * object, {@code views} as for {@link #of}.
+     */
+    public static boolean shown(Field f, boolean inAValue, Set<String> views) {
+        return of(new EntitySpec(f.getName()).specOf(f), inAValue, views).shown;
+    }
+
+    /** Whether an answer may show the DTO's field, masked or as it is. */
+    public static boolean shown(FieldSpec f) {
+        return of(f, null).shown && JsonViews.in(JsonViews.READ, f);
+    }
+
+    /**
+     * Whether the request of a create (JsonViews.CREATE) or of an update (JsonViews.UPDATE) may set the DTO's field. Not
+     * one its marks or its view keep out of the request; not what the persistence layer, the lifecycle or the model
+     * sets; and not what the mapper takes from no request: a row the holder does not write, a value read through a
+     * relation where it is no way to write it.
+     *
+     * <p>Not whether a stored value may still change: that is the column's (&#64;updatable) or the root's.
+     */
+    public static boolean setBy(String view, FieldSpec f) {
+        if (!of(f, null).set || !JsonViews.in(view, f) || f.hasDslAny("formula")) return false;
+        EntitySpec e = f.entity();
+        if (e == null) return !f.systemManaged();
+        // The mapper goes by the entity's field: a DTO that declares it again takes no mark away.
+        FieldSpec own = MapperBaseRules.entityField(e, f.name());
+        if (setByTheApplication(e, f) || (own != null && setByTheApplication(e, own))) return false;
+        String ref = f.dslValue("ref");
+        if (ref != null && ref.indexOf('.') >= 0) return throughARelation(view, e, f, own);
+        // A path without a relation names nothing the mapper copies.
+        if (ref != null && own == null && e.knowsEntityFields()) return false;
+        return !WriteGuardRules.setByTheServer(e, f) && (f.isBaseType() || ofItsOwn(e, f, own));
+    }
+
+    /**
+     * Whether the field is the version a request sends back as it read it: no value of the caller's, and none to leave
+     * out of the request either.
+     */
+    public static boolean version(FieldSpec f) {
+        EntitySpec e = f.entity();
+        FieldSpec own = e == null ? null : MapperBaseRules.entityField(e, f.name());
+        return (f.version() || (own != null && own.version())) && of(f, null).set && JsonViews.in(JsonViews.UPDATE, f);
+    }
+
+    /** What the persistence layer, the lifecycle and the domain model write: a request's value for it is not taken. */
+    private static boolean setByTheApplication(EntitySpec e, FieldSpec f) {
+        if (f.systemManaged() || WriteGuardRules.serverSet(f) || ServiceStateRules.lifecycleField(e, f)) return true;
+        if (DddBehaviorRules.splits(e) && DddBehaviorRules.guarded(f)) return true;
+        return SpecFactory.domainModel() && DddBehaviorRules.derived(f);
+    }
+
+    /** A field read through a relation: @ref(maker.makerId) names the row, @ref(maker.name) is a value of it. */
+    private static boolean throughARelation(String view, EntitySpec e, FieldSpec f, FieldSpec own) {
+        String name = MapperBaseRules.refRelation(e, f, false);
+        if (name == null) return own != null;
+        if (SearchDtoBaseRules.flattensAReferenceById(e, f) || MapperBaseRules.hasCascade(e, name)) return false;
+        FieldSpec relation = MapperBaseRules.entityField(e, name);
+        String type = relation == null ? e.typeOfField(name) : relation.coreItemType();
+        boolean member = SpecFactory.domainModel()
+                && type != null
+                && e.isKnownEntity(type)
+                && e.sameAggregate(type)
+                && DddMapperRules.owns(e, name, type);
+        String key = type == null ? null : e.pkFieldOf(type);
+        if (key == null) key = MapperBaseRules.globalPkOf(type);
+        String ref = f.dslValue("ref");
+        if (key != null && ref.trim().equals(ref.substring(0, ref.indexOf('.')) + "." + key)) {
+            // The row the root holds as its own is written, not pointed at.
+            return !member
+                    && (relation == null || JpaEntityAnnotationRules.inverseOneToOne(e, relation) == null)
+                    && !WriteGuardRules.setByTheServer(e, f)
+                    && !WriteGuardRules.keyOfAServersRelation(e, f);
+        }
+        if (member) return true;
+        // A value of the row the relation points at. Layered JPA alone writes it there, when the row is read: an
+        // update.
+        Entity row = ServiceAccessRules.refEntity(e, f);
+        return JsonViews.UPDATE.equals(view)
+                && !SpecFactory.domainModel()
+                && !MyBatisSql.applies(e)
+                && !MongoDocs.applies(e)
+                && row != null
+                && !ServiceAccessRules.guarded(row);
+    }
+
+    /** Whether what the field holds is written with the row: a value, or a row that is the holder's own. */
+    private static boolean ofItsOwn(EntitySpec e, FieldSpec f, FieldSpec own) {
+        String[] row = f.isList() ? DddMapperRules.listedEntity(e, f) : DddMapperRules.carriedEntity(e, f);
+        String type = row != null ? row[1] : own != null && own.isEntityRef() ? own.coreItemType() : null;
+        if (type == null) return !f.hasDsl("autoRelation");
+        if (MapperBaseRules.embeddable(e, type)) return true;
+        if (row == null || own == null || ServiceAccessRules.nestedNotWritten(e, f)) return false;
+        if (SpecFactory.domainModel()) return DddMapperRules.writesMember(e, f);
+        if (MyBatisSql.applies(e) || MongoDocs.applies(e)) return MyBatisMapperMemberRules.writesMember(e, f);
+        // Layered JPA: a list is written by the rows it holds. One row, whose DTO the entity's field names, is pointed
+        // at
+        // by the key sent in it, or saved with the holder by a cascade - not past the checks of its own service.
+        Entity entity = ServiceAccessRules.entityNamed(type);
+        return !f.isList()
+                && own.hasDsl("dtype")
+                && (!ServiceAccessRules.cascades(own) || entity == null || !ServiceAccessRules.guarded(entity));
     }
 }

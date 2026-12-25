@@ -1500,7 +1500,7 @@ public class MapperBaseRules implements CodeRules {
     }
 
     // The entity's field of that name - the entity's own fields only, as 2.x looks it up - or null.
-    private static FieldSpec entityField(EntitySpec e, String name) {
+    static FieldSpec entityField(EntitySpec e, String name) {
         for (FieldSpec own : e.allFields()) {
             if (own.name().equals(name)) return own;
         }
@@ -1592,7 +1592,7 @@ public class MapperBaseRules implements CodeRules {
         return code.compatible() ? null : value;
     }
 
-    private static boolean hasCascade(EntitySpec e, String fieldName) {
+    static boolean hasCascade(EntitySpec e, String fieldName) {
         for (FieldSpec f : e.ownFields()) {
             if (f.name().equals(fieldName)) return f.hasDsl("cascade");
         }

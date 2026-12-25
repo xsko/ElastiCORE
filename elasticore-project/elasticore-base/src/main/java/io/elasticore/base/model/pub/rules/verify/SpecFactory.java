@@ -4541,7 +4541,7 @@ public final class SpecFactory {
      * (issue 484).
      */
     public enum EmbeddedDtos {
-        /** Left out, without a word: a client of a server that holds the value as its class (MyBatis, MongoDB). */
+        /** Left out, without a word: over MyBatis and MongoDB, whose DTOs hold the value as its class. */
         LEFT_OUT,
         /**
          * As 2.x: an entity's own DTO holds it as that DTO, documented read-only, and the mapper copies it toward the

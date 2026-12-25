@@ -106,12 +106,12 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
      * @snapshot, a @compute. No request writes one, split or not: on an
      * @editable entity a client could otherwise send the price it pays.
      */
-    static boolean derived(FieldSpec f) {
+    public static boolean derived(FieldSpec f) {
         return f.hasDslAny("statefield", "snapshot", "compute") && !f.isList();
     }
 
     /** Whether a field is changed only through the entity's behaviour. */
-    static boolean guarded(FieldSpec f) {
+    public static boolean guarded(FieldSpec f) {
         // A lifecycle's state, the time it entered one (@stamp), a value taken
         // from what it refers to and a computed one are the entity's to set,
         // exactly as @behavior says.

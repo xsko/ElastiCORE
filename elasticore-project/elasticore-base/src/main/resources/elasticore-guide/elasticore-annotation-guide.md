@@ -1179,8 +1179,8 @@ lastModifiedBy: string(20) @jpa:org.springframework.data.annotation.LastModified
 ```
 
 In v3 bundles, the mapper does not write these four fields and `@jpa:Version` from the DTO to the entity, and the DTO's `@NotNull` is
-dropped too (`jpa-write-guard`). They still go out in the response. To also mark them read-only in the DTO and OpenAPI, add
-`@readonly` (§2.2 `@readonly / @noinput`):
+dropped too (`jpa-write-guard`). They still go out in the response. The OpenAPI document calls the four read-only, and says of the
+version that an update sends it back as it was read. To leave them out of what a request is read into as well, add `@readonly` (§2.2):
 
 ```yaml
 createdBy: string(20) @jpa:org.springframework.data.annotation.CreatedBy @readonly
@@ -1842,7 +1842,7 @@ fields:
 - A DTO field declared over the entity's, a relation's nested DTO and its key (`teamTeamId`) follow the `@view` of the entity's field, unless they say their own
 - The key and the version (`@jpa:Version`) are read by an update whatever they say, since it finds and checks the row by them: `@view(read)` is right for both
 - On a field of a value object (`@embeddable`) with `@jsonview` only `read` counts where the DTO holds the value itself (ddd, hexagonal, MyBatis, MongoDB): it is sent whole. Its DTO, in layered JPA (`AddressDTO`) or where a `@dtype` names one, follows all three. A part no answer shows keeps its stored value when an update leaves it out (`@writeonly` too, see `@embeddable`), and so does one of such a DTO an update does not read
-- The TypeScript client and `GET /schema/info` (`schemaInfo: model`) say the same: a field no request reads is `readOnly`, and one a create does not read is not `required`
+- The TypeScript client and `GET /schema/info` (`schemaInfo: model`) say the same: a field no request reads is `readOnly`, one no answer shows is `writeOnly`, and one a create does not read is not `required`
 
 ### Automatic inference rules (@jsonview(auto))
 

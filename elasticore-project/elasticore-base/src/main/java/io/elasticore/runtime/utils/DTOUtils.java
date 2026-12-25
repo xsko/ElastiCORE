@@ -58,10 +58,24 @@ public class DTOUtils {
         }
     }
 
+    /** Whether the JSON never has the field: @JsonIgnore, or @Schema(hidden = true) for one nothing writes or shows. */
+    private static boolean isInNoJson(Field field) {
+        return isTrue(field, "com.fasterxml.jackson.annotation.JsonIgnore", "value")
+                || isTrue(field, "io.swagger.v3.oas.annotations.media.Schema", "hidden");
+    }
+
+    private static boolean isTrue(Field field, String annotationName, String attribute) {
+        try {
+            Class clazz = Class.forName(annotationName);
+            return Boolean.TRUE.equals(invokeMethod(clazz, attribute, field.getAnnotation(clazz)));
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
 
     /**
      * The declared shape of a DTO, as the generated /schema/info endpoint
-     * reports it.
+     * reports it. A field no JSON of the DTO has is not in it.
      *
      * Declared with a type variable - not a raw {@code Class}, and not a
      * wildcard. All three erase to the same signature, so each is binary and
@@ -84,6 +98,7 @@ public class DTOUtils {
         Field[] fields = dtoClass.getDeclaredFields();
 
         for (Field field : fields) {
+            if (isInNoJson(field)) continue;
             Map<String, Object> fieldMetadata = new LinkedHashMap<>();
             fieldMetadata.put("type", field.getType().getSimpleName());
 

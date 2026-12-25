@@ -3,10 +3,10 @@ package io.elasticore.base.model.pub.rules;
 import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.core.LabelTranslations;
 import io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter;
+import io.elasticore.base.model.pub.rules.base.DtoDefaults;
+import io.elasticore.base.model.pub.rules.base.FieldAccess;
 import io.elasticore.base.model.pub.rules.base.HtmlRules;
 import io.elasticore.base.model.pub.rules.base.JsonViews;
-import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
-import io.elasticore.base.model.pub.rules.ddd.DddStateRules;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -49,30 +49,40 @@ public final class FieldFacts {
 
     // ---- what a request may write -----------------------------------------------
 
-    /** What a request may write: not shown-only, not derived, not the persistence layer's. */
+    /** What a request may write, a create or an update: FieldAccess.setBy, which every document asks. */
     public static boolean writable(FieldSpec f) {
-        if (f.hasDslAny("readonly", "noinput", "behavior", "statefield", "snapshot", "compute", "formula"))
-            return false;
-        if (f.dslValue("ref") != null || f.systemManaged()) return false;
-        // What neither a create nor an update reads: @view(read).
-        if (!JsonViews.in(JsonViews.CREATE, f) && !JsonViews.in(JsonViews.UPDATE, f)) return false;
-        // The state and a stamp of a lifecycle a layered CoreService writes (issue 320).
-        if (io.elasticore.base.model.pub.rules.base.ServiceStateRules.lifecycleField(f.entity(), f)) return false;
-        // A stamp is the lifecycle's to write - where there is one to write it (a split root).
-        return !(f.hasDsl(DddStateRules.STAMP) && DddBehaviorRules.splits(f.entity()));
+        return FieldAccess.setBy(JsonViews.CREATE, f) || FieldAccess.setBy(JsonViews.UPDATE, f);
     }
 
-    /** What no request writes: the opposite of {@link #writable}. */
+    /** What an answer shows and no request writes. */
     public static boolean readOnly(FieldSpec f) {
-        return !writable(f);
+        return !writable(f) && !version(f);
+    }
+
+    /** What a request writes and no answer shows: @writeonly, @password, @view without read. */
+    public static boolean writeOnly(FieldSpec f) {
+        return writable(f) && !FieldAccess.shown(f);
+    }
+
+    /** The version an update sends back as it was read (@jpa:Version): the caller's to return, not to change. */
+    public static boolean version(FieldSpec f) {
+        return FieldAccess.version(f);
+    }
+
+    /** Whether the field is in no request and in no answer: nothing to tell a screen about. */
+    public static boolean nowhere(FieldSpec f) {
+        return readOnly(f) && !FieldAccess.shown(f);
     }
 
     /**
-     * Whether a request must carry the field: a writable field the DSL marks required ("!"). Not one a create does not
-     * read (@view(update,read)): the server asks no create for it either.
+     * Whether a create must carry the field: one it may set that the DSL marks required ("!", @notblank). Not one with
+     * a @default somebody gives the row, and not one a create does not read (@view(update,read)): the server asks no
+     * create for either.
      */
     public static boolean required(FieldSpec f) {
-        return writable(f) && f.required() && JsonViews.in(JsonViews.CREATE, f);
+        return f.schemaRequired()
+                && FieldAccess.setBy(JsonViews.CREATE, f)
+                && (f.entity() == null || !DtoDefaults.given(f.entity(), f));
     }
 
     /** The most characters a writable text may hold, or null: string(30), @length(max=30). */

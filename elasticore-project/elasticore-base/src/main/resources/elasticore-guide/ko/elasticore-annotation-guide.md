@@ -1179,8 +1179,8 @@ lastModifiedBy: string(20) @jpa:org.springframework.data.annotation.LastModified
 ```
 
 v3 번들에서는 이 네 필드와 `@jpa:Version` 을 매퍼가 DTO 에서 엔티티로 쓰지 않고, DTO 의 `@NotNull` 도
-빠집니다 (`jpa-write-guard`). 응답에는 그대로 나갑니다. DTO 와 OpenAPI 에도 읽기 전용으로 적으려면
-`@readonly` 를 함께 붙입니다 (§2.2 `@readonly / @noinput`):
+빠집니다 (`jpa-write-guard`). 응답에는 그대로 나갑니다. OpenAPI 문서에는 네 필드가 읽기 전용으로, 버전은 수정이 읽은 그대로
+돌려보내는 값으로 적힙니다. 요청에서 아예 읽지 않게 하려면 `@readonly` 를 함께 붙입니다 (§2.2):
 
 ```yaml
 createdBy: string(20) @jpa:org.springframework.data.annotation.CreatedBy @readonly
@@ -1842,7 +1842,7 @@ fields:
 - Entity 필드를 다시 선언한 DTO 필드, 관계의 중첩 DTO와 그 키(`teamTeamId`)는 따로 쓰지 않으면 Entity 필드의 `@view`를 따름
 - 키와 버전(`@jpa:Version`)은 `@view`와 상관없이 수정이 읽음. 수정할 행을 찾고 확인하는 값이기 때문이며, 둘 다 `@view(read)`로 쓰면 됨
 - `@jsonview`를 쓴 값 객체(`@embeddable`)를 DTO가 그대로 담는 곳(ddd, hexagonal, MyBatis, MongoDB)에서는 그 필드의 `read`만 의미가 있음(값 객체는 통째로 보내므로). 값 객체의 DTO(레이어드 JPA의 `AddressDTO`, 또는 `@dtype`으로 지정한 것)는 셋 모두를 따름. 응답에 나오지 않는 필드(`@writeonly` 포함, `@embeddable` 항목 참고)를 수정 요청이 빠뜨리면 저장된 값을 유지하고, 그런 DTO에서 수정이 읽지 않는 필드도 같음
-- TypeScript 클라이언트와 `GET /schema/info`(`schemaInfo: model`)도 같게 알려 줌: 어떤 요청도 읽지 않는 필드는 `readOnly`이고, 생성이 읽지 않는 필드는 `required`가 아님
+- TypeScript 클라이언트와 `GET /schema/info`(`schemaInfo: model`)도 같게 알려 줌: 어떤 요청도 읽지 않는 필드는 `readOnly`, 응답에 나오지 않는 필드는 `writeOnly`이고, 생성이 읽지 않는 필드는 `required`가 아님
 
 ### 자동 추론 규칙 (@jsonview(auto))
 

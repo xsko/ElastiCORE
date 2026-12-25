@@ -533,7 +533,7 @@ public class ServiceAccessRules implements CodeRules {
         return found;
     }
 
-    private static io.elasticore.base.model.entity.Entity entityNamed(String name) {
+    static io.elasticore.base.model.entity.Entity entityNamed(String name) {
         try {
             io.elasticore.base.ECoreModelContext context =
                     io.elasticore.base.model.core.BaseECoreModelContext.getContext();

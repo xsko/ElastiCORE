@@ -128,6 +128,21 @@ abstract class Behavior {
         return send(caller, "PUT", path, body);
     }
 
+    /** The schemas of the OpenAPI document the application serves, by name. */
+    JsonNode documented() {
+        try {
+            MockHttpServletResponse response = mvc.perform(MockMvcRequestBuilders.get("/v3/api-docs"))
+                    .andReturn()
+                    .getResponse();
+            assertThat(response.getStatus()).isEqualTo(200);
+            return json.readTree(response.getContentAsString(StandardCharsets.UTF_8))
+                    .path("components")
+                    .path("schemas");
+        } catch (Exception e) {
+            throw new AssertionError("the OpenAPI document did not answer: " + e, e);
+        }
+    }
+
     /** A GraphQL query's {@code data}; an error in the answer fails the test. */
     JsonNode graphQl(Caller caller, String query) {
         MockHttpServletRequestBuilder request = MockMvcRequestBuilders.post("/graphql")

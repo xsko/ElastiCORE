@@ -78,13 +78,7 @@ public class FieldFactsTest {
         String[] lines = {
             "string(30) @readonly",
             "string(30) @noinput",
-            "string(30) @behavior",
-            "string(30) @statefield",
-            "string(30) @snapshot",
-            "string(30) @compute",
             "string(30) @formula(upper(name))",
-            "string(30) @ref(customer.name)",
-            "long @jpa:Version",
             "string(30) @jpa:org.springframework.data.annotation.CreatedBy"
         };
         for (String line : lines) {
@@ -92,6 +86,49 @@ public class FieldFactsTest {
             assertFalse(FieldFacts.writable(f), line);
             assertTrue(FieldFacts.readOnly(f), line);
         }
+    }
+
+    @Test
+    public void aValueOfAnotherRowIsReadOnly() {
+        EntitySpec item = item().addField(loader.parse("customer", "Customer @ManyToOne"))
+                .addField(loader.parse("customerName", "string(30) @ref(customer.name)"));
+        FieldSpec name = item.fields().get(1);
+        assertFalse(FieldFacts.writable(name));
+        assertTrue(FieldFacts.readOnly(name));
+    }
+
+    /** The domain rule sets write them; a layered service stores what a request sends. */
+    @Test
+    public void whatTheDomainModelWritesIsWritableWithoutOne() {
+        for (String mark : new String[] {"@behavior", "@statefield", "@snapshot", "@compute"}) {
+            assertTrue(FieldFacts.writable(field("x", "string(30) " + mark)), mark);
+        }
+    }
+
+    @Test
+    public void theVersionIsSentBackAndNeitherWrittenNorReadOnly() {
+        FieldSpec version = field("version", "long @jpa:Version");
+        assertTrue(FieldFacts.version(version));
+        assertFalse(FieldFacts.writable(version));
+        assertFalse(FieldFacts.readOnly(version));
+        assertFalse(FieldFacts.version(field("version", "long")));
+        // Kept out of the request, it is nothing to send back.
+        FieldSpec shown = field("version", "long @jpa:Version @readonly");
+        assertFalse(FieldFacts.version(shown));
+        assertTrue(FieldFacts.readOnly(shown));
+    }
+
+    @Test
+    public void whatNoAnswerShowsIsWriteOnlyOrNowhere() {
+        for (String mark : new String[] {"@writeonly", "@nooutput", "@password"}) {
+            assertTrue(FieldFacts.writeOnly(field("x", "string(100) " + mark)), mark);
+            assertFalse(FieldFacts.nowhere(field("x", "string(100) " + mark)), mark);
+            assertTrue(FieldFacts.nowhere(field("x", "string(100) @readonly " + mark)), mark);
+            assertFalse(FieldFacts.writeOnly(field("x", "string(100) @readonly " + mark)), mark);
+        }
+        assertTrue(FieldFacts.nowhere(field("x", "string(30) @jsonignore")));
+        assertFalse(FieldFacts.nowhere(field("x", "string(30)")));
+        assertFalse(FieldFacts.writeOnly(field("x", "string(30)")));
     }
 
     /** A stamp is the lifecycle's to write only where a split root has one to write it. */
@@ -117,6 +154,9 @@ public class FieldFactsTest {
         assertFalse(FieldFacts.required(field("name", "string(30)")));
         // A field no request writes is not asked of one.
         assertFalse(FieldFacts.required(field("name", "string(30)! @readonly")));
+        // @notblank refuses a missing value too; a @default is given in its place.
+        assertTrue(FieldFacts.required(field("name", "string(30) @notblank")));
+        assertFalse(FieldFacts.required(field("name", "string(30)! @default(\"n\")")));
     }
 
     @Test

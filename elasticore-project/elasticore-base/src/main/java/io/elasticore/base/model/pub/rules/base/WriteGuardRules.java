@@ -154,7 +154,7 @@ public class WriteGuardRules implements CodeRules {
     }
 
     /** Whether the DTO's field is the key of a relation the server sets. */
-    private static boolean keyOfAServersRelation(EntitySpec e, FieldSpec f) {
+    static boolean keyOfAServersRelation(EntitySpec e, FieldSpec f) {
         String relation = f.dslValue("idof") != null ? f.dslValue("idof") : MapperBaseRules.refRelation(e, f, false);
         for (FieldSpec r : e.allFields()) {
             if (!r.name().equals(relation) || r.isBaseType() || r.isList()) continue;

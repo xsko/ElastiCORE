@@ -81,6 +81,12 @@ public final class DtoDefaults {
         return giver == Giver.ENTITY || giver == Giver.MAPPER;
     }
 
+    /** Whether a create need not send the field for its row to have a value: it has a @default somebody gives. */
+    public static boolean given(EntitySpec e, FieldSpec f) {
+        Giver giver = giver(e, f, false);
+        return giver == Giver.DTO || giver == Giver.ENTITY || giver == Giver.MAPPER;
+    }
+
     private static Giver giver(EntitySpec e, FieldSpec f, boolean compatible) {
         String value = valueOf(e, f, compatible);
         if (value == null) return Giver.NOBODY;

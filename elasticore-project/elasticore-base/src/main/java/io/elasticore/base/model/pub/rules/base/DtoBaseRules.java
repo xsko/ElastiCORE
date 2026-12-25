@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.base;
 import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.FieldFacts;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
@@ -189,6 +190,20 @@ public class DtoBaseRules implements CodeRules {
         }
     }
 
+    /** What the OpenAPI document, which has no word for it, says of the version (@jpa:Version). */
+    private static final String VERSION =
+            " (an update sends it back as it was read; a row changed since then is refused)";
+
+    /**
+     * Whether the document calls the field required: what a create must carry, and what every answer has that no request
+     * sets. The 2.x-compatible output says it of every required field without a default, as 2.x does.
+     */
+    private boolean documentedAsRequired(EntitySpec e, FieldSpec f) {
+        if (ctx(e).compatible()) return f.schemaRequired() && !DtoDefaults.mayBeLeftOut(e, f, true);
+        if (FieldFacts.required(f)) return true;
+        return f.schemaRequired() && FieldFacts.readOnly(f) && !DtoDefaults.given(e, f);
+    }
+
     /** Mirrors the 2.x @Schema line including its irregular spacing. */
     @Rule(value = "dto-schema", target = "dto", order = 10)
     void schema(EntitySpec e, FieldSpec f) {
@@ -196,9 +211,7 @@ public class DtoBaseRules implements CodeRules {
         // the format is  "desc" <required><access> <example>)  and the empty
         // attributes leave their separators behind.
         // A create may leave out what has a default, '!' or not (dto-validation).
-        String req = f.schemaRequired() && !DtoDefaults.mayBeLeftOut(e, f, ctx(e).compatible())
-                ? ", requiredMode=Schema.RequiredMode.REQUIRED"
-                : "";
+        String req = documentedAsRequired(e, f) ? ", requiredMode=Schema.RequiredMode.REQUIRED" : "";
 
         // The comment block above the declaration says what the field calls
         // itself; the schema attribute below reads a different alias order,
@@ -225,11 +238,15 @@ public class DtoBaseRules implements CodeRules {
         // the server sets (@readonly / @noinput), in the clean output.
         // springdoc already reads READ_ONLY off @JsonProperty; the schema
         // annotation says it too, for a reader that looks at @Schema alone.
-        boolean readOnly = f.hasDsl("autoRelation")
-                || (!ctx(e).compatible()
-                        && f.hasDslAny("readonly", "noinput")
-                        && !MembersByKey.namesTheMember(ctx(e), e, f));
-        String access = readOnly ? ", accessMode = Schema.AccessMode.READ_ONLY" : "";
+        boolean readOnly = f.hasDsl("autoRelation");
+        String access = "";
+        if (!ctx(e).compatible()) {
+            // What the generated code takes from a request, and not the marks alone (FieldAccess).
+            readOnly = FieldFacts.readOnly(f) && !MembersByKey.namesTheMember(ctx(e), e, f);
+            if (FieldFacts.nowhere(f)) access = ", hidden = true";
+            if (FieldFacts.version(f)) desc += VERSION;
+        }
+        if (readOnly && access.isEmpty()) access = ", accessMode = Schema.AccessMode.READ_ONLY";
 
         String line = String.format("@Schema(description = %s %s%s %s)",
                 RuleText.quote(desc), req, access, FieldDoc.exampleAttribute(e, f));
