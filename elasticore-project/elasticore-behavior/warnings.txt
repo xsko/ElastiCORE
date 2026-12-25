@@ -30,7 +30,9 @@ shop.yml: Ticket.member is left out
 
 # Every mark in every place (EveryMarkTest): of the views of a part of a value object read alone counts.
 veil.yml: a value object is sent and stored whole
-# A value a row has twice, with a list (ReferenceInValueTest).
+# An entity as the body of a port, and a value a row has twice, with a list (ReferenceInValueTest).
+duty.yml: shop.WardenMail.send sends Warden, the entity itself
+duty.yml: shop.WardenMail.form sends Warden, the entity itself
 duty.yml: Duty: watch.helpers is in the table
 # Values with a reference: ddd and hexagonal refuse a DTO of them and carry the value itself, layered JPA leaves them out.
 duty.yml: Stand has no @dto
