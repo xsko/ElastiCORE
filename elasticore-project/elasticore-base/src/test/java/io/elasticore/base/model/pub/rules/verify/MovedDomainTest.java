@@ -8,6 +8,7 @@ import io.elasticore.base.model.pub.rules.schema.DdlConfig;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -251,6 +252,8 @@ public class MovedDomainTest extends ModulesProject {
                 MEMBER.replace("      grade: Grade\n", "      grade: Grade\n      phone: string(20)\n"));
         log = run(project, 0, "core", "app", "web");
         File[] history = new File(project, "web/src/main/resources/db/shop/migration/h2").listFiles();
+        // The order of a listing is the file system's: by name on Windows, any on Linux.
+        if (history != null) Arrays.sort(history);
         assertEquals(2, history == null ? 0 : history.length, log);
         assertTrue(read(history[1]).contains("ALTER TABLE member ADD COLUMN phone"), log);
     }
