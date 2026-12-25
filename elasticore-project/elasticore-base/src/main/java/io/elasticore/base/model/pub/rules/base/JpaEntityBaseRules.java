@@ -723,10 +723,37 @@ public class JpaEntityBaseRules implements CodeRules {
         if (f.isList()) return;
         String type = f.coreItemType();
         if (e.isKnownEnum(type) && e.enumHasDb(type)) {
-            ctx(e).field(f).ensure(AnnoCode.of(JPA, "Convert")
-                    .valRaw("converter", "%s",
-                            ctx(e).syntax().classLiteral(
-                                    String.format("%s.EntityConverter", type))));
+            String moved = ctx(e).compatible() ? null : convertedElsewhere(e, type);
+            ctx(e).field(f)
+                    .ensure(AnnoCode.of(JPA, "Convert")
+                            .valRaw(
+                                    "converter",
+                                    "%s",
+                                    ctx(e).syntax()
+                                            .classLiteral(
+                                                    moved != null
+                                                            ? moved
+                                                            : String.format("%s.EntityConverter", type))));
+        }
+    }
+
+    /**
+     * The converter of an enumeration another domain declares with mapping: xml, which has it as a class of its own on
+     * its persistence side (OrmMapping.splitEnumConverter); null where it is the enumeration's EntityConverter.
+     */
+    private static String convertedElsewhere(EntitySpec e, String type) {
+        try {
+            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            io.elasticore.base.model.enums.EnumModel en =
+                    ctx == null ? null : ctx.findModelComponent(type, io.elasticore.base.model.enums.EnumModel.class);
+            if (en == null || en.getIdentity().getDomainId().equals(e.domainName())) return null;
+            io.elasticore.base.model.ECoreModel model =
+                    ctx.getDomain(en.getIdentity().getDomainId()).getModel();
+            return "xml".equalsIgnoreCase(model.getConfig("mapping", ""))
+                    ? QBaseRules.persistencePackage(model) + "." + type + "Converter"
+                    : null;
+        } catch (RuntimeException notLoaded) {
+            return null;
         }
     }
 

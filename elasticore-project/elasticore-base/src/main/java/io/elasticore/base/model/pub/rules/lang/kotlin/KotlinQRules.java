@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.lang.kotlin;
 
+import io.elasticore.base.model.pub.rules.base.QBaseRules;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.DomainSpec;
@@ -112,7 +113,7 @@ public class KotlinQRules implements CodeRules {
                 String prefix = d.qPackageOf(type);
                 qualifier = (prefix == null || prefix.isEmpty()) ? "" : String.format("%s.Q.", prefix);
             } else {
-                String pkg = foreignEntityPackage(type);
+                String pkg = QBaseRules.foreignQueryPackage(type, false);
                 if (pkg != null) qualifier = String.format("%s.Q.", pkg);
             }
             if (qualifier != null) {
@@ -151,21 +152,5 @@ public class KotlinQRules implements CodeRules {
             return classLiteral(String.format("%s.%s", prefix, type));
         }
         return classLiteral(type);
-    }
-
-    /** The entity package of a type another domain declares, as QBaseRules resolves it. */
-    private static String foreignEntityPackage(String typeName) {
-        if (typeName == null) return null;
-        try {
-            io.elasticore.base.ECoreModelContext ctx =
-                    io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            io.elasticore.base.model.entity.Entity entity = ctx == null ? null
-                    : ctx.findModelComponent(typeName, io.elasticore.base.model.entity.Entity.class);
-            if (entity == null) return null;
-            return ctx.getDomain(entity.getIdentity().getDomainId())
-                    .getModel().getNamespace("entity");
-        } catch (Throwable t) {
-            return null;
-        }
     }
 }

@@ -220,6 +220,95 @@ public class OtherDomainTypesTest {
         }
     }
 
+    /**
+     * A relation into another domain goes on in that domain's Q class: beside its entities, or on its persistence side
+     * where that domain - not this one - says mapping: xml.
+     */
+    @Test
+    public void aRelationGoesOnInTheOtherDomainsQ() throws Exception {
+        for (String language : new String[] {"java", "kotlin"}) {
+            boolean kotlin = "kotlin".equals(language);
+            for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+                for (String xml : new String[] {"", "common", "agency", "common,agency", "common+persistence"}) {
+                    File project = project("jpa", "");
+                    if (xml.contains("common")) setting(project, "common", "mapping: xml");
+                    if (xml.contains("agency")) setting(project, "agency", "mapping: xml");
+                    if (xml.endsWith("+persistence")) namespace(project, "common", "persistence: com.acme.common.db");
+                    generate(project, architecture, language);
+
+                    String at = language + "/" + architecture + "/xml: " + xml;
+                    Map<String, String> queries = new TreeMap<String, String>();
+                    List<File> written = new ArrayList<File>();
+                    collect(project, kotlin ? "Q.kt" : "Q.java", written);
+                    for (File q : written) {
+                        String text = new String(Files.readAllBytes(q.toPath()), StandardCharsets.UTF_8);
+                        java.util.regex.Matcher pkg = java.util.regex.Pattern.compile("(?m)^package ([\\w.]+)")
+                                .matcher(text);
+                        assertTrue(pkg.find(), at + "\n" + text);
+                        queries.put(pkg.group(1), text);
+                    }
+                    String common = !xml.contains("common")
+                            ? "com.acme.common.domain.model"
+                            : xml.endsWith("+persistence") ? "com.acme.common.db" : "com.acme.common.infra";
+                    String agency = xml.contains("agency") ? "com.acme.agency.infra" : "com.acme.agency.domain.model";
+                    assertEquals(
+                            new java.util.TreeSet<String>(java.util.Arrays.asList(common, agency)),
+                            queries.keySet(),
+                            at);
+                    String relation = kotlin
+                            ? "fun office(): " + common + ".Q.QOffice<T> = " + common + ".Q.QOffice(getOffice())"
+                            : "public final " + common + ".Q.$Office<T> office() {return new " + common
+                                    + ".Q.$Office(getOffice());}";
+                    assertTrue(queries.get(agency).contains(relation), at + "\n" + queries.get(agency));
+                }
+            }
+        }
+    }
+
+    /** mapping: xml takes an enumeration's converter to its domain's persistence side: an entity mapped by annotations names it there. */
+    @Test
+    public void anEnumOfADomainWithItsMappingInXml() throws Exception {
+        for (String language : new String[] {"java", "kotlin"}) {
+            String literal = "kotlin".equals(language) ? "::class" : ".class";
+            String ext = "kotlin".equals(language) ? ".kt" : ".java";
+            File project = project("jpa", "");
+            setting(project, "common", "mapping: xml");
+            generate(project, "layered", language);
+            String converter = found(project, "GradeConverter" + ext);
+            assertTrue(converter.contains("package com.acme.common.infra"), converter);
+            assertFalse(found(project, "Grade" + ext).contains("EntityConverter"), language);
+            String agent = found(project, "Agent" + ext);
+            assertTrue(
+                    agent.contains("@Convert(converter = com.acme.common.infra.GradeConverter" + literal + ")"), agent);
+            assertFalse(agent.contains("Grade.EntityConverter"), agent);
+
+            // In the enumeration where the domain that declares it is mapped by annotations.
+            File annotated = project("jpa", "");
+            generate(annotated, "layered", language);
+            assertTrue(
+                    found(annotated, "Agent" + ext)
+                            .contains("@Convert(converter = Grade.EntityConverter" + literal + ")"),
+                    found(annotated, "Agent" + ext));
+        }
+    }
+
+    /** One more line of a domain's config. */
+    private static void setting(File project, String domain, String line) throws IOException {
+        envLine(project, domain, "    j2ee: jakarta\n", line);
+    }
+
+    /** One more line of a domain's namespaces. */
+    private static void namespace(File project, String domain, String line) throws IOException {
+        envLine(project, domain, "  namespace:\n", line);
+    }
+
+    private static void envLine(File project, String domain, String after, String line) throws IOException {
+        Path env = new File(project, "src/main/resources/blueprint/" + domain + "/env.yml").toPath();
+        String text = new String(Files.readAllBytes(env), StandardCharsets.UTF_8);
+        assertTrue(text.contains(after), text);
+        Files.write(env, text.replace(after, after + "    " + line + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
     @Test
     public void aDomainWrittenBeforeTheNameIsReadAsTheSimpleName() throws Exception {
         String[][] combos = {

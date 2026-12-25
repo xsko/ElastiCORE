@@ -63,6 +63,8 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         for (FieldSpec f : e.fields()) {
             String type = f.coreItemType();
             if (type == null || f.isBaseType() || e.isKnownEntity(type) || !f.isEntityRef()) continue;
+            // A value object has no identity to keep: it is a value both contexts write the same way.
+            if (e.isEmbeddableType(type)) continue;
             String key = e.domainClassName() + "." + e.getName() + "." + f.name();
             if (!SAID_CROSS_CONTEXT.add(key)) continue;
             io.elasticore.base.util.ConsoleLog.printDslWarn(String.format(

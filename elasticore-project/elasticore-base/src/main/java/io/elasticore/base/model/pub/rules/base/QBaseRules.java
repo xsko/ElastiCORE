@@ -24,8 +24,8 @@ public class QBaseRules implements CodeRules {
     /** The slot the Q class's members are written into. */
     private static final String MEMBERS = "fieldList";
 
-    /** The entity package of a cross-domain relation target, or null. */
-    private static String foreignEntityPackage(String typeName) {
+    /** The package of the Q class that names an entity of another domain, or null for no entity. */
+    public static String foreignQueryPackage(String typeName, boolean compatible) {
         if (typeName == null) return null;
         try {
             io.elasticore.base.ECoreModelContext ctx =
@@ -33,11 +33,28 @@ public class QBaseRules implements CodeRules {
             io.elasticore.base.model.entity.Entity entity = ctx == null ? null
                     : ctx.findModelComponent(typeName, io.elasticore.base.model.entity.Entity.class);
             if (entity == null) return null;
-            return ctx.getDomain(entity.getIdentity().getDomainId())
-                    .getModel().getNamespace("entity");
+            io.elasticore.base.model.ECoreModel model =
+                    ctx.getDomain(entity.getIdentity().getDomainId()).getModel();
+            return compatible ? model.getNamespace("entity") : queryPackage(model);
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /**
+     * Where a domain's Q class is: beside its entities, or on the persistence side where the domain keeps JPA out of its
+     * model (mapping: xml). What writes the class and what names another domain's ask here.
+     */
+    public static String queryPackage(io.elasticore.base.model.ECoreModel model) {
+        return "xml".equalsIgnoreCase(model.getConfig("mapping", ""))
+                ? persistencePackage(model)
+                : model.getNamespace("entity");
+    }
+
+    /** Where the persistence side of a domain goes: the persistence namespace, else the repository's. */
+    public static String persistencePackage(io.elasticore.base.model.ECoreModel model) {
+        String persistence = model.getNamespace("persistence");
+        return persistence == null || persistence.isEmpty() ? model.getNamespace("repository") : persistence;
     }
 
     @Rule(value = "q-vars", target = "Q", order = 10)
@@ -130,7 +147,7 @@ public class QBaseRules implements CodeRules {
                 String prefix = d.qPackageOf(type);
                 qualifier = (prefix == null || prefix.isEmpty()) ? "" : String.format("%s.Q.", prefix);
             } else {
-                String pkg = foreignEntityPackage(type);
+                String pkg = foreignQueryPackage(type, c.compatible());
                 if (pkg != null) qualifier = String.format("%s.Q.", pkg);
             }
             if (qualifier != null) {

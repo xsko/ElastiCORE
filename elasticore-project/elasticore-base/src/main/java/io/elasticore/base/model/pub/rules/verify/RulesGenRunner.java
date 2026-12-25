@@ -6571,9 +6571,7 @@ public final class RulesGenRunner {
 
     /** Where the persistence side of the domain goes: the persistence namespace, else the repository's. */
     private String persistencePackage() {
-        String pkg = currentModel.getNamespace("persistence");
-        if (pkg == null || pkg.isEmpty()) pkg = currentModel.getNamespace("repository");
-        return pkg;
+        return io.elasticore.base.model.pub.rules.base.QBaseRules.persistencePackage(currentModel);
     }
 
     /**
@@ -6582,7 +6580,9 @@ public final class RulesGenRunner {
      * model for the persistence side.
      */
     private String queryPackage(ECoreModel model) {
-        return xmlMapping() ? persistencePackage() : model.getNamespace("entity");
+        return xmlMapping()
+                ? io.elasticore.base.model.pub.rules.base.QBaseRules.queryPackage(model)
+                : model.getNamespace("entity");
     }
 
     /** The Q class, rendered for the entity package, moved to the one it is written to. */
