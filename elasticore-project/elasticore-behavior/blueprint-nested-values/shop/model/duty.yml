@@ -1,12 +1,12 @@
 entity:
   Medal:
-    meta: entity @embeddable -- a value whose parts are all shown as they are
+    meta: entity @embeddable @dto -- a value whose parts are all shown as they are
     fields:
       shape: string(20)
       metal: string(20)
 
   Cabinet:
-    meta: entity @embeddable -- a value with a part no answer shows
+    meta: entity @embeddable @dto -- a value with a part no answer shows
     fields:
       shelf: string(20)
       lock:  string(20) @writeonly

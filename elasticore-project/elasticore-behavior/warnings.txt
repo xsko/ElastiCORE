@@ -3,6 +3,7 @@
 
 # A word of the model the dictionary does not have stops no test.
 *: is not in
+*: are not in
 
 # What the model is wrong in on purpose, or says for one combination alone.
 crew.yml: Hand.pin is not written from a DTO
@@ -26,3 +27,15 @@ shop.yml: LockerDTO.memo shows a value Locker.memo leaves out of the JSON
 shop.yml: Order.home is left out of Order
 shop.yml: OrderLine declares @snapshot and @compute (ddd-derive), which the selected rules do not enforce
 shop.yml: Ticket.member is left out
+
+# Every mark in every place (EveryMarkTest): of the views of a part of a value object read alone counts.
+veil.yml: a value object is sent and stored whole
+# A value a row has twice, with a list (ReferenceInValueTest).
+duty.yml: Duty: watch.helpers is in the table
+# Values with a reference: ddd and hexagonal refuse a DTO of them and carry the value itself, layered JPA leaves them out.
+duty.yml: Stand has no @dto
+duty.yml: Watch has no @dto
+# A value without a DTO, whose reference is to an entity without one (ValueObjectPartsTest): layered JPA shows none of it.
+trunk.yml: Trunk.care is left out of Trunk
+# A list of each kind in an @abstract class above a value, for a build to compile: those of values keep JPA's table.
+whole.yml: the table of a collection of an @abstract class keeps the names JPA gives it
