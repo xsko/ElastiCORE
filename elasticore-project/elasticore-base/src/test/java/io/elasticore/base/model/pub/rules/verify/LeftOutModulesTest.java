@@ -381,6 +381,31 @@ public class LeftOutModulesTest extends ModulesProject {
     }
 
     @Test
+    public void twoModulesWithADomainOfOneNameInOneRunAreSaid() throws Exception {
+        File project = project("jpa", "", "");
+        // Named as its folder is, and in packages of its own.
+        put(
+                project,
+                "shop-b/" + BLUEPRINT + "shop/env.yml",
+                env("shop", "jpa", "").replace("    domainName: shop\n", "").replace("io.acme.", "io.acme.b."));
+        put(project, "shop-b/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM);
+        String said =
+                "app/" + BLUEPRINT + "shop/env.yml:4: [shop] env.yml config.domainName is the name of two domains,"
+                        + " here and in shop-b/" + BLUEPRINT + "shop/env.yml:1 - ";
+        assertEquals(1, count(run(project, 0, "core", "app", "shop-b"), said));
+        assertEquals(0, count(run(project, 0, "core", "app"), "the name of two domains"));
+
+        // The 2.x generator, whose build a DSL warning fails, says it and goes on.
+        System.setProperty("elasticore.rules.v2", "true");
+        assertEquals(1, count(extract(project, "core", "app", "shop-b"), said));
+        assertEquals(
+                0,
+                io.elasticore.base.util.ConsoleLog.storedLogs("DSL_WARN").stream()
+                        .filter(w -> w.contains("the name of two domains"))
+                        .count());
+    }
+
+    @Test
     public void theFilesOfTheWholeProjectAreNotWrittenFromAPart() throws Exception {
         String context = "    context:\n      uses: %s\n";
         File project = project("jpa", String.format(context, "[]"), String.format(context, "base"));

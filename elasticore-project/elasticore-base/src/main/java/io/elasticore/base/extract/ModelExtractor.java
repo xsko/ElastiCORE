@@ -663,6 +663,8 @@ public class ModelExtractor {
         // Phase 1.5: Validate type references and detect duplicates across all loaded domains
         validateGlobalTypeReferences(allContexts);
         validateListedNames(allContexts, model -> false);
+        // Said and no more: a DSL warning fails this generator's build, and one with two such modules passed.
+        if (!BaseFieldType.ruleEngineTypes()) DslLocations.oneNameInTwoModules().forEach(ConsoleLog::printWarn);
         io.elasticore.base.model.pub.rules.RulesConfig.settleSpringBoot(allContexts);
 
         // Collect and generate schema (skip in validation mode, and when a model file was not read).

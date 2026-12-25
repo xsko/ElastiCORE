@@ -1206,6 +1206,9 @@ public final class RulesGenRunner {
         // opened is the model's problem, said once for the whole project.
         ContextMap contextMap = ContextMap.of(loader);
         for (String w : contextMap.warnings()) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
+        for (String w : io.elasticore.base.model.loader.DslLocations.oneNameInTwoModules()) {
+            io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
+        }
         for (String p : contextMap.problems()) io.elasticore.base.model.pub.rules.ModelCheck.fail("[elcore3] context: " + p);
         // The domains that turn GraphQL on share one schema and one endpoint.
         for (String p : io.elasticore.base.model.pub.rules.graphql.GraphQlSettings.problems(allModels)) {

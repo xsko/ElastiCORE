@@ -2349,7 +2349,7 @@ A copy of the project inside it, such as a git worktree, is no module of the pro
 **Two modules for one domain, one at a time.** Two Gradle builds or two Maven profiles may each have a module with the domain `shop`.
 Each run leaves the other module alone. Where the two have different entities, set `ddl.separate: true` in both: no run knows all
 the tables of one database for the two, so its migrations would never be written. Do not give one run both modules: modules generated
-together are one project with one `shop`, and what is generated for one is made from the model of the other.
+together are one project with one `shop`, and what is generated for one is made from the model of the other. A DSL warning says so.
 
 A module that has a build of its own now, and keeps its blueprint, is still left out here. To have this project's files without it, delete
 `schema.yml`, `semantic_model.yml` and `context-map.md`; take its tables out of `schema-state.json`, or, without migrations, delete `db/schema-{db}.sql`.
