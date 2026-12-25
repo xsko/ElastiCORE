@@ -1,6 +1,8 @@
 package io.elasticore.springboot3.graphql.fixture;
 
+import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonView;
 import io.elasticore.springboot3.domain.Money;
 import io.elasticore.springboot3.graphql.GraphQlDomain;
 import io.elasticore.springboot3.validation.ConflictException;
@@ -259,6 +261,169 @@ public final class Fixtures {
     }
 
     public static class Empty {}
+
+    /** An entity: what its getters have is more than an answer may say. */
+    public static class Clerk {
+        private Long clerkId;
+        private String aName;
+        private String token;
+        private Clerk boss;
+
+        public Long getClerkId() {
+            return clerkId;
+        }
+
+        public String getAName() {
+            return aName;
+        }
+
+        public void setAName(String aName) {
+            this.aName = aName;
+        }
+
+        public String getToken() {
+            return token;
+        }
+
+        public Clerk getBoss() {
+            return boss;
+        }
+    }
+
+    /** As the generated views of a domain. */
+    public static final class Views {
+        private Views() {}
+
+        public interface Create {}
+
+        public interface Update {}
+
+        public interface Read {}
+    }
+
+    /** What a request may say of it is its key and its title. */
+    public static class NoteDTO {
+        private Long noteId;
+
+        @JsonView({Views.Create.class, Views.Read.class})
+        private String title;
+
+        @JsonView(Views.Read.class)
+        private String state;
+
+        private StampDTO stamp;
+
+        public Long getNoteId() {
+            return noteId;
+        }
+
+        public void setNoteId(Long noteId) {
+            this.noteId = noteId;
+        }
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
+
+        public String getState() {
+            return state;
+        }
+
+        public void setState(String state) {
+            this.state = state;
+        }
+
+        public StampDTO getStamp() {
+            return stamp;
+        }
+
+        public void setStamp(StampDTO stamp) {
+            this.stamp = stamp;
+        }
+    }
+
+    /** One no request says anything of. */
+    public static class StampDTO {
+        @JsonView(Views.Read.class)
+        private String by;
+
+        public String getBy() {
+            return by;
+        }
+
+        public void setBy(String by) {
+            this.by = by;
+        }
+    }
+
+    @Controller
+    @GraphQlDomain("notes")
+    public static class NoteController {
+        @MutationMapping
+        public NoteDTO createNote(@Argument("input") NoteDTO input) {
+            return input;
+        }
+    }
+
+    /** The same name as the entity's type would have. */
+    public static class ClerkDTO {
+        private Long clerkId;
+        private String phone;
+
+        public Long getClerkId() {
+            return clerkId;
+        }
+
+        public String getPhone() {
+            return phone;
+        }
+    }
+
+    /** A value object that refers to entities, as the generated ones do; one of them on what it overrides. */
+    public static class Place {
+        private String city;
+
+        @JsonIncludeProperties({"clerkId", "aName", "aname"})
+        private Clerk clerk;
+
+        private List<Clerk> helpers;
+
+        public String getCity() {
+            return city;
+        }
+
+        public Clerk getClerk() {
+            return clerk;
+        }
+
+        @JsonIncludeProperties("clerkId")
+        public List<Clerk> getHelpers() {
+            return helpers;
+        }
+    }
+
+    @Controller
+    @GraphQlDomain("staff")
+    public static class StaffController {
+        @QueryMapping
+        public Place place(@Argument("id") Long id) {
+            return null;
+        }
+
+        @QueryMapping
+        public ClerkDTO clerk(@Argument("id") Long id) {
+            return null;
+        }
+
+        @MutationMapping
+        public Place createPlace(@Argument("input") Place input) {
+            return input;
+        }
+    }
 
     @Controller
     @GraphQlDomain("odd")

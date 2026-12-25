@@ -15,20 +15,27 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class ReadByUpdate {
 
-    private static final Map<Key, Map<Field, Object>> SAID = new ConcurrentHashMap<>();
+    /** What a DTO said, and whether the request has read it as a new one already: an entry of a list replaced whole. */
+    private record Said(Map<Field, Object> values, boolean asNew) {}
+
+    private static final Map<Key, Said> SAID = new ConcurrentHashMap<>();
 
     private static final ReferenceQueue<Object> GONE = new ReferenceQueue<>();
 
     private ReadByUpdate() {}
 
-    static void keep(Object dto, Map<Field, Object> said) {
+    static void keep(Object dto, Map<Field, Object> said, boolean asNew) {
         for (Object gone = GONE.poll(); gone != null; gone = GONE.poll()) SAID.remove(gone);
-        SAID.put(new Key(dto, GONE), said);
+        SAID.put(new Key(dto, GONE), new Said(said, asNew));
     }
 
-    /** What the DTO said, once; null for one no update's request brought. */
-    static Map<Field, Object> take(Object dto) {
-        return SAID.remove(new Key(dto, null));
+    /** What the DTO said, once; null for one no update's request brought, or that is read the other way. */
+    static Map<Field, Object> take(Object dto, boolean asNew) {
+        Key key = new Key(dto, null);
+        Said said = SAID.get(key);
+        if (said == null || said.asNew() != asNew) return null;
+        SAID.remove(key);
+        return said.values();
     }
 
     private static final class Key extends WeakReference<Object> {

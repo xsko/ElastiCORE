@@ -1,0 +1,31 @@
+entity:
+  Case:
+    meta: entity @embeddable @dto @jsonview -- every mark one step further in
+    fields:
+      title: string(9)
+      pane:  Pane @embedded(pane)
+
+  Slat:
+    meta: entity @embeddable @dto @jsonview @extend(Marks) -- in the entries of a list, held as DTOs
+    fields:
+      lat: string(9)
+
+  Bar:
+    meta: entity @embeddable @dto @jsonview @extend(Marks)
+    fields:
+      lat: string(9)
+
+  Rack:
+    meta: entity @embeddable @dto @jsonview -- and in a value of such an entry
+    fields:
+      title: string(9)
+      bar:   Bar @embedded(bar)
+
+  Screen:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,export") @jsonview
+    fields:
+      screenId: long @id @sequence
+      name:     string(50)
+      box:      Case @embedded(box)
+      slats:    List<Slat> @dtype(List<SlatDTO>)
+      racks:    List<Rack> @dtype(List<RackDTO>)

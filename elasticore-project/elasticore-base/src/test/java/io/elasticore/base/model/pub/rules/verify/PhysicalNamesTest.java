@@ -347,6 +347,38 @@ public class PhysicalNamesTest {
     }
 
     @Test
+    @DisplayName("JPA: a list of plain values has a table and columns by the dictionary, as one of value objects")
+    public void theTableOfAListOfPlainValues() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        naming(WORDS);
+        String list = VALUES.replace(
+                        "home: Address @embedded(home)\n",
+                        "tags: List<String> @jpa:ElementCollection\n      roles: List<String>\n")
+                .replace(" @index(columnList=\"home_zip_code\")", "");
+        for (String language : new String[] {"java", "kotlin"}) {
+            try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", list)) {
+                String entity = p.file("CrmQuote");
+                assertTrue(entity.contains("@CollectionTable(name = \"cr_quot_tag\", joinColumns = "), entity);
+                assertTrue(entity.contains("JoinColumn(name = \"quot_id\")"), entity);
+                assertEquals(2, entity.split("@CollectionTable", -1).length, entity);
+                String ddl = p.named("schema-h2.sql");
+                assertTrue(ddl.contains("CREATE TABLE cr_quot_tag (\n    quot_id BIGINT NOT NULL,\n    tag"), ddl);
+                assertFalse(ddl.contains("crm_quote"), ddl);
+            }
+        }
+        // One the DSL names itself, and a build without a dictionary.
+        String own = list.replace(
+                "@jpa:ElementCollection", "@jpa:ElementCollection @jpa:CollectionTable(name=\"own_tags\")");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", own)) {
+            assertTrue(p.named("schema-h2.sql").contains("CREATE TABLE own_tags ("), p.named("schema-h2.sql"));
+        }
+        unset();
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", list)) {
+            assertFalse(p.file("CrmQuote").contains("CollectionTable"), p.file("CrmQuote"));
+        }
+    }
+
+    @Test
     @DisplayName("JPA: a code, a prefix, a join table and a list of codes; the DDL has them as the entity does")
     public void whatOnlyTheDictionaryNames() throws Exception {
         System.setProperty(DdlConfig.DATABASES, "h2");

@@ -217,26 +217,18 @@ public class GuardMarksTest {
         assertFalse(log.contains("value object"), log);
     }
 
-    /** A DTO that carries a value object carries what it refers to, as the entity: not one that keeps something back. */
+    /** Of the row a carried value object refers to an answer has the key and the plain fields: no guard on it is a stop. */
     @Test
-    public void aGuardedRowInAValueObjectStopsTheBuildWhereADtoCarriesIt() throws Exception {
+    public void aGuardedRowInAValueObjectIsNoStop() throws Exception {
         for (String guarded : new String[] {" @access(read=user)", " @owner(memberId)", ""}) {
             String member = "  Member:\n    meta: entity @root @editable @expose(20)" + guarded
                     + "\n    fields:\n      memberId: long @id @sequence\n      cardNo: string(20)"
                     + (guarded.isEmpty() ? " @writeonly" : "") + "\n";
             String model = entity("", "", value("", "\n      person: Member @ManyToOne") + member);
             try (GuardedModel m = of("jpa", model)) {
-                String log = m.refused("hexagonal", "java");
-                assertTrue(
-                        log.contains("[shop] Cred.person: a DTO carries a value object whole, and with it the Member"),
-                        log);
-            }
-            // The layered JPA code leaves the value object out of the DTO, and a row that keeps nothing back is a row.
-            assertFalse(said(model).contains("value object"));
-            String open = model.replace(guarded, "").replace(" @writeonly", "");
-            try (GuardedModel m = of("jpa", open)) {
                 assertFalse(m.generated("hexagonal", "java").contains("value object"));
             }
+            assertFalse(said(model).contains("value object"));
         }
     }
 

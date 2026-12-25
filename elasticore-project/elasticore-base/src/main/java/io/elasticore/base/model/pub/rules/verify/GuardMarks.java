@@ -17,7 +17,7 @@ import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.JsonViews;
 import io.elasticore.base.model.pub.rules.base.MaskedFields;
-import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
+import io.elasticore.base.model.pub.rules.base.ReferenceInValue;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -247,26 +247,29 @@ final class GuardMarks {
 
     /**
      * A value object is written with the entity that holds it, whose service hashes and checks its own fields. And a
-     * DTO carries it as it is: a row it refers to is answered as the entity, past what that entity's DTO and service
-     * keep back.
+     * DTO carries it as it is: of a row it refers to an answer has the key and the plain fields (ReferenceInValue), so
+     * the key has to be one an answer shows.
      */
     private static void valueObject(Entity entity, ECoreModel carriedIn) {
         ListMap<String, Field> fields = entity.getAllFieldListMap();
         if (fields == null) return;
         for (Field f : fields.getList()) {
             Entity row = carriedIn == null ? null : rowOf(f, carriedIn);
-            if (row != null && !row.getMetaInfo().hasMetaAnnotation("embeddable") && keepsBack(row)) {
+            String key = row == null || row.getMetaInfo().hasMetaAnnotation("embeddable")
+                    ? null
+                    : ReferenceInValue.keyKeptBack(entity, f.getName(), row);
+            if (key != null) {
                 String name = row.getIdentity().getName();
                 ModelCheck.fail(String.format(
-                        "%s: a DTO carries a value object whole, and with it the %s it refers to, past what %s keeps back"
-                                + " (@access, @owner, @password, @writeonly). Put the reference on the entity that holds"
-                                + " the value object.",
+                        "%s: a DTO carries a value object whole, and says which %s it refers to by its key - and no answer"
+                                + " shows %s.%s as it is. Put the reference on the entity that holds the value object.",
                         at(
                                 entity.getIdentity().getDomainId(),
                                 entity.getIdentity().getName(),
                                 f),
                         name,
-                        name));
+                        name,
+                        key));
             }
             boolean password = f.hasAnnotation("password");
             if (!password && !adminOnly(f)) continue;
@@ -288,17 +291,6 @@ final class GuardMarks {
                         ? f.getTypeInfo().getCoreItemType()
                         : f.getTypeInfo().getDefaultTypeName(),
                 model);
-    }
-
-    /** Whether an entity says who may read or write it, or has a value no answer shows. */
-    private static boolean keepsBack(Entity row) {
-        if (ServiceAccessRules.guarded(row)) return true;
-        ListMap<String, Field> fields = row.getAllFieldListMap();
-        if (fields == null) return false;
-        for (Field f : fields.getList()) {
-            if (marked(f)) return true;
-        }
-        return false;
     }
 
     private static void dto(DataTransfer dto, ECoreModel model) {

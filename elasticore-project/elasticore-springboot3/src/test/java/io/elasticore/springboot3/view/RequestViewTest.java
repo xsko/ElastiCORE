@@ -238,6 +238,53 @@ class RequestViewTest {
     }
 
     @Test
+    void anEntryOfSuchAListThatIsAStoredOneIsReadByTheUpdatesView() {
+        OrderDTO order = new OrderDTO();
+        EntryDTO standing = entry("a");
+        EntryDTO held = entry("b");
+        held.parts = Arrays.asList(entry("c"));
+        standing.replaced = Arrays.asList(held);
+        order.lines = Arrays.asList(standing);
+        RequestView.of(order, Views.Update.class);
+
+        assertThat(RequestView.asHeld(held)).isSameAs(held);
+        for (EntryDTO entry : new EntryDTO[] {held, held.parts.get(0)}) {
+            assertThat(entry.serialNo).isNull();
+            assertThat(entry.status).isEqualTo("SENT-" + entry.label);
+            assertThat(entry.count).isEqualTo(1234);
+            assertThat(entry.home.code).isNull();
+            // Neither reads it.
+            assertThat(entry.seen).isNull();
+        }
+
+        // Found to be new after all.
+        RequestView.asNew(held);
+        assertThat(held.serialNo).isEqualTo("S-b");
+        assertThat(held.status).isEqualTo("NEW");
+        assertThat(held.count).isZero();
+    }
+
+    @Test
+    void anEntryTheApplicationHasChangedKeepsWhatItSet() {
+        EntryDTO standing = entry("a");
+        EntryDTO held = entry("b");
+        standing.replaced = Arrays.asList(held);
+        RequestView.of(standing, Views.Update.class);
+        held.serialNo = "set";
+        held.status = "SET";
+
+        RequestView.asHeld(held);
+        assertThat(held.serialNo).isEqualTo("set");
+        assertThat(held.status).isEqualTo("SET");
+
+        // One no update's request brought, and one read as an update reads it already.
+        EntryDTO own = entry("c");
+        assertThat(RequestView.asHeld(own).status).isEqualTo("SENT-c");
+        assertThat(RequestView.asHeld(standing).status).isEqualTo("SENT-a");
+        assertThat(RequestView.asNew(standing).serialNo).isEqualTo("S-a");
+    }
+
+    @Test
     void whatAViewLeavesOutIsSaid() {
         assertThat(RequestView.leavesOut(EntryDTO.class, "serialNo", Views.Update.class))
                 .isTrue();

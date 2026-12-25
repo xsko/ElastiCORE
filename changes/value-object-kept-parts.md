@@ -6,7 +6,7 @@
   `@jsonignore`, `@readonly`, `@noinput`; only a part without the read view was kept. A list of value objects kept nothing.
 - Now one rule holds at any depth, for a value held as itself and as its DTO: a masked part sent back as shown, and a part the client could not see or set, is the stored one. An entry of a list, which has no key, is the
   stored entry whose answer it is, wherever it stands; one that was changed is the entry at its place in a list as long as before, or the one whose masked texts it has. Any other part an update leaves out of a value
-  written whole is gone, as before.
+  written whole is gone, as before. A list in a value (`notes: List<String> @readonly`) is one part.
 
 #### An update by a search keeps each row's own
 - Why: `updateBySpecification(dto, search)` wrote a masked text into every row it found.
@@ -15,5 +15,5 @@
   (`runtimePackages`) copies `MaskedParts` and `Masks` again.
 - Checked: `MaskedValueObjectTest`, `MaskedPartsTest`; over HTTP on H2, every column compared before and after `PUT` and `PUT /batch`, with a masked, an encrypted, a write-only and a server-set part, own and
   inherited, in a value, one and two values further in, in a member's value and in a list: JPA and MyBatis, Java and Kotlin, layered, ddd and hexagonal; MongoDB generated and compiled. `elasticore-behavior`
-  `ValueObjectPartsTest` does the same in every combination (MongoDB on CI).
+  `ValueObjectPartsTest` does the same in every combination (MongoDB on CI), and `EveryMarkTest` with every mark, alone and in pairs, in every place.
 - Files: `MaskedFields`, `MapperBaseRules`, `JpaServiceFileRules`, `MyBatisServiceFileRules`, `MongoServiceFileRules`, the service templates, `MaskedParts`, `Masks`

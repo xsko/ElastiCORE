@@ -228,6 +228,170 @@ public class MaskedValueObjectTest {
         }
     }
 
+    /** A part that is masked and set by the server is both: masked in the answers, and the stored one in an update. */
+    @ParameterizedTest
+    @CsvSource({"hexagonal,java,jpa", "ddd,kotlin,jpa", "layered,java,mybatis", "layered,kotlin,mongo"})
+    public void aPartTheServerSetsIsMaskedInTheAnswersAndKept(String architecture, String language, String mode)
+            throws Exception {
+        boolean nested = !mode.equals("mybatis");
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Trace:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      auto: string(20) @env:maskphone @readonly",
+                "      kept: string(20) @env:masklist @noinput",
+                "      none: string(20) @readonly @writeonly",
+                "  Pin:",
+                "    meta: entity @embeddable @extend(Trace)",
+                "    fields:",
+                "      fix: string(20) @env:maskphone @updatable(false)",
+                nested
+                        ? "      geo: Geo @embedded(geo) @readonly\n  Geo:\n    meta: entity @embeddable\n    fields:"
+                        : "",
+                nested ? "      memo: string(20) @env:maskphone\n      lat: string(9)" : "",
+                "  Place:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      placeId: long @id @sequence",
+                "      home:    Pin @embedded(home)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, CONFIG, model)) {
+            List<String> parts =
+                    nested ? Arrays.asList("fix", "geo.memo", "auto", "kept") : Arrays.asList("fix", "auto", "kept");
+            String said = p.annotations("PlaceDTO", "home").toString();
+            for (String part : parts) assertTrue(said.contains("part = \"" + part + "\")"), part + "\n" + said);
+            assertFalse(said.contains("\"none\"") || said.contains("\"geo.lat\""), said);
+            String service = p.file("PlaceCoreService");
+            for (String part : new String[] {"auto", "kept", "none"})
+                assertTrue(
+                        service.contains("keepUnshown(") && service.contains("\"" + part + "\")"),
+                        part + "\n" + service);
+            // Sent back as shown is the stored one too: where the two marks meet, both hold.
+            assertTrue(service.contains("\"auto\", io.elasticore.springboot3.mask.MaskType.PHONE)"), service);
+            // Kept whole, and what is in it with it.
+            assertEquals(nested, service.contains("\"geo\")"), service);
+            assertFalse(service.contains("\"geo.memo\""), service);
+            assertTrue(service.contains("\"fix\", io.elasticore.springboot3.mask.MaskType.PHONE)"), service);
+            assertTrue(p.file("Pin").contains("JsonIgnore"), p.file("Pin"));
+        }
+    }
+
+    /** A list in a value is one part of it: kept whole where a request cannot say it, in a value inside as well. */
+    @ParameterizedTest
+    @CsvSource({"hexagonal,java,jpa", "ddd,kotlin,jpa", "hexagonal,java,mongo"})
+    public void aListNoRequestSaysIsKept(String architecture, String language, String mode) throws Exception {
+        String model = String.join(
+                "\n",
+                "enumeration:",
+                "  Mood:",
+                "    meta: enum @db(code) @json(code)",
+                "    fields:",
+                "      code: string(10)",
+                "    enum:",
+                "      CALM: C",
+                "entity:",
+                "  Geo:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      sent: List<String> @readonly",
+                "      free: List<String>",
+                "  Home:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      city:  string(50)",
+                "      notes: List<String> @writeonly",
+                "      moods: List<Mood> @noinput",
+                "      geo:   Geo @embedded(geo)",
+                "  Place:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      placeId: long @id @sequence",
+                "      home:    Home @embedded(home)",
+                "      made:    Home @embedded(made) @dtype(HomeDTO)",
+                "dto:",
+                "  HomeDTO:",
+                "    meta: dto @template(Home)",
+                "    fields:",
+                "      geo: --",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, CONFIG, model)) {
+            String service = p.file("PlaceCoreService");
+            String mapper = p.file("CrmMapper");
+            for (String path : new String[] {"notes", "moods", "geo.sent"}) {
+                assertTrue(service.contains("keepUnshown(") && service.contains("\"" + path + "\")"), path + service);
+            }
+            assertFalse(service.contains("\"geo.free\""), service);
+            // What the DTO of the value brings none of, the mapper keeps.
+            assertTrue(mapper.contains("\"moods\")") && mapper.contains("\"geo\")"), mapper);
+        }
+    }
+
+    /** The entries' own values are held as DTOs in the layered JPA code: what no DTO brings is kept there too. */
+    @ParameterizedTest
+    @CsvSource({"java", "kotlin"})
+    public void whatTheServerSetsInAValueOfAnEntryIsKept(String language) throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Geo:",
+                "    meta: entity @embeddable @dto @jsonview",
+                "    fields:",
+                "      auto: string(20) @readonly",
+                "      seen: string(20) @env:maskphone @view(r)",
+                "  Pin:",
+                "    meta: entity @embeddable @dto",
+                "    fields:",
+                "      geo: Geo @embedded(in)",
+                "  Place:",
+                "    meta: entity @expose(20)",
+                "    fields:",
+                "      placeId: long @id @sequence",
+                "      pins:    List<Pin> @dtype(List<PinDTO>)",
+                "      home:    Pin @embedded(home)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", CONFIG, model)) {
+            assertTrue(p.file("CrmMapper").contains(KEEP + "unshown(\"geo.auto\")"), p.file("CrmMapper"));
+            // Masked, and not read by an update: whoever sends the answer's text back, the stored one stays.
+            String service = p.file("PlaceCoreService");
+            assertTrue(
+                    service.contains("masked(\"geo.seen\", io.elasticore.springboot3.mask.MaskType.PHONE), " + KEEP
+                            + "unshown(\"geo.seen\")"),
+                    service);
+            assertTrue(service.contains("\"geo.seen\", io.elasticore.springboot3.mask.MaskType.PHONE)"), service);
+        }
+    }
+
+    /** The entries of a list whose parts a create and an update do not read alike are matched for that alone. */
+    @Test
+    public void aListOfValuesReadByViewsIsMatched() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Pin:",
+                "    meta: entity @embeddable @dto @jsonview",
+                "    fields:",
+                "      lat:  string(9)",
+                "      note: string(20) @view(ur)",
+                "  Place:",
+                "    meta: entity @root @editable @expose(20) @jsonview",
+                "    fields:",
+                "      placeId: long @id @sequence",
+                "      pins:    List<Pin> @dtype(List<PinDTO>)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", model)) {
+            assertTrue(
+                    p.file("PlaceCoreService")
+                            .contains("dto.setPins(" + KEEP + "keepEach(entity.getPins(), dto.getPins()));"),
+                    p.file("PlaceCoreService"));
+        }
+        try (GeneratedProject p =
+                GeneratedProject.ok("hexagonal", "java", "jpa", "", model.replace(" @view(ur)", ""))) {
+            assertFalse(p.file("PlaceCoreService").contains("keepEach"), p.file("PlaceCoreService"));
+        }
+    }
+
     /** An update that changes several rows by a search gives each a DTO of its own: what one keeps is no other's. */
     @ParameterizedTest
     @CsvSource({

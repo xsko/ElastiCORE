@@ -363,15 +363,18 @@ public final class PhysicalNames {
 
     /**
      * The table of a collection JPA keeps apart: the join table of a @ManyToMany or a @OneToMany without
-     * mappedBy, a list of enumeration codes and one of value objects. It is named after its owner's table and the
-     * field, its columns after the keys of the two entities, or the code; a value object's have their names.
+     * mappedBy, a list of enumeration codes, one of value objects and one of plain values (@jpa:ElementCollection). It
+     * is named after its owner's table and the field, its columns after the keys of the two entities, or the code; a
+     * value object's have their names, and a plain value's is the field's (nameValue).
      */
     private void nameCollection(ECoreModel model, Entity e, Field f) {
         if (f.getTypeInfo() == null || !f.getTypeInfo().isList() || unmapped(f) || embeddable(e)) return;
         Entity target = entityOf(f);
         boolean codes = enums.contains(f.getTypeInfo().getCoreItemType());
         boolean values = target != null && embeddable(target);
-        if (target == null ? !codes : !holdsKey(f)) return;
+        boolean plain = target == null && !codes && isValue(f) && f.hasAnnotation("jpa:elementcollection");
+        if (target == null && !codes && !plain) return;
+        if ((target != null || plain) && !holdsKey(f)) return;
         if (!hasTable(e)) {
             // An @abstract class has no name to give: its collection is a table for each entity that extends it.
             String message = place(e, f) + ": the table of a collection of "
@@ -392,7 +395,7 @@ public final class PhysicalNames {
         List<String> owner = abbreviated(wordsOf(e), place, null);
         List<String> held = target == null || values ? name : abbreviated(wordsOf(target), place, null);
         if (name == null || owner == null || held == null) {
-            if (values) {
+            if (values || plain) {
                 String entity = spring(nameOf(e));
                 valuesWere(e, f, target, entity + "_" + spring(f.getName()), entity + "_" + columnOf(key));
             } else if (target != null) {
@@ -418,6 +421,9 @@ public final class PhysicalNames {
                     break;
                 }
             }
+        } else if (plain) {
+            item = columnOf(f);
+            if (item.equalsIgnoreCase(ownerColumn)) ownerColumn = String.join("_", owner) + "_" + columnOf(key);
         } else if (target != null) {
             item = behind(held, columnOf(other));
             // Rows of the same kind: the field says which side this is.
@@ -434,15 +440,19 @@ public final class PhysicalNames {
         p.setProperty("target", cased(item));
         f.getAnnotationMap().put(Field.PHYSICAL_TABLE, Annotation.create(Field.PHYSICAL_TABLE, null, p));
         namedTables.add(table.toLowerCase(Locale.ROOT));
-        if (values) valuesWere(e, f, target, table, ownerColumn);
+        if (values || plain) valuesWere(e, f, target, table, ownerColumn);
         else collectionWas(e, f, target, table, ownerColumn, item);
     }
 
-    /** What the table of a list of value objects and its columns would be: JPA names it after the entity, not its table. */
+    /** What the table of a list of values and its columns would be: JPA names it after the entity, not its table. */
     private void valuesWere(Entity e, Field f, Entity value, String table, String owner) {
         String entity = spring(nameOf(e));
         was(table, null, entity + "_" + spring(f.getName()));
         for (String of : before.get(keyOf(e))) was(table, owner, entity + "_" + of);
+        if (value == null) {
+            for (String of : before.get(f)) was(table, columnOf(f), of);
+            return;
+        }
         for (ValuePart p : ValuePart.of(value, entities::get)) {
             if (!hasColumn(p.field)) continue;
             Mapped m = part(f, p);

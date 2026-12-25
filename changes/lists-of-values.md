@@ -3,7 +3,11 @@
 #### A list of values is stored
 - Why: `tags: List<String>` in an entity was in its DTO, and the mapper copied it neither way: a create answered 200 and stored nothing of it. `List<string>`, in the DSL's own type, did not compile
   in an entity, nor in a search DTO that reads it through a path (`@ref(shelves.label) @search(eq)`).
-- Now the mapper copies it both ways, in Java's type wherever it stands.
+- Now the mapper copies it both ways, in Java's type wherever it stands. The DTO has a list of its own, so an answer is written with `spring.jpa.open-in-view: false` too.
+
+#### The DDL has the table of a list of codes as Hibernate reads it
+- Why: `moods: List<Mood>` with `@db(code)` got `code TINYINT` in the generated DDL where the enumeration is stored as its code, and in Kotlin no table at all: the application did not start on that DDL.
+- Now the column has the type the enumeration is stored in, `code VARCHAR(255)`, and Kotlin has the table.
 
 #### A list of value objects is a table of its own, and a request writes it
 - Why: `spots: List<Pin>` over JPA was `@Embedded` alone, and the application did not start on the generated DDL, which had no table for it. With `@jpa:ElementCollection` and `@dtype(List<PinDTO>)` the
@@ -18,7 +22,8 @@
 - Why: `tags: string[]` got no column in the generated DDL, with `no column type for String[] - left out` and no way on. `string(20)[]` was read as one `string(20)`, without a word.
 - Now the message names it: `keep it in one text column: @jpa:Convert(converter=io.elasticore.springboot3.util.StringArrayConverter.class)`. A length on an array is said.
 - **When upgrading:** a list of value objects you store in your service is now written by the request too, where the DTO holds it. Over JPA the next migration adds the table of a list that had none,
-  and to one that was there the index and the key above.
+  and to one that was there the index and the key above. It has the change of `code` of a list of codes as a comment to review;
+  where Hibernate made that table, the column is right already.
 - Checked: `SeveralValuesTest`, `MaskedValueObjectTest`, `AnnotationWordsTest`; over HTTP on H2, layered, ddd and hexagonal, Java and Kotlin; MongoDB generated and compiled; `elasticore-behavior`
-  `ValueObjectPartsTest`.
+  `ValueObjectPartsTest`, `ListsTest`.
 - Files: `MapperBaseRules`, `JpaEntityBaseRules`, `JpaSchemaReader`, `DddReferenceRules`, `MyBatisMapperMemberRules`, `SpecFactory`, `AnnotationWords`

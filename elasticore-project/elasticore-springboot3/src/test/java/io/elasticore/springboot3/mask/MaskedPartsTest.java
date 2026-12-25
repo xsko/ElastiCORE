@@ -384,6 +384,55 @@ class MaskedPartsTest {
                 .containsExactly("New 010-9999-0000 a@b.co own", "Gwangju 010-3333-5555 hong@example.com s3");
     }
 
+    /** An entry whose parts a create and an update do not read alike. */
+    public static class StopDTO {
+        private String city;
+
+        @JsonView(Views.Create.class)
+        private String code;
+
+        @JsonView(Views.Update.class)
+        private String note;
+
+        static StopDTO of(String city, String code, String note) {
+            StopDTO stop = new StopDTO();
+            stop.city = city;
+            stop.code = code;
+            stop.note = note;
+            return stop;
+        }
+
+        @Override
+        public String toString() {
+            return city + " " + code + " " + note;
+        }
+    }
+
+    public static class RouteDTO {
+        private List<StopDTO> stops;
+    }
+
+    @Test
+    void anEntryIsReadAsTheUpdateReadsItWhereItIsAStoredOneAndAsACreateWhereItIsNew() {
+        RouteDTO sent = new RouteDTO();
+        sent.stops = Arrays.asList(
+                StopDTO.of("Seoul", "sent", "n1"),
+                StopDTO.of("Busan", "sent", "changed"),
+                StopDTO.of("Jeju", "sent", "x"));
+        RequestView.of(sent, Views.Update.class);
+        List<StopDTO> stored = Arrays.asList(StopDTO.of("Seoul", "c1", "n1"), StopDTO.of("Busan", "c2", "n2"));
+
+        // The second is told by nothing: it says another note, and the list is longer.
+        List<StopDTO> kept = MaskedParts.keepEach(stored, sent.stops, MaskedParts.unshown("code"));
+        assertThat(kept).hasToString("[Seoul c1 n1, Busan sent null, Jeju sent null]");
+
+        // As many as before: each stands where it stood.
+        sent.stops = Arrays.asList(StopDTO.of("Seoul", "sent", "n1"), StopDTO.of("Busan", "sent", "changed"));
+        RequestView.of(sent, Views.Update.class);
+        assertThat(MaskedParts.keepEach(stored, sent.stops, MaskedParts.unshown("code")))
+                .hasToString("[Seoul c1 n1, Busan c2 changed]");
+    }
+
     @Test
     void aNewEntryIsWrittenAsSentAndAnEmptyListStaysEmpty() {
         List<Address> sent = Arrays.asList(asShown("Seoul", "010-****-4444"), null);

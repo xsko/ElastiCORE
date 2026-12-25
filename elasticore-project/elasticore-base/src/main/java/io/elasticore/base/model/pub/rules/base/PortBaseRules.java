@@ -27,6 +27,18 @@ public class PortBaseRules implements CodeRules {
 
     private static final String DEFAULT_CONTENT_TYPE = "application/json";
 
+    /** An entity written as a port's type is what was written, with every field it has: said, where some are kept back. */
+    private static void anEntityItself(PortSpec p, PortSpec.Operation op, String does, String type) {
+        String of = type == null ? "" : type.trim();
+        if (of.startsWith("List<")) of = of.substring(5, of.length() - 1).trim();
+        List<String> kept = ReferenceInValue.keptBack(of);
+        if (kept.isEmpty()) return;
+        SourceCode.dslWarnOnce(String.format(
+                "[elcore3] %s.%s %s %s, the entity itself, with %s - which the answers of %s leave out, mask or guard. Write"
+                        + " %sDTO, or a DTO of the port's own, where the other system is not to have them.",
+                p.id(), op.name(), does, of, String.join(", ", kept), of, of));
+    }
+
     @Rule(value = "port-vars", target = "port", order = 10)
     void vars(PortSpec p) {
         if ("proto".equalsIgnoreCase(p.protocol())) {
@@ -43,6 +55,12 @@ public class PortBaseRules implements CodeRules {
         }
 
         SourceCode c = ctx(p);
+        if (!c.compatible() && "http".equals(p.protocol())) {
+            for (PortSpec.Operation op : p.operations()) {
+                for (String[] param : op.params()) anEntityItself(p, op, "sends", PortSpec.Operation.typeOf(param));
+                anEntityItself(p, op, "reads its answer into", op.returnType());
+            }
+        }
         if (p.springHttp()) {
             // A Spring HTTP service client (httpPort: spring, Spring Boot 4).
             c.template("portSpring")

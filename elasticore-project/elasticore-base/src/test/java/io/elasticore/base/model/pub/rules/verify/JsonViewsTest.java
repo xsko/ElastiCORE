@@ -258,6 +258,40 @@ public class JsonViewsTest {
         }
     }
 
+    /** With members an update's request is read by RequestView there too: Jackson would drop what a new one says. */
+    @Test
+    public void anUpdateWithMembersIsNotReadByTheViewsOfEnvYml() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Order:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      orderId: long @id @sequence",
+                "      lines:   List<Line> @OneToMany(mappedBy=\"order\") @dtype(List<LineDTO>) @editable",
+                "  Line:",
+                "    meta: entity @aggregate(Order) @dto",
+                "    fields:",
+                "      lineId: long @id @sequence",
+                "      order:  Order @ManyToOne",
+                "      cost:   int @view(create,read)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "    jsonview: true\n", model)) {
+            String controller = p.file("OrderController");
+            assertTrue(controller.contains("create(@JsonView(Views.Create.class) @Valid"), controller);
+            assertTrue(controller.contains("update(@RequestBody OrderDTO updateDto)"), controller);
+            assertTrue(controller.contains("RequestView.of(updateDto, Views.Update.class)"), controller);
+            assertTrue(controller.contains("RequestView.of(updateDtoList, Views.Update.class)"), controller);
+            assertTrue(controller.contains("import io.elasticore.springboot3.view.RequestView;\n"), controller);
+            assertEquals(2, controller.split("import .*Views;", -1).length, controller);
+        }
+        try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", "mongo", "    jsonview: true\n", model)) {
+            String controller = p.file("OrderController");
+            assertTrue(controller.contains("RequestView.of(updateDto, Views.Update::class.java)"), controller);
+            assertTrue(controller.contains("@JsonView(Views.Create::class)"), controller);
+        }
+    }
+
     /** The DTO leaves the field out of a port's request too: said, as nothing else would show it. */
     @Test
     public void aPortThatSendsTheDtoIsToldWhatItLeavesOut() throws Exception {

@@ -150,8 +150,9 @@ class InviteViewApiTest {
         send(put(folders), folder);
         assertThat(cover(id)).containsEntry("TITLE", "t2").containsEntry("CODE", "C-1").containsEntry("APPROVED_BY", null);
 
+        // What no request sets (approvedBy) is in no input of the schema.
         graphql.document("mutation { updateFolder(input: {folderId: " + id
-                        + ", cover: {title: \"t3\", code: \"C-3\", approvedBy: \"me\"}}) { folderId } }")
+                        + ", cover: {title: \"t3\", code: \"C-3\"}}) { folderId } }")
                 .execute()
                 .path("updateFolder.folderId").entity(Long.class).isEqualTo(id);
         assertThat(cover(id)).containsEntry("TITLE", "t3").containsEntry("CODE", "C-1").containsEntry("APPROVED_BY", null);

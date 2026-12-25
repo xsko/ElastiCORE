@@ -67,6 +67,32 @@ class GraphQlSchemaWriterTest {
         assertThat(shop).doesNotContain("type Address {");
     }
 
+    /** The JSON has some fields of the entity a value object refers to: the schema has the same, in a type of its own. */
+    @Test
+    void anEntityAValueRefersToHasTheFieldsTheJsonHas() {
+        String staff = GraphQlSchemaWriter.schemas(List.of(Fixtures.StaffController.class))
+                .get("staff");
+        assertThat(staff)
+                .contains("type Place {\n  city: String\n  clerk: PlaceClerk\n  helpers: [PlaceHelpers]\n}")
+                .contains("type PlaceClerk {\n  clerkId: Long\n  AName: String\n}")
+                .contains("type PlaceHelpers {\n  clerkId: Long\n}")
+                .contains("input PlaceClerkInput {\n  clerkId: Long\n  AName: String\n}")
+                // The entity's DTO keeps the name.
+                .contains("type Clerk {\n  clerkId: Long\n  phone: String\n}")
+                .doesNotContain("token", "boss");
+    }
+
+    /** {@code @view(r)}: answered, and in no input; a type of nothing else keeps it, for an input has to have a field. */
+    @Test
+    void whatNoRequestSetsIsInNoInput() {
+        String notes = GraphQlSchemaWriter.schemas(List.of(Fixtures.NoteController.class))
+                .get("notes");
+        assertThat(notes)
+                .contains("type Note {\n  noteId: Long\n  title: String\n  state: String\n  stamp: Stamp\n}")
+                .contains("input NoteInput {\n  noteId: Long\n  title: String\n  stamp: StampInput\n}")
+                .contains("input StampInput {\n  by: String\n}");
+    }
+
     @Test
     void refusesAnOperationTwoDomainsName() {
         assertThatThrownBy(() -> GraphQlSchemaWriter.schemas(

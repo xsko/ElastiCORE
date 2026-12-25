@@ -857,7 +857,7 @@ public class MapperBaseRules implements CodeRules {
             // A @dtype of another base type the 3.0 code honours is converted, both ways (BaseTypeDtype). The DTO's
             // field says it: the way back walks the entity's fields, which may not carry the DTO's @dtype.
             String value = BaseTypeDtype.conversion(ctx(e), toDto ? f : dtoFieldNamed(e, f.name()), toDto);
-            return value == null ? Conversion.PLAIN : Conversion.of(null, value);
+            return value == null ? content(e, f) : Conversion.of(null, value);
         }
 
         // @dtype names the DTO-side type explicitly and may itself be a list.
@@ -908,17 +908,81 @@ public class MapperBaseRules implements CodeRules {
         // An enum needs no conversion; anything else has no mapper to call.
         // 2.x resolves the type through the global context, so an enum
         // inherited from another domain's base entity still passes through.
-        if (e.isKnownEnum(checkType) || isGlobalEnum(checkType)) return Conversion.PLAIN;
+        if (e.isKnownEnum(checkType) || isGlobalEnum(checkType)) return isList ? listOf(e) : Conversion.PLAIN;
         // A value object is immutable and has no identity: the same instance
         // can sit on both sides, and replacing it is how it changes. v3 and
         // Kotlin carry it in the DTO; 2.x does not, and its output stays as is.
+        // The lists and arrays in one are no less the row's own for that.
         if (!isList && e.valueObjectsInDto() && embeddable(e, checkType) && !ctx(e).compatible()) {
-            return Conversion.PLAIN;
+            return holdsContent(e, checkType) ? Conversion.of(null, copyOf(e, checkType)) : Conversion.PLAIN;
         }
         // A list of values, List<String>, is a value on both sides. 2.x copies none, and neither did the 3.0 code:
         // what a request sent of one was stored nowhere.
-        if (isList && !ctx(e).compatible() && sameListOfValues(e, f.name())) return Conversion.PLAIN;
+        if (isList && !ctx(e).compatible() && sameListOfValues(e, f.name())) return listOf(e);
         return Conversion.SKIP;
+    }
+
+    private static final String COPIES = "io.elasticore.springboot3.mapper.Copies";
+
+    /**
+     * A list of values, as a new one: the entity's is Hibernate's own, which is read when the answer is written - after
+     * the transaction, unless spring.jpa.open-in-view holds it open - and the request's stays the request's.
+     */
+    private static Conversion listOf(EntitySpec e) {
+        if (ctx(e).compatible()) return Conversion.PLAIN;
+        return Conversion.of(
+                null, ctx(e).syntax() == Syntax.KOTLIN ? "e.toMutableList()" : "new java.util.ArrayList<>(e)");
+    }
+
+    /** The same of an array, the bytes of a file among them; any other value of a base type cannot change. */
+    private static Conversion content(EntitySpec e, FieldSpec f) {
+        if (ctx(e).compatible() || !isArray(f)) return Conversion.PLAIN;
+        return Conversion.of(null, ctx(e).syntax() == Syntax.KOTLIN ? "e.copyOf()" : "e.clone()");
+    }
+
+    private static boolean isArray(FieldSpec f) {
+        return f.isBaseType() && f.typeName().endsWith("[]");
+    }
+
+    /** The value again, with its lists and arrays, and those of the values in it that hold some, named by their paths. */
+    private static String copyOf(EntitySpec e, String type) {
+        java.util.Set<String> paths = new java.util.TreeSet<String>();
+        valuesWithContent(e, type, "", paths, 0);
+        StringBuilder out = new StringBuilder(COPIES).append(".of(e");
+        for (String path : paths) out.append(", ").append(RuleText.quote(path));
+        return out.append(')').toString();
+    }
+
+    private static void valuesWithContent(
+            EntitySpec e, String type, String at, java.util.Set<String> paths, int depth) {
+        for (io.elasticore.base.model.pub.rules.ValuePart part : e.allValueParts(type)) {
+            if (!isContent(part.in(e))) continue;
+            StringBuilder path = new StringBuilder(at);
+            for (FieldSpec inside : part.throughIn(e)) {
+                paths.add(path.append(inside.name()).toString());
+                path.append('.');
+            }
+            // The entries of a list, where they hold some themselves.
+            String entry = part.in(e).coreItemType();
+            if (depth > 5 || !part.in(e).isList() || !embeddable(e, entry) || !holdsContent(e, entry)) continue;
+            paths.add(at + part.path);
+            valuesWithContent(e, entry, at + part.path + ".", paths, depth + 1);
+        }
+    }
+
+    /** Whether a value object, or one in it, holds a list or an array. */
+    private static boolean holdsContent(EntitySpec e, String type) {
+        for (io.elasticore.base.model.pub.rules.ValuePart part : e.allValueParts(type)) {
+            if (isContent(part.in(e))) return true;
+        }
+        return false;
+    }
+
+    private static boolean isContent(FieldSpec f) {
+        return f.isList()
+                || isArray(f)
+                || f.typeName().startsWith("Set<")
+                || f.typeName().startsWith("Map<");
     }
 
     /** Whether the entity and its DTO both hold a list of the same values under the name. */

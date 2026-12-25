@@ -261,7 +261,6 @@ input CoverInput {
   coverId: Long
   title: String
   code: String
-  approvedBy: String
 }
 
 input FolderInput {
@@ -314,7 +313,6 @@ input InviteInput {
   code: String
   inviter: String
   reply: String
-  opened: Int
   note: String
 }
 

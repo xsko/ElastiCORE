@@ -163,7 +163,7 @@ public final class SchemaDiff {
             if (old == null) continue;
             // What goes, first: SQL Server alters no column an index or a key is still on.
             for (Table.ForeignKey fk : old.foreignKeys()) {
-                if (!t.foreignKeys().contains(fk)) {
+                if (!t.foreignKeys().contains(fk) && canBeThere(fk, before)) {
                     Change c = byName("drop foreign key " + fk.name, takenOverOn(before, fk.name), before);
                     for (Database db : Database.values()) c.sql(db, db.dropConstraint(t.name, fk.name));
                     out.add(c);
@@ -625,6 +625,21 @@ public final class SchemaDiff {
                 ? ""
                 : " - on SQL Server it drops and makes again " + String.join(", ", names)
                         + ", whose names were taken over with -PddlBaseline: use the names they have there";
+    }
+
+    /**
+     * Whether a database can have the key: it points at the whole key of a table, or at what a unique index holds. The
+     * states of 3.0 have one on a part of a key, which every database refuses - to drop it would fail as well.
+     */
+    private static boolean canBeThere(Table.ForeignKey fk, Schema before) {
+        Table to = before.table(fk.table);
+        if (to == null || to.primaryKey().isEmpty()) return true;
+        Set<String> referenced = new java.util.HashSet<String>(fk.referenced);
+        if (referenced.equals(new java.util.HashSet<String>(to.primaryKey()))) return true;
+        for (Table.Index i : to.indexes()) {
+            if (i.unique && referenced.equals(new java.util.HashSet<String>(i.columns))) return true;
+        }
+        return false;
     }
 
     /** Whether the state's names were taken over from this database's history - none said: every one's. */

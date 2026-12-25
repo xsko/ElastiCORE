@@ -260,6 +260,42 @@ public class ValueObjectColumnsTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"hexagonal, java", "hexagonal, kotlin", "layered, kotlin"})
+    @DisplayName("a part taken over from an @abstract class has the one column it is given")
+    public void anInheritedPartHasOneColumn(String architecture, String language) throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        String model = lines(
+                "entity:",
+                "  Frame:",
+                "    meta: entity @abstract",
+                "    fields:",
+                "      code: string(9)! @column(CODE_CD)",
+                "      note: string(20) @column(NOTE_TXT)",
+                "      size: int @max(5) @column(SIZE_NO)",
+                "  Place:",
+                "    meta: entity @embeddable @dto @extend(Frame)",
+                "    fields:",
+                "      city: string(20)",
+                "  Store:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      storeId: long @id @sequence",
+                "      home: Place! @embedded");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", model)) {
+            // Kotlin says the rules of such a part on a property of its own, which has no field.
+            assertEquals("kotlin".equals(language), p.file("Place").contains("override var note"), p.file("Place"));
+            String store = table(p.named("schema-h2.sql"), "store");
+            for (String column : new String[] {"code_cd VARCHAR(9)", "note_txt VARCHAR(20)", "size_no INTEGER"})
+                assertTrue(store.contains("    " + column), store);
+            assertFalse(
+                    java.util.regex.Pattern.compile("(?m)^ +(code|note|size) ")
+                            .matcher(store)
+                            .find(),
+                    store);
+        }
+    }
+
     /** A unique part of the value itself, of the value it extends, of an @abstract class above, and of a value inside. */
     private static String unique(boolean nested) {
         String model = CLERK

@@ -127,12 +127,16 @@ public class ControllerBaseRules implements CodeRules {
     /**
      * What a create or an update of a DTO with @jsonview does not read, where env.yml turned no views on (JsonViews):
      * the request is handed on through the runtime's RequestView, which needs no Jackson setting. Its answers leave out
-     * by themselves what no read view shows. Nothing is written where the operation reads the whole DTO.
+     * by themselves what no read view shows. Nothing is written where the operation reads the whole DTO. An update's
+     * request with members or a list of values goes this way under env.yml's views too: one it brings new is read as a
+     * create reads it, and Jackson, given the update's view, has dropped that by then.
      */
     private void requestViews(SourceCode c, EntitySpec e, String dtoName) {
-        boolean asked = !c.compatible() && !e.jsonView();
-        String create = asked ? JsonViews.narrowedBy(dtoName, JsonViews.CREATE) : null;
-        String update = asked ? JsonViews.narrowedBy(dtoName, JsonViews.UPDATE) : null;
+        String create = c.compatible() || e.jsonView() ? null : JsonViews.narrowedBy(dtoName, JsonViews.CREATE);
+        String update = c.compatible() || (e.jsonView() && !JsonViews.carriesNarrowed(dtoName))
+                ? null
+                : JsonViews.narrowedBy(dtoName, JsonViews.UPDATE);
+        if (update != null) c.var("updateParamJsonView", "").var("batchParamJsonView", "");
         c.var("createViewOpen", create == null ? "" : "RequestView.of(")
                 .var("createViewClose", create == null ? "" : ", " + viewLiteral(c, e, create, JsonViews.CREATE) + ")")
                 .var("updateViewOpen", update == null ? "" : "RequestView.of(")
@@ -140,8 +144,9 @@ public class ControllerBaseRules implements CodeRules {
         if (create == null && update == null) return;
         java.util.List<String> imports = new java.util.ArrayList<String>();
         imports.add("");
+        if (e.jsonView()) imports.add(c.syntax().importLine("com.fasterxml.jackson.annotation.JsonView"));
         imports.add(c.syntax().importLine("io.elasticore.springboot3.view.RequestView"));
-        if (e.pkg("dto").equals(create) || e.pkg("dto").equals(update)) {
+        if (e.jsonView() || e.pkg("dto").equals(create) || e.pkg("dto").equals(update)) {
             imports.add(c.syntax().importLine(String.format("%s.Views", e.pkg("dto"))));
         }
         c.varLines("jsonViewImport", imports);

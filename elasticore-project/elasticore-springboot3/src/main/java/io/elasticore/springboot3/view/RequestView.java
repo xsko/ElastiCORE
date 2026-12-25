@@ -31,7 +31,9 @@ import java.util.Set;
  * <p>A member an update's request adds - a line with no key the order has, a sheet of an order without one - is read by
  * {@code Views.Create}, as the member of a new root is. Only the mapper knows which those are, and asks for it with
  * {@link #asNew}; until then such a member is read by {@code Views.Update} as any other. The entries of a list that is not
- * matched with what the row holds ({@link MembersByKey}) name nothing there, so each is a new one from the start.
+ * matched with what the row holds ({@link MembersByKey}) name nothing there, so each is a new one from the start - but the
+ * values of a list, which have no key and are told by what they say: an entry found to be a stored one is read by
+ * {@code Views.Update} after all ({@link #asHeld}).
  */
 public final class RequestView {
 
@@ -50,7 +52,7 @@ public final class RequestView {
 
     /** The same request - or list of them - without what the view does not read. */
     public static <T> T of(T request, Class<?> view) {
-        read(request, new ByView(view.getSimpleName()));
+        read(request, new ByView(view.getSimpleName(), false));
         return request;
     }
 
@@ -65,6 +67,15 @@ public final class RequestView {
         return false;
     }
 
+    /** Whether neither a create nor an update reads the field: {@code @view(r)}, a value the server alone sets. */
+    public static boolean readByNone(Class<?> type, String field) {
+        for (Plan.Viewed v : PLANS.get(type).viewed()) {
+            if (v.field().getName().equals(field))
+                return !v.views().contains(CREATE) && !v.views().contains(UPDATE);
+        }
+        return false;
+    }
+
     /**
      * A member of an update's request the root does not hold: what a create reads of it, itself and in what it carries,
      * and nothing a create does not read. A value the application has set since the request was read stays, and a DTO
@@ -72,10 +83,23 @@ public final class RequestView {
      */
     public static <T> T asNew(T member) {
         read(member, (value, plan) -> {
-            Map<Field, Object> said = ReadByUpdate.take(value);
+            Map<Field, Object> said = ReadByUpdate.take(value, false);
             if (said != null) plan.renew(value, said);
         });
         return member;
+    }
+
+    /**
+     * An entry of a list an update's request replaces whole, which was read as a new one: what the update reads of it,
+     * itself and in what it carries. {@link #asNew} reads it as a new one again. A DTO no update's request brought is
+     * left as it is.
+     */
+    public static <T> T asHeld(T entry) {
+        read(entry, (value, plan) -> {
+            Map<Field, Object> said = ReadByUpdate.take(value, true);
+            if (said != null) plan.hold(value, said);
+        });
+        return entry;
     }
 
     private interface Reading {
@@ -87,17 +111,18 @@ public final class RequestView {
         }
     }
 
-    private record ByView(String view) implements Reading {
+    /** @param replaced in a list an update replaces whole */
+    private record ByView(String view, boolean replaced) implements Reading {
         @Override
         public void read(Object value, Plan plan) throws IllegalAccessException {
-            plan.apply(value, view);
+            plan.apply(value, view, replaced);
         }
 
         @Override
         public Reading in(Field carrying) {
             boolean list = carrying.getType().isArray() || Iterable.class.isAssignableFrom(carrying.getType());
             return list && view.equals(UPDATE) && !carrying.isAnnotationPresent(MembersByKey.class)
-                    ? new ByView(CREATE)
+                    ? new ByView(CREATE, true)
                     : this;
         }
     }
@@ -155,7 +180,7 @@ public final class RequestView {
         }
 
         /** Takes out what the view does not read. */
-        void apply(Object value, String view) throws IllegalAccessException {
+        void apply(Object value, String view, boolean replaced) throws IllegalAccessException {
             // A default is a new row's: an update that took it would write it over the row's own value.
             Object unsaid = view.equals(CREATE) ? made(value.getClass()) : null;
             Map<Field, Object> said = new HashMap<>();
@@ -164,7 +189,24 @@ public final class RequestView {
                 if (!v.views().contains(CREATE) || !v.views().contains(UPDATE)) said.put(field, field.get(value));
                 if (!v.views().contains(view)) field.set(value, unsaidOf(field, unsaid));
             }
-            if (view.equals(UPDATE) && !said.isEmpty()) ReadByUpdate.keep(value, said);
+            if ((view.equals(UPDATE) || replaced) && !said.isEmpty()) ReadByUpdate.keep(value, said, replaced);
+        }
+
+        /** Reads by the update's view what the create's has read, from what the request said. */
+        // The value the request brought, not an equal one the application has set since.
+        @SuppressWarnings("ReferenceEquality")
+        void hold(Object value, Map<Field, Object> said) throws IllegalAccessException {
+            Object unsaid = made(value.getClass());
+            for (Viewed v : viewed) {
+                Field field = v.field();
+                if (!said.containsKey(field)) continue;
+                Object now = field.get(value);
+                Object read = v.views().contains(CREATE) ? said.get(field) : unsaidOf(field, unsaid);
+                if (now == read || (now != null && now.equals(read))) {
+                    field.set(value, v.views().contains(UPDATE) ? said.get(field) : unset(field.getType()));
+                }
+            }
+            ReadByUpdate.keep(value, said, false);
         }
 
         /** Reads by the create's view what the update's has read, from what the request said. */

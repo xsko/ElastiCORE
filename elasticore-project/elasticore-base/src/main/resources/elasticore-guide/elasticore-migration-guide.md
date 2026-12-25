@@ -460,9 +460,15 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   table at all. With migrations the next one makes the missing tables (take out one you made by hand) and has the change of the
   type as a comment to review: remove the comment marks. If the enumeration had no code before, its rows hold ordinals: change them first.
 - A relation to an entity whose key is several columns has one foreign key over all of them in the project DDL; 3.0 wrote one on the first column,
-  which no database takes, so the script did not run. Where you took that line out of a migration by hand, take its `DROP CONSTRAINT` out of the next one.
+  which no database takes, so the script did not run. The next migration adds the whole key; the old one is in no database, so nothing drops it.
 - A project with its own copy of the runtime (`runtimePackages`): copy the classes again from the 3.1 sources. The generated code calls methods an
   older copy has not (`MappingContext.forValue`, `MaskedParts.keepEach`); the build lists the classes, and a method that is missing does not compile.
+- A list of codes (`moods: List<Mood>`) over JPA: the next migration has the change of its column `code`, from a number to the type the enumeration is stored in,
+  as a comment to review, and in Kotlin adds the table. Where Hibernate made the table both are there already: leave the comment, take the table out.
+- GraphQL: a `@view(read)` field is in no input type any more. What was sent in it was never stored; a mutation that still names it is refused, so take it
+  out of the query, and out of a row you read and send back.
+- A reference in a value object (`home.clerk`) is answered with its key and plain fields where the DTO holds the value itself (ddd, hexagonal, MongoDB).
+  Look at the screens that read other fields of it; the annotation guide (`@embeddable`) says which are plain, and where to put the reference for more.
 - An update keeps a `@writeonly`, `@nooutput`, `@jsonignore`, `@readonly` or `@noinput` part of a value object the DTO holds itself (ddd, hexagonal,
   MyBatis, MongoDB): 3.0 emptied it when a row was sent back as read. To empty one, set it in your service.
 - `schema.yml` says the prefix of an embedded value, `home: Site @Embedded(prefix = "home")`.

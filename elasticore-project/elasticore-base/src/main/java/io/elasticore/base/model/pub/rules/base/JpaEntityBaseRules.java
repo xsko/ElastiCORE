@@ -178,7 +178,11 @@ public class JpaEntityBaseRules implements CodeRules {
 
     @Rule(value = "jpa-relation", order = 20)
     void relation(EntitySpec e, FieldSpec f) {
-        if (!f.isEntityRef()) return;
+        if (!f.isEntityRef()) {
+            // A list of plain values the DSL makes a table of (@jpa:ElementCollection).
+            if (f.isList() && f.isBaseItemType() && !ctx(e).compatible()) collectionTable(e, f);
+            return;
+        }
 
         if (f.hasDsl("embedded") || e.isEmbeddableType(f.coreItemType())) {
             ctx(e).field(f).ensure(AnnoCode.of(JPA, "Embedded"));
@@ -266,7 +270,7 @@ public class JpaEntityBaseRules implements CodeRules {
                         .val("inverseJoinColumns", AnnoCode.AnnoList.of(joinColumn(item))));
     }
 
-    /** The table of a list of value objects as the naming dictionary names it; without one Hibernate names it. */
+    /** The table of a list of values as the naming dictionary names it; without one Hibernate names it. */
     private void collectionTable(EntitySpec e, FieldSpec f) {
         String name = f.dslProperty(Field.PHYSICAL_TABLE, "name");
         if (name == null) return;

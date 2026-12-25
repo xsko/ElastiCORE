@@ -5,6 +5,7 @@ import graphql.schema.idl.SchemaGenerator;
 import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import io.elasticore.springboot3.mask.MaskedParts;
+import io.elasticore.springboot3.view.RequestView;
 
 import java.beans.BeanInfo;
 import java.beans.IntrospectionException;
@@ -32,6 +33,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -305,7 +307,13 @@ public final class GraphQlSchemaWriter {
     }
 
     private String objectType(Class<?> raw, boolean input, String where, boolean search) {
-        String name = input ? GraphQlTypes.inputName(raw) : GraphQlTypes.outputName(raw);
+        return objectType(
+                raw, input ? GraphQlTypes.inputName(raw) : GraphQlTypes.outputName(raw), null, input, where, search);
+    }
+
+    /** {@code only}: the properties the type has, by the names the JSON gives them; null for all of the class. */
+    private String objectType(
+            Class<?> raw, String name, List<String> only, boolean input, String where, boolean search) {
         boolean known = types.containsKey(name);
         TypeDef def = claim(name, input ? Kind.INPUT : Kind.OBJECT, raw, where);
         if (def == null || known) return name;
@@ -325,7 +333,14 @@ public final class GraphQlSchemaWriter {
             int i = order.indexOf(pd.getName());
             return i < 0 ? Integer.MAX_VALUE : i;
         }));
+        // What no request sets is not in an input - but a type of nothing else keeps it: an input has to have a field.
+        boolean asked = input
+                && properties.stream()
+                        .anyMatch(pd -> pd.getWriteMethod() != null
+                                && !hidden(field(raw, pd.getName()), pd.getWriteMethod(), pd.getReadMethod(), true)
+                                && !RequestView.readByNone(raw, pd.getName()));
         for (PropertyDescriptor pd : properties) {
+            if (asked && RequestView.readByNone(raw, pd.getName())) continue;
             Method access = input ? pd.getWriteMethod() : pd.getReadMethod();
             Field field = field(raw, pd.getName());
             // A value object with getters and no setters is sent as the REST API
@@ -339,6 +354,7 @@ public final class GraphQlSchemaWriter {
                     && !Modifier.isFinal(field.getModifiers());
             if (access == null && !byField) continue;
             if (hidden(field, access, pd.getReadMethod(), input)) continue;
+            if (only != null && !only.contains(pd.getName()) && !only.contains(jsonName(pd.getName()))) continue;
             Type t = byField
                     ? field.getGenericType()
                     : input ? access.getGenericParameterTypes()[0] : access.getGenericReturnType();
@@ -349,9 +365,11 @@ public final class GraphQlSchemaWriter {
                         + " - the REST search takes it");
                 continue;
             }
+            String at = raw.getSimpleName() + "." + pd.getName();
+            List<String> included = included(field, access, pd.getReadMethod());
             String ref = !input && MaskedParts.whole(GraphQlMasks.of(raw, pd.getName())) != null
                     ? maskedRef(t)
-                    : ref(t, input, raw.getSimpleName() + "." + pd.getName());
+                    : included != null ? partOf(raw, pd.getName(), t, included, input, at) : ref(t, input, at);
             if (ref != null) def.fields.put(pd.getName(), ref);
         }
         if (def.fields.isEmpty()) {
@@ -359,6 +377,46 @@ public final class GraphQlSchemaWriter {
                     + (input ? "input (a setter, or a field with a getter)" : "type (a getter)") + " can be made of");
         }
         return name;
+    }
+
+    /**
+     * The type of a property the JSON has only some fields of (@JsonIncludeProperties: the entity a value object refers
+     * to), one row or a list: a type of its own with those fields, PlaceClerk of Place's clerk - the class it is of may
+     * have a type with others, or its DTO have the name.
+     */
+    private String partOf(
+            Class<?> holder, String property, Type type, List<String> included, boolean input, String where) {
+        Class<?> raw = rawClass(type);
+        if (raw != null && Iterable.class.isAssignableFrom(raw)) {
+            String item = partOf(holder, property, typeArgument(type, 0), included, input, where);
+            return item == null ? null : "[" + item + "]";
+        }
+        if (raw == null || GraphQlTypes.scalarOf(raw) != null) return ref(type, input, where);
+        String name = GraphQlTypes.outputName(holder)
+                + property.substring(0, 1).toUpperCase(Locale.ROOT)
+                + property.substring(1);
+        return objectType(raw, input ? name + "Input" : name, included, input, where, false);
+    }
+
+    /** The names @JsonIncludeProperties gives, on the field or on a method of the property; null without. */
+    private static List<String> included(Field field, Method access, Method getter) {
+        for (AnnotatedElement e : new AnnotatedElement[] {field, access, getter}) {
+            Annotation a = e == null ? null : annotation(e, "com.fasterxml.jackson.annotation.JsonIncludeProperties");
+            if (a == null) continue;
+            try {
+                return List.of((String[]) a.annotationType().getMethod("value").invoke(a));
+            } catch (ReflectiveOperationException ex) {
+                throw new IllegalStateException(e + ": @JsonIncludeProperties cannot be read", ex);
+            }
+        }
+        return null;
+    }
+
+    /** What Jackson calls a bean's property: AName is aname in the JSON, and URL is url. */
+    private static String jsonName(String property) {
+        int upper = 0;
+        while (upper < property.length() && Character.isUpperCase(property.charAt(upper))) upper++;
+        return property.substring(0, upper).toLowerCase(Locale.ROOT) + property.substring(upper);
     }
 
     /** A masked value is answered as text, whatever its type: asterisks stand in a number's place. */

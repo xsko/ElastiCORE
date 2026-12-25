@@ -221,8 +221,12 @@ class OneRowTest extends Behavior {
         put(VISITOR, "/shop/dock", of("dockId", id, "crane", crane("a2", "S-9"))).is(200);
         crane(id, "a2", "S-1");
         graphQl(VISITOR, "mutation { updateDock(input: {dockId: " + id
-                + ", crane: {label: \"a3\", serialNo: \"S-9\", approvedBy: \"me\"}}) { dockId } }");
+                + ", crane: {label: \"a3\", serialNo: \"S-9\"}}) { dockId } }");
         crane(id, "a3", "S-1");
+        // What no request sets is not to be sent there.
+        assertThat(graphQl(VISITOR, "{ __type(name: \"CraneInput\") { inputFields { name } } }").findValuesAsText("name"))
+                .contains("serialNo")
+                .doesNotContain("approvedBy");
 
         long bare = post(VISITOR, "/shop/dock", of("name", "e")).is(200).id("dockId");
         Answer refused = put(VISITOR, "/shop/dock", of("dockId", bare, "crane", of("label", "b"))).is(400);

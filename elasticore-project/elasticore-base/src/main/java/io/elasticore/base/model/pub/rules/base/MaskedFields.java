@@ -269,10 +269,18 @@ public final class MaskedFields {
         final String line;
         final Masked mask;
 
-        Part(String path, String line, Masked mask) {
+        /** Whether an update keeps the stored one whatever was sent: no answer shows the part, or no request says it. */
+        final boolean unsaid;
+
+        Part(String path, String line, Masked mask, boolean unsaid) {
             this.path = path;
             this.line = line;
             this.mask = mask;
+            this.unsaid = unsaid;
+        }
+
+        static Part unsaid(String path) {
+            return new Part(path, null, null, true);
         }
     }
 
@@ -288,7 +296,7 @@ public final class MaskedFields {
     private static List<Part> allPartsOf(FieldSpec f) {
         List<Part> out = new ArrayList<Part>();
         if (f.isList() || f.isBaseType() || !SpecFactory.valueObjectsInDto()) return out;
-        parts(heldAs(f), "", maskClassNames(), out, 0);
+        parts(heldAs(f), "", maskClassNames(), out, 0, false);
         return out;
     }
 
@@ -300,7 +308,14 @@ public final class MaskedFields {
     private static List<Part> keptPartsOf(FieldSpec f) {
         List<Part> all = new ArrayList<Part>();
         if (f.isBaseType()) return all;
-        parts(heldAs(f), "", maskClassNames(), all, 0);
+        parts(heldAs(f), "", maskClassNames(), all, 0, false);
+        // What is in a value kept whole is kept with it.
+        List<Part> inside = new ArrayList<Part>();
+        for (Part outer : all) {
+            if (!outer.unsaid) continue;
+            for (Part part : all) if (part.path.startsWith(outer.path + ".")) inside.add(part);
+        }
+        all.removeAll(inside);
         if (f.isList() || SpecFactory.valueObjectsInDto()) return all;
         List<Part> masked = new ArrayList<Part>();
         for (Part part : all) if (part.line != null) masked.add(part);
@@ -337,30 +352,31 @@ public final class MaskedFields {
         return String.format("@%s(%spart = %s)", a.group(1), inside, RuleText.quote(part.path));
     }
 
-    private static void parts(String type, String path, List<String> names, List<Part> out, int depth) {
+    /** {@code unsaid}: the value itself is one no request says, and so is every part in it. */
+    private static void parts(String type, String path, List<String> names, List<Part> out, int depth, boolean unsaid) {
         EntitySpec value = valueObject(type);
         if (value == null || depth > 5) return;
         boolean heldAsDto = JsonViews.loaded().findModelComponent(type, Entity.class) == null;
         for (FieldSpec part : value.fields()) {
-            if (part.isList()) continue;
             Set<String> views = JsonViews.of(value.viewMode(), part.raw(), value.viewedFields());
-            if (views != null
-                    && !(views.contains(JsonViews.READ) && (!heldAsDto || views.contains(JsonViews.UPDATE)))) {
-                if (!heldAsDto || stores(value, part)) out.add(new Part(path + part.name(), null, null));
+            FieldAccess access = FieldAccess.of(part, views);
+            // What the server sets of a value held as a DTO the mapper takes from none, and keeps itself
+            // (keepUncarried).
+            boolean byTheMapper = heldAsDto && WriteGuardRules.serverSet(part);
+            if (byTheMapper) continue;
+            // No answer has it, no request says it, or an update does not read it: what is sent has none of it.
+            boolean read = !heldAsDto || views == null || views.contains(JsonViews.UPDATE);
+            boolean kept = (unsaid || !access.shown || !access.set || !read) && (!heldAsDto || stores(value, part));
+            // A list is kept or written whole.
+            if (!access.shown || part.isList()) {
+                if (kept) out.add(Part.unsaid(path + part.name()));
                 continue;
             }
-            // No answer has it, or no request says it: what an update sends has none of it. What the server sets the
-            // mapper takes from no DTO, and keeps itself (keepUncarried).
-            boolean serverSet = WriteGuardRules.serverSet(part);
-            if (serverSet || part.hasDslAny("writeonly", "nooutput", "jsonignore")) {
-                if (!heldAsDto || (!serverSet && stores(value, part)))
-                    out.add(new Part(path + part.name(), null, null));
-                continue;
-            }
+            Part shown = kept ? Part.unsaid(path + part.name()) : null;
             for (String line : part.dtoNativeAnnotationLines()) {
                 if (!namesMask(line)) continue;
                 if (isText(part)) {
-                    out.add(new Part(path + part.name(), line, masked(line, names, value, part)));
+                    shown = new Part(path + part.name(), line, masked(line, names, value, part), kept);
                 } else {
                     ModelCheck.fail(String.format(
                             "%s.%s: %s masks a text, and a %s is none - a value object's field is shown as its own type."
@@ -369,8 +385,16 @@ public final class MaskedFields {
                 }
                 break;
             }
+            if (shown != null) out.add(shown);
+            // A value in a value is of its own class; in the DTO of one, of what that DTO holds.
             if (!part.isBaseType()) {
-                parts(heldAs(part), path + part.name() + ".", names, out, depth + 1);
+                parts(
+                        heldAsDto ? heldAs(part) : part.coreItemType(),
+                        path + part.name() + ".",
+                        names,
+                        out,
+                        depth + 1,
+                        kept);
             }
         }
     }
@@ -401,7 +425,7 @@ public final class MaskedFields {
         EntitySpec held = value == null || type.equals(dto) || depth > 5 ? null : valueObject(dto);
         if (held == null) return;
         for (FieldSpec part : value.fields()) {
-            if (part.isTransient() || part.hasDsl("formula") || part.isList()) continue;
+            if (part.isTransient() || part.hasDsl("formula")) continue;
             FieldSpec carried = null;
             for (FieldSpec d : held.fields()) if (d.name().equals(part.name())) carried = d;
             // One taken out of the DTO (code: --) stays among its fields, marked so.
@@ -410,8 +434,9 @@ public final class MaskedFields {
                     || WriteGuardRules.serverSet(part)
                     || WriteGuardRules.serverSet(carried)) {
                 out.add(path + part.name());
-            } else if (!part.isBaseType() && heldAsDto(carried)) {
-                uncarried(part.typeName(), carried.dtoTypeName(), path + part.name() + ".", out, depth + 1);
+            } else if (!part.isBaseType() && !part.isList()) {
+                // Held as a DTO in turn: by its @dtype, or in the layered JPA code by the value's own.
+                uncarried(part.typeName(), heldAs(carried), path + part.name() + ".", out, depth + 1);
             }
         }
     }
@@ -485,49 +510,64 @@ public final class MaskedFields {
                     || WriteGuardRules.serverSet(stored)) continue;
             List<String> entries = new ArrayList<String>();
             for (Part part : keptPartsOf(f)) {
-                // A mask the generator cannot read is said already (masked): the part is written as sent.
-                if (part.line != null && part.mask == null) continue;
+                // Two facts, a statement each: sent back as an answer masked it, and left out by who may not say it. A
+                // mask the generator cannot read is said already (masked): the part is written as sent.
                 String mask = part.mask == null ? null : part.mask.maskType();
                 if (part.mask != null && mask == null) {
                     mask = part.mask.functionOfPart(
                             dto + (syntax == Syntax.KOTLIN ? ".javaClass" : ".getClass()"), f.name(), part.path);
                 }
-                if (f.isList()) {
-                    entries.add(String.format(
-                            "%s.%s(%s%s)",
-                            MASKED_PARTS,
-                            mask == null ? "unshown" : "masked",
-                            RuleText.quote(part.path),
-                            mask == null ? "" : ", " + mask));
-                    continue;
-                }
                 // The masked fields of a DTO of the value are nested()'s.
-                if (part.mask != null
+                boolean nested = !f.isList()
                         && !each
                         && part.path.indexOf('.') < 0
-                        && (heldAsDto(f) || !SpecFactory.valueObjectsInDto())) continue;
-                String kept = String.format(
-                        "%s.%s(%s, %s, %s%s)",
-                        MASKED_PARTS,
-                        part.mask == null ? "keepUnshown" : "keep",
-                        syntax.getter(entity, f.name()),
-                        syntax.getter(dto, f.name()),
-                        RuleText.quote(part.path),
-                        mask == null ? "" : ", " + mask);
-                out.add(syntax.statement(syntax.setter(dto, f.name(), kept)));
+                        && (heldAsDto(f) || !SpecFactory.valueObjectsInDto());
+                for (String by : new String[] {nested ? null : mask, part.unsaid ? "" : null}) {
+                    if (by == null) continue;
+                    if (f.isList()) {
+                        entries.add(String.format(
+                                "%s.%s(%s%s)",
+                                MASKED_PARTS,
+                                by.isEmpty() ? "unshown" : "masked",
+                                RuleText.quote(part.path),
+                                by.isEmpty() ? "" : ", " + by));
+                        continue;
+                    }
+                    String kept = String.format(
+                            "%s.%s(%s, %s, %s%s)",
+                            MASKED_PARTS,
+                            by.isEmpty() ? "keepUnshown" : "keep",
+                            syntax.getter(entity, f.name()),
+                            syntax.getter(dto, f.name()),
+                            RuleText.quote(part.path),
+                            by.isEmpty() ? "" : ", " + by);
+                    out.add(syntax.statement(syntax.setter(dto, f.name(), kept)));
+                }
             }
-            if (entries.isEmpty()) continue;
+            // A list whose values an update and a create do not read alike is matched with the stored one for that.
+            if (entries.isEmpty() && !(f.isList() && readsByView(heldAs(f)))) continue;
             out.add(syntax.statement(syntax.setter(
                     dto,
                     f.name(),
                     String.format(
-                            "%s.keepEach(%s, %s, %s)",
+                            "%s.keepEach(%s, %s%s)",
                             MASKED_PARTS,
                             syntax.getter(entity, f.name()),
                             syntax.getter(dto, f.name()),
-                            String.join(", ", entries)))));
+                            entries.isEmpty() ? "" : ", " + String.join(", ", entries)))));
         }
         return out;
+    }
+
+    /** Whether a create and an update do not read the same of a value held as the DTO of that name. */
+    private static boolean readsByView(String type) {
+        EntitySpec value = valueObject(type);
+        if (value == null) return false;
+        for (FieldSpec part : value.fields()) {
+            Set<String> views = JsonViews.of(value.viewMode(), part.raw(), value.viewedFields());
+            if (views != null && views.contains(JsonViews.CREATE) != views.contains(JsonViews.UPDATE)) return true;
+        }
+        return false;
     }
 
     /**

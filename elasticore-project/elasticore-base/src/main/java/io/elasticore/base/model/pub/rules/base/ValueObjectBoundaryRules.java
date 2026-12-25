@@ -30,6 +30,8 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  *
  * The field annotations are the DTO's, from the same rules, and the DTO
  * field holding the value is marked @Valid so they are checked with it.
+ * A reference to an entity says which of its fields go along
+ * ({@link ReferenceInValue}).
  *
  * Clean output only: the compatible bundle writes what 2.x wrote.
  */
@@ -43,6 +45,8 @@ public class ValueObjectBoundaryRules implements CodeRules {
         if (!e.hasMeta("embeddable") || ctx(e).compatible()) return;
         dto.validation(e, f);
         dto.json(e, f);
+        AnnoCode included = ReferenceInValue.included(e, f, ctx(e).syntax());
+        if (included != null) ctx(e).field(f).ensure(included);
         // A value inside the value is checked with it, as the value is with the DTO.
         cascade(e, f);
     }
@@ -69,9 +73,14 @@ public class ValueObjectBoundaryRules implements CodeRules {
         for (FieldSpec f : fromAbstract(e)) {
             List<String> rules = rulesOf(e, f);
             if (rules.isEmpty()) continue;
+            // Jackson takes the name of a part no answer shows from what it sets, and forgets the getter with its own.
+            FieldAccess access = FieldAccess.of(f, JsonViews.of(e, f));
+            String name = access.shown || !access.set ? null : f.dslValueAny("jsonproperty", "json");
+            String named = name == null || name.isEmpty() ? null : RuleText.quote(name);
             c.varLine("fieldList", "");
             if (c.syntax() == Syntax.KOTLIN) {
                 for (String rule : rules) c.varLine("fieldList", "@get:%s", rule.substring(1));
+                if (named != null) c.varLine("fieldList", "@set:JsonProperty(%s)", named);
                 boolean set = f.required() && f.dslValue("default") != null;
                 String type = c.syntax().typeName(f.typeName());
                 c.varLine("fieldList", "override var %s: %s%s", f.name(), type, set ? "" : "?")
@@ -90,6 +99,21 @@ public class ValueObjectBoundaryRules implements CodeRules {
                             f.typeName(),
                             c.syntax().getter("", f.name()).substring(1))
                     .varLine("fieldList", "    return %s;", c.syntax().getter("super", f.name()))
+                    .varLine("fieldList", "}");
+            if (named == null) continue;
+            c.varLine("fieldList", "")
+                    .varLine("fieldList", "@Override")
+                    .varLine("fieldList", "@JsonProperty(%s)", named)
+                    .varLine(
+                            "fieldList",
+                            "public void %s {",
+                            c.syntax()
+                                    .setter("", f.name(), f.typeName() + " " + f.name())
+                                    .substring(1))
+                    .varLine(
+                            "fieldList",
+                            "    %s",
+                            c.syntax().statement(c.syntax().setter("super", f.name(), f.name())))
                     .varLine("fieldList", "}");
         }
     }

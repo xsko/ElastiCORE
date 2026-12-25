@@ -27,6 +27,48 @@ public class SchemaDiffTest {
         return SchemaDiff.between(before, marked(after, renamed));
     }
 
+    private static Table.ForeignKey key(String... columns) {
+        List<String> own = new java.util.ArrayList<String>();
+        for (String c : columns) own.add("own_" + c);
+        return new Table.ForeignKey("fk_item_own", own, "clerk", java.util.Arrays.asList(columns));
+    }
+
+    private static Schema clerks(Table.ForeignKey key, Table.Index unique) {
+        Schema s = of(Column.of("own_area", ColumnType.TEXT).length(10), Column.of("own_no", ColumnType.BIGINT));
+        Table clerk = new Table("clerk", "Clerk");
+        clerk.column(Column.of("area", ColumnType.TEXT).length(10).nullable(false));
+        clerk.column(Column.of("no", ColumnType.BIGINT).nullable(false));
+        clerk.primaryKey(java.util.Arrays.asList("area", "no"));
+        if (unique != null) clerk.index(unique);
+        s.table(clerk);
+        s.table("item").foreignKey(key);
+        return s;
+    }
+
+    /** The states of 3.0 have a key on a part of a key, which no database has made: it is not dropped. */
+    @Test
+    public void aForeignKeyNoDatabaseTakesIsNotDropped() {
+        SchemaDiff.Change change = only(clerks(key("area"), null), clerks(key("area", "no"), null));
+        assertTrue(
+                change.description.contains("fk_item_own") && !change.description.contains("drop"), change.description);
+
+        // One a unique index holds is there, and so is one on the whole key, in whatever order.
+        Table.Index area = new Table.Index("uk_clerk_area", Collections.singletonList("area"), true);
+        assertEquals(
+                2,
+                SchemaDiff.between(clerks(key("area"), area), clerks(key("area", "no"), area))
+                        .size());
+        assertEquals(
+                2,
+                SchemaDiff.between(clerks(key("no", "area"), null), clerks(key("area", "no"), null))
+                        .size());
+        Table.Index plain = new Table.Index("ix_clerk_area", Collections.singletonList("area"), false);
+        assertEquals(
+                1,
+                SchemaDiff.between(clerks(key("area"), plain), clerks(key("area", "no"), plain))
+                        .size());
+    }
+
     private static SchemaDiff.Change only(Schema before, Schema after) {
         List<SchemaDiff.Change> changes = SchemaDiff.between(before, after);
         assertEquals(1, changes.size(), changes.toString());

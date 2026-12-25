@@ -113,10 +113,11 @@ public final class MaskedParts {
      * The same for a list of values, which have no key to be told by. An entry sent as the answer showed a stored one is
      * that one, wherever it stands now. Of the rest, one in a list as long as the stored one is the entry at its place,
      * changed; any other is the entry whose masked texts it still has. An entry that is none of them is new, and written
-     * as sent.
+     * as a create reads it; one that is a stored one, as an update does ({@link RequestView#asHeld}).
      */
     public static <T> List<T> keepEach(Collection<?> stored, List<T> sent, Kept... parts) {
         if (sent == null || sent.isEmpty()) return sent;
+        for (T entry : sent) RequestView.asHeld(entry);
         List<Object> before = stored == null ? new ArrayList<>() : new ArrayList<>(stored);
         boolean sameLength = before.size() == sent.size();
         Object[] of = new Object[sent.size()];
@@ -129,7 +130,7 @@ public final class MaskedParts {
         }
         List<T> out = new ArrayList<>(of.length);
         for (int i = 0; i < of.length; i++) {
-            T entry = sent.get(i);
+            T entry = of[i] == null ? RequestView.asNew(sent.get(i)) : sent.get(i);
             for (Kept part : parts) {
                 entry = part.mask() == null
                         ? keepUnshown(of[i], entry, part.part())

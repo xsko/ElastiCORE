@@ -321,8 +321,11 @@ ddd·hexagonal Java 에서는 값 객체를 한 번에 만듭니다: `new Site(c
 v3 매퍼는 `@writeonly` 값을 엔티티 -> DTO 로 복사하지 않습니다(`@password` 와 같음). 서버 코드가
 `findById` 한 DTO 를 `update` 에 다시 넘겨도 저장된 해시가 "새 비밀번호"로 들어가지 않습니다.
 
-DTO 에 실리는 값 객체에서 접근이나 값을 제한하는 엔티티(`@access`, `@owner`, `@password`, `@writeonly`)를 참조하면 안 됩니다. 응답에 그 엔티티의 DTO 대신
-엔티티 자체가 실리기 때문입니다. 이때는 빌드가 멈추므로, 참조는 값 객체를 가진 엔티티에 두세요.
+**엔티티를 참조하는 값 객체**(`Place` 의 `clerk: Clerk @ManyToOne`): DTO 가 값을 그대로 담는 곳(ddd, hexagonal, MongoDB)에서는 응답의 `clerk` 에 키와
+일반 필드만 실립니다. 일반 필드는 `Clerk` 의 API 가 값을 그대로 보여 주는 필드입니다. 마스킹, `@encrypt`, `@access(admin)`, 응답에서 빼는 표시가 붙은 필드와
+그런 필드를 가진 값 객체, 관계, 목록은 빠집니다. 메타 라인에 `@access` 나 `@owner` 가 있는 엔티티는 키만 실립니다.
+GraphQL, 내보내기, 값을 보내는 포트도 같습니다. 요청에서는 키로 엔티티를 가리키고, 나머지 필드는 저장하지 않습니다. 응답에 더 실으려면
+값 객체를 가진 엔티티에 참조를 두세요. 응답에 나오지 않는 키라면 빌드가 멈춥니다.
 
 ### @table(name) / @tbl(name)
 테이블명 명시적 지정. 미지정시 엔티티명을 snake_case 변환.
@@ -488,7 +491,7 @@ email: string(100) @notnull
 #### @updatable(false)
 수정 불가 필드. `@Column(updatable = false)` 생성.
 ```yaml
-createdDate: datetime @updatable(false)
+createdDate: datetime @updatable(false)   # 값 객체 목록의 항목은 키가 없으므로, 값이 다르면 다른 항목으로 봄
 item:        Item @ManyToOne @updatable(false)   # 리뷰는 처음 정한 상품에 남는다
 ```
 DDD·헥사고날 번들에서 다른 루트로 가는 참조는 식별자 필드(`itemId`)로 쓰이므로, 그 식별자 필드가 `@updatable(false)` 를
@@ -1740,7 +1743,7 @@ fields:
 - `@view` 없는 필드: 셋 모두에 쓰임 (기본 동작)
 - `@jsonview` 없는 DTO: 기존과 100% 동일한 코드 생성. 여기에 쓴 `@view`는 효과가 없고 빌드가 이를 알림 (`@jsonview(false)`라고 쓰면 일부러 끈 것으로 봄)
 - `read`가 없으면 어떤 응답에도 나오지 않음 - 조회, 검색, 생성·수정·커맨드의 응답, `/me`, `/signin`, 내보내기, GraphQL
-- `create`나 `update`가 없으면 그 작업은 요청에 그 필드가 없는 것처럼 읽음(REST, GraphQL). 요청에 함께 담긴 멤버(주문의 라인)의 필드도 같고, 수정이 새로 추가하는 멤버는 생성처럼 읽음. 수정이 읽지 않는 필드는 `@primitive`, `@forceupdate`여도 저장된 값을 유지함. 생성이 읽지 않는 필수 필드 때문에 생성이 거절되지는 않으므로, `@default`를 주거나 서비스에서 채움
+- `create`나 `update`가 없으면 그 작업은 요청에 그 필드가 없는 것처럼 읽음(REST, GraphQL). 요청에 함께 담긴 멤버(주문의 라인)의 필드도 같고, 수정이 새로 추가하는 멤버는 생성처럼 읽음. 수정이 읽지 않는 필드는 `@primitive`, `@forceupdate`여도 저장된 값을 유지함. 둘 다 없는 필드(`@view(read)`)는 GraphQL 입력 타입에 없음. 생성이 읽지 않는 필수 필드 때문에 생성이 거절되지는 않으므로, `@default`를 주거나 서비스에서 채움
 - 뷰 이름이 아닌 값(`@view(admin)`)은 빌드를 멈춤. 누가 저장할 수 있는지는 `@access(admin)`으로 씀
 - Entity 필드를 다시 선언한 DTO 필드, 관계의 중첩 DTO와 그 키(`teamTeamId`)는 따로 쓰지 않으면 Entity 필드의 `@view`를 따름
 - 키와 버전(`@jpa:Version`)은 `@view`와 상관없이 수정이 읽음. 수정할 행을 찾고 확인하는 값이기 때문이며, 둘 다 `@view(read)`로 쓰면 됨

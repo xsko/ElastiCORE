@@ -1,0 +1,31 @@
+enumeration:
+  Mood:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(10)
+    enum:
+      CALM: C
+      LOUD: L
+
+entity:
+  Clip:
+    meta: entity @embeddable @dto -- a value in the entry of a list
+    fields:
+      sound: string(20)
+
+  Leaf:
+    meta: entity @embeddable @dto
+    fields:
+      label: string(20)
+      clip:  Clip @embedded(clip)
+
+  Album:
+    meta: entity @root @editable @expose(20) -- every kind of list, and the bytes of a file
+    fields:
+      albumId: long @id @sequence
+      name:    string(50) @search(eq)
+      tags:    List<String> @jpa:ElementCollection
+      years:   List<Long> @jpa:ElementCollection
+      moods:   List<Mood>
+      pages:   List<Leaf> @dtype(List<LeafDTO>)
+      cover:   blob

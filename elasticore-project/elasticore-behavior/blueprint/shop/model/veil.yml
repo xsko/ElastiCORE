@@ -1,0 +1,123 @@
+entity:
+  Marks:
+    meta: entity @abstract -- every mark that hides a field, masks it or keeps a request out, alone and with each other (EveryMarkTest)
+    fields:
+      pl:     string(20)
+      ro:     string(20) @readonly
+      ni:     string(20) @noinput
+      wo:     string(20) @writeonly
+      nt:     string(20) @nooutput
+      ji:     string(20) @jsonignore
+      vr:     string(20) @view(r)
+      vw:     string(20) @view(cu)
+      vc:     string(20) @view(cr)
+      vu:     string(20) @view(ur)
+      fx:     string(20) @updatable(false)
+      mk:     string(20) @env:maskphone
+      ml:     string(20) @env:masklist
+      js:     string(20) @json(xjs)
+      woro:   string(20) @writeonly @readonly
+      woni:   string(20) @writeonly @noinput
+      ntro:   string(20) @nooutput @readonly
+      ntni:   string(20) @nooutput @noinput
+      wofx:   string(20) @writeonly @updatable(false)
+      ntfx:   string(20) @nooutput @updatable(false)
+      vwro:   string(20) @view(cu) @readonly
+      vwni:   string(20) @view(cu) @noinput
+      vwfx:   string(20) @view(cu) @updatable(false)
+      jiro:   string(20) @jsonignore @readonly
+      jifx:   string(20) @jsonignore @updatable(false)
+      mkro:   string(20) @env:maskphone @readonly
+      mkni:   string(20) @env:maskphone @noinput
+      mkwo:   string(20) @env:maskphone @writeonly
+      mknt:   string(20) @env:maskphone @nooutput
+      mkji:   string(20) @env:maskphone @jsonignore
+      mkvr:   string(20) @env:maskphone @view(r)
+      mkvw:   string(20) @env:maskphone @view(cu)
+      mkvc:   string(20) @env:maskphone @view(cr)
+      mkvu:   string(20) @env:maskphone @view(ur)
+      mkfx:   string(20) @env:maskphone @updatable(false)
+      mlro:   string(20) @env:masklist @readonly
+      mlni:   string(20) @env:masklist @noinput
+      mlvr:   string(20) @env:masklist @view(r)
+      mlvw:   string(20) @env:masklist @view(cu)
+      mlfx:   string(20) @env:masklist @updatable(false)
+      jsro:   string(20) @json(xjsro) @readonly
+      jswo:   string(20) @json(xjswo) @writeonly
+      jsvw:   string(20) @json(xjsvw) @view(cu)
+      jsmk:   string(20) @json(xjsmk) @env:maskphone
+      woromk: string(20) @writeonly @readonly @env:maskphone
+      vwromk: string(20) @view(cu) @readonly @env:maskphone
+      jsromk: string(20) @json(xjsromk) @readonly @env:maskphone
+
+  Pane:
+    meta: entity @embeddable @dto @jsonview -- the same, declared in a value object
+    fields:
+      pl:     string(20)
+      ro:     string(20) @readonly
+      ni:     string(20) @noinput
+      wo:     string(20) @writeonly
+      nt:     string(20) @nooutput
+      ji:     string(20) @jsonignore
+      vr:     string(20) @view(r)
+      vw:     string(20) @view(cu)
+      vc:     string(20) @view(cr)
+      vu:     string(20) @view(ur)
+      fx:     string(20) @updatable(false)
+      mk:     string(20) @env:maskphone
+      ml:     string(20) @env:masklist
+      js:     string(20) @json(xjs)
+      woro:   string(20) @writeonly @readonly
+      woni:   string(20) @writeonly @noinput
+      ntro:   string(20) @nooutput @readonly
+      ntni:   string(20) @nooutput @noinput
+      wofx:   string(20) @writeonly @updatable(false)
+      ntfx:   string(20) @nooutput @updatable(false)
+      vwro:   string(20) @view(cu) @readonly
+      vwni:   string(20) @view(cu) @noinput
+      vwfx:   string(20) @view(cu) @updatable(false)
+      jiro:   string(20) @jsonignore @readonly
+      jifx:   string(20) @jsonignore @updatable(false)
+      mkro:   string(20) @env:maskphone @readonly
+      mkni:   string(20) @env:maskphone @noinput
+      mkwo:   string(20) @env:maskphone @writeonly
+      mknt:   string(20) @env:maskphone @nooutput
+      mkji:   string(20) @env:maskphone @jsonignore
+      mkvr:   string(20) @env:maskphone @view(r)
+      mkvw:   string(20) @env:maskphone @view(cu)
+      mkvc:   string(20) @env:maskphone @view(cr)
+      mkvu:   string(20) @env:maskphone @view(ur)
+      mkfx:   string(20) @env:maskphone @updatable(false)
+      mlro:   string(20) @env:masklist @readonly
+      mlni:   string(20) @env:masklist @noinput
+      mlvr:   string(20) @env:masklist @view(r)
+      mlvw:   string(20) @env:masklist @view(cu)
+      mlfx:   string(20) @env:masklist @updatable(false)
+      jsro:   string(20) @json(xjsro) @readonly
+      jswo:   string(20) @json(xjswo) @writeonly
+      jsvw:   string(20) @json(xjsvw) @view(cu)
+      jsmk:   string(20) @json(xjsmk) @env:maskphone
+      woromk: string(20) @writeonly @readonly @env:maskphone
+      vwromk: string(20) @view(cu) @readonly @env:maskphone
+      jsromk: string(20) @json(xjsromk) @readonly @env:maskphone
+
+  Shade:
+    meta: entity @embeddable @dto @jsonview @extend(Marks) -- and taken over by one
+    fields:
+      lat: string(9)
+
+  Veil:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,export") @jsonview @extend(Marks) -- beside the row's own
+    fields:
+      veilId: long @id @sequence
+      name:   string(50)
+      pane:   Pane @embedded(pane)
+      shade:  Shade @embedded(shade)
+      lines:  List<VeilLine> @OneToMany(mappedBy="veil") @dtype(List<VeilLineDTO>) @editable
+
+  VeilLine:
+    meta: entity @aggregate(Veil) @dto @jsonview @extend(Marks)
+    fields:
+      lineId: long @id @sequence
+      veil:   Veil @ManyToOne
+      pane:   Pane @embedded(pane)

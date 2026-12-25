@@ -321,8 +321,11 @@ prefixes of both: `hall_lat`, and `hall_pos_lat` for `pos: Geo @embedded(pos)`. 
 The v3 mapper does not copy `@writeonly` values from entity -> DTO (same as `@password`). Even if server code passes a DTO
 from `findById` back to `update`, the stored hash does not go in as the "new password".
 
-A value object that a DTO carries must not refer to an entity that keeps something back (`@access`, `@owner`, `@password`, `@writeonly`): the answer would hold that
-entity itself, not its DTO. The build stops there - put the reference on the entity that holds the value object.
+**A value object that refers to an entity** (`clerk: Clerk @ManyToOne` in `Place`): where the DTO holds the value itself (ddd, hexagonal, MongoDB), an answer has of
+`clerk` its key and its plain fields, those that `Clerk`'s own API shows as they are. Left out are a field with a mask, `@encrypt`, `@access(admin)` or any mark that
+keeps it out of the answers, a value object with such a part, relations and lists. Of an entity with `@access` or `@owner` on its meta line only the key is there.
+GraphQL, the export and a port that sends the value have the same fields. A request names the entity by its key and stores nothing else of it. For more in the
+answer, put the reference on the entity that holds the value object. A key that no answer shows stops the build.
 
 ### @table(name) / @tbl(name)
 Sets the table name explicitly. If not set, the entity name is converted to snake_case.
@@ -488,7 +491,7 @@ email: string(100) @notnull
 #### @updatable(false)
 A field that cannot be changed. Generates `@Column(updatable = false)`.
 ```yaml
-createdDate: datetime @updatable(false)
+createdDate: datetime @updatable(false)   # in an entry of a list of value objects, which has no key, another value is another entry
 item:        Item @ManyToOne @updatable(false)   # a review stays with the item it was first set to
 ```
 In the DDD and hexagonal bundles, a reference to another root is written as an identifier field (`itemId`), so that identifier field inherits
@@ -1740,7 +1743,7 @@ fields:
 - A field without `@view`: in all three (default behavior)
 - A DTO without `@jsonview`: generates code 100% identical to before. A `@view` there does nothing, and the build says so (`@jsonview(false)`: it is meant)
 - Without `read`: in no answer - read, search, what a create, an update or a command answers, `/me`, `/signin`, the export, GraphQL
-- Without `create` or `update`: that operation reads the request as if the field were not in it, over REST and GraphQL, in the members it carries (an order's lines) too - one an update adds to the order is read as a create reads it. What an update does not read keeps its value, with `@primitive` and `@forceupdate` too. A create is not refused for a required field it does not read: give it a `@default`, or set it in the service
+- Without `create` or `update`: that operation reads the request as if the field were not in it, over REST and GraphQL, in the members it carries (an order's lines) too - one an update adds to the order is read as a create reads it. What an update does not read keeps its value, with `@primitive` and `@forceupdate` too. A field without both (`@view(read)`) is in no GraphQL input type. A create is not refused for a required field it does not read: give it a `@default`, or set it in the service
 - A value that names no view (`@view(admin)`) stops the build. Who may set a field is `@access(admin)`
 - A DTO field declared over the entity's, a relation's nested DTO and its key (`teamTeamId`) follow the `@view` of the entity's field, unless they say their own
 - The key and the version (`@jpa:Version`) are read by an update whatever they say, since it finds and checks the row by them: `@view(read)` is right for both

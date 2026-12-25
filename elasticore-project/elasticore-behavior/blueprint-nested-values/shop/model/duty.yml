@@ -1,0 +1,46 @@
+entity:
+  Medal:
+    meta: entity @embeddable -- a value whose parts are all shown as they are
+    fields:
+      shape: string(20)
+      metal: string(20)
+
+  Cabinet:
+    meta: entity @embeddable -- a value with a part no answer shows
+    fields:
+      shelf: string(20)
+      lock:  string(20) @writeonly
+
+  Warden:
+    meta: entity @root @editable @dto @expose(20) @jsonview @extend(Marks) -- an entity a value object refers to, with every mark (ReferenceInValueTest)
+    fields:
+      wardenId: long @id @sequence
+      name:     string(50) @search(eq)
+      secret:   string(200) @password
+      rank:     string(20) @access(admin)
+      phone:    string(20) @env:maskphone
+      hint:     string(20) @writeonly
+      born:     date
+      medal:    Medal @embedded(medal)
+      cabinet:  Cabinet @embedded(cabinet)
+      boss:     Warden @ManyToOne
+
+  Stand:
+    meta: entity @embeddable
+    fields:
+      city:   string(20)
+      warden: Warden @ManyToOne
+
+  Watch:
+    meta: entity @embeddable
+    fields:
+      label: string(20)
+      stand: Stand @embedded(stand)
+
+  Duty:
+    meta: entity @root @editable @expose(20, methods="create,read,update,delete,search,export")
+    fields:
+      dutyId: long @id @sequence
+      name:   string(50) @search(eq)
+      stand:  Stand @embedded(stand)
+      watch:  Watch @embedded(watch)

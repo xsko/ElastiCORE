@@ -26,10 +26,10 @@ entity:
       title: string(20)
       turn:  Turn @embedded(turn)
 
-  Crate:
+  Trunk:
     meta: entity @root @editable @expose(20)
     fields:
-      crateId: long @id @sequence
+      trunkId: long @id @sequence
       name:    string(50)!
       box:     Box @embedded(box)
       care:    Care @embedded(care)

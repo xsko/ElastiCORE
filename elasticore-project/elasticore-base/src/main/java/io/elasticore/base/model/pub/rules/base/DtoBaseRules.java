@@ -531,20 +531,24 @@ public class DtoBaseRules implements CodeRules {
                 .qualified().val("message", message));
     }
 
-    /** Mirrors setJsonInfo: @JsonProperty, @JsonIgnore, @JsonSerialize. */
+    /** Mirrors setJsonInfo: @JsonProperty, @JsonIgnore, @JsonSerialize. The 3.0 output says what FieldAccess does. */
     @Rule(value = "dto-json", target = "dto", order = 25)
     void json(EntitySpec e, FieldSpec f) {
         String jsonName = f.dslValueAny("jsonproperty", "json");
-        boolean readOnly = f.hasDslAny("readonly", "noinput") && !MembersByKey.namesTheMember(ctx(e), e, f);
-        boolean writeOnly = f.hasDslAny("writeonly", "nooutput")
-                // A password is written and never read back - clean output only.
-                || (!ctx(e).compatible() && f.hasDsl("password"));
-        // And what @view leaves out of the answers, the field says itself (JsonViews): the answers of a controller that
-        // names no view, a command, a sign-in, the export and GraphQL read it here.
-        java.util.Set<String> views = ctx(e).compatible() ? null : JsonViews.of(e, f);
-        if (views != null && !views.contains(JsonViews.READ)) {
-            writeOnly = true;
-            readOnly = false;
+        boolean namesTheMember = MembersByKey.namesTheMember(ctx(e), e, f);
+        boolean readOnly = f.hasDslAny("readonly", "noinput") && !namesTheMember;
+        boolean writeOnly = f.hasDslAny("writeonly", "nooutput");
+        boolean ignored = f.hasDslAny("jsonignore", "ignore");
+        if (!ctx(e).compatible()) {
+            // What @view leaves out of the answers, the field says itself (JsonViews): the answers of a controller that
+            // names no view, a command, a sign-in, the export and GraphQL read it here.
+            FieldAccess access = FieldAccess.of(f, JsonViews.of(e, f));
+            if (namesTheMember) access = access.named();
+            readOnly = access.shown && !access.set;
+            writeOnly = !access.shown && access.set;
+            ignored = !access.shown && !access.set;
+            // In no JSON, by no name.
+            if (ignored) jsonName = null;
         }
 
         if (jsonName != null || readOnly || writeOnly) {
@@ -564,7 +568,7 @@ public class DtoBaseRules implements CodeRules {
                     "com.fasterxml.jackson.annotation.JsonProperty", line));
         }
 
-        if (f.hasDslAny("jsonignore", "ignore")) {
+        if (ignored) {
             ctx(e).field(f).ensure(AnnoCode.of("com.fasterxml.jackson.annotation.JsonIgnore"));
         }
 

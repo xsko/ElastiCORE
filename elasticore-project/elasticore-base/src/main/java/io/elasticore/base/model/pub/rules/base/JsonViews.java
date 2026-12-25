@@ -314,6 +314,19 @@ public final class JsonViews {
         return context == null ? null : narrowedBy(dtoName, view, context, new HashSet<String>());
     }
 
+    /** Whether the DTO carries others - members, rows, the entries of a list - that a create and an update read differently. */
+    static boolean carriesNarrowed(String dtoName) {
+        ECoreModelContext context = loaded();
+        DataTransfer dto = context == null ? null : context.findModelComponent(dtoName, DataTransfer.class);
+        ListMap<String, Field> fields = dto == null ? null : dto.getAllFieldListMap();
+        if (fields == null) return false;
+        for (Field f : fields.getList()) {
+            String carried = carriedType(f);
+            if (narrowedBy(carried, CREATE) != null || narrowedBy(carried, UPDATE) != null) return true;
+        }
+        return false;
+    }
+
     private static String narrowedBy(String dtoName, String view, ECoreModelContext context, Set<String> seen) {
         if (dtoName == null || !seen.add(view + " " + dtoName)) return null;
         DataTransfer dto = context.findModelComponent(dtoName, DataTransfer.class);

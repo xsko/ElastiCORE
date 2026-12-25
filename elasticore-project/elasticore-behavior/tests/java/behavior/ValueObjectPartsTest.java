@@ -109,10 +109,10 @@ class ValueObjectPartsTest extends Behavior {
         assertThat(stored.row("shift", "shiftId", id)).isEqualTo(after);
     }
 
-    private long crate(String no) {
-        return post(VISITOR, "/shop/crate", of("name", "c", "box", of("title", "t", "turn", turn(no)), "tags", list(tag("a", 1), tag("b", 2), tag("c", 3))))
+    private long trunk(String no) {
+        return post(VISITOR, "/shop/trunk", of("name", "c", "box", of("title", "t", "turn", turn(no)), "tags", list(tag("a", 1), tag("b", 2), tag("c", 3))))
                 .is(200)
-                .id("crateId");
+                .id("trunkId");
     }
 
     private static Map<String, Object> tag(String word, int n) {
@@ -123,25 +123,25 @@ class ValueObjectPartsTest extends Behavior {
     @DisplayName("the same one step further in, and in the entries of a list")
     void sentBackAsReadFromFurtherIn() {
         valuesHoldValues();
-        long id = crate(no("C"));
-        stored.set("crate", "crateId", id, "box.turn.rank", "gold");
-        Map<String, Object> before = stored.row("crate", "crateId", id);
-        List<Map<String, Object>> tags = stored.valuesOf("crate", "crateId", id, "tags");
+        long id = trunk(no("C"));
+        stored.set("trunk", "trunkId", id, "box.turn.rank", "gold");
+        Map<String, Object> before = stored.row("trunk", "trunkId", id);
+        List<Map<String, Object>> tags = stored.valuesOf("trunk", "trunkId", id, "tags");
 
-        Answer read = get(VISITOR, "/shop/crate/" + id).is(200);
+        Answer read = get(VISITOR, "/shop/trunk/" + id).is(200);
         assertThat(read.at("box").path("turn").path("tel").asText()).isEqualTo("010-****-5678");
         assertThat(read.at("tags")).hasSize(3);
         assertThat(read.at("tags").get(0).path("tel").asText()).isEqualTo("010-****-4444");
-        put(VISITOR, "/shop/crate", sentBack(read, "name", "c")).is(200);
+        put(VISITOR, "/shop/trunk", sentBack(read, "name", "c")).is(200);
 
-        assertThat(stored.row("crate", "crateId", id)).isEqualTo(before);
-        assertThat(stored.valuesOf("crate", "crateId", id, "tags")).containsExactlyInAnyOrderElementsOf(tags);
+        assertThat(stored.row("trunk", "trunkId", id)).isEqualTo(before);
+        assertThat(stored.valuesOf("trunk", "trunkId", id, "tags")).containsExactlyInAnyOrderElementsOf(tags);
 
         // The second entry taken out: the third keeps its own number, though all three are masked alike.
         List<Object> left = new ArrayList<>();
         for (JsonNode entry : read.at("tags")) if (!entry.path("word").asText().equals("b")) left.add(entry);
-        put(VISITOR, "/shop/crate", sentBack(read, "tags", left)).is(200);
-        assertThat(stored.valuesOf("crate", "crateId", id, "tags"))
+        put(VISITOR, "/shop/trunk", sentBack(read, "tags", left)).is(200);
+        assertThat(stored.valuesOf("trunk", "trunkId", id, "tags"))
                 .extracting(t -> t.get("word") + " " + t.get("tel") + " " + t.get("hush"))
                 .containsExactlyInAnyOrder("a 010-1111-4444 t1", "c 010-1113-4444 t3");
     }
@@ -150,17 +150,17 @@ class ValueObjectPartsTest extends Behavior {
     @DisplayName("@unique in a list of values: a code is taken once among the entries of all rows")
     void uniqueInAList() {
         valuesHoldValues();
-        stored.makeIndexes("crate");
+        stored.makeIndexes("trunk");
         String code = no("G");
-        post(VISITOR, "/shop/crate", of("name", "one", "tags", list(of("word", "a", "code", code), of("word", "none")))).is(200);
+        post(VISITOR, "/shop/trunk", of("name", "one", "tags", list(of("word", "a", "code", code), of("word", "none")))).is(200);
 
-        Answer taken = post(VISITOR, "/shop/crate", of("name", "two", "tags", list(of("word", "b", "code", code)))).is(409);
+        Answer taken = post(VISITOR, "/shop/trunk", of("name", "two", "tags", list(of("word", "b", "code", code)))).is(409);
         assertThat(taken.at("code").asText()).isEqualTo("unique");
         // Entries without a code, an empty list and none, any number of them.
         for (int i = 0; i < 2; i++) {
-            post(VISITOR, "/shop/crate", of("name", "free", "tags", list(of("word", "c"), of("word", "d")))).is(200);
-            post(VISITOR, "/shop/crate", of("name", "empty", "tags", list())).is(200);
-            post(VISITOR, "/shop/crate", of("name", "bare")).is(200);
+            post(VISITOR, "/shop/trunk", of("name", "free", "tags", list(of("word", "c"), of("word", "d")))).is(200);
+            post(VISITOR, "/shop/trunk", of("name", "empty", "tags", list())).is(200);
+            post(VISITOR, "/shop/trunk", of("name", "bare")).is(200);
         }
     }
 
@@ -168,10 +168,10 @@ class ValueObjectPartsTest extends Behavior {
     @DisplayName("a value that may refer to a row is stored without one: on the generated DDL its key has the prefix")
     void aRelationInAValue() {
         valuesHoldValues();
-        Answer created = post(VISITOR, "/shop/crate", of("name", "k", "care", of("level", "high"))).is(200);
+        Answer created = post(VISITOR, "/shop/trunk", of("name", "k", "care", of("level", "high"))).is(200);
         // Layered JPA holds a value as its DTO alone, and this one has none.
         if (LAYERED && "jpa".equals(STORE)) return;
-        assertThat(get(VISITOR, "/shop/crate/" + created.id("crateId")).is(200).at("care").path("level").asText()).isEqualTo("high");
+        assertThat(get(VISITOR, "/shop/trunk/" + created.id("trunkId")).is(200).at("care").path("level").asText()).isEqualTo("high");
     }
 
     @Test

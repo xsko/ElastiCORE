@@ -584,6 +584,11 @@ public final class JpaSchemaReader {
                 if (pm.find()) {
                     boolean skip = false;
                     for (OrmMapping.Anno a : pending) skip |= a.simple.equals("Transient") && a.fqcn == null;
+                    // A property read by a get() of its own, and given no value, has no field: a value's, over the
+                    // one it takes from an @abstract class.
+                    skip |= t.indexOf('=') < 0
+                            && i + 1 < lines.length
+                            && lines[i + 1].trim().startsWith("get()");
                     JField f = new JField();
                     f.name = pm.group(2);
                     String declared = pm.group(3).trim();
