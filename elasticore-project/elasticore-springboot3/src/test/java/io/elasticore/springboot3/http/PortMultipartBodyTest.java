@@ -463,7 +463,7 @@ public class PortMultipartBodyTest {
 
     @Test
     public void aValueWithoutNamedFieldsIsRefused() {
-        assertThatThrownBy(() -> HttpCodecs.addParts(null, file("one.txt", "ONE")))
+        assertThatThrownBy(() -> HttpCodecs.PLAIN.addParts(null, file("one.txt", "ONE")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Put it in a DTO");
     }

@@ -285,6 +285,36 @@ public final class PortSpec {
         return operations;
     }
 
+    /** A relation in what the port sends: the class that has it, its field, and what goes out of the row it refers to. */
+    public static final class Reference {
+        public final String holder;
+        public final String field;
+        public final List<String> key;
+        public final List<String> sends;
+
+        /** Whether a value object has it, whose class says the same for every JSON. */
+        public final boolean inValue;
+
+        Reference(String holder, String field, List<String> key, List<String> sends, boolean inValue) {
+            this.holder = holder;
+            this.field = field;
+            this.key = key;
+            this.sends = sends;
+            this.inValue = inValue;
+        }
+    }
+
+    private final List<Reference> references = new ArrayList<Reference>();
+
+    public PortSpec reference(String holder, String field, List<String> key, List<String> sends, boolean inValue) {
+        references.add(new Reference(holder, field, key, sends, inValue));
+        return this;
+    }
+
+    public List<Reference> references() {
+        return references;
+    }
+
     public PortSpec pkg(String artifact, String packageName) {
         packages.put(artifact, packageName);
         return this;

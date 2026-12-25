@@ -93,6 +93,20 @@ public final class ReferenceInValue {
         return false;
     }
 
+    /** What goes out of a row that something refers to: its key and its plain fields, by the names the JSON has. */
+    public static List<String> names(Entity entity) {
+        return jsonNames(entity);
+    }
+
+    /** The key alone, where it goes out at all. */
+    public static List<String> keyNames(Entity entity) {
+        List<String> names = jsonNames(entity);
+        List<String> key = new ArrayList<String>();
+        for (FieldSpec f : specOf(entity).fields()) if (isKey(f)) key.addAll(jsonNames(f));
+        names.retainAll(key);
+        return names;
+    }
+
     private static List<String> jsonNames(Entity entity) {
         EntitySpec row = specOf(entity);
         DataTransfer dto = named(entity.getIdentity().getName() + "DTO", DataTransfer.class);

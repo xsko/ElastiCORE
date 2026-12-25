@@ -149,6 +149,10 @@ port:
   - a null field is left out, and a `@writeonly` field is sent - a form is a request - written as the others are:
     under its JSON name, and a `@writeonly` `datetime` is `2026-12-12 10:15:30` too;
   - a parameter declared as `org.springframework.util.MultiValueMap` is the form itself and is sent as it is.
+- An entity as the body (`body: Store @body`, `body: List<Store> @body`) is the request: its own fields are sent, and so are the members of its
+  aggregate. A row it refers to is not: the relation to another entity (`clerk: Clerk @ManyToOne`, `clerks: List<Clerk> @ManyToMany`), and one of a
+  member, of a value object or of a search DTO, is sent as the key and the plain fields of the row, in JSON, XML, a form and a multipart body alike.
+  A row that is not read from the database yet is its key alone. Where the other system needs more of it, write a DTO of the port's own.
 
 ### 2.3 Runtime properties (application.yml / application.properties)
 
@@ -513,6 +517,7 @@ the configuration gives under either key.
 
 **These ports stay the old way** (the build log shows `stays on the ElastiCORE port runtime` and the reason). These are the cases where a Spring client cannot send the same request as the runtime:
 - `application/x-www-form-urlencoded` (the object is expanded into form fields)
+- A body that refers to a row: an entity with a relation, a search DTO with one (the runtime sends the key and the plain fields of the row, 2.2)
 - `multipart/form-data` without `@contentType` (each field of the object as a part)
 - Not GET, and more than one object parameter (the runtime sends only the last one)
 - Array parameter (the runtime sends it as the one value `ids=1,2,3`)

@@ -51,3 +51,18 @@ entity:
       stand:  Stand @embedded(stand)
       watch:  Watch @embedded(watch)
       spare:  Watch @embedded(spare)
+
+port:
+  WardenMail:
+    meta: http @url("http://localhost:1") -- an entity as the body, whose boss is a row it refers to (ReferenceInValueTest)
+    methods:
+      send:
+        meta: method @post("/warden")
+        params:
+          body: Warden @body
+        return: string
+      form:
+        meta: method @HttpEndpoint(url="/warden", method="POST", contentType="application/x-www-form-urlencoded")
+        params:
+          body: Warden @body
+        return: string

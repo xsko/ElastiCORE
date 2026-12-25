@@ -95,6 +95,7 @@ class HttpServiceProxyFactoryTest {
                             anyBoolean(),
                             any(),
                             anyInt(),
+                            any(),
                             any()))
                     .thenReturn(Mono.just(responseEntity));
 
@@ -130,6 +131,7 @@ class HttpServiceProxyFactoryTest {
                             anyBoolean(),
                             any(),
                             anyInt(),
+                            any(),
                             any()))
                     .thenReturn(Mono.just(responseEntity));
 
@@ -168,6 +170,7 @@ class HttpServiceProxyFactoryTest {
                             anyBoolean(),
                             any(),
                             anyInt(),
+                            any(),
                             any()))
                     .thenReturn(Mono.just(responseEntity));
 
@@ -204,6 +207,7 @@ class HttpServiceProxyFactoryTest {
                             anyBoolean(),
                             any(),
                             anyInt(),
+                            any(),
                             any()))
                     .thenReturn(Mono.just(responseEntity));
 
@@ -253,6 +257,7 @@ class HttpServiceProxyFactoryTest {
                             anyBoolean(),
                             any(),
                             anyInt(),
+                            any(),
                             any()))
                     .thenThrow(new HttpPortException(null, null, 400, null, "Invalid URL", null));
 

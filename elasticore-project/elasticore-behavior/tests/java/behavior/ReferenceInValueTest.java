@@ -3,11 +3,25 @@ package behavior;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 
 /**
  * The entity a value object refers to, in an answer that holds the value itself: its key and its plain fields, each as the
@@ -97,6 +111,92 @@ class ReferenceInValueTest extends Behavior {
         for (String field : EveryMarkTest.FIELDS) {
             if (!EveryMarkTest.asItIs(field)) assertThat(file).doesNotContain("k-" + field);
         }
+    }
+
+    /** Where the other system is: what it was sent last. */
+    private static final class Other implements AutoCloseable {
+        private final HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        private volatile String sent;
+
+        Other() throws IOException {
+            server.createContext("/warden", call -> {
+                sent = new String(call.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                byte[] ok = "ok".getBytes(StandardCharsets.UTF_8);
+                call.sendResponseHeaders(200, ok.length);
+                call.getResponseBody().write(ok);
+                call.close();
+            });
+            server.start();
+            System.setProperty("shop.WardenMail.url", "http://localhost:" + server.getAddress().getPort());
+        }
+
+        @Override
+        public void close() {
+            System.clearProperty("shop.WardenMail.url");
+            server.stop(0);
+        }
+    }
+
+    @Autowired
+    private ApplicationContext context;
+
+    @Test
+    @DisplayName("a port sends the same of a row its body refers to, and the body's own fields")
+    void aPortSendsThePlainFieldsOfARow() throws Exception {
+        aWardenWithEveryMark();
+        Class<?> type = Arrays.stream(context.getBeanDefinitionNames())
+                .map(context::getType)
+                .filter(each -> each != null && each.getSimpleName().equals("WardenMail"))
+                .findFirst()
+                .orElseThrow();
+        Object port = context.getBean(type);
+        for (Method send : type.getMethods()) {
+            Object boss = rowOf(send.getParameterTypes()[0], "k-");
+            Object body = rowOf(send.getParameterTypes()[0], "o-");
+            set(body, "boss", boss);
+            try (Other other = new Other()) {
+                send.invoke(port, body);
+                boolean form = send.getName().equals("form");
+                JsonNode sent = form
+                        ? json.readTree(URLDecoder.decode(
+                                other.sent.replaceAll("(?:^|.*&)boss=([^&]*).*", "$1"), StandardCharsets.UTF_8))
+                        : json.readTree(other.sent).path("boss");
+                List<String> names = new ArrayList<>();
+                sent.fieldNames().forEachRemaining(names::add);
+                assertThat(names).containsExactlyInAnyOrderElementsOf(plain.keySet());
+                assertThat(sent.path("name").asText()).isEqualTo("k-name");
+                // The body's own fields go out, one no answer shows too: in a form, which is all of the request.
+                assertThat(other.sent).contains("o-name", "o-pl");
+                assertThat(other.sent.contains("o-secret")).isEqualTo(form);
+            }
+        }
+    }
+
+    /** A row of the class, each text of it the prefix and the field's name. */
+    private static Object rowOf(Class<?> type, String prefix) throws Exception {
+        Constructor<?> made = type.getDeclaredConstructor();
+        made.setAccessible(true);
+        Object row = made.newInstance();
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                if (field.getType() != String.class || Modifier.isStatic(field.getModifiers())) continue;
+                field.setAccessible(true);
+                field.set(row, prefix + field.getName());
+            }
+        }
+        return row;
+    }
+
+    private static void set(Object row, String name, Object value) throws Exception {
+        for (Class<?> c = row.getClass(); c != Object.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                if (!field.getName().equals(name)) continue;
+                field.setAccessible(true);
+                field.set(row, value);
+                return;
+            }
+        }
+        throw new AssertionError(row.getClass() + " has no field " + name);
     }
 
     @Test

@@ -467,6 +467,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   more, nor is a field without a getter, and an entity in a value object is its key and plain fields. The parts have the names they had. A number, a date
   and an enum are text, a list is one part for each element and an object inside is JSON with its `@writeonly` fields, as in a form; 3.0 wrote these as XML
   (`<Long>12</Long>`), and a date not at all. A file as the parameter itself (`file: FileSystemResource`) is sent as the file, where 3.0 sent its path.
+- A port whose body is an entity (`body: Store @body`) or a search DTO with a relation: a row the body refers to is sent as its key and plain fields, in
+  every content type, where 3.0 sent all its fields. An entity whose members point back at it, or with a row not read yet, could not be sent at all and
+  is now. Look at what the other system reads of such rows: a DTO of the port's own sends more. With `httpPort: spring` the build keeps such a
+  port on the port runtime and says so: its settings are those of the port guide, 2.3 (`{domain}.{Port}.url` works in both).
 - GraphQL: a `@view(read)` field is in no input type any more. What was sent in it was never stored; a mutation that still names it is refused, so take it
   out of the query, and out of a row you read and send back.
 - A reference in a value object (`home.clerk`) is answered with its key and plain fields where the DTO holds the value itself (ddd, hexagonal, MongoDB).

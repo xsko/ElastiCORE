@@ -82,6 +82,9 @@ public class HttpServiceProxyFactory {
 
         private final Environment environment;
 
+        /** What the port writes its bodies with: it knows the rows they refer to. */
+        private final HttpCodecs codecs;
+
         private ApplicationContext applicationContext;
 
         /**
@@ -97,6 +100,7 @@ public class HttpServiceProxyFactory {
             this.externalService = externalService;
             this.beanFactory = beanFactory;
             this.environment = environment;
+            this.codecs = HttpCodecs.of(SentReferences.of(serviceInterface));
         }
 
         /**
@@ -548,6 +552,10 @@ public class HttpServiceProxyFactory {
                         }
                     }
 
+                    if (codecs != HttpCodecs.PLAIN) {
+                        multipartRequest = MultipartParts.written(multipartRequest, codecs);
+                    }
+
                     // Determine response class from return type
                     Class<?> responseClass = Object.class;
                     if (finalReturnType instanceof Class) {
@@ -595,7 +603,8 @@ public class HttpServiceProxyFactory {
                                 ignoreSSL,
                                 proxyHost,
                                 proxyPort,
-                                timeout)
+                                timeout,
+                                codecs)
                         .onErrorMap(WebClientResponseException.class, ex -> {
                             String errorDetail = String.format(
                                     "HTTP Error [%s %s] - Status: %s, Body: %s",

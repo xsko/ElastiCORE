@@ -1628,6 +1628,7 @@ public final class SpecFactory {
                 teachBound(spec, io.elasticore.base.model.pub.rules.PortSpec.Operation.typeOf(param));
         }
 
+        PortReferences.find(spec);
         // A port the Spring client cannot send as the runtime does stays on the runtime.
         if (spec.springHttp()) {
             String reason = io.elasticore.base.model.pub.rules.base.SpringHttpPorts.runtimeOnlyReason(spec);
@@ -4321,6 +4322,24 @@ public final class SpecFactory {
         Entity e = model.getEntityModels().findByName(typeName);
         if (e == null) e = globalEntity(typeName);
         return e != null && e.getMetaInfo().hasMetaAnnotation("embeddable");
+    }
+
+    /** The entities whose class is right below the entity's: a row of the one may be a row of theirs. */
+    static java.util.List<Entity> entitiesBelow(Entity entity) {
+        java.util.List<Entity> below = new java.util.ArrayList<Entity>();
+        String name = entity.getIdentity().getName();
+        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        for (String domain : ctx.getAllDomainNames()) {
+            ECoreModel model =
+                    ctx.getDomain(domain) == null ? null : ctx.getDomain(domain).getModel();
+            if (model == null || model.getEntityModels() == null) continue;
+            ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+            for (int i = 0; i < all.size(); i++) {
+                Entity above = entityAbove(all.get(i));
+                if (above != null && name.equals(above.getIdentity().getName())) below.add(all.get(i));
+            }
+        }
+        return below;
     }
 
     /** The entity whose class is right above the entity's, or null. */

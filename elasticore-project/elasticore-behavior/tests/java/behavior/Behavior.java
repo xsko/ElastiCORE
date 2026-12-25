@@ -52,7 +52,7 @@ abstract class Behavior {
     private MockMvc mvc;
 
     @Autowired
-    private ObjectMapper json;
+    ObjectMapper json;
 
     @Autowired
     Stored stored;

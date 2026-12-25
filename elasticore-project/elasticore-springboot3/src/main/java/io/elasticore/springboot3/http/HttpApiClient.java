@@ -133,6 +133,16 @@ public class HttpApiClient {
      * @return a configured WebClient instance
      */
     public static WebClient createWebClient(String url, boolean ignoreSSL, String proxyHost, int proxyPort, HttpTimeoutConfig timeout) {
+        return createWebClient(url, ignoreSSL, proxyHost, proxyPort, timeout, HttpCodecs.PLAIN);
+    }
+
+    private static WebClient createWebClient(
+            String url,
+            boolean ignoreSSL,
+            String proxyHost,
+            int proxyPort,
+            HttpTimeoutConfig timeout,
+            HttpCodecs codecs) {
         final HttpTimeoutConfig tc = (timeout != null) ? timeout : HttpTimeoutConfig.defaults();
         HttpClient httpClient = HttpClient.create()
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, tc.getConnectTimeout())
@@ -165,7 +175,7 @@ public class HttpApiClient {
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
                 // Jackson 2 in elasticore-springboot3, Jackson 3 in -springboot4.
-                .codecs(HttpCodecs::configure)
+                .codecs(codecs::configure)
                 .build();
     }
 
@@ -542,10 +552,14 @@ public class HttpApiClient {
                 ignoreSSL,
                 proxyHost,
                 proxyPort,
-                timeout);
+                timeout,
+                HttpCodecs.PLAIN);
     }
 
-    /** The call of a port method: its path holds {name}s, whose values are encoded as {@link #withQuery} does. */
+    /**
+     * The call of a port method: its path holds {name}s, whose values are encoded as {@link #withQuery} does. The codecs
+     * are the port's, which know the rows its body refers to.
+     */
     static <V, T> Mono<ResponseEntity<T>> exchangeResponseEntity(
             HttpMethod httpMethod,
             String url,
@@ -559,7 +573,8 @@ public class HttpApiClient {
             boolean ignoreSSL,
             String proxyHost,
             int proxyPort,
-            HttpTimeoutConfig timeout) {
+            HttpTimeoutConfig timeout,
+            HttpCodecs codecs) {
         Object inputObject = sendObj;
         if (provider != null) {
             if (headerMapList == null) {
@@ -576,13 +591,14 @@ public class HttpApiClient {
         }
         return exchangeResponseEntity(
                 httpMethod,
-                createWebClient(url, ignoreSSL, proxyHost, proxyPort, timeout),
+                createWebClient(url, ignoreSSL, proxyHost, proxyPort, timeout, codecs),
                 path,
                 pathValues,
                 inputObject,
                 responseType,
                 headerMapList,
-                mediaType);
+                mediaType,
+                codecs);
     }
 
     /**
@@ -604,7 +620,15 @@ public class HttpApiClient {
             HttpMethod httpMethod, WebClient webClient, String path, V sendObj,
             ParameterizedTypeReference<T> responseType, List<Map<String, String>> headerMapList, MediaType mediaType) {
         return exchangeResponseEntity(
-                httpMethod, webClient, path, Collections.emptyMap(), sendObj, responseType, headerMapList, mediaType);
+                httpMethod,
+                webClient,
+                path,
+                Collections.emptyMap(),
+                sendObj,
+                responseType,
+                headerMapList,
+                mediaType,
+                HttpCodecs.PLAIN);
     }
 
     private static <V, T> Mono<ResponseEntity<T>> exchangeResponseEntity(
@@ -615,7 +639,8 @@ public class HttpApiClient {
             V sendObj,
             ParameterizedTypeReference<T> responseType,
             List<Map<String, String>> headerMapList,
-            MediaType mediaType) {
+            MediaType mediaType,
+            HttpCodecs codecs) {
 
         WebClient.RequestBodyUriSpec requestSpec = webClient.method(httpMethod);
 
@@ -652,7 +677,8 @@ public class HttpApiClient {
                             requestSpec.uri(uriBuilder -> withQuery(uriBuilder, basePath, pathValues, query)),
                             sendObj,
                             headerMapList,
-                            mediaType)
+                            mediaType,
+                            codecs)
                     .exchangeToMono(response -> {
                         response.headers()
                                 .asHttpHeaders()
@@ -716,6 +742,15 @@ public class HttpApiClient {
 
     private static WebClient.RequestBodySpec configureRequest(WebClient.RequestBodySpec requestSpec, Object sendObj,
                                                               List<Map<String, String>> headerMapList, MediaType mediaType) {
+        return configureRequest(requestSpec, sendObj, headerMapList, mediaType, HttpCodecs.PLAIN);
+    }
+
+    private static WebClient.RequestBodySpec configureRequest(
+            WebClient.RequestBodySpec requestSpec,
+            Object sendObj,
+            List<Map<String, String>> headerMapList,
+            MediaType mediaType,
+            HttpCodecs codecs) {
 
         if (headerMapList != null) {
             requestSpec.headers(httpHeaders -> httpHeaders.addAll(getHeaders(headerMapList)));
@@ -790,7 +825,7 @@ public class HttpApiClient {
                 // An object: each field a part, as a form has it
                 else {
                     MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
-                    HttpCodecs.addParts(parts, sendObj);
+                    codecs.addParts(parts, sendObj);
                     requestSpec.body(BodyInserters.fromMultipartData(parts));
                 }
             } else if (mediaType != null && mediaType.isCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED)) {
@@ -801,7 +836,8 @@ public class HttpApiClient {
                     requestSpec.body(BodyInserters.fromFormData((MultiValueMap<String, String>) sendObj));
                 } else {
                     // POJO  -> MultiValueMap<String, String> auto transform
-                    MultiValueMap<String, String> formData = toFormData(sendObj);
+                    MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
+                    codecs.addFormFields(formData, sendObj);
                     requestSpec.body(BodyInserters.fromFormData(formData));
                 }
             } else {
@@ -830,7 +866,7 @@ public class HttpApiClient {
             return formData;
         }
 
-        HttpCodecs.addFormFields(formData, obj);
+        HttpCodecs.PLAIN.addFormFields(formData, obj);
         return formData;
     }
 

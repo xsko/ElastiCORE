@@ -57,6 +57,12 @@ public final class SpringHttpPorts {
      * on the runtime, and the build says why; the others of the domain move.
      */
     public static String runtimeOnlyReason(PortSpec p) {
+        for (PortSpec.Reference r : p.references()) {
+            if (r.inValue) continue;
+            return "it sends " + r.holder + "." + r.field
+                    + ", a row its body refers to: the runtime sends the key and the"
+                    + " plain fields of that row, a Spring client would send all of it";
+        }
         for (PortSpec.Operation op : p.operations()) {
             String verb = op.httpMethod() == null ? "GET" : op.httpMethod().toUpperCase(Locale.ROOT);
             String url = op.url() == null ? "" : op.url();

@@ -13,7 +13,10 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * What the parts of a multipart body are beside the JSON of its object: which values are files, sent as they are, and
@@ -55,6 +58,34 @@ final class MultipartParts {
         return isFile(argument) || argument instanceof Collection
                 ? Collections.singletonMap(parameter, argument)
                 : argument;
+    }
+
+    /**
+     * The parts that have a type of their own (@contentType), with each object written as the port writes one: the codecs
+     * know what goes out of a row the object refers to, and what sends the parts does not.
+     */
+    static MultipartRequest written(MultipartRequest request, HttpCodecs codecs) throws Exception {
+        Map<String, Object> parts = new LinkedHashMap<>();
+        Map<String, String> types = new HashMap<>();
+        for (Map.Entry<String, Object> part : request.getParts().entrySet()) {
+            String type = request.getContentType(part.getKey());
+            MediaType written = type == null ? MediaType.APPLICATION_JSON : MediaType.parseMediaType(type);
+            Object value = part.getValue();
+            boolean object = value != null && !isFile(value) && !(value instanceof CharSequence);
+            if (object && written.isCompatibleWith(MediaType.APPLICATION_JSON)) {
+                parts.put(part.getKey(), json(codecs.partJson(value)));
+            } else if (object && written.isCompatibleWith(MediaType.APPLICATION_XML)) {
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(written);
+                parts.put(part.getKey(), new HttpEntity<>(codecs.partXml(value), headers));
+            } else {
+                parts.put(part.getKey(), value);
+                if (type != null) {
+                    types.put(part.getKey(), type);
+                }
+            }
+        }
+        return new MultipartRequest(parts, types);
     }
 
     /** An object inside the object: its JSON, a part with a type of its own, as @contentType(application/json) sends one. */

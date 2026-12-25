@@ -7,6 +7,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamWriteFeature;
 import com.fasterxml.jackson.core.exc.StreamWriteException;
+import com.fasterxml.jackson.databind.AnnotationIntrospector;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.Module;
@@ -15,17 +16,23 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.introspect.Annotated;
+import com.fasterxml.jackson.databind.introspect.AnnotatedMember;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.fasterxml.jackson.databind.introspect.JacksonAnnotationIntrospector;
+import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import com.fasterxml.jackson.databind.jsontype.TypeSerializer;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.node.BinaryNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.POJONode;
+import com.fasterxml.jackson.databind.ser.FilterProvider;
+import com.fasterxml.jackson.databind.ser.PropertyFilter;
+import com.fasterxml.jackson.databind.ser.impl.SimpleBeanPropertyFilter;
 import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.elasticore.runtime.port.SentReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ClientCodecConfigurer;
 import org.springframework.http.codec.json.Jackson2JsonDecoder;
@@ -84,7 +91,77 @@ final class HttpCodecs {
     /** Writes a form value's JSON text, a decimal in plain digits: a money of 12350 is 12350, not 1.235E+4. */
     private static final ObjectWriter FORM_TEXT = FORM.writer().with(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN);
 
-    private HttpCodecs() {
+    /** The codecs of a body in which nothing refers to a row: what each port wrote with before there was any other. */
+    static final HttpCodecs PLAIN = new HttpCodecs(JSON, XML, FORM, PARTS, JSON);
+
+    private final ObjectMapper json;
+    private final ObjectMapper xml;
+    private final ObjectMapper form;
+    private final ObjectMapper parts;
+    private final ObjectMapper part;
+
+    private HttpCodecs(ObjectMapper json, ObjectMapper xml, ObjectMapper form, ObjectMapper parts, ObjectMapper part) {
+        this.json = json;
+        this.xml = xml;
+        this.form = form;
+        this.parts = parts;
+        this.part = part;
+    }
+
+    /** The codecs of a port: of a row its body refers to, they write what the port's interface says. */
+    static HttpCodecs of(SentReferences references) {
+        if (references.isEmpty()) {
+            return PLAIN;
+        }
+        return new HttpCodecs(
+                keeping(references, JSON),
+                keeping(references, XML),
+                keeping(references, FORM),
+                keeping(references, PARTS),
+                keeping(references, JSON).registerModule(new JavaTimeModule()).registerModule(new Jdk8Module()));
+    }
+
+    private static ObjectMapper keeping(SentReferences references, ObjectMapper mapper) {
+        ObjectMapper own = mapper.copy();
+        return own.setAnnotationIntrospector(AnnotationIntrospector.pair(
+                        new MarkedReferences(references),
+                        own.getSerializationConfig().getAnnotationIntrospector()))
+                .setFilterProvider(new ReferenceFilters());
+    }
+
+    /** Marks each relation of a body, so that its rows are written through ReferenceFilters. */
+    private static final class MarkedReferences extends NopAnnotationIntrospector {
+        private static final long serialVersionUID = 1L;
+
+        private final SentReferences references;
+
+        MarkedReferences(SentReferences references) {
+            this.references = references;
+        }
+
+        @Override
+        public Object findFilterId(Annotated annotated) {
+            return annotated instanceof AnnotatedMember member
+                    ? references.readBy(member.getDeclaringClass(), member.getName())
+                    : null;
+        }
+    }
+
+    /** Lets out of a row what the relation to it names. */
+    private static final class ReferenceFilters extends FilterProvider {
+
+        @Override
+        public PropertyFilter findPropertyFilter(Object relation, Object row) {
+            return relation instanceof SentReference reference
+                    ? SimpleBeanPropertyFilter.filterOutAllExcept(SentReferences.names(reference, row))
+                    : null;
+        }
+
+        @Override
+        @Deprecated
+        public com.fasterxml.jackson.databind.ser.BeanPropertyFilter findFilter(Object relation) {
+            throw new UnsupportedOperationException("replaced by findPropertyFilter");
+        }
     }
 
     /**
@@ -131,11 +208,11 @@ final class HttpCodecs {
     }
 
     /** Adds a form field for each property the JSON of an object holds, under the property's JSON name. */
-    static void addFormFields(MultiValueMap<String, String> form, Object source) {
-        JsonNode tree = FORM.valueToTree(source);
+    void addFormFields(MultiValueMap<String, String> fields, Object source) {
+        JsonNode tree = form.valueToTree(source);
         for (Iterator<String> names = tree.fieldNames(); names.hasNext(); ) {
             String name = names.next();
-            add(form, name, tree.get(name));
+            add(fields, name, tree.get(name));
         }
     }
 
@@ -144,8 +221,8 @@ final class HttpCodecs {
      * field. A file is sent as it is, a byte array as its bytes, and an object inside the object as its JSON. A value
      * that only a getter computes is no part, and a map's parts are its keys.
      */
-    static void addParts(MultiValueMap<String, Object> parts, Object source) {
-        JsonNode tree = PARTS.valueToTree(source);
+    void addParts(MultiValueMap<String, Object> body, Object source) {
+        JsonNode tree = parts.valueToTree(source);
         if (!tree.isObject()) {
             throw new IllegalArgumentException("A multipart body is an object whose fields are the parts, and "
                     + source.getClass().getName() + " has no named values. Put it in a DTO.");
@@ -153,9 +230,9 @@ final class HttpCodecs {
         Map<String, String> fields = source instanceof Map ? Collections.emptyMap() : fieldsByName(source.getClass());
         for (Iterator<String> names = tree.fieldNames(); names.hasNext(); ) {
             String name = names.next();
-            String part = fields.getOrDefault(name, name);
-            if (part != null) {
-                addPart(parts, part, tree.get(name));
+            String field = fields.getOrDefault(name, name);
+            if (field != null) {
+                addPart(body, field, tree.get(name));
             }
         }
     }
@@ -271,7 +348,17 @@ final class HttpCodecs {
         }
     }
 
-    static void configure(ClientCodecConfigurer configurer) {
+    /** The JSON of a part with a type of its own (@contentType). */
+    String partJson(Object value) throws JsonProcessingException {
+        return part.writeValueAsString(value);
+    }
+
+    /** The XML of a part with a type of its own. */
+    String partXml(Object value) throws JsonProcessingException {
+        return xml.writeValueAsString(value);
+    }
+
+    void configure(ClientCodecConfigurer configurer) {
         configurer.defaultCodecs().jackson2JsonDecoder(
                 new Jackson2JsonDecoder(JSON,
                         MediaType.APPLICATION_JSON,
@@ -280,17 +367,12 @@ final class HttpCodecs {
                         MediaType.TEXT_PLAIN,
                         new MediaType("text", "plain", StandardCharsets.UTF_8)
                 ));
-        configurer.defaultCodecs().jackson2JsonEncoder(
-                new Jackson2JsonEncoder(JSON, MediaType.APPLICATION_JSON));
+        configurer.defaultCodecs().jackson2JsonEncoder(new Jackson2JsonEncoder(json, MediaType.APPLICATION_JSON));
         configurer.customCodecs().register(
                 new Jackson2JsonDecoder(XML,
                         MediaType.APPLICATION_XML,
                         MediaType.TEXT_XML
                 ));
-        configurer.customCodecs().register(
-                new Jackson2JsonEncoder(XML,
-                        MediaType.APPLICATION_XML,
-                        MediaType.TEXT_XML
-                ));
+        configurer.customCodecs().register(new Jackson2JsonEncoder(xml, MediaType.APPLICATION_XML, MediaType.TEXT_XML));
     }
 }

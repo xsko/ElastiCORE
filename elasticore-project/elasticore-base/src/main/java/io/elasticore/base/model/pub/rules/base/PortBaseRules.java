@@ -112,12 +112,12 @@ public class PortBaseRules implements CodeRules {
             return;
         }
         c.var("packageName", p.pkg("port"))
-         .var("entityPackageName", p.pkg("entity"))
-         .var("dtoPackageName", p.pkg("dto"))
-         .var("j2eePkgName", "jakarta")
-         .var("className", p.getName())
-         .var("description", p.description() == null ? "" : p.description())
-         .var("classAnnotationList", serviceAnnotation(p));
+                .var("entityPackageName", p.pkg("entity"))
+                .var("dtoPackageName", p.pkg("dto"))
+                .var("j2eePkgName", "jakarta")
+                .var("className", p.getName())
+                .var("description", p.description() == null ? "" : p.description())
+                .var("classAnnotationList", serviceAnnotation(p) + (c.compatible() ? "" : sentReferences(c, p)));
         operations(c, p);
         // A method that takes the page or the order it asks for names Spring Data's type.
         // The 2.x skeleton imports neither; its output stays as it was.
@@ -140,10 +140,7 @@ public class PortBaseRules implements CodeRules {
      * full names. The port's own domain is imported by its packages already.
      */
     public static List<String> otherDomainImports(PortSpec p) {
-        List<String> own = new ArrayList<String>();
-        for (String layer : new String[] {"entity", "dto", "enumeration"}) {
-            if (p.pkg(layer) != null) own.add(p.pkg(layer));
-        }
+        List<String> own = ownPackages(p);
         List<String> out = new ArrayList<String>();
         for (PortSpec.Operation op : p.operations()) {
             List<String> types = new ArrayList<String>();
@@ -229,6 +226,40 @@ public class PortBaseRules implements CodeRules {
         }
         sb.append(")");
         return sb.toString();
+    }
+
+    /**
+     * What goes out of the rows the bodies of the port refer to. The runtime reads it where it writes a body, so nothing
+     * else that writes the entity's class changes.
+     */
+    private static String sentReferences(SourceCode c, PortSpec p) {
+        boolean kotlin = c.syntax() == Syntax.KOTLIN;
+        StringBuilder sb = new StringBuilder();
+        for (PortSpec.Reference r : p.references()) {
+            List<String> elsewhere = RuleText.modelTypeImports(r.holder, ownPackages(p));
+            sb.append(String.format(
+                    "\n@SentReference(of = %s%s, field = %s, key = %s, sends = %s)",
+                    elsewhere.isEmpty() ? r.holder : elsewhere.get(0),
+                    kotlin ? "::class" : ".class",
+                    RuleText.quote(r.field),
+                    names(r.key, kotlin),
+                    names(r.sends, kotlin)));
+        }
+        return sb.toString();
+    }
+
+    private static String names(List<String> names, boolean kotlin) {
+        StringBuilder sb = new StringBuilder(kotlin ? "[" : "{");
+        for (String name : names) sb.append(sb.length() > 1 ? ", " : "").append(RuleText.quote(name));
+        return sb.append(kotlin ? "]" : "}").toString();
+    }
+
+    private static List<String> ownPackages(PortSpec p) {
+        List<String> own = new ArrayList<String>();
+        for (String layer : new String[] {"entity", "dto", "enumeration"}) {
+            if (p.pkg(layer) != null) own.add(p.pkg(layer));
+        }
+        return own;
     }
 
     /** Each operation: its comment, its endpoint if it has one, its signature. */
