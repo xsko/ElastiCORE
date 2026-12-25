@@ -43,7 +43,35 @@ public class DtoBaseRules implements CodeRules {
         // Nor that the administrator's value was taken out of what someone else sent, or that no row is named.
         if (!ctx(e).compatible() && (ServiceAccessRules.adminOnly(f) || namesAMember(ctx(e), e, f))) return;
         String init = f.initTypeName();
-        if (init != null && !init.isEmpty()) ctx(e).field(f).type(init);
+        if (init == null || init.isEmpty()) return;
+        ctx(e).field(f).type(init);
+        if (!"boolean".equals(init)
+                || ctx(e).compatible()
+                || ctx(e).syntax() != io.elasticore.base.model.pub.rules.Syntax.JAVA) return;
+        // Lombok calls the getter of a primitive boolean isActive, and the generated code reads getActive. A field it
+        // does not read keeps what Lombok makes of it: its methods and its name in the JSON are code and an API in use.
+        if (!e.readsDtoField(f)) return;
+        String active = RuleText.capital(f.name());
+        if (f.name().matches("is\\p{Lu}.*")) {
+            // Of isActive Lombok makes isActive() and setActive(), and active in the JSON; the row has isActive.
+            ctx(e).field(f)
+                    .after("public boolean get%s() {", active)
+                    .after("    return %s;", f.name())
+                    .after("}")
+                    .after("")
+                    .after("public void set%s(boolean %s) {", active, f.name())
+                    .after("    this.%s = %s;", f.name(), f.name())
+                    .after("}");
+            return;
+        }
+        ctx(e).field(f)
+                .after("public boolean is%s() {", active)
+                .after("    return %s;", f.name())
+                .after("}")
+                .after("")
+                .after("public boolean get%s() {", active)
+                .after("    return %s;", f.name())
+                .after("}");
     }
 
     /** Whether a reference inside the aggregate is joined on the field (@joinBy). */

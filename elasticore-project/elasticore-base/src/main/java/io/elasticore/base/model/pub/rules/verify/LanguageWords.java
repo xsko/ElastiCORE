@@ -1,0 +1,294 @@
+package io.elasticore.base.model.pub.rules.verify;
+
+import io.elasticore.base.model.ECoreModel;
+import io.elasticore.base.model.ModelComponentItems;
+import io.elasticore.base.model.core.Items;
+import io.elasticore.base.model.dto.DataTransfer;
+import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.EntityAnnotation;
+import io.elasticore.base.model.entity.Field;
+import io.elasticore.base.model.enums.EnumConstant;
+import io.elasticore.base.model.enums.EnumModel;
+import io.elasticore.base.model.port.Port;
+import io.elasticore.base.model.pub.rules.ArtifactTarget;
+import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.ModelCheck;
+import io.elasticore.base.model.pub.rules.QuerySpec;
+import io.elasticore.base.model.pub.rules.base.ServiceStateRules;
+import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
+import io.elasticore.base.model.pub.rules.ddd.DddCommandRules;
+import io.elasticore.base.model.pub.rules.ddd.DddFactoryRules;
+import io.elasticore.base.model.pub.rules.ddd.DddStateRules;
+import io.elasticore.base.model.repo.Method;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * A name of the model that is a word of the language the code is written in - default, class, package in Java, object, in,
+ * when in Kotlin - stops the build: a field, a constant, a method, a parameter or a class called that does not compile.
+ * The other language's words are names like any other, and so are the words read by their place alone (record, value).
+ */
+final class LanguageWords {
+
+    private static final Set<String> JAVA = new HashSet<String>(Arrays.asList(
+            "abstract",
+            "assert",
+            "boolean",
+            "break",
+            "byte",
+            "case",
+            "catch",
+            "char",
+            "class",
+            "const",
+            "continue",
+            "default",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "extends",
+            "final",
+            "finally",
+            "float",
+            "for",
+            "goto",
+            "if",
+            "implements",
+            "import",
+            "instanceof",
+            "int",
+            "interface",
+            "long",
+            "native",
+            "new",
+            "package",
+            "private",
+            "protected",
+            "public",
+            "return",
+            "short",
+            "static",
+            "strictfp",
+            "super",
+            "switch",
+            "synchronized",
+            "this",
+            "throw",
+            "throws",
+            "transient",
+            "try",
+            "void",
+            "volatile",
+            "while",
+            "true",
+            "false",
+            "null",
+            "_"));
+
+    private static final Set<String> KOTLIN = new HashSet<String>(Arrays.asList(
+            "as",
+            "break",
+            "class",
+            "continue",
+            "do",
+            "else",
+            "false",
+            "for",
+            "fun",
+            "if",
+            "in",
+            "interface",
+            "is",
+            "null",
+            "object",
+            "package",
+            "return",
+            "super",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "typealias",
+            "typeof",
+            "val",
+            "var",
+            "when",
+            "while",
+            "_"));
+
+    /** What a class cannot be called beside them: words that open a declaration or a statement. */
+    private static final Set<String> JAVA_CLASSES =
+            new HashSet<String>(Arrays.asList("var", "yield", "record", "sealed", "permits"));
+
+    private final String domain;
+    private final boolean kotlin;
+
+    private LanguageWords(String domain, boolean kotlin) {
+        this.domain = domain;
+        this.kotlin = kotlin;
+    }
+
+    /**
+     * Stops the build for each name of the domain no code can have: the classes, their fields, the constants. What is
+     * written of some entities alone - commands, queries, packages - is said where it is written.
+     */
+    static void checked(ECoreModel model, boolean kotlin) {
+        ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
+        for (int i = 0; i < entities.size(); i++) {
+            Entity e = entities.get(i);
+            LanguageWords words = new LanguageWords(e.getIdentity().getDomainId(), kotlin);
+            words.type(e.getIdentity().getName());
+            words.fields(e.getIdentity().getName(), e.getItems(), true);
+        }
+        if (model.getDataTransferModels() != null) {
+            ModelComponentItems<DataTransfer> dtos =
+                    model.getDataTransferModels().getItems();
+            for (int i = 0; i < dtos.size(); i++) {
+                DataTransfer d = dtos.get(i);
+                // One the model did not write has its entity's fields: said there.
+                if (d.getMetaInfo().hasMetaAnnotation(EntityAnnotation.AUTOGENERATED)) continue;
+                LanguageWords words = new LanguageWords(d.getIdentity().getDomainId(), kotlin);
+                words.type(d.getIdentity().getName());
+                words.fields(d.getIdentity().getName(), d.getItems(), false);
+            }
+        }
+        if (model.getEnumModels() != null) {
+            ModelComponentItems<EnumModel> enums = model.getEnumModels().getItems();
+            for (int i = 0; i < enums.size(); i++) {
+                EnumModel e = enums.get(i);
+                LanguageWords words = new LanguageWords(e.getIdentity().getDomainId(), kotlin);
+                String name = e.getIdentity().getName();
+                words.type(name);
+                words.fields(name, e.getItems(), false);
+                if (e.getEnumConstantItems() == null) continue;
+                for (EnumConstant constant : e.getEnumConstantItems().getItemList()) {
+                    words.name("enum " + name, constant.getIdentity().getName(), "no constant of an enumeration", "");
+                }
+            }
+        }
+        if (model.getPortModels() != null && model.getNamespace("port") != null) {
+            ModelComponentItems<Port> ports = model.getPortModels().getItems();
+            for (int i = 0; i < ports.size(); i++) {
+                Port port = ports.get(i);
+                // A proto port's code is protoc's, which has names of its own for such words.
+                if (port.getMetaInfo() == null || port.getMetaInfo().hasMetaAnnotation("proto")) continue;
+                LanguageWords words = new LanguageWords(port.getIdentity().getDomainId(), kotlin);
+                words.type(port.getIdentity().getName());
+                words.methods(port.getIdentity().getName(), port.getItems());
+            }
+        }
+    }
+
+    /**
+     * The package of a file about to be written: Kotlin's words are written in backticks there, Java has none for them.
+     * A namespace nothing is written to may be called anything. A proto file's is that of the classes protoc writes.
+     */
+    static void packageOf(ECoreModel model, ArtifactTarget file) {
+        String name = file.packageName();
+        if (name == null || !("java".equals(file.scheme()) || "proto".equals(file.scheme()))) return;
+        for (String part : name.split("\\.", -1)) {
+            if (!JAVA.contains(part)) continue;
+            String at = "package " + name;
+            if (model != null) {
+                for (java.util.Map.Entry<String, String> n :
+                        model.getNamespaceMap().entrySet()) {
+                    if (!name.equals(n.getValue())) continue;
+                    at = "namespace." + n.getKey() + " (" + name + ")";
+                    break;
+                }
+            }
+            ModelCheck.fail(String.format(
+                    "[%s] %s: %s is a word of Java, and no part of a package can be called that - give it another name",
+                    model == null ? "" : model.getInternalDomainName(), at, part));
+        }
+    }
+
+    /**
+     * The methods written for an entity's moves, its commands and its factories.
+     *
+     * @param selected whether a rule set of the kind is among the run's: the one that writes the moves of a root with a
+     *     behaviour class, its commands, what @factory names
+     */
+    static void methodsOf(EntitySpec e, boolean kotlin, java.util.function.Predicate<Class<?>> selected) {
+        boolean moves = selected.test(DddStateRules.class);
+        LanguageWords words = new LanguageWords(e.domainName(), kotlin);
+        Set<String> said = new HashSet<String>();
+        for (EntitySpec.StateMachine lifecycle : e.stateMachines()) {
+            for (EntitySpec.Move move : lifecycle.moves()) {
+                boolean written = (moves && DddBehaviorRules.splits(e))
+                        ? DddStateRules.writesMove(e, move.command())
+                        : ServiceStateRules.writesMove(e, move.command());
+                if (!written || !said.add(move.command())) continue;
+                words.name(e.getName() + " states." + lifecycle.field(), move.command(), "no command", "");
+            }
+        }
+        // A command's parameters are the fields of its DTO, said with the DTOs.
+        if (selected.test(DddCommandRules.class) && DddCommandRules.serves(e)) {
+            for (EntitySpec.CommandSpec command : e.commands()) {
+                if (said.add(command.name())) words.name(e.getName(), command.name(), "no command", "");
+            }
+        }
+        if (!selected.test(DddFactoryRules.class)) return;
+        for (String factory : DddFactoryRules.declaredFactories(e)) {
+            words.name(e.getName() + " @factory(" + e.metaValue("factory") + ")", factory, "no method", "");
+        }
+    }
+
+    /** The queries of repository: as the entity's repository is written with them. */
+    static void queriesOf(EntitySpec e, boolean kotlin) {
+        LanguageWords words = new LanguageWords(e.domainName(), kotlin);
+        for (QuerySpec query : e.queries()) {
+            String owner = "repository " + e.getName();
+            words.name(owner, query.name(), "no method", "");
+            for (String param : query.params().keySet()) {
+                words.name(owner + "." + query.name(), param, "no parameter of a method", "");
+            }
+        }
+    }
+
+    private void fields(String owner, ModelComponentItems<Field> fields, boolean stored) {
+        for (int i = 0; fields != null && i < fields.size(); i++) {
+            // "default: --" takes the field out of the DTO.
+            if (fields.get(i).hasAnnotation("disable")) continue;
+            String name = fields.get(i).getName();
+            name(
+                    owner,
+                    name,
+                    "no field of a class",
+                    stored ? "; @column(" + name + ") keeps the name of its column" : "");
+        }
+    }
+
+    private void fields(String owner, Items<Field> fields, String what) {
+        if (fields == null) return;
+        for (Field f : fields.getItemList()) name(owner, f.getName(), what, "");
+    }
+
+    private void methods(String owner, ModelComponentItems<Method> methods) {
+        for (int i = 0; methods != null && i < methods.size(); i++) {
+            Method m = methods.get(i);
+            name(owner, m.getName(), "no method", "");
+            fields(owner + "." + m.getName(), m.getParams(), "no parameter of a method");
+        }
+    }
+
+    private void type(String name) {
+        if (words().contains(name) || (!kotlin && JAVA_CLASSES.contains(name))) refused(name, name, "no class", "");
+    }
+
+    private void name(String owner, String name, String what, String hint) {
+        if (words().contains(name)) refused(owner + "." + name, name, what, hint);
+    }
+
+    private Set<String> words() {
+        return kotlin ? KOTLIN : JAVA;
+    }
+
+    private void refused(String at, String name, String what, String hint) {
+        ModelCheck.fail(String.format(
+                "[%s] %s: %s is a word of %s, and %s can be called that - give it another name%s",
+                domain, at, name, kotlin ? "Kotlin" : "Java", what, hint));
+    }
+}

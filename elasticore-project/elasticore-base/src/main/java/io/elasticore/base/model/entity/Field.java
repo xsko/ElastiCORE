@@ -189,6 +189,13 @@ public class Field implements ModelComponent {
 
     private boolean isPrimaryKey = false;
 
+    /** Takes the field out of the key: another one of the entity stands for it there (a reference held by its id). */
+    public void takeOutOfKey() {
+        this.isPrimaryKey = false;
+        this.annotationMap.remove("id");
+        this.annotationMap.remove("pk");
+    }
+
     private String generationType;
 
     private String columnDefinition;

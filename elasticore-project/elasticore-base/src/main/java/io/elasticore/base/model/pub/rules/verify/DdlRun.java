@@ -5,6 +5,7 @@ import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.model.pub.rules.schema.ColumnRename;
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import io.elasticore.base.model.pub.rules.schema.EnumKeyCodes;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.SchemaDiff;
 import io.elasticore.base.model.pub.rules.schema.SchemaWriter;
@@ -135,6 +136,19 @@ final class DdlRun {
         this.renamed = columns;
     }
 
+    /** What the enumerations keep for their constants (EnumKeys): a key that is one had the number of its constant before. */
+    private Map<String, List<String>> enumCodes = java.util.Collections.emptyMap();
+
+    void enumCodes(Map<String, List<String>> codes) {
+        this.enumCodes = codes;
+    }
+
+    /** The columns that hold one of these keys ({@code Topic.kind}), an enumeration, as the JPA sources have them. */
+    EnumKeyCodes enumKeys(Set<String> keys) {
+        JpaSchemaReader jpa = reader(false);
+        return EnumKeyCodes.in(jpa.schema(jpa.entityClasses()), (t, c) -> keys.contains(c.enumKey.toString()));
+    }
+
     /** The sources that go with this run: no table is read off them. */
     private Set<File> going = new java.util.HashSet<File>();
 
@@ -233,9 +247,15 @@ final class DdlRun {
             Schema schema = new Schema().oracleVersion(project.oracleVersion);
             Map<String, String> domains = new LinkedHashMap<String, String>();
             for (Part p : g.parts) {
-                Schema part = p.mybatis != null
-                        ? io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(p.mybatis)
-                        : reader.schema(entitiesOf.get(p));
+                Schema part;
+                try {
+                    part = p.mybatis != null
+                            ? io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(p.mybatis)
+                            : reader.schema(entitiesOf.get(p));
+                } catch (IllegalArgumentException e) {
+                    problems.add("[elcore3] ddl: " + p.domain + "." + e.getMessage());
+                    return;
+                }
                 // A MyBatis domain's outbox has no entity to read its table off: the outbox rules name it.
                 String outbox = p.mybatis == null ? null
                         : io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.outboxOf(p.domain);
@@ -445,6 +465,7 @@ final class DdlRun {
         reader = new JpaSchemaReader()
                 .forOracle(oracle)
                 .readSettings(resources)
+                .enumCodes(enumCodes)
                 .without(going)
                 .read(roots());
         // A domain mapped in XML (mapping: xml) says it in orm.xml, which Hibernate reads too.
@@ -755,6 +776,7 @@ final class DdlRun {
             if (!columnsRead(schema, state, stateFile, g)) return;
             if (!namesKept(schema, state, stateFile, g)) return;
         }
+        schema.enumKeysAsIn(state);
         boolean baseline = baseline();
         // A history of the project's own straight in migration/ - Spring Boot's default location,
         // classpath:db/migration - is read by Flyway with the folders under it: with more than one

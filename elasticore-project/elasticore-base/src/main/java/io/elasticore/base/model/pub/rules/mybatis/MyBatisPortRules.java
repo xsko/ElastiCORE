@@ -162,7 +162,7 @@ public class MyBatisPortRules implements CodeRules {
      * The SQL in lower case with what is not its top level blanked out - the
      * text in parentheses, quotes and comments - each at its own place.
      */
-    static String topLevel(String sql) {
+    public static String topLevel(String sql) {
         char[] out = sql.toLowerCase(Locale.ROOT).toCharArray();
         int depth = 0;
         for (int i = 0; i < out.length; i++) {

@@ -6,6 +6,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.base.RuleText;
 
 import java.util.List;
 
@@ -346,11 +347,12 @@ public class JpaServiceFileRules implements CodeRules {
                 idFromDto.append(" ,");
                 idFromArgs.append(" ,");
             }
-            define.append(syntax.parameter(syntax.nullableType(f.typeName()), f.name()));
+            String name = RuleText.keyName(e, f);
+            define.append(syntax.parameter(syntax.nullableType(f.typeName()), name));
             fromDto.append(syntax.getter("dto", f.name()));
-            fromArgs.append(f.name());
+            fromArgs.append(name);
             idFromDto.append(syntax.notNull(syntax.getter("dto", f.name())));
-            idFromArgs.append(syntax.notNull(f.name()));
+            idFromArgs.append(syntax.notNull(name));
         }
 
         String pkDtoInfo;

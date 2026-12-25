@@ -127,17 +127,34 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
      * DSL opened with @editable.
      */
     public static boolean sealed(EntitySpec e, FieldSpec f) {
-        if (!splits(e) || guarded(f)) return false;
+        if (!keeps(e, f) || guarded(f)) return false;
         if (f.hasDsl("editable") || f.hasDslAny("id", "pk") || f.systemManaged()) return false;
         if (f.hasDslAny("transient", "formula")) return false;
         // Joined read-only on another field's column: that field is the reference.
         if (f.hasDslAny("joinby", "joinfield")) return false;
-        // An inherited field's setter is its parent's, which is not split.
-        if (f.isParentField()) return false;
-        String declaring = f.declaringName();
-        if (declaring != null && !declaring.equals(e.getName())) return false;
         if (f.isList()) return DddCollectionRules.owns(e, f);
         return true;
+    }
+
+    /**
+     * Whether the class the field is written in has a behaviour class: the entity's own, or that of an entity it
+     * extends, whose setters are as closed to a subclass's requests as to its own. A frame's (@abstract) is not split.
+     */
+    private static boolean keeps(EntitySpec e, FieldSpec f) {
+        String declaring = f.declaringName();
+        if (declaring != null && e.splitAbove().contains(declaring)) return true;
+        if (f.isParentField()) return false;
+        return splits(e) && (declaring == null || declaring.equals(e.getName()));
+    }
+
+    /** The class above whose creation writer the entity's own extends: the nearest with a field it seals; or null. */
+    private static String writerAbove(EntitySpec e) {
+        for (String above : e.splitAbove()) {
+            for (FieldSpec f : e.allFields()) {
+                if (above.equals(f.declaringName()) && sealed(e, f)) return above;
+            }
+        }
+        return null;
     }
 
     // ---- the concrete entity, written once ---------------------------------
@@ -155,6 +172,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
         SourceCode c = ctx(e);
         c.requireSyntaxAnyOf("ddd-behavior", Syntax.JAVA, Syntax.KOTLIN);
         JpaEntityAnnotationRules.persistenceAnnotations(e);
+        JpaEntityAnnotationRules.hierarchyAnnotations(e);
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         String annotations = c.renderClassAnnotations();
         // Only what the annotations name: the field types other rules
@@ -166,7 +184,9 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
             String simple = t.replaceAll(";$", "");
             simple = simple.substring(simple.lastIndexOf('.') + 1);
             // Kotlin names a nested annotation without the @: Index(...).
-            if (annotations.contains("@" + simple) || annotations.contains(simple + "(")) {
+            if (annotations.contains("@" + simple)
+                    || annotations.contains(simple + "(")
+                    || annotations.contains(" " + simple + ".")) {
                 imports.append(line).append('\n');
             }
         }
@@ -288,39 +308,62 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     private void creationWriterJava(SourceCode c, EntitySpec e, List<FieldSpec> sealed) {
         String base = baseName(e);
         String name = e.getName();
+        String above = writerAbove(e);
+        if (above == null) settledJava(c, e);
+        // One that extends this class has a creation writer that extends this one.
+        String own = e.isExtendedBySplit() ? "protected" : "private";
         c.varLine("fieldList", "")
-         .varLine("fieldList", "/** Saved or loaded: from then on the sealed fields change only through %s's methods. */", name)
-         .varLine("fieldList", "@jakarta.persistence.Transient")
-         .varLine("fieldList", "@lombok.Getter(lombok.AccessLevel.NONE)")
-         .varLine("fieldList", "@lombok.Setter(lombok.AccessLevel.NONE)")
-         .varLine("fieldList", "private transient boolean settled;")
-         .varLine("fieldList", "")
-         // One method per event: a mapping written in orm.xml gives a
-         // method one callback, so the two do not share one.
-         .varLine("fieldList", "@jakarta.persistence.PostLoad")
-         .varLine("fieldList", "void settleOnLoad() {")
-         .varLine("fieldList", "    this.settled = true;")
-         .varLine("fieldList", "}")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "@jakarta.persistence.PostPersist")
-         .varLine("fieldList", "void settleOnPersist() {")
-         .varLine("fieldList", "    this.settled = true;")
-         .varLine("fieldList", "}")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "/**")
-         .varLine("fieldList", " * What a request writes a %s with. Any value while it is new; after it", name)
-         .varLine("fieldList", " * has been saved or loaded, only the value it already holds - the rest is")
-         .varLine("fieldList", " * %s's own to change, through its methods.", name)
-         .varLine("fieldList", " */")
-         .varLine("fieldList", "public Creation creation() {")
-         .varLine("fieldList", "    return new Creation();")
-         .varLine("fieldList", "}")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "/** The creation writer of %s. */", name)
-         .varLine("fieldList", "public final class Creation {")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "    private Creation() {")
-         .varLine("fieldList", "    }");
+                .varLine("fieldList", "/**")
+                .varLine("fieldList", " * What a request writes a %s with. Any value while it is new; after it", name)
+                .varLine("fieldList", " * has been saved or loaded, only the value it already holds - the rest is")
+                .varLine("fieldList", " * %s's own to change, through its methods.", name)
+                .varLine("fieldList", " */");
+        if (above != null) c.varLine("fieldList", "@Override");
+        c.varLine("fieldList", "public Creation creation() {")
+                .varLine("fieldList", "    return new Creation();")
+                .varLine("fieldList", "}")
+                .varLine("fieldList", "")
+                .varLine("fieldList", "/** The creation writer of %s. */", name)
+                .varLine(
+                        "fieldList",
+                        "public %sclass Creation%s {",
+                        e.isExtendedBySplit() ? "" : "final ",
+                        above == null ? "" : " extends " + above + ".Creation")
+                .varLine("fieldList", "")
+                .varLine("fieldList", "    %s Creation() {", own)
+                .varLine("fieldList", "    }");
+        writersJava(c, e, sealed);
+        c.varLine("fieldList", "}");
+    }
+
+    /** The flag that closes the sealed fields, and what sets it; a class that extends another has its parent's. */
+    private void settledJava(SourceCode c, EntitySpec e) {
+        c.varLine("fieldList", "")
+                .varLine(
+                        "fieldList",
+                        "/** Saved or loaded: from then on the sealed fields change only through %s's methods. */",
+                        e.getName())
+                .varLine("fieldList", "@jakarta.persistence.Transient")
+                .varLine("fieldList", "@lombok.Getter(lombok.AccessLevel.NONE)")
+                .varLine("fieldList", "@lombok.Setter(lombok.AccessLevel.NONE)")
+                .varLine("fieldList", "%s transient boolean settled;", e.isExtendedBySplit() ? "protected" : "private")
+                .varLine("fieldList", "")
+                // One method per event: a mapping written in orm.xml gives a
+                // method one callback, so the two do not share one.
+                .varLine("fieldList", "@jakarta.persistence.PostLoad")
+                .varLine("fieldList", "void settleOnLoad() {")
+                .varLine("fieldList", "    this.settled = true;")
+                .varLine("fieldList", "}")
+                .varLine("fieldList", "")
+                .varLine("fieldList", "@jakarta.persistence.PostPersist")
+                .varLine("fieldList", "void settleOnPersist() {")
+                .varLine("fieldList", "    this.settled = true;")
+                .varLine("fieldList", "}");
+    }
+
+    private void writersJava(SourceCode c, EntitySpec e, List<FieldSpec> sealed) {
+        String base = baseName(e);
+        String name = e.getName();
         for (FieldSpec f : sealed) {
             c.varLine("fieldList", "");
             if (f.isList()) {
@@ -339,37 +382,66 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
              .varLine("fieldList", "        %s.this.%s = value;", base, f.name())
              .varLine("fieldList", "    }");
         }
-        c.varLine("fieldList", "}");
     }
 
     private void creationWriterKt(SourceCode c, EntitySpec e, List<FieldSpec> sealed) {
         String base = baseName(e);
         String name = e.getName();
+        String above = writerAbove(e);
+        if (above == null) settledKt(c, e);
         c.varLine("fieldList", "")
-         .varLine("fieldList", "/** Saved or loaded: from then on the sealed fields change only through %s's methods. */", name)
-         .varLine("fieldList", "@jakarta.persistence.Transient")
-         .varLine("fieldList", "@kotlin.jvm.Transient")
-         .varLine("fieldList", "private var settled: Boolean = false")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "@jakarta.persistence.PostLoad")
-         .varLine("fieldList", "fun settleOnLoad() {")
-         .varLine("fieldList", "    settled = true")
-         .varLine("fieldList", "}")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "@jakarta.persistence.PostPersist")
-         .varLine("fieldList", "fun settleOnPersist() {")
-         .varLine("fieldList", "    settled = true")
-         .varLine("fieldList", "}")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "/**")
-         .varLine("fieldList", " * What a request writes a %s with. Any value while it is new; after it", name)
-         .varLine("fieldList", " * has been saved or loaded, only the value it already holds - the rest is")
-         .varLine("fieldList", " * %s's own to change, through its methods.", name)
-         .varLine("fieldList", " */")
-         .varLine("fieldList", "fun creation(): Creation = Creation()")
-         .varLine("fieldList", "")
-         .varLine("fieldList", "/** The creation writer of %s. */", name)
-         .varLine("fieldList", "inner class Creation internal constructor() {");
+                .varLine("fieldList", "/**")
+                .varLine("fieldList", " * What a request writes a %s with. Any value while it is new; after it", name)
+                .varLine("fieldList", " * has been saved or loaded, only the value it already holds - the rest is")
+                .varLine("fieldList", " * %s's own to change, through its methods.", name)
+                .varLine("fieldList", " */")
+                .varLine(
+                        "fieldList",
+                        "%sfun creation(): Creation = Creation()",
+                        above != null ? "override " : e.isExtendedBySplit() ? "open " : "")
+                .varLine("fieldList", "")
+                .varLine("fieldList", "/** The creation writer of %s. */", name)
+                .varLine(
+                        "fieldList",
+                        "%sinner class Creation internal constructor()%s {",
+                        e.isExtendedBySplit() ? "open " : "",
+                        above == null ? "" : " : " + declaringCreation(e, above) + "()");
+        writersKt(c, e, sealed);
+        c.varLine("fieldList", "}");
+    }
+
+    /** Kotlin names an inner class by the class it is written in, not by one that inherits it. */
+    private static String declaringCreation(EntitySpec e, String above) {
+        String pkg = e.typePackageOf(above);
+        return (pkg == null ? "" : pkg + ".") + above + BASE_SUFFIX + ".Creation";
+    }
+
+    /** The flag that closes the sealed fields, and what sets it; a class that extends another has its parent's. */
+    private void settledKt(SourceCode c, EntitySpec e) {
+        c.varLine("fieldList", "")
+                .varLine(
+                        "fieldList",
+                        "/** Saved or loaded: from then on the sealed fields change only through %s's methods. */",
+                        e.getName())
+                .varLine("fieldList", "@jakarta.persistence.Transient")
+                .varLine("fieldList", "@kotlin.jvm.Transient")
+                .varLine(
+                        "fieldList", "%s var settled: Boolean = false", e.isExtendedBySplit() ? "protected" : "private")
+                .varLine("fieldList", "")
+                .varLine("fieldList", "@jakarta.persistence.PostLoad")
+                .varLine("fieldList", "fun settleOnLoad() {")
+                .varLine("fieldList", "    settled = true")
+                .varLine("fieldList", "}")
+                .varLine("fieldList", "")
+                .varLine("fieldList", "@jakarta.persistence.PostPersist")
+                .varLine("fieldList", "fun settleOnPersist() {")
+                .varLine("fieldList", "    settled = true")
+                .varLine("fieldList", "}");
+    }
+
+    private void writersKt(SourceCode c, EntitySpec e, List<FieldSpec> sealed) {
+        String base = baseName(e);
+        String name = e.getName();
         for (FieldSpec f : sealed) {
             c.varLine("fieldList", "");
             if (f.isList()) {
@@ -389,7 +461,6 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
              .varLine("fieldList", "            this@%s.%s = value", base, f.name())
              .varLine("fieldList", "        }");
         }
-        c.varLine("fieldList", "}");
     }
 
     /**
@@ -425,9 +496,8 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     @Rule(value = "ddd-behavior-mapper", target = "mapper", order = 12)
     void mapperSkipsGuarded(EntitySpec e) {
         SourceCode c = ctx(e);
-        boolean split = splits(e);
         for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
-            if (!split) {
+            if (!splits(e) && !keeps(e, f)) {
                 if (derived(f)) c.systemManaged(f.name());
                 continue;
             }
@@ -444,9 +514,8 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     @Rule(value = "ddd-behavior-service-test", target = "service_test", order = 5)
     void serviceTestFixture(EntitySpec e) {
         SourceCode c = ctx(e);
-        boolean split = splits(e);
         for (FieldSpec f : e.fields()) {
-            if (!split) {
+            if (!splits(e) && !keeps(e, f)) {
                 if (derived(f)) c.systemManaged(f.name());
                 continue;
             }
@@ -467,7 +536,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
      */
     @Rule(value = "ddd-behavior-dto-default", target = "dto", order = 31)
     void dtoDefaultIsTheEntitys(EntitySpec e, FieldSpec f) {
-        if (!splits(e) || !f.hasDsl("default")) return;
+        if (!f.hasDsl("default") || (!splits(e) && !keeps(e, f))) return;
         if (!guarded(f) && !sealed(e, f)) return;
         ctx(e).field(f).noInitial().removeAnnotation("lombok.Builder");
     }
@@ -475,7 +544,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
     /** And a request cannot send it: shown, not taken. After dto-json (25). */
     @Rule(value = "ddd-behavior-dto", target = "dto", order = 26)
     void dtoReadOnly(EntitySpec e, FieldSpec f) {
-        if (!guarded(f) || (!splits(e) && !derived(f))) return;
+        if (!guarded(f) || (!splits(e) && !derived(f) && !keeps(e, f))) return;
         ctx(e).field(f).ensure(AnnoCode.raw("com.fasterxml.jackson.annotation.JsonProperty",
                 "@JsonProperty(access=JsonProperty.Access.READ_ONLY)"));
     }

@@ -119,7 +119,7 @@ public final class MyBatisQueries {
                 q.params.add(new Param(f.getName(), f.getTypeInfo().getDefaultTypeName()));
             }
         }
-        String declared = m.getReturnType();
+        String declared = RepositoryBaseRules.answers(e.getName(), m);
         if (declared == null || declared.trim().isEmpty()) declared = "void";
         String query = m.getQuery();
         boolean hasQuery = query != null && !query.trim().isEmpty();
@@ -148,7 +148,7 @@ public final class MyBatisQueries {
 
         if (hasQuery) {
             q.sql = query.trim();
-            boolean select = m.getQueryInfo() == null || m.getQueryInfo().isSelectQuery();
+            boolean select = RepositoryBaseRules.reads(m);
             if (!select) {
                 if (!isCount(declared) && !"void".equals(declared)) {
                     fail(e, q, "changes rows; it answers how many (int, long) or nothing (void), not " + declared);
@@ -1046,10 +1046,14 @@ public final class MyBatisQueries {
             }
         }
         if (readsWhole(queries) && pk != null) {
-            statement(x, "select", "findAllByIdIn", "resultMap=\"row\"",
+            statement(
+                    x,
+                    "select",
+                    "findAllByIdIn",
+                    "resultMap=\"row\"",
                     select + " WHERE " + MyBatisSql.ROOT + "." + MyBatisSql.column(pk)
-                            + " IN <foreach collection=\"keys\" item=\"k\" open=\"(\" separator=\",\" close=\")\">#{k,jdbcType="
-                            + MyBatisSql.paramJdbcType(e, pk) + "}</foreach>");
+                            + " IN <foreach collection=\"keys\" item=\"k\" open=\"(\" separator=\",\" close=\")\">"
+                            + MyBatisMapperRules.paramOf(e, pk, "k") + "</foreach>");
         }
     }
 
@@ -1094,8 +1098,12 @@ public final class MyBatisQueries {
             EntitySpec target = e.related(rel.coreItemType());
             column = MyBatisSql.ROOT + "." + MyBatisSql.keyColumn(e, rel, target);
             Param p = c.params.isEmpty() ? null : c.params.get(0);
-            value = p == null ? null : "#{" + p.name + "." + target.pkField().name() + ",jdbcType="
-                    + MyBatisSql.paramJdbcType(target, target.pkField()) + "}";
+            value = p == null
+                    ? null
+                    : MyBatisMapperRules.paramOf(
+                            target,
+                            target.pkField(),
+                            p.name + "." + target.pkField().name());
             if (!"eq".equals(c.op) && !"ne".equals(c.op) && !"null".equals(c.op) && !"notnull".equals(c.op)) {
                 fail(e, q, "compares the relation " + c.path + " by " + c.op + "; a relation is compared by its key only");
             }
@@ -1275,8 +1283,10 @@ public final class MyBatisQueries {
         }
         EntitySpec target = e.getName().equals(t) ? e : e.related(t);
         if (target != null && target.pkField() != null) {
-            return "#{" + expression + "." + target.pkField().name() + ",jdbcType="
-                    + MyBatisSql.paramJdbcType(target, target.pkField()) + "}";
+            return MyBatisMapperRules.paramOf(
+                    target,
+                    target.pkField(),
+                    expression + "." + target.pkField().name());
         }
         String jdbc = JDBC.get(t);
         return "#{" + expression + (jdbc != null ? ",jdbcType=" + jdbc : "") + "}";

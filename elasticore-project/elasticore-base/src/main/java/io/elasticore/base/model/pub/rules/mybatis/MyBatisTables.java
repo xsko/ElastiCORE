@@ -186,6 +186,12 @@ public final class MyBatisTables {
             case "DATE": case "TIME": case "TIMESTAMP":
                 return Column.of(name, ColumnType.valueOf(jdbc));
             default:
+                if (f.isEntityRef()) {
+                    throw new IllegalArgumentException(e.getName() + "." + f.name() + ": the key is the relation "
+                            + f.name() + ": " + f.coreItemType()
+                            + ", which has no column of its own over MyBatis - key it"
+                            + " by the related key's value");
+                }
                 throw new IllegalArgumentException(e.getName() + "." + f.name() + ": no column type for " + jdbc);
         }
     }

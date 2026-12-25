@@ -161,7 +161,7 @@ public class HiddenValueSearchTest {
     private static String how(String code, String mode, String p) {
         String cap = Character.toUpperCase(p.charAt(0)) + p.substring(1);
         if ("mybatis".equals(mode)) {
-            String line = line(code, "<if test=\"s\\." + p + " != null");
+            String line = line(code, "<if test=\"[^\"]*\\bs\\." + p + "\\b");
             if (line.contains("startsWith('%')")) return "pattern";
             return line.contains("LIKE") ? "contains" : line.contains("= #{s." + p) ? "whole" : line;
         }

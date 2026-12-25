@@ -1,7 +1,10 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.model.pub.rules.Ctx;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.Syntax;
 
 import java.util.Locale;
 
@@ -52,10 +55,16 @@ public final class DefaultValueLiteral {
             if ("0".equals(val) || "0.0".equals(val) || "0.00".equals(val)) return "java.math.BigDecimal.ZERO";
             if ("1".equals(val) || "1.0".equals(val) || "1.00".equals(val)) return "java.math.BigDecimal.ONE";
             if ("10".equals(val) || "10.0".equals(val) || "10.00".equals(val)) return "java.math.BigDecimal.TEN";
-            return String.format("new java.math.BigDecimal(%s)", RuleText.quote(val));
+            return made(e, "java.math.BigDecimal", val);
         }
 
         return of(e, f, val);
+    }
+
+    /** new BigDecimal("1.5"), as the file's language makes one. A spec that is only read has none: any one word does. */
+    private static String made(EntitySpec e, String type, String val) {
+        SourceCode code = Ctx.codeOf(e);
+        return (code == null ? Syntax.JAVA : code.syntax()).newInstance(type, RuleText.quote(val));
     }
 
     /** Money.of("0.00") / Quantity.of(0): written in full, the same in Java and Kotlin. */
@@ -99,7 +108,12 @@ public final class DefaultValueLiteral {
             if ("0".equals(val) || "0.0".equals(val) || "0.00".equals(val)) return "BigDecimal.ZERO";
             if ("1".equals(val) || "1.0".equals(val) || "1.00".equals(val)) return "BigDecimal.ONE";
             if ("10".equals(val) || "10.0".equals(val) || "10.00".equals(val)) return "BigDecimal.TEN";
-            return String.format("new BigDecimal(%s)", RuleText.quote(val));
+            return made(e, "BigDecimal", val);
+        }
+        // 2.x wrote the number as it is, which is no BigInteger; its output stays.
+        if ("BIGINTEGER".equals(base) && val.trim().matches("-?[0-9]+")) {
+            SourceCode code = Ctx.codeOf(e);
+            return code != null && code.compatible() ? val : made(e, "java.math.BigInteger", val.trim());
         }
         if ("LONG".equals(base) || "P_LONG".equals(base)) {
             return val.toUpperCase(Locale.ROOT).endsWith("L") ? val : String.format("%sL", val);

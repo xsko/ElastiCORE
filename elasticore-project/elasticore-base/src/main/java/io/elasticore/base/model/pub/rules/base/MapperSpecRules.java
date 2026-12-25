@@ -145,6 +145,13 @@ public class MapperSpecRules implements CodeRules {
             return;
         }
 
+        // A bare @search is a pattern of a text alone (setSpec): a number, a date or an enum is compared as it is, and
+        // a
+        // list of them holds the column's.
+        if (!c.compatible() && "auto".equals(condition) && !SearchDtoBaseRules.isText(f)) {
+            condition = f.isList() ? "in" : "eq";
+        }
+
         boolean isBetween = "between".equals(condition) || "~".equals(condition);
         boolean isEq = "eq".equals(condition) || "=".equals(condition);
         boolean joinSingle = f.isList() && isEq;

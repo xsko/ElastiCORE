@@ -38,7 +38,7 @@ public final class QuerySpec {
         this.params = Collections.unmodifiableMap(new LinkedHashMap<String, String>(params));
     }
 
-    static QuerySpec of(io.elasticore.base.model.repo.Method method) {
+    static QuerySpec of(String entity, io.elasticore.base.model.repo.Method method) {
         Map<String, String> params = new LinkedHashMap<String, String>();
         io.elasticore.base.model.core.Items<io.elasticore.base.model.entity.Field> declared = method.getParams();
         if (declared != null) {
@@ -46,9 +46,13 @@ public final class QuerySpec {
                 params.put(f.getName(), f.getTypeInfo().getDefaultTypeName());
             }
         }
-        boolean select = method.getQueryInfo() == null || method.getQueryInfo().isSelectQuery();
-        return new QuerySpec(method.getName(), method.getQuery(), method.isNative(), select,
-                method.getReturnType(), params);
+        return new QuerySpec(
+                method.getName(),
+                method.getQuery(),
+                method.isNative(),
+                io.elasticore.base.model.pub.rules.base.RepositoryBaseRules.reads(method),
+                io.elasticore.base.model.pub.rules.base.RepositoryBaseRules.answers(entity, method),
+                params);
     }
 
     /** The method's name in the repository interface. */

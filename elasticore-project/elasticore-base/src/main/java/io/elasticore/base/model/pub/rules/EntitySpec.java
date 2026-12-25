@@ -708,6 +708,36 @@ public final class EntitySpec {
         return null;
     }
 
+    /** The type of the related entity's key and its package (null for a type of no package), by the key that is a relation. */
+    private final java.util.Map<String, String[]> relatedKeys = new java.util.HashMap<String, String[]>();
+
+    /** Registers what a key that is a relation is in the entity's key class: the related entity's key. */
+    public EntitySpec relatedKey(String fieldName, String type, String pkg) {
+        relatedKeys.put(fieldName, new String[] {type, pkg});
+        return this;
+    }
+
+    /**
+     * The type of a key field in the key class (&lt;Entity&gt;Identity): the field's own, or, for a relation
+     * (bill: Bill @id @ManyToOne), the related entity's key's. JPA asks for that: the row is found by the key's
+     * value, and with the entity in its place Hibernate kept a serialized entity in a column of its own.
+     */
+    public String keyTypeName(FieldSpec f) {
+        String[] related = relatedKeys.get(f.name());
+        return related == null ? f.typeName() : related[0];
+    }
+
+    /** The class to import for keyTypeName, or null for none; for a key that is a relation. */
+    public String relatedKeyImport(FieldSpec f) {
+        String[] related = relatedKeys.get(f.name());
+        return related == null || related[1] == null ? null : related[1] + "." + related[0];
+    }
+
+    /** Whether the key field is a relation, whose key stands for it in the key class. */
+    public boolean isRelatedKey(FieldSpec f) {
+        return relatedKeys.containsKey(f.name());
+    }
+
     /** Number of primary key fields; more than one means an @IdClass composite key. */
     public int pkCount() {
         int n = 0;
@@ -1524,6 +1554,19 @@ public final class EntitySpec {
         return fields;
     }
 
+    private boolean commandParameters;
+
+    /** Says that the DTO holds a command's parameters, which the service hands to the entity one by one. */
+    public EntitySpec commandParameters(boolean holds) {
+        this.commandParameters = holds;
+        return this;
+    }
+
+    /** Whether generated code reads the DTO's field: the mapper one its entity has, the service a command's. */
+    public boolean readsDtoField(FieldSpec f) {
+        return commandParameters || (viewedFields != null && viewedFields.containsKey(f.name()));
+    }
+
     public boolean isKnownEntity(String typeName) {
         return knownEntities.contains(typeName);
     }
@@ -1981,6 +2024,79 @@ public final class EntitySpec {
         return splitForBehavior.contains(entityName);
     }
 
+    /** The entities with a behaviour class each entity of the model extends, the nearest first. */
+    private final java.util.Map<String, List<String>> splitAbove = new java.util.HashMap<String, List<String>>();
+
+    /** Registers the entities with a behaviour class above one; the ones above that has one itself are extended. */
+    public EntitySpec entitySplitAbove(String entityName, List<String> above) {
+        splitAbove.put(entityName, above);
+        return this;
+    }
+
+    /** The entities with a behaviour class this one extends (@extend, @rollup), the nearest first. */
+    public List<String> splitAbove() {
+        List<String> above = splitAbove.get(getName());
+        return above == null ? java.util.Collections.<String>emptyList() : above;
+    }
+
+    private final java.util.Set<String> extendedBySplit = new java.util.HashSet<String>();
+
+    public EntitySpec entityExtendedBySplit(String entityName) {
+        extendedBySplit.add(entityName);
+        return this;
+    }
+
+    /** Whether an entity with a behaviour class of its own extends this one. */
+    public boolean isExtendedBySplit() {
+        return extendedBySplit.contains(getName());
+    }
+
+    /** Each entity that extends one with rows of its own, by its name, with the nearest of those. */
+    private final java.util.Map<String, String> rowsAbove = new java.util.HashMap<String, String>();
+
+    /** Registers that an entity extends one that is no frame (@abstract). */
+    public EntitySpec entityExtends(String entityName, String above) {
+        rowsAbove.put(entityName, above);
+        return this;
+    }
+
+    /** The entities that say @jpa:Inheritance themselves or are below one that does. */
+    private final Set<String> inheritanceSaid = new HashSet<String>();
+
+    public EntitySpec entityInHierarchyWithInheritance(String entityName) {
+        inheritanceSaid.add(entityName);
+        return this;
+    }
+
+    /** Whether the hierarchy the entity is in says how its tables are kept (@jpa:Inheritance). */
+    public boolean hierarchySaysInheritance() {
+        return inheritanceSaid.contains(getName());
+    }
+
+    /** The entity with rows of its own this one extends, frames between them left out; null for none. */
+    public String entityAbove() {
+        return entityAbove(getName());
+    }
+
+    /** The same of another entity of the domain. */
+    public String entityAbove(String entityName) {
+        return rowsAbove.get(entityName);
+    }
+
+    /** The entities that extend this one, which has rows of its own. */
+    public List<String> extendedBy() {
+        List<String> out = new ArrayList<String>();
+        for (java.util.Map.Entry<String, String> below : rowsAbove.entrySet()) {
+            if (below.getValue().equals(getName())) out.add(below.getKey());
+        }
+        return out;
+    }
+
+    /** Whether an entity extends this one, which has rows of its own. */
+    public boolean isExtendedEntity() {
+        return rowsAbove.containsValue(getName());
+    }
+
     /**
      * The entities whose lifecycle (states:) the layered CoreService writes (ServiceStateRules, issue 320), each
      * with its state fields: a DTO's fields are read from the DSL again and do not carry the mark the entity's do.
@@ -2042,7 +2158,7 @@ public final class EntitySpec {
             // A conditional query (/* if: */) is assembled at runtime: the
             // repository declares no method for it, so none is listed.
             if (m.getQuery() != null && m.isNeedQueryAnnotation() && m.getQuery().indexOf("/* if:") > 0) continue;
-            out.add(QuerySpec.of(m));
+            out.add(QuerySpec.of(name, m));
         }
         out.addAll(declaredQueries);
         return out;
@@ -2249,6 +2365,19 @@ public final class EntitySpec {
     /** True when the domain declares any enum, which decides its import line. */
     public boolean hasEnums() {
         return !enumDbLength.isEmpty();
+    }
+
+    /** The enumerations that are a key of an entity of the domain, or of one it points at in another. */
+    private final Set<String> keyEnums = new java.util.LinkedHashSet<String>();
+
+    /** Registers an enumeration that is an entity's key. */
+    public EntitySpec keyEnum(String typeName) {
+        keyEnums.add(typeName);
+        return this;
+    }
+
+    public Set<String> keyEnums() {
+        return keyEnums;
     }
 
     public boolean isKnownEnum(String typeName) {

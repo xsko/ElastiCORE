@@ -204,10 +204,10 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
             if (kotlin) {
                 m.append(String.format("    open fun %s(%s): %s? {%n", cmd.name(), serviceParams(e, cmd, c.syntax()), dto));
                 if (cmd.dtoName() != null) m.append("        BeanValidation.validate(command)\n");
-                m.append(String.format("        val entity = %s.findById(%s)%n", repo, pk.name()))
+                m.append(String.format("        val entity = %s.findById(%s)%n", repo, RuleText.keyName(e, pk)))
                         .append(String.format(
                                 "                .orElseThrow { %s(\"%s \" + %s + \" not found\") }%n",
-                                notFound, e.getName(), pk.name()));
+                                notFound, e.getName(), RuleText.keyName(e, pk)));
                 // Who may give the command: @access(ship=admin), against the row's owner.
                 if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.guarded(e)) {
                     m.append(String.format("        accessWrite(entity, \"%s\")%n", cmd.name()));
@@ -236,10 +236,11 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
             } else {
                 m.append(String.format("    public %s %s(%s) {%n", dto, cmd.name(), serviceParams(e, cmd, c.syntax())));
                 if (cmd.dtoName() != null) m.append("        BeanValidation.validate(command);\n");
-                m.append(String.format("        %s entity = %s.findById(%s)%n", e.getName(), repo, pk.name()))
+                m.append(String.format(
+                                "        %s entity = %s.findById(%s)%n", e.getName(), repo, RuleText.keyName(e, pk)))
                         .append(String.format(
                                 "                .orElseThrow(() -> new %s(\"%s \" + %s + \" not found\"));%n",
-                                notFound, e.getName(), pk.name()));
+                                notFound, e.getName(), RuleText.keyName(e, pk)));
                 if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.guarded(e)) {
                     m.append(String.format("        accessWrite(entity, \"%s\");%n", cmd.name()));
                 }
@@ -293,6 +294,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         String service = e.varName() + "Service";
         String dto = String.format("%sDTO", e.getName());
         String pkType = kotlin ? c.syntax().typeName(pk.typeName()) : pk.typeName();
+        String key = RuleText.keyName(e, pk);
 
         for (CommandSpec cmd : e.commands()) {
             String body = cmd.dtoName() == null ? "" : String.format("%s.%s", e.pkg("dto"), cmd.dtoName());
@@ -300,19 +302,21 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
             m.append(String.format("    @Operation(summary = \"%s: %s\")%n", e.getName(), cmd.name()))
              .append(String.format("    @PostMapping(\"/{%s}/%s\")%n", pk.name(), kebab(cmd.name())));
             if (kotlin) {
-                String params = String.format("@PathVariable(\"%s\") %s: %s", pk.name(), pk.name(), pkType);
+                String params = String.format("@PathVariable(\"%s\") %s: %s", pk.name(), key, pkType);
                 if (!body.isEmpty()) params += String.format(", @Valid @RequestBody command: %s", body);
                 m.append(String.format("    fun %s(%s): %s? {%n", cmd.name(), params, dto))
-                 .append(String.format("        return %s.%s(%s%s)%n", service, cmd.name(), pk.name(),
-                         body.isEmpty() ? "" : ", command"))
-                 .append("    }");
+                        .append(String.format(
+                                "        return %s.%s(%s%s)%n",
+                                service, cmd.name(), key, body.isEmpty() ? "" : ", command"))
+                        .append("    }");
             } else {
-                String params = String.format("@PathVariable(\"%s\") %s %s", pk.name(), pkType, pk.name());
+                String params = String.format("@PathVariable(\"%s\") %s %s", pk.name(), pkType, key);
                 if (!body.isEmpty()) params += String.format(", @Valid @RequestBody %s command", body);
                 m.append(String.format("    public %s %s(%s) {%n", dto, cmd.name(), params))
-                 .append(String.format("        return %s.%s(%s%s);%n", service, cmd.name(), pk.name(),
-                         body.isEmpty() ? "" : ", command"))
-                 .append("    }");
+                        .append(String.format(
+                                "        return %s.%s(%s%s);%n",
+                                service, cmd.name(), key, body.isEmpty() ? "" : ", command"))
+                        .append("    }");
             }
             c.addMethod(m.toString().replace("\r\n", "\n"));
         }
@@ -331,6 +335,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         FieldSpec pk = e.servedKey().get(0);
         String dto = String.format("%sDTO", e.getName());
         String pkType = kotlin ? c.syntax().typeName(pk.typeName()) : pk.typeName();
+        String key = RuleText.keyName(e, pk);
         StringBuilder all = new StringBuilder();
         for (CommandSpec cmd : e.commands()) {
             String op = cmd.name() + e.getName();
@@ -339,18 +344,18 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
             if (all.length() > 0) all.append("\n\n");
             all.append(String.format("    @MutationMapping(\"%s\")%n", op));
             if (kotlin) {
-                String params = String.format("@Argument(\"%s\") @NotNull %s: %s", pk.name(), pk.name(), pkType);
+                String params = String.format("@Argument(\"%s\") @NotNull %s: %s", pk.name(), key, pkType);
                 if (body)
                     params += String.format(", @Argument(\"command\") @Valid @NotNull command: %s", cmd.dtoName());
                 all.append(String.format(
                         "    fun %s(%s): %s? = service.%s(%s%s)",
-                        op, params, dto, cmd.name(), pk.name(), body ? ", command" : ""));
+                        op, params, dto, cmd.name(), key, body ? ", command" : ""));
             } else {
-                String params = String.format("@Argument(\"%s\") @NotNull %s %s", pk.name(), pkType, pk.name());
+                String params = String.format("@Argument(\"%s\") @NotNull %s %s", pk.name(), pkType, key);
                 if (body) params += String.format(", @Argument(\"command\") @Valid @NotNull %s command", cmd.dtoName());
                 all.append(String.format(
                         "    public %s %s(%s) {%n        return service.%s(%s%s);%n    }",
-                        dto, op, params, cmd.name(), pk.name(), body ? ", command" : ""));
+                        dto, op, params, cmd.name(), key, body ? ", command" : ""));
             }
         }
         if (all.length() > 0) c.var("graphqlCommands", all.toString().replace("\r\n", "\n"));
@@ -436,8 +441,8 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
     private static String serviceParams(EntitySpec e, CommandSpec cmd, Syntax s) {
         FieldSpec pk = e.servedKey().get(0);
         String out = s == Syntax.KOTLIN
-                ? String.format("%s: %s", pk.name(), s.typeName(pk.typeName()))
-                : String.format("%s %s", pk.typeName(), pk.name());
+                ? String.format("%s: %s", RuleText.keyName(e, pk), s.typeName(pk.typeName()))
+                : String.format("%s %s", pk.typeName(), RuleText.keyName(e, pk));
         if (cmd.dtoName() != null) {
             out += s == Syntax.KOTLIN
                     ? String.format(", command: %s", cmd.dtoName())

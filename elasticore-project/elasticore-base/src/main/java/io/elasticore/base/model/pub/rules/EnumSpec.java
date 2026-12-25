@@ -163,6 +163,18 @@ public final class EnumSpec {
         return dbFieldName;
     }
 
+    /** What the database keeps for each constant, in their order: the values of the field @db names; null without one. */
+    public List<String> dbValues() {
+        int at = fields.indexOf(field(dbFieldName));
+        if (at < 0) return null;
+        List<String> found = new ArrayList<String>();
+        for (Constant c : constants) {
+            if (at >= c.values().size()) return null;
+            found.add(unquoted(c.values().get(at)));
+        }
+        return found;
+    }
+
     /** The declared field of the given name, or null. */
     public FieldSpec field(String fieldName) {
         if (fieldName == null) return null;

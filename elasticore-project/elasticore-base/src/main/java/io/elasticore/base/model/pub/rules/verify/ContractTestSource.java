@@ -1593,6 +1593,7 @@ final class ContractTestSource {
             Set<String> derivedThrough = derivedThrough(target);
             for (FieldSpec f : targetDto.fields()) {
                 if (removedKey(targetDto, f)) continue;
+                boolean isKey = pk != null && f.name().equals(pk.name());
                 String ref = reference(f);
                 if (ref != null) {
                     int dot = ref.indexOf('.');
@@ -1601,7 +1602,8 @@ final class ContractTestSource {
                     if (relation == null || relation.isList()) continue;
                     // A member's reference to its root is the root's to set.
                     if (backTo != null && backTo.equals(simple(relation.typeName()))) continue;
-                    boolean needed = relation.required() || f.required() || derivedThrough.contains(relation.name());
+                    boolean needed =
+                            isKey || relation.required() || f.required() || derivedThrough.contains(relation.name());
                     // A member's reference is what the member is about - an order line's item - and the
                     // service may well read it to make the line, required or not: it is sent with a row
                     // made for it where one can be. Where none can, the member goes without it, as before.
@@ -1630,10 +1632,7 @@ final class ContractTestSource {
                     continue;
                 }
                 if (!writable(target, f)) continue;
-                if (pk != null && f.name().equals(pk.name())) {
-                    if (ServiceAccessRules.keyGenerated(pk)) continue;
-                }
-                boolean isKey = pk != null && f.name().equals(pk.name());
+                if (isKey && ServiceAccessRules.keyGenerated(pk)) continue;
                 Promise promise = promiseOn(rules, f.name());
                 if (f.isList()) {
                     int members = members(f, rules);
@@ -1663,7 +1662,9 @@ final class ContractTestSource {
                 for (String key : new String[] {"snapshot", "compute"}) {
                     String v = f.dslValue(key);
                     if (v == null) continue;
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\.")
+                    // The first word of a path alone: fair of fair.home.fee.
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                                    "(?<![A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*)\\.")
                             .matcher(v);
                     while (m.find()) out.add(m.group(1));
                 }
@@ -5354,7 +5355,8 @@ final class ContractTestSource {
                         "    /** The entity and @owner of the rows this path is of, where they are made without their owner; else null. */\n")
                 .append(
                         lang.kotlin
-                                ? "    private fun rowsWithoutOwner(path: String): String? {\n"
+                                // Spring 7 says that a request may have no path, and Kotlin holds it to that.
+                                ? "    private fun rowsWithoutOwner(path: String?): String? {\n        if (path == null) return null\n"
                                 : "    private String rowsWithoutOwner(String path) {\n");
         for (Map.Entry<String, String[]> en : unowned.entrySet()) {
             j.append(lang.kotlin ? "        if (path == " : "        if (path.equals(")

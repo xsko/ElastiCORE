@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @org.springframework.context.annotation.Import({
     AbstractEntityCheck.class, SoftDeleteHierarchyCheck.class, IntegrityKindCheck.class, LikeSearchCheck.class,
-    WordsSearchCheck.class, GroupBySummaryCheck.class
+    WordsSearchCheck.class, GroupBySummaryCheck.class, EnumKeyRowsCheck.class
 })
 abstract class SchemaValidateOnDatabase {
 
@@ -49,6 +49,13 @@ abstract class SchemaValidateOnDatabase {
     @Autowired LikeSearchCheck like;
     @Autowired WordsSearchCheck words;
     @Autowired GroupBySummaryCheck summary;
+    @Autowired EnumKeyRowsCheck enumKeys;
+
+    /** The rows keyed by an enumeration's number, as before 3.1, take its code by the statements the build says. */
+    @Test
+    void rowsKeyedByANumberTakeTheirCodes() {
+        enumKeys.takeTheirCodes();
+    }
     @Autowired io.elasticore.sample.petstore.infrastructure.persistence.CategoryRepository categories;
 
     /**

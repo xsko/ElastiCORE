@@ -437,6 +437,23 @@ public class OssieTablesTest {
         assertTrue(names(list(line, "fields")).containsAll(Arrays.asList("bill_bill_id", "seq")), out[0]);
         assertTrue(sql(named(list(line, "metrics"), "lines")).matches("COUNT\\((bill_bill_id|seq)\\)"), out[0]);
 
+        if (architecture.equals("hexagonal")) {
+            // Another aggregate is held by its id, in a key too: each of the columns is known.
+            List<Map<String, Object>> joins = list(doc, "relationships");
+            assertEquals(3, joins.size(), out[0]);
+            assertTrue(names(joins).containsAll(Arrays.asList("Line_bill", "Note_line", "Part_line")), out[0]);
+            for (String join : new String[] {"Note_line", "Part_line"}) {
+                List<?> from = (List<?>) named(joins, join).get("from_columns");
+                assertEquals(Arrays.asList("line_bill_bill_id", "line_seq"), from, out[0]);
+                assertEquals(
+                        Arrays.asList("bill_bill_id", "seq"), named(joins, join).get("to_columns"), out[0]);
+            }
+            List<?> part = (List<?>) named(datasets, "Part").get("primary_key");
+            assertEquals(3, part.size(), out[0]);
+            assertTrue(part.containsAll(Arrays.asList("line_bill_bill_id", "line_seq", "no")), out[0]);
+            assertTrue(!out[1].contains("[ossie] Note.line") && !out[1].contains("[ossie] Part"), out[1]);
+            return;
+        }
         assertEquals(Arrays.asList("Line_bill"), names(list(doc, "relationships")), out[0]);
         assertTrue(
                 out[1].contains("[ossie] Note.line joins on the key of Line, which holds the reference bill - the"

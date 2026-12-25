@@ -315,7 +315,7 @@ public class ServiceStateRules implements CodeRules {
     private static String command(SourceCode c, EntitySpec e, Store store, String command, boolean kt) {
         Syntax s = c.syntax();
         FieldSpec pk = e.servedKey().get(0);
-        String id = pk.name();
+        String id = RuleText.keyName(e, pk);
         String dto = e.getName() + "DTO";
         String end = kt ? "" : ";";
         List<EntitySpec.StateMachine> machines = e.machinesOf(command);
@@ -355,7 +355,8 @@ public class ServiceStateRules implements CodeRules {
             body.add(String.format("write(entity)%s", end));
             answer = String.format(
                     "%s.toDTO(loaded(%s.findById(%s).orElse(entity)))",
-                    store.mapper, store.repo, s.getter("entity", id));
+                    // Kotlin's property may be null, the command's parameter is not.
+                    store.mapper, store.repo, kt ? id : s.getter("entity", pk.name()));
         } else if (store.mongo) {
             answer = String.format("%s.toDTO(write(entity))", store.mapper);
         } else {
@@ -616,6 +617,7 @@ public class ServiceStateRules implements CodeRules {
         String service = orDefault(c.varValue("entityName"), e.varName()) + "Service";
         String dto = e.getName() + "DTO";
         String pkType = kt ? c.syntax().typeName(pk.typeName()) : pk.typeName();
+        String key = RuleText.keyName(e, pk);
         for (String command : commands) {
             StringBuilder m = new StringBuilder();
             m.append(String.format("    @Operation(summary = \"%s: %s\")%n", e.getName(), command))
@@ -625,14 +627,14 @@ public class ServiceStateRules implements CodeRules {
             if (kt) {
                 m.append(String.format(
                                 "    fun %s(@PathVariable(\"%s\") %s: %s): %s? {%n",
-                                command, pk.name(), pk.name(), pkType, dto))
-                        .append(String.format("        return %s.%s(%s)%n", service, command, pk.name()))
+                                command, pk.name(), key, pkType, dto))
+                        .append(String.format("        return %s.%s(%s)%n", service, command, key))
                         .append("    }");
             } else {
                 m.append(String.format(
                                 "    public %s %s(@PathVariable(\"%s\") %s %s) {%n",
-                                dto, command, pk.name(), pkType, pk.name()))
-                        .append(String.format("        return %s.%s(%s);%n", service, command, pk.name()))
+                                dto, command, pk.name(), pkType, key))
+                        .append(String.format("        return %s.%s(%s);%n", service, command, key))
                         .append("    }");
             }
             c.addMethod(m.toString());
@@ -649,6 +651,7 @@ public class ServiceStateRules implements CodeRules {
         FieldSpec pk = e.servedKey().get(0);
         String dto = e.getName() + "DTO";
         String pkType = kt ? c.syntax().typeName(pk.typeName()) : pk.typeName();
+        String key = RuleText.keyName(e, pk);
         StringBuilder all = new StringBuilder();
         for (String command : commands) {
             String op = command + e.getName();
@@ -657,11 +660,11 @@ public class ServiceStateRules implements CodeRules {
             if (kt) {
                 all.append(String.format(
                         "    fun %s(@Argument(\"%s\") @NotNull %s: %s): %s? = service.%s(%s)",
-                        op, pk.name(), pk.name(), pkType, dto, command, pk.name()));
+                        op, pk.name(), key, pkType, dto, command, key));
             } else {
                 all.append(String.format(
                         "    public %s %s(@Argument(\"%s\") @NotNull %s %s) {%n        return service.%s(%s);%n    }",
-                        dto, op, pk.name(), pkType, pk.name(), command, pk.name()));
+                        dto, op, pk.name(), pkType, key, command, key));
             }
         }
         c.var("graphqlCommands", all.toString().replace("\r\n", "\n"));

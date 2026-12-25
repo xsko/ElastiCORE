@@ -55,10 +55,7 @@ public class ${className} {
     }
 
     private static boolean hasValue(String val) {
-        if(val != null && !val.isBlank())
-            return true;
-
-        return false;
+        return io.elasticore.springboot3.mapper.Words.hasText(val);
     }
 
     private static boolean hasValue(java.time.LocalDateTime dateTime) {

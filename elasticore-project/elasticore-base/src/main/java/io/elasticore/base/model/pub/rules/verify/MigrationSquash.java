@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules.verify;
 
 import io.elasticore.base.model.pub.rules.schema.Database;
 import io.elasticore.base.model.pub.rules.schema.Schema;
+import io.elasticore.base.model.pub.rules.schema.EnumKeyCodes;
 import io.elasticore.base.model.pub.rules.schema.SchemaDiff;
 import io.elasticore.base.util.BuildDir;
 import java.io.ByteArrayOutputStream;
@@ -161,6 +162,12 @@ final class MigrationSquash {
             List<File> open = new ArrayList<File>();
             for (File f : migrations(vendorDir)) if (!inHead.contains(f.getName())) open.add(f);
             for (File f : open) if (!asWritten(f, stateFile)) return;
+            for (File f : open) {
+                if (!read(f).contains(EnumKeyCodes.SAID)) continue;
+                refuse(relative(f) + " has statements for the rows of before 3.1 that are said once - commit it as it"
+                        + " is, and squash what comes after");
+                return;
+            }
             if (!follows(from, to, vendorDir, stateFile, inHead, open)) return;
             if (!lastOfItsHistory(open, inHead, besideState, dir)) return;
 

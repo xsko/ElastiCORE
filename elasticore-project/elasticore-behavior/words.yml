@@ -6,101 +6,158 @@ area:
 words:
   active: ACTV
   address: ADDR
+  alloy: ALOY
+  amount: AMNT
   approved by: APRV_USR
   badge: BDG
   berth: BRTH
   board: BRD
+  boat: BOAT
   body: BDY
   booth: BTH
   breaker: BRKR
   buddy: BDDY
   cabin: CBN
-  card number: CARD_NO
   card: CARD
+  card number: CARD_NO
+  census: CNSS
+  chalet: CHLT
+  charter: CHTR
   checked: CHK
+  checkup: CHKP
   city: CITY
   clerk: CLRK
   clipper: CLPR
   closed: CLSD
+  coin: COIN
+  content: CTNT
+  counted: CNTD
   crane: CRN
   crate: CRT
   crew: CREW
+  cupboard: CPBD
   deck: DECK
+  decks: DCKS
+  depth: DPTH
   desk: DSK
   diesel: DSL
   dock: DCK
+  door: DOOR
   drill: DRLL
+  e: E
   email: EML
   engine: ENG
+  exact: EXCT
+  favorite: FAV
+  feast: FST
   ferry: FRRY
+  finish: FNSH
+  flagged: FLGD
+  found: FND
   gauge: GAUG
+  glyph: GLPH
   gone: GONE
   goods: GDS
   grade: GRD
   hammer: HMMR
   hand: HND
   harbor: HRBR
+  held: HLD
   hidden: HDN
   holder: HLDR
+  hook: HOOK
+  huge: HUGE
+  ingot: INGT
   issued: ISSU
+  kind: KIND
   kit: KIT
   label: LBL
   lead: LEAD
+  length: LEN
   licence: LIC
   line: LN
   liner: LNR
+  local: LCL
   locker: LCKR
   login: LGN
+  longer: LNGR
   maker: MKR
+  mark: MARK
+  marks: MRKS
   mate: MATE
   member: MBR
   memo: MEMO
+  metal: MTL
+  mint: MINT
   mooring: MRNG
+  motif: MTF
   note: NOTE
   office: OFC
+  open: OPN
   order: ORD
   origin: ORGN
   owner: OWNR
   paper: PPR
   part: PRT
   pass: PASS
+  passage: PSSG
   password: PSWD
   permit: PRMT
   phone: PHN
+  pieces: PCS
   pier: PIER
   pin: PIN
   plan: PLN
+  plot: PLOT
   post: POST
   price: PRC
   profile: PRFL
   pupil: PUPL
+  purse: PRS
+  pylon: PYLN
   quantity: QTY
+  ratio: RTO
   reading: RDNG
+  refused: RFSD
   report: RPT
+  resort: RSRT
+  rigging: RGNG
   role: ROLE
   rotor: RTR
+  sample: SMPL
+  score: SCR
   secret: SCRT
   seen: SEEN
   serial: SRL
   ship: SHIP
+  side: SIDE
   size: SZ
+  slot: SLOT
   sold: SOLD
   spare: SPR
   speed: SPD
   stall: STL
+  start: STRT
+  state: STT
   step: STP
   stock: STCK
+  storey: STRY
+  summed: SMD
   talk: TALK
   tel: TEL
   text: TXT
+  textual: TXTL
   ticket: TCKT
   title: TTL
   tool: TOOL
+  trail: TRL
   turbo: TRB
   turns: TRN
   twin: TWIN
   version: VER
   vessel: VSSL
+  weight: WGHT
+  worth: WRTH
   writer: WRTR
 
 classes:

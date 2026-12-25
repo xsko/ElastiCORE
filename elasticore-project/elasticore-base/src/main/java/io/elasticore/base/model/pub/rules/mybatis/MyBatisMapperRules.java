@@ -313,7 +313,7 @@ public class MyBatisMapperRules implements CodeRules {
 
     private static String hasValueKotlin(String type, String read, boolean list) {
         if (list) return "!" + read + ".isNullOrEmpty()";
-        if ("String".equals(RuleText.simpleName(type))) return "!" + read + ".isNullOrBlank()";
+        if ("String".equals(RuleText.simpleName(type))) return MyBatisSearchRules.HAS_TEXT + "(" + read + ")";
         return read + " != null";
     }
 
@@ -333,7 +333,7 @@ public class MyBatisMapperRules implements CodeRules {
 
     private static String hasValueJava(String type, String getter, boolean list) {
         if (list) return "(" + getter + " != null && !" + getter + ".isEmpty())";
-        if ("String".equals(RuleText.simpleName(type))) return "(" + getter + " != null && !" + getter + ".trim().isEmpty())";
+        if ("String".equals(RuleText.simpleName(type))) return MyBatisSearchRules.HAS_TEXT + "(" + getter + ")";
         return getter + " != null";
     }
 
@@ -397,7 +397,7 @@ public class MyBatisMapperRules implements CodeRules {
 
         // resultMap - the DTD's order: id, the results, then the associations
         x.append(I).append("<resultMap id=\"row\" type=\"").append(entityType).append("\">\n");
-        x.append(I).append(I).append("<id property=\"").append(pk.name()).append("\" column=\"").append(pkColumn).append("\"/>\n");
+        x.append(I).append(I).append(id(e, pk, pkColumn)).append("\n");
         for (FieldSpec f : MyBatisSql.fields(e)) {
             if (f != pk && MyBatisSql.isValue(e, f)) {
                 x.append(I).append(I).append(result(e, f, MyBatisSql.column(f))).append("\n");
@@ -411,8 +411,11 @@ public class MyBatisMapperRules implements CodeRules {
             x.append(I).append(I).append("<association property=\"").append(jn.field.name())
              .append("\" javaType=\"").append(t.pkg("entity")).append('.').append(t.getName())
              .append("\" columnPrefix=\"").append(jn.prefix).append("\">\n");
-            x.append(I).append(I).append(I).append("<id property=\"").append(t.pkField().name())
-             .append("\" column=\"").append(MyBatisSql.column(t.pkField())).append("\"/>\n");
+            x.append(I)
+                    .append(I)
+                    .append(I)
+                    .append(id(t, t.pkField(), MyBatisSql.column(t.pkField())))
+                    .append("\n");
             for (FieldSpec tf : MyBatisSql.fields(t)) {
                 if (tf != t.pkField() && MyBatisSql.isValue(t, tf)) {
                     x.append(I).append(I).append(I).append(result(t, tf, MyBatisSql.column(tf))).append("\n");
@@ -426,11 +429,26 @@ public class MyBatisMapperRules implements CodeRules {
                     // A relation of the joined row: its key, which is a column of that row.
                     EntitySpec tt = t.related(tf.coreItemType());
                     if (tt == null || tt.pkField() == null) continue;
-                    x.append(I).append(I).append(I).append("<association property=\"").append(tf.name())
-                     .append("\" javaType=\"").append(tt.pkg("entity")).append('.').append(tt.getName()).append("\">\n")
-                     .append(I).append(I).append(I).append(I).append("<id property=\"").append(tt.pkField().name())
-                     .append("\" column=\"").append(MyBatisSql.keyColumn(t, tf, tt)).append("\"/>\n")
-                     .append(I).append(I).append(I).append("</association>\n");
+                    x.append(I)
+                            .append(I)
+                            .append(I)
+                            .append("<association property=\"")
+                            .append(tf.name())
+                            .append("\" javaType=\"")
+                            .append(tt.pkg("entity"))
+                            .append('.')
+                            .append(tt.getName())
+                            .append("\">\n")
+                            .append(I)
+                            .append(I)
+                            .append(I)
+                            .append(I)
+                            .append(id(tt, tt.pkField(), MyBatisSql.keyColumn(t, tf, tt)))
+                            .append("\n")
+                            .append(I)
+                            .append(I)
+                            .append(I)
+                            .append("</association>\n");
                 }
             }
             x.append(I).append(I).append("</association>\n");
@@ -483,7 +501,7 @@ public class MyBatisMapperRules implements CodeRules {
         }
 
         String select = "SELECT <include refid=\"columns\"/> FROM <include refid=\"from\"/>";
-        String pkParam = "#{id," + "jdbcType=" + MyBatisSql.paramJdbcType(e, pk) + "}";
+        String pkParam = param(e, pk, "id");
         // @deleted: a row deleted is kept, and no read of the row's own statements sees it.
         SoftDelete.check(e);
         boolean kept = SoftDelete.applies(e);
@@ -546,7 +564,6 @@ public class MyBatisMapperRules implements CodeRules {
         for (FieldSpec back : inbound(e)) {
             EntitySpec root = e.related(back.coreItemType());
             String fk = MyBatisSql.keyColumn(e, back, root);
-            String keyJdbc = MyBatisSql.paramJdbcType(root, root.pkField());
             String by = RuleText.capital(back.name());
             statement(
                     x,
@@ -554,9 +571,10 @@ public class MyBatisMapperRules implements CodeRules {
                     "findAllBy" + by + "In",
                     "resultMap=\"row\"",
                     select + " WHERE " + MyBatisSql.ROOT + "." + fk
-                            + " IN <foreach collection=\"keys\" item=\"k\" open=\"(\" separator=\",\" close=\")\">#{k,jdbcType="
-                            + keyJdbc + "}</foreach>" + live + " ORDER BY " + MyBatisSql.ROOT + "." + pkColumn);
-            String byKey = fk + " = #{key,jdbcType=" + keyJdbc + "}";
+                            + " IN <foreach collection=\"keys\" item=\"k\" open=\"(\" separator=\",\" close=\")\">"
+                            + param(root, root.pkField(), "k") + "</foreach>" + live + " ORDER BY " + MyBatisSql.ROOT
+                            + "." + pkColumn);
+            String byKey = fk + " = " + param(root, root.pkField(), "key");
             if (kept) {
                 statement(x, "update", "deleteAllBy" + by, "", SoftDelete.update(e, byKey));
             } else {
@@ -831,8 +849,12 @@ public class MyBatisMapperRules implements CodeRules {
             } else {
                 io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                         "[elcore3] %s.%s: mode: mybatis searches the row and the rows it joins; %s is further"
-                                + " than that - search by a column of %s or of a row it points at",
-                        e.domainClassName(), e.getName(), cond[1], e.getName()));
+                                + " than that - search by a column of %s or of a row it points at%s",
+                        e.domainClassName(),
+                        e.getName(),
+                        cond[1],
+                        e.getName(),
+                        MyBatisSearchRules.byItsKey(e, cond[1])));
             }
         }
         return out;
@@ -1051,11 +1073,34 @@ public class MyBatisMapperRules implements CodeRules {
         return sb.toString();
     }
 
-    /** A result mapping of a value column; an enum, Money or Quantity is read through its handler. */
+    /** A result mapping of a value column. */
     private static String result(EntitySpec e, FieldSpec f, String column) {
-        StringBuilder sb = new StringBuilder("<result property=\"").append(f.name()).append("\" column=\"").append(column).append('"');
+        return "<result" + mapping(e, f, column);
+    }
+
+    /** The mapping of a key's column, of the row or of one it names: read as any other column of that type. */
+    private static String id(EntitySpec e, FieldSpec key, String column) {
+        return "<id" + mapping(e, key, column);
+    }
+
+    /**
+     * How a column's value is read; {@link #param} is how it is bound. An enum, Money, Quantity or an encrypted value
+     * goes through its handler both ways: a statement that names such a column asks the two, and writes no
+     * {@code #{x,jdbcType=...}} of its own - the key of an enumeration kept by its code was written as WOD and looked
+     * for as WOOD.
+     */
+    private static String mapping(EntitySpec e, FieldSpec f, String column) {
+        StringBuilder sb = new StringBuilder(" property=\"")
+                .append(f.name())
+                .append("\" column=\"")
+                .append(column)
+                .append('"');
         if (MyBatisSql.isEnum(e, f)) {
-            sb.append(" javaType=\"").append(enumType(e, f)).append("\" typeHandler=\"").append(MyBatisSql.ENUM_HANDLER).append('"');
+            sb.append(" javaType=\"")
+                    .append(enumType(e, f))
+                    .append("\" typeHandler=\"")
+                    .append(MyBatisSql.ENUM_HANDLER)
+                    .append('"');
         } else if (MyBatisSql.typeHandler(e, f) != null) {
             sb.append(" typeHandler=\"").append(MyBatisSql.typeHandler(e, f)).append('"');
         }
@@ -1121,10 +1166,40 @@ public class MyBatisMapperRules implements CodeRules {
         return out;
     }
 
+    /** The words of OGNL, which reads the XML's tests and binds: s.in is no expression to it. */
+    private static final java.util.Set<String> OGNL_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "in",
+            "not",
+            "or",
+            "and",
+            "eq",
+            "neq",
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "shl",
+            "shr",
+            "ushr",
+            "xor",
+            "band",
+            "bor",
+            "new",
+            "instanceof",
+            "true",
+            "false",
+            "null"));
+
+    /** A property of the search as a test or a bind reads it: s.title, and s['in'] for one called by a word of OGNL. */
+    private static String read(String property) {
+        return OGNL_WORDS.contains(property) ? "s['" + property + "']" : "s." + property;
+    }
+
     /** One condition of the WHERE clause, applied when its property has a value. */
     private static String condition(String[] cond, Path path, String bind) {
         String op = cond[0];
         String prop = "s." + cond[2];
+        String read = read(cond[2]);
         String column = path.column;
         boolean text = "String".equals(RuleText.simpleName(cond[3]));
         String I4 = I + I + I + I;
@@ -1142,11 +1217,11 @@ public class MyBatisMapperRules implements CodeRules {
             // @searchFlag: absent asks nothing, true the condition, false its pair. A boolean column is compared
             // with a bound Boolean, which every database reads: Oracle and SQL Server have no TRUE.
             String flag = MyBatisSearchRules.flagCondition(op);
-            sb.append(I4).append("<if test=\"").append(prop).append(" != null\">");
+            sb.append(I4).append("<if test=\"").append(read).append(" != null\">");
             if (SearchFlags.IS_TRUE.equals(flag)) {
                 sb.append("AND ").append(column).append(" = #{").append(prop).append(",jdbcType=BOOLEAN}");
             } else if (SearchFlags.IS_FALSE.equals(flag)) {
-                sb.append(bindLike(bind, "!" + prop))
+                sb.append(bindLike(bind, "!" + read))
                         .append("AND ")
                         .append(column)
                         .append(" = #{")
@@ -1154,7 +1229,7 @@ public class MyBatisMapperRules implements CodeRules {
                         .append(",jdbcType=BOOLEAN}");
             } else {
                 sb.append("<choose><when test=\"")
-                        .append(prop)
+                        .append(read)
                         .append("\">AND ")
                         .append(flagSql(flag, column))
                         .append("</when><otherwise>AND ")
@@ -1171,8 +1246,8 @@ public class MyBatisMapperRules implements CodeRules {
             return sb.toString();
         }
         String test = "in".equals(op)
-                ? prop + " != null and " + prop + ".size() &gt; 0"
-                : text ? prop + " != null and " + prop + ".trim() != ''" : prop + " != null";
+                ? read + " != null and " + read + ".size() &gt; 0"
+                : text ? "@io.elasticore.springboot3.mapper.Words@hasText(" + read + ")" : read + " != null";
         sb.append(I4).append("<if test=\"").append(test).append("\">");
         String lower = "toLowerCase(@java.util.Locale@ROOT)";
         switch (op) {
@@ -1182,13 +1257,18 @@ public class MyBatisMapperRules implements CodeRules {
             case "lt": sb.append("AND ").append(column).append(" &lt; ").append(value); break;
             case "le": sb.append("AND ").append(column).append(" &lt;= ").append(value); break;
             case "like":
-                sb.append(textLike(bind, column, prop, "%", "%", false));
+                sb.append(textLike(bind, column, read, "%", "%", false));
                 break;
             case "ilike":
-                sb.append(textLike(bind, column, prop, "%", "%", true));
+                sb.append(textLike(bind, column, read, "%", "%", true));
                 break;
             case "ieq":
-                sb.append(bindLike(bind, prop + "." + lower)).append("AND LOWER(").append(column).append(") = #{").append(bind).append("}");
+                sb.append(bindLike(bind, read + "." + lower))
+                        .append("AND LOWER(")
+                        .append(column)
+                        .append(") = #{")
+                        .append(bind)
+                        .append("}");
                 break;
             case "bidx":
             case "bidxdigits":
@@ -1196,7 +1276,7 @@ public class MyBatisMapperRules implements CodeRules {
                 sb.append(bindLike(
                                 bind,
                                 "@" + io.elasticore.base.model.pub.rules.base.EncryptRules.BIDX
-                                        + ("bidxdigits".equals(op) ? "@ofDigits(" : "@of(") + prop + ")"))
+                                        + ("bidxdigits".equals(op) ? "@ofDigits(" : "@of(") + read + ")"))
                         .append("AND ")
                         .append(column)
                         .append(" = #{")
@@ -1204,21 +1284,26 @@ public class MyBatisMapperRules implements CodeRules {
                         .append(",jdbcType=VARCHAR}");
                 break;
             case "prefix":
-                sb.append(textLike(bind, column, prop, "", "%", false));
+                sb.append(textLike(bind, column, read, "", "%", false));
                 break;
             case "iprefix":
-                sb.append(textLike(bind, column, prop, "", "%", true));
+                sb.append(textLike(bind, column, read, "", "%", true));
                 break;
             case "suffix":
-                sb.append(textLike(bind, column, prop, "%", "", false));
+                sb.append(textLike(bind, column, read, "%", "", false));
                 break;
             case "isuffix":
-                sb.append(textLike(bind, column, prop, "%", "", true));
+                sb.append(textLike(bind, column, read, "%", "", true));
                 break;
             case "in": {
                 String item = searchParam(path, path.leaf != null ? path.leaf.typeName() : cond[3], "v");
-                sb.append("AND ").append(column).append(" IN <foreach collection=\"").append(prop)
-                  .append("\" item=\"v\" open=\"(\" separator=\",\" close=\")\">").append(item).append("</foreach>");
+                sb.append("AND ")
+                        .append(column)
+                        .append(" IN <foreach collection=\"")
+                        .append(read)
+                        .append("\" item=\"v\" open=\"(\" separator=\",\" close=\")\">")
+                        .append(item)
+                        .append("</foreach>");
                 break;
             }
             case "auto":
@@ -1226,9 +1311,19 @@ public class MyBatisMapperRules implements CodeRules {
                     // LIKE alone: without a % it matches the whole value, as = would.
                     sb.append("AND ").append(column).append(" LIKE ").append(value);
                 } else if (text) {
-                    sb.append("<choose><when test=\"").append(prop).append(".startsWith('%') or ").append(prop)
-                      .append(".endsWith('%')\">AND ").append(column).append(" LIKE ").append(value)
-                      .append("</when><otherwise>AND ").append(column).append(" = ").append(value).append("</otherwise></choose>");
+                    sb.append("<choose><when test=\"")
+                            .append(read)
+                            .append(".startsWith('%') or ")
+                            .append(read)
+                            .append(".endsWith('%')\">AND ")
+                            .append(column)
+                            .append(" LIKE ")
+                            .append(value)
+                            .append("</when><otherwise>AND ")
+                            .append(column)
+                            .append(" = ")
+                            .append(value)
+                            .append("</otherwise></choose>");
                 } else {
                     sb.append("AND ").append(column).append(" = ").append(value);
                 }
@@ -1301,7 +1396,7 @@ public class MyBatisMapperRules implements CodeRules {
     // The paths are non-empty and trimmed (SearchDtoBaseRules.wordsOf): split as they are.
     @SuppressWarnings("StringSplitter")
     private static String words(EntitySpec e, List<Join> joins, String[] cond, String bind) {
-        String prop = "s." + cond[2];
+        String read = read(cond[2]);
         String item = bind + "w";
         StringBuilder any = new StringBuilder();
         int n = 0;
@@ -1311,8 +1406,8 @@ public class MyBatisMapperRules implements CodeRules {
             if (any.length() > 0) any.append(" OR ");
             any.append(term);
         }
-        return I + I + I + I + "<if test=\"" + prop + " != null\">"
-                + bindLike(bind, "@io.elasticore.springboot3.mybatis.Rows@words(" + prop + ", _databaseId)")
+        return I + I + I + I + "<if test=\"" + read + " != null\">"
+                + bindLike(bind, "@io.elasticore.springboot3.mybatis.Rows@words(" + read + ", _databaseId)")
                 + "<foreach collection=\"" + bind + "\" item=\"" + item + "\">AND (" + any + ")</foreach></if>\n";
     }
 

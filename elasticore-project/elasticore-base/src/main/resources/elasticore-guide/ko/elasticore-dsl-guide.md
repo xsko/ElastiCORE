@@ -1468,6 +1468,12 @@ entity:
 ```
 
 키를 값으로 두거나(`orderId: long @id` 와 `itemSeq: int @id`, DSL 가이드의 "복합 키"), 엔티티를 노출하지 마세요.
+`@service` 도 같습니다. 관계 하나가 키 전체일 때(`person: Person @id @OneToOne`)는 `@repository` 도 안 됩니다. `personId: long @id` 와 `person: Person @OneToOne @joinBy(personId)` 로 쓰세요. 이 어노테이션들이 없으면 관계가 든 키도 생성됩니다. `OrderItemIdentity` 에는 관계 대신 그 행의 키가 들어갑니다 (`Long order`). ddd 와 hexagonal 에서는 키에 든 다른 애그리거트 참조를 id 로 저장하고, id 는 관계가 있던 자리에 들어갑니다. `order: Order @id` 와 `itemSeq: int @id` 면 경로는 `/{orderId}/{itemSeq}` 이고, 이때는 위 어노테이션을 써도 됩니다.
+키 필드가 여럿인 행, 그리고 레이어드에서 키가 관계인 행은 요청으로 가리킬 수 없습니다(`item: OrderItem @ManyToOne`). 보낸 값은 저장되지 않습니다. 3.1.0 부터 DSL 경고가 이를 알리고 대신 쓸 필드를 보여 줍니다 (`itemOrderId: long, itemItemSeq: int`).
+
+생성되는 코드의 언어가 쓰는 단어는 필드, enum 상수, 명령, 메서드, 매개변수, 클래스의 이름이 될 수 없습니다. Java 는 `long`, `default`, `return` 등, Kotlin 은 `object`, `in`, `when` 등입니다. 3.1.0 부터 여기서 빌드를 멈춥니다
+(그전에는 생성된 코드가 컴파일되지 않았습니다): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.
+다른 이름은 모두 쓸 수 있고, 그 이름으로 생성되는 코드가 없는 경우(서비스가 없는 엔티티의 상태 이동, 클래스가 없는 namespace)도 쓸 수 있습니다. 생성된 메서드가 이미 쓰는 이름이면 (키 이름이 `e`, `row`, `found` 등일 때) 매개변수 이름만 `e_` 가 됩니다. 경로, JSON, 컬럼은 `e` 그대로입니다.
 
 ### 10.4 @audited와 연관관계 (Relationships with Audited Entities)
 

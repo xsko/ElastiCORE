@@ -723,10 +723,73 @@ public class JpaEntityBaseRules implements CodeRules {
         if (f.isList()) return;
         String type = f.coreItemType();
         if (e.isKnownEnum(type) && e.enumHasDb(type)) {
-            ctx(e).field(f).ensure(AnnoCode.of(JPA, "Convert")
-                    .valRaw("converter", "%s",
-                            ctx(e).syntax().classLiteral(
-                                    String.format("%s.EntityConverter", type))));
+            if (!ctx(e).compatible() && f.hasDslAny("id", "pk")) {
+                keptByItsCode(e, f, type);
+                return;
+            }
+            String moved = ctx(e).compatible() ? null : convertedElsewhere(e, type);
+            ctx(e).field(f)
+                    .ensure(AnnoCode.of(JPA, "Convert")
+                            .valRaw(
+                                    "converter",
+                                    "%s",
+                                    ctx(e).syntax()
+                                            .classLiteral(
+                                                    moved != null
+                                                            ? moved
+                                                            : String.format("%s.EntityConverter", type))));
+        }
+    }
+
+    /**
+     * A key that is an enumeration with a code, in the entity and in its key class. JPA applies no converter to an id, and
+     * Hibernate 6 took the ordinal there without a word: a type of the runtime applies it. The enumeration's own is
+     * switched off beside it - Hibernate 7 does not start with one on an id, and in a key class either applies it twice.
+     */
+    public static void keptByItsCode(EntitySpec e, FieldSpec f, String type) {
+        ctx(e).field(f).ensure(AnnoCode.of(JPA, "Convert").valRaw("disableConversion", "true"));
+        Syntax syntax = ctx(e).syntax();
+        String keyType = syntax.classLiteral("io.elasticore.springboot3.entity.EnumKeyType");
+        String moved = convertedElsewhere(e, type, true);
+        String annotation = "org.hibernate.annotations.Type";
+        if (moved == null) {
+            ctx(e).field(f).ensure(AnnoCode.raw(annotation, "@%s(%s)", annotation, keyType));
+            return;
+        }
+        String parameter = String.format(
+                "%s%s(name = \"converter\", value = \"%s\")",
+                syntax == Syntax.KOTLIN ? "" : "@", "org.hibernate.annotations.Parameter", moved);
+        ctx(e).field(f)
+                .ensure(AnnoCode.raw(
+                        annotation,
+                        "@%s(value = %s, parameters = %s)",
+                        annotation,
+                        keyType,
+                        syntax == Syntax.KOTLIN ? "[" + parameter + "]" : parameter));
+    }
+
+    /**
+     * The converter of an enumeration another domain declares with mapping: xml, which has it as a class of its own on
+     * its persistence side (OrmMapping.splitEnumConverter); null where it is the enumeration's EntityConverter.
+     */
+    private static String convertedElsewhere(EntitySpec e, String type) {
+        return convertedElsewhere(e, type, false);
+    }
+
+    /** The same, for an enumeration of this domain too where asked: OrmMapping moves a @Convert, and no other name. */
+    private static String convertedElsewhere(EntitySpec e, String type, boolean ownToo) {
+        try {
+            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            io.elasticore.base.model.enums.EnumModel en =
+                    ctx == null ? null : ctx.findModelComponent(type, io.elasticore.base.model.enums.EnumModel.class);
+            if (en == null || (!ownToo && en.getIdentity().getDomainId().equals(e.domainName()))) return null;
+            io.elasticore.base.model.ECoreModel model =
+                    ctx.getDomain(en.getIdentity().getDomainId()).getModel();
+            return "xml".equalsIgnoreCase(model.getConfig("mapping", ""))
+                    ? QBaseRules.persistencePackage(model) + "." + type + "Converter"
+                    : null;
+        } catch (RuntimeException notLoaded) {
+            return null;
         }
     }
 

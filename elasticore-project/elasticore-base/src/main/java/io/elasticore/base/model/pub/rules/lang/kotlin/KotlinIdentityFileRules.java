@@ -29,6 +29,16 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  */
 public class KotlinIdentityFileRules implements CodeRules {
 
+    /** What the entity says of a relation, which its key in the key class is not. */
+    private static final String[] RELATION = {
+        "jakarta.persistence.ManyToOne",
+        "jakarta.persistence.OneToOne",
+        "jakarta.persistence.JoinColumn",
+        "jakarta.persistence.JoinColumns",
+        "jakarta.persistence.ForeignKey",
+        "jakarta.persistence.Column"
+    };
+
     @Rule(value = "kt-identity-file", target = "identity", order = 90, phase = Rule.Phase.TAIL)
     void file(EntitySpec e) {
         SourceCode c = ctx(e);
@@ -45,6 +55,14 @@ public class KotlinIdentityFileRules implements CodeRules {
                 keys.add(f);
                 // The entity carries @Id; the key class only describes columns.
                 c.field(f).removeAnnotation("jakarta.persistence.Id");
+                if (e.enumHasDb(e.keyTypeName(f))) {
+                    io.elasticore.base.model.pub.rules.base.JpaEntityBaseRules.keptByItsCode(e, f, e.keyTypeName(f));
+                }
+                // A relation is its row's key here; its columns are the entity's to say (@JoinColumn).
+                if (e.isRelatedKey(f)) {
+                    for (String relation : RELATION) c.field(f).removeAnnotation(relation);
+                    c.field(f).type(io.elasticore.base.model.pub.rules.Syntax.KOTLIN.typeName(e.keyTypeName(f)));
+                }
             } else {
                 c.removeField(f);
             }
@@ -55,33 +73,36 @@ public class KotlinIdentityFileRules implements CodeRules {
         c.ensureClassAnnotation(AnnoCode.of("jakarta.persistence.Embeddable"));
 
         for (FieldSpec f : keys) {
-            RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
+            if (e.isRelatedKey(f)) {
+                io.elasticore.base.model.pub.rules.base.JpaIdentityRules.registerRelatedKeyImport(c, e, f);
+            } else {
+                RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
+            }
         }
 
         c.var("packageName", e.pkg("entity"))
-         .var("className", className)
-         .var("entityClassName", e.getName())
-         .var("classDeclaration", KotlinClass.declaration(
-                 className, "", null, "java.io.Serializable"))
-         .var("classAnnotationList", c.renderClassAnnotations())
-         .var("importList", RuleText.stripTrailing(c.renderImports()))
-         .varLines("fieldList", RuleText.linesOf(RuleText.stripTrailing(c.renderFieldBlock(1))))
-         .var("extraLine", constructors(className, keys) + valueEquality(className, keys));
+                .var("className", className)
+                .var("entityClassName", e.getName())
+                .var("classDeclaration", KotlinClass.declaration(className, "", null, "java.io.Serializable"))
+                .var("classAnnotationList", c.renderClassAnnotations())
+                .var("importList", RuleText.stripTrailing(c.renderImports()))
+                .varLines("fieldList", RuleText.linesOf(RuleText.stripTrailing(c.renderFieldBlock(1))))
+                .var("extraLine", constructors(e, keys) + valueEquality(className, keys));
     }
 
     /**
      * The no-arg constructor JPA needs and the one the service calls with the
      * key's parts. Java gets both from Lombok, which does nothing here.
      */
-    private String constructors(String className, List<FieldSpec> keys) {
+    private String constructors(EntitySpec e, List<FieldSpec> keys) {
         CodeStringBuilder cb = new CodeStringBuilder("{", "}");
         cb.line("constructor()");
         cb.line("");
         StringBuilder params = new StringBuilder();
         for (FieldSpec f : keys) {
             if (params.length() > 0) params.append(", ");
-            params.append(String.format("%s: %s?", f.name(),
-                    io.elasticore.base.model.pub.rules.Syntax.KOTLIN.typeName(f.typeName())));
+            params.append(String.format(
+                    "%s: %s?", f.name(), io.elasticore.base.model.pub.rules.Syntax.KOTLIN.typeName(e.keyTypeName(f))));
         }
         cb.line("constructor(%s)", params).block();
         for (FieldSpec f : keys) {

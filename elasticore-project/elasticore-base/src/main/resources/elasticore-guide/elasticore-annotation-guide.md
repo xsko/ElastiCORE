@@ -213,6 +213,9 @@ a class you wrote by hand can be the parent on purpose. Name it by its full clas
 and MongoDB read and write a row by a key of the entity's own: such a child gets none of these there, and a DSL warning names it (a child with `@repository` alone has no repository over MyBatis, and the warning that `@repository` is not written there yet names it; `@service` does not give it one). A subclass
 of an `@abstract(entity)` is served through its root (see `@abstract`).
 
+**A parent with rows of its own** (not `@abstract`; JPA) has its table strategy from `@jpa:Inheritance(strategy = InheritanceType.JOINED)`. Under ddd and hexagonal both classes have a behavior class:
+a field the parent keeps for itself is closed to the child's requests as well, and is set when the row is made. A parent that is plain data says `@editable`.
+
 ### @embeddable
 > **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for a value object that holds another value object, a relation or a collection (stops the build)
 JPA `@Embeddable` value object. Used for addresses, coordinates and so on.
@@ -1188,7 +1191,7 @@ In an `@expose` entity, a field without `@search` gets a type-based automatic as
   An exact search still confirms a value someone guesses: leave a short or guessable one out of the search with `@searchBypass` (4.3).
 - **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`; one that no answer shows, as for a String above -> `eq` (3.1.0).
   Where a screen needs its range, write `@search(between)` on the field
-- **Other types** -> `eq`
+- **Other types** -> `eq`. A bare `@search` written on such a field is the same equality, a `date` among them (over JPA from 3.1.0: before, the mapper did not compile)
 
 The runtime logic of `auto` (the generated `setSpec` method):
 ```java
@@ -1978,7 +1981,9 @@ and the controller did not compile. The 3.0 code stops the build there:
 ```
 
 Key it by the value (`orderId: long @id` and `itemSeq: int @id`, a composite key as in the DSL guide's "Composite key"),
-or leave the entity unexposed.
+or leave the entity unexposed. The same holds for `@service`, and for a relation that is the whole key (`person: Person @id @OneToOne`), there with `@repository` too: write `personId: long @id` and `person: Person @OneToOne @joinBy(personId)`.
+Without them such a key is written: in `OrderItemIdentity` the relation is its row's key (`Long order`). In ddd and hexagonal a reference to another aggregate in a key is held by its id and stands in its place: `order: Order @id` beside `itemSeq: int @id` gives `/{orderId}/{itemSeq}`, with these annotations too.
+A request cannot point at a row whose key has several fields, or is a relation in the layered code (`item: OrderItem @ManyToOne`): what it sends is not written, and from 3.1.0 a DSL warning says so with the fields to write in its place (`itemOrderId: long, itemItemSeq: int`).
 
 ### 8.4 @audited entities and relationships
 
@@ -2894,6 +2899,7 @@ PurchaseOrder:
 - `@snapshot` fills the value only when it is empty - even if the product price changes later, the order line stays as it is, also when a `PUT` sends it back.
   An entry that points the line to another item (`itemId`) has the value taken again, from that one.
   If the referenced row does not exist, 404 (`Item 99 does not exist`, code `reference.OrderLine.item`).
+  A part of a value object of that row is written with its path, `@snapshot(fair.home.fee)`, and is null where the row has no such value (from 3.1.0).
 - `@compute` is recalculated on every save. If one of the operands is null, the result is null too.
 - **It is different from `@formula`**: `@formula("...")` is a Hibernate SQL expression that the database calculates.
 
@@ -3071,8 +3077,8 @@ Customer:
   ignore-case conditions, `words:` - since a part, a range or a case cannot be found in a column whose text differs each time; a
   search through a relation that reaches an encrypted field (`@ref(customer.phone)`, `words: customer.phone`); `@encrypt` on a field
   that is not a single string, on a key, with `@unique`, with `@formula`, or with an option other
-  than `digits`, `policy` and `length`; a search of a value object's encrypted field (`a search (@s(eq)) of an encrypted field of a value object is not written yet`); a searched encrypted field on a member of an aggregate; in Kotlin, searched encrypted fields both in a class and in
-  its parent (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); a declared search DTO that searches an encrypted field other
+  than `digits`, `policy` and `length`; a search of a value object's encrypted field (`a search (@s(eq)) of an encrypted field of a value object is not written yet`); a search of an encrypted field on a member of an aggregate - without one the member's
+  field is kept encrypted, under `@dto` too, and is in no search DTO; a declared search DTO that searches an encrypted field other
   than by equality, or one without the entity's `@search(eq)`; MongoDB; the 2.x-compatible output and the 2.x generator, which
   would store the value as sent.
 - **Not sorted by:** a search's `sortCode` / `sortColumn` naming an encrypted field or its blind index answers 400
@@ -3260,7 +3266,7 @@ Write **fields of the root** in the parentheses after the event name, and the ev
 - The value is the value at the time you **called** `raiseShipped()` (not at save time). Only the identifier is filled at publish time.
 - The receiver (a listener, an Outbox consumer) does not need to read the sales order again.
 - What it can carry: columns, enums, value objects. References to other aggregates and collections are dropped after a DSL warning
-  (carry another aggregate by its identifier column).
+  (carry another aggregate by its identifier column), and so is a field called `occurredOn`: every event has one, the moment it was raised.
 
 ### Sending outside - Outbox
 

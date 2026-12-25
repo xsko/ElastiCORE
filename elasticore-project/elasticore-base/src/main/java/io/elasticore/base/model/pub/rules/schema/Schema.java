@@ -45,6 +45,10 @@ public final class Schema {
 
     /** Whether an enumeration's column has the name the DSL gives it. A state that does not say so has each by the field's. */
     private boolean enumColumns;
+
+    /** Whether a key that is an enumeration has its code. A state that does not say so may have the constant's number. */
+    private boolean enumKeys;
+
     /**
      * What a table ("mbr") and a column ("mbr.mbr_id") the naming dictionary named would be called without it; none
      * without a dictionary. By it a name the dictionary gives otherwise is told from one the DSL changed.
@@ -184,6 +188,7 @@ public final class Schema {
      */
     public Schema upperCase() {
         Schema out = new Schema().oracleVersion(oracleVersion).enumColumns(enumColumns);
+        out.enumKeys = enumKeys;
         out.databases.addAll(databases);
         out.takenOver.addAll(upper(takenOver));
         out.takenOverOn.addAll(takenOverOn);
@@ -236,9 +241,21 @@ public final class Schema {
         return enumColumns;
     }
 
+    /** Says that the keys that are enumerations have their codes, where a table has one, or the state before said so. */
+    public Schema enumKeysAsIn(Schema state) {
+        enumKeys |= state.enumKeys;
+        for (Table t : tables.values()) for (Column c : t.columns()) enumKeys |= c.enumKey != null;
+        return this;
+    }
+
+    public boolean enumKeys() {
+        return enumKeys;
+    }
+
     /** The same schema with these tables in place of those of their names. */
     Schema with(Map<String, Table> others) {
         Schema out = new Schema().oracleVersion(oracleVersion).enumColumns(enumColumns);
+        out.enumKeys = enumKeys;
         out.databases.addAll(databases);
         out.takenOver.addAll(takenOver);
         out.takenOverOn.addAll(takenOverOn);
@@ -272,6 +289,8 @@ public final class Schema {
         if (oracleVersion > 0) root.put("oracleVersion", oracleVersion);
         // Only where the DSL names one: no other state has two readings.
         if (enumColumns) root.put("enumColumns", "named");
+        // Only where a table is keyed by an enumeration.
+        if (enumKeys) root.put("enumKeys", "coded");
         if (!takenOver.isEmpty()) {
             // Only when there is one: a state of a history these migrations built reads as it did.
             ArrayNode to = root.putArray("takenOver");
@@ -358,6 +377,7 @@ public final class Schema {
         for (JsonNode d : root.path("databases")) s.databases.add(d.asText());
         s.oracleVersion = root.path("oracleVersion").asInt(0);
         s.enumColumns = "named".equals(root.path("enumColumns").asText());
+        s.enumKeys = "coded".equals(root.path("enumKeys").asText());
         for (JsonNode n : root.path("takenOver")) s.takenOver.add(n.asText());
         for (JsonNode d : root.path("takenOverOn")) s.takenOverOn.add(d.asText());
         java.util.Iterator<Map.Entry<String, JsonNode>> without =

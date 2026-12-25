@@ -1,5 +1,8 @@
 package io.elasticore.base.model.pub.rules.ddd;
 
+import io.elasticore.base.model.core.ListMap;
+import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
@@ -138,8 +141,15 @@ public class DddDeriveRules implements CodeRules {
         for (FieldSpec other : e.fields()) {
             if (relation.equals(other.dslValue("idof"))) id = other;
         }
+        String unread = unread(type, source);
+        if (unread != null) {
+            warn(e, f, "@snapshot(" + ref + "): " + unread);
+            return;
+        }
         String target = f.name();
         if (kt) {
+            // A value object may be absent, and all of its parts with it.
+            source = source.replace(".", "?.");
             if (id != null) {
                 body.add(String.format("if (this.%s == null && this.%s != null) {", target, id.name()));
                 body.add(String.format("    val source = lookup.find(%s::class.java, this.%s) as %s?", type, id.name(), type));
@@ -152,7 +162,6 @@ public class DddDeriveRules implements CodeRules {
                 body.add(String.format("if (this.%s == null) this.%s = this.%s?.%s", target, target, relation, source));
             }
         } else {
-            String getter = "get" + cap(source) + "()";
             if (id != null) {
                 body.add(String.format("if (this.%s == null && this.%s != null) {", target, id.name()));
                 body.add(String.format("    %s source = (%s) lookup.find(%s.class, this.%s);", type, type, type, id.name()));
@@ -160,13 +169,53 @@ public class DddDeriveRules implements CodeRules {
                 body.add(String.format("        throw new io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", String.valueOf(this.%s));",
                         DddReferenceRules.missingCode(e, relation), type, id.name(), id.name()));
                 DddReferenceRules.recordMissing(e, relation, type);
-                body.add(String.format("    this.%s = source.%s;", target, getter));
+                body.add(String.format("    this.%s = %s;", target, read("source", source)));
                 body.add("}");
             } else {
-                body.add(String.format("if (this.%s == null && this.%s != null) this.%s = this.%s.%s;",
-                        target, relation, target, relation, getter));
+                body.add(String.format(
+                        "if (this.%s == null && this.%s != null) this.%s = %s;",
+                        target, relation, target, read("this." + relation, source)));
             }
         }
+    }
+
+    /**
+     * source.getUnitCost() as Java reads it, and of a part of a value object (home.fee) null where the value is absent:
+     * source.getHome() == null ? null : source.getHome().getFee().
+     */
+    private static String read(String row, String path) {
+        StringBuilder absent = new StringBuilder();
+        String at = row;
+        for (int from = 0, dot; ; from = dot + 1) {
+            dot = path.indexOf('.', from);
+            at += ".get" + cap(dot < 0 ? path.substring(from) : path.substring(from, dot)) + "()";
+            if (dot < 0) break;
+            absent.append(absent.length() == 0 ? "" : " || ").append(at).append(" == null");
+        }
+        return absent.length() == 0 ? at : absent + " ? null : " + at;
+    }
+
+    /** Why a path is nothing to take from a row of the type - a field of it, or a part of its value objects - or null. */
+    private static String unread(String type, String path) {
+        io.elasticore.base.ECoreModelContext models = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        if (models == null) return null;
+        Entity holder = models.findModelComponent(type, Entity.class);
+        for (int from = 0, dot; holder != null; from = dot + 1) {
+            dot = path.indexOf('.', from);
+            String name = dot < 0 ? path.substring(from) : path.substring(from, dot);
+            ListMap<String, Field> fields = holder.getAllFieldListMap();
+            Field f = fields.get(name);
+            String owner = holder.getIdentity().getName();
+            if (f == null) return name + " is no field of " + owner;
+            if (dot < 0) return null;
+            holder = f.getTypeInfo().isList()
+                    ? null
+                    : models.findModelComponent(f.getTypeInfo().getCoreItemType(), Entity.class);
+            if (holder == null || !holder.getMetaInfo().hasMetaAnnotation("embeddable")) {
+                return name + " is no value object of " + owner + ", whose parts could be taken";
+            }
+        }
+        return null;
     }
 
     private void compute(EntitySpec e, FieldSpec f, String expr, boolean kt, List<String> body) {

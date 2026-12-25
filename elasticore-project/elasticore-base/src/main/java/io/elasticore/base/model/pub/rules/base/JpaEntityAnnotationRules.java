@@ -142,9 +142,18 @@ public class JpaEntityAnnotationRules implements CodeRules {
         if (e.hasMeta("dynamicinsert")) {
             c.ensureClassAnnotation(AnnoCode.of("org.hibernate.annotations.DynamicInsert"));
         }
-        if (e.pkCount() > 1) {
-            c.ensureClassAnnotation(AnnoCode.raw("jakarta.persistence.IdClass",
-                    "@IdClass(%s)", c.syntax().classLiteral(e.getName() + "Identity")));
+        // A key of several fields taken from an @abstract parent is said here too: that one is no entity, and Spring
+        // Data
+        // starts no repository of an entity whose key class nothing names. A parent with rows of its own says it
+        // itself.
+        boolean inherited = !c.compatible()
+                && e.pkCount() == 0
+                && e.entityAbove() == null
+                && e.pkFieldsOrInherited().size() > 1;
+        if (e.pkCount() > 1 || inherited) {
+            String keyClass = inherited ? e.identityClassName() : e.getName() + "Identity";
+            c.ensureClassAnnotation(AnnoCode.raw(
+                    "jakarta.persistence.IdClass", "@IdClass(%s)", c.syntax().classLiteral(keyClass)));
         }
         softDelete(c, e);
     }
@@ -183,8 +192,155 @@ public class JpaEntityAnnotationRules implements CodeRules {
      */
     @Rule(value = "v3-class-native-annotations", order = 7)
     void nativeAnnotations(EntitySpec e) {
+        boolean split = io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(e);
         for (String line : e.nativeEntityAnnotationLines()) {
+            // On the class with the table (hierarchyAnnotations): Hibernate refuses one on a mapped superclass.
+            if (split && belongsToTheTable(e, line)) continue;
             ctx(e).ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
+        }
+    }
+
+    /** The annotations that say how the classes of a hierarchy are kept, as JPA reads them off the entity alone. */
+    private static final java.util.regex.Pattern HIERARCHY = java.util.regex.Pattern.compile(
+            "^\\s*@(?:jakarta\\.persistence\\.)?(?:Inheritance|DiscriminatorColumn|DiscriminatorValue)\\b");
+
+    private static final java.util.regex.Pattern INHERITANCE =
+            java.util.regex.Pattern.compile("^\\s*@(?:jakarta\\.persistence\\.)?Inheritance\\b");
+
+    /**
+     * Whether a line of the DSL's goes to the class of a split entity that has the table. @Inheritance does: on the
+     * mapped superclass Hibernate 6.5 and later do not start, and 6.4 read it there. A discriminator is read there by
+     * none, and a project that runs has its rows told apart without it: it goes along only where the hierarchy also says
+     * {@code @Inheritance}, and stays where it was in any other (discriminatorsNotRead says so).
+     */
+    private static boolean belongsToTheTable(EntitySpec e, String line) {
+        return INHERITANCE.matcher(line).find()
+                || (HIERARCHY.matcher(line).find() && e.hierarchySaysInheritance() && inHierarchy(e));
+    }
+
+    private static boolean inHierarchy(EntitySpec e) {
+        return e.isExtendedEntity() || e.entityAbove() != null;
+    }
+
+    /** The name="..." or the one value of an annotation. */
+    private static final java.util.regex.Pattern NAMED =
+            java.util.regex.Pattern.compile("\\(\\s*(?:\"([^\"]+)\"|(?:.*?\\b(?:name|value)\\s*=\\s*\"([^\"]+)\"))");
+
+    /** What @DiscriminatorColumn or @DiscriminatorValue of the entity says, or null. */
+    private static String said(EntitySpec e, String annotation) {
+        for (String line : e.nativeEntityAnnotationLines()) {
+            if (!line.trim().matches("@(jakarta\\.persistence\\.)?" + annotation + "\\b.*")) continue;
+            java.util.regex.Matcher m = NAMED.matcher(line);
+            if (m.find()) return m.group(1) != null ? m.group(1) : m.group(2);
+        }
+        return null;
+    }
+
+    /**
+     * The DSL warning of a split root whose discriminator is where JPA does not read it, or null: where its rows are,
+     * and what gives them the names of the DSL.
+     *
+     * @param below the entities that extend it
+     */
+    public static String discriminatorsNotRead(EntitySpec root, java.util.List<EntitySpec> below) {
+        if (root.hierarchySaysInheritance() || !root.isExtendedEntity()) return null;
+        java.util.List<String> sql = rowsRenamed(root, below);
+        if (sql.isEmpty()) return null;
+        return String.format(
+                "[%s] %s: @jpa:DiscriminatorColumn and @jpa:DiscriminatorValue are not read where the code has them, on"
+                        + " %2$sBase, which has no table: the rows are told apart by the column dtype, under the name of the"
+                        + " entity. To have the names of the DSL, write @jpa:Inheritance(strategy ="
+                        + " InheritanceType.SINGLE_TABLE) beside them, and change the rows before the application starts: %s",
+                root.domainClassName(), root.getName(), String.join("; ", sql));
+    }
+
+    /**
+     * What the rows made before need once, or null, where the discriminator goes to the entity in this run.
+     *
+     * @param superclass the root's mapped superclass as the last run left it
+     */
+    public static String rowsToldApartAnew(EntitySpec root, String superclass, java.util.List<EntitySpec> below) {
+        if (!root.hierarchySaysInheritance() || !root.isExtendedEntity()) return null;
+        String now = String.join(" ", root.nativeEntityAnnotationLines());
+        boolean joined = now.contains("InheritanceType.JOINED");
+        // Another strategy than before is another table, which no rename makes.
+        if (now.contains("TABLE_PER_CLASS")
+                || superclass.contains("TABLE_PER_CLASS")
+                || joined != superclass.contains("InheritanceType.JOINED")) return null;
+        java.util.List<String> sql = joined ? rowsGivenAColumn(root, below) : rowsRenamed(root, below);
+        if (sql.isEmpty()) return null;
+        return String.format(
+                "[elcore3] %s.%s: @DiscriminatorColumn and @DiscriminatorValue are on %2$s now, where JPA reads them; on"
+                        + " %2$sBase it did not. Change the rows made before, before the application starts: %s",
+                root.domainClassName(), root.getName(), String.join("; ", sql));
+    }
+
+    /** One table for all: dtype gets the name of the DSL, and each value that was the entity's name. */
+    private static java.util.List<String> rowsRenamed(EntitySpec root, java.util.List<EntitySpec> below) {
+        java.util.List<String> sql = new java.util.ArrayList<String>();
+        String column = "dtype";
+        String named = said(root, "DiscriminatorColumn");
+        if (named != null && !named.equalsIgnoreCase(column)) {
+            sql.add(String.format("ALTER TABLE %s RENAME COLUMN %s TO %s", root.tableName(), column, named));
+            column = named;
+        }
+        java.util.List<String> values = new java.util.ArrayList<String>();
+        java.util.List<String> cases = new java.util.ArrayList<String>();
+        java.util.List<EntitySpec> all = new java.util.ArrayList<EntitySpec>(below);
+        all.add(0, root);
+        for (EntitySpec e : all) {
+            String value = said(e, "DiscriminatorValue");
+            // The value of one without a behaviour class stands on its own class, and was read.
+            if (value == null
+                    || value.equals(e.getName())
+                    || !io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(e)) continue;
+            values.add("'" + e.getName() + "'");
+            cases.add("WHEN '" + e.getName() + "' THEN '" + value + "'");
+        }
+        if (cases.size() == 1) {
+            String change = cases.get(0);
+            sql.add(String.format(
+                    "UPDATE %s SET %s = %s WHERE %2$s = %4$s",
+                    root.tableName(), column, change.substring(change.indexOf(" THEN ") + 6), values.get(0)));
+        } else if (cases.size() > 1) {
+            sql.add(String.format(
+                    "UPDATE %s SET %s = CASE %2$s %s END WHERE %2$s IN (%s)",
+                    root.tableName(), column, String.join(" ", cases), String.join(", ", values)));
+        }
+        return sql;
+    }
+
+    /** A table for each (JOINED): there was no such column, and what a row is, the tables below say. */
+    private static java.util.List<String> rowsGivenAColumn(EntitySpec root, java.util.List<EntitySpec> below) {
+        java.util.List<String> sql = new java.util.ArrayList<String>();
+        String column = said(root, "DiscriminatorColumn");
+        FieldSpec key = root.servedKeyField();
+        if (column == null || key == null) return sql;
+        String id = key.dbColumnName() != null
+                ? key.dbColumnName()
+                : io.elasticore.base.util.StringUtils.camelToSnake(key.name());
+        sql.add(String.format("ALTER TABLE %s ADD %s VARCHAR(255)", root.tableName(), column));
+        String value = said(root, "DiscriminatorValue");
+        sql.add(String.format(
+                "UPDATE %s SET %s = '%s'", root.tableName(), column, value == null ? root.getName() : value));
+        for (EntitySpec e : below) {
+            value = said(e, "DiscriminatorValue");
+            sql.add(String.format(
+                    "UPDATE %s SET %s = '%s' WHERE %s IN (SELECT %4$s FROM %s)",
+                    root.tableName(), column, value == null ? e.getName() : value, id, e.tableName()));
+        }
+        return sql;
+    }
+
+    /** Those of them the DSL writes (@jpa:Inheritance), for the class of a split entity that has the table. */
+    public static void hierarchyAnnotations(EntitySpec e) {
+        SourceCode c = ctx(e);
+        for (String line : e.nativeEntityAnnotationLines()) {
+            if (!belongsToTheTable(e, line)) continue;
+            c.ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
+            java.util.regex.Matcher type = java.util.regex.Pattern.compile("\\b(Inheritance|Discriminator)\\w*")
+                    .matcher(line);
+            while (type.find()) c.addImport("jakarta.persistence." + type.group());
         }
     }
 

@@ -102,7 +102,7 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
             // along with the line it was in, which is how the first Kotlin
             // event came out as a javadoc and nothing else.
             for (FieldSpec f : pks) {
-                c.varLine("bodyList", "val %s: %s?,", f.name(), f.typeName());
+                c.varLine("bodyList", "val %s: %s?,", f.name(), c.syntax().typeName(f.typeName()));
             }
             c.varLine("bodyList", "/** When the aggregate said so, not when a handler got round to it. */")
              .varLine("bodyList", "val occurredOn: Instant = Instant.now()");
@@ -161,7 +161,9 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
         StringBuilder hashed = new StringBuilder();
         StringBuilder shown = new StringBuilder();
         for (FieldSpec f : pks) {
-            same.append(String.format("java.util.Objects.equals(%s, other.%s) && ", f.name(), f.name()));
+            // Beside equals' own o and other, the field of the name is said to be one.
+            String own = "o".equals(f.name()) || "other".equals(f.name()) ? "this." + f.name() : f.name();
+            same.append(String.format("java.util.Objects.equals(%s, other.%s) && ", own, f.name()));
             hashed.append(f.name()).append(", ");
             shown.append(String.format("\"%s=\" + %s + \", \" + ", f.name(), f.name()));
         }
@@ -437,15 +439,26 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
                 for (FieldSpec candidate : e.fields()) {
                     if (candidate.name().equals(fn)) { f = candidate; break; }
                 }
-                if (f == null || f.isList() || f.isEntityRef() || f.hasDslAny("id", "pk")) {
+                boolean moment = "occurredOn".equals(fn);
+                if (f == null || f.isList() || f.isEntityRef() || f.hasDslAny("id", "pk") || moment) {
                     if (!PAYLOAD_WARNED.add(e.domainClassName() + "." + e.getName() + "." + name + "." + fn)) continue;
-                    io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
-                            "[%s] %s.@event(%s(...)): '%s' %s - an event carries values of the root only.",
-                            e.domainClassName(), e.getName(), name, fn,
-                            f == null ? "is not a field of it"
-                                    : f.isList() ? "is a collection"
-                                    : f.isEntityRef() ? "is another aggregate; carry its identity in a column"
-                                    : "is the identity, which every event already carries"));
+                    io.elasticore.base.util.ConsoleLog.storeLog(
+                            "DSL_WARN",
+                            String.format(
+                                    "[%s] %s.@event(%s(...)): '%s' %s - an event carries values of the root only.",
+                                    e.domainClassName(),
+                                    e.getName(),
+                                    name,
+                                    fn,
+                                    f == null
+                                            ? "is not a field of it"
+                                            : f.isList()
+                                                    ? "is a collection"
+                                                    : f.isEntityRef()
+                                                            ? "is another aggregate; carry its identity in a column"
+                                                            : moment
+                                                                    ? "is what every event calls the moment it was raised; give the field another name"
+                                                                    : "is the identity, which every event already carries"));
                     continue;
                 }
                 out.add(f);

@@ -1,8 +1,14 @@
 package io.elasticore.springboot3.mongo;
 
 import jakarta.persistence.AttributeConverter;
+import org.bson.Document;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.core.convert.MappingMongoConverter;
 import org.springframework.data.mongodb.core.convert.MongoConversionContext;
+import org.springframework.data.mongodb.core.convert.MongoCustomConversions;
+import org.springframework.data.mongodb.core.convert.NoOpDbRefResolver;
+import org.springframework.data.mongodb.core.convert.QueryMapper;
+import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 import org.springframework.data.mongodb.core.mapping.MongoPersistentProperty;
 
 import java.util.Arrays;
@@ -72,6 +78,62 @@ class AttributeValueConverterTest {
                 return new Amount(Integer.parseInt(dbData));
             }
         }
+    }
+
+    /** A row keyed by an enumeration, as the generator writes one: the key names no converter, the field does. */
+    static class Row {
+        @org.springframework.data.annotation.Id
+        Status status;
+
+        @org.springframework.data.convert.ValueConverter(AttributeValueConverter.class)
+        Status before;
+    }
+
+    /** The same with the converter on the key too. */
+    static class Converted {
+        @org.springframework.data.annotation.Id
+        @org.springframework.data.convert.ValueConverter(AttributeValueConverter.class)
+        Status status;
+    }
+
+    /**
+     * Why a key names none: Spring Data writes the _id past it and asks through it, so that no query finds the row. The
+     * mapping of Spring Data itself, which needs no server.
+     */
+    @Test
+    void anIdIsWrittenPastTheConverterAndAskedThroughIt() {
+        MongoCustomConversions conversions = new MongoCustomConversions(Collections.emptyList());
+        MongoMappingContext context = new MongoMappingContext();
+        context.setSimpleTypeHolder(conversions.getSimpleTypeHolder());
+        MappingMongoConverter mapping = new MappingMongoConverter(NoOpDbRefResolver.INSTANCE, context);
+        mapping.setCustomConversions(conversions);
+        mapping.afterPropertiesSet();
+        QueryMapper queries = new QueryMapper(mapping);
+
+        Row row = new Row();
+        row.status = Status.NEW;
+        row.before = Status.PAID;
+        Document stored = new Document();
+        mapping.write(row, stored);
+        assertEquals("P", stored.get("before"));
+        assertEquals("NEW", stored.get("_id"));
+        Document asked = queries.getMappedObject(
+                new Document("_id", Status.NEW), context.getRequiredPersistentEntity(Row.class));
+        assertEquals(stored.get("_id"), asked.get("_id"));
+        Row read = mapping.read(Row.class, stored);
+        assertSame(Status.NEW, read.status);
+        assertSame(Status.PAID, read.before);
+
+        Converted other = new Converted();
+        other.status = Status.NEW;
+        Document past = new Document();
+        mapping.write(other, past);
+        assertEquals("NEW", past.get("_id"));
+        assertEquals(
+                "N",
+                queries.getMappedObject(
+                                new Document("_id", Status.NEW), context.getRequiredPersistentEntity(Converted.class))
+                        .get("_id"));
     }
 
     /** A converter that cannot be made: an abstract class. */

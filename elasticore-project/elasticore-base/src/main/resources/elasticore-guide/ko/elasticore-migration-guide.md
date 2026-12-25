@@ -161,6 +161,40 @@ EXEC sp_rename 'member.role', 'role_cd', 'COLUMN';
 뷰)도 `role_cd` 로 고칩니다. **3.0 의 동작:** 필드에서 그 표기를 빼거나, 지금 컬럼의 이름을 적습니다:
 `@column(role)`.
 
+### 키가 enum 인 엔티티 (A key that is an enumeration)
+
+**누구:** JPA(Java·Kotlin, 모든 아키텍처)에서 키가 코드를 가진 enum 하나인 엔티티: `subject: Kind @id` 와
+`Kind: enum @db(code)`, 그리고 그 테이블에 이미 행이 있는 경우. 3.0 과 2.x 의 코드가 실행되던 것은 애그리거트의 멤버(ddd,
+hexagonal)와, `@expose` 도 `@service` 도 없는 엔티티입니다. 나머지는 컴파일되지 않았습니다. 그런 enum 이 든 여러 필드의 키도
+Kotlin 과 `mapping: xml` 에서는 해당합니다. 애너테이션으로 매핑한 Java 는 이미 코드로 저장했습니다. **해당 없음:** `@db` 없는 enum, MyBatis 와 MongoDB.
+**보이는 것:** 키에 코드(`WOD`)가 들어갑니다. 그 enum 의 다른 컬럼과 같고, DDL 이 처음부터 적던 타입입니다. 그동안 Hibernate 는
+상수의 번호 `0` 을 저장했습니다. Hibernate 가 만든 테이블과 `mapping: xml` 의 DDL 이면 숫자 컬럼에, 그 밖의 스크립트로 만든 테이블이면 `VARCHAR` 에 글자로
+들어 있습니다. 그 키를 담는 컬럼도 같습니다: 참조, 값 목록, 서브클래스 테이블, `@audited` 테이블. 새 코드는 이 행을 하나도
+찾지 못합니다. 404 나 빈 목록이 나오고, 다른 행이 그 행을 가리키면 500(`Unknown Kind code: 0`)입니다.
+**할 일:** 새 코드를 실행하기 전에 행에 코드를 넣습니다. `elcoreMigrationCheck`(Java 프로젝트용, Kotlin 은 빌드가 알립니다)가 컬럼과 함께 쓰는 데이터베이스에 맞는
+SQL 을 보여 주고, 코드를 바꾸는 그 빌드도 한 번 같은 내용을 알립니다: `A key that is an enumeration is kept by its code from this
+build on`. 할 일이 있는지는 `SELECT DISTINCT kind FROM topic` 으로 확인합니다. 번호가 나오면 바꿀 행이고 코드가 나오면 아닙니다. SQL 은 두 가지가
+나오며, 컬럼의 타입으로 고릅니다. 숫자 컬럼용은 둘 다에 맞고, 글자 컬럼용은 더 짧습니다:
+
+```sql
+-- 글자 컬럼에 번호가 들어 있는 경우. 외래 키를 지우고, 끝나면 다시 만듭니다.
+UPDATE topic SET kind = CASE kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE kind IN ('0', '1');
+UPDATE remark SET topic_kind = CASE topic_kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE topic_kind IN ('0', '1');
+-- 숫자 컬럼인 경우(PostgreSQL). 새 컬럼으로 바꾼 뒤 키와 외래 키를 다시 만듭니다.
+ALTER TABLE topic ADD COLUMN kind_new VARCHAR(3);
+UPDATE topic SET kind_new = CASE CAST(kind AS VARCHAR(10)) WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END;
+ALTER TABLE topic DROP COLUMN kind CASCADE;
+ALTER TABLE topic RENAME COLUMN kind_new TO kind;
+ALTER TABLE topic ALTER COLUMN kind SET NOT NULL;
+ALTER TABLE topic ADD PRIMARY KEY (kind);
+```
+
+번호는 행을 만들 때 enum 에 적힌 상수의 순서입니다. 그 뒤에 순서를 바꿨다면 번호를 고쳐서 실행하세요.
+두 번 실행해도 됩니다. 코드가 다른 상수의 번호와 같을 때만 한 번이고, 그때는 SQL 에 그렇게 적혀 있습니다.
+`ddl { migration = 'flyway' }` 를 쓰면 다음 마이그레이션의 검토할 변경에 주석으로 한 번 들어갑니다. 스키마는 바뀌지 않으므로
+그 뒤의 마이그레이션에는 나오지 않습니다. `ddl-auto: update` 로는 해결되지 않습니다. Hibernate 6.6 은 시작할 때 컬럼을 글자 타입으로 바꾸고 번호는
+그대로 둡니다. 숫자 컬럼용 SQL 은 이 상태에도 맞습니다. **3.0 의 동작:** 되돌리는 설정은 없습니다.
+
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 
 **누구:** `states:` 와 서비스(`@expose` 또는 `@service`)가 있는 레이어드 엔티티(JPA, MyBatis, MongoDB; Java, Kotlin)
@@ -344,6 +378,17 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   엔티티, 한 파일에 두 번 쓴 `fields:` 나 필드가 그렇습니다. 전에도 둘 중 하나는 아무 말 없이 빠졌고, 생성 코드는 바뀌지
   않습니다. 둘을 합치거나 하나의 이름을 바꿉니다(`elasticore-dsl-guide.md` 1장). 대소문자만 다른 이름도 Windows 와 macOS 에서
   소스 파일 하나가 되거나(`Order`, `order`) getter 가 하나뿐인 두 필드이면 실패합니다.
+- JPA 의 ddd 와 hexagonal: 다른 엔티티가 상속하는 루트의 `@jpa:DiscriminatorColumn(name = "kind")` 과 `@jpa:DiscriminatorValue("P")` 는 JPA 가 읽지 않는 자리에
+  생성되어, 행에는 `dtype` 컬럼과 엔티티 이름이 들어 있습니다. 이제는 적은 대로 동작합니다. 행을 바꿀 문장을 빌드가 한 번 출력합니다
+  (`ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind = 'Vessel'`).
+  애플리케이션을 시작하기 전에 실행하거나, 다음 마이그레이션 파일의 `ADD COLUMN` 대신 써 넣으세요.
+- 새 DSL 경고 (JPA 의 ddd 와 hexagonal): 다른 엔티티가 상속하는 루트의 `@jpa:DiscriminatorColumn(name = "kind")` 과 `@jpa:DiscriminatorValue("P")` 는 JPA 가 읽지 않는 자리에
+  생성되어, 행에는 `dtype` 컬럼과 엔티티 이름이 들어 있습니다. 이 동작은 그대로입니다. DSL 에 적은 이름을 쓰려면 경고에 나온 문장(이름 변경과 값 변경)을 먼저 실행하고,
+  두 어노테이션 옆에 `@jpa:Inheritance(strategy = InheritanceType.SINGLE_TABLE)` 을 적으세요.
+  셋이 함께 있을 때만 JPA 가 읽는 클래스로 옮겨집니다. `ddl-auto: update` 는 컬럼 이름을 바꾸지 않습니다.
+- 공백이나 제어 문자만 있는 검색어는 이제 모든 저장소와 언어에서 조건이 없는 것으로 봅니다. 검색에서는 그 조건이 빠지고,
+  그런 검색으로 수정하면 거절합니다. 그전에는 JPA 가 제어 문자를, MyBatis 와 MongoDB(Java)가 줄바꿈 없는 공백과 전각
+  공백을 값으로 보았습니다. 문자열을 검색하는 매퍼, MyBatis XML, MongoDB 리포지토리에서 그 줄이 바뀝니다.
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.

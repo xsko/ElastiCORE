@@ -341,20 +341,20 @@ final class DddMyBatisPorts {
 
         // ---- the domain's port
         b.add("")
-         .add("@Override")
-         .add("public Optional<%s> findById(%s %s) {", root, pk.typeName(), pk.name())
-         .add("    return %s.findById(%s).map(this::loaded);", mapper, pk.name())
-         .add("}")
-         .add("")
-         .add("/**")
-         .add(" * Writes the aggregate: its row - an INSERT when it is new, an UPDATE that")
-         .add(" * compares the version otherwise - and its members against the rows stored;")
-         .add(" * then publishes what it raised.")
-         .add(" */")
-         .add("@Override")
-         .add("public %s save(%s %s) {", root, root, var)
-         .add("    Lifecycle life = Lifecycle.of(%s);", var)
-         .add("    boolean created = isNew(%s);", var);
+                .add("@Override")
+                .add("public Optional<%s> findById(%s %s) {", root, pk.typeName(), RuleText.keyName(e, pk))
+                .add("    return %s.findById(%s).map(this::loaded);", mapper, RuleText.keyName(e, pk))
+                .add("}")
+                .add("")
+                .add("/**")
+                .add(" * Writes the aggregate: its row - an INSERT when it is new, an UPDATE that")
+                .add(" * compares the version otherwise - and its members against the rows stored;")
+                .add(" * then publishes what it raised.")
+                .add(" */")
+                .add("@Override")
+                .add("public %s save(%s %s) {", root, root, var)
+                .add("    Lifecycle life = Lifecycle.of(%s);", var)
+                .add("    boolean created = isNew(%s);", var);
         List<FieldSpec> singles = memberReferences(e);
         if (!singles.isEmpty()) {
             b.add("    Object[] membersBefore = created ? null : storedMembers(%s);", var);
@@ -440,12 +440,12 @@ final class DddMyBatisPorts {
                      held, heldKey, heldKey, i, target.getName(), heldKey);
         }
         b.add("    publish(life);")
-         .add("}")
-         .add("")
-         .add("@Override")
-         .add("public boolean existsById(%s %s) {", pk.typeName(), pk.name())
-         .add("    return %s.existsById(%s);", mapper, pk.name())
-         .add("}");
+                .add("}")
+                .add("")
+                .add("@Override")
+                .add("public boolean existsById(%s %s) {", pk.typeName(), RuleText.keyName(e, pk))
+                .add("    return %s.existsById(%s);", mapper, RuleText.keyName(e, pk))
+                .add("}");
 
         // ---- the application's searches
         b.add("")

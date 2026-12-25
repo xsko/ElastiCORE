@@ -198,9 +198,10 @@ public class ControllerBaseRules implements CodeRules {
                 args.append(" ,");
             }
             path.append(String.format("/{%s}", f.name()));
-            params.append(String.format("@PathVariable(%s) %s", RuleText.quote(f.name()),
-                    c.syntax().parameter(f.typeName(), f.name())));
-            args.append(f.name());
+            params.append(String.format(
+                    "@PathVariable(%s) %s",
+                    RuleText.quote(f.name()), c.syntax().parameter(f.typeName(), RuleText.keyName(e, f))));
+            args.append(RuleText.keyName(e, f));
 
             if (pkType.isEmpty()) pkType = f.typeName();
         }

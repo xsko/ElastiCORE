@@ -281,9 +281,13 @@ public class SchemaCodePublisher implements CodePublisher {
         } else if (embeddedValue) {
             annotations.add("@Embedded");
         }
-        
+
         // Add other annotations
-        if (field.isPrimaryKey()) {
+        // A reference held by its id is the relation here (IdReferences), in the key as anywhere.
+        Field heldBy = field.hasAnnotation("idref")
+                ? (Field) entity.getAllFieldListMap().get(field.getAnnotationValue("idref"))
+                : null;
+        if (field.isPrimaryKey() || (heldBy != null && heldBy.isPrimaryKey())) {
             annotations.add("@Id");
         }
         if (!field.isNullable()) {

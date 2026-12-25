@@ -1,0 +1,11 @@
+entity:
+  Passage:
+    meta: entity @abstract -- a key of two fields, for who extends it
+    fields:
+      storey: int @id
+      door: int @id
+
+  Cupboard:
+    meta: entity @root @editable @expose(20) @extend(Passage) -- served by the key it takes
+    fields:
+      content: string(20)

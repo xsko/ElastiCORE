@@ -62,6 +62,33 @@ class EncryptTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a searched encrypted column of an @abstract parent is found in whoever extends it, beside one of its own too")
+    void theIndexOfAParentsColumn() {
+        String mobile = "010" + System.nanoTime() % 1_000_000_000;
+        String pager = "p" + System.nanoTime();
+        long donor = post(VISITOR, "/shop/donor", of("mobile", mobile)).is(200).id("donorId");
+        long nurse = post(VISITOR, "/shop/nurse", of("mobile", mobile, "pager", pager)).is(200).id("nurseId");
+
+        assertThat((String) stored.row("donor", "donorId", donor).get("mobile")).startsWith("phone-cipher:").doesNotContain(mobile);
+        assertThat((String) stored.row("nurse", "nurseId", nurse).get("pager")).startsWith("companyCipher:").doesNotContain(pager);
+        assertThat(post(VISITOR, "/shop/donor/search", of("mobile", mobile)).is(200).at("content")).hasSize(1);
+        assertThat(post(VISITOR, "/shop/nurse/search", of("mobile", mobile, "pager", pager)).is(200).at("content")).hasSize(1);
+        assertThat(post(VISITOR, "/shop/nurse/search", of("mobile", mobile, "pager", pager + "x")).is(200).at("content")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a member's encrypted column is encrypted, and read as the value with its root")
+    void aMembersColumn() {
+        membersAreWritten();
+        String no = "g" + System.nanoTime() % 1_000_000_000;
+        long donor = post(VISITOR, "/shop/donor", of("gifts", list(of("giftNo", no, "receipt", "R-1")))).is(200).id("donorId");
+
+        Map<String, Object> gift = stored.memberOf("donor", donor, "gifts", "gift", "giftNo", no);
+        assertThat((String) gift.get("receipt")).startsWith("companyCipher:").doesNotContain("R-1");
+        assertThat(get(VISITOR, "/shop/donor/" + donor).is(200).at("gifts").get(0).path("receipt").asText()).isEqualTo("R-1");
+    }
+
+    @Test
     @DisplayName("the blind index is the runtime's, whatever cipher keeps the column: found by an equal value, after an update too")
     void foundByItsIndex() {
         String name = "N" + System.nanoTime();

@@ -421,8 +421,13 @@ public class MongoRepositoryRules implements CodeRules {
         } else if (out == null) {
             io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                     "[elcore3] %s.%s: mode: mongo searches the document, its embedded values and a reference's id;"
-                            + " %s is not stored in the %s document - search by a value of %s",
-                    e.domainClassName(), e.getName(), cond[1], e.getName(), e.getName()));
+                            + " %s is not stored in the %s document - search by a value of %s%s",
+                    e.domainClassName(),
+                    e.getName(),
+                    cond[1],
+                    e.getName(),
+                    e.getName(),
+                    MyBatisSearchRules.byItsKey(e, cond[1])));
         }
         return out;
     }
@@ -531,7 +536,7 @@ public class MongoRepositoryRules implements CodeRules {
             } else if (MongoDocs.isReference(at, f)) {
                 why[0] = seg[i] + " is a reference, and mode: mongo stores only its id";
                 return null;
-            } else if (last && MyBatisSql.isValue(at, f) && !MongoDocs.converted(at, f)) {
+            } else if (last && MyBatisSql.isValue(at, f) && !MongoDocs.hasConverter(at, f)) {
                 stored.append(f.name());
             } else {
                 why[0] = seg[i] + " is not a text value of the document";
@@ -680,7 +685,7 @@ public class MongoRepositoryRules implements CodeRules {
 
         private String hasValue(String v) {
             if ("in".equals(op)) return "(" + v + " != null && !" + v + ".isEmpty())";
-            if (text()) return "(" + v + " != null && !" + v + ".trim().isEmpty())";
+            if (text()) return MyBatisSearchRules.HAS_TEXT + "(" + v + ")";
             return v + " != null";
         }
 

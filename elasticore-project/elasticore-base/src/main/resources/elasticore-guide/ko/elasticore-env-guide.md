@@ -552,6 +552,7 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 | 관계의 반대쪽(자기 컬렉션으로의 `mappedBy`), `@joinBy`, `@formula` | 저장 안 함 (`@Transient`) |
 | `@embeddable` 값 | 중첩 문서 |
 | `@db(code)` enum, `money`, `quantity` | JPA 변환기가 쓰는 값 (`AttributeValueConverter`) - `NEW` 가 아니라 코드 `"N"` |
+| 그런 enum 이 키일 때 (`metal: Metal @id`) | `_id` 에 상수 이름 (`"GLD"` 가 아니라 `"GOLD"`), 멤버와 그 행을 가리키는 참조도 같음: Spring Data 는 id 에 변환기를 적용하지 않음. 상수 이름을 바꾸면 이 값도 고쳐야 함 |
 | `decimal` | `Decimal128` - 숫자로 비교·정렬 |
 | `long @sequence` | `elasticore_sequences` 컬렉션의 번호(`MongoSequences`, `$inc`), 1 부터 - 멤버도 |
 

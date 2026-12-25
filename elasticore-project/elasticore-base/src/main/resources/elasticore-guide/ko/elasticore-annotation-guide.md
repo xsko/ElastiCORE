@@ -213,6 +213,9 @@ JPA 에서 테이블이 있는 엔티티(`@abstract` 가 아닌 부모)를 상�
 MongoDB 는 엔티티 자신의 키로 행을 읽고 쓰므로 이런 자식에는 아무것도 만들지 않고, DSL 경고로 그 이름을 알립니다 (`@repository` 만 붙인 자식은 MyBatis 에서 저장소가 없고, `@repository` 를 아직 쓰지 않는다는 경고가 알립니다. `@service` 를 붙여도 저장소는 생기지 않습니다).
 `@abstract(entity)` 의 하위 클래스는 루트를 통해 서비스합니다 (`@abstract` 참고).
 
+**자기 행을 가진 부모** (`@abstract` 가 아닌 부모, JPA)의 테이블 전략은 `@jpa:Inheritance(strategy = InheritanceType.JOINED)` 로 정합니다. ddd 와 hexagonal 에서는 부모와 자식 모두 behavior 클래스가 생깁니다.
+부모가 잠근 필드는 자식의 요청으로도 바꿀 수 없고, 행을 만들 때만 값을 받습니다. 부모가 단순 데이터이면 `@editable` 을 붙입니다.
+
 ### @embeddable
 > **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 다른 값 객체, 관계 또는 컬렉션을 담은 값 객체 (빌드 중단)
 JPA `@Embeddable` 값 객체. 주소, 좌표 등에 사용.
@@ -1188,7 +1191,7 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
   일치 검색으로도 추측한 값이 맞는지는 확인할 수 있습니다. 짧거나 추측하기 쉬운 값은 `@searchBypass`(4.3)로 검색에서 빼세요.
 - **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`. 위의 String 처럼 어느 응답도 보여 주지 않는 것은 `eq` 입니다(3.1.0).
   화면에 기간 검색이 필요하면 필드에 `@search(between)` 을 직접 씁니다
-- **기타 타입** -> `eq`
+- **기타 타입** -> `eq`. 이런 필드에 `@search` 만 적어도 같은 일치 검색입니다. `date` 도 그렇습니다 (JPA 는 3.1.0 부터. 그전에는 매퍼가 컴파일되지 않았습니다)
 
 `auto`의 런타임 로직 (생성되는 `setSpec` 메서드):
 ```java
@@ -1979,6 +1982,8 @@ entity:
 ```
 
 키를 값으로 두거나(`orderId: long @id` 와 `itemSeq: int @id`, DSL 가이드의 "복합 키"), 엔티티를 노출하지 마세요.
+`@service` 도 같습니다. 관계 하나가 키 전체일 때(`person: Person @id @OneToOne`)는 `@repository` 도 안 됩니다. `personId: long @id` 와 `person: Person @OneToOne @joinBy(personId)` 로 쓰세요. 이 어노테이션들이 없으면 관계가 든 키도 생성됩니다. `OrderItemIdentity` 에는 관계 대신 그 행의 키가 들어갑니다 (`Long order`). ddd 와 hexagonal 에서는 키에 든 다른 애그리거트 참조를 id 로 저장하고, id 는 관계가 있던 자리에 들어갑니다. `order: Order @id` 와 `itemSeq: int @id` 면 경로는 `/{orderId}/{itemSeq}` 이고, 이때는 위 어노테이션을 써도 됩니다.
+키 필드가 여럿인 행, 그리고 레이어드에서 키가 관계인 행은 요청으로 가리킬 수 없습니다(`item: OrderItem @ManyToOne`). 보낸 값은 저장되지 않습니다. 3.1.0 부터 DSL 경고가 이를 알리고 대신 쓸 필드를 보여 줍니다 (`itemOrderId: long, itemItemSeq: int`).
 
 ### 8.4 @audited 엔티티와 연관관계
 
@@ -2894,6 +2899,7 @@ PurchaseOrder:
 - `@snapshot` 은 값이 비었을 때만 채웁니다 - 이후 상품 가격이 바뀌어도, `PUT` 으로 그 줄을 되돌려 보내도 주문 줄은 그대로.
   줄이 가리키는 품목(`itemId`)을 바꿔 보내면 새 품목에서 다시 가져옵니다.
   참조한 행이 없으면 404 (`Item 99 does not exist`, 코드 `reference.OrderLine.item`).
+  그 행이 가진 값 객체의 일부는 `@snapshot(fair.home.fee)` 처럼 경로로 적습니다. 그 행에 값 객체가 없으면 null 입니다 (3.1.0 부터).
 - `@compute` 는 저장할 때마다 다시 계산합니다. 피연산자 중 하나가 null 이면 결과도 null.
 - **`@formula` 와 다릅니다**: `@formula("...")` 는 DB 가 계산하는 Hibernate SQL 식입니다.
 
@@ -3071,8 +3077,8 @@ Customer:
   조건, `words:` - 매번 글자가 다른 컬럼에서는 일부, 범위, 대소문자를 찾을 수 없기 때문; 관계를 거쳐
   암호화 필드에 닿는 검색 (`@ref(customer.phone)`, `words: customer.phone`); 단일 문자열이 아닌 필드,
   키, `@unique` 와 함께, `@formula` 와 함께, 또는 `digits`·`policy`·`length` 외의 옵션; 값 객체의 암호화 필드를 찾는 검색 (`a search (@s(eq)) of an encrypted field of a value object is not written yet`);
-  애그리거트 멤버의 검색되는 암호화 필드; Kotlin 에서 클래스와 그 부모 양쪽에 둔 검색되는 암호화 필드
-  (`... searched encrypted fields both here and in Person - in Kotlin keep them in one class of the hierarchy`); 암호화 필드를 같음 외로 찾거나
+  애그리거트 멤버의 암호화 필드를 찾는 검색 - 검색을 적지 않으면 `@dto` 멤버의 필드도 암호화되어 저장되고
+  검색 DTO 에는 들어가지 않습니다; 암호화 필드를 같음 외로 찾거나
   엔티티의 `@search(eq)` 없이 찾는 선언한 검색 DTO; MongoDB; 값을 보낸 그대로 저장할 2.x 호환 출력과
   2.x 생성기.
 - **정렬하지 않음:** 검색의 `sortCode` / `sortColumn` 이 암호화 필드나 그 블라인드 인덱스를 가리키면 엔티티에 없는 속성처럼
@@ -3260,7 +3266,7 @@ orderRepository.save(order);   // 여기서 발행됩니다
 - 값은 `raiseShipped()` 를 **호출한 시점**의 값입니다(저장 시점이 아님). 식별자만 발행 시점에 채워집니다.
 - 받는 쪽(리스너, Outbox 소비자)이 수주를 다시 조회하지 않아도 됩니다.
 - 실을 수 있는 것: 컬럼, enum, 값 객체. 다른 애그리거트 참조와 컬렉션은 DSL 경고 후 제외됩니다
-  (다른 애그리거트는 식별자 컬럼으로 실으세요).
+  (다른 애그리거트는 식별자 컬럼으로 실으세요). `occurredOn` 이라는 필드도 제외됩니다. 이벤트마다 발생 시각이 이 이름으로 이미 있습니다.
 
 ### 밖으로 내보내기 - Outbox
 

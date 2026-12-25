@@ -13,6 +13,7 @@ import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AnnotationExpr;
 import io.elasticore.base.model.pub.rules.schema.Column;
 import io.elasticore.base.model.pub.rules.schema.ColumnType;
+import io.elasticore.base.model.pub.rules.schema.EnumKeyCodes;
 import io.elasticore.base.model.pub.rules.schema.Schema;
 import io.elasticore.base.model.pub.rules.schema.Table;
 
@@ -82,6 +83,14 @@ public final class JpaSchemaReader {
         return this;
     }
 
+    /** What is kept for the constants of an enumeration, by its name (EnumKeys). */
+    private Map<String, List<String>> enumCodes = Collections.emptyMap();
+
+    JpaSchemaReader enumCodes(Map<String, List<String>> codes) {
+        this.enumCodes = codes;
+        return this;
+    }
+
     /** Envers' names, which an application may change (org.hibernate.envers.audit_table_suffix ...). */
     private String auditPrefix = "";
     private String auditSuffix = "_aud";
@@ -128,6 +137,7 @@ public final class JpaSchemaReader {
         String superName;
         String kind;
         boolean isAbstract;
+        boolean kotlin;
         final List<OrmMapping.Anno> annos = new ArrayList<OrmMapping.Anno>();
         final List<JField> fields = new ArrayList<JField>();
         /** The column type a converter class says (AttributeConverter&lt;X, Y&gt;), when it is one, and what it converts. */
@@ -175,7 +185,9 @@ public final class JpaSchemaReader {
 
     /** Reads every .java and .kt under the given source roots. */
     public JpaSchemaReader read(List<File> roots) {
-        StaticJavaParser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17);
+        // Whatever Java there is, unchecked: with JAVA_17 the parser takes sealed and permits for words no field may be
+        // called by, and the table of an entity that has one was missing.
+        StaticJavaParser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.RAW);
         this.roots.addAll(roots);
         for (File root : roots) {
             if (root == null || !root.isDirectory()) continue;
@@ -281,6 +293,7 @@ public final class JpaSchemaReader {
             case "many-to-many": f.annos.add(anno("ManyToMany", "mappedBy", a.getAttribute("mapped-by"))); break;
             default: return;
         }
+        if ("true".equals(a.getAttribute("id"))) f.annos.add(anno("Id"));
         for (org.w3c.dom.Element x : children(a)) {
             switch (x.getTagName()) {
                 case "column": f.annos.add(columnAnno("Column", x)); break;
@@ -536,6 +549,7 @@ public final class JpaSchemaReader {
                     classes.put(c.fqcn, c);
                 }
                 c = new JClass();
+                c.kotlin = true;
                 c.isAbstract = t.matches(".*\\babstract\\s+class\\b.*");
                 c.simple = cm.group(2);
                 c.pkg = pkg;
@@ -752,6 +766,12 @@ public final class JpaSchemaReader {
         /** The field, of the class or of the value object it holds. */
         String field;
 
+        /** The enumeration whose code a key is kept by; null for any other column. */
+        String enumKey;
+
+        /** Whether that was so before 3.1 in a key of several fields. */
+        boolean codedInKey;
+
         Mapped of(String field) {
             this.field = field;
             return this;
@@ -783,7 +803,24 @@ public final class JpaSchemaReader {
         for (JClass x : chain) {
             for (JField f : x.fields) out.addAll(columns(x, f, "", null));
         }
-        return out;
+        return enumKeyOf(c, out);
+    }
+
+    /**
+     * Marks the key's column where the key is an enumeration with a code (EnumKeyCodes). In a key of several fields a Java
+     * class mapped by annotations had the code before.
+     */
+    private List<Mapped> enumKeyOf(JClass entity, List<Mapped> columns) {
+        int parts = 0;
+        for (Mapped m : columns) if (m.key) parts++;
+        for (int i = 0; i < columns.size(); i++) {
+            Mapped m = columns.get(i);
+            List<String> codes = m.enumKey == null ? null : enumCodes.get(m.enumKey);
+            if (codes == null || (parts > 1 && m.codedInKey)) continue;
+            Column marked = m.column.enumKey(new EnumKeyCodes.Key(entity.simple, m.field, codes));
+            columns.set(i, new Mapped(marked, true, null, null, m.attribute, m.audited).of(m.field));
+        }
+        return columns;
     }
 
     /**
@@ -793,19 +830,25 @@ public final class JpaSchemaReader {
      */
     private List<Mapped> keyColumns(JClass entity) {
         List<Mapped> out = new ArrayList<Mapped>();
+        // Two entities that are each a part of the other's key have no first column to read.
+        if (!readingKeys.add(entity)) {
+            warnings.add(
+                    entity.simple + ": its key holds a relation whose key leads back to it - its columns are left out");
+            return out;
+        }
         JClass root = inheritanceRoot(entity);
         for (JClass x = root; x != null; x = superOf(x)) {
             for (JField f : x.fields) {
                 if (!f.has("Id") && !f.has("EmbeddedId")) continue;
-                if (f.has("ManyToOne") || f.has("OneToOne")) {
-                    warnings.add(entity.simple + "." + f.name + ": a key that is a relation is not read - its columns are left out");
-                    continue;
-                }
                 for (Mapped m : columns(x, f, "", null)) if (m.key) out.add(m);
             }
         }
-        return out;
+        readingKeys.remove(entity);
+        return enumKeyOf(root, out);
     }
+
+    /** The entities whose key is being read: a relation in a key has the columns of the related key. */
+    private final java.util.Set<JClass> readingKeys = new java.util.HashSet<JClass>();
 
     /** The columns one field maps to; an embedded value gives several, a collection none. */
     private List<Mapped> columns(JClass owner, JField f, String prefix, Map<String, String> overrides) {
@@ -828,7 +871,9 @@ public final class JpaSchemaReader {
                         ? physical(text(jc.arg("name"), null))
                         : physical(f.name + "_" + k.column.name);
                 boolean required = (jc != null && "false".equals(String.valueOf(jc.arg("nullable"))))
-                        || "false".equals(String.valueOf(anyArg(f, "optional"))) || f.has("NotNull");
+                        || "false".equals(String.valueOf(anyArg(f, "optional")))
+                        || f.has("NotNull")
+                        || f.has("Id");
                 Column col = k.column.named(name).nullable(!required);
                 // Hibernate puts a relation's @Comment on its join column when there is one.
                 if (keys.size() == 1) col = col.comment(comment(f));
@@ -888,7 +933,15 @@ public final class JpaSchemaReader {
         c = c.nullable(!required).comment(comment(f));
         OrmMapping.Anno gv = f.anno("GeneratedValue");
         if (key && gv != null && String.valueOf(gv.arg("strategy")).endsWith("IDENTITY")) c = c.identity(true);
-        out.add(new Mapped(c, key, null, null, name, audited).of(f.name));
+        Mapped m = new Mapped(c, key, null, null, name, audited).of(f.name);
+        String type = simpleType(f.type);
+        String converter = key ? enumKeyConverter(f, type) : null;
+        if (converter != null) {
+            m.enumKey = type;
+            // orm.xml has a converter of its own class (OrmMapping), which the annotation names.
+            m.codedInKey = !owner.kotlin && converter.endsWith(".EntityConverter");
+        }
+        out.add(m);
         return out;
     }
 
@@ -993,12 +1046,17 @@ public final class JpaSchemaReader {
 
         OrmMapping.Anno convert = f.anno("Convert");
         boolean enumeration = enums.containsKey(type) || enums.containsKey(resolveName(owner, type));
+        String keyConverter = enumKeyConverter(f, type);
         // The values of a list say no @Convert: Hibernate applies the enumeration's own converter to them.
-        String applied = enumeration && convert == null && !f.has("Enumerated") ? appliedConverter(owner, type) : null;
+        String applied = enumeration && convert == null && keyConverter == null && !f.has("Enumerated")
+                ? appliedConverter(owner, type)
+                : null;
+        // disableConversion = true: no converter, beside the type that has one.
+        if (convert != null && convert.arg("converter") == null) convert = null;
         if (applied != null) {
             type = simpleType(applied);
-        } else if (convert != null) {
-            String conv = String.valueOf(convert.arg("converter"));
+        } else if (convert != null || keyConverter != null) {
+            String conv = convert != null ? String.valueOf(convert.arg("converter")) : keyConverter;
             String col = converterColumn(owner, conv);
             if (col != null) type = simpleType(col);
             else {
@@ -1050,6 +1108,16 @@ public final class JpaSchemaReader {
             if (c.converted.substring(c.converted.lastIndexOf('.') + 1).equals(type)) named = c.converterColumn;
         }
         return named;
+    }
+
+    /** The converter a key's @Type(EnumKeyType) goes by: the enumeration's own, or the one it names; else null. */
+    private static String enumKeyConverter(JField f, String type) {
+        OrmMapping.Anno t = f.anno("Type");
+        if (t == null || !String.valueOf(t.arg("value")).contains("EnumKeyType")) return null;
+        // Read off its text: Kotlin writes the parameter's annotation without the @.
+        java.util.regex.Matcher named =
+                java.util.regex.Pattern.compile("\"([\\w.$]+Converter)\"").matcher(t.text + " " + t.args);
+        return named.find() ? named.group(1) : type + ".EntityConverter";
     }
 
     /** The column type a converter declares (AttributeConverter&lt;X, Y&gt;): the runtime's known ones, or one read. */

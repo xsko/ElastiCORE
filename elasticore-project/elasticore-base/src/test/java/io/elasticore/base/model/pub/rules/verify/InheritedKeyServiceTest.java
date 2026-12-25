@@ -334,6 +334,33 @@ public class InheritedKeyServiceTest {
         assertFalse(kotlin.has("PairChildIdentity.kt"), "PairChildIdentity.kt");
     }
 
+    /** The parent is no entity: where the child does not name the class of its key, its repository does not start. */
+    @Test
+    public void aChildOfAnAbstractParentsKeyOfSeveralFieldsNamesItsClass() throws Exception {
+        String model = PAIR.replace(
+                "    meta: entity @expose @jpa:Inheritance(strategy = InheritanceType.JOINED)",
+                "    meta: entity @abstract");
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String end = language.equals("java") ? ".java" : ".kt";
+                String literal = language.equals("java") ? "PairIdentity.class" : "PairIdentity::class";
+                Run annotated = run(model, language, architecture, "jpa", "");
+                assertContains(annotated.file("PairChild" + end), "@IdClass(" + literal + ")");
+                assertContains(annotated.file("PairNote" + end), "@IdClass(" + literal + ")");
+                Run mapped = run(model, language, architecture, "jpa", "    mapping: xml\n");
+                assertFalse(mapped.file("PairChild" + end).contains("@IdClass"), mapped.file("PairChild" + end));
+                java.util.regex.Matcher child = java.util.regex.Pattern.compile(
+                                "(?s)<entity class=\"[\\w.]*PairChild\".*?</entity>")
+                        .matcher(mapped.file("orm.xml"));
+                assertTrue(child.find(), mapped.file("orm.xml"));
+                assertContains(child.group(), "<id-class class=");
+            }
+        }
+        // A parent with rows of its own names it, and its child does not.
+        assertFalse(
+                run(PAIR, "java", "layered", "jpa", "").file("PairChild.java").contains("@IdClass"));
+    }
+
     /** An @abstract parent that holds the key and @deleted: a deleted row is not found by the inherited key. */
     @Test
     public void aDeletedRowIsNotFoundByAnInheritedKey() throws Exception {

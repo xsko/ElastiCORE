@@ -161,6 +161,40 @@ two fields that change names with each other later leave the same columns, so no
 port's SQL, a view - has to say `role_cd` too. **The 3.0 behaviour:** take the word off the field, or name the column it has:
 `@column(role)`.
 
+### A key that is an enumeration
+
+**Who:** over JPA (Java or Kotlin, any architecture), an entity whose key is one enumeration with a code, `subject: Kind @id` with
+`Kind: enum @db(code)`, and rows in its table. 3.0, like 2.x, generated such a one that ran for a member of an aggregate (ddd and
+hexagonal) and for an entity with neither `@expose` nor `@service`; the others did not compile. A key of several fields with such an
+enumeration too, in Kotlin and with `mapping: xml`; in Java with annotations it had the code. **Not concerned:** an enumeration without `@db`; MyBatis and MongoDB.
+**What you see:** the key has the code (`WOD`), as every other column of the enumeration, and as the DDL always said. Hibernate had kept
+the constant's number: a `0`, in a number column (tables it made itself, and the DDL with `mapping: xml`), or as text in a `VARCHAR`. The columns
+that hold such a key had it too: a reference, a list of values, a subclass's table, an `@audited` table. The new code finds none of
+these rows: 404 or an empty list, and 500 (`Unknown Kind code: 0`) where another row points at one.
+**What to do:** give the rows their codes before the new code runs. `elcoreMigrationCheck` (Java; a Kotlin project has it from the build) lists the columns with the statements for
+your databases, and the build that changes the code says the same, once: `A key that is an enumeration is kept by its code from this
+build on`. `SELECT DISTINCT kind FROM topic` tells whether there is anything to do: a number is a row to change, a code is not. Two forms are
+written, by what the column is. The one for a number fits both; the one for a text is shorter:
+
+```sql
+-- The column is a text with the number in it. Drop its foreign keys, and add them again after.
+UPDATE topic SET kind = CASE kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE kind IN ('0', '1');
+UPDATE remark SET topic_kind = CASE topic_kind WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END WHERE topic_kind IN ('0', '1');
+-- The column is a number (PostgreSQL). A new one takes its place, then the key and the foreign keys.
+ALTER TABLE topic ADD COLUMN kind_new VARCHAR(3);
+UPDATE topic SET kind_new = CASE CAST(kind AS VARCHAR(10)) WHEN '0' THEN 'WOD' WHEN '1' THEN 'IRN' END;
+ALTER TABLE topic DROP COLUMN kind CASCADE;
+ALTER TABLE topic RENAME COLUMN kind_new TO kind;
+ALTER TABLE topic ALTER COLUMN kind SET NOT NULL;
+ALTER TABLE topic ADD PRIMARY KEY (kind);
+```
+
+The numbers are the constants' places in the enumeration as it was when the rows were made: where you reordered it since, correct them.
+The statements may run twice, unless a code is itself the number of another constant - they say so then. With
+`ddl { migration = 'flyway' }` the next migration has it among the changes to review, commented out, once: the schema has not changed, so
+no later one shows it. `ddl-auto: update` does not do it: Hibernate 6.6 makes the column a text at the start and leaves the number in it,
+which the form for a number takes too. **The 3.0 behaviour:** there is no setting for it.
+
 ### Layered states: commands and read-only fields
 
 **Who:** a layered entity (JPA, MyBatis or MongoDB; Java or Kotlin) with `states:` and a service (`@expose` or `@service`)
@@ -344,6 +378,17 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   two files, a `fields:` or a field written twice in one. One of the two was dropped before too, without a word; the generated
   code does not change. Put the two together, or rename one (`elasticore-dsl-guide.md`, chapter 1). It fails on two names that
   differ in case only as well, where they are one source file on Windows and macOS (`Order`, `order`) or two fields with one getter.
+- ddd and hexagonal over JPA: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")` on a root that other entities
+  extend was written where JPA does not read it, so its rows have the column `dtype` and the name of the entity. They count now. The
+  build prints the statements for the rows once (`ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind
+  = 'Vessel'`): run them before the application starts, or write them into the next migration in place of its `ADD COLUMN`.
+- New DSL warning, ddd and hexagonal over JPA: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")` on a root that
+  other entities extend stands where JPA does not read it, so its rows have the column `dtype` and the name of the entity. That stays
+  so. For the names of the DSL run the statements the warning prints (a rename and an update), and write `@jpa:Inheritance(strategy =
+  InheritanceType.SINGLE_TABLE)` beside the two: only together do they go to the class JPA reads. `ddl-auto: update` renames nothing.
+- A search's text of white space or control characters alone asks for nothing, in every store and language: the condition is left
+  out, and an update by such a search is refused. Before, JPA took a control character, and MyBatis and MongoDB (Java) a no-break or an
+  ideographic space, for a value. Each mapper, MyBatis XML and MongoDB repository with a searched text changes by that line.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

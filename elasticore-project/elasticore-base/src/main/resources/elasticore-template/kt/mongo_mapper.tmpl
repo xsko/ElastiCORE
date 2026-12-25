@@ -39,7 +39,7 @@ object ${className} {
     ${methodList}
 
     @JvmStatic
-    private fun hasValue(value: String?): Boolean = value != null && value.isNotBlank()
+    private fun hasValue(value: String?): Boolean = io.elasticore.springboot3.mapper.Words.hasText(value)
 
     @JvmStatic
     private fun hasValue(dateTime: java.time.LocalDateTime?): Boolean = dateTime != null

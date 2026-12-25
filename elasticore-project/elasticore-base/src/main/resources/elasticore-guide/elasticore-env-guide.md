@@ -552,6 +552,7 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 | the other side of a relation (`mappedBy` to a collection of its own), `@joinBy`, `@formula` | not stored (`@Transient`) |
 | an `@embeddable` value | a nested document |
 | an enum with `@db(code)`, `money`, `quantity` | the value its JPA converter writes (`AttributeValueConverter`) - the code `"N"`, not `NEW` |
+| such an enum as the key (`metal: Metal @id`) | the constant's name in `_id` (`"GOLD"`, not `"GLD"`), in a member and in a reference to the row too: Spring Data applies no converter to an id. Renaming the constant needs these rewritten |
 | `decimal` | `Decimal128`, so it compares and sorts as a number |
 | `long @sequence` | a number from the `elasticore_sequences` collection (`MongoSequences`, `$inc`), starting at 1 - members too |
 

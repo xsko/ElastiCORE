@@ -89,8 +89,10 @@ final class DddMyBatisPortsKt {
 
         DddMongoPorts.Lines b = new DddMongoPorts.Lines();
         // ---- the domain's port
-        b.add("override fun findById(%s: %s): Optional<%s> =", pk.name(), pk.typeName(), root)
-                .add("    %s.findById(%s).map { loaded(it) }", mapper, pk.name())
+        b.add(
+                        "override fun findById(%s: %s): Optional<%s> =",
+                        RuleText.keyName(e, pk), syntax.typeName(pk.typeName()), root)
+                .add("    %s.findById(%s).map { loaded(it) }", mapper, RuleText.keyName(e, pk))
                 .add("")
                 .add("/**")
                 .add(" * Writes the aggregate: its row - an INSERT when it is new, an UPDATE that")
@@ -194,7 +196,7 @@ final class DddMyBatisPortsKt {
                 .add("")
                 .add(
                         "override fun existsById(%s: %s): Boolean = %s.existsById(%s)",
-                        pk.name(), pk.typeName(), mapper, pk.name());
+                        RuleText.keyName(e, pk), syntax.typeName(pk.typeName()), mapper, RuleText.keyName(e, pk));
 
         // ---- the application's searches
         b.add("")

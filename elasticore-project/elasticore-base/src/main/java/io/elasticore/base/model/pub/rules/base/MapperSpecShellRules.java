@@ -5,6 +5,10 @@ import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -52,4 +56,47 @@ public class MapperSpecShellRules implements CodeRules {
               .line(BLOCK, "    }");
     }
 
+    /**
+     * How many conditions the mapper itself may hold. A Specification is Serializable, and javac writes the way back of
+     * every such lambda of a class into one method, which may have 64 KB: with some 400 of them the mapper does not
+     * compile (code too large).
+     */
+    private static final int CONDITIONS = 300;
+
+    private static final Pattern LAMBDA = Pattern.compile("\\) -> ");
+
+    private static final Pattern TO_SPEC =
+            Pattern.compile("(?s)(.*toSpec\\(\\w+ searchDTO, (Specification<(\\w+)>) sp\\)\\{\\n)(.*\\n)    \\}(\\s*)");
+
+    /**
+     * The searches of a domain as its mapper holds them: as they are, and each in a class of its own where they are too
+     * many for one. What calls toSpec does not change.
+     */
+    public static List<String> assembled(List<String> searches) {
+        int conditions = 0;
+        for (String search : searches) {
+            Matcher m = LAMBDA.matcher(search);
+            while (m.find()) conditions++;
+        }
+        if (conditions <= CONDITIONS) return searches;
+        List<String> out = new ArrayList<String>();
+        for (String search : searches) {
+            Matcher m = TO_SPEC.matcher(search);
+            if (!m.matches()) {
+                out.add(search);
+                continue;
+            }
+            String dto = m.group(1)
+                    .substring(m.group(1).lastIndexOf('(') + 1, m.group(1).lastIndexOf(" searchDTO"));
+            out.add(m.group(1)
+                    // Called after the search DTO: an entity may have several.
+                    + "        return " + dto + "ToSpec.of(searchDTO, sp);\n    }\n    \n"
+                    + "    /** A class of its own: the conditions of this domain are more than Java can keep in one. */\n"
+                    + "    private static final class " + dto + "ToSpec {\n"
+                    + "        static " + m.group(2) + " of(" + dto + " searchDTO, " + m.group(2) + " sp){\n"
+                    + m.group(4).replaceAll("(?m)^(?=.)", "    ")
+                    + "        }\n    }" + m.group(5));
+        }
+        return out;
+    }
 }

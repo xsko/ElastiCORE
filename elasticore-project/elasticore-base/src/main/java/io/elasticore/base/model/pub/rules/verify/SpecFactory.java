@@ -221,6 +221,57 @@ public final class SpecFactory {
         return false;
     }
 
+    /** The entities with a behaviour class above one, of this domain or another, the nearest first; told to the spec. */
+    private static java.util.List<String> splitAbove(EntitySpec spec, Entity entity, ECoreModel model) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        boolean nearest = true;
+        boolean inheritance = saysInheritance(entity);
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        String parent = parentOf(entity, model);
+        while (parent != null && seen.add(parent)) {
+            ECoreModel its = model.getEntityModels().findByName(parent) == null ? modelOf(parent) : model;
+            if (its == null) break;
+            Entity above = its.getEntityModels().findByName(parent);
+            if (nearest && !above.getMetaInfo().hasMetaAnnotation("abstract")) {
+                spec.entityExtends(entity.getIdentity().getName(), parent);
+                nearest = false;
+            }
+            if (splitsForBehavior(above, its)) out.add(parent);
+            inheritance |= saysInheritance(above);
+            parent = parentOf(above, its);
+        }
+        if (inheritance)
+            spec.entityInHierarchyWithInheritance(entity.getIdentity().getName());
+        return out;
+    }
+
+    /** Whether the entity's own line of the DSL says @jpa:Inheritance(...). */
+    private static boolean saysInheritance(Entity entity) {
+        java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
+                entity.getMetaInfo().getMetaAnnotationMap();
+        if (meta == null) return false;
+        for (String name : meta.keySet()) {
+            String said = name.toLowerCase(java.util.Locale.ROOT);
+            if (said.endsWith(":inheritance") || said.endsWith(".inheritance")) return true;
+        }
+        return false;
+    }
+
+    /** Tells the spec which enumerations are the key of an entity (SourceCode.withKeyEnums). */
+    private static void teachKeyEnums(EntitySpec spec, Entity entity) {
+        io.elasticore.base.model.core.ListMap<String, Field> fields =
+                entity == null ? null : entity.getAllFieldListMap();
+        if (fields == null) return;
+        for (Field f : fields.getList()) {
+            if (!f.hasAnnotation(EntityAnnotation.META_ID, "pk")
+                    || f.getTypeInfo().isBaseType()) continue;
+            String type = f.getTypeInfo().getCoreItemType();
+            io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+            if (ctx != null && ctx.findModelComponent(type, io.elasticore.base.model.enums.EnumModel.class) != null)
+                spec.keyEnum(type);
+        }
+    }
+
     private static void teachAggregates(EntitySpec spec, ECoreModel model) {
         ModelComponentItems<Entity> all = model.getEntityModels().getItems();
         while (all.hasNext()) {
@@ -251,10 +302,15 @@ public final class SpecFactory {
                 spec.rootWithInvariants(entityName);
                 if (limitsMembers(entity)) spec.rootLimitingMembers(entityName);
             }
+            teachKeyEnums(spec, entity);
             String owner = ownersOf(model).get(entityName);
             if (owner != null) spec.knownOwnerField(entityName, owner);
-            if (splitsForBehavior(entity, model)) spec.entitySplitForBehavior(entityName);
-            else if (lifecycleInService(entity))
+            java.util.List<String> above = splitAbove(spec, entity, model);
+            if (!above.isEmpty()) spec.entitySplitAbove(entityName, above);
+            if (splitsForBehavior(entity, model)) {
+                spec.entitySplitForBehavior(entityName);
+                for (String extended : above) spec.entityExtendedBySplit(extended);
+            } else if (lifecycleInService(entity))
                 spec.entityLifecycleInService(entityName, entity.getStates().keySet());
             // An aggregate one of whose entities holds another by id: the
             // root's service reads the saved row back (DddReferenceRules).
@@ -276,6 +332,12 @@ public final class SpecFactory {
                 }
                 if (!key.isEmpty()) spec.knownEntityKey(entityName, key.get(0).getName());
                 teachMemberRelations(spec, entity, holder == null ? entityName : holder, fields, model);
+                for (Field f : fields.getList()) {
+                    String type = f.getTypeInfo() == null || f.getTypeInfo().isBaseType()
+                            ? null
+                            : f.getTypeInfo().getCoreItemType();
+                    if (type != null && ofAnotherDomain(type, entity)) teachKeyEnums(spec, globalEntity(type));
+                }
                 for (Field f : fields.getList()) {
                     if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType() || !f.hasAnnotation("onetoone"))
                         continue;
@@ -478,6 +540,37 @@ public final class SpecFactory {
         if (a == null || a.getProperties() == null) return null;
         String v = a.getProperties().getProperty(key);
         return v != null ? v : a.getProperties().getProperty(key.toLowerCase());
+    }
+
+    /**
+     * What a key that is a relation is in the key class: the type of the related entity's key and its package, or the
+     * related entity's own key class where that is one of several fields; null where it cannot be told.
+     */
+    private static String[] keyOfRelated(String entityName, ECoreModel model, java.util.Set<String> seen) {
+        if (!seen.add(entityName)) return null;
+        ECoreModel its = model.getEntityModels().findByName(entityName) == null ? modelOf(entityName) : model;
+        Entity related = its == null ? null : its.getEntityModels().findByName(entityName);
+        if (related == null || related.getAllFieldListMap() == null) return null;
+        java.util.List<Field> keys = new java.util.ArrayList<Field>();
+        io.elasticore.base.model.core.ListMap<String, Field> fields = related.getAllFieldListMap();
+        for (Field f : fields.getList()) {
+            if (f.hasAnnotation(EntityAnnotation.META_ID, "pk")) keys.add(f);
+        }
+        if (keys.isEmpty()) return null;
+        if (keys.size() > 1) {
+            // The class is written for the entity that declares the key (EntitySpec.identityClassName).
+            io.elasticore.base.model.MetaInfo declaring =
+                    declaresKey(related) ? null : keys.get(0).getParentMetaInfo();
+            String owner = declaring == null ? null : declaring.getMetaAnnotationValue("name");
+            return new String[] {(owner == null ? entityName : owner) + "Identity", its.getNamespace("entity")};
+        }
+        Field key = keys.get(0);
+        String type = key.getTypeInfo().getDefaultTypeName();
+        if (key.getTypeInfo().isBaseType()) return new String[] {type, null};
+        if (globalEntity(key.getTypeInfo().getCoreItemType()) != null) {
+            return keyOfRelated(key.getTypeInfo().getCoreItemType(), its, seen);
+        }
+        return new String[] {type, enumPackage(type)};
     }
 
     /** The domain's env.yml config, for a rule to read by dotted key. */
@@ -729,6 +822,12 @@ public final class SpecFactory {
         // v3 clean mode inputs (harmless for the 2.x-compatible path)
         spec.tablePrefix(model.getConfig("table.prefix", ""));
 
+        for (io.elasticore.base.model.pub.rules.FieldSpec key : spec.pkFieldsOrInherited()) {
+            if (!key.isEntityRef()) continue;
+            String[] related = keyOfRelated(key.coreItemType(), model, new java.util.HashSet<String>());
+            if (related != null) spec.relatedKey(key.name(), related[0], related[1]);
+        }
+
         return spec;
     }
 
@@ -891,6 +990,8 @@ public final class SpecFactory {
             else spec.rollupParent(rollupParentOf(entity, model));
             Field deleted = deletedFieldOf(entity, model);
             spec.softDeleteField(deleted == null ? null : deleted.getName());
+        } else if (entityName == null) {
+            spec.commandParameters(holdsCommandParameters(dto.getIdentity().getName(), model));
         }
 
         // The DTO's own fields, expanded: what @template brought in, minus
@@ -925,11 +1026,7 @@ public final class SpecFactory {
                 // An encrypted field's blind index is the model's own: no request sends it, no response shows it.
                 if (f.hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.INDEX_OF)) continue;
                 if (searchable && searchesEncryptedValue(f, dto, model)) continue;
-                // A value object's encrypted field has no blind index to be searched by: its search DTO has none of it.
-                if (searchable
-                        && entity != null
-                        && f.hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT)
-                        && entity.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
+                if (searchable && encryptedWithoutIndex(f, entity, model)) continue;
                 if (keyRequired && flattensRequiredReference(f, entity, model)) {
                     f = requiredCopyOf(f, dto);
                 }
@@ -962,6 +1059,7 @@ public final class SpecFactory {
                     } else {
                         if (!searchable) continue;
                         if (f.getTypeInfo().isList()) continue;
+                        if (comparedByJpaAlone(f, dto, model)) continue;
                     }
                 }
                 // A named model type the context cannot serve is dropped, as
@@ -1491,8 +1589,9 @@ public final class SpecFactory {
             io.elasticore.base.model.repo.Method m = methods.get(i);
             // stream is a gRPC word: a port of another protocol has no way to send a
             // type many times. Said, not refused - the method still generates, returning
-            // the type without the word, which is all such a port can return.
-            if (isServerStreaming(m.getReturnType())) {
+            // the type without the word, which is all such a port can return. A proto
+            // port comes this way too, though its interface is not written (PortBaseRules).
+            if (isServerStreaming(m.getReturnType()) && !"proto".equals(spec.protocol())) {
                 io.elasticore.base.model.pub.rules.ModelCheck.warn(String.format(
                         "[elcore3] %s.%s returns %s, and %s is no proto port:"
                                 + " stream is only read on a proto port.",
@@ -1832,6 +1931,20 @@ public final class SpecFactory {
 
         if (httpMethod == null) httpMethod = implied;
         op.endpoint(url, httpMethod, contentType);
+    }
+
+    /** Whether the DTO is the one made of a command's parameters (EntityModelLoader.commandDtoName). */
+    private static boolean holdsCommandParameters(String dtoName, ECoreModel model) {
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity entity = all.get(i);
+            if (entity.getCommands() == null) continue;
+            for (String command : entity.getCommands().keySet()) {
+                if (dtoName.equals(io.elasticore.base.model.loader.module.EntityModelLoader.commandDtoName(
+                        entity.getIdentity().getName(), command))) return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -2630,6 +2743,9 @@ public final class SpecFactory {
                 }
                 String root = aggregateOf(name, model);
                 if (root != null) {
+                    // What the loader says for an @dto member's field (autosearch) is no search: no index, nothing
+                    // said.
+                    if (io.elasticore.base.model.pub.rules.base.EncryptRules.searchMark(f) == null) continue;
                     io.elasticore.base.model.pub.rules.ModelCheck.fail(at + ": an encrypted field searched by equality"
                             + " keeps a blind index written with its row, and " + name + " is saved through " + root
                             + " (whose MyBatis code writes its members without it) - put the searched field on a root,"
@@ -2812,6 +2928,35 @@ public final class SpecFactory {
             if (f.getName().equals(dto.getItems().get(i).getName())) return true;
         }
         return false;
+    }
+
+    /**
+     * An encrypted field of a value object, or of an aggregate's member, that has no blind index to be searched by: its
+     * search DTO has none of it.
+     */
+    private static boolean encryptedWithoutIndex(Field f, Entity entity, ECoreModel model) {
+        if (entity == null || !f.hasAnnotation(io.elasticore.base.model.pub.rules.base.EncryptRules.ENCRYPT))
+            return false;
+        if (entity.getMetaInfo().hasMetaAnnotation("embeddable")) return true;
+        String index = io.elasticore.base.model.pub.rules.base.EncryptRules.indexName(f.getName());
+        return aggregateOf(entity.getIdentity().getName(), model) != null
+                && entity.getAllFieldListMap().get(index) == null;
+    }
+
+    /**
+     * A row or a value object a declared search DTO took over from an @dto entity, whose fields the loader marks as
+     * searched (autosearch): only JPA compares a row with a row, so another store's search DTO has no such property, as
+     * it has none without the @dto. One the model marks or declares itself is kept, and refused where the store cannot
+     * compare it.
+     */
+    private static boolean comparedByJpaAlone(
+            Field f, io.elasticore.base.model.dto.DataTransfer dto, ECoreModel model) {
+        return valueListsInDto
+                && f.hasAnnotation(EntityAnnotation.AUTOSEARCH)
+                && !dto.getMetaInfo().hasMetaAnnotation(EntityAnnotation.AUTOGENERATED)
+                && !declaredBy(dto, f)
+                && io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"))
+                        != io.elasticore.base.model.pub.rules.RulesConfig.Persistence.JPA;
     }
 
     /**

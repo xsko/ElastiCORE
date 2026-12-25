@@ -33,7 +33,7 @@ public class RepositoryCleanFileRules implements CodeRules {
         // a signature uses are this artifact's to add.
         for (io.elasticore.base.model.repo.Method m : e.queryMethods()) {
             if (!m.isEnable()) continue;
-            String rt = m.getReturnType();
+            String rt = RepositoryBaseRules.answers(e.getName(), m);
             if (rt != null && rt.contains("Optional<")) { c.addImport("java.util.Optional"); any = true; }
             if (!kotlin && rt != null && rt.contains("List<")) { c.addImport("java.util.List"); any = true; }
             String arg = RepositoryBaseRules.typeArgument(rt);

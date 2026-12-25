@@ -157,6 +157,12 @@ public class SearchDtoBaseRules implements CodeRules {
         return (boxed == null ? d : boxed).equals(simpleTypeName(model.trim()));
     }
 
+    /** Whether the search DTO declares the property of a bare @search as a String, by its own type or by @dtype. */
+    static boolean isText(FieldSpec f) {
+        String declared = f.dtoTypeName();
+        return "String".equals(simpleTypeName((declared == null ? f.typeName() : declared).trim()));
+    }
+
     /** com.acme.OrderStatus is OrderStatus; a generic type is left as written. */
     private static String simpleTypeName(String type) {
         if (type.indexOf('<') >= 0) return type;

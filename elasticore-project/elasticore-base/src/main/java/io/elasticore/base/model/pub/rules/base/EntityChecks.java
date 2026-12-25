@@ -18,18 +18,31 @@ public final class EntityChecks {
     private EntityChecks() {}
 
     /**
-     * Why an exposed entity's composite key cannot hold a relation, or null.
-     * The controller takes each key field as a path variable, and a relation
-     * there is the related entity itself, which a path cannot carry: the
-     * controller does not compile.
+     * Why the key of an entity with @expose, @service or @repository cannot hold a relation, or null. The controller
+     * takes each key field as a path variable, and the service a row's key as the DTO has it: a relation there is the
+     * related entity itself, or its DTO, and the code does not compile. Nor does Spring Data start a repository of an
+     * entity whose only key is a relation; one of a composite key it does.
      */
-    public static String relationInExposedKey(EntitySpec e) {
-        if (e.pkCount() < 2) return null;
+    public static String relationInServedKey(EntitySpec e, String word) {
         List<String> relations = new ArrayList<String>();
-        for (FieldSpec f : e.pkFields()) {
+        for (FieldSpec f : e.servedKey()) {
             if (f.isEntityRef()) relations.add(f.name() + ": " + f.coreItemType());
         }
         if (relations.isEmpty()) return null;
+        boolean single = e.servedKey().size() == 1;
+        if (!single && "repository".equals(word)) return null;
+        if (single || !"expose".equals(word)) {
+            return String.format(
+                    "[elcore3] %s.%s: its %s the relation %s, and @%s finds a row by its key's value, which a relation"
+                            + " is not - key it by the related key's value (%s), or take @%s off",
+                    e.domainClassName(),
+                    e.getName(),
+                    single ? "key is" : "composite key holds",
+                    String.join(", ", relations),
+                    word,
+                    example(e),
+                    word);
+        }
         return String.format(
                 "[elcore3] %s.%s: its composite key holds the relation %s, and an exposed entity's controller takes"
                         + " each key field in the path, which a relation cannot be - key it by the related key's value"
@@ -39,8 +52,14 @@ public final class EntityChecks {
 
     /** The key by value a relation in the key would be written as: ledgerId: long @id. */
     private static String example(EntitySpec e) {
-        for (FieldSpec f : e.pkFields()) {
-            if (f.isEntityRef()) return StringUtils.uncapitalize(f.coreItemType()) + "Id: long @id";
+        for (FieldSpec f : e.servedKey()) {
+            if (!f.isEntityRef()) continue;
+            String type = e.isRelatedKey(f) ? e.keyTypeName(f) : "Long";
+            if (type.endsWith("Identity")) return "the fields of " + type + ", each @id";
+            type = "Integer".equals(type)
+                    ? "int"
+                    : "Long".equals(type) ? "long" : "String".equals(type) ? "string" : type;
+            return StringUtils.uncapitalize(f.coreItemType()) + "Id: " + type + " @id";
         }
         return "";
     }
@@ -111,5 +130,13 @@ public final class EntityChecks {
                 e.tableName(),
                 explicit,
                 explicit.substring(prefix.length()));
+    }
+
+    /** Why nothing serves an entity with @expose or @service that has no key, its own or an inherited one; else null. */
+    public static String servedWithoutKey(EntitySpec e, String word) {
+        if (!e.pkFieldsOrInherited().isEmpty()) return null;
+        return String.format(
+                "[%s] %s: @%s gives it no repository, service or controller: it has no key (@id)",
+                e.domainClassName(), e.getName(), word);
     }
 }

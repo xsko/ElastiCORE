@@ -407,6 +407,15 @@ final class OrmMapping {
                 m.annos.add(a);
                 continue;
             }
+            if (a.fqcn != null && a.fqcn.equals("org.hibernate.annotations.Type") && a.text.contains("EnumKeyType")) {
+                // An <id> of the XML takes no converter, and Hibernate drops the type beside one: the field says it
+                // all.
+                warnings.add(String.format(
+                        "%s.%s: a key that is an enumeration kept by its code has no orm.xml form - its annotations"
+                                + " stay on the field",
+                        cm.fqcn, name));
+                return;
+            }
             if (!isJpa(a)) {
                 if (a.fqcn != null && (a.fqcn.startsWith("org.hibernate.")) && !DROPPED.contains(a.fqcn)) {
                     warnings.add(String.format("%s.%s: @%s is Hibernate's and stays on the field", cm.fqcn, name, a.simple));
@@ -913,7 +922,9 @@ final class OrmMapping {
     }
 
     private static String kindOf(Member m) {
-        if (find(m.annos, "Id") != null) return "id";
+        // A relation in the key is one that says id="true", not an <id>.
+        boolean relation = find(m.annos, "ManyToOne") != null || find(m.annos, "OneToOne") != null;
+        if (find(m.annos, "Id") != null && !relation) return "id";
         if (find(m.annos, "EmbeddedId") != null) return "embedded-id";
         if (find(m.annos, "Version") != null) return "version";
         if (find(m.annos, "ManyToOne") != null) return "many-to-one";
@@ -929,6 +940,7 @@ final class OrmMapping {
         String ind = "            ";
         e.append(ind).append('<').append(kind).append(" name=\"").append(m.name).append('"');
         Anno rel = find(m.annos, relationName(kind));
+        if (rel != null && find(m.annos, "Id") != null) attr(e, "id", "true");
         if (rel != null) {
             if (rel.arg("fetch") != null) attr(e, "fetch", enumConstant(rel.arg("fetch")));
             if (rel.arg("mappedBy") != null) attr(e, "mapped-by", rel.arg("mappedBy"));

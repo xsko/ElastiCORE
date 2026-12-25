@@ -1,0 +1,22 @@
+entity:
+  Chalet:
+    meta: entity @root @editable @expose(20) -- the reference first in the key
+    fields:
+      resort: Resort @id @ManyToOne
+      plot: long @id
+      depth: int
+
+  Trail:
+    meta: entity @root @editable @expose(20) -- in the middle
+    fields:
+      start: long @id
+      resort: Resort @id @ManyToOne
+      finish: long @id
+      depth: int
+
+  Pylon:
+    meta: entity @root @editable @expose(20) -- and last
+    fields:
+      plot: long @id
+      resort: Resort @id @ManyToOne
+      depth: int

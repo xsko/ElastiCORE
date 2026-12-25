@@ -151,7 +151,7 @@ public class DddFactoryRules implements CodeRules, ArtifactContributor {
         for (FieldSpec f : fields) {
             if (sb.length() > 0) sb.append(", ");
             if (syntax == Syntax.KOTLIN) {
-                sb.append(f.name()).append(": ").append(simpleName(f.typeName()));
+                sb.append(f.name()).append(": ").append(syntax.typeName(simpleName(f.typeName())));
             } else {
                 sb.append(simpleName(f.typeName())).append(' ').append(f.name());
             }
@@ -172,10 +172,10 @@ public class DddFactoryRules implements CodeRules, ArtifactContributor {
      * reason its event declaration is: an entity moved inside a boundary
      * should not stop generating.
      */
-    private List<String> declaredFactories(EntitySpec e) {
-        if (!e.hasMeta("factory") || !e.aggregateRoot()) return Collections.emptyList();
-
+    public static List<String> declaredFactories(EntitySpec e) {
         List<String> out = new ArrayList<String>();
+        if (!e.hasMeta("factory") || !e.aggregateRoot()) return out;
+
         for (String declared : e.metaValues("factory")) {
             if (declared == null) continue;
             for (String part : declared.split(",")) {

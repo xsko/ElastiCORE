@@ -624,7 +624,10 @@ public final class MyBatisSql {
                 out.add(f.name() + ": type " + f.typeName());
             } else if ((createdDate(f) || lastModifiedDate(f)) && nowType(f) == null) {
                 out.add(f.name() + ": a time stamp of type " + f.typeName());
-            } else if (f != pk && (f.hasDsl("sequence") || f.generationType() != null)) {
+            } else if (f != pk
+                    // A key a parent declares: the entity has no mapper that would insert it (RulesGenRunner says so).
+                    && !(pk == null && (f.hasDsl("id") || f.hasDsl("pk")))
+                    && (f.hasDsl("sequence") || f.generationType() != null)) {
                 out.add(f.name() + ": a generated value that is not the key (@sequence)");
             } else if (f == pk && !identityKey(pk)) {
                 out.add(f.name() + ": a key generated otherwise than by an identity column (@sequence("
