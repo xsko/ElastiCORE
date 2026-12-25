@@ -433,6 +433,47 @@ public class FieldKindsTest {
         }
     }
 
+    /** Entities of ten searched fields each: with the key and the search of nothing, twelve conditions of a mapper. */
+    private static String searched(int entities) {
+        StringBuilder model = new StringBuilder("entity:\n");
+        for (int i = 0; i < entities; i++) {
+            model.append("  Item").append(i).append(":\n    meta: entity @root @editable @expose(20)\n    fields:\n");
+            model.append("      itemId: long @id @sequence\n");
+            for (int k = 0; k < 10; k++) model.append("      field").append(k).append(": int @s(eq)\n");
+        }
+        return model.toString();
+    }
+
+    @Test
+    @DisplayName("JPA in Java: searches of more conditions than one class can hold are each in a class of their own")
+    public void moreConditionsThanOneClassHolds() throws Exception {
+        try (GeneratedProject few = GeneratedProject.ok("layered", "java", "jpa", "", searched(25));
+                GeneratedProject many = GeneratedProject.ok("layered", "java", "jpa", "", searched(26));
+                GeneratedProject kotlin = GeneratedProject.ok("layered", "kotlin", "jpa", "", searched(26))) {
+            assertFalse(few.file("CrmMapper").contains("ToSpec"), "300 conditions stay in the mapper");
+            assertFalse(kotlin.file("CrmMapper").contains("ToSpec"), "Kotlin writes a class for each");
+            String mapper = many.file("CrmMapper");
+            has(
+                    mapper,
+                    "    public static Specification<Item3> toSpec(Item3SrchDTO searchDTO, Specification<Item3> sp){\n"
+                            + "        return Item3ToSpec.of(searchDTO, sp);\n    }\n",
+                    "the search");
+            has(
+                    mapper,
+                    "    private static final class Item3ToSpec {\n"
+                            + "        static Specification<Item3> of(Item3SrchDTO searchDTO, Specification<Item3> sp){\n"
+                            + "            Long itemId = searchDTO.getItemId();\n"
+                            + "            if(hasValue(itemId)){\n",
+                    "its class");
+            has(
+                    mapper,
+                    "                sp = sp.and((r,q,c) -> c.equal(r.get(\"field9\"),field9));\n            }\n"
+                            + "            return sp;\n        }\n    }\n",
+                    "the end of it");
+            assertEquals(26, mapper.split("ToSpec \\{", -1).length - 1, mapper);
+        }
+    }
+
     private static final String ORDERS = String.join(
             "\n",
             "entity:",
