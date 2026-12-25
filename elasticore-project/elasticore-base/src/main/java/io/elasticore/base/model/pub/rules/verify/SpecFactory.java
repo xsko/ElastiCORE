@@ -225,6 +225,7 @@ public final class SpecFactory {
     private static java.util.List<String> splitAbove(EntitySpec spec, Entity entity, ECoreModel model) {
         java.util.List<String> out = new java.util.ArrayList<String>();
         boolean nearest = true;
+        boolean inheritance = saysInheritance(entity);
         java.util.Set<String> seen = new java.util.HashSet<String>();
         String parent = parentOf(entity, model);
         while (parent != null && seen.add(parent)) {
@@ -236,9 +237,24 @@ public final class SpecFactory {
                 nearest = false;
             }
             if (splitsForBehavior(above, its)) out.add(parent);
+            inheritance |= saysInheritance(above);
             parent = parentOf(above, its);
         }
+        if (inheritance)
+            spec.entityInHierarchyWithInheritance(entity.getIdentity().getName());
         return out;
+    }
+
+    /** Whether the entity's own line of the DSL says @jpa:Inheritance(...). */
+    private static boolean saysInheritance(Entity entity) {
+        java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
+                entity.getMetaInfo().getMetaAnnotationMap();
+        if (meta == null) return false;
+        for (String name : meta.keySet()) {
+            String said = name.toLowerCase(java.util.Locale.ROOT);
+            if (said.endsWith(":inheritance") || said.endsWith(".inheritance")) return true;
+        }
+        return false;
     }
 
     /** Tells the spec which enumerations are the key of an entity (SourceCode.withKeyEnums). */

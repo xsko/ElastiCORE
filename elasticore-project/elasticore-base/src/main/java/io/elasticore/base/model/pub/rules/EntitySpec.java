@@ -2060,9 +2060,27 @@ public final class EntitySpec {
         return this;
     }
 
+    /** The entities that say @jpa:Inheritance themselves or are below one that does. */
+    private final Set<String> inheritanceSaid = new HashSet<String>();
+
+    public EntitySpec entityInHierarchyWithInheritance(String entityName) {
+        inheritanceSaid.add(entityName);
+        return this;
+    }
+
+    /** Whether the hierarchy the entity is in says how its tables are kept (@jpa:Inheritance). */
+    public boolean hierarchySaysInheritance() {
+        return inheritanceSaid.contains(getName());
+    }
+
     /** The entity with rows of its own this one extends, frames between them left out; null for none. */
     public String entityAbove() {
-        return rowsAbove.get(getName());
+        return entityAbove(getName());
+    }
+
+    /** The same of another entity of the domain. */
+    public String entityAbove(String entityName) {
+        return rowsAbove.get(entityName);
     }
 
     /** The entities that extend this one, which has rows of its own. */

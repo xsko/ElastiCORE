@@ -348,6 +348,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   extend was written where JPA does not read it, so its rows have the column `dtype` and the name of the entity. They count now. The
   build prints the statements for the rows once (`ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind
   = 'Vessel'`): run them before the application starts, or write them into the next migration in place of its `ADD COLUMN`.
+- New DSL warning, ddd and hexagonal over JPA: `@jpa:DiscriminatorColumn(name = "kind")` or `@jpa:DiscriminatorValue("P")` on a root that
+  other entities extend stands where JPA does not read it, so its rows have the column `dtype` and the name of the entity. That stays
+  so. For the names of the DSL run the statements the warning prints (a rename and an update), and write `@jpa:Inheritance(strategy =
+  InheritanceType.SINGLE_TABLE)` beside the two: only together do they go to the class JPA reads. `ddl-auto: update` renames nothing.
 - A search's text of white space or control characters alone asks for nothing, in every store and language: the condition is left
   out, and an update by such a search is refused. Before, JPA took a control character, and MyBatis and MongoDB (Java) a no-break or an
   ideographic space, for a value. Each mapper, MyBatis XML and MongoDB repository with a searched text changes by that line.
