@@ -313,7 +313,7 @@ public class MyBatisMapperRules implements CodeRules {
 
     private static String hasValueKotlin(String type, String read, boolean list) {
         if (list) return "!" + read + ".isNullOrEmpty()";
-        if ("String".equals(RuleText.simpleName(type))) return "!" + read + ".isNullOrBlank()";
+        if ("String".equals(RuleText.simpleName(type))) return MyBatisSearchRules.HAS_TEXT + "(" + read + ")";
         return read + " != null";
     }
 
@@ -333,7 +333,7 @@ public class MyBatisMapperRules implements CodeRules {
 
     private static String hasValueJava(String type, String getter, boolean list) {
         if (list) return "(" + getter + " != null && !" + getter + ".isEmpty())";
-        if ("String".equals(RuleText.simpleName(type))) return "(" + getter + " != null && !" + getter + ".trim().isEmpty())";
+        if ("String".equals(RuleText.simpleName(type))) return MyBatisSearchRules.HAS_TEXT + "(" + getter + ")";
         return getter + " != null";
     }
 
@@ -1172,7 +1172,7 @@ public class MyBatisMapperRules implements CodeRules {
         }
         String test = "in".equals(op)
                 ? prop + " != null and " + prop + ".size() &gt; 0"
-                : text ? prop + " != null and " + prop + ".trim() != ''" : prop + " != null";
+                : text ? "@io.elasticore.springboot3.mapper.Words@hasText(" + prop + ")" : prop + " != null";
         sb.append(I4).append("<if test=\"").append(test).append("\">");
         String lower = "toLowerCase(@java.util.Locale@ROOT)";
         switch (op) {
@@ -1188,7 +1188,12 @@ public class MyBatisMapperRules implements CodeRules {
                 sb.append(textLike(bind, column, prop, "%", "%", true));
                 break;
             case "ieq":
-                sb.append(bindLike(bind, prop + "." + lower)).append("AND LOWER(").append(column).append(") = #{").append(bind).append("}");
+                sb.append(bindLike(bind, prop + "." + lower))
+                        .append("AND LOWER(")
+                        .append(column)
+                        .append(") = #{")
+                        .append(bind)
+                        .append("}");
                 break;
             case "bidx":
             case "bidxdigits":
@@ -1217,8 +1222,13 @@ public class MyBatisMapperRules implements CodeRules {
                 break;
             case "in": {
                 String item = searchParam(path, path.leaf != null ? path.leaf.typeName() : cond[3], "v");
-                sb.append("AND ").append(column).append(" IN <foreach collection=\"").append(prop)
-                  .append("\" item=\"v\" open=\"(\" separator=\",\" close=\")\">").append(item).append("</foreach>");
+                sb.append("AND ")
+                        .append(column)
+                        .append(" IN <foreach collection=\"")
+                        .append(prop)
+                        .append("\" item=\"v\" open=\"(\" separator=\",\" close=\")\">")
+                        .append(item)
+                        .append("</foreach>");
                 break;
             }
             case "auto":
@@ -1226,9 +1236,19 @@ public class MyBatisMapperRules implements CodeRules {
                     // LIKE alone: without a % it matches the whole value, as = would.
                     sb.append("AND ").append(column).append(" LIKE ").append(value);
                 } else if (text) {
-                    sb.append("<choose><when test=\"").append(prop).append(".startsWith('%') or ").append(prop)
-                      .append(".endsWith('%')\">AND ").append(column).append(" LIKE ").append(value)
-                      .append("</when><otherwise>AND ").append(column).append(" = ").append(value).append("</otherwise></choose>");
+                    sb.append("<choose><when test=\"")
+                            .append(prop)
+                            .append(".startsWith('%') or ")
+                            .append(prop)
+                            .append(".endsWith('%')\">AND ")
+                            .append(column)
+                            .append(" LIKE ")
+                            .append(value)
+                            .append("</when><otherwise>AND ")
+                            .append(column)
+                            .append(" = ")
+                            .append(value)
+                            .append("</otherwise></choose>");
                 } else {
                     sb.append("AND ").append(column).append(" = ").append(value);
                 }

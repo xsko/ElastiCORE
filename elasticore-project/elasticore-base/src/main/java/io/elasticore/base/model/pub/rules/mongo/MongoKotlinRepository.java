@@ -6,6 +6,7 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
 import io.elasticore.base.model.pub.rules.base.SoftDelete;
+import io.elasticore.base.model.pub.rules.mybatis.MyBatisSearchRules;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -263,7 +264,7 @@ final class MongoKotlinRepository {
 
     private static String hasValue(MongoRepositoryRules.Condition c, String v) {
         if ("in".equals(c.op)) return "!" + v + ".isNullOrEmpty()";
-        if (text(c)) return "!" + v + ".isNullOrBlank()";
+        if (text(c)) return MyBatisSearchRules.HAS_TEXT + "(" + v + ")";
         return v + " != null";
     }
 
@@ -402,7 +403,7 @@ final class MongoKotlinRepository {
                 expr = ".`is`(" + value(c, local) + ")";
         }
         // Read once: a property of another object is not smart-cast after a test.
-        String test = "in".equals(c.op) ? local + ".isNotEmpty()" : text(c) ? local + ".isNotBlank()" : null;
+        String test = "in".equals(c.op) ? local + ".isNotEmpty()" : text(c) ? hasValue(c, local) : null;
         b.append(indent)
                 .append(v)
                 .append("?.let { ")

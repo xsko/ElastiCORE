@@ -344,6 +344,9 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   two files, a `fields:` or a field written twice in one. One of the two was dropped before too, without a word; the generated
   code does not change. Put the two together, or rename one (`elasticore-dsl-guide.md`, chapter 1). It fails on two names that
   differ in case only as well, where they are one source file on Windows and macOS (`Order`, `order`) or two fields with one getter.
+- A search's text of white space or control characters alone asks for nothing, in every store and language: the condition is left
+  out, and an update by such a search is refused. Before, JPA took a control character, and MyBatis and MongoDB (Java) a no-break or an
+  ideographic space, for a value. Each mapper, MyBatis XML and MongoDB repository with a searched text changes by that line.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

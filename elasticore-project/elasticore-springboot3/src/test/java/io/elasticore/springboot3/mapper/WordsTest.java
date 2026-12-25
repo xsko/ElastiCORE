@@ -182,4 +182,21 @@ class WordsTest {
         assertThat(Words.of("단어" + (char) 0x3000 + "둘")).containsExactly("단어", "둘");
         assertThat(Words.escaped("a!b%c_d")).isEqualTo("a!!b!%c!_d");
     }
+
+    @Test
+    @DisplayName("a text of white space and control characters says nothing, and has no word")
+    void saysNothing() {
+        // Spaces, a line, a control character, NEL, DEL, a no-break and an ideographic space, an em space.
+        for (String text : new String[] {
+            null, "", " ", " \t\n ", "\u0001", "\u0085", "\u007f", "\u00a0", "\u3000", "\u2003", " \u0001\u00a0\u3000 "
+        }) {
+            assertThat(Words.hasText(text)).as("%s", text).isFalse();
+            assertThat(Words.of(text)).as("%s", text).isEmpty();
+        }
+        for (String text : new String[] {"a", " a ", "0", "%", "\u0001a", "\ub2e8"}) {
+            assertThat(Words.hasText(text)).as(text).isTrue();
+            assertThat(Words.of(text)).as(text).hasSize(1);
+        }
+        assertThat(Words.of("a \u0001 b")).containsExactly("a", "b");
+    }
 }

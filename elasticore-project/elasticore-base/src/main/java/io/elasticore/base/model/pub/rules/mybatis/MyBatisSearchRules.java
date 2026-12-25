@@ -174,6 +174,9 @@ public class MyBatisSearchRules implements CodeRules {
      */
     public static final String WORDS = "words";
 
+    /** The runtime's answer to whether a text of the search says anything, the one every store and language asks. */
+    public static final String HAS_TEXT = "io.elasticore.springboot3.mapper.Words.hasText";
+
     /** The fifth word of a condition @expose derived, not the developer's @search (issue 408). */
     public static final String DERIVED = "derived";
 

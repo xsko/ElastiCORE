@@ -172,6 +172,22 @@ class OverriddenServiceTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a text of white space or control characters asks for nothing: a search finds as without it, an update is refused")
+    void aTextThatSaysNothingIsNoCondition() {
+        long id = talk("said", false);
+
+        for (String text : new String[] {"", "  ", "\t", "\u0001", "\u00a0", "\u3000"}) {
+            String title = "the title '" + text + "'";
+            assertThat(found(user(writer), of("title", text))).as(title).containsExactly(id);
+            assertThatThrownBy(() -> asSystem("Talk", "updateBySpecification", of("body", "all"), of("title", text)))
+                    .as(title)
+                    .hasStackTraceContaining("Update condition is missing");
+        }
+
+        assertThat(stored.row("talk", "talkId", id)).containsEntry("body", "a body");
+    }
+
+    @Test
     @DisplayName("that a row is not deleted (@deleted) is no condition of the request's either")
     void aRowKeptWhenDeletedIsNoCondition() {
         String title = "not all " + writer;

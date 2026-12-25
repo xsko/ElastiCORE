@@ -642,8 +642,9 @@ public class MongoGenerationTest {
                 repo);
         assertTrue(repo.contains("s.amountFrom?.let { v -> and.add(Criteria.where(\"amount\").gte(v)) }"), repo);
         assertTrue(
-                repo.contains("s.memo?.let { v -> if (v.isNotBlank()) and.add(Criteria.where(\"memo\").regex("
-                        + "io.elasticore.springboot3.mongo.MongoText.match(v.trim(), true, true,"),
+                repo.contains(
+                        "s.memo?.let { v -> if (io.elasticore.springboot3.mapper.Words.hasText(v)) and.add(Criteria.where(\"memo\").regex("
+                                + "io.elasticore.springboot3.mongo.MongoText.match(v.trim(), true, true,"),
                 repo);
         assertTrue(
                 repo.contains("and.add(if (s.deliveredAtEmpty == true) Criteria.where(\"deliveredAt\").`is`(null)"
@@ -652,7 +653,7 @@ public class MongoGenerationTest {
         assertTrue(repo.contains("if (owner != null) and.add(Criteria.where(\"ownerId\").`is`(owner))"), repo);
         assertTrue(repo.contains("m[\"customer.customerId\"] = \"customer\""), repo);
         assertTrue(repo.contains("?: throw BadRequestException(\"PurchaseOrder cannot be sorted by '\""), repo);
-        assertTrue(repo.contains("|| !s.memo.isNullOrBlank()"), repo);
+        assertTrue(repo.contains("|| io.elasticore.springboot3.mapper.Words.hasText(s.memo)"), repo);
         assertTrue(repo.contains("ref.customerId = id"), repo);
         assertTrue(
                 readKt(project, "CustomerRepository.kt").contains("and.add(Criteria.where(\"retiredAt\").`is`(null))"));
@@ -781,9 +782,10 @@ public class MongoGenerationTest {
                         + "io.elasticore.springboot3.mongo.AttributeValueConverter.stored(v))) }"),
                 repo);
         assertTrue(
-                repo.contains("s.code?.let { v -> if (v.isNotBlank()) and.add(Criteria.where(\"code\").`is`(v)) }"),
+                repo.contains("s.code?.let { v -> if (io.elasticore.springboot3.mapper.Words.hasText(v)) and.add("
+                        + "Criteria.where(\"code\").`is`(v)) }"),
                 repo);
-        assertTrue(repo.contains("|| !s.code.isNullOrBlank()"), repo);
+        assertTrue(repo.contains("|| io.elasticore.springboot3.mapper.Words.hasText(s.code)"), repo);
         assertTrue(repo.contains("s.sizeFrom?.let { v -> and.add(Criteria.where(\"size\").gte(v)) }"), repo);
         assertTrue(repo.contains("s.sizeTo?.let { v -> and.add(Criteria.where(\"size\").lte(v)) }"), repo);
     }

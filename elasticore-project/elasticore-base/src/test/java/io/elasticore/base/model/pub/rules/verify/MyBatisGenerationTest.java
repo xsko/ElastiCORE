@@ -1526,7 +1526,7 @@ public class MyBatisGenerationTest {
         assertTrue(repo.contains("    companion object {"), repo);
         assertTrue(repo.contains("        @JvmStatic\n        fun orderBy(sort: Sort?): String? {"), repo);
         assertTrue(repo.contains("m[\"customer.name\"] = \"j1.name\""), repo);
-        assertTrue(repo.contains("!search.orderNo.isNullOrBlank()"), repo);
+        assertTrue(repo.contains("io.elasticore.springboot3.mapper.Words.hasText(search.orderNo)"), repo);
         assertTrue(repo.contains("search.amountFrom != null"), repo);
         assertFalse(repo.contains("default "), repo);
 

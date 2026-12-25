@@ -39,12 +39,30 @@ public final class Words {
 
     private Words() {}
 
-    /** The words of a text: split on white space (the ideographic space too), each once, the first five. */
+    /**
+     * Whether a text of a request says anything: a character that is neither white space - a no-break or an ideographic
+     * space included - nor a control character. One answer for every generated search, in the WHERE clause and where an
+     * update by a search asks whether it has a condition at all: a text that is no value in one and a value in the other
+     * is a condition that matches every row.
+     */
+    public static boolean hasText(String text) {
+        return text != null && !text.chars().allMatch(Words::isBlank);
+    }
+
+    /** Every blank is one char: there is none beyond the first plane. */
+    private static boolean isBlank(int ch) {
+        return Character.isWhitespace(ch) || Character.isSpaceChar(ch) || Character.isISOControl(ch);
+    }
+
+    /**
+     * The words of a text: split on white space (the ideographic space too), each once, the first five. None for a text
+     * that says nothing ({@link #hasText}).
+     */
     public static List<String> of(String text) {
         Set<String> words = new LinkedHashSet<String>();
         if (text != null) {
             for (String word : text.trim().split("[\\s\\u3000]+", -1)) {
-                if (!word.isEmpty() && words.size() < MAX_WORDS) words.add(word);
+                if (hasText(word) && words.size() < MAX_WORDS) words.add(word);
             }
         }
         return new ArrayList<String>(words);

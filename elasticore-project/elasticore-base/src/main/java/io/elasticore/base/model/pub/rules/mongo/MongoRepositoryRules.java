@@ -680,7 +680,7 @@ public class MongoRepositoryRules implements CodeRules {
 
         private String hasValue(String v) {
             if ("in".equals(op)) return "(" + v + " != null && !" + v + ".isEmpty())";
-            if (text()) return "(" + v + " != null && !" + v + ".trim().isEmpty())";
+            if (text()) return MyBatisSearchRules.HAS_TEXT + "(" + v + ")";
             return v + " != null";
         }
 
