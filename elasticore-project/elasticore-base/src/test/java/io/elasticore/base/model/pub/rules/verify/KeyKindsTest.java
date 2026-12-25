@@ -109,6 +109,48 @@ public class KeyKindsTest {
             "      LOW: L, low",
             "");
 
+    @Test
+    @DisplayName(
+            "a key of an enumeration: each file that names it imports it, once, and the enumeration's own package does not")
+    public void anEnumKeyIsImported() throws Exception {
+        for (String mode : MODES) {
+            for (String architecture : ARCHITECTURES) {
+                for (String language : new String[] {"java", "kotlin"}) {
+                    String at = mode + " " + architecture + " " + language + "\n";
+                    try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", LEVELS)) {
+                        String level = p.file("Level");
+                        String pkg = level.substring(
+                                        level.indexOf("package ") + 8, level.indexOf("\n", level.indexOf("package ")))
+                                .replace(";", "");
+                        String[] files = "layered".equals(architecture)
+                                ? new String[] {"GradeController", "GradeRepository"}
+                                : new String[] {
+                                    "GradeController",
+                                    "GradeRepository",
+                                    "GradeRepositoryPort",
+                                    "GradeRepositoryAdapter"
+                                };
+                        for (String file : files) {
+                            String text = p.file(file);
+                            assertTrue(names(text, "Level"), at + text);
+                            assertTrue(known(text, pkg, "Level"), at + text);
+                        }
+                        assertFalse(p.file("Grade").contains("import " + pkg + ".Level"), at + p.file("Grade"));
+                        assertFalse(level.contains("import " + pkg + "."), at + level);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Whether a line of the file's body names the type. */
+    private static boolean names(String text, String type) {
+        for (String line : text.split("\n", -1)) {
+            if (!line.startsWith("import ") && line.matches(".*\\b" + type + "\\b.*")) return true;
+        }
+        return false;
+    }
+
     /** Whether the file reaches the type: its own package, a wildcard, or one import of it. */
     private static boolean known(String text, String pkg, String type) {
         int imports = 0;
@@ -118,6 +160,16 @@ public class KeyKindsTest {
             if (l.equals("import " + pkg + "." + type)) imports++;
         }
         return imports == 1;
+    }
+
+    @Test
+    @DisplayName("a model without an enum key imports none")
+    public void aStringKeyImportsNothing() throws Exception {
+        String model = LEVELS.replace("level: Level @id", "code: string(1) @id\n      level: Level");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", model)) {
+            assertFalse(p.file("GradeRepositoryPort").contains("Level"), p.file("GradeRepositoryPort"));
+            assertFalse(p.file("GradeController").contains("Level"), p.file("GradeController"));
+        }
     }
 
     /** The parameter of each generated method that takes the key, by what the file is; the path and the argument beside it. */

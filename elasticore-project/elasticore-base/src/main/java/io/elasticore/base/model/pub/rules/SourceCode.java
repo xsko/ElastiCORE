@@ -673,6 +673,9 @@ public final class SourceCode {
                     .annotateMethods(methodAnnotations)
                     .text();
         }
+        if (templateSet != TemplateSet.COMPATIBLE && templateSet.syntax() != Syntax.TYPESCRIPT) {
+            rendered = withKeyEnums(rendered);
+        }
         // A controller narrowed by @expose(methods) / @readonly keeps no import only a
         // method it left out used (issue 172). The 3.0 code only, and only narrowed:
         // every other file is written as before.
@@ -688,6 +691,31 @@ public final class SourceCode {
         return templateSet.syntax() == Syntax.KOTLIN
                 ? io.elasticore.base.model.pub.rules.lang.kotlin.KotlinKeywords.escapeQualifiedNames(rendered)
                 : rendered;
+    }
+
+    /**
+     * A key of an enumeration is a parameter in the controller, the use case, the repository, the ports and their
+     * adapter, whose skeletons import what every model has and no enumeration: the file that names it imports it.
+     */
+    private String withKeyEnums(String rendered) {
+        java.util.List<String> types = new java.util.ArrayList<String>();
+        for (FieldSpec key : entity.pkFieldsOrInherited()) {
+            String type = key.typeName();
+            if (!entity.isKnownEnum(type)) continue;
+            String pkg = io.elasticore.base.model.pub.rules.base.RuleText.componentPackage(type);
+            if (pkg == null) pkg = entity.pkg("enumeration");
+            if (pkg == null
+                    || rendered.startsWith("package " + pkg + (templateSet.syntax() == Syntax.JAVA ? ";" : "\n")))
+                continue;
+            if (java.util.regex.Pattern.compile("\\b" + type + "\\b")
+                    .matcher(rendered)
+                    .find()) types.add(pkg + "." + type);
+        }
+        return types.isEmpty()
+                ? rendered
+                : new DeclarationText(rendered, templateSet.syntax(), target)
+                        .ensureImports(types)
+                        .text();
     }
 
     private boolean unusedImportsDropped;
