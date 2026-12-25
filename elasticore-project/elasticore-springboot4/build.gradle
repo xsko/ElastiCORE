@@ -51,6 +51,8 @@ dependencies {
     testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.0.10')
 
     implementation project(':elasticore-project:elasticore-base')
+    // CheckedRun, for the shared tests; see elasticore-springboot3.
+    testImplementation files({ project(':elasticore-project:elasticore-base').sourceSets.test.output.classesDirs })
 
     api 'org.springframework:spring-context'
     api 'org.springframework:spring-beans'

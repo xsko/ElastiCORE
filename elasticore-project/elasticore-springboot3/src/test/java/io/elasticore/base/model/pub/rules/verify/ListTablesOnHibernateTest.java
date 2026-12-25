@@ -329,7 +329,7 @@ public class ListTablesOnHibernateTest {
             SourceCode.resetWarnings();
             ModelCheck.reset();
             System.setOut(new PrintStream(bytes, true, StandardCharsets.UTF_8));
-            return RulesGenRunner.run(new String[0]);
+            return CheckedRun.run();
         } finally {
             System.setOut(out);
             System.setProperties(saved);

@@ -49,6 +49,9 @@ dependencies {
     }
 
     implementation project(':elasticore-project:elasticore-base')
+    // CheckedRun: what holds for every run of the generator is asked of the builds of ListTablesOnHibernateTest as well.
+    // The classes alone: elasticore-base's junit-platform.properties and its extension are not for these tests.
+    testImplementation files({ project(':elasticore-project:elasticore-base').sourceSets.test.output.classesDirs })
 
     api 'org.springframework:spring-context'
     api 'org.springframework:spring-beans'
