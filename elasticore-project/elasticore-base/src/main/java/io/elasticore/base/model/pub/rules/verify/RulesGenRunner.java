@@ -1228,7 +1228,7 @@ public final class RulesGenRunner {
         // The bounded contexts the domains declare (config.context), checked
         // before anything is written: a type taken across a boundary nobody
         // opened is the model's problem, said once for the whole project.
-        ContextMap contextMap = ContextMap.of(loader);
+        ContextMap contextMap = ContextMap.of(loader, name -> runner.leftOut().hasDomain(name));
         for (String w : contextMap.warnings()) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
         for (String w : io.elasticore.base.model.loader.DslLocations.oneNameInTwoModules()) {
             io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);

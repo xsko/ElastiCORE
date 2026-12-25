@@ -331,8 +331,7 @@ public class LeftOutModulesTest extends ModulesProject {
                 last = line;
 
                 System.setProperty("elasticore.validate", "true");
-                // app says it uses base, which is a DSL warning in a run without core.
-                System.setProperty("elasticore.validate.strict", String.valueOf(one[1].equals("core")));
+                System.setProperty("elasticore.validate.strict", "true");
                 run(project, 0, one[1]);
                 System.clearProperty("elasticore.validate");
                 System.clearProperty("elasticore.validate.strict");
@@ -342,6 +341,22 @@ public class LeftOutModulesTest extends ModulesProject {
                 assertEquals(en.getValue(), snapshot(project).get(en.getKey()), en.getKey() + log);
             }
             assertEquals(1, migrations(project).size(), log);
+        }
+    }
+
+    /** A domain is one of the project's wherever its module is; a name that is nowhere is still said. */
+    @Test
+    public void aContextMayUseADomainOfAModuleLeftOut() throws Exception {
+        String context = "    context:\n      uses: %s\n";
+        File project = project("jpa", String.format(context, "[]"), String.format(context, "[base, bsae]"));
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM);
+        String said = "context uses %s, which is no domain of this project.";
+
+        // The first of them before core was ever generated.
+        for (String[] modules : new String[][] {{"app"}, {"core", "app"}, {"app"}}) {
+            String log = run(project, 0, modules);
+            assertFalse(log.contains(String.format(said, "base")), log);
+            assertTrue(log.contains(String.format(said, "bsae")), log);
         }
     }
 

@@ -553,6 +553,14 @@ public final class LeftOutModules {
         return false;
     }
 
+    /** Whether a module the run was not told about has a domain of this name, generated yet or not. */
+    boolean hasDomain(String name) {
+        List<Module> all = new ArrayList<Module>(modules());
+        all.addAll(never);
+        for (Module m : all) if (isCalled(m.domains, name)) return true;
+        return false;
+    }
+
     /** Whether such a file names a domain of these that is none of the others. */
     private static boolean namesDomainOf(String text, List<Domain> some, List<Domain> others) {
         Matcher m = DOMAINS.matcher(text);

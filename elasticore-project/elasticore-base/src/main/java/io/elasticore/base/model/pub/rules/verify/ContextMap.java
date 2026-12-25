@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The project's bounded contexts and what crosses between them.
@@ -123,20 +124,33 @@ public final class ContextMap {
     private final List<String> warnings = new ArrayList<String>();
     private final Map<String, String> domainNames = new LinkedHashMap<String, String>();
 
-    private ContextMap() {
+    /** Whether a domain that is not loaded is one of the project's all the same. */
+    private final Predicate<String> elsewhere;
+
+    private ContextMap(Predicate<String> elsewhere) {
+        this.elsewhere = elsewhere;
     }
 
     /** The map of the loaded blueprint: its contexts, what crosses, and what must not. */
     public static ContextMap of(BlueprintLoader loader) {
+        return of(loader, name -> false);
+    }
+
+    /**
+     * The same of a run that was told of some of the project's modules.
+     *
+     * @param elsewhere whether a domain is in one of the others
+     */
+    static ContextMap of(BlueprintLoader loader, Predicate<String> elsewhere) {
         Map<String, List<ECoreModel>> byContext = new LinkedHashMap<String, List<ECoreModel>>();
         for (String key : loader.contexts().keySet()) {
             byContext.put(loader.domainDirNameOf(key), loader.modelsOf(key));
         }
-        return of(byContext);
+        return of(byContext, elsewhere);
     }
 
-    static ContextMap of(Map<String, List<ECoreModel>> byContext) {
-        ContextMap map = new ContextMap();
+    private static ContextMap of(Map<String, List<ECoreModel>> byContext, Predicate<String> elsewhere) {
+        ContextMap map = new ContextMap(elsewhere);
 
         // Who owns each name. A name two contexts both define is left out: the
         // loader already warns of it, and either answer would be a guess.
@@ -300,7 +314,7 @@ public final class ContextMap {
     private void check() {
         for (Context c : contexts.values()) {
             for (String used : c.uses) {
-                if (!contexts.containsKey(used)) {
+                if (!contexts.containsKey(used) && !elsewhere.test(used)) {
                     warnings.add(String.format("[%s] context uses %s, which is no domain of this project.", c.name, used));
                 }
             }
