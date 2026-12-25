@@ -80,7 +80,7 @@ public class ApiErrorRules implements CodeRules, DomainArtifactContributor {
 
     private static boolean exposesAnything(DomainSpec domain) {
         for (EntitySpec e : domain.entities()) {
-            if (e.hasMeta("expose") && e.pkField() != null) return true;
+            if (e.hasMeta("expose") && e.served()) return true;
         }
         return false;
     }

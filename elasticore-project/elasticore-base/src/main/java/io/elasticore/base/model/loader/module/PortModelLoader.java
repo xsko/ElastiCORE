@@ -18,8 +18,8 @@ import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.MapWrapper;
 import io.elasticore.base.util.PrimitiveTypeUtil;
 import io.elasticore.base.util.StringUtils;
-import net.sf.jsqlparser.expression.Expression;
-import net.sf.jsqlparser.statement.select.*;
+import io.elasticore.shaded.jsqlparser.expression.Expression;
+import io.elasticore.shaded.jsqlparser.statement.select.*;
 
 import java.io.File;
 import java.util.*;

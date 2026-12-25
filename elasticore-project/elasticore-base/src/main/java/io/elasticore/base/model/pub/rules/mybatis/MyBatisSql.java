@@ -44,7 +44,8 @@ public final class MyBatisSql {
      * The fields whose columns lie in the entity's row: those of the @abstract
      * class it extends (@extend, a mapped superclass - audit columns, say),
      * and that one's in turn, then its own. A field it declares again under
-     * the same name replaces the inherited one.
+     * the same name replaces the inherited one. A value object has those of
+     * the value object it extends, too.
      *
      * The parent is the entity's related spec of that name, which the runner
      * hands over; without it only the entity's own fields are known.
@@ -62,12 +63,17 @@ public final class MyBatisSql {
         return out;
     }
 
-    /** The @abstract class the entity extends, when the run knows it; null for none or a concrete one. */
+    /**
+     * The class whose fields the entity takes over, when the run knows it: the @abstract one it extends, or the value
+     * object a value object does. Null for none or a concrete one.
+     */
     public static EntitySpec abstractParent(EntitySpec e) {
         String name = e.parentName();
         if (name == null || name.trim().isEmpty() || name.trim().equals(e.getName())) return null;
         EntitySpec parent = e.related(name.trim());
-        return parent != null && parent.isMappedSuperclass() ? parent : null;
+        if (parent == null) return null;
+        boolean value = e.hasMeta("embeddable") && parent.hasMeta("embeddable");
+        return parent.isMappedSuperclass() || value ? parent : null;
     }
 
     /** The table, with its schema when the entity names one. */
@@ -236,7 +242,8 @@ public final class MyBatisSql {
     }
 
     /**
-     * The columns of an embedded value, in the order its type declares them:
+     * The columns of an embedded value, in the order its type declares them,
+     * those it inherits first (fields):
      * each field's own column, as JPA maps an @Embedded, or prefix_field where
      * the relation says @embedded(prefix) - the @AttributeOverrides the JPA
      * code writes for it. Empty when the type is not known to the run.
@@ -246,7 +253,7 @@ public final class MyBatisSql {
         EntitySpec type = e.related(f.coreItemType());
         if (type == null) return out;
         String prefix = f.dslValueAny("embedded.prefix", "embedded");
-        for (FieldSpec p : type.fields()) {
+        for (FieldSpec p : fields(type)) {
             if (p.hasDsl("formula") || p.hasDsl("transient")) continue;
             String column = prefix != null && !prefix.isEmpty()
                     ? springName(prefix + "_" + p.raw().getEmbeddedColumn())
@@ -264,7 +271,14 @@ public final class MyBatisSql {
             out.add(f.name() + ": the embedded type " + f.coreItemType() + " is not one the run knows");
             return out;
         }
-        for (FieldSpec p : type.fields()) {
+        for (EntitySpec at = type; at != null; at = abstractParent(at)) {
+            String parent = at.parentName() == null ? "" : at.parentName().trim();
+            if (parent.isEmpty() || at.related(parent) == null || abstractParent(at) != null) continue;
+            // What it inherits would be stored nowhere. (A class written by hand is no entity of the run.)
+            out.add(f.name() + ": " + at.getName() + " extends " + parent
+                    + ", which is no value object (@embeddable) and not @abstract");
+        }
+        for (FieldSpec p : fields(type)) {
             if (p.hasDsl("formula") || p.hasDsl("transient")) continue;
             if (p.isList() || isEmbedded(e, p) || p.isEntityRef()) {
                 out.add(f.name() + "." + p.name() + ": an embedded value holds only values");
@@ -366,7 +380,9 @@ public final class MyBatisSql {
         FieldSpec pk = e.pkField();
         for (FieldSpec f : fields(e)) {
             if (f == pk || !updatable(f)) continue;
-            if (isValue(e, f) || isEmbedded(e, f) || isToOne(e, f)) return true;
+            if (isValue(e, f) || isToOne(e, f)) return true;
+            if (!isEmbedded(e, f)) continue;
+            for (Part p : parts(e, f)) if (updatable(p.field)) return true;
         }
         return false;
     }

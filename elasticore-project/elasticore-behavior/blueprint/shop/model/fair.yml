@@ -1,0 +1,27 @@
+entity:
+  Spot:
+    meta: entity @embeddable @dto -- a value object another one extends
+    fields:
+      spotNo: string(10)!
+      fee:    money(10.3)
+      rate:   decimal(12.5)
+
+  Site:
+    meta: entity @embeddable @dto @extend(Spot) -- has the fields of a spot too
+    fields:
+      city: string(50)
+      open: boolean @default(true)
+
+  Venue:
+    meta: entity @abstract -- a value declared in a parent
+    fields:
+      yard: Site @embedded(yard)
+
+  Fair:
+    meta: entity @root @editable @expose(20) @extend(Venue) -- the value as it is, behind a prefix, inherited, and its parent by itself
+    fields:
+      fairId: long @id @sequence
+      name:   string(50)!
+      gate:   Site @Embedded
+      hall:   Site @embedded(hall)
+      kiosk:  Spot @embedded(kiosk)

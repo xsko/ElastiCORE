@@ -204,6 +204,12 @@ User:
 A parent that is no Entity or DTO of any domain is a DSL warning (`unresolved @extend parent 'X' - no matching Entity or DTO found in any domain`, which `elcoreValidate -Pstrict` fails on), not an error:
 a class you wrote by hand can be the parent on purpose. Name it by its full class name (`com.acme.support.BaseRecord`), which is not looked up - by its simple name it warns. A parent of another domain (a shared `@abstract` base in `common`) is named simply, `@extend(AuditEntity)`, and imported from its domain, in every mode, language and architecture the 3.0 code writes. It stays in that domain, and no other domain keeps a copy of it: a type name is unique across all domains (a name two domains declare is a DSL warning - rename one). Written with its domain, `common:AuditEntity`, as 2.x accepted, it is read the same.
 
+**A child without a key of its own** has its parent's. With `@expose`, `@service` or `@repository` it is served by that key, as in 2.x
+(JPA, since 3.1.0): `Supplier` with `@extend(Company) @expose` gets `JpaRepository<Supplier, String>`, a service and a controller at
+`/supplier/{companyId}`. For a composite key the key class is the parent's (`CompanyIdentity`). The same holds for a `@rollup` child. MyBatis
+and MongoDB read and write a row by a key of the entity's own: such a child gets none of these there, and a DSL warning names it (a child with `@repository` alone has no repository over MyBatis, and the warning that `@repository` is not written there yet names it; `@service` does not give it one). A subclass
+of an `@abstract(entity)` is served through its root (see `@abstract`).
+
 ### @embeddable
 > **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for a value object that holds another value object, a relation or a collection (stops the build)
 JPA `@Embeddable` value object. Used for addresses, coordinates and so on.
@@ -253,6 +259,38 @@ Before, an order sent without a shipping address was not saved, failing with `NU
   if the outer value is missing, the inner columns are empty as well.
 - The marks for holding it as required are `!`, `@required` and `@nn`. A value object that is always held as required (`card: Card! @Embedded`,
   `card: Card @Embedded @required`) is NOT NULL as before.
+
+**A prefix.** `hall: Site @embedded(hall)` puts `hall_` before every column of the value, so an entity can hold the same value object
+twice. A column is then named after the field (`hall_zip_code`), whatever its `@column` says; its length, precision and definition stay
+(3.1.0: under JPA they were lost where Hibernate makes the tables). The prefix does not reach into a `@formula`: one that reads a column
+of the value is a DSL warning - put it on the entity.
+
+**A value object that extends another one**, or an `@abstract` class, has its fields too - stored, prefixed and answered as its own, in JPA,
+MyBatis and MongoDB, Java and Kotlin (3.1.0: before, JPA stored none it inherits from a value object, and MyBatis none at all):
+```yaml
+Spot:
+  meta: entity @embeddable
+  fields:
+    fee: money(10.3)
+
+Site:
+  meta: entity @embeddable @extend(Spot)
+  fields:
+    city: string(50)
+
+Fair:
+  meta: entity @root @editable @expose(20)
+  fields:
+    fairId: long @id @sequence
+    hall: Site @embedded(hall)     # hall_city, hall_fee
+    kiosk: Spot @embedded(kiosk)   # kiosk_fee
+```
+Under JPA the parent (`Spot`) is written `@MappedSuperclass`, the only class JPA takes fields from; it can still be embedded by itself. In
+ddd and hexagonal Java a value object is made whole, `new Site(city, fee)` - its own fields first, then the inherited ones - and
+`site.withFee(...)` answers a `Site`. MyBatis stops the build for one that extends an entity with a table.
+
+**A value object inside a value object** (`geo: Geo @Embedded` in `Site`) is an object inside the object in the JSON, and columns of the same row behind the
+prefixes of both: `hall_lat`, and `hall_pos_lat` for `pos: Geo @embedded(pos)`. JPA and MongoDB; MyBatis stops the build.
 
 > **Note**: A value object is replaced as a whole. If you read a value object that has a `@writeonly` field that is not in the response and
 > save it back unchanged, that field comes back empty - 400 if it is required, saved as null if it is optional.
@@ -1145,7 +1183,8 @@ In an `@expose` entity, a field without `@search` gets a type-based automatic as
 - **String that no answer shows in full** -> `eq`: masked (`@Mask`), `@jsonignore`, a `@view` without the read view (with jsonview on), or taken out of the DTO
   (`--`). A pattern would tell the value one character at a time. An explicit `@search(...)` wins (3.0 code; the 2.x-compatible output keeps `auto`).
   An exact search still confirms a value someone guesses: leave a short or guessable one out of the search with `@searchBypass` (4.3).
-- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`
+- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`; one that no answer shows, as for a String above -> `eq` (3.1.0).
+  Where a screen needs its range, write `@search(between)` on the field
 - **Other types** -> `eq`
 
 The runtime logic of `auto` (the generated `setSpec` method):
@@ -2968,8 +3007,8 @@ Customer:
 - A field of a value object (`@embeddable`) is kept encrypted the same way, in every place the value is embedded
   (`buyer: Contact @Embedded`, `receiver: Contact @embedded(rcv)`): the converter or the type handler on the field, and the columns as
   long as the ciphertext - 147 and 575 for a `string(20)` and a `string(100)`, `rcv_phone` and `rcv_email` too: the `@AttributeOverride`
-  of `@embedded(prefix)` names the column and, for an encrypted field, its length (a `text` field its `columnDefinition`), since an
-  override replaces the field's own `@Column` and Hibernate would make the column 255 characters. A value object has no blind index yet,
+  of `@embedded(prefix)` says what the field's own `@Column` does, that length too (a `text` field its `columnDefinition`), since an
+  override replaces it and Hibernate would make the column 255 characters. A value object has no blind index yet,
   so its field is not searched: no `phoneBidx`, no `indexEncrypted()`, and the value object's own search DTO, the TypeScript
   client's search type and the sort of what embeds it leave the field out. What the loader gives the fields of an `@dto` value
   object (`autosearch`) is no search: no index, no error. A search the model writes on it (`@s(eq)`, `@search`, ...) stops the build.

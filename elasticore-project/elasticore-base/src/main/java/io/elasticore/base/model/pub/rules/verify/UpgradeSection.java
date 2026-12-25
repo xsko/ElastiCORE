@@ -306,13 +306,8 @@ final class UpgradeSection {
      */
     static String searchDtoChange(String key, String base, String generated) {
         if (base == null || generated == null || !isSearchDto(key)) return null;
-        boolean kotlin = key.endsWith(".kt");
-        Set<String> before = properties(base, kotlin);
-        Set<String> after = properties(generated, kotlin);
-        List<String> gained = new ArrayList<String>();
-        for (String p : after) if (!before.contains(p)) gained.add("`" + p + "`");
-        List<String> lost = new ArrayList<String>();
-        for (String p : before) if (!after.contains(p)) lost.add("`" + p + "`");
+        List<String> gained = missing(key, generated, base);
+        List<String> lost = missing(key, base, generated);
         if (gained.isEmpty() && lost.isEmpty()) return null;
         StringBuilder b = new StringBuilder();
         if (!gained.isEmpty()) b.append("gains ").append(String.join(", ", gained));
@@ -323,6 +318,26 @@ final class UpgradeSection {
                     .append(" (a request that still sends it is not refused:" + " the property is ignored)");
         }
         return b.toString();
+    }
+
+    /** The properties of the search DTO {@code from} that {@code in} does not have, each between backticks. */
+    private static List<String> missing(String key, String from, String in) {
+        boolean kotlin = key.endsWith(".kt");
+        Set<String> there = properties(in, kotlin);
+        List<String> out = new ArrayList<String>();
+        for (String p : properties(from, kotlin)) if (!there.contains(p)) out.add("`" + p + "`");
+        return out;
+    }
+
+    /** What the build that takes a property off a search DTO says of it, or null: no request is refused for it. */
+    static String lostFromSearch(String key, String base, String generated) {
+        if (base == null || generated == null || !isSearchDto(key)) return null;
+        List<String> lost = missing(key, base, generated);
+        return lost.isEmpty()
+                ? null
+                : "the search DTO " + key + " no longer has " + String.join(", ", lost) + ". A request that still sends"
+                        + " one is not refused: the property is ignored, and the search finds more. Change the screens"
+                        + " that send it.";
     }
 
     // ---- the clean and plain methods

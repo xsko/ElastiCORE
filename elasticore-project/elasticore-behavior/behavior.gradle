@@ -28,6 +28,10 @@ def models = [file("$shared/blueprint")]
 if (store != 'mybatis' || elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-one-row")
 // blueprint-encrypt/ is the other: MongoDB keeps no column encrypted.
 if (store != 'mongo') models << file("$shared/blueprint-encrypt")
+// blueprint-nested-values/ is the third: MyBatis keeps no value object inside a value object.
+if (store != 'mybatis') models << file("$shared/blueprint-nested-values")
+// blueprint-native-query/ is SQL, which MongoDB does not run.
+if (store != 'mongo') models << file("$shared/blueprint-native-query")
 models.each { model ->
 	fileTree(model).each { f ->
 		def target = file("src/main/resources/blueprint/${model.toPath().relativize(f.toPath())}")

@@ -46,6 +46,8 @@ public class NamingDictionaryTest {
         assertEquals(Arrays.asList("total", "vat", "amount"), NamingDictionary.words("totalVATAmount"));
         assertEquals(Arrays.asList("address1", "text"), NamingDictionary.words("address1Text"));
         assertEquals(Arrays.asList("bill", "to"), NamingDictionary.words("bill_to"));
+        // A letter without a case ends before a capital, as a small one does.
+        assertEquals(Arrays.asList("고객", "no"), NamingDictionary.words("고객No"));
     }
 
     @Test

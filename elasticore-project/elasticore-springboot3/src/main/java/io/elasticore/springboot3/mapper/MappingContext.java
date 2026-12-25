@@ -225,6 +225,16 @@ public class MappingContext {
         return new MappingContext(this.remainDepth-1, from,to,fieldName,checker);
     }
 
+    /**
+     * The context an embedded value of the row is mapped with: its child has the depth of this one. A value
+     * ({@code @embeddable}) is kept in the columns of its row, so it ends no nesting - counted as a row, a value inside
+     * a value was left out of the answer, and stored by no create.
+     *
+     * @return a MappingContext for the mapping of a value
+     */
+    public MappingContext forValue() {
+        return new MappingContext(this.remainDepth + 1, from, to, fieldName, checker);
+    }
 
     // ==================== Thread-Local Field Exclusion ====================
 

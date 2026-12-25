@@ -599,7 +599,7 @@ public class ServiceAccessRules implements CodeRules {
                             e.metaValue("owner") == null ? "" : " (@owner(" + e.metaValue("owner") + "))",
                             ownerThroughReference(e)));
         }
-        FieldSpec pk = e.pkField();
+        FieldSpec pk = e.servedKeyField();
         boolean ownerIsKey = owner != null && pk != null && owner.name().equals(pk.name());
         boolean keyGenerated = pk != null && keyGenerated(pk);
         List<FieldSpec> passwords = new ArrayList<FieldSpec>();
@@ -1143,7 +1143,7 @@ public class ServiceAccessRules implements CodeRules {
      */
     private void me(EntitySpec e, SourceCode c, boolean kt) {
         if (!signsIn(e)) return;
-        String keyType = idType(e.pkFields().get(0).typeName());
+        String keyType = idType(e.servedKey().get(0).typeName());
         String entity = e.getName();
         String dto = entity + "DTO";
         String repo = orDefault(c.varValue("cmdRef"), "repository");
@@ -1287,7 +1287,7 @@ public class ServiceAccessRules implements CodeRules {
      * is never handed out twice, so only a key the request names is asked.
      */
     static boolean keyReusable(EntitySpec e) {
-        if (e.pkFields().size() != 1 || keyGenerated(e.pkFields().get(0))) return false;
+        if (e.servedKey().size() != 1 || keyGenerated(e.servedKey().get(0))) return false;
         return !ownerOrAdminOnly(e, level(e, "delete"));
     }
 
@@ -1310,12 +1310,12 @@ public class ServiceAccessRules implements CodeRules {
     static String whyNoSignIn(EntitySpec e) {
         if (!e.hasMeta("signin")) return null;
         if (loginField(e) == null) return "it needs one field marked @login and exactly one marked @password";
-        if (e.pkFields().size() != 1 || idType(e.pkFields().get(0).typeName()) == null)
+        if (e.servedKey().size() != 1 || idType(e.servedKey().get(0).typeName()) == null)
             return "its key must be one long, int, string or UUID field - the session holds it";
         if (!e.hasMeta("expose")) return "it is not @expose - there is no controller to put them on";
         if (!credentialsGuarded(e)) return whoMayChangeCredentials(e);
         if (keyReusable(e)) {
-            String key = e.pkFields().get(0).name();
+            String key = e.servedKey().get(0).name();
             return "delete is " + level(e, "delete") + " and its key " + key + " is one the request chooses, so"
                     + " whoever deletes a row may sign up again under its " + key + " and own every row that was"
                     + " its owner's. Let only the row's own user or the administrator delete it: delete=owner with"
@@ -1359,7 +1359,9 @@ public class ServiceAccessRules implements CodeRules {
 
     private static boolean ownerIsTheKey(EntitySpec e) {
         FieldSpec owner = ownerField(e);
-        return owner != null && e.pkFields().size() == 1 && owner.name().equals(e.pkFields().get(0).name());
+        return owner != null
+                && e.servedKey().size() == 1
+                && owner.name().equals(e.servedKey().get(0).name());
     }
 
     private static String whoMayChangeCredentials(EntitySpec e) {
@@ -1368,7 +1370,7 @@ public class ServiceAccessRules implements CodeRules {
         Map<String, String> levels = levels(e, false);
         String source = declared == null || declared.trim().isEmpty() ? " (it has no @access)"
                 : levels.containsKey("update") ? "" : levels.containsKey("*") ? " (from *=" + level + ")" : "";
-        String key = e.pkFields().get(0).name();
+        String key = e.servedKey().get(0).name();
         String password = "password";
         for (FieldSpec f : e.fields()) {
             if (f.hasDsl("password")) password = f.name();
@@ -1396,7 +1398,9 @@ public class ServiceAccessRules implements CodeRules {
 
     /** Whether the service has me(): an entity that signs in (@login, @password) with one key of a type a session holds. */
     public static boolean hasMe(EntitySpec e) {
-        return loginField(e) != null && e.pkFields().size() == 1 && idType(e.pkFields().get(0).typeName()) != null;
+        return loginField(e) != null
+                && e.servedKey().size() == 1
+                && idType(e.servedKey().get(0).typeName()) != null;
     }
 
     /**
@@ -1471,7 +1475,7 @@ public class ServiceAccessRules implements CodeRules {
                             + " sign-in puts no role in the session. Keep the field in the DTO - only an administrator"
                             + " writes it (@access(admin)).");
         }
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         if ("String".equals(idType(pk.typeName())) && !keyGenerated(pk)) {
             warnSignIn(e, "its key " + pk.name() + " is a string the request gives: a row keyed 'me' is answered by"
                     + " GET /me (whoever is signed in), not by GET /{" + pk.name() + "}. Refuse 'me' in beforeSave, or"
@@ -1614,7 +1618,7 @@ public class ServiceAccessRules implements CodeRules {
         }
         if (f == null) return false;
         if (f.hasDsl("unique") && !"false".equals(f.dslValue("unique"))) return true;
-        if (e.pkFields().size() == 1 && e.pkFields().get(0).name().equals(login)) return true;
+        if (e.servedKey().size() == 1 && e.servedKey().get(0).name().equals(login)) return true;
         for (EntitySpec.IndexSpec idx : e.indexes()) {
             if (!"true".equalsIgnoreCase(trim(idx.unique())) || idx.columnList() == null) continue;
             String column = idx.columnList().trim();
@@ -1655,7 +1659,7 @@ public class ServiceAccessRules implements CodeRules {
         for (FieldSpec f : e.fields()) {
             if (f.hasDsl("password")) password = f.name();
         }
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         String role = signedInRole(e, kt);
         String roles = role == null ? "" : ", " + role;
         String body = entity + "SignIn";
@@ -1969,7 +1973,7 @@ public class ServiceAccessRules implements CodeRules {
      */
     public static boolean createNeedsSignIn(EntitySpec e) {
         FieldSpec owner = comparedOwner(e);
-        FieldSpec pk = e.pkField();
+        FieldSpec pk = e.servedKeyField();
         return owner != null && pk != null && owner.name().equals(pk.name()) && !keyGenerated(pk);
     }
 

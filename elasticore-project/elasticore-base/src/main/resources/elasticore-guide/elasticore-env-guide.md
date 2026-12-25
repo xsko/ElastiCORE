@@ -1944,7 +1944,7 @@ V..183010__add_order_remark.sql                    one, and no memo in it
 | `schema-state.json` cannot be read (merge conflict markers) | Two branches each wrote migrations. Keep both sets of migrations, take the later one's state, and build again |
 | You put back a DB that you had removed from `databases` | Bring that DB folder's history up to the current model by hand, then add that DB to `databases` in the state file |
 | A file with this build's version (`V{timestamp}__`) already exists | Build again (the timestamp changes) |
-| A naming dictionary gives the tables of the history other names (section 9-3) | Rename them in a migration of your own, delete `schema-state.json`, build once with `-PddlBaseline` |
+| A naming dictionary gives the tables of the history other names, or is taken out (section 9-3) | Rename them in a migration of your own, delete `schema-state.json`, build once with `-PddlBaseline` |
 
 For a DB removed from `databases`, only a warning appears, and that DB's migrations stop there.
 
@@ -2142,7 +2142,8 @@ defaults:                  # what a name that ends in no class word gets from it
   word before it: `address1` is `ADDR1` where `address` is `ADDR`, unless `address1` has an entry of its own.
 - **Everything reads the same names**: the JPA annotations or `orm.xml`, the mapper XML, the DDL and migrations, `schema.yml`, the diagrams
   and the semantic model. Also named: the prefix of `@embedded(ship)`, and the table of a `@ManyToMany` or a list of
-  codes (the owner's table, then the field). The outbox and the tables of Envers keep their own names.
+  codes (the owner's table, then the field). An audit table is named after its table (`pl_quot_aud`). The outbox and `revinfo` keep their own names, and so does
+  the table of a collection declared in an `@abstract` class or a `@rollup` entity: a DSL warning says so.
 - **`@table` and `@column` win.** An `@Index` names the fields (`columnList="phoneNumber"`) or the columns as they are without a
   dictionary (`phone_number`). SQL you write yourself (`@formula`, a native query) has to use the names of the database.
 - **`unknownWord`**: `fail` stops the build and lists every field with its missing words in one run. With `warn` such a name stays whole,
@@ -2150,6 +2151,8 @@ defaults:                  # what a name that ends in no class word gets from it
 - **The build also stops** when a class word is not for the field's type (`inceptionDate: string(8)`; a warning under `warn` and
   `snake`), when two fields become one column or two entities one table - it names both - and when a name is longer than a database of
   `ddl.databases` takes (PostgreSQL 63, Oracle and SQL Server 128, H2 256; without `ddl.databases`, PostgreSQL's 63).
+- **Columns that meet in one table** count too: a parent's and its `@rollup` entity's, and those of two such entities unless both fields
+  have the same name in the model. So do the discriminator (`dtype`), and `rev` and `revtype` in the audit table of an `@audited` entity.
 - **`letterCase = 'upper'`** writes every table and column in upper case, those of `@table` and `@column` too. The names are not quoted,
   so to the database it is the same table; only what a DBA reads changes.
 
@@ -2158,8 +2161,9 @@ defaults:                  # what a name that ends in no class word gets from it
 - With `ddl { migration = 'flyway' }` the build stops, lists each old and new name, and writes no migration: one would create every table
   again, empty, beside the one with the rows. (1) Write a migration that renames them (`ALTER TABLE ... RENAME ...`) in
   `db/migration/{db}/` of each DB, the sequences of `@sequence(SEQUENCE)` keys (`{table}_seq`) too. (2) Delete `schema-state.json`. (3) Build once
-  with `-PddlBaseline`. The next change of the model is a migration as before. A dictionary entry changed later is not
-  recognized: its column is added as a new one, and the old one waits for review.
+  with `-PddlBaseline`. The next change of the model is a migration as before. **An entry changed later, another `table` pattern and a
+  dictionary taken out of the build** stop it the same way: `schema-state.json` keeps what each name is without the dictionary
+  (`withoutNaming`), so a field you rename in the model is not taken for one of these.
 - With `ddl-auto: update` Hibernate would create the new tables empty beside the old: rename them first.
 
 ---

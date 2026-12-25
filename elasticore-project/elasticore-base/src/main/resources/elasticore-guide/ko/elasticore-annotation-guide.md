@@ -204,6 +204,12 @@ User:
 어느 도메인의 Entity 나 DTO 도 아닌 부모는 오류가 아니라 DSL 경고입니다 (`unresolved @extend parent 'X' - no matching Entity or DTO found in any domain`, `elcoreValidate -Pstrict` 는 이것으로 실패):
 직접 작성한 클래스를 일부러 부모로 둘 수 있습니다. 전체 클래스 이름(`com.acme.support.BaseRecord`)으로 적으세요 - 찾아보지 않습니다. 단순 이름이면 경고합니다. 다른 도메인의 부모(`common` 의 공통 `@abstract` 기반 클래스)는 단순 이름 `@extend(AuditEntity)` 로 적고, 그 도메인에서 import 됩니다 - 3.0 코드가 쓰는 모든 모드, 언어, 아키텍처에서. 부모는 자기 도메인에 그대로 있고 다른 도메인은 복사본을 두지 않습니다: 타입 이름은 모든 도메인에서 하나뿐입니다 (두 도메인이 같은 이름을 선언하면 DSL 경고 - 하나의 이름을 바꾸세요). 2.x 처럼 도메인을 붙여 `common:AuditEntity` 로 적어도 같게 읽습니다.
 
+**자기 키가 없는 자식**은 부모의 키를 씁니다. `@expose`, `@service`, `@repository` 를 붙이면 2.x 처럼 그 키로 서비스합니다
+(JPA, 3.1.0 부터): `@extend(Company) @expose` 를 붙인 `Supplier` 에는 `JpaRepository<Supplier, String>`, 서비스와
+`/supplier/{companyId}` 컨트롤러가 생깁니다. 복합 키이면 키 클래스는 부모의 것(`CompanyIdentity`)입니다. `@rollup` 자식도 같습니다. MyBatis 와
+MongoDB 는 엔티티 자신의 키로 행을 읽고 쓰므로 이런 자식에는 아무것도 만들지 않고, DSL 경고로 그 이름을 알립니다 (`@repository` 만 붙인 자식은 MyBatis 에서 저장소가 없고, `@repository` 를 아직 쓰지 않는다는 경고가 알립니다. `@service` 를 붙여도 저장소는 생기지 않습니다).
+`@abstract(entity)` 의 하위 클래스는 루트를 통해 서비스합니다 (`@abstract` 참고).
+
 ### @embeddable
 > **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 다른 값 객체, 관계 또는 컬렉션을 담은 값 객체 (빌드 중단)
 JPA `@Embeddable` 값 객체. 주소, 좌표 등에 사용.
@@ -253,6 +259,38 @@ DTO 와 embeddable 자신의 DTO 도 그렇게 담습니다. `@dto` 가 없으�
   바깥 값이 없으면 안쪽 컬럼도 비기 때문입니다.
 - 필수로 담는 표시는 `!`, `@required`, `@nn` 입니다. 늘 필수로만 담는 값 객체(`card: Card! @Embedded`,
   `card: Card @Embedded @required`)는 지금처럼 NOT NULL 입니다.
+
+**접두어.** `hall: Site @embedded(hall)` 은 값의 모든 컬럼 앞에 `hall_` 을 붙입니다. 그래서 한 엔티티가 같은 값 객체를 두 번
+가질 수 있습니다. 이때 컬럼 이름은 `@column` 과 상관없이 필드 이름을 따릅니다(`hall_zip_code`). 길이, 정밀도, 컬럼 정의는 그대로입니다
+(3.1.0. 전에는 Hibernate 가 테이블을 만드는 JPA 프로젝트에서 사라졌습니다). `@formula` 안까지는 접두어가 닿지 않습니다: 값의 컬럼을
+읽는 수식은 DSL 경고가 나오므로 엔티티에 두세요.
+
+**다른 값 객체**나 `@abstract` 클래스를 **상속한 값 객체**는 물려받은 필드도 자기 필드처럼 저장하고, 접두어를 붙이고, 응답에 싣습니다. JPA,
+MyBatis, MongoDB, Java 와 Kotlin 모두 같습니다(3.1.0. 전에는 JPA 가 값 객체에서 물려받은 것을, MyBatis 가 물려받은 것 전부를 저장하지 않았습니다):
+```yaml
+Spot:
+  meta: entity @embeddable
+  fields:
+    fee: money(10.3)
+
+Site:
+  meta: entity @embeddable @extend(Spot)
+  fields:
+    city: string(50)
+
+Fair:
+  meta: entity @root @editable @expose(20)
+  fields:
+    fairId: long @id @sequence
+    hall: Site @embedded(hall)     # hall_city, hall_fee
+    kiosk: Spot @embedded(kiosk)   # kiosk_fee
+```
+JPA 에서 부모(`Spot`)는 `@MappedSuperclass` 로 생성됩니다. JPA 는 그런 클래스에서만 필드를 물려받습니다. 부모만 따로 담는 것도 그대로 됩니다.
+ddd·hexagonal Java 에서는 값 객체를 한 번에 만듭니다: `new Site(city, fee)` - 자기 필드가 먼저, 물려받은 필드가 뒤입니다.
+`site.withFee(...)` 는 `Site` 를 돌려줍니다. 테이블이 있는 엔티티를 상속한 값 객체는 MyBatis 에서 빌드가 멈춥니다.
+
+**값 객체 안의 값 객체**(`Site` 의 `geo: Geo @Embedded`)는 JSON 에서는 객체 안의 객체이고, 테이블에서는 같은 행의 컬럼입니다. 두 접두어가
+모두 붙습니다: `hall_lat`, 그리고 `pos: Geo @embedded(pos)` 는 `hall_pos_lat`. JPA 와 MongoDB 에서 되고, MyBatis 는 빌드가 멈춥니다.
 
 > **주의**: 값 객체는 통째로 교체됩니다. 응답에 없는 `@writeonly` 필드를 가진 값 객체를 읽어서
 > 그대로 다시 저장하면 그 필드는 비어서 옵니다 - 필수면 400, 선택이면 null 로 저장됩니다.
@@ -1145,7 +1183,8 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
 - **어느 응답도 온전히 보여 주지 않는 String** -> `eq`: 가려서 쓰는 값(`@Mask`), `@jsonignore`, 읽기 뷰가 없는 `@view`(jsonview 를 켰을 때), DTO 에서 뺀 필드
   (`--`). 패턴으로 검색하면 값을 한 글자씩 알아낼 수 있기 때문입니다. `@search(...)` 를 직접 쓰면 그것을 따릅니다 (3.0 코드. 2.x 호환 출력은 `auto` 그대로).
   일치 검색으로도 추측한 값이 맞는지는 확인할 수 있습니다. 짧거나 추측하기 쉬운 값은 `@searchBypass`(4.3)로 검색에서 빼세요.
-- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`
+- **LocalDate / LocalDateTime / DATE / DATETIME / LocalTime** -> `between`. 위의 String 처럼 어느 응답도 보여 주지 않는 것은 `eq` 입니다(3.1.0).
+  화면에 기간 검색이 필요하면 필드에 `@search(between)` 을 직접 씁니다
 - **기타 타입** -> `eq`
 
 `auto`의 런타임 로직 (생성되는 `setSpec` 메서드):
@@ -2968,7 +3007,7 @@ Customer:
 - 값 객체(`@embeddable`)의 필드도 같은 방식으로, 값이 박히는 자리마다 암호화해 저장합니다
   (`buyer: Contact @Embedded`, `receiver: Contact @embedded(rcv)`): 필드에 컨버터나 타입 핸들러가 붙고 컬럼은 암호문만큼 깁니다 -
   `string(20)` 과 `string(100)` 은 147 과 575, `rcv_phone`, `rcv_email` 도 같습니다: `@embedded(접두어)` 의 `@AttributeOverride` 가
-  컬럼 이름과, 암호화 필드는 길이(`text` 필드는 `columnDefinition`)도 적습니다. 오버라이드는 필드 자신의 `@Column` 을 대체하므로
+  필드 자신의 `@Column` 이 말하는 것을 길이까지(`text` 필드는 `columnDefinition`) 그대로 적습니다. 오버라이드가 그것을 대체하므로
   적지 않으면 Hibernate 가 컬럼을 255자로 만듭니다. 값 객체에는 아직 블라인드 인덱스가 없어 그 필드는 검색하지 않습니다:
   `phoneBidx` 도 `indexEncrypted()` 도 없고, 값 객체 자신의 검색 DTO, TypeScript 클라이언트의 검색 타입, 그것을 담은
   엔티티의 정렬이 그 필드를 뺍니다. 로더가 `@dto` 값 객체의 필드에 붙이는 것(`autosearch`)은 검색이 아닙니다:

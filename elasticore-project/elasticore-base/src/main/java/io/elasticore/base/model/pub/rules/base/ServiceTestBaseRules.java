@@ -134,10 +134,7 @@ public class ServiceTestBaseRules implements CodeRules {
      * them individually.
      */
     private void key(SourceCode c, EntitySpec e) {
-        List<FieldSpec> keys = new ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
-            if (f.hasDsl("id") || f.hasDsl("pk")) keys.add(f);
-        }
+        List<FieldSpec> keys = c.compatible() ? e.pkFields() : e.servedKey();
         if (keys.isEmpty()) return;
 
         boolean composite = keys.size() > 1;

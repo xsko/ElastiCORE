@@ -4093,6 +4093,30 @@ public final class RulesGenRunner {
     }
 
     /**
+     * Over MyBatis and MongoDB an entity that has only the key it inherits is served by nothing (EntitySpec.servedKey),
+     * and is told so. MyBatis refuses one whose parent has a table of its own, and says why itself.
+     */
+    private void sayInheritedKeyNotServed(EntitySpec spec, String annotation) {
+        List<io.elasticore.base.model.pub.rules.FieldSpec> inherited = spec.pkFieldsOrInherited();
+        if (inherited.isEmpty()) return;
+        if (persistence() == RulesConfig.Persistence.MYBATIS
+                && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.unsupported(spec)
+                        .isEmpty()) return;
+        String declaring = inherited.get(0).declaringName();
+        io.elasticore.base.util.ConsoleLog.storeLog(
+                "DSL_WARN",
+                String.format(
+                        "[%s] @%s gives it no repository, service or controller over mode: %s: its key %s is %s's -"
+                                + " declare the key in %s itself, or keep this domain on JPA.",
+                        spec.getName(),
+                        annotation,
+                        persistence() == RulesConfig.Persistence.MYBATIS ? "mybatis" : "mongo",
+                        inherited.get(0).name(),
+                        declaring == null ? spec.parentName() : declaring,
+                        spec.getName()));
+    }
+
+    /**
      * The entities of a domain with a description (desc:) and no label, which nothing else says: desc: is not the
      * label, a screen's title (issue 569). One line for the domain; null when there are none.
      */
@@ -4270,7 +4294,7 @@ public final class RulesGenRunner {
         String name = entity.getIdentity().getName();
         boolean exposed = entity.getMetaInfo().hasMetaAnnotation("expose");
         boolean serviced = exposed || entity.getMetaInfo().hasMetaAnnotation("service");
-        boolean hasPk = spec.pkField() != null;
+        boolean hasPk = spec.served();
         // @repository: the repository and the helper's getter, no service and no API -
         // an entity code of the developer's reads and writes, as every keyed entity was in 2.x.
         boolean repositoryOnly = !serviced && entity.getMetaInfo().hasMetaAnnotation("repository");
@@ -4322,6 +4346,11 @@ public final class RulesGenRunner {
                 && (persistence() == RulesConfig.Persistence.MYBATIS
                         || persistence() == RulesConfig.Persistence.MONGO)) {
             relateMyBatisEarly(spec);
+            // MyBatis says its own "@repository is not written under mode: mybatis yet" for a repository-only child.
+            boolean repositoryNamed = repositoryOnly && persistence() == RulesConfig.Persistence.MONGO;
+            if ((serviced || repositoryNamed) && !hasPk && spec.abstractEntityAbove() == null) {
+                sayInheritedKeyNotServed(spec, exposed ? "expose" : serviced ? "service" : "repository");
+            }
         }
 
         // What the configured rule sets bring of their own, before the
@@ -4344,6 +4373,12 @@ public final class RulesGenRunner {
             }
             // The shape of a value object the server's DTOs carry inline.
             if (entity.getMetaInfo().hasMetaAnnotation("embeddable") && SpecFactory.valueObjectsInDto()) {
+                // One interface with every value, those it inherits after its own, as its JSON has them.
+                java.util.Set<String> own = new java.util.HashSet<String>();
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) own.add(f.name());
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.allFields()) {
+                    if (own.add(f.name())) spec.addField(f.raw());
+                }
                 emit(spec, "valueObject", target("", name), "jpa-dto-file-ts");
             }
             return;
@@ -4467,8 +4502,6 @@ public final class RulesGenRunner {
         // 2.x finds the key of a child without one of its own in its parent
         // (Entity.getPkField) - an @extend child, or a @rollup child of its target -
         // and writes such a child a repository and serves it by that key (issue 475).
-        // The 3.0 code writes none above; serving the child by its inherited key
-        // comes in a change of its own.
         generateCompatibleArtifacts(
                 spec, entity, model, name, !spec.pkFieldsOrInherited().isEmpty());
     }
@@ -6795,9 +6828,17 @@ public final class RulesGenRunner {
     /** Search DTOs whose properties differ from the merge base 3.x wrote, by cache key (issue 406). */
     private final Map<String, String> searchDtoChanges = new java.util.TreeMap<String, String>();
 
-    /** A search DTO the migration check would write: what it gains and loses against the base. */
+    /**
+     * A search DTO against the merge base: the migration check lists what it gains and loses, and the build that takes a
+     * property away says so - the next one has the new base and says nothing.
+     */
     private void noteSearchDto(String key, String base, String generated) {
         try {
+            if (preview == null) {
+                String lost = UpgradeSection.lostFromSearch(key, base, generated);
+                if (lost != null) io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] " + lost);
+                return;
+            }
             String change = UpgradeSection.searchDtoChange(key, base, generated);
             if (change != null) searchDtoChanges.put(key, change);
         } catch (RuntimeException | StackOverflowError e) {
@@ -8176,7 +8217,7 @@ public final class RulesGenRunner {
         String generated = content.replace("\r\n", "\n");
         boolean skeleton = owned(generated);
         String base = cache.get(key);
-        if (preview != null && upgradeBases == null && cache.existed()) noteSearchDto(key, base, generated);
+        if (upgradeBases == null && cache.existed()) noteSearchDto(key, base, generated);
         String disk = null;
         if (file.isFile()) {
             disk = readLf(file);

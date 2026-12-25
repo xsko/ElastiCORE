@@ -7,6 +7,11 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 Third-party content
 -------------------
 
+The elasticore-base jar holds the classes of JSqlParser 4.0
+(https://github.com/JSQLParser/JSqlParser), Copyright (C) 2004 - 2019
+JSQLParser, used under the Apache License, Version 2.0. They were changed in one
+way: the package net.sf.jsqlparser is io.elasticore.shaded.jsqlparser.
+
 The pet store sample's images and catalog text are NOT under the Apache License:
 
   elasticore-project/elasticore-sample-petstore/src/main/resources/static/images/

@@ -99,6 +99,36 @@ refuses every new row until it is dropped or made nullable. A client that linked
 the owning side's key instead. **The 3.0 behaviour:** none in the 3.0 code (the 2.x-compatible output, `output = 'v2'`,
 keeps both columns). A `mappedBy` that names no to-one field back is a DSL warning, and that field keeps its column.
 
+### Value objects: inherited fields and prefixed columns
+
+**Who:** a value object (`@embeddable`) that extends another one or an `@abstract` class, one inside another under `@embedded(prefix)`, and
+JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **What you see:**
+- *Inherited fields are stored.* 3.0 stored none under MyBatis, and under JPA none that come from a value object: no column, `null` in
+  every answer. Now each embedding has their columns (`hall_fee`). The next migration adds them, empty; what was sent before is lost.
+- *An extended value object is `@MappedSuperclass`.* An entity that embeds the parent (`spot: Spot @Embedded`) under Hibernate 6.6 or later
+  (Spring Boot 3.4) had the child's columns and `spot_dtype NOT NULL`, which nothing fills any more: drop them before you deploy, or
+  every insert fails. Only where Hibernate made the table; the project DDL never had them.
+- *Names under a prefix.* Fields from an `@abstract` class and those of a value object inside were stored without the outer prefix. They get
+  it: `memo` is `home_memo`, `lat` is `home_lat`. `ddl-auto: update` makes the new column and leaves the old one with its values.
+- *The override says the whole column.* `@AttributeOverride(name = "fee", column = @Column(name = "hall_fee", precision = 10, scale = 3))`: 3.0
+  named it only, so Hibernate made a `decimal(12.5)` `numeric(38,2)`, which rounds, a `string(500)` 255 characters and a `text` a short one.
+  The project DDL and a schema of your own had them right, and nothing but the text of the class changes there.
+- *A value object inside a value object* in layered JPA is shown, and stored by a create: 3.0 stored it by an update alone. And a part
+  marked `@updatable(false)` keeps its first value under MyBatis and behind a prefix too.
+- *A value object with `@dto` in ddd and hexagonal Java* compiles: the mapper makes it with its constructor. One that also refers to an
+  entity stops the build.
+**What to do:** where Hibernate made the tables, `ddl-auto: update` widens no column and renames none. Do it yourself before the new version
+starts (PostgreSQL shown). Values already rounded to two decimals are lost.
+
+```sql
+ALTER TABLE fair ALTER COLUMN hall_fee TYPE numeric(10,3);     -- decimal and money of more than two decimals
+ALTER TABLE fair ALTER COLUMN hall_note TYPE varchar(500);     -- string longer than 255, and text
+ALTER TABLE store RENAME COLUMN memo TO home_memo;             -- a name that gets its prefix
+ALTER TABLE stop DROP COLUMN spot_dtype;                       -- and the columns of the child it had
+```
+
+**The 3.0 behaviour:** no setting. `output = 'v2'` writes what 2.x writes.
+
 ### Layered states: commands and read-only fields
 
 **Who:** a layered entity (JPA, MyBatis or MongoDB; Java or Kotlin) with `states:` and a service (`@expose` or `@service`)
@@ -154,6 +184,11 @@ own. A request that still sends a lost property is not refused: the property is 
 keep a parent's field out, mark it `@searchBypass` on the parent (it then leaves every search DTO of the entities that
 extend that parent, `@expose` ones too). The check lists each search DTO whose properties differ from
 `.elasticore/generated-base.zip`.
+
+**Who:** a project with an `@expose` entity whose DTOs leave out a date (`--`, `@jsonignore`, or not in the DTO at all), or a field a search sorts by.
+**What you see:** the search DTO has `birth` where it had `birthFrom` and `birthTo`, and a sort by a field taken out with `--` answers 400 `no-such-property`.
+The build that changes a search DTO names the properties that are gone. **What to do:** where a screen searches by the range, write `birth: date @search(between)` on
+the entity; where it sorts by the field, show it in the DTO.
 
 ### Kotlin search DTOs declare what the Java ones declare
 
@@ -253,12 +288,23 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   caller that sent an earlier `To` to make up for them stops doing that.
 - `./gradlew elcore` (the same releases) generates the code the build does, where it was the 2.x generator in every project. An
   `elcore` task written by hand stops at a project's 3.0 code and says so: use the plugin's.
+- Native queries over JPA (`nativeQuery: true` in `repository:`, or your own `@Query(nativeQuery = true)`) work on every Spring
+  Boot version. An application with one did not start on 3.4 and later (`NoSuchFieldError: allowComplexParsing`, on 4.1
+  `NoSuchMethodError`), and on 3.3 the query failed when it was called: `elasticore-base` brought JSqlParser 4.0 along, and Spring
+  Data reads native queries with the one it finds. It brings none now: an `exclude` you added for that can go. Without a
+  JSqlParser, Spring Data cannot derive the count of a page of a query with `WITH` or `UNION`. Give that `@Query` a `countQuery`,
+  or add `com.github.jsqlparser:jsqlparser` in the version your Spring Data is built with (Spring Boot 3.3: 4.9, 3.5: 5.2, 4.0
+  and 4.1: 5.3). Only a page of a `UNION` query on Spring Boot 3.2 worked before and needs one of the two now.
 - DSL warnings and model check failures start with the blueprint file and line (#527), and `validate.md` lists the warnings.
   A script that looks for a line starting with `[domain]` looks behind `file.yml:12: ` - or reads `validate.json`.
 - `updateBySpecification(dto, searchDTO)` over JPA, with a search that asks for nothing, updated every row. It is refused now, as
   MyBatis and MongoDB refused it: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` Only
   code of yours calls it. Where every row is what you mean, say so: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,
   in Kotlin `updateBySpecification(dto, Specification { _, _, cb -> cb.conjunction() })`.
+- A join table whose columns an annotation of yours names (`@jpa:JoinTable(name = ..., joinColumns = ..., inverseJoinColumns = ...)`),
+  with the project DDL: the DDL had Hibernate's default names, so the database it made lacked the columns the application uses. It
+  has them now, and with `ddl { migration }` the next migration adds them. Where you added them by hand to make the application
+  start, that `ADD COLUMN` fails: take the statements for that table out of the migration, and keep `schema-state.json`.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

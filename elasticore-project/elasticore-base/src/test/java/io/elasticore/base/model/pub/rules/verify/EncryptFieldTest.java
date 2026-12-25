@@ -865,7 +865,7 @@ public class EncryptFieldTest {
                                 at + "\n" + order);
                         assertTrue(
                                 order.contains("AttributeOverride(name = \"city\", column = " + at_
-                                        + "Column(name = \"rcv_city\"))"),
+                                        + "Column(name = \"rcv_city\", length = 30))"),
                                 at + "\n" + order);
                         String mapper = found(project, "EnforumMapper" + ext);
                         assertFalse(mapper.contains("get(\"phone\")"), at + "\n" + mapper);
@@ -977,12 +977,11 @@ public class EncryptFieldTest {
     }
 
     /**
-     * Under {@code @embedded(prefix)} the column's name is all an override said, and only an encrypted field's column
-     * says more: its length, or - for a long text, as the field's own column - its definition. Every other override
-     * is written as it was, with or without an encrypted field beside it.
+     * Under {@code @embedded(prefix)} an override replaces the field's own column, so it says what that one says: an
+     * encrypted field's length is the ciphertext's, a long text's the definition, any other field's what it declares.
      */
     @Test
-    public void onlyAnEncryptedFieldsOverrideSaysMoreThanItsName() throws Exception {
+    public void anEncryptedFieldsOverrideIsAsLongAsTheCiphertext() throws Exception {
         String model = String.join(
                 "\n",
                 "entity:",
@@ -1018,26 +1017,27 @@ public class EncryptFieldTest {
                             "@AttributeOverride(name = \"memo\", column = @Column(name = \"rcv_memo\", columnDefinition = \"MEDIUMTEXT\"))"),
                     order);
             assertTrue(
-                    order.contains("@AttributeOverride(name = \"label\", column = @Column(name = \"rcv_label\"))"),
+                    order.contains(
+                            "@AttributeOverride(name = \"label\", column = @Column(name = \"rcv_label\", length = 40))"),
                     order);
             assertTrue(
-                    order.contains("@AttributeOverride(name = \"city\", column = @Column(name = \"rcv_city\"))"),
+                    order.contains(
+                            "@AttributeOverride(name = \"city\", column = @Column(name = \"rcv_city\", length = 30))"),
                     order);
             assertTrue(
-                    order.contains("@AttributeOverride(name = \"text\", column = @Column(name = \"rcv_text\"))"),
+                    order.contains(
+                            "@AttributeOverride(name = \"text\", column = @Column(name = \"rcv_text\", columnDefinition = \"TEXT\"))"),
                     order);
             String contact = found(project, "EnContact.java");
             assertTrue(contact.contains("@Column(name = \"note\", columnDefinition = \"TEXT\")"), contact);
         }
 
-        // No encrypted field: every override is written as before.
+        // Not encrypted, the same fields have the length they declare.
         String plain = model.replace(" @encrypt", "");
         File project = run("elcore-enc-vo-plain", "layered", "java", "jpa", plain, false, 0, new String[1]);
         String order = found(project, "EnOrder.java");
         assertEquals(6, occurrences(order, "@AttributeOverride(name = "), order);
-        assertEquals(6, occurrences(order, "\"))"), order);
-        assertFalse(order.contains("length"), order);
-        assertFalse(order.contains("columnDefinition"), order);
+        assertTrue(order.contains("column = @Column(name = \"rcv_phone\", length = 20))"), order);
     }
 
     /** A value object that is exposed has a search DTO of its fields too: not of an encrypted one, which nothing could search. */

@@ -1467,6 +1467,7 @@ e.fields()               // own fields
 e.allFields()            // including inherited ones
 e.dtoFields()            // fields on the DTO side
 e.pkFields()             // @id/@pk fields
+e.servedKey()            // the key the 3.0 code serves it by: its own or, over JPA, the one it inherits
 e.parentName()           // the class it extends: @extend, else the @rollup(entity=X) target of an entity without a key of its own
 e.hasMeta("expose")      // meta annotation
 e.metaValue("dynamicupdate")

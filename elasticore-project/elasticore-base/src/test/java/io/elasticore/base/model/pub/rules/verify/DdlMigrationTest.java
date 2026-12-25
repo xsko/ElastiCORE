@@ -240,11 +240,12 @@ public class DdlMigrationTest {
         change = change(project, V1 + "      email: string(120)\n", "20260107000000");
         assertTrue(change.contains("ALTER TABLE DG_CUST ALTER COLUMN EML SET DATA TYPE VARCHAR(120);"), change);
         assertTrue(read(state).contains("\"dg_cust\""), read(state));
-        // An abbreviation changed later is a column of another name: added, and the old one left for review.
+        // An abbreviation changed later is the same column by another name: said, and not added beside the old one.
         Files.write(words.toPath(), read(words).replace("EML", "MAIL").getBytes(StandardCharsets.UTF_8));
-        change = change(project, V1 + "      email: string(120)\n", "20260108000000");
-        assertTrue(change.contains("\nALTER TABLE DG_CUST ADD COLUMN MAIL VARCHAR(120);"), change);
-        assertTrue(change.contains("-- ALTER TABLE DG_CUST DROP COLUMN EML;"), change);
+        System.setProperty("elasticore.ddl.now", "20260108000000");
+        refused = run(project, 1);
+        assertTrue(refused.contains("schema-state.json holds: dg_cust (eml -> mail) - a migration from it"), refused);
+        assertEquals(4, h2.list().length, Arrays.toString(h2.list()));
         System.setProperty(DdlConfig.ERD, "true");
         run(project);
         String erd = read(new File(project, "build/elasticore/erd/" + project.getName() + "/h2.json"));
@@ -257,6 +258,315 @@ public class DdlMigrationTest {
             for (File f : all) execute(c, read(f));
             assertEquals(120, columnSize(c.getMetaData(), "DG_CUST", "EML"));
         }
+    }
+
+    /**
+     * A field by another name, a reference to another entity and a key that is another one are the DSL's changes, though the
+     * new column stands at the old one's place or shares a name with it: a migration as without a dictionary, never a
+     * rename of the dictionary's, which would leave the old values in a column of another meaning.
+     */
+    @Test
+    public void whatTheDslChangesUnderADictionaryIsAMigration() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        String model = CLUBS.replace(" @audited", "").replaceAll(" @(TC|TM|C\\d)\\b", "");
+        String jpa = "jpa";
+        String[][] changes = {
+            // mode, from, to, what the migration makes
+            {"mybatis", "phone: string(20)", "title: string(20)", "ADD COLUMN ttl VARCHAR(20)"},
+            {jpa, "note: string(30)", "title: string(30)", "ADD COLUMN ttl VARCHAR(30)"},
+            {"mybatis", "home: Club @ManyToOne", "home: Guest @ManyToOne", "ADD COLUMN hm_gst_id BIGINT"},
+            {jpa, "home: Club @ManyToOne", "home: Member @ManyToOne", "ADD COLUMN hm_mbr_id BIGINT"},
+            {jpa, "clubs: List<Club> @ManyToMany", "clubs: List<Member> @ManyToMany", "ADD COLUMN clbs_mbr_id BIGINT"},
+            {jpa, "roles: List<Role>", "roles: List<Club> @ManyToMany", "ADD COLUMN clb_id BIGINT"},
+            {jpa, "clubId: long @id @sequence", "title: string(9) @id", "ADD COLUMN ttl VARCHAR(9)"},
+            {jpa, "note: string(30)", "note: string(30) @column(remark)", "ADD COLUMN remark VARCHAR(30)"},
+        };
+        for (String[] change : changes) {
+            String before = "mybatis".equals(change[0]) ? CLUBS_MYBATIS : model;
+            if (change[2].contains("@id")) before = before.replace("      title: string(30)\n", "");
+            String after = before.replace(change[1], change[2]);
+            assertFalse(after.equals(before), change[1]);
+            File project = project(before, change[0]);
+            naming(project, WORDS);
+            System.setProperty("elasticore.ddl.now", "20260201000000");
+            run(project);
+            Files.write(
+                    new File(project, "src/main/resources/blueprint/dgshop/model/model.yml").toPath(),
+                    after.getBytes(StandardCharsets.UTF_8));
+            System.setProperty("elasticore.ddl.now", "20260202000000");
+            String log = run(project);
+            assertFalse(log.contains("renames tables and columns"), change[2] + "\n" + log);
+            String sql = "";
+            for (File f : new File(project, "src/main/resources/db/migration/h2").listFiles()) {
+                if (f.getName().startsWith("V20260202")) sql = read(f);
+            }
+            assertTrue(sql.contains(change[3]), change[2] + "\n" + sql);
+        }
+    }
+
+    private static final String CLUBS_MYBATIS = String.join(
+            "\n",
+            "entity:",
+            "  Club:",
+            "    meta: entity @expose(20) @access(*=public)",
+            "    fields:",
+            "      clubId: long @id @sequence",
+            "  Guest:",
+            "    meta: entity @expose(20) @access(*=public)",
+            "    fields:",
+            "      guestId: long @id @sequence",
+            "  Member:",
+            "    meta: entity @expose(20) @access(*=public)",
+            "    fields:",
+            "      memberId: long @id @sequence",
+            "      phone: string(20)",
+            "      home: Club @ManyToOne",
+            "");
+
+    private static final String CLUBS = String.join(
+            "\n",
+            "enumeration:",
+            "  Role:",
+            "    meta: enum",
+            "    fields:",
+            "      label: string(20)",
+            "    enum:",
+            "      A: a",
+            "entity:",
+            "  Club:",
+            "    meta: entity @expose(20) @access(*=public) @audited @TC",
+            "    fields:",
+            "      clubId: long @id @sequence @C1",
+            "      title: string(30) @C2",
+            "  Member:",
+            "    meta: entity @expose(20) @access(*=public) @audited @TM",
+            "    fields:",
+            "      memberId: long @id @sequence @C3",
+            "      phone: string(20) @encrypt @s(eq) @C4",
+            "      home: Club @ManyToOne",
+            "      clubs: List<Club> @ManyToMany",
+            "      roles: List<Role>",
+            "  Guest:",
+            "    meta: entity @expose(20) @access(*=public) @extend(Member) @rollup",
+            "    fields:",
+            "      note: string(30)",
+            "");
+
+    /** The names given in the DSL stay, and the tables of the collections are the dictionary's all the same. */
+    private static String clubs(boolean given) {
+        String[][] names = {
+            {"TC", "table(tb_club)"},
+            {"TM", "table(tb_member)"},
+            {"C1", "column(club_id)"},
+            {"C2", "column(title)"},
+            {"C3", "column(member_id)"},
+            {"C4", "column(phone)"}
+        };
+        String text = CLUBS;
+        for (String[] n : names) text = text.replace(" @" + n[0], given ? " @" + n[1] : "");
+        return text;
+    }
+
+    private static final String WORDS =
+            "words:\n  member: MBR\n  club: CLB\n  clubs: CLBS\n  roles: ROLS\n  title: TTL\n  phone: PHN\n  home: HM\n"
+                    + "  note: NTE\n  guest: GST\nclasses:\n  id: ID\n";
+
+    private static void naming(File project, String words) throws Exception {
+        System.clearProperty(PhysicalNames.DICTIONARY);
+        if (words == null) return;
+        File file = new File(project, "words.yml");
+        Files.write(file.toPath(), words.getBytes(StandardCharsets.UTF_8));
+        System.setProperty(PhysicalNames.DICTIONARY, file.getAbsolutePath());
+    }
+
+    /**
+     * The refusal lists every table and column that is called otherwise - a join table, a list of codes and the audit
+     * tables with the entities' - when the dictionary is turned on, when its words change and when it is taken out:
+     * renamed as it says, the database is the one the new schema makes.
+     */
+    @Test
+    public void whatTheDictionaryIsRefusedForIsAllThereIsToRename() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        String other = WORDS.replace("MBR", "MB")
+                .replace("CLBS", "CBS")
+                .replace("CLB", "CB")
+                .replace("ROLS", "RLS")
+                .replace("TTL", "TL")
+                .replace("PHN", "PH")
+                .replace("HM", "HOM")
+                .replace("NTE", "NT");
+        // Two tables, two columns of one, and two collections that change names with each other.
+        String swapped = WORDS.replace("MBR", "X")
+                .replace("CLB\n", "MBR\n")
+                .replace("X", "CLB")
+                .replace("NTE", "X")
+                .replace("PHN", "NTE")
+                .replace("X", "PHN")
+                .replace("CLBS", "X")
+                .replace("ROLS", "CLBS")
+                .replace("X", "ROLS");
+        String[][] changes = {{null, WORDS}, {WORDS, other}, {WORDS, null}, {WORDS, swapped}};
+        for (int i = 0; i < 2 * changes.length; i++) {
+            boolean given = i % 2 == 1;
+            String[] change = changes[i / 2];
+            File project = project(clubs(given), "jpa");
+            naming(project, change[0]);
+            System.setProperty("elasticore.ddl.now", "20260201000000");
+            run(project);
+            File h2 = new File(project, "src/main/resources/db/migration/h2");
+            File[] first = h2.listFiles();
+            assertEquals(1, first.length);
+            // The names without a dictionary are in the state of a history written with one alone.
+            String state = read(new File(h2.getParentFile(), "schema-state.json"));
+            assertEquals(change[0] != null, state.contains("\"withoutNaming\""), state);
+
+            naming(project, change[1]);
+            System.setProperty("elasticore.ddl.now", "20260202000000");
+            String refused = run(project, 1);
+            assertEquals(1, h2.list().length, "no migration: " + Arrays.toString(h2.list()));
+            assertTrue(
+                    refused.contains((change[1] == null
+                                    ? "the build has no naming dictionary any more, which renames"
+                                    : "the naming dictionary renames")
+                            + " tables and columns src/main/resources/db/migration/schema-state.json holds: "),
+                    refused);
+            String list = refused.replaceFirst("(?s).*schema-state\\.json holds: ", "")
+                    .replaceFirst("(?s) - a migration from it.*", "");
+            if (change[0] == null) {
+                String join = given ? "tb_member_clubs -> tb_member_clbs" : "member_clubs -> mbr_clbs";
+                assertTrue(list.contains(join + " (member_member_id -> "), list);
+                assertEquals(!given, list.contains("phone_bidx -> phn_bidx"), list);
+                assertTrue(
+                        list.contains(given ? "member_roles -> tb_member_rols (" : "member_roles -> mbr_rols ("), list);
+                assertTrue(
+                        list.contains((given ? "tb_member_clubs_aud -> tb_member_clbs_aud" : "member_aud -> mbr_aud")),
+                        list);
+            } else if (change[1] == swapped) {
+                assertTrue(list.contains(given ? "tb_member (" : "clb -> mbr (clb_id -> mbr_id"), list);
+                assertTrue(given || list.contains("mbr -> clb ("), list);
+            } else if (change[1] == null) {
+                assertTrue(list.contains(given ? "tb_member (nte -> note" : "mbr -> member (nte -> note"), list);
+                assertEquals(!given, list.contains("mbr_id -> member_id"), list);
+            }
+
+            assertEquals(change[1] == swapped, refused.contains("a new name here is another's old one"), refused);
+            assertFalse(refused.contains("no pair was found"), refused);
+
+            try (Connection had = DriverManager.getConnection("jdbc:h2:mem:had" + System.nanoTime());
+                    Connection now = DriverManager.getConnection("jdbc:h2:mem:now" + System.nanoTime())) {
+                execute(had, read(first[0]));
+                rename(had, list.split("; "));
+                execute(now, read(new File(project, "src/main/resources/db/schema-h2.sql")));
+                assertEquals(columns(now), columns(had), list);
+            }
+
+            // Done as it says, the state follows the model again and the next build has nothing to write.
+            assertTrue(new File(h2.getParentFile(), "schema-state.json").delete());
+            System.setProperty("elasticore.ddl.baseline", "true");
+            run(project);
+            System.clearProperty("elasticore.ddl.baseline");
+            run(project);
+            assertEquals(1, h2.list().length, "no migration: " + Arrays.toString(h2.list()));
+        }
+    }
+
+    /** A name the DSL changes is no rename of the dictionary's: a new column, and a new table, as without one. */
+    @Test
+    public void aNameTheDslChangesIsNotTheDictionarys() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        File project = project(clubs(false), "jpa");
+        naming(project, WORDS);
+        System.setProperty("elasticore.ddl.now", "20260201000000");
+        run(project);
+        Files.write(
+                new File(project, "src/main/resources/blueprint/dgshop/model/model.yml").toPath(),
+                clubs(false)
+                        .replace("note: string(30)", "title: string(30)")
+                        .replace(
+                                "@audited\n    fields:\n      clubId",
+                                "@audited @table(CLB_NEW)\n    fields:\n      clubId")
+                        .getBytes(StandardCharsets.UTF_8));
+        System.setProperty("elasticore.ddl.now", "20260202000000");
+        run(project);
+        File h2 = new File(project, "src/main/resources/db/migration/h2");
+        assertEquals(2, h2.list().length);
+        for (File f : h2.listFiles()) {
+            if (!f.getName().startsWith("V20260202")) continue;
+            String sql = read(f);
+            assertTrue(sql.contains("ALTER TABLE mbr ADD COLUMN ttl VARCHAR(30)"), sql);
+            assertTrue(sql.contains("CREATE TABLE clb_new ("), sql);
+        }
+    }
+
+    /** The list as a developer does it: member -> mbr (member_id -> mbr_id), or a table's columns alone. */
+    private static void rename(Connection c, String... entries) throws Exception {
+        try (Statement st = c.createStatement()) {
+            // Over names in between, for one may be another's old one.
+            for (boolean last : new boolean[] {false, true}) {
+                for (String entry : entries) {
+                    String[] parts = entry.replace(")", "").split(" \\(");
+                    String[] table = parts[0].trim().split(" -> ");
+                    String name = table[table.length - 1];
+                    if (table.length > 1) {
+                        st.execute("ALTER TABLE " + (last ? "between_" + name : table[0]) + " RENAME TO "
+                                + (last ? name : "between_" + name));
+                    }
+                    String at = table.length > 1 && !last ? "between_" + name : name;
+                    for (String column : parts.length > 1 ? parts[1].split(", ") : new String[0]) {
+                        String[] names = column.trim().split(" -> ");
+                        st.execute("ALTER TABLE " + at + " ALTER COLUMN "
+                                + (last ? "between_" + names[1] : names[0]) + " RENAME TO "
+                                + (last ? names[1] : "between_" + names[1]));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * What the DSL changes in the step that turns the dictionary on is no rename: names given by hand and left to the
+     * dictionary, and a list that holds another entity. The message says what has no pair, for the state that starts again
+     * from the model has it.
+     */
+    @Test
+    public void whatHasNoPairIsSaid() throws Exception {
+        System.setProperty(DdlConfig.DATABASES, "h2");
+        System.setProperty(DdlConfig.MIGRATION, "flyway");
+        String model = CLUBS.replace(" @audited", "").replaceAll(" @(TC|C\\d)\\b", "");
+        File project = project(
+                model.replace("@TM", "@table(tb_member)")
+                        .replace("note: string(30)", "note: string(30) @column(remark)"),
+                "jpa");
+        naming(project, null);
+        System.setProperty("elasticore.ddl.now", "20260201000000");
+        run(project);
+        Files.write(
+                new File(project, "src/main/resources/blueprint/dgshop/model/model.yml").toPath(),
+                model.replace(" @TM", "")
+                        .replace("clubs: List<Club>", "clubs: List<Member>")
+                        .getBytes(StandardCharsets.UTF_8));
+        naming(project, WORDS);
+        System.setProperty("elasticore.ddl.now", "20260202000000");
+        String refused = run(project, 1);
+        assertTrue(refused.contains("tb_member -> mbr (member_id -> mbr_id"), refused);
+        assertFalse(refused.contains("clubs_club_id -> "), refused);
+        assertTrue(refused.contains("tb_member.remark"), refused);
+        assertTrue(refused.contains("mbr.nte"), refused);
+        assertTrue(refused.contains("which that migration has to rename or make too"), refused);
+    }
+
+    private static List<String> columns(Connection c) throws Exception {
+        List<String> out = new ArrayList<String>();
+        try (Statement st = c.createStatement();
+                ResultSet rs =
+                        st.executeQuery("SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS"
+                                + " WHERE TABLE_SCHEMA = 'PUBLIC' ORDER BY 1, 2")) {
+            while (rs.next()) out.add(rs.getString(1) + "." + rs.getString(2) + " " + rs.getString(3));
+        }
+        return out;
     }
 
     @Test

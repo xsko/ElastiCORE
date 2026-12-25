@@ -465,7 +465,7 @@ final class ContractTestSource {
             FieldSpec owner = ServiceAccessRules.ownerField(b.e);
             if (owner != null) {
                 // The row's own key (a principal's), or an owner the row is sent with: it has one.
-                if (b.e.pkFields().size() == 1 && b.e.pkFields().get(0).name().equals(owner.name())) continue;
+                if (b.e.servedKey().size() == 1 && b.e.servedKey().get(0).name().equals(owner.name())) continue;
                 boolean sent = false;
                 for (String[] kv : b.fields) sent |= kv[0].equals(json(owner));
                 if (sent) continue;
@@ -718,10 +718,10 @@ final class ContractTestSource {
      * Notice made your way, answered as obj("noticeId", &lt;its key&gt;)".
      */
     static String rowHint(EntitySpec e, boolean kotlin, String support) {
-        if (e.pkFields().size() != 1 || support == null) return "";
+        if (e.servedKey().size() != 1 || support == null) return "";
         return " - to have them written, write " + rowSignature(e.getName(), kotlin) + " in " + support + ": "
                 + article(e.getName()) + e.getName() + " made your way, answered as obj(\""
-                + json(e.pkFields().get(0)) + "\", <its key>)";
+                + json(e.servedKey().get(0)) + "\", <its key>)";
     }
 
     /** Tests not written after all - their support class lacks what they call: no longer counted as written, and why. */
@@ -829,7 +829,7 @@ final class ContractTestSource {
 
     /** Whether the API serves a create of the entity: its controller is written and create is not left out. */
     private boolean creates(EntitySpec e) {
-        if (e == null || !e.hasMeta("expose") || e.pkField() == null || e.hasMeta("readonly")) return false;
+        if (e == null || !e.hasMeta("expose") || !e.served() || e.hasMeta("readonly")) return false;
         if (ControllerBaseRules.exposeOmitted(e).contains("create")) return false;
         if (ControllerBaseRules.restExcluded(e, true).contains("create")) return false;
         return true;
@@ -1147,7 +1147,7 @@ final class ContractTestSource {
         if (declaresUnique(f)) return true;
         FieldSpec declared = field(e, f.name());
         if (declared != null && declaresUnique(declared)) return true;
-        if (e.pkFields().size() == 1 && e.pkFields().get(0).name().equals(f.name())) return true;
+        if (e.servedKey().size() == 1 && e.servedKey().get(0).name().equals(f.name())) return true;
         String column = declared == null ? null : declared.dbColumnName();
         String snake = f.name().replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(java.util.Locale.ROOT);
         for (EntitySpec.IndexSpec idx : e.indexes()) {
@@ -1384,7 +1384,7 @@ final class ContractTestSource {
                     && storedRow() != null
                     && updates()
                     && !noneOnly("update")
-                    && e.pkFields().size() == 1;
+                    && e.servedKey().size() == 1;
             guarded = ServiceAccessRules.guarded(e);
             for (Builder b : builders.values()) guarded |= ServiceAccessRules.guarded(b.e);
 
@@ -1435,7 +1435,7 @@ final class ContractTestSource {
 
         /** Whether the support class on disk makes rows of the entity its way: new&lt;Entity&gt;Row(), one key. */
         private boolean projectRow(EntitySpec x) {
-            return x.pkFields().size() == 1 && writesRow(s.supportText, x.getName(), lang.kotlin);
+            return x.servedKey().size() == 1 && writesRow(s.supportText, x.getName(), lang.kotlin);
         }
 
         /**
@@ -1444,10 +1444,10 @@ final class ContractTestSource {
          */
         private String storedRow() {
             Builder own = builders.get(e.getName());
-            if (own != null && own.project) return own.id(e.pkFields().get(0).name());
+            if (own != null && own.project) return own.id(e.servedKey().get(0).name());
             if (!postsNew) return null;
             return "createdId(" + constant(e) + ", " + newRow() + ", "
-                    + lang.string(json(e.pkFields().get(0))) + ")";
+                    + lang.string(json(e.servedKey().get(0))) + ")";
         }
 
         /** The levels @access names, read before the tests are planned; an entry not read leaves none. */
@@ -1496,7 +1496,7 @@ final class ContractTestSource {
         private String sending(String pathConstant, String name, String value) {
             if (byPut) {
                 return "put(" + pathConstant + ", obj("
-                        + lang.string(json(e.pkFields().get(0))) + ", id, " + lang.string(name) + ", " + value + "))";
+                        + lang.string(json(e.servedKey().get(0))) + ", id, " + lang.string(name) + ", " + value + "))";
             }
             return "post(" + pathConstant + ", withValue(" + newRow() + ", " + lang.string(name) + ", " + value + "))";
         }
@@ -1589,7 +1589,7 @@ final class ContractTestSource {
                 Builder into,
                 String backTo) {
             List<String[]> out = new ArrayList<String[]>();
-            FieldSpec pk = target.pkFields().size() == 1 ? target.pkFields().get(0) : null;
+            FieldSpec pk = target.servedKey().size() == 1 ? target.servedKey().get(0) : null;
             Set<String> derivedThrough = derivedThrough(target);
             for (FieldSpec f : targetDto.fields()) {
                 if (removedKey(targetDto, f)) continue;
@@ -1615,11 +1615,11 @@ final class ContractTestSource {
                         return out;
                     }
                     String keyName = ref.substring(dot + 1);
-                    if (keyName.isEmpty() && other.pkField() != null)
-                        keyName = other.pkField().name();
+                    if (keyName.isEmpty() && other.served())
+                        keyName = other.servedKey().get(0).name();
                     // itemName @ref(item.name) shows the row; only its key sets the reference.
-                    if (other.pkField() == null
-                            || !keyName.equals(other.pkField().name())) continue;
+                    if (!other.served()
+                            || !keyName.equals(other.servedKey().get(0).name())) continue;
                     Builder needs = builder(other, visiting);
                     if (needs.problem != null && wanted) continue;
                     if (needs.problem != null) {
@@ -1759,7 +1759,8 @@ final class ContractTestSource {
                 EntitySpec value = entity(type);
                 if (value == null) return null;
                 List<String[]> parts = new ArrayList<String[]>();
-                for (FieldSpec part : value.fields()) {
+                // Those it inherits are asked for as its own are.
+                for (FieldSpec part : value.allFields()) {
                     if (!sent(part) || !writable(value, part)) continue;
                     String v =
                             this.value(value, value, part, java.util.Collections.<Promise>emptyList(), visiting, into);
@@ -1826,7 +1827,7 @@ final class ContractTestSource {
 
         /** Each move from each state it lists, refused from the others, and where a new row starts. */
         void lifecycles(Builder own) {
-            if (e.pkFields().size() != 1) {
+            if (e.servedKey().size() != 1) {
                 if (!e.stateMachines().isEmpty())
                     skip(e.getName() + " states: a composite key - no command endpoint to test");
                 return;
@@ -1852,7 +1853,7 @@ final class ContractTestSource {
                     if (m.moveOf(c) != null && !used.contains(m)) used.add(m);
                 }
             }
-            String key = json(e.pkFields().get(0));
+            String key = json(e.servedKey().get(0));
             String pathConstant = constant(e);
 
             // A new row starts where each lifecycle says.
@@ -2016,7 +2017,7 @@ final class ContractTestSource {
                     if (named != null && named.problem != null) {
                         return null;
                     } else if (named != null) {
-                        String id = named.id(named.e.pkField().name());
+                        String id = named.id(named.e.servedKey().get(0).name());
                         v = asTheRows ? sys(id) : id;
                     } else {
                         v = value(
@@ -2053,9 +2054,9 @@ final class ContractTestSource {
             FieldSpec relation = field(e, ref.substring(0, dot));
             if (relation == null || relation.isList()) return null;
             EntitySpec other = entity(simple(relation.typeName()));
-            if (other == null || other.pkField() == null) return null;
+            if (other == null || !other.served()) return null;
             String keyName = ref.substring(dot + 1);
-            if (!keyName.isEmpty() && !keyName.equals(other.pkField().name())) return null;
+            if (!keyName.isEmpty() && !keyName.equals(other.servedKey().get(0).name())) return null;
             Builder made = builder(other, new ArrayDeque<String>());
             if (made.problem == null) guarded |= ServiceAccessRules.guarded(other);
             return made;
@@ -2081,7 +2082,7 @@ final class ContractTestSource {
         /** Each constraint of what a request writes, at its boundary and one past it. */
         void constraints(Builder own) {
             String pathConstant = constant(e);
-            FieldSpec pk = e.pkFields().size() == 1 ? e.pkFields().get(0) : null;
+            FieldSpec pk = e.servedKey().size() == 1 ? e.servedKey().get(0) : null;
             int before = tests.size();
             for (FieldSpec f : dto.fields()) {
                 if (removedKey(dto, f)) continue;
@@ -2554,10 +2555,10 @@ final class ContractTestSource {
             systemRows = !callers.adminSignsIn();
             ownership();
             int before = tests.size();
-            if (e.pkFields().size() != 1) {
+            if (e.servedKey().size() != 1) {
                 accessSkip(name + " @access: a composite key - only create is tested");
             }
-            boolean rows = e.pkFields().size() == 1;
+            boolean rows = e.servedKey().size() == 1;
             if (rows && served("read")) accessOf("read", null);
             if (rows && served("search")) accessOf("search", null);
             // The export is the search's own call: the rows the caller's search holds, the same refusals.
@@ -2657,7 +2658,7 @@ final class ContractTestSource {
                         : "@owner(" + e.metaValue("owner").trim() + ") names no field the row holds";
                 return;
             }
-            FieldSpec pk = e.pkFields().size() == 1 ? e.pkFields().get(0) : null;
+            FieldSpec pk = e.servedKey().size() == 1 ? e.servedKey().get(0) : null;
             boolean ownerIsKey = pk != null && pk.name().equals(owner.name());
             // What create claims (ServiceAccessRules.accessCreate): a key the request chooses is the caller's id - a
             // visitor, who has none, is refused (401); any other owner is set to it - a visitor's to none.
@@ -2920,7 +2921,7 @@ final class ContractTestSource {
             boolean export = EXPORT_VIA.equals(via);
             boolean batch = BATCH_VIA.equals(via);
             String path = constant(e);
-            String key = e.pkFields().size() == 1 ? json(e.pkFields().get(0)) : null;
+            String key = e.servedKey().size() == 1 ? json(e.servedKey().get(0)) : null;
             boolean hidden = search && anothers && refusal == null;
             String on = create || search ? "" : mine ? " on a row of theirs" : anothers ? " on another's row" : "";
             // The name a case is given: the operation, the export's own, or the batch's (batchUpdate, batchDelete).
@@ -3118,7 +3119,7 @@ final class ContractTestSource {
          */
         private boolean row(List<String> lines, String ownerVar, Who ownerWho, String where) {
             String path = constant(e);
-            String key = lang.string(json(e.pkFields().get(0)));
+            String key = lang.string(json(e.servedKey().get(0)));
             if (ownerVar == null) {
                 String stored = storedRow();
                 if (stored == null) {
@@ -3158,9 +3159,9 @@ final class ContractTestSource {
 
         /** The search's field of the key, as the request names it; null when the search takes none. */
         private String searchKey() {
-            if (e.pkFields().size() != 1) return null;
+            if (e.servedKey().size() != 1) return null;
             EntitySpec srch = searchDto(e);
-            FieldSpec f = srch == null ? null : field(srch, e.pkFields().get(0).name());
+            FieldSpec f = srch == null ? null : field(srch, e.servedKey().get(0).name());
             return f == null || f.isList() ? null : json(f);
         }
 
@@ -3197,11 +3198,11 @@ final class ContractTestSource {
                 boolean encrypted = declared != null && declared.hasDsl(EncryptRules.ENCRYPT) && f.isStringType();
                 if (maskType == null && !encrypted) continue;
                 String where = e.getName() + "." + f.name() + (maskType != null ? " @Mask" : " @encrypt");
-                if (e.pkFields().size() != 1) {
+                if (e.servedKey().size() != 1) {
                     privacySkip(e.getName() + " @Mask, @encrypt: a composite key - no row is read back by its key");
                     return;
                 }
-                if (f.name().equals(e.pkFields().get(0).name())) {
+                if (f.name().equals(e.servedKey().get(0).name())) {
                     privacySkip(where + ": it is the key, which a test reads its row back by");
                     continue;
                 }
@@ -3312,7 +3313,7 @@ final class ContractTestSource {
             t.lines.add(lang.val(
                     "id",
                     "createdId(" + constant(e) + ", withValue(" + newRow() + ", " + lang.string(json(f)) + ", sent), "
-                            + lang.string(json(e.pkFields().get(0))) + ")"));
+                            + lang.string(json(e.servedKey().get(0))) + ")"));
         }
 
         private Test privacyTest(String method, String display) {
@@ -3349,13 +3350,13 @@ final class ContractTestSource {
                 narrowed = narrowedTo(f);
                 if (narrowed == null) {
                     privacySkip(where + ": its search takes neither "
-                            + json(e.pkFields().get(0)) + " nor " + f.name()
+                            + json(e.servedKey().get(0)) + " nor " + f.name()
                             + ", so no search is narrowed to the test's row - the read is checked");
                 }
             }
             String name = maskLabel(maskType);
             String path = constant(e);
-            String key = lang.string(json(e.pkFields().get(0)));
+            String key = lang.string(json(e.servedKey().get(0)));
             if (maskType.inListOnly()) {
                 // scope = LIST (issue 392): one row's answer shows the value, a list masks it.
                 Test t = privacyTest(
@@ -3417,7 +3418,7 @@ final class ContractTestSource {
                 return;
             }
             String path = constant(e);
-            String key = lang.string(json(e.pkFields().get(0)));
+            String key = lang.string(json(e.servedKey().get(0)));
             String name = lang.string(json(f));
             Test t = exportTest(
                     f.name() + "IsExportedMasked",
@@ -3445,7 +3446,7 @@ final class ContractTestSource {
                     ? null
                     : m.getDataTransferModels().findByName(result.trim());
             EntitySpec answer = d == null ? null : SpecFactory.fromDto(d, m, m.getInternalDomainName());
-            return answer != null && field(answer, e.pkFields().get(0).name()) != null;
+            return answer != null && field(answer, e.servedKey().get(0).name()) != null;
         }
 
         /** A search narrowed to the test's row: by its key, else by the value sent where the search takes it as text. */
@@ -3507,7 +3508,7 @@ final class ContractTestSource {
                 return;
             }
             String path = constant(e);
-            String key = lang.string(json(e.pkFields().get(0)));
+            String key = lang.string(json(e.servedKey().get(0)));
             String name = lang.string(json(f));
             Test t = privacyTest(
                     f.name() + "SentBackMaskedKeepsTheStoredValue",
@@ -3539,7 +3540,7 @@ final class ContractTestSource {
                 return;
             }
             String path = constant(e);
-            String key = lang.string(json(e.pkFields().get(0)));
+            String key = lang.string(json(e.servedKey().get(0)));
             t.lines.add(lang.stmt(
                     "assertFound(search(" + path + ", obj(" + lang.string(by) + ", " + value + ")), " + key + ", id)"));
             if (gone != null) {
@@ -3582,7 +3583,7 @@ final class ContractTestSource {
             if (!searchAnswersKey()) {
                 privacySkip(where + ": its search answers with "
                         + e.searchResultDtoName().trim() + ", which shows no "
-                        + json(e.pkFields().get(0)) + " to find the row by");
+                        + json(e.servedKey().get(0)) + " to find the row by");
                 return;
             }
             if (!value.varies) {
@@ -3590,7 +3591,7 @@ final class ContractTestSource {
                 return;
             }
             String path = constant(e);
-            String key = lang.string(json(e.pkFields().get(0)));
+            String key = lang.string(json(e.servedKey().get(0)));
             Test t = privacyTest(
                     f.name() + "IsFoundByItsValue",
                     f.name()
@@ -3643,7 +3644,7 @@ final class ContractTestSource {
                 // As Spring's naming writes them - a named table or column too - with the schema: MyBatisSql's names.
                 table = MyBatisSql.table(e);
                 column = MyBatisSql.column(declared);
-                keyColumn = MyBatisSql.column(e.pkFields().get(0));
+                keyColumn = MyBatisSql.column(e.servedKey().get(0));
             }
             java.util.regex.Pattern plainName = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_$.]*");
             for (String n : new String[] {table, column, keyColumn}) {
@@ -3680,7 +3681,7 @@ final class ContractTestSource {
                         + " is yours without it");
                 return;
             }
-            if (e.pkFields().size() != 1) {
+            if (e.servedKey().size() != 1) {
                 exportSkip(name + ": a composite key - the rows of the file are not told apart by one key");
                 return;
             }
@@ -3691,10 +3692,10 @@ final class ContractTestSource {
             if (!searchAnswersKey()) {
                 exportSkip(name + ": its search answers with "
                         + e.searchResultDtoName().trim() + ", which shows no "
-                        + json(e.pkFields().get(0)) + " to tell the rows of the file by");
+                        + json(e.servedKey().get(0)) + " to tell the rows of the file by");
                 return;
             }
-            FieldSpec pk = e.pkFields().get(0);
+            FieldSpec pk = e.servedKey().get(0);
             String path = constant(e);
             String key = lang.string(json(pk));
             String[] narrowed = narrowing();
@@ -3753,7 +3754,7 @@ final class ContractTestSource {
          */
         private void rows(Test t, String[] narrowed) {
             String path = constant(e);
-            String key = lang.string(json(e.pkFields().get(0)));
+            String key = lang.string(json(e.servedKey().get(0)));
             if (narrowed == null) {
                 t.lines.add(
                         "// No search narrows the export to the test's rows: every row the caller may see is in it.");
@@ -3781,7 +3782,7 @@ final class ContractTestSource {
             if (ControllerBaseRules.exposeOmitted(e).contains("search")) return null;
             Set<String> masked = new java.util.HashSet<String>();
             for (MaskedFields.Masked m : MaskedFields.of(e)) masked.add(m.field());
-            FieldSpec pk = e.pkFields().get(0);
+            FieldSpec pk = e.servedKey().get(0);
             for (FieldSpec f : dto.fields()) {
                 FieldSpec declared = field(e, f.name());
                 if (declared == null
@@ -3996,7 +3997,7 @@ final class ContractTestSource {
         private String rowMethodText(Builder b, String support) {
             String entity = b.e.getName();
             String made = rowMember(entity) + "()";
-            String key = json(b.e.pkFields().get(0));
+            String key = json(b.e.servedKey().get(0));
             StringBuilder s = new StringBuilder("\n");
             s.append("    /** The key of ")
                     .append(article(entity))
@@ -4684,7 +4685,7 @@ final class ContractTestSource {
         return " - to sign callers in, write " + signInRowSignature(lang.kotlin) + " in " + support + ": "
                 + article(p.getName()) + p.getName() + " of that role made your way, answered as obj(\"" + login
                 + "\", <its login>, \"" + password + "\", <its plain password>, \""
-                + json(p.pkFields().get(0))
+                + json(p.servedKey().get(0))
                 + "\", <its key>)";
     }
 
@@ -4751,7 +4752,7 @@ final class ContractTestSource {
 
     /** Whether the generated sign-in of the entity takes a login and a password a caller's row can be read for. */
     private static boolean signsInWith(EntitySpec p) {
-        if (p.pkFields().size() != 1 || ServiceAccessRules.loginField(p) == null) return false;
+        if (p.servedKey().size() != 1 || ServiceAccessRules.loginField(p) == null) return false;
         for (FieldSpec f : p.fields()) {
             if (f.hasDsl("password")) return true;
         }
@@ -4775,7 +4776,7 @@ final class ContractTestSource {
         if (admin == null || admin.trim().isEmpty()) admin = "ADMIN";
         out.admin = admin.trim();
         out.spec = p;
-        out.key = json(p.pkFields().get(0));
+        out.key = json(p.servedKey().get(0));
         if (role != null) {
             out.role = json(role);
             String type = simple(role.typeName());
@@ -4877,7 +4878,7 @@ final class ContractTestSource {
         String value = email
                 ? "email(" + (max > 0 ? Math.min(24, max) : 24) + ")"
                 : "text(" + (max > 0 ? Math.min(12, max) : 12) + ")";
-        String key = json(p.pkFields().get(0));
+        String key = json(p.servedKey().get(0));
         String entity = p.getName();
         d.append(" *\n")
                 .append(" * To sign callers in - and have the tests of @access written - write the row of a\n")

@@ -42,6 +42,11 @@ public final class Schema {
     private final Set<String> takenOverOn = new LinkedHashSet<String>();
     /** The Oracle version the tables are for (ddl { oracleVersion }); 0 when unsaid, as below 23. */
     private int oracleVersion;
+    /**
+     * What a table ("mbr") and a column ("mbr.mbr_id") the naming dictionary named would be called without it; none
+     * without a dictionary. By it a name the dictionary gives otherwise is told from one the DSL changed.
+     */
+    private final Map<String, Set<String>> withoutNaming = new LinkedHashMap<String, Set<String>>();
 
     /** Adds a table; one already there by the name stays and the new one's columns are added to it. */
     public Table table(Table t) {
@@ -89,6 +94,10 @@ public final class Schema {
 
     public Set<String> takenOverOn() {
         return takenOverOn;
+    }
+
+    public Map<String, Set<String>> withoutNaming() {
+        return withoutNaming;
     }
 
     public int oracleVersion() {
@@ -229,6 +238,14 @@ public final class Schema {
                 for (String d : takenOverOn) on.add(d);
             }
         }
+        if (!withoutNaming.isEmpty()) {
+            // Only with a naming dictionary.
+            ObjectNode without = root.putObject("withoutNaming");
+            for (Map.Entry<String, Set<String>> n : withoutNaming.entrySet()) {
+                ArrayNode names = without.putArray(n.getKey());
+                for (String name : n.getValue()) names.add(name);
+            }
+        }
         ArrayNode ts = root.putArray("tables");
         for (Table t : tables.values()) {
             ObjectNode tn = ts.addObject();
@@ -299,6 +316,12 @@ public final class Schema {
         s.oracleVersion = root.path("oracleVersion").asInt(0);
         for (JsonNode n : root.path("takenOver")) s.takenOver.add(n.asText());
         for (JsonNode d : root.path("takenOverOn")) s.takenOverOn.add(d.asText());
+        java.util.Iterator<Map.Entry<String, JsonNode>> without =
+                root.path("withoutNaming").fields();
+        while (without.hasNext()) {
+            Map.Entry<String, JsonNode> n = without.next();
+            s.withoutNaming.put(n.getKey(), new LinkedHashSet<String>(texts(n.getValue())));
+        }
         for (JsonNode tn : root.path("tables")) {
             Table t = new Table(tn.path("name").asText(), tn.path("source").asText(""));
             for (JsonNode cn : tn.path("columns")) {

@@ -30,8 +30,7 @@ public class RepositoryBaseRules implements CodeRules {
         // Composite keys (@IdClass) use the generated <Entity>Identity class. An
         // @extend child without a key of its own is identified by the one it
         // inherits, as 2.x does (issue 475), and a composite one by its parent's
-        // Identity class, the one written (issue 509); only the 2.x-compatible
-        // run writes a repository for such a child.
+        // Identity class, the one written (issue 509).
         List<FieldSpec> keys = e.pkFieldsOrInherited();
         String identity = keys.size() > 1
                 ? e.identityClassName()
@@ -74,9 +73,9 @@ public class RepositoryBaseRules implements CodeRules {
         String entity = e.getName();
         String live = "e." + SoftDelete.field(e).name() + " IS NULL";
         String byId = String.format(
-                "FROM %s e WHERE e.%s = :id AND %s", entity, e.pkField().name(), live);
+                "FROM %s e WHERE e.%s = :id AND %s", entity, e.servedKeyField().name(), live);
         String all = String.format("FROM %s e WHERE %s", entity, live);
-        String id = c.syntax().typeName(e.pkField().typeName());
+        String id = c.syntax().typeName(e.servedKeyField().typeName());
         c.varLine("methodList", "/** @deleted: a deleted row is not found by its key. */");
         query(
                 c,

@@ -108,7 +108,7 @@ final class NamingDictionary {
 
     /** Anything but a letter or a digit, a small letter or a digit before a capital, the last capital of an acronym. */
     private static final Pattern BETWEEN_WORDS =
-            Pattern.compile("[^\\p{L}\\p{N}]+|(?<=[\\p{Ll}\\p{N}])(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})");
+            Pattern.compile("[^\\p{L}\\p{N}]+|(?<=[\\p{Ll}\\p{Lo}\\p{N}])(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})");
 
     /** AMT, or AMT(money, decimal). */
     private static final Pattern CLASS = Pattern.compile("([^\\s()]+)\\s*(?:\\(([^()]*)\\))?");

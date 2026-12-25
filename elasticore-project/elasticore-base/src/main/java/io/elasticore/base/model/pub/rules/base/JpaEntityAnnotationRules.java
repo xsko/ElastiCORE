@@ -49,7 +49,12 @@ public class JpaEntityAnnotationRules implements CodeRules {
         SourceCode c = ctx(e);
 
         if (e.hasMeta("embeddable")) {
-            c.ensureClassAnnotation(AnnoCode.of("jakarta.persistence.Embeddable"));
+            // JPA reads what a class inherits off a mapped superclass alone: while both were @Embeddable, the fields
+            // of a value another value extends were stored nowhere, and Hibernate 6.6 gave an entity embedding the
+            // parent the child's columns and a discriminator. The @Embedded on the field is enough to embed the
+            // parent itself.
+            c.ensureClassAnnotation(
+                    AnnoCode.of("jakarta.persistence." + (e.isExtendedValue() ? "MappedSuperclass" : "Embeddable")));
             SoftDelete.check(e);
             return;
         }

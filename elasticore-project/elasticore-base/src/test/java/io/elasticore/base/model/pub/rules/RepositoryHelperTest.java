@@ -138,30 +138,38 @@ public class RepositoryHelperTest {
                 .addAllField(loader.parse("companyId", "string(15) @id"));
     }
 
-    private DomainSpec withExtendChild() {
+    private DomainSpec withExtendChild(String mode) {
         return new DomainSpec("crm", "Crm")
                 .pkg("repository", "p.repository")
                 .pkg("entity", "p.entity")
-                .entity(keyed("Company").meta("expose", "20"))
-                .entity(extendChild());
+                .entity(keyed("Company").meta("expose", "20").config("mode", mode))
+                .entity(extendChild().config("mode", mode));
     }
 
     /**
      * An @extend child of an entity with a key has a repository in 2.x, the key it inherits its identity, and the
-     * 2.x-compatible helper injects it. The 3.0 run writes no repository for such a child, and its helper does not
-     * name one (issue 475).
+     * helper injects it - the 2.x-compatible one and, over JPA, the 3.0 one (issue 475). Over MyBatis and MongoDB no
+     * repository is written for such a child, and the helper does not name one.
      */
     @Test
-    public void anExtendChildThatInheritsAKey_isInjectedInThe2xCompatibleHelperOnly() {
-        String compatible = render(withExtendChild());
+    public void anExtendChildThatInheritsAKey_isInjectedWhereItsRepositoryIsWritten() {
+        String compatible = render(withExtendChild(null));
         assertTrue(compatible.contains("private final SupplierRepository supplier;"), compatible);
-        String v3 = new RuleEngine()
+        String jpa = renderV3(withExtendChild("jpa"));
+        assertTrue(jpa.contains("private final SupplierRepository supplier;"), jpa);
+        for (String mode : new String[] {"mybatis", "mongo"}) {
+            String other = renderV3(withExtendChild(mode));
+            assertTrue(other.contains("private final CompanyRepository company;"), other);
+            assertFalse(other.contains("SupplierRepository"), other);
+        }
+    }
+
+    private static String renderV3(DomainSpec domain) {
+        return new RuleEngine()
                 .templateSet(SourceCode.TemplateSet.V3)
                 .register(new RepositoryHelperBaseRules())
-                .run(withExtendChild(), "repositoryHelper")
+                .run(domain, "repositoryHelper")
                 .render();
-        assertTrue(v3.contains("private final CompanyRepository company;"), v3);
-        assertFalse(v3.contains("SupplierRepository"), v3);
     }
 
     /** The repository the 2.x-compatible helper injects is written with the key the child inherits. */

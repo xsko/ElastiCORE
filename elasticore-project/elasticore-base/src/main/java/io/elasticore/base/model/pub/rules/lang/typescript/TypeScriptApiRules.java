@@ -92,7 +92,7 @@ public class TypeScriptApiRules implements CodeRules {
     /** Whether the server serves POST /export for the entity: a 3.0 server, and @expose(methods) lists it. */
     private static boolean exports(EntitySpec e) {
         return !io.elasticore.base.model.pub.rules.verify.SpecFactory.compatibleServer()
-                && !e.pkFields().isEmpty()
+                && !e.servedKey().isEmpty()
                 && io.elasticore.base.model.pub.rules.base.ControllerBaseRules.exports(e);
     }
 
@@ -110,7 +110,7 @@ public class TypeScriptApiRules implements CodeRules {
         c.requireSyntax(Syntax.TYPESCRIPT, "ts-api");
         Syntax syntax = c.syntax();
 
-        List<FieldSpec> pks = e.pkFields();
+        List<FieldSpec> pks = e.servedKey();
         if (pks.isEmpty()) {
             c.dontMake();
             return;

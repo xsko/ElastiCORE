@@ -220,6 +220,14 @@ they recur.
   but an IDE or a plain `javac` on Korean Windows reads MS949, and non-ASCII
   there — even an arrow in a comment — fails to compile. Write `->`, not `→`.
   `SourceAsciiTest` checks it.
+- **What `elasticore-base` depends on, every application gets.** The runtime
+  libraries bring it along, and Spring turns things on by the classes it finds:
+  with the JSqlParser 4.0 the generator reads SQL with, an application with a
+  native query did not start on Spring Boot 3.4 and later. The jar holds that
+  parser as `io.elasticore.shaded.jsqlparser` instead of depending on it
+  (`bundleParser` in `elasticore-base/build.gradle`; an IDE finds the package
+  once that task has run). Before adding a dependency there, check which
+  frameworks turn something on when they find it.
 - **Adding a field to `ECoreModel` means touching every loader.** There are
   several `MainModelLoader` classes, one per mode. Missing one does not fail
   anything; the feature is just silently absent in that mode.

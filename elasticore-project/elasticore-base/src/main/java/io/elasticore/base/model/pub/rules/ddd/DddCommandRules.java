@@ -82,7 +82,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
     public static boolean serves(EntitySpec e) {
         return !e.commands().isEmpty()
                 && DddBehaviorRules.splits(e)
-                && e.pkFields().size() == 1;
+                && e.servedKey().size() == 1;
     }
 
     // ---- the aggregate ----------------------------------------------------
@@ -172,7 +172,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         String open = orDefault(c.varValue("readBackOpen"), "");
         String close = orDefault(c.varValue("readBackClose"), "");
         String dto = String.format("%sDTO", e.getName());
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         // A row the DTO carries for readers alone is not handed to whoever may give the command.
         String answer = io.elasticore.base.model.pub.rules.base.ServiceAccessRules.answered(
                 e, String.format("%s.toDTO(%s%s.save(entity)%s)", mapper, open, repo, close));
@@ -289,7 +289,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         if (!applies(e)) return;
         SourceCode c = ctx(e);
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         String service = e.varName() + "Service";
         String dto = String.format("%sDTO", e.getName());
         String pkType = kotlin ? c.syntax().typeName(pk.typeName()) : pk.typeName();
@@ -328,7 +328,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         if (!applies(e)) return;
         SourceCode c = ctx(e);
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         String dto = String.format("%sDTO", e.getName());
         String pkType = kotlin ? c.syntax().typeName(pk.typeName()) : pk.typeName();
         StringBuilder all = new StringBuilder();
@@ -434,7 +434,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
 
     /** The service's and the port's parameters: the identity, then the command DTO if any. */
     private static String serviceParams(EntitySpec e, CommandSpec cmd, Syntax s) {
-        FieldSpec pk = e.pkFields().get(0);
+        FieldSpec pk = e.servedKey().get(0);
         String out = s == Syntax.KOTLIN
                 ? String.format("%s: %s", pk.name(), s.typeName(pk.typeName()))
                 : String.format("%s %s", pk.typeName(), pk.name());

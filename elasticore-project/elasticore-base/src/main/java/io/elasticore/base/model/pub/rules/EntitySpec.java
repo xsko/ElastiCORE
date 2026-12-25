@@ -742,6 +742,31 @@ public final class EntitySpec {
     }
 
     /**
+     * The key the 3.0 code writes the entity's repository, service and controller by: its own or, over JPA, the one
+     * it inherits through @extend or from its @rollup target, as 2.x serves such a child (issue 475). Empty for a
+     * subclass of an @abstract(entity), whose rows are served through that root, and for such a child over MyBatis
+     * and MongoDB, which read and write a row by a key of the entity's own.
+     */
+    public List<FieldSpec> servedKey() {
+        RulesConfig.Persistence store = RulesConfig.persistenceOfMode(config("mode"));
+        boolean byOwnKeyOnly = abstractEntityAbove != null
+                || store == RulesConfig.Persistence.MYBATIS
+                || store == RulesConfig.Persistence.MONGO;
+        return byOwnKeyOnly ? pkFields() : pkFieldsOrInherited();
+    }
+
+    /** The first field of servedKey(), or null when there is none. */
+    public FieldSpec servedKeyField() {
+        List<FieldSpec> key = servedKey();
+        return key.isEmpty() ? null : key.get(0);
+    }
+
+    /** Whether the 3.0 code has a key to serve the entity by (servedKey). */
+    public boolean served() {
+        return !servedKey().isEmpty();
+    }
+
+    /**
      * The class a composite key is written as: the entity's own &lt;Entity&gt;Identity, or, for an entity without a key
      * of its own (an @extend or @rollup child), that of the model that declared every key field it inherits -
      * Hibernate gives a child its root's id type, and only the root's class is written. 2.x named a
@@ -2134,24 +2159,32 @@ public final class EntitySpec {
         return embeddables.containsKey(typeName);
     }
 
-    /** The encrypted fields of the @embeddable types, by type and by field name. */
-    private final java.util.Map<String, java.util.Map<String, FieldSpec>> encryptedParts =
-            new java.util.HashMap<String, java.util.Map<String, FieldSpec>>();
+    /** What the @embeddable types have in the row that embeds them, inherited fields and values inside included. */
+    private final java.util.Map<String, List<ValuePart>> valueParts = new java.util.HashMap<String, List<ValuePart>>();
 
-    /** Registers an encrypted field of an @embeddable type, which an @AttributeOverride must size the column of. */
-    public void knownEncryptedPart(String typeName, Field part) {
-        java.util.Map<String, FieldSpec> parts = encryptedParts.get(typeName);
-        if (parts == null) {
-            parts = new java.util.HashMap<String, FieldSpec>();
-            encryptedParts.put(typeName, parts);
-        }
-        parts.put(part.getName(), new FieldSpec(part, this));
+    public EntitySpec knownValueParts(String typeName, List<ValuePart> parts) {
+        valueParts.put(typeName, parts);
+        return this;
     }
 
-    /** The encrypted field of that name in an @embeddable type, or null when it is not one. */
-    public FieldSpec encryptedPart(String typeName, String fieldName) {
-        java.util.Map<String, FieldSpec> parts = encryptedParts.get(typeName);
-        return parts == null ? null : parts.get(fieldName);
+    /** The fields an @embeddable type has in the row that embeds it; empty when the run did not register them. */
+    public List<ValuePart> valueParts(String typeName) {
+        List<ValuePart> parts = valueParts.get(typeName);
+        return parts == null ? java.util.Collections.<ValuePart>emptyList() : parts;
+    }
+
+    /** The @embeddable types another one extends. */
+    private final Set<String> extendedValues = new HashSet<String>();
+
+    /** Registers the type an @embeddable extends. */
+    public EntitySpec knownExtendedValue(String typeName) {
+        extendedValues.add(typeName);
+        return this;
+    }
+
+    /** Whether another @embeddable extends this one. */
+    public boolean isExtendedValue() {
+        return hasMeta("embeddable") && extendedValues.contains(getName());
     }
 
     /** The DTOs some DTO field holds as a list, mapped through to&lt;X&gt;List (ListMappedDtos). */

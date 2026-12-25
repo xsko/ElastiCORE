@@ -177,7 +177,33 @@ public class SortablePathsTest {
             "      b: SbB @ManyToOne",
             "      guarded: SbGuarded @ManyToOne",
             "",
+            "  SbBoss:",
+            "    meta: entity",
+            "    fields:",
+            "      bossId: long @id @sequence",
+            "      name: string(20)",
+            "      grade: int",
+            "",
+            "  SbStaff:",
+            "    meta: entity",
+            "    fields:",
+            "      staffId: long @id @sequence",
+            "      name: string(20)",
+            "      grade: int",
+            "      boss: SbBoss @ManyToOne",
+            "",
             "dto:",
+            "  SbBossView:",
+            "    meta: dto @template(SbBoss)",
+            "    fields:",
+            "      grade: --",
+            "",
+            "  SbStaffView:",
+            "    meta: dto @template(SbStaff) @searchResult(SbStaff)",
+            "    fields:",
+            "      grade: --",
+            "      boss: SbBossView",
+            "",
             "  SbOrderView:",
             "    meta: dto @searchResult(SbOrder) @jsonview",
             "    fields:",
@@ -417,6 +443,18 @@ public class SortablePathsTest {
                         "b.c.d.dId",
                         "b.c.d.name"),
                 paths);
+    }
+
+    /** A field a DTO takes out (--) is none of its properties, in a DTO it nests either. */
+    @Test
+    public void aFieldTheDtoTakesOutIsNoSortKey() {
+        assertSame(
+                Arrays.asList("staffId", "name", "boss.bossId", "boss.name"),
+                SortablePaths.of(entity(declared, "SbStaff"), declared, null));
+        // As a default order it is one every search answers in, and said.
+        SortablePaths.of(entity(declared, "SbStaff"), declared, "grade-");
+        String said = warnings().toString();
+        assertTrue(said.contains("@sort(grade-) of SbStaff orders by grade, which no response shows"), said);
     }
 
     // ---- the project's own sort interface -----------------------------------------------------

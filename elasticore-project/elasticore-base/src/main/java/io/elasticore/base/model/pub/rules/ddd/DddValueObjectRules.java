@@ -4,9 +4,17 @@ import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.ValuePart;
+import io.elasticore.base.model.pub.rules.base.MapperBaseRules;
+import io.elasticore.base.model.pub.rules.base.RuleText;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -23,10 +31,33 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * Lombok, which is a Java annotation processor and does nothing elsewhere.
  * A language that shapes a value object differently supplies its own rule.
  *
+ * A value object that extends another has the values it inherits too. Lombok
+ * reads one class at a time, so the constructor that takes them all, and
+ * their part in the equality, are written here.
+ *
  * Ordered before the file shell, which renders the class annotations at 90.
  */
-public class DddValueObjectRules implements CodeRules,
-        io.elasticore.base.model.pub.rules.ImmutableValueObjects {
+public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.pub.rules.ImmutableValueObjects {
+
+    /**
+     * What it says to the mapper, by running for it: a value object has no setters, so its DTO is made into one by the
+     * constructor (MapperBaseRules.makeWhole). A reference in it is set by its key alone, after the value is made - by
+     * a setter there is none of - so its DTO cannot send one.
+     */
+    @Rule(value = MapperBaseRules.MADE_WHOLE, target = "mapper", order = 5)
+    void madeWhole(EntitySpec e) {
+        if (!e.isEmbeddableType(e.getName())) return;
+        for (FieldSpec f : e.dtoFields()) {
+            String relation = f.dslValue("ref") == null ? null : MapperBaseRules.refRelation(e, f, false);
+            if (relation == null) continue;
+            ModelCheck.fail(String.format(
+                    "[%s] %s.%s: %s refers to another entity, and a value object of ddd and hexagonal is made whole from"
+                            + " its DTO, which cannot set a reference - put the reference on the entity that holds the"
+                            + " value, or leave @dto off %s: the DTOs carry the value itself",
+                    e.domainClassName(), e.getName(), relation, e.dtoClassName(), e.getName()));
+            return;
+        }
+    }
 
     @Rule(value = "ddd-value-object", target = "entity", order = 80, phase = Rule.Phase.TAIL)
     void valueObject(EntitySpec e) {
@@ -40,14 +71,21 @@ public class DddValueObjectRules implements CodeRules,
         // ddd-value-object-kt is the counterpart to select instead.
         c.requireSyntax(Syntax.JAVA, "ddd-value-object");
 
+        List<FieldSpec> inherited = inherited(e);
         c.removeClassAnnotation("lombok.Setter");
-        c.ensureClassAnnotation(AnnoCode.of("lombok.EqualsAndHashCode"));
-        c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
+        c.ensureClassAnnotation(
+                inherited.isEmpty()
+                        ? AnnoCode.of("lombok.EqualsAndHashCode")
+                        : AnnoCode.of("lombok.EqualsAndHashCode").val("callSuper", false));
+        // Without a field of its own it would be the no-args one again.
+        if (!e.fields().isEmpty()) c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
         c.ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"));
 
         for (FieldSpec f : e.fields()) {
             c.field(f).comment("Set once; a value object is replaced rather than changed.");
         }
+        // The constructor and the with-methods below name their types.
+        for (FieldSpec f : inherited) RuleText.registerFieldTypeImport(c, e, f, e.pkg("entity"));
     }
 
     /**
@@ -73,27 +111,104 @@ public class DddValueObjectRules implements CodeRules,
         SourceCode c = ctx(e);
         if (c.syntax() != Syntax.JAVA) return;
 
-        java.util.List<FieldSpec> fields = new java.util.ArrayList<FieldSpec>();
-        for (FieldSpec f : e.fields()) {
-            if (!f.isList()) fields.add(f);
+        List<FieldSpec> inherited = inherited(e);
+        List<FieldSpec> all = values(e);
+        if (!inherited.isEmpty()) {
+            wholeConstructor(c, e, inherited, all);
+            equality(c, inherited);
         }
-        if (fields.isEmpty()) return;
 
         String type = e.getName();
-        for (FieldSpec target : fields) {
+        for (FieldSpec target : all) {
+            if (target.isList()) continue;
             StringBuilder args = new StringBuilder();
-            for (FieldSpec f : fields) {
+            for (FieldSpec f : all) {
                 if (args.length() > 0) args.append(", ");
-                args.append(f == target ? f.name() : "this." + f.name());
+                if (f == target) args.append(f.name());
+                else if (inherited.contains(f)) args.append(c.syntax().getter("this", f.name()));
+                else args.append("this.").append(f.name());
             }
 
             c.varLine("fieldList", "")
-             .varLine("fieldList", "/** The same value with a different %s. This one is left as it was. */",
-                     target.name())
-             .varLine("fieldList", "public %s with%s(%s %s) {",
-                     type, target.capitalName(), target.typeName(), target.name())
-             .varLine("fieldList", "    return new %s(%s);", type, args)
-             .varLine("fieldList", "}");
+                    .varLine(
+                            "fieldList",
+                            "/** The same value with a different %s. This one is left as it was. */",
+                            target.name());
+            // The value above answers its own kind; this one keeps what it adds.
+            if (inherited.contains(target) && extendsValue(e)) c.varLine("fieldList", "@Override");
+            c.varLine(
+                            "fieldList",
+                            "public %s with%s(%s %s) {",
+                            type,
+                            target.capitalName(),
+                            target.typeName(),
+                            target.name())
+                    .varLine("fieldList", "    return new %s(%s);", type, args)
+                    .varLine("fieldList", "}");
         }
+    }
+
+    /** The values in the order the constructor that takes them all has them: the object's own, then those it inherits. */
+    public static List<FieldSpec> values(EntitySpec e) {
+        return e.allFields().isEmpty() ? e.fields() : e.allFields();
+    }
+
+    /** The values the object takes over from the class it extends. */
+    private static List<FieldSpec> inherited(EntitySpec e) {
+        Set<String> own = new LinkedHashSet<String>();
+        for (FieldSpec f : e.fields()) own.add(f.name());
+        List<FieldSpec> out = new ArrayList<FieldSpec>();
+        for (FieldSpec f : values(e)) if (!own.contains(f.name())) out.add(f);
+        return out;
+    }
+
+    private static boolean extendsValue(EntitySpec e) {
+        return e.parentName() != null && e.isEmbeddableType(e.parentName().trim());
+    }
+
+    private static void wholeConstructor(SourceCode c, EntitySpec e, List<FieldSpec> inherited, List<FieldSpec> all) {
+        StringBuilder params = new StringBuilder();
+        for (FieldSpec f : all) {
+            if (params.length() > 0) params.append(", ");
+            params.append(f.typeName()).append(' ').append(f.name());
+        }
+        c.varLine("fieldList", "")
+                .varLine("fieldList", "/** With the values it inherits, after its own. */")
+                .varLine("fieldList", "public %s(%s) {", e.getName(), params);
+        if (extendsValue(e)) {
+            c.varLine("fieldList", "    super(%s);", String.join(", ", superArguments(e, inherited)));
+        } else {
+            // An @abstract class takes them one by one, as every entity that extends it does.
+            for (FieldSpec f : inherited) {
+                c.varLine("fieldList", "    %s;", c.syntax().setter("this", f.name(), f.name()));
+            }
+        }
+        for (FieldSpec f : e.fields()) c.varLine("fieldList", "    this.%s = %s;", f.name(), f.name());
+        c.varLine("fieldList", "}");
+    }
+
+    /** What the value above takes, in its constructor's order; null for one this object declares again. */
+    private static List<String> superArguments(EntitySpec e, List<FieldSpec> inherited) {
+        Set<String> given = new LinkedHashSet<String>();
+        for (FieldSpec f : inherited) given.add(f.name());
+        Set<String> above = new LinkedHashSet<String>();
+        for (ValuePart p : e.valueParts(e.parentName().trim())) {
+            above.add(p.through.isEmpty() ? p.field.getName() : p.through.get(0).getName());
+        }
+        List<String> out = new ArrayList<String>();
+        for (String name : above) out.add(given.contains(name) ? name : "null");
+        return out;
+    }
+
+    /** Lombok compares the fields of this class; what is inherited takes part through this method. */
+    private static void equality(SourceCode c, List<FieldSpec> inherited) {
+        List<String> values = new ArrayList<String>();
+        for (FieldSpec f : inherited) values.add(c.syntax().getter("this", f.name()));
+        c.varLine("fieldList", "")
+                .varLine("fieldList", "/** The values it inherits: two of these are the same where every value is. */")
+                .varLine("fieldList", "@EqualsAndHashCode.Include")
+                .varLine("fieldList", "private Object[] inheritedValues() {")
+                .varLine("fieldList", "    return new Object[] {%s};", String.join(", ", values))
+                .varLine("fieldList", "}");
     }
 }

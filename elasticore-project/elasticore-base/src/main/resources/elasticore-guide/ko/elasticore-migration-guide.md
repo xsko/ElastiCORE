@@ -99,6 +99,36 @@ NULL 을 허용하기 전까지 새 행을 모두 거절합니다. 반대편 DTO
 소유 쪽 키를 보냅니다. **3.0 의 동작:** 3.0 코드에는 없습니다(2.x 호환 출력 `output = 'v2'` 는
 컬럼 둘을 유지합니다). 되돌아오는 to-one 필드를 가리키지 않는 `mappedBy` 는 DSL 경고이고, 그 필드는 자기 컬럼을 유지합니다.
 
+### 값 객체: 물려받은 필드와 접두어 컬럼 (Value objects: inherited fields and prefixed columns)
+
+**누구:** 다른 값 객체나 `@abstract` 클래스를 상속한 값 객체(`@embeddable`), `@embedded(접두어)` 아래에 다른 값 객체를 담은 값 객체, 그리고
+Hibernate 가 테이블을 만드는(`ddl-auto`) JPA 프로젝트의 `@embedded(접두어)`. **보이는 것:**
+- *물려받은 필드가 저장됩니다.* 3.0 은 MyBatis 에서는 전부, JPA 에서는 값 객체에서 물려받은 것을 저장하지 않았습니다: 컬럼이 없고 응답은 늘
+  `null` 이었습니다. 이제 담는 곳마다 컬럼이 생깁니다(`hall_fee`). 다음 마이그레이션이 빈 컬럼을 추가하며, 전에 보낸 값은 남아 있지 않습니다.
+- *상속된 값 객체는 `@MappedSuperclass` 입니다.* Hibernate 6.6 (Spring Boot 3.4) 부터는 부모를 담은 엔티티(`spot: Spot @Embedded`)에 자식의
+  컬럼과 `spot_dtype NOT NULL` 이 생겼습니다. 이제 아무도 채우지 않으므로 배포 전에 지우세요. 그대로 두면 insert 가 모두 실패합니다.
+  Hibernate 가 만든 테이블에만 있고, 프로젝트 DDL 에는 없던 컬럼입니다.
+- *접두어가 붙는 이름.* `@abstract` 클래스에서 온 필드와 안쪽 값 객체의 필드는 바깥 접두어 없이 저장되었습니다. 이제 붙습니다:
+  `memo` 는 `home_memo`, `lat` 은 `home_lat`. `ddl-auto: update` 는 새 컬럼을 만들고 옛 컬럼을 값과 함께 남겨 둡니다.
+- *오버라이드가 컬럼 전체를 말합니다.* `@AttributeOverride(name = "fee", column = @Column(name = "hall_fee", precision = 10, scale = 3))`. 3.0 은
+  이름만 적어서 Hibernate 가 `decimal(12.5)` 를 반올림되는 `numeric(38,2)` 로, `string(500)` 과 `text` 를 255자로 만들었습니다.
+  프로젝트 DDL 과 직접 만든 스키마는 원래 맞았고, 거기서는 클래스의 글자만 바뀝니다.
+- *값 객체 안의 값 객체*가 layered JPA 의 응답에 실리고 생성 요청으로도 저장됩니다: 3.0 은 수정 요청으로만 저장했습니다. 그리고
+  `@updatable(false)` 인 필드는 MyBatis 에서도, 접두어가 붙어도 처음 값을 지킵니다.
+- *ddd·hexagonal Java 의 `@dto` 값 객체*가 컴파일됩니다: 매퍼가 생성자로 만듭니다. 엔티티까지 참조하는 값 객체라면
+  빌드가 멈춥니다.
+**할 일:** Hibernate 가 만든 테이블에서 `ddl-auto: update` 는 컬럼을 넓히지도, 이름을 바꾸지도 않습니다. 새 버전을 시작하기 전에 직접
+바꾸세요(PostgreSQL 예). 이미 소수 둘째 자리로 반올림된 값은 되살릴 수 없습니다.
+
+```sql
+ALTER TABLE fair ALTER COLUMN hall_fee TYPE numeric(10,3);     -- 소수가 두 자리보다 많은 decimal 과 money
+ALTER TABLE fair ALTER COLUMN hall_note TYPE varchar(500);     -- 255자보다 긴 string, 그리고 text
+ALTER TABLE store RENAME COLUMN memo TO home_memo;             -- 접두어가 붙는 이름
+ALTER TABLE stop DROP COLUMN spot_dtype;                       -- 함께 있던 자식의 컬럼도
+```
+
+**3.0 의 동작:** 설정은 없습니다. `output = 'v2'` 는 2.x 가 쓰는 대로 씁니다.
+
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 
 **누구:** `states:` 와 서비스(`@expose` 또는 `@service`)가 있는 레이어드 엔티티(JPA, MyBatis, MongoDB; Java, Kotlin)
@@ -154,6 +184,11 @@ TypeScript 타입); DSL 에 적고 X 의 것보다 뒤에 만들어지던 검색
 부모의 필드를 빼려면 부모에서 `@searchBypass` 를 붙입니다(그러면 그 부모를 상속하는 엔티티의 모든 검색 DTO 에서,
 `@expose` 의 것까지 빠집니다). 점검은 속성이 `.elasticore/generated-base.zip` 과 다른
 검색 DTO 를 하나씩 나열합니다.
+
+**누구:** `@expose` 엔티티의 DTO 에서 날짜 필드를 뺀 프로젝트(`--`, `@jsonignore`, 또는 DTO 에 아예 없는 경우)와, 그렇게 뺀 필드로 검색 결과를 정렬하는 프로젝트.
+**보이는 것:** 검색 DTO 에 `birthFrom` 과 `birthTo` 대신 `birth` 가 있고, `--` 로 뺀 필드로 정렬하면 400 `no-such-property` 를 답합니다.
+검색 DTO 를 바꾸는 빌드가 없어진 속성을 알려 줍니다. **할 일:** 화면이 기간으로 검색하면 엔티티에 `birth: date @search(between)` 을 쓰고,
+그 필드로 정렬하면 DTO 에서 보여 줍니다.
 
 ### Kotlin 검색 DTO 가 Java 와 같은 것을 선언 (Kotlin search DTOs declare what the Java ones declare)
 
@@ -253,12 +288,23 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   하루 앞당겨 보내던 쪽은 그 처리를 뺍니다.
 - `./gradlew elcore`(같은 릴리스들)는 빌드가 생성하는 코드를 생성합니다. 전에는 모든 프로젝트에서 2.x 생성기였습니다. 손으로 쓴
   `elcore` 태스크는 3.0 코드가 있는 프로젝트에서 멈추고 그렇게 알립니다: 플러그인의 태스크를 씁니다.
+- JPA 의 네이티브 쿼리(`repository:` 의 `nativeQuery: true`, 직접 쓴 `@Query(nativeQuery = true)`)가 모든 Spring Boot 버전에서
+  동작합니다. 전에는 네이티브 쿼리가 있는 애플리케이션이 3.4 이상에서 시작하지 못했고(`NoSuchFieldError: allowComplexParsing`,
+  4.1 은 `NoSuchMethodError`), 3.3 에서는 그 쿼리를 부를 때 실패했습니다. `elasticore-base` 가 JSqlParser 4.0 을 함께 가져왔고,
+  Spring Data 는 클래스패스에 있는 JSqlParser 로 네이티브 쿼리를 읽기 때문입니다. 이제 가져오지 않으니, 이 때문에 넣은 `exclude` 는
+  지워도 됩니다. JSqlParser 가 없으면 Spring Data 가 `WITH`, `UNION` 쿼리의 페이지 전체 건수를 구하지 못합니다. 그런 `@Query` 에는
+  `countQuery` 를 적거나, 쓰는 Spring Data 에 맞는 버전의 `com.github.jsqlparser:jsqlparser` 를 넣습니다(Spring Boot 3.3 은 4.9,
+  3.5 는 5.2, 4.0 과 4.1 은 5.3). 전에는 되다가 이제 둘 중 하나가 필요해진 것은 Spring Boot 3.2 의 `UNION` 쿼리 페이지뿐입니다.
 - DSL 경고와 모델 점검 실패는 블루프린트 파일과 줄로 시작하고(#527), `validate.md` 에 경고 목록이 나옵니다.
   `[domain]` 으로 시작하는 줄을 찾던 스크립트는 `file.yml:12: ` 뒤에서 찾거나 `validate.json` 을 읽습니다.
 - JPA 의 `updateBySpecification(dto, searchDTO)` 는 검색 DTO 에 조건이 하나도 없으면 모든 행을 수정했습니다. 이제 MyBatis,
   MongoDB 처럼 거절합니다: `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` 이 메서드는
   직접 쓴 코드만 부릅니다. 정말 모든 행을 수정하려면 그렇게 적습니다: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`,
   Kotlin 은 `updateBySpecification(dto, Specification { _, _, cb -> cb.conjunction() })`.
+- 직접 쓴 어노테이션이 컬럼을 정하는 조인 테이블(`@jpa:JoinTable(name = ..., joinColumns = ..., inverseJoinColumns = ...)`)과 프로젝트
+  DDL: DDL 에 Hibernate 의 기본 이름이 들어가서, 그 DDL 로 만든 DB 에는 애플리케이션이 쓰는 컬럼이 없었습니다. 이제 그 이름이
+  들어가고, `ddl { migration }` 이면 다음 마이그레이션이 컬럼을 더합니다. 애플리케이션을 띄우려고 그 컬럼을 직접 더해 두었다면
+  이 `ADD COLUMN` 이 실패합니다: 마이그레이션에서 그 테이블의 문장을 빼고, `schema-state.json` 은 그대로 둡니다.
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.

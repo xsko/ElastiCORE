@@ -130,6 +130,22 @@ public class GeneratedMergeTest {
         assertEquals(modified, cache.lastModified(), "an unchanged cache is not rewritten");
     }
 
+    /** A request that still sends a property the search DTO lost is not refused, so the build says it - once. */
+    @Test
+    public void aBuildThatTakesASearchPropertyAwaySaysSoOnce() throws Exception {
+        String dated = CUSTOMER + "      joined: date\n";
+        File project = project(dated + ORDER);
+        String lost = "CustomerSrchDTO.java no longer has `joinedFrom`, `joinedTo`.";
+        assertFalse(run(project, 0).contains("no longer has"));
+        model(
+                project,
+                dated + ORDER
+                        + "dto:\n  CustomerDTO:\n    meta: dto @template(Customer)\n    fields:\n      joined: --\n");
+        String log = run(project, 0);
+        assertTrue(log.contains(lost), log);
+        assertFalse(run(project, 0).contains("no longer has"), "the next build has nothing to say");
+    }
+
     @Test
     public void anyEditIsKeptWhileTheDslChangesTheFile() throws Exception {
         File project = project(CUSTOMER + ORDER);

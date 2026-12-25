@@ -12,6 +12,7 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.enums.EnumConstant;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.pub.rules.EnumLabelColumns;
+import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.naming.PhysicalNames;
 import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.FileWrites;
@@ -610,8 +611,11 @@ public final class OssieSemanticModelExporter {
                 for (Field ref : all) if (ref.getName().equals(of)) by = joinLeftOutBy(ref);
                 if (by != null) out.putIfAbsent(columnOf(f), by);
             } else if (target.getMetaInfo().hasMetaAnnotation("embeddable")) {
-                for (Field part : partsOf(target)) {
-                    String partBy = by != null ? by : leftOutBy(part);
+                for (ValuePart part : partsOf(target)) {
+                    String partBy = by;
+                    // A mark on a value inside the value leaves out every column of that one.
+                    for (Field inside : part.through) if (partBy == null) partBy = leftOutBy(inside);
+                    if (partBy == null) partBy = leftOutBy(part.field);
                     if (partBy != null) out.putIfAbsent(embeddedColumn(f, part), partBy);
                 }
             } else if (isTable(target)) {
@@ -831,30 +835,32 @@ public final class OssieSemanticModelExporter {
 
     /** Each column of an embedded value that is not left out, named as @embedded(prefix) or the embeddable maps it. */
     private void embedded(Map<String, String> fields, Field owner, Entity value, Map<String, String> leftOut) {
-        for (Field f : partsOf(value)) {
-            String column = embeddedColumn(owner, f);
+        for (ValuePart part : partsOf(value)) {
+            String column = embeddedColumn(owner, part);
             if (leftOutBy(column, leftOut) != null) continue;
-            field(fields, f, column, owner.getName() + "." + f.getName(), enumOf(f));
+            field(fields, part.field, column, owner.getName() + "." + part.path, enumOf(part.field));
         }
     }
 
-    /** The fields of an embeddable that are columns. */
-    private List<Field> partsOf(Entity value) {
-        List<Field> parts = new ArrayList<Field>();
-        for (Field f : new ArrayList<Field>(value.getAllFieldListMap().values())) {
-            if (!f.getTypeInfo().isList() && (f.getTypeInfo().isBaseType() || enumOf(f) != null)) parts.add(f);
+    /** The fields of an embeddable that are columns, those of a value inside it included. */
+    private List<ValuePart> partsOf(Entity value) {
+        List<ValuePart> parts = new ArrayList<ValuePart>();
+        for (ValuePart part : ValuePart.of(value, name -> ctx.findModelComponent(name, Entity.class))) {
+            Field f = part.field;
+            if (!f.getTypeInfo().isList() && (f.getTypeInfo().isBaseType() || enumOf(f) != null)) parts.add(part);
         }
         return parts;
     }
 
     /** The column a part of an embedded value is stored in: @embedded(prefix) goes before its name. */
-    private static String embeddedColumn(Field owner, Field part) {
+    private static String embeddedColumn(Field owner, ValuePart part) {
         String prefix = owner.getAnnotationValue("embedded.prefix");
         if (prefix == null) {
             String v = owner.getAnnotationValue("embedded");
             if (v != null && !v.isEmpty()) prefix = v;
         }
-        return prefix != null ? prefix + "_" + part.getEmbeddedColumn() : columnOf(part);
+        String column = part.prefixed(prefix);
+        return column != null ? column : columnOf(part.field);
     }
 
     /**

@@ -64,7 +64,7 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
 
     /** Whether the entity's domain turned GraphQL on and the entity is served. */
     public static boolean applies(EntitySpec e) {
-        return enabled(e.config(ENABLE)) && e.hasMeta("expose") && e.pkField() != null;
+        return enabled(e.config(ENABLE)) && e.hasMeta("expose") && e.served();
     }
 
     /** "true", yes or on, as env.yml writes a switch. */
@@ -246,7 +246,7 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
     /** The key as arguments, every @id field in order - a composite key is several. */
     static String keyParams(EntitySpec e, Syntax s) {
         StringBuilder out = new StringBuilder();
-        for (FieldSpec f : e.pkFields()) {
+        for (FieldSpec f : e.servedKey()) {
             if (out.length() > 0) out.append(", ");
             if (s == Syntax.KOTLIN) {
                 out.append(String.format(
@@ -260,7 +260,7 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
 
     static String keyArgs(EntitySpec e) {
         StringBuilder out = new StringBuilder();
-        for (FieldSpec f : e.pkFields()) {
+        for (FieldSpec f : e.servedKey()) {
             if (out.length() > 0) out.append(", ");
             out.append(f.name());
         }

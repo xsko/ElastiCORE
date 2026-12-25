@@ -23,8 +23,8 @@ public class RepositoryCleanFileRules implements CodeRules {
         boolean kotlin = c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN;
         boolean any = false;
 
-        if (e.pkCount() > 1) {
-            c.addImport("%s.%sIdentity", e.pkg("entity"), e.getName());
+        if (e.servedKey().size() > 1) {
+            c.addImport("%s.%s", e.pkg("entity"), e.identityClassName());
             any = true;
         }
 

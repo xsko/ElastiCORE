@@ -131,6 +131,13 @@ public class MapperAssembleRules implements CodeRules {
 
         // ---- reverse section ----
         String rev = "reverse";
+        // The EntityManager overloads attach a JPA reference for a relation's
+        // key; a MyBatis row holds the key itself, which the plain ones set.
+        boolean em = !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                && !io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e);
+        // Nothing is written into a value object without setters.
+        boolean whole = MapperBaseRules.madeWhole(code, e);
+        if (!whole) {
         code.line(rev, "    public static void mapping(%s from, %s to, boolean isSkipNull){", dto, en)
             .line(rev, "        mapping(from,to,isSkipNull,(MappingContext) null);")
             .line(rev, "    }")
@@ -145,10 +152,6 @@ public class MapperAssembleRules implements CodeRules {
             .line(rev, "        mapping(from,to,false,c);")
             .line(rev, "    }")
             .line(rev, SEP).line(rev, SEP);
-        // The EntityManager overloads attach a JPA reference for a relation's
-        // key; a MyBatis row holds the key itself, which the plain ones set.
-        boolean em = !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
-                && !io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e);
         if (em) {
         code.line(rev, "    public static void mapping(%s from, %s to, EntityManager em){", dto, en)
             .line(rev, "        mapping(from,to,false,null,em);")
@@ -164,6 +167,7 @@ public class MapperAssembleRules implements CodeRules {
         code.line(rev, "    }")
             .line(rev, SEP).line(rev, SEP);
         }
+        }
         // An abstract entity has no instance to make: a DTO can only update a row that is there.
         if (!code.compatible() && e.isKnownAbstractEntity(en)) return;
         DtoDefaults.createDefaults(code, e, rev);
@@ -176,10 +180,8 @@ public class MapperAssembleRules implements CodeRules {
                 .line(rev, "        if(c!=null && !c.checkEnable()) return null;")
                 .line(rev, "        if(from==null) return null;");
         if (defaults) code.line(rev, "        createDefaults(from);");
-        code.line(rev, "        %s to = new %s();", en, en)
-                .line(rev, "        mapping(from,to,c);")
-                .line(rev, "        return to;")
-                .line(rev, "    }");
+        made(code, rev, e, whole, false);
+        code.line(rev, "        return to;").line(rev, "    }");
         if (em) {
             code.line(rev, SEP)
                     .line(rev, SEP)
@@ -191,10 +193,8 @@ public class MapperAssembleRules implements CodeRules {
                     .line(rev, "        if(c!=null && !c.checkEnable()) return null;")
                     .line(rev, "        if(from==null) return null;");
             if (defaults) code.line(rev, "        createDefaults(from);");
-            code.line(rev, "        %s to = new %s();", en, en)
-                    .line(rev, "        mapping(from,to,c,em);")
-                    .line(rev, "        return to;")
-                    .line(rev, "    }");
+            made(code, rev, e, whole, true);
+            code.line(rev, "        return to;").line(rev, "    }");
         }
         if (!lists) return;
         code.line(rev, SEP)
@@ -241,6 +241,16 @@ public class MapperAssembleRules implements CodeRules {
             .line(rev, "            .collect(Collectors.toList());")
             .line(rev, "        ")
             .line(rev, "    }");
+    }
+
+    /** The entity toEntity answers: an empty one the mapping is written into, or a value object made whole. */
+    private static void made(SourceCode code, String rev, EntitySpec e, boolean whole, boolean withEntityManager) {
+        if (whole) {
+            MapperBaseRules.makeWhole(code, rev, e, withEntityManager);
+            return;
+        }
+        code.line(rev, "        %s to = new %s();", e.getName(), e.getName())
+                .line(rev, "        mapping(from,to,c%s);", withEntityManager ? ",em" : "");
     }
 
     /**
