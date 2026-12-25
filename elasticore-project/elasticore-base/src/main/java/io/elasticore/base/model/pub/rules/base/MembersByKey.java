@@ -349,6 +349,11 @@ public final class MembersByKey {
 
     /** The key fields of an entity of the model, inherited ones too; empty where one of them is a relation. */
     public static List<FieldSpec> keyOf(EntitySpec e, String entityName) {
+        return keyOf(e, entityName, false);
+    }
+
+    /** The same, and with enumerations also of a key that is one or has one. */
+    static List<FieldSpec> keyOf(EntitySpec e, String entityName, boolean enumerations) {
         ECoreModelContext model = BaseECoreModelContext.getContext();
         Entity entity = model == null ? null : model.findModelComponent(entityName, Entity.class);
         ListMap<String, Field> fields = entity == null ? null : entity.getAllFieldListMap();
@@ -356,8 +361,10 @@ public final class MembersByKey {
         if (fields == null) return key;
         for (Field f : fields.getList()) {
             if (!f.hasAnnotation("id") && !f.hasAnnotation("pk")) continue;
-            if (!f.getTypeInfo().isBaseType()) return new ArrayList<FieldSpec>();
-            key.add(e.specOf(f));
+            FieldSpec one = e.specOf(f);
+            if (!f.getTypeInfo().isBaseType() && !(enumerations && e.isKnownEnum(one.typeName())))
+                return new ArrayList<FieldSpec>();
+            key.add(one);
         }
         return key;
     }

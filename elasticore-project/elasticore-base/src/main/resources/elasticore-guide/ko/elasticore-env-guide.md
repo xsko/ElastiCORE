@@ -1461,6 +1461,24 @@ config:
 - 적용되지 않는 것: 숫자인 `@json` 필드, 그리고 `@json` 이나 `@db` 필드 이름이 `json` 인 enumeration.
 - 도메인의 `env.yml` 에, 또는 폴더의 모든 도메인을 위해 `blueprint/env.yml` 에 씁니다(1-1 절). 도메인 자신의 값이 이깁니다. `true`·`false` 가 아닌 값은 `DSL_WARN` 이고 `false` 로 읽습니다.
 
+## 6-9. 걸러지는 행의 키 (`HiddenKeys`, 3.1)
+> **동작:** JPA 의 3.0 코드 - Java, Kotlin, layered, ddd, hexagonal, Spring Boot 3 과 4 · **안 됨:** MyBatis, MongoDB, 2.x 호환 출력 (output = 'v2')
+
+`Card` 에 행 필터(`@jpa:SQLRestriction`)가 있으면 Hibernate 는 걸러지는 카드의 `loan.card` 를 `null` 로 읽습니다. 그래서 생성되는 `Loan` 에는 같은 컬럼이 읽기 전용으로 하나 더 있습니다: `card$cardId`. 이런 참조가 있는 값 객체도 어디에 있든 같습니다. 리스너
+`io.elasticore.springboot3.entity.HiddenKeys` 는 이 필드에 걸러지는 카드의 키만 남기고, 수정할 때 `null` 대신 이 키를 씁니다: 모든 컬럼을 쓰는 수정(`@dynamicupdate(false)`), 값 객체의 필드를 하나라도 바꾸는 수정, 값 목록의 항목을 하나라도 바꾸는 수정이 그렇습니다.
+
+- 켤 것은 없습니다. Hibernate 가 런타임 jar 의 `META-INF/services/org.hibernate.integrator.spi.Integrator` 로 리스너를 찾고, 이런 필드가 있는 클래스가 있을 때만 동작합니다.
+- 직접 만든 세션 팩토리도 같은 방법으로 찾습니다. 클래스패스의 서비스를 읽지 않게 만들었다면 리스너를 직접 넣습니다:
+  `new BootstrapServiceRegistryBuilder().applyIntegrator(new HiddenKeys())`. 넣지 않으면 애플리케이션은 3.1.0-rc6 전처럼 동작하고(걸러지는 카드의 키가 응답에 없음), 시작할 때 한 번 알립니다:
+  `HiddenKeys is not registered with the session factory of Loan`.
+- 쿼리로 하는 수정(`update Loan l set l.name = ...`)은 적힌 컬럼만 쓰므로 키가 남습니다. `StatelessSession` 은 Hibernate 6.6 까지 리스너를 거치지 않습니다: `update` 가 모든 컬럼을 쓰고, 걸러지는 카드는 전처럼 `null` 이 됩니다.
+- 직접 작성한 코드에서 걸러지는 카드를 떼려면 `loan.setCard(null)` 로는 안 됩니다. 이미 `null` 이기 때문입니다: `HiddenRows.none(em, loan, "card")`, 값 객체에서는 `HiddenRows.none(em, visit.getPlace(), "keeper")`.
+- 키가 다시 참조인 엔티티를 가리키는 참조는 키를 남기지 않습니다. 3.1.0-rc6 전과 같습니다. ddd 와 hexagonal 에서는 값 객체 안의 참조도 그렇습니다. API 가 값 객체를 그대로 담기 때문입니다:
+  걸러지는 카드의 키가 응답에 없고, 값 객체의 필드를 하나라도 바꾸면 `null` 이 저장됩니다(`@dynamicupdate(false)` 나 `mapping: xml` 이면 수정할 때마다). 참조를 값 객체를 가진 엔티티로 옮기세요.
+  참조가 필수이면(`keeper: Card!`) 그 행은 읽을 수 없습니다. 404 나 500 이 나오고, 그런 행이 있는 검색 페이지는 실패합니다. 빌드가 모델의 줄 번호와 함께 경고합니다:
+  `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has no field for the key of a hidden one`.
+- `card$cardId` 는 API, 테이블, 클라이언트, 쿼리 클래스 어디에도 나오지 않습니다. JPQL 에서는 `l.card.cardId` 를 씁니다. 걸러지는 카드의 키도 알 수 있습니다.
+
 ## 7. apiPath 설정
 
 ```yaml

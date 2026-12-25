@@ -347,15 +347,20 @@ public class OssieMetricScopeTest {
 
     /** As export, of the code of that architecture: layered or hexagonal. */
     static String[] exportOf(String architecture, String... domains) throws Exception {
-        return export(architecture, "jpa", domains);
+        return export(architecture, "jpa", false, domains);
     }
 
     /** As export, of the layered code over that store: mybatis or mongo. */
     static String[] exportOver(String mode, String... domains) throws Exception {
-        return export("layered", mode, domains);
+        return export("layered", mode, false, domains);
     }
 
-    private static String[] export(String architecture, String mode, String[] domains) throws Exception {
+    /** As exportOver, of the code 2.x generates (output = 'v2'). */
+    static String[] exportOfTwoX(String mode, String... domains) throws Exception {
+        return export("layered", mode, true, domains);
+    }
+
+    private static String[] export(String architecture, String mode, boolean twoX, String[] domains) throws Exception {
         File project = Files.createTempDirectory("elcore-ossie-scope").toFile();
         for (int i = 0; i < domains.length; i += 2) {
             File dir = new File(project, "src/main/resources/blueprint/" + domains[i]);
@@ -385,7 +390,8 @@ public class OssieMetricScopeTest {
             "elasticore.architecture",
             "elasticore.language",
             "elasticore.rules.force",
-            "elasticore.publisher.rules"
+            "elasticore.publisher.rules",
+            "elasticore.rules.v2"
         };
         String[] saved = new String[keys.length];
         for (int i = 0; i < keys.length; i++) saved[i] = System.getProperty(keys[i]);
@@ -398,6 +404,8 @@ public class OssieMetricScopeTest {
             System.setProperty("elasticore.language", "java");
             System.setProperty("elasticore.rules.force", "true");
             System.setProperty("elasticore.publisher.rules", "ossie-export");
+            if (twoX) System.setProperty("elasticore.rules.v2", "true");
+            else System.clearProperty("elasticore.rules.v2");
             CheckedRun.main(new String[0]);
         } finally {
             System.setOut(out);

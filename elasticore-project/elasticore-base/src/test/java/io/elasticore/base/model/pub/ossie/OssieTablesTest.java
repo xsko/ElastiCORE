@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.ossie;
 
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.exportOf;
+import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.exportOfTwoX;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.exportOver;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.extension;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.list;
@@ -274,6 +275,22 @@ public class OssieTablesTest {
     @DisplayName("the filter of the entity a hierarchy starts with is that of each entity in it, and no other's is")
     public void aHierarchyHasTheFilterOfItsRoot(String strategy, String letter, String memo) throws Exception {
         String[] out = exportOf("layered", "shop", filtered(strategy));
+        rootsFilter(out, strategy, letter, memo);
+        assertTrue(
+                out[1].contains("[Shop] Memo @jpa:Where(clause = \"pages > 1\"): the row filter is not written, as"),
+                out[1]);
+        assertFalse(out[1].contains("[ossie] Memo: @Where"), "said once: " + out[1]);
+
+        String[] twoX = exportOfTwoX("jpa", "shop", filtered(strategy));
+        rootsFilter(twoX, strategy, letter, memo);
+        assertTrue(
+                twoX[1].contains(
+                        "[ossie] Memo: @Where(clause = \"pages > 1\") is not exported - Hibernate takes the row"
+                                + " filter of a hierarchy from the entity it starts with, Doc, and reads none on Memo."),
+                twoX[1]);
+    }
+
+    private static void rootsFilter(String[] out, String strategy, String letter, String memo) throws Exception {
         List<Map<String, Object>> datasets = list(parse(out[0]), "datasets");
         assertEquals("gone = 0", extension(named(datasets, "Doc")).get("row_filter"));
         assertEquals(letter, extension(named(datasets, "Letter")).get("row_filter"));
@@ -282,10 +299,6 @@ public class OssieTablesTest {
                 true,
                 extension(named(list(named(datasets, "Letter"), "metrics"), "letterStamps"))
                         .get("dataset_row_filter"));
-        assertTrue(
-                out[1].contains("[ossie] Memo: @Where(clause = \"pages > 1\") is not exported - Hibernate takes the row"
-                        + " filter of a hierarchy from the entity it starts with, Doc, and reads none on Memo."),
-                out[1]);
         assertFalse(out[1].contains("is written as an entity"), "Doc and Letter are entities: " + out[1]);
         assertEquals("(rows only where: " + memo + ")", named(datasets, "Memo").get("description"));
         assertEquals(
@@ -366,36 +379,33 @@ public class OssieTablesTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @CsvSource({"mybatis,MyBatis", "mongo,MongoDB"})
+    @ValueSource(strings = {"mybatis", "mongo"})
     @DisplayName("over MyBatis and MongoDB no statement has Hibernate's filter: it is not exported, and that is said")
-    public void aFilterNobodyReadsIsNotExported(String mode, String store) throws Exception {
-        String[] out = exportOver(
-                mode,
-                "shop",
-                model(
-                        "  Note:",
-                        "    meta: entity @jpa:Where(clause = \"hidden = 0\")",
-                        "    fields:",
-                        "      noteId: string(20) @id",
-                        "      hidden: int",
-                        "  Kept:",
-                        "    meta: entity @abstract @jpa:Where(clause = \"gone = 0\")",
-                        "    fields:",
-                        "      gone: int",
-                        "  Card:",
-                        "    meta: entity @extend(Kept)",
-                        "    fields:",
-                        "      cardId: string(20) @id",
-                        "  Free:",
-                        "    meta: entity",
-                        "    fields:",
-                        "      freeId: string(20) @id"));
+    public void aFilterNobodyReadsIsNotExported(String mode) throws Exception {
+        String model = model(
+                "  Note:",
+                "    meta: entity @jpa:Where(clause = \"hidden = 0\")",
+                "    fields:",
+                "      noteId: string(20) @id",
+                "      hidden: int",
+                "  Kept:",
+                "    meta: entity @abstract @jpa:Where(clause = \"gone = 0\")",
+                "    fields:",
+                "      gone: int",
+                "  Card:",
+                "    meta: entity @extend(Kept)",
+                "    fields:",
+                "      cardId: string(20) @id",
+                "  Free:",
+                "    meta: entity",
+                "    fields:",
+                "      freeId: string(20) @id");
+        String[] out = exportOver(mode, "shop", model);
         assertFalse(out[0].contains("row_filter") || out[0].contains("rows only where"), out[0]);
-        String why =
-                " on its class is Hibernate's, and the code over " + store + " reads every row - it is not exported.";
-        assertTrue(out[1].contains("[ossie] Note: the row filter" + why), out[1]);
-        assertTrue(out[1].contains("[ossie] Card: the row filter its parent Kept has" + why), out[1]);
-        assertFalse(out[1].contains("[ossie] Free"), out[1]);
+        String why = "): it is Hibernate's and does nothing over mode: " + mode + " - the rows it hides are read.";
+        assertTrue(out[1].contains("[Shop] Note @jpa:Where(clause = \"hidden = 0\"" + why), out[1]);
+        assertTrue(out[1].contains("[Shop] Card @jpa:Where(clause = \"gone = 0\"" + why), out[1]);
+        assertFalse(out[1].contains("[ossie] Note") || out[1].contains("[ossie] Card"), "said once: " + out[1]);
     }
 
     // ---- the key ---------------------------------------------------------------------

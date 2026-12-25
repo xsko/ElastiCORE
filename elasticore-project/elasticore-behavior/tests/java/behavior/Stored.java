@@ -22,7 +22,10 @@ public interface Stored {
      */
     default void makeIndexes(String table) {}
 
-    /** Writes a part of a value object the row holds, as code of the application's own would: day.rank. */
+    /**
+     * Changes a field of a row past the API, as another program would, or a part of a value object the row holds, as
+     * code of the application's own would: day.rank.
+     */
     void set(String table, String keyField, Object key, String part, Object value);
 
     /** The entries of a list of value objects a row holds: a table of their own, or a part of the document. */

@@ -98,6 +98,34 @@ final class GeneratedProject implements AutoCloseable {
         return this;
     }
 
+    /** The same project after a change of its model, or none, as a build does it: over what is there. */
+    GeneratedProject from(String model) throws Exception {
+        write(new File(project, "src/main/resources/blueprint/crm/model/model.yml"), model);
+        return again("elasticore.rules.force=false");
+    }
+
+    /** What the developer writes into the class's file. */
+    void edit(String className, java.util.function.UnaryOperator<String> edit) throws IOException {
+        try (Stream<Path> all = Files.walk(project.toPath())) {
+            Path file = all.filter(p -> p.endsWith(className + extension))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("no " + className));
+            String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8).replace("\r\n", "\n");
+            String edited = edit.apply(text);
+            assertTrue(!edited.equals(text), "nothing edited in " + text);
+            write(file.toFile(), edited);
+        }
+    }
+
+    /** Takes a folder of the project away, .elasticore for one. */
+    void delete(String folder) throws IOException {
+        List<Path> paths = new ArrayList<Path>();
+        try (Stream<Path> all = Files.walk(project.toPath().resolve(folder))) {
+            all.forEach(paths::add);
+        }
+        for (int i = paths.size() - 1; i >= 0; i--) Files.delete(paths.get(i));
+    }
+
     private static File project(String mode, String config, String model) throws IOException {
         File project = Files.createTempDirectory("elcore-crm").toFile();
         domain(project, "crm", mode, config, model);

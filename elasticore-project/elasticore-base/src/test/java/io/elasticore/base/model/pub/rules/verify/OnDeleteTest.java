@@ -221,6 +221,144 @@ public class OnDeleteTest {
         assertTrue(log[0].contains("OdComment.post @onDelete(cascade): OdComment is deleted softly"), log[0]);
     }
 
+    private static final String FILTERED = String.join(
+            "\n",
+            "entity:",
+            "  OdShelf:",
+            "    meta: entity @root @expose(20)",
+            "    fields:",
+            "      shelfId: long @id @sequence",
+            "      books: List<OdBook> @OneToMany(mappedBy=\"shelf\") CASCADE",
+            "      plain: List<OdPlain> @OneToMany(mappedBy=\"shelf\") CASCADE",
+            "      boxes: List<OdBox> @OneToMany(mappedBy=\"shelf\") CASCADE",
+            "  OdBox:",
+            "    meta: entity @aggregate(OdShelf)",
+            "    fields:",
+            "      boxId: long @id @sequence",
+            "      shelf: OdShelf @ManyToOne",
+            "      cards: List<OdCard> @OneToMany(mappedBy=\"box\") CASCADE",
+            "  OdCard:",
+            "    meta: entity @aggregate(OdShelf) @jpa:SQLRestriction(\"gone = 0\")",
+            "    fields:",
+            "      cardId: long @id @sequence",
+            "      gone: int",
+            "      box: OdBox @ManyToOne",
+            "  OdBook:",
+            "    meta: entity @aggregate(OdShelf) @jpa:SQLRestriction(\"gone = 0\")",
+            "    fields:",
+            "      bookId: long @id @sequence",
+            "      gone: int",
+            "      shelf: OdShelf @ManyToOne",
+            "  OdPlain:",
+            "    meta: entity @aggregate(OdShelf)",
+            "    fields:",
+            "      plainId: long @id @sequence",
+            "      shelf: OdShelf @ManyToOne",
+            "  OdLabel:",
+            "    meta: entity @root @expose(20) @jpa:SQLRestriction(\"gone = 0\")",
+            "    fields:",
+            "      labelId: long @id @sequence",
+            "      gone: int",
+            "      deletedAt: timestamp @deleted",
+            "      one: OdShelf @ManyToOne @onDelete(cascade)",
+            "      two: OdShelf @ManyToOne @onDelete(restrict)",
+            "      three: OdShelf @ManyToOne @onDelete(setNull)",
+            "");
+
+    /** The rows a filter hides still hold their key: asked for by the runtime, which looks past the filter. */
+    @Test
+    public void theHiddenRowsGoWithTheOthers() throws Exception {
+        String rows = "io.elasticore.springboot3.entity.PointingRows.";
+        String[] log = new String[1];
+        String model = FILTERED.replace(" CASCADE", "");
+        String shelf = found(
+                run("elcore-ondelete-filter", "hexagonal", "java", "jpa", model, false, 0, log),
+                "OdShelfCoreService.java");
+        assertTrue(
+                shelf.contains(
+                        "for (Object each : " + rows + "all(em, OdLabel.class, \"oneShelfId\", id, \"deletedAt\")) {"),
+                shelf);
+        assertTrue(
+                shelf.contains(rows + "refuse(em, OdLabel.class, \"twoShelfId\", id, \"deletedAt\", \"OdShelf\","
+                        + " \"OdLabel.two\");"),
+                shelf);
+        assertTrue(shelf.contains(rows + "clear(em, OdLabel.class, \"threeShelfId\", id);"), shelf);
+        // The members JPA's cascade does not meet; the others go as they went.
+        assertTrue(
+                shelf.contains(
+                        "for (Object each : " + rows + "hidden(em, OdBook.class, \"shelf.shelfId\", id, null)) {"),
+                shelf);
+        assertFalse(shelf.contains("OdPlain"), shelf);
+        // Nor does it look for the hidden cards of a box it shows.
+        assertTrue(shelf.contains("em.createQuery(\"select x from OdBox x where x.shelf.shelfId = :id\")"), shelf);
+        assertTrue(shelf.contains("onDeleteOdBox(em, each, seen);"), shelf);
+        assertTrue(
+                shelf.contains("for (Object each : " + rows + "hidden(em, OdCard.class, \"box.boxId\", id, null)) {"),
+                shelf);
+
+        String kotlin = found(
+                run("elcore-ondelete-filter-kt", "ddd", "kotlin", "jpa", model, false, 0, log),
+                "OdShelfCoreService.kt");
+        assertTrue(
+                kotlin.contains(
+                        "for (each in " + rows + "hidden(em, OdBook::class.java, \"shelf.shelfId\", id, null)) {"),
+                kotlin);
+        assertTrue(
+                kotlin.contains(rows + "refuse(em, OdLabel::class.java, \"twoShelfId\", id, \"deletedAt\", \"OdShelf\","
+                        + " \"OdLabel.two\")"),
+                kotlin);
+    }
+
+    /** Without the domain rules a member goes with its holder where the model cascades, and nowhere else. */
+    @Test
+    public void aLayeredCascadeTakesTheHiddenRows() throws Exception {
+        String only = FILTERED.substring(0, FILTERED.indexOf("  OdLabel:"))
+                .replace(" @root", "")
+                .replace(" @aggregate(OdShelf)", "");
+        String[] log = new String[1];
+        String call = "PointingRows.hidden(em, OdBook.class, \"shelf.shelfId\", id, null)";
+        for (String cascade : new String[] {"@cascade(ALL)", "@cascade", "@cascade(REMOVE)"}) {
+            File project = run(
+                    "elcore-ondelete-cascade",
+                    "layered",
+                    "java",
+                    "jpa",
+                    only.replace("CASCADE", cascade),
+                    false,
+                    0,
+                    log);
+            assertTrue(found(project, "OdShelfCoreService.java").contains(call), cascade);
+        }
+        // A filter further down asks for the members in between, its own hidden ones among them.
+        String deep = only.replace("CASCADE", "@cascade(ALL)");
+        deep = deep.replace(
+                "      box: OdBox @ManyToOne\n",
+                "      box: OdBox @ManyToOne\n      cards: List<OdCard> @OneToMany(mappedBy=\"card\") @cascade(ALL)\n"
+                        + "      card: OdCard @ManyToOne\n");
+        File nested = run("elcore-ondelete-deep", "layered", "java", "jpa", deep, false, 0, log);
+        assertTrue(
+                found(nested, "OdShelfCoreService.java")
+                        .contains("PointingRows.all(em, OdCard.class, \"box.boxId\", id, null)"),
+                found(nested, "OdShelfCoreService.java"));
+        for (String none : new String[] {"", "@cascade(PERSIST)"}) {
+            File project =
+                    run("elcore-ondelete-none", "layered", "java", "jpa", only.replace("CASCADE", none), false, 0, log);
+            assertFalse(found(project, "OdShelfCoreService.java").contains("onDelete"), none);
+        }
+        // No filter is Hibernate's over MyBatis, and the 2.x-compatible service is 2.x's: neither stops.
+        run(
+                "elcore-ondelete-none-v2",
+                "layered",
+                "java",
+                "jpa",
+                only.replace("CASCADE", "@cascade(ALL)"),
+                true,
+                0,
+                log);
+        String flat = only.replaceAll("(?s)      boxes:.*?(?=  OdBook:)", "").replace("CASCADE", "@cascade(ALL)");
+        run("elcore-ondelete-none-mb", "layered", "java", "mybatis", flat, false, 0, log);
+    }
+
     /** A layered model's @cascade relation makes no aggregate: its "member" may be pointed to and cascade. */
     @Test
     public void aLayeredCascadeIsNoAggregate() throws Exception {

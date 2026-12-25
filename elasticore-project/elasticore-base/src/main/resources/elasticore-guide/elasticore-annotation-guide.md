@@ -402,6 +402,35 @@ The discriminator value (`@DiscriminatorValue`) is `@rollup(discriminator=ALB)` 
 `entity=`); if that is absent too, the entity name (`"Album"`). A value written without a name, as in `@rollup(Item)`, is not the discriminator value - the 2.x and
 all 3.0 bundles behave the same.
 
+### @jpa:SQLRestriction and other annotations of the entity's class
+> **Works in:** v3 (JPA), Kotlin · **Not in:** MyBatis (mode: mybatis), MongoDB (mode: mongo) - nothing is generated for it, and a DSL warning says what to write there
+
+`@jpa:` on `meta:` writes an annotation of Hibernate or JPA above the entity's class as it stands. `@jpa:SQLRestriction("...")` is a row filter: a row
+it leaves out is in no list, search or count, and a read by its key answers 404. Up to Spring Boot 3 there is also `@jpa:Where(clause = "...")`.
+```yaml
+Kept:
+  meta: entity @abstract @jpa:SQLRestriction("gone = 0")
+  fields:
+    gone: int! @column(gone)
+Note:
+  meta: entity @extend(Kept) @expose(20)
+  fields:
+    noteId: long @id @sequence
+```
+- An `@abstract` parent's row filter holds for each entity that extends it, as do its `@Immutable`, `@OptimisticLocking`, `@Cache`, `@Cacheable`,
+  `@Check` and `@Synchronize` (from 3.1.0-rc6). Hibernate takes one filter for a class: the entity's own before its parent's, a near parent's
+  before a farther one's. Where one is left out, a DSL warning gives the clause that has both.
+- An entity that extends one with rows of its own has the filter of that entity. A filter of its own is left out, with a DSL warning.
+- A row that refers to a hidden one is answered with the key and without the row, and can be saved again. Changing a reference to a hidden row is a 404.
+  Where Hibernate reads the reference with its row (layered), it is `null` then, and the class, an entity or a value object, has the key in `card$cardId`, for the generated code alone (env guide 6-9).
+- A delete meets the hidden rows as well: the members of the row go with it, and `@onDelete` counts them (below).
+- Under ddd and hexagonal what counts on the entity's class alone stands above your class (`Note`), not above the generated `NoteBase`; a row filter
+  stands above both. A build merges the line into a class you have edited. While the class lacks it, each build warns with the line to paste (not of
+  a row filter on Spring Boot 4, which holds from `NoteBase`).
+- Over MyBatis, write the filter in `<sql id="from">` of `NoteRepository.xml`: `(SELECT * FROM note WHERE gone = 0) t`. A row that refers to a
+  hidden one reads it in its own mapper (`<sql id="from">` there), where the condition goes into the join.
+  It can be saved again there too, with the reference it has, but not while a `@snapshot` of the hidden row is empty: its value is read then, and the update is a 404.
+
 ### @terms(term, synonym, ...)
 The names the business uses for this entity, and their synonyms. Also used on fields and on the metrics in `metrics:`. It has no effect on code generation;
 it goes out as `ai_context.synonyms` in the Apache Ossie semantic model (`ossie-export`) (DSL guide "Business metrics and business terms").
@@ -798,7 +827,6 @@ Both 2.x code and the v3 bundles (from 3.0.261029-rc4).
 postMan: PostMan @fetchjoin
 category: Category @fetchjoin
 ```
-
 #### @formula(expression)
 > **Works in:** JPA · **Not in:** MyBatis (mode: mybatis) - the value is null and the field is left out of the search (warning)
 Read-only SQL expression mapping. A computed value, not a DB column.
@@ -938,6 +966,7 @@ Bookmark:
 - Order per row: its `restrict`s, its `setNull`s, its `cascade`s. A cascaded row's own `@onDelete` comes first (a reply goes with its comment), then it is removed through JPA: its soft delete and delete guards apply. Any refusal on the way undoes the whole delete - unless code of yours catches it inside the same transaction.
 - `restrict` answers 409 `"code": "restricted"`, `detail` `Post 7 is still pointed to by Report rows (Report.post @onDelete(restrict))`. Rows that point to each other (a reply made its parent's parent) answer 409 `"code": "cycle"`: each row is visited once.
 - `setNull` is one JPQL update (a domain entity does not let its reference be set from outside): a `@Version` moves (`update versioned`) - a row this delete then removes is read again first - audit fields and Envers revisions do not. A soft-deleted row is left out of `restrict` and `cascade`, but still holds its foreign key: deleting the target outright then meets it in the database (a cascade into a soft-deleting entity from one deleted outright is a build warning). A soft-deleting target keeps its row, while what pointed to it is already cleared or removed.
+- A row that a row filter hides (`@jpa:SQLRestriction`) still points: `cascade` removes it, `setNull` clears it, and `restrict` counts it - `Post 7 is still pointed to by 3 Report rows, 2 of them hidden (Report.post @onDelete(restrict))`. An entity in several tables (`InheritanceType.JOINED`) is the exception: `cascade` leaves its hidden rows, and the foreign key refuses the delete (409 `referenced`).
 - Generated in the deleted root's CoreService: `onDeletePost(em, row)` (static in Java; a member in Kotlin, beside the class's companion object), JPQL over the reference's id (`x.postId`) or through the relation in layered (`x.post.postId`). One query per reference per row: deleting thousands of rows is thousands of queries.
 - Misuse stops the build: another value; a field that is no single reference to an entity of the domain; `setNull` on a required (`!`) reference; the `mappedBy` side of a one-to-one; a target with a composite key; a target that is a member of an aggregate (point to its root), or a `cascade` from one. Not the cascaded rows' domain events, no `ON DELETE` in the DDL. A generated Kotlin service test you edited needs its entity manager's `createQuery` stubbed. `elasticore-template-ddd` `BoardOnDeleteTest` (HTTP), `CatalogApiTest` (layered, versioned setNull), `elasticore-template-kt` `OnDeleteTest`, `Ticket.agent` (`@access` target).
 

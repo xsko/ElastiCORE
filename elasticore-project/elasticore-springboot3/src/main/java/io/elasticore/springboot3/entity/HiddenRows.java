@@ -1,18 +1,27 @@
 package io.elasticore.springboot3.entity;
 
+import io.elasticore.springboot3.domain.Lookup;
+import io.elasticore.springboot3.validation.InvariantViolationException;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.FlushModeType;
+import jakarta.persistence.Query;
 import java.util.function.Function;
 import org.hibernate.Hibernate;
 import org.hibernate.ObjectNotFoundException;
+import org.hibernate.engine.spi.SessionImplementor;
 import org.hibernate.proxy.HibernateProxy;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.PropertyAccessorFactory;
 
 /**
- * What the generated JPA code does with a lazy reference to a row its entity's filter hides
+ * What the generated JPA code does with a row that names a row its entity's filter hides
  * ({@code @jpa:SQLRestriction} in the model): a loan whose card is withdrawn.
  *
- * Hibernate reads no row for the card then, and throws where the reference is opened. One such loan took a whole page
- * of a search down. It is answered with the key and without the card instead.
+ * Hibernate reads no row for the card then, and throws where the loan's reference to it is opened. One such loan took
+ * a whole page of a search down, and a change of anything else in it was refused. The loan is answered with the key
+ * and without the card instead, and it may be saved again: what it names was right when it was written. A card it does
+ * not name yet has to be one that is read.
  */
 public final class HiddenRows {
 
@@ -60,5 +69,94 @@ public final class HiddenRows {
         if (!(named instanceof HibernateProxy)) return named == null ? null : key.apply(named);
         Object whole = keyOf(named, k -> null);
         return (K) PropertyAccessorFactory.forDirectFieldAccess(whole).getPropertyValue(field);
+    }
+
+    /**
+     * The key of the row an entity names, by a reference that is null where that row is hidden: the entity has kept it
+     * (HiddenKeys).
+     *
+     * @param field the field of the key, {@code cardId}
+     */
+    @SuppressWarnings("unchecked")
+    public static <T, K> K keyOf(
+            Object holder, String reference, String field, T named, Function<? super T, ? extends K> key) {
+        if (named == null) return (K) HiddenKeys.of(holder, reference, field);
+        if (!(named instanceof HibernateProxy)) return key.apply(named);
+        Object whole = keyOf(named, k -> null);
+        return whole == null || BeanUtils.isSimpleValueType(whole.getClass())
+                ? (K) whole
+                : (K) PropertyAccessorFactory.forDirectFieldAccess(whole).getPropertyValue(field);
+    }
+
+    /** Takes a reference away whose row is hidden, and which says so already: the column is written as none. */
+    public static void none(EntityManager em, Object holder, String reference) {
+        HiddenKeys.drop(em, holder, reference);
+    }
+
+    /**
+     * The row a request names by its key, for the row that refers to it.
+     *
+     * @param holder the row that refers to it, new or stored, or a value object of one
+     * @param path from the holder to the key: {@code card.cardId}
+     * @param code the refusal of a row that is not there, which the API answers with 404
+     */
+    public static <T> T named(EntityManager em, Class<T> type, Object id, Object holder, String path, String code) {
+        // The hidden row it names already: the reference says none, as it was read, and its key stays.
+        int dot = path.lastIndexOf('.');
+        String reference = path.substring(0, dot);
+        String field = path.substring(dot + 1);
+        if (id != null && id.equals(HiddenKeys.of(holder, reference, field))) return null;
+        T row = em.find(type, id);
+        if (row != null) return row;
+        // The one it has: a value object is no row whose column could be asked for it.
+        Object held = PropertyAccessorFactory.forDirectFieldAccess(Hibernate.unproxy(holder))
+                .getPropertyValue(reference);
+        if (held instanceof HibernateProxy proxy
+                && proxy.getHibernateLazyInitializer().getInternalIdentifier().equals(id)) return type.cast(held);
+        if (stored(em, holder, path, id)) return em.getReference(type, id);
+        // An entry a request sends for a list of values is new, and is one the list has.
+        if (HiddenKeys.inAList(em, holder, reference, field, id)) return null;
+        throw new InvariantViolationException(
+                code, type.getSimpleName() + " " + id + " does not exist", String.valueOf(id));
+    }
+
+    /**
+     * Whether the row, written as it is now, is one that is read: a request may have hidden it. An EntityManager that is
+     * a mock, as in the generated service tests, answers nothing, and hides none.
+     */
+    public static boolean isShown(EntityManager em, Object row) {
+        Query read = em.createQuery("select 1 from " + nameOf(row) + " r where r = :row");
+        return read == null || !read.setParameter("row", row).getResultList().isEmpty();
+    }
+
+    private static String nameOf(Object row) {
+        return Hibernate.getClass(row).getName();
+    }
+
+    /** The EntityManager as the domain asks it, which also knows what a row is stored with. */
+    public static Lookup lookup(EntityManager em) {
+        return new Lookup() {
+            @Override
+            public Object find(Class<?> type, Object id) {
+                return em.find(type, id);
+            }
+
+            @Override
+            public boolean stored(Object row, String field, Object value) {
+                return HiddenRows.stored(em, row, field, value);
+            }
+        };
+    }
+
+    /** Read from the column: a reference Hibernate has loaded as none does not know its key any more. */
+    private static boolean stored(EntityManager em, Object row, String path, Object value) {
+        SessionImplementor session = value == null ? null : em.unwrap(SessionImplementor.class);
+        if (session == null || session.getPersistenceContext().getEntry(Hibernate.unproxy(row)) == null) return false;
+        return em.createQuery("select r." + path + " from " + nameOf(row) + " r where r = :row")
+                .setParameter("row", row)
+                // The row is half changed: it is not written to be asked.
+                .setFlushMode(FlushModeType.COMMIT)
+                .getResultList()
+                .contains(value);
     }
 }

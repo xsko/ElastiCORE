@@ -64,6 +64,8 @@ dependencies {
     // started Hibernate inside a MyBatis application.
     compileOnly 'org.springframework.boot:spring-boot-starter-data-jpa'
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    // HiddenKeysTest: an audited entity with a column in two attributes.
+    testImplementation 'org.hibernate.orm:hibernate-envers'
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     // Part of this library's own API: NotFoundException extends JPA's
     // EntityNotFoundException, so code that throws it compiles against it -

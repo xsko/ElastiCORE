@@ -1166,6 +1166,12 @@ public final class SourceCode {
     }
 
     /** Removes a class-level annotation by type. */
+    /** Whether the class has an annotation whose full name starts so: "jakarta.persistence." for any of JPA's. */
+    public boolean hasClassAnnotation(String prefix) {
+        for (AnnoCode a : classAnnotations) if (a.getFqcn().startsWith(prefix)) return true;
+        return false;
+    }
+
     public SourceCode removeClassAnnotation(String fqcn) {
         java.util.Iterator<AnnoCode> it = classAnnotations.iterator();
         while (it.hasNext()) {

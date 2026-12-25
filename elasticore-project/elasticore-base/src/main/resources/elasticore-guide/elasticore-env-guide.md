@@ -1461,6 +1461,24 @@ config:
 - Not covered: a `@json` field that is a number, and an enumeration with a `@json` or `@db` field called `json`.
 - Written in the domain's `env.yml`, or in `blueprint/env.yml` for every domain of the folder (section 1-1); the domain's own value wins. A value other than `true` or `false` is a `DSL_WARN` and read as `false`.
 
+## 6-9. The key of a hidden row (`HiddenKeys`, 3.1)
+> **Works in:** the 3.0 code over JPA - Java, Kotlin, layered, ddd, hexagonal, Spring Boot 3 and 4 · **Not in:** MyBatis, MongoDB, 2.x-compatible output (output = 'v2')
+
+With a row filter on `Card` (`@jpa:SQLRestriction`), Hibernate reads `loan.card` of a hidden card as `null`. The generated `Loan` has that column once more, read-only: `card$cardId`. So has a value object with such a reference, wherever the value is. The listener
+`io.elasticore.springboot3.entity.HiddenKeys` keeps it the key of a hidden card and of nothing else, and an update writes it in place of the `null`: one of every column (`@dynamicupdate(false)`), of any field of the value, of any entry in a list of values.
+
+- There is nothing to switch on. Hibernate finds the listener in the runtime's jar, by `META-INF/services/org.hibernate.integrator.spi.Integrator`, and it listens only where a class has such an attribute.
+- A session factory you build yourself finds it the same way, unless it takes no services of the class path. Give it the listener then:
+  `new BootstrapServiceRegistryBuilder().applyIntegrator(new HiddenKeys())`. Without it the application works as before 3.1.0-rc6 - a hidden card's key is not answered - and says so once at the start:
+  `HiddenKeys is not registered with the session factory of Loan`.
+- An update by a query (`update Loan l set l.name = ...`) writes its own columns, and the key stays. A `StatelessSession` passes the listener by up to Hibernate 6.6: its `update` writes every column, `null` for a hidden card, as before.
+- To take a hidden card away in your own code, `loan.setCard(null)` is not enough, since it is `null` already: `HiddenRows.none(em, loan, "card")`, in a value object `HiddenRows.none(em, visit.getPlace(), "keeper")`.
+- Not kept, and as before 3.1.0-rc6: the key of a reference to an entity whose key is a reference itself. And under ddd and hexagonal that of a reference in a value object, which the API holds as it is:
+  the answer has no key for a hidden card, and an update that changes any part of the value stores `null` for it (every update, with `@dynamicupdate(false)` or `mapping: xml`). Put the reference on the entity that holds the value.
+  If the reference is required (`keeper: Card!`), the row cannot be read: 404 or 500, and a search page with such a row fails. The build warns with the line of the model:
+  `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has no field for the key of a hidden one`.
+- `card$cardId` is not part of any API, table, client or query class. In JPQL say `l.card.cardId`, which knows the key of a hidden card too.
+
 ## 7. apiPath setting
 
 ```yaml

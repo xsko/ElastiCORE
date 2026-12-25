@@ -14,6 +14,14 @@ public interface Lookup {
     Object find(Class<?> type, Object id);
 
     /**
+     * Whether the row is stored with this value: a reference it holds already may name a row no caller finds any more
+     * (a row filter hides it), and is not refused for that. A Lookup that does not know says no.
+     */
+    default boolean stored(Object row, String field, Object value) {
+        return false;
+    }
+
+    /**
      * The rows of one type, for a store with no EntityManager to find them -
      * a generated MyBatis repository adapter is one. The application's Lookup
      * asks the source of the type it is given (ElastiCoreLookupAutoConfiguration).

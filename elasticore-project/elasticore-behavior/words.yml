@@ -21,6 +21,8 @@ words:
   board: BRD
   boat: BOAT
   body: BDY
+  bookcase: BKCS
+  booklet: BKLT
   booth: BTH
   box: BOX
   breaker: BRKR
@@ -82,6 +84,7 @@ words:
   gone: GONE
   goods: GDS
   grade: GRD
+  guide: GUID
   hammer: HMMR
   hand: HND
   harbor: HRBR
@@ -93,6 +96,7 @@ words:
   huge: HUGE
   hush: HUSH
   ingot: INGT
+  inside: INSD
   io: IO
   issued: ISSU
   java: JAVA
@@ -102,6 +106,7 @@ words:
   label: LBL
   lane: LANE
   lead: LEAD
+  leaflet: LFLT
   length: LEN
   level: LVL
   licence: LIC
@@ -131,6 +136,7 @@ words:
   origin: ORGN
   owner: OWNR
   p: P
+  pamphlet: PMPH
   paper: PPR
   part: PRT
   pass: PASS
@@ -157,6 +163,7 @@ words:
   quantity: QTY
   query: QRY
   r: R
+  rack: RACK
   rank: RANK
   ratio: RTO
   reach: RCH
@@ -174,6 +181,9 @@ words:
   seen: SEEN
   serial: SRL
   share: SHR
+  sheet: SHT
+  shelf: SHLF
+  shelves: SHLS
   shift: SHFT
   ship: SHIP
   side: SIDE
@@ -214,6 +224,8 @@ words:
   vessel: VSSL
   voyage: VYG
   weight: WGHT
+  withdrawn: WTHD
+  withheld: WHLD
   word: WORD
   worth: WRTH
   writer: WRTR

@@ -61,6 +61,8 @@ dependencies {
     // Only compiled against; see elasticore-springboot3.
     compileOnly 'org.springframework.boot:spring-boot-starter-data-jpa'
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    // HiddenKeysTest: an audited entity with a column in two attributes.
+    testImplementation 'org.hibernate.orm:hibernate-envers'
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     // Part of this library's own API (NotFoundException); see elasticore-springboot3.
     api 'jakarta.persistence:jakarta.persistence-api'

@@ -6,7 +6,9 @@ import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
+import io.elasticore.base.model.pub.rules.ClassLines;
 import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 
 /**
  * Builds rule-engine specs from the REAL loaded model (ECoreModel), so the
@@ -703,17 +705,9 @@ public final class SpecFactory {
 
         // Annotations the DSL hands to the class as written: "@jpa:..." first,
         // then "@entity:...", which is the order setNativeAnnotation appends.
-        java.util.Map<String, io.elasticore.base.model.core.Annotation> nativeMap =
-                entity.getMetaInfo().getMetaAnnotationMap();
-        if (nativeMap != null) {
-            for (String prefix : new String[]{"jpa:", "entity:"}) {
-                for (java.util.Map.Entry<String, io.elasticore.base.model.core.Annotation> en
-                        : nativeMap.entrySet()) {
-                    if (!en.getKey().contains(prefix)) continue;
-                    spec.nativeEntityAnnotation(String.valueOf(en.getValue()));
-                }
-            }
-        }
+        for (String line : ClassLines.declared(entity)) spec.nativeEntityAnnotation(line);
+        spec.classLines(ClassLines.of(entity, above(entity, model)));
+        registerFiltered(spec, entity, model);
 
         // The class javadoc text, as 2.x reads it off the meta info.
         spec.docLabel(entity.getMetaInfo().getLabel());
@@ -1029,6 +1023,7 @@ public final class SpecFactory {
             else spec.rollupParent(rollupParentOf(entity, model));
             Field deleted = deletedFieldOf(entity, model);
             spec.softDeleteField(deleted == null ? null : deleted.getName());
+            registerFiltered(spec, entity, model);
         } else if (entityName == null) {
             spec.commandParameters(holdsCommandParameters(dto.getIdentity().getName(), model));
         }
@@ -2630,12 +2625,10 @@ public final class SpecFactory {
                     || entity.getMetaInfo().hasMetaAnnotation("embeddable")
                     || entity.getMetaInfo().hasMetaAnnotation("rollup")) continue;
             // A soft-deleting entity's deleted rows are out of what restrict sees and cascade takes.
-            String deleted = null;
-            boolean versioned = false;
-            for (Field g : fieldsOf(entity)) {
-                if (g.hasAnnotation(io.elasticore.base.model.pub.rules.base.SoftDelete.DELETED)) deleted = g.getName();
-                if (g.hasAnnotation("jpa:version") || g.hasAnnotation("version")) versioned = true;
-            }
+            String deleted = deletedField(entity);
+            boolean versioned = versioned(entity);
+            boolean filtered = filtered(name, model);
+            hiddenMembers(entity, model, out);
             for (Field f : fieldsOf(entity)) {
                 String declared = f.getAnnotationValue("ondelete");
                 if (declared == null && !f.hasAnnotation("ondelete")) continue;
@@ -2680,16 +2673,7 @@ public final class SpecFactory {
                             + " cannot be set to null - say cascade or restrict, or make it optional");
                     continue;
                 }
-                Field pk = null;
-                for (Field g : fieldsOf(target)) {
-                    if (g.isPrimaryKey() || g.hasAnnotation("pk") || g.hasAnnotation("id")) {
-                        if (pk != null) {
-                            pk = null;
-                            break;
-                        }
-                        pk = g;
-                    }
-                }
+                Field pk = singleKey(target);
                 String joinBy = f.getAnnotationValue("joinby");
                 if (pk == null) {
                     io.elasticore.base.model.pub.rules.ModelCheck.fail(
@@ -2714,10 +2698,115 @@ public final class SpecFactory {
                 }
                 out.get(key)
                         .add(new io.elasticore.base.model.pub.rules.EntitySpec.OnDeleteRef(
-                                name, f.getName(), where, set, mode, pk.getName(), deleted, versioned));
+                                name,
+                                f.getName(),
+                                where,
+                                set,
+                                mode,
+                                pk.getName(),
+                                deleted,
+                                versioned,
+                                filtered,
+                                false));
             }
         }
         return out;
+    }
+
+    /** The entity's key, or null where it has none or one of several fields. */
+    private static Field singleKey(Entity entity) {
+        Field pk = null;
+        for (Field g : fieldsOf(entity)) {
+            if (!g.isPrimaryKey() && !g.hasAnnotation("pk") && !g.hasAnnotation("id")) continue;
+            if (pk != null) return null;
+            pk = g;
+        }
+        return pk;
+    }
+
+    private static String deletedField(Entity entity) {
+        String deleted = null;
+        for (Field g : fieldsOf(entity)) {
+            if (g.hasAnnotation(io.elasticore.base.model.pub.rules.base.SoftDelete.DELETED)) deleted = g.getName();
+        }
+        return deleted;
+    }
+
+    private static boolean versioned(Entity entity) {
+        for (Field g : fieldsOf(entity)) {
+            if (g.hasAnnotation("jpa:version") || g.hasAnnotation("version")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The members the entity's delete takes along - of its aggregate under the domain rules, or by a cascade - that have a
+     * row filter, or members that have one, and hold its key: JPA cascades to those the filter shows, and a hidden one
+     * would refuse the delete.
+     */
+    private static void hiddenMembers(
+            Entity holder,
+            ECoreModel model,
+            java.util.Map<String, java.util.List<io.elasticore.base.model.pub.rules.EntitySpec.OnDeleteRef>> out) {
+        String name = holder.getIdentity().getName();
+        Field key = singleKey(holder);
+        for (Field f : fieldsOf(holder)) {
+            if (key == null || f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) continue;
+            String type = f.getTypeInfo().getCoreItemType();
+            Entity member = model.getEntityModels().findByName(type);
+            if (member == null || !takenAlong(f, name, type, model)) continue;
+            if (!reachesFiltered(type, model, new java.util.HashSet<String>())) continue;
+            String mappedBy = property(f, f.getTypeInfo().isList() ? "onetomany" : "onetoone", "mappedBy");
+            for (Field back : fieldsOf(member)) {
+                if (!back.getName().equals(mappedBy)) continue;
+                if (!out.containsKey(name)) {
+                    out.put(name, new java.util.ArrayList<io.elasticore.base.model.pub.rules.EntitySpec.OnDeleteRef>());
+                }
+                out.get(name)
+                        .add(new io.elasticore.base.model.pub.rules.EntitySpec.OnDeleteRef(
+                                type,
+                                mappedBy,
+                                mappedBy + "." + key.getName(),
+                                mappedBy,
+                                "cascade",
+                                key.getName(),
+                                deletedField(member),
+                                versioned(member),
+                                filtered(type, model),
+                                true));
+            }
+        }
+    }
+
+    /** Whether the entity has a row filter, or one of the members its delete takes along does, however far down. */
+    private static boolean reachesFiltered(String type, ECoreModel model, java.util.Set<String> seen) {
+        if (filtered(type, model)) return true;
+        Entity entity = model.getEntityModels().findByName(type);
+        if (entity == null || !seen.add(type)) return false;
+        for (Field f : fieldsOf(entity)) {
+            if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) continue;
+            String member = f.getTypeInfo().getCoreItemType();
+            if (model.getEntityModels().findByName(member) != null
+                    && !property(f, f.getTypeInfo().isList() ? "onetomany" : "onetoone", "mappedBy")
+                            .isEmpty()
+                    && takenAlong(f, type, member, model)
+                    && reachesFiltered(member, model, seen)) return true;
+        }
+        return false;
+    }
+
+    private static boolean takenAlong(Field f, String holder, String member, ECoreModel model) {
+        if (f.hasAnnotation("cascade")) {
+            String cascade = f.getAnnotationValue("cascade");
+            return cascade == null
+                    || cascade.trim().isEmpty()
+                    || cascade.toUpperCase(java.util.Locale.ROOT).contains("ALL")
+                    || cascade.toUpperCase(java.util.Locale.ROOT).contains("REMOVE");
+        }
+        if (!rootsSplitByDefault) return false;
+        String aggregate = aggregateOf(member, model);
+        String own = aggregateOf(holder, model);
+        return aggregate != null && aggregate.equals(own == null ? holder : own);
     }
 
     /**
@@ -3564,9 +3653,82 @@ public final class SpecFactory {
      */
     static void registerReferencing(EntitySpec spec, ECoreModel model) {
         for (String name : facts(model).referencing) spec.knownReferencing(name);
+        for (String name : facts(model).namingFiltered) spec.knownNamingFiltered(name);
         Entity entity = model.getEntityModels().findByName(spec.getName());
         if (entity == null) return;
         for (Field f : fieldsOf(entity)) spec.valueReferences(f.getName(), ValueReferences.of(f, model));
+    }
+
+    /**
+     * The references of the domain's classes, Loan.card, that the DSL requires and whose class leaves NOT NULL to the field
+     * of the key (HiddenReference). The schema is read off the classes, and which of two fields of one column it meets first
+     * says nothing of the column.
+     */
+    static java.util.Set<String> requiredByTheirKeys(ECoreModel model, java.util.Set<String> optionalValues) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        if (model.getEntityModels() == null) return out;
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity entity = all.get(i);
+            boolean any = false;
+            for (Field f : fieldsOf(entity)) any |= namesFiltered(f, model);
+            if (!any) continue;
+            EntitySpec e = fromEntity(entity, model, model.getInternalDomainName());
+            knownOptionalEmbeddables(e, optionalValues);
+            if (e.isOptionalValue()) continue;
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+                if (f.required() && io.elasticore.base.model.pub.rules.base.HiddenReference.isSaidByItsKey(e, f)) {
+                    out.add(e.getName() + "." + f.name());
+                    // And in the generated half of a root that is split.
+                    out.add(e.getName() + "Base." + f.name());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Tells the spec which of the entities it refers to have a row filter, and whether it has one itself. */
+    private static void registerFiltered(EntitySpec spec, Entity entity, ECoreModel model) {
+        String own = entity.getIdentity().getName();
+        if (filtered(own, model)) spec.knownFiltered(own);
+        for (Field f : fieldsOf(entity)) {
+            if (namesFiltered(f, model)) spec.knownFiltered(f.getTypeInfo().getCoreItemType());
+            Entity value = valueOf(f, name -> SortablePaths.entityNamed(name, model));
+            if (value == null) continue;
+            for (io.elasticore.base.model.pub.rules.ValuePart part : io.elasticore.base.model.pub.rules.ValuePart.of(
+                    value, name -> SortablePaths.entityNamed(name, model))) {
+                if (namesFiltered(part.field, model)) {
+                    spec.knownFiltered(part.field.getTypeInfo().getCoreItemType());
+                }
+            }
+        }
+    }
+
+    /** The value object the field holds, one or a list of them; null for any other field. */
+    private static Entity valueOf(Field f, java.util.function.Function<String, Entity> entities) {
+        if (f.getTypeInfo() == null || f.getTypeInfo().isBaseType()) return null;
+        Entity value = entities.apply(f.getTypeInfo().getCoreItemType());
+        return value != null && value.getMetaInfo().hasMetaAnnotation("embeddable") ? value : null;
+    }
+
+    /** Whether the field is a to-one reference to an entity with a row filter that Hibernate applies: over JPA. */
+    private static boolean namesFiltered(Field f, ECoreModel model) {
+        return f.getTypeInfo() != null
+                && !f.getTypeInfo().isList()
+                && !f.getTypeInfo().isBaseType()
+                && filtered(f.getTypeInfo().getCoreItemType(), model);
+    }
+
+    private static boolean filtered(String type, ECoreModel model) {
+        if (type == null) return false;
+        ECoreModel its = model.getEntityModels().findByName(type) == null ? modelOf(type) : model;
+        if (its == null || RulesConfig.persistenceOfMode(its.getConfig("mode", "jpa")) != RulesConfig.Persistence.JPA)
+            return false;
+        Entity root = its.getEntityModels().findByName(type);
+        for (Entity above : above(root, its)) {
+            if (!io.elasticore.base.model.pub.rules.EntityTable.isFrame(above)) root = above;
+        }
+        return ClassLines.of(root, above(root, its)).filter() != null;
     }
 
     /**
@@ -3576,19 +3738,22 @@ public final class SpecFactory {
      */
     private static final class ModelFacts {
         final java.util.Set<String> referencing;
+        final java.util.Set<String> namingFiltered;
         final java.util.Set<String> optionalEmbeddables;
         final java.util.Set<String> inSeveralPlaces;
-        final java.util.Set<String> rowFilters;
+        final java.util.Set<String> inAHistory;
 
         ModelFacts(
                 java.util.Set<String> referencing,
+                java.util.Set<String> namingFiltered,
                 java.util.Set<String> optionalEmbeddables,
                 java.util.Set<String> inSeveralPlaces,
-                java.util.Set<String> rowFilters) {
+                java.util.Set<String> inAHistory) {
             this.referencing = referencing;
+            this.namingFiltered = namingFiltered;
             this.optionalEmbeddables = optionalEmbeddables;
             this.inSeveralPlaces = inSeveralPlaces;
-            this.rowFilters = rowFilters;
+            this.inAHistory = inAHistory;
         }
     }
 
@@ -3604,10 +3769,11 @@ public final class SpecFactory {
         int fingerprint = fingerprint(model);
         if (model != factsModel || fingerprint != factsFingerprint || modelFacts == null) {
             modelFacts = new ModelFacts(
-                    referencing(model),
+                    referencing(model, false),
+                    referencing(model, true),
                     optionalEmbeddables(model),
                     inSeveralPlaces(java.util.Collections.singletonList(model)),
-                    rowFilters(java.util.Collections.singletonList(model)));
+                    inAHistory(java.util.Collections.singletonList(model)));
             factsModel = model;
             factsFingerprint = fingerprint;
         }
@@ -3757,7 +3923,8 @@ public final class SpecFactory {
         return names;
     }
 
-    private static java.util.Set<String> referencing(ECoreModel model) {
+    /** With filtered, those alone that name rows of an entity with a row filter, themselves or through a member. */
+    private static java.util.Set<String> referencing(ECoreModel model, boolean filtered) {
         java.util.Set<String> referencing = new java.util.HashSet<String>();
         if (model.getEntityModels() == null) return referencing;
         ModelComponentItems<Entity> all = model.getEntityModels().getItems();
@@ -3772,7 +3939,9 @@ public final class SpecFactory {
         for (Entity candidate : entities) {
             if (candidate.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
             for (Field f : fieldsOf(candidate)) {
-                if (f.hasAnnotation("idof") || !ValueReferences.of(f, model).isEmpty()) {
+                if (filtered
+                        ? f.hasAnnotation("idref") && namesFiltered(f, model)
+                        : f.hasAnnotation("idof") || !ValueReferences.of(f, model).isEmpty()) {
                     referencing.add(candidate.getIdentity().getName());
                     break;
                 }
@@ -3809,43 +3978,37 @@ public final class SpecFactory {
     static void registerOptionalEmbeddables(EntitySpec spec, ECoreModel model) {
         for (String name : facts(model).optionalEmbeddables) spec.knownOptionalEmbeddable(name);
         knownInSeveralPlaces(spec, facts(model).inSeveralPlaces);
-        knownRowFilters(spec, facts(model).rowFilters);
+        knownInAHistory(spec, facts(model).inAHistory);
     }
 
-    /** Hibernate's filter on the rows of a class, as the DSL writes it: @jpa:SQLRestriction(...), @jpa:Where(...). */
-    private static final java.util.regex.Pattern ROW_FILTER =
-            java.util.regex.Pattern.compile("^\\s*@(?:org\\.hibernate\\.annotations\\.)?(?:SQLRestriction|Where)\\b");
-
-    /** The entities over JPA whose class, or one above it, has a row filter, over every model of the run. */
-    public static java.util.Set<String> rowFilters(java.util.List<ECoreModel> models) {
-        java.util.Set<String> names = new java.util.HashSet<String>();
-        for (ECoreModel model : models) {
-            if (model == null
-                    || io.elasticore.base.model.pub.rules.RulesConfig.mybatis(model.getConfig("mode", "jpa"))
-                    || io.elasticore.base.model.pub.rules.RulesConfig.mongo(model.getConfig("mode", "jpa"))) continue;
-            for (Entity entity : entitiesOf(java.util.Collections.singletonList(model))) {
-                boolean filtered = saysRowFilter(entity);
-                for (Entity above : above(entity, model)) filtered |= saysRowFilter(above);
-                if (filtered) names.add(entity.getIdentity().getName());
+    /**
+     * The value objects an @audited entity holds, with the classes they extend, over every model of the run: Envers keeps
+     * each field of theirs, whatever their own class says.
+     */
+    public static java.util.Set<String> inAHistory(java.util.List<ECoreModel> models) {
+        java.util.Map<String, Entity> all = new java.util.HashMap<String, Entity>();
+        for (Entity e : entitiesOf(models)) all.put(e.getIdentity().getName(), e);
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        for (Entity e : all.values()) {
+            boolean audited = false;
+            java.util.Set<String> seen = new java.util.HashSet<String>();
+            for (Entity x = e;
+                    x != null && seen.add(x.getIdentity().getName());
+                    x = all.get(String.valueOf(extendOf(x))))
+                audited |= x.getMetaInfo().hasMetaAnnotation("audited");
+            if (!audited) continue;
+            for (Field f : fieldsOf(e)) {
+                Entity value = valueOf(f, all::get);
+                if (value == null) continue;
+                for (io.elasticore.base.model.pub.rules.ValuePart part :
+                        io.elasticore.base.model.pub.rules.ValuePart.of(value, all::get)) out.add(part.declaredBy);
             }
         }
-        return names;
+        return out;
     }
 
-    private static boolean saysRowFilter(Entity entity) {
-        java.util.Map<String, io.elasticore.base.model.core.Annotation> meta =
-                entity.getMetaInfo().getMetaAnnotationMap();
-        if (meta == null) return false;
-        for (java.util.Map.Entry<String, io.elasticore.base.model.core.Annotation> en : meta.entrySet()) {
-            if (!en.getKey().contains("jpa:") && !en.getKey().contains("entity:")) continue;
-            if (ROW_FILTER.matcher(String.valueOf(en.getValue())).find()) return true;
-        }
-        return false;
-    }
-
-    /** Tells a spec which entities have a row filter. */
-    public static void knownRowFilters(EntitySpec spec, java.util.Set<String> names) {
-        for (String name : names) spec.knownRowFilter(name);
+    public static void knownInAHistory(EntitySpec spec, java.util.Set<String> names) {
+        for (String name : names) spec.knownInAHistory(name);
     }
 
     /**
@@ -4017,7 +4180,7 @@ public final class SpecFactory {
         for (ECoreModel other : models) {
             if (other == null || other == model || other.getEntityModels() == null) continue;
             if (other.getEntityModels().findByName(parent) == null) continue;
-            if (referencing(other).contains(parent)) spec.knownReferencing(parent);
+            if (referencing(other, false).contains(parent)) spec.knownReferencing(parent);
             return;
         }
     }
@@ -4338,6 +4501,11 @@ public final class SpecFactory {
 
     public static void rootsSplitByDefault(boolean on) {
         rootsSplitByDefault = on;
+    }
+
+    /** Whether the run's server - a client's, too - is written by the domain rules: ddd or hexagonal. */
+    public static boolean domainModel() {
+        return rootsSplitByDefault;
     }
 
     /** Whether the server's controllers drop update where a root has nothing editable (ddd-command). */

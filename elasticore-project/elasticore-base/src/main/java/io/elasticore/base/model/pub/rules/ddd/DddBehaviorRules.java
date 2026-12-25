@@ -172,7 +172,7 @@ public class DddBehaviorRules implements CodeRules, ArtifactContributor,
         SourceCode c = ctx(e);
         c.requireSyntaxAnyOf("ddd-behavior", Syntax.JAVA, Syntax.KOTLIN);
         JpaEntityAnnotationRules.persistenceAnnotations(e);
-        JpaEntityAnnotationRules.hierarchyAnnotations(e);
+        JpaEntityAnnotationRules.entityLines(e);
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         String annotations = c.renderClassAnnotations();
         // Only what the annotations name: the field types other rules

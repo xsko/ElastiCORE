@@ -145,32 +145,40 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         SourceCode c = ctx(e);
         String em = c.varValue("emRef") == null ? "entityManager" : c.varValue("emRef");
         c.var("readBackOpen", "readBack(").var("readBackClose", ")");
+        // A request may hide the row itself (gone: 1): it is written, and there is nothing to read back.
+        String shown = e.mayBeHidden(e.getName())
+                ? String.format("if (io.elasticore.springboot3.entity.HiddenRows.isShown(%s, saved)) ", em)
+                : "";
         if (c.syntax() == Syntax.KOTLIN) {
             c.addMethod(String.format(
-                    "    /** Read back after a save: the reference by id is joined read-only, and the reply shows what it points at. */%n"
-                            + "    private fun readBack(saved: %1$s): %1$s {%n"
-                            + "        try {%n"
-                            + "            %2$s.flush()%n"
-                            + "        } catch (ex: RuntimeException) {%n"
-                            + "            throw org.springframework.orm.jpa.vendor.HibernateJpaDialect().translateExceptionIfPossible(ex) ?: ex%n"
-                            + "        }%n"
-                            + "        %2$s.refresh(saved)%n"
-                            + "        return saved%n"
-                            + "    }", e.getName(), em).replace("\r\n", "\n"));
+                            "    /** Read back after a save: the reference by id is joined read-only, and the reply shows what it points at. */%n"
+                                    + "    private fun readBack(saved: %1$s): %1$s {%n"
+                                    + "        try {%n"
+                                    + "            %2$s.flush()%n"
+                                    + "        } catch (ex: RuntimeException) {%n"
+                                    + "            throw org.springframework.orm.jpa.vendor.HibernateJpaDialect().translateExceptionIfPossible(ex) ?: ex%n"
+                                    + "        }%n"
+                                    + "        %3$s%2$s.refresh(saved)%n"
+                                    + "        return saved%n"
+                                    + "    }",
+                            e.getName(), em, shown)
+                    .replace("\r\n", "\n"));
         } else {
             c.addMethod(String.format(
-                    "    /** Read back after a save: the reference by id is joined read-only, and the reply shows what it points at. */%n"
-                            + "    private %1$s readBack(%1$s saved) {%n"
-                            + "        try {%n"
-                            + "            %2$s.flush();%n"
-                            + "        } catch (RuntimeException ex) {%n"
-                            + "            // As the commit would have said it: a duplicate key is a 409, not a 500.%n"
-                            + "            RuntimeException translated = new org.springframework.orm.jpa.vendor.HibernateJpaDialect().translateExceptionIfPossible(ex);%n"
-                            + "            throw translated != null ? translated : ex;%n"
-                            + "        }%n"
-                            + "        %2$s.refresh(saved);%n"
-                            + "        return saved;%n"
-                            + "    }", e.getName(), em).replace("\r\n", "\n"));
+                            "    /** Read back after a save: the reference by id is joined read-only, and the reply shows what it points at. */%n"
+                                    + "    private %1$s readBack(%1$s saved) {%n"
+                                    + "        try {%n"
+                                    + "            %2$s.flush();%n"
+                                    + "        } catch (RuntimeException ex) {%n"
+                                    + "            // As the commit would have said it: a duplicate key is a 409, not a 500.%n"
+                                    + "            RuntimeException translated = new org.springframework.orm.jpa.vendor.HibernateJpaDialect().translateExceptionIfPossible(ex);%n"
+                                    + "            throw translated != null ? translated : ex;%n"
+                                    + "        }%n"
+                                    + "        %3$s%2$s.refresh(saved);%n"
+                                    + "        return saved;%n"
+                                    + "    }",
+                            e.getName(), em, shown)
+                    .replace("\r\n", "\n"));
         }
     }
 
@@ -254,7 +262,7 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
      *
      * An embedded value has no life of its own and so no boundary to cross.
      */
-    private boolean crossesBoundary(EntitySpec e, FieldSpec f) {
+    public static boolean crossesBoundary(EntitySpec e, FieldSpec f) {
         if (!f.isEntityRef()) return false;
         if (f.hasDsl("embedded")) return false;
         if (e.isEmbeddableType(f.coreItemType())) return false;
@@ -305,12 +313,20 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
             String type = rel.typeName().replace("?", "").trim();
             String code = missingCode(e, relation);
             recordMissing(e, relation, type);
+            // One it is stored with may be a row the filter of its entity hides by now.
+            String stored = e.mayBeHidden(type)
+                    ? String.format(" && !lookup.stored(this, \"%s\", this.%s)", id.name(), id.name())
+                    : "";
             if (kt) {
-                body.add(String.format("if (this.%s != null && lookup.find(%s::class.java, this.%s) == null)", id.name(), type, id.name()));
+                body.add(String.format(
+                        "if (this.%s != null && lookup.find(%s::class.java, this.%s) == null%s)",
+                        id.name(), type, id.name(), stored));
                 body.add(String.format("    throw io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", this.%s.toString())",
                         code, type, id.name(), id.name()));
             } else {
-                body.add(String.format("if (this.%s != null && lookup.find(%s.class, this.%s) == null)", id.name(), type, id.name()));
+                body.add(String.format(
+                        "if (this.%s != null && lookup.find(%s.class, this.%s) == null%s)",
+                        id.name(), type, id.name(), stored));
                 body.add(String.format("    throw new io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", String.valueOf(this.%s));",
                         code, type, id.name(), id.name()));
             }
@@ -423,9 +439,39 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         SourceCode c = ctx(e);
         String em = c.varValue("emRef");
         if (em == null || em.isEmpty()) em = "entityManager";
+        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e) && e.pkField() != null) {
+            c.varLine("deriveBeforeSave", "%s", storedReferences(c, e, em));
+            return;
+        }
+        if (e.checksHidden(e.getName())) {
+            c.varLine(
+                    "deriveBeforeSave",
+                    "%s",
+                    c.syntax().statement(String.format("entity.requireReferences(%s)", asked(em))));
+            return;
+        }
         c.varLine("deriveBeforeSave", "%s", c.syntax() == Syntax.KOTLIN
                 ? String.format("entity.requireReferences { type, id -> %s.find(type, id) }", em)
                 : String.format("entity.requireReferences(%s::find);", em));
+    }
+
+    /**
+     * Over MyBatis the mapper of a row it names is the application's to narrow: one it is stored with passes, found or not.
+     */
+    private static String storedReferences(SourceCode c, EntitySpec e, String lookup) {
+        Syntax s = c.syntax();
+        boolean kt = s == Syntax.KOTLIN;
+        return s.statement(String.format(
+                "entity.requireReferences(io.elasticore.springboot3.mybatis.StoredReferences.over(%s, %s, %s, %s))",
+                lookup,
+                s.getter("entity", e.pkField().name()),
+                kt ? "{ key -> repository.findById(key!!) }" : "repository::findById",
+                kt ? "{ stored, named -> stored.requireReferences(named) }" : e.getName() + "::requireReferences"));
+    }
+
+    /** The EntityManager as an entity asks it that names rows a filter may hide. */
+    static String asked(String em) {
+        return String.format("io.elasticore.springboot3.entity.HiddenRows.lookup(%s)", em);
     }
 
     /** The message code of a reference to a row that does not exist: reference.<Entity>.<relation>. */

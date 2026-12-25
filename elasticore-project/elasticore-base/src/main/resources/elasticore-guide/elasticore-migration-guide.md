@@ -437,6 +437,27 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   and the name of the entity: run nothing for the upgrade. For the names of the DSL run the statements the warning prints (a rename and an
   update), and write `@jpa:Inheritance(strategy = InheritanceType.SINGLE_TABLE)` beside the two: only together do they go to the class
   JPA reads. `ddl-auto: update` renames nothing.
+- JPA: a class line of `@jpa:` (`@jpa:Where`, `@jpa:SQLRestriction`, `@jpa:SQLDelete`, `@jpa:Immutable`, `@jpa:Cache` and the like) stands on the
+  entity's class, where Hibernate reads it. Two things change by that. Under ddd and hexagonal it moves from the generated `NoteBase` to
+  `Note` (a row filter stands on both); and in every architecture an entity has the row filter of its `@abstract` parents, with their `@Immutable`,
+  `@OptimisticLocking`, `@Cache`, `@Cacheable`, `@Check` and `@Synchronize`, as the 2.x code of a parent with a key had. On Spring Boot 3
+  such an entity answers fewer rows after the upgrade: those the filter leaves out are in no list, search or count, and are 404 by
+  their key. No entity answers more. A filter such as `gone = 0` leaves out the rows whose column is `NULL` as well: count them before you upgrade
+  (`SELECT count(*) FROM note WHERE gone IS NULL`). On Spring Boot 4 the filter held already, and the rest changes as said here. A delete runs the
+  statement of `@SQLDelete`, and an `@Immutable` row is no longer updated. `Note` is your class: a build merges the line into it, and warns
+  with the line to paste while it is missing. Where an entity is to go on answering those rows, take the filter off the parent and write it on
+  the entities that need it.
+- JPA: a row that refers to one a row filter hides (`Loan.card`, with `@jpa:SQLRestriction` on `Card` or its parent) is answered with the key and
+  without the card, and can be changed; in layered, one in a value object too. A reference changed to a hidden row is a 404 (`reference.Loan.card`). One such row was not found by its key and
+  failed a whole page of a search (404, or 500): under ddd and hexagonal on Spring Boot 4 (on 3 too if `Card` is `@editable`), and in layered with a required reference (`Card!`). In layered the reference is fetched as before.
+  The class has the column once more beside it, read-only and without a getter: `card$cardId`. The build merges it into your class. A listener of the runtime, `HiddenKeys`, keeps it (env guide 6-9); your own copy of the runtime (`runtimePackages`) takes the class and its service file (rule guide).
+  **Your own code** gets a loan it did not get, if the reference is required (`Card!`) and the card hidden: in layered from every `em.find` and query; under ddd and hexagonal from `left join fetch l.card` (it threw `FetchNotFoundException`) and from
+  `em.find` or a query with an entity graph of `card` (they left it out), in Kotlin from every one if `Card` has a reference of its own. `loan.getCard()` is `null` then: check it before you use it. Where it is not read with the loan (Java, ddd and
+  hexagonal) it is a proxy that throws `EntityNotFoundException` at its first use, as before. The key is `loan.getCardId()` under ddd and hexagonal, and `l.card.cardId` in JPQL everywhere. `join fetch l.card` and a path such as `l.card.name` leave the loan out, as before.
+  **Look at your rows** if, in layered, `Loan` says `@dynamicupdate(false)` or a rule of your project takes `@DynamicUpdate` off: each update of
+  such a loan stored `NULL` for its card. In a value object (`Place.keeper`) each change of the value did. `SELECT * FROM loan WHERE card_card_id IS NULL` finds the loans without one; a backup says which had one.
+- JPA: a delete takes the hidden rows along that point to the row: those of an `@onDelete(cascade)` and the members it holds, as it does the others. In layered the foreign key
+  refused such a delete until now (409 `referenced`). `@onDelete(restrict)` counts them and says how many are hidden. To keep them, say `setNull` or `restrict`.
 - A search's text of white space or control characters alone asks for nothing, in every store and language: the condition is left
   out, and an update by such a search is refused. Before, JPA took a control character, and MyBatis and MongoDB (Java) a no-break or an
   ideographic space, for a value. Each mapper, MyBatis XML and MongoDB repository with a searched text changes by that line.

@@ -1963,12 +1963,13 @@ elasticore {
 3. The Spring auto-configuration the jar brought: its
    `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` lists `ElastiCoreAutoConfiguration`
    (ports, `DbmsService`, the transaction gateway), `ElastiCoreLookupAutoConfiguration`, `ElastiCoreGraphQlAutoConfiguration`,
-   `ElastiCoreMaskAutoConfiguration`, `ElastiCoreCryptoAutoConfiguration` and `ElastiCoreMyBatisAutoConfiguration`. Copy the ones
+   `ElastiCoreMaskAutoConfiguration`, `ElastiCoreCryptoAutoConfiguration`, `ElastiCoreHiddenKeysAutoConfiguration` and `ElastiCoreMyBatisAutoConfiguration`. Copy the ones
    your application uses and list them, under their new names, in a file of your own at the same path. Without it, the beans the
    generated code is given (the field crypto, the lookup, the GraphQL scalars, the ports) are missing when the application starts.
 4. `META-INF/services/jakarta.validation.ConstraintValidator`: the bound checks of `Money` and `Quantity`
    (`ValueBoundValidators$MoneyDecimalMin` and the others), under the new names. Without it, `@min`/`@max` on a money or quantity
-   field is not checked.
+   field is not checked. Over JPA `META-INF/services/org.hibernate.integrator.spi.Integrator` as well, with the new name of
+   `entity.HiddenKeys`: without it the key of a row a row filter hides is not answered (env guide 6-9).
 5. The libraries the copied classes use, which the jar used to bring along. For elasticore-template-ddd (below):
    `spring-boot-starter-webflux` (`HttpApiClient`: WebClient and reactor-netty), `commons-lang3`, `commons-jexl3` 3.0
    (`SqlPortGateway`), `reflections` 0.10.2 (`PortServiceRegistrar`), `jnanoid` 2.0.0 (`IdUtils`),
@@ -1983,7 +1984,8 @@ elasticore {
 After an upgrade, compare `build/elasticore/runtime-classes.txt` with the last one, and take the classes that are new or changed
 from the new version's sources jar; a compile error names what is still missing. For example, from 3.0.261128 the generated
 services call `entity.RefusedWrite` (JPA) or `mybatis.RefusedWrite` (MyBatis) when a write is refused: copy them in, and for MyBatis
-put `mybatis-spring` on your copy's classpath - the jar only compiled against it.
+put `mybatis-spring` on your copy's classpath - the jar only compiled against it. From 3.1.0-rc6 the mappers of entities that refer to one with a
+row filter call `entity.HiddenRows`, which needs `entity.HiddenKeys`, and the services call `entity.PointingRows` where such rows are deleted.
 
 Checked on `elasticore-template-ddd` (hexagonal Java, Spring Boot 3.3): 38 classes listed, 92 of the runtime's 140 classes copied
 (the list and what it uses); the project compiled and its tests ran with no `io.elasticore` artifact on the classpath.
@@ -2083,7 +2085,7 @@ relationships:
 | `@password`, `@writeonly` (`@nooutput`), `@encrypt` | **Not exported** | Values the application does not read back either, and a ciphertext with its index. Recorded in `omitted_columns`. No key and no relationship names such a column: a reference that joins on one (`customerId: long @writeonly` beside `customer: Customer`) is not exported as a relationship, with a warning. On a reference: its join column and its relationship |
 | `@sensitive` | **Not exported** | A value the application reads, but a BI or AI tool writing queries from the model is not to be offered (an email, a provider's account id, an API key). Recorded in `omitted_columns`, and the model's `ai_context` says such columns are left out. On an `@Embedded` value: all its columns. On a reference: its join column and its relationship (a separate `customerId` field keeps its own marks); a reference that joins on a `@sensitive` field is not exported as a relationship either, with a warning. A metric over it is refused, as one over a column the dataset lacks. Ignored with a warning on an `@id` (the key and the relationships to it need the column) and on a collection (no column of its own). It changes nothing else: DTOs, responses, access, DDL and the Kotlin/TypeScript output are as without it |
 | `states:`, `@access`, `@owner`, `@event` | `nonportable_extensions` (`ELASTICORE`) | Ossie has no vocabulary for them |
-| A row filter on the entity: `@jpa:Where(clause = "...")`, `@jpa:SQLRestriction("...")` | `row_filter` in the dataset's `nonportable_extensions` (the clause as written) + `(rows only where: ...)` at the end of `description` | Ossie has no row filter on a dataset, so `source` stays the table. `SQLRestriction` over `Where`. In a hierarchy it is the filter of the entity the hierarchy starts with, for every entity of it, as Hibernate reads it: under `JOINED` by the key, `doc_id IN (SELECT doc_id FROM doc WHERE gone = 0)`. One on an entity that extends another is a warning and is not exported, as Hibernate reads none there. Nor is any over MyBatis or MongoDB (from 3.1.0-rc6). One on an `@abstract` parent is a warning and is not exported: Hibernate applies it to the child only when the parent is written as an entity, not as a `@MappedSuperclass`. A metric over that dataset gets `dataset_row_filter: true` in its `nonportable_extensions` |
+| A row filter on the entity: `@jpa:Where(clause = "...")`, `@jpa:SQLRestriction("...")` | `row_filter` in the dataset's `nonportable_extensions` (the clause as written) + `(rows only where: ...)` at the end of `description` | Ossie has no row filter on a dataset, so `source` stays the table. `SQLRestriction` over `Where`. In a hierarchy it is the filter of the entity the hierarchy starts with, for every entity of it, as Hibernate reads it: under `JOINED` by the key, `doc_id IN (SELECT doc_id FROM doc WHERE gone = 0)`. One on an entity that extends another is a warning and is not exported, as Hibernate reads none there. Nor is any over MyBatis or MongoDB (from 3.1.0-rc6). One on an `@abstract` parent is that of each entity that extends it, as the generated classes have it: the entity's own first, then the nearest parent's (from 3.1.0-rc6). For the 2.x-compatible output it is a warning and is not exported. A metric over that dataset gets `dataset_row_filter: true` in its `nonportable_extensions` |
 | `@compute`, `@snapshot`, `money`/`quantity` | `nonportable_extensions` of the field | Derived rules and value types |
 | A metric in `metrics:` | Over one entity: that dataset's `metrics[]`. Over the metrics of two or more entities: the model's `metrics[]` (`expression.sql`, `datatype`, `description`) | Only what you declare. The syntax is "Business metrics" in the DSL guide. A metric reads the one table of its dataset: under `JOINED` a field of the parent is left out with a warning - write `Doc.size`, not `Letter.size` (from 3.1.0-rc6). See "Where a metric goes" below |
 | `@terms(…)` (entity, field, metric) | `ai_context.synonyms` | Business terms |

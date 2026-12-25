@@ -1,0 +1,150 @@
+package io.elasticore.base.model.pub.rules.base;
+
+import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.ValuePart;
+import io.elasticore.base.model.pub.rules.ddd.DddReferenceRules;
+import io.elasticore.base.model.pub.rules.verify.SpecFactory;
+import io.elasticore.base.util.StringUtils;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A to-one reference to an entity whose row filter may hide the row it names (the 3.0 code over JPA).
+ *
+ * Hibernate reads no row for it. Read with its holder the reference is null then, and the key that stands in the holder's
+ * column is lost to the answer, and to an update that writes the column. So the holder, an entity or a value object, has
+ * that column once more, read-only, as card$cardId: a name no model has, which the runtime keeps to the key of a hidden row (HiddenKeys). The
+ * reference stays what it was, fetched as before, for code of the developer's that takes it for the row.
+ *
+ * A lazy reference knows its key itself (HiddenRows), but not where a search has fetched it: it has the attribute too. Another
+ * aggregate's in ddd and hexagonal has none, its key is a field of the entity. Nor has one in a value object there: its
+ * constructor takes its fields, and the API holds the value as it is.
+ */
+public final class HiddenReference {
+
+    /** Between the reference and the field of the key, as in the runtime's HiddenKeys. */
+    private static final String MARK = "$";
+
+    private HiddenReference() {}
+
+    /** Whether the reference is lazy whatever its entity: by @fetch(LAZY), or as one of another aggregate. */
+    static boolean isLazy(EntitySpec e, FieldSpec f) {
+        return "LAZY".equalsIgnoreCase(f.dslValue("fetch"))
+                || (SpecFactory.domainModel() && DddReferenceRules.crossesBoundary(e, f));
+    }
+
+    /** Whether the reference is a lazy one that may name a hidden row. */
+    static boolean isLazyToHidden(EntitySpec e, FieldSpec f) {
+        return f != null && e.mayBeHidden(f.coreItemType()) && isLazy(e, f);
+    }
+
+    /** Whether the entity has the key of the reference once more. */
+    static boolean keepsItsKey(EntitySpec e, FieldSpec f) {
+        return !keysOf(e, f).isEmpty();
+    }
+
+    /**
+     * The fields of the key the entity, or value object, has once more for the reference; none for one that needs no such
+     * attribute, none for one whose column is not the reference's own (@joinBy, the other side of a one-to-one, @join) or
+     * which is part of the entity's key, and none where the key is a reference itself.
+     */
+    static List<FieldSpec> keysOf(EntitySpec e, FieldSpec f) {
+        if (f == null
+                || !f.isEntityRef()
+                || f.isList()
+                || !e.mayBeHidden(f.coreItemType())
+                // A lazy one too: a search that fetches it reads it with its holder.
+                || (SpecFactory.domainModel() && (isOfAValue(e) || DddReferenceRules.crossesBoundary(e, f)))
+                || f.hasDslAny("manytomany", "embedded", "joinby", "joinfield", "join", "id", "pk")
+                || JpaEntityAnnotationRules.inverseOneToOne(e, f) != null) return Collections.emptyList();
+        for (String line : f.nativeAnnotationLines()) if (line.contains("Join")) return Collections.emptyList();
+        return MembersByKey.keyOf(e, f.coreItemType(), true);
+    }
+
+    /** A value object, or a class one extends. */
+    private static boolean isOfAValue(EntitySpec e) {
+        return e.hasMeta("embeddable") || (e.hasMeta("abstract") && e.isAboveValue());
+    }
+
+    /** The same of a reference in a value object the entity, or another value, holds: the attributes as it reaches them. */
+    static Map<String, FieldSpec> keysIn(EntitySpec e, ValuePart part) {
+        Map<String, FieldSpec> out = new LinkedHashMap<String, FieldSpec>();
+        if (SpecFactory.domainModel()) return out;
+        FieldSpec f = part.in(e);
+        String to = part.path.substring(0, part.path.length() - f.name().length());
+        for (FieldSpec key : keysOf(e, f)) out.put(to + attribute(f, key), key);
+        return out;
+    }
+
+    /**
+     * Whether another field has the key of the reference: by @joinBy, or in ddd and hexagonal the one made for it (held
+     * beside heldCardId). A lazy one too: Hibernate reads it with its holder where a search fetches it, and where it makes no
+     * proxy of the class, in Kotlin of one with a reference of its own.
+     */
+    static boolean isHeldByAnother(EntitySpec e, FieldSpec f) {
+        return f != null && f.hasDslAny("joinby", "joinfield") && e.mayBeHidden(f.coreItemType());
+    }
+
+    /**
+     * Whether NOT NULL is said by the column of the key and not by the reference: Hibernate does not find a row whose
+     * required reference names a hidden one.
+     */
+    public static boolean isSaidByItsKey(EntitySpec e, FieldSpec f) {
+        return keepsItsKey(e, f) || isHeldByAnother(e, f);
+    }
+
+    /**
+     * Says that a value of ddd and hexagonal takes its row away where its required reference names a hidden one. The value
+     * has no key beside it, so the mapping keeps NOT NULL: without it the row is read, and an update that changes a part
+     * of the value writes none for the key. Not in a list, which is read apart from its row.
+     */
+    static void sayUnreadable(EntitySpec e, FieldSpec holder, ValuePart part) {
+        FieldSpec f = part.in(e);
+        if (!SpecFactory.domainModel()
+                || e.hasMeta("embeddable")
+                || holder.isList()
+                || !f.isEntityRef()
+                || !f.required()
+                || !e.mayBeHidden(f.coreItemType())
+                || isHeldByAnother(e, f)) return;
+        SourceCode.dslWarnOnce(String.format(
+                "[%s] %s.%s: %s has a row filter, and a value object of ddd and hexagonal has no field for the key of a"
+                        + " hidden one: a row whose value names it cannot be read, and a search page with such a row"
+                        + " fails. Put the reference on the entity that holds the value.",
+                e.domainClassName(), part.declaredBy, f.name(), f.coreItemType()));
+    }
+
+    /** card$cardId, whose name no field of a model has. */
+    static String attribute(FieldSpec reference, FieldSpec key) {
+        return reference.name() + MARK + key.name();
+    }
+
+    /**
+     * The column of the reference, as Hibernate names it before the project's naming strategy is asked: that makes one
+     * column of the two, whatever it is. Hibernate takes no column by two such names, so the reference says it as well
+     * where the name it would give itself is another (saysItsColumn).
+     */
+    static String column(FieldSpec reference, FieldSpec key, boolean alone) {
+        String named = alone ? reference.dslValueAny("column", "col", "db") : null;
+        return named != null && !named.isEmpty() ? named : reference.name() + "_" + columnOf(key);
+    }
+
+    /** The column of a key; an enumeration says none, and has its name. */
+    static String columnOf(FieldSpec key) {
+        return key.dbColumnName() == null ? key.name() : key.dbColumnName();
+    }
+
+    /** Whether the reference has to say its column: firstTag_tag_code, which Hibernate knows as first_tag_tag_code. */
+    static boolean saysItsColumn(FieldSpec reference, List<FieldSpec> keys) {
+        if (keys.isEmpty() || reference.dslValueAny("column", "col", "db") != null) return false;
+        for (FieldSpec key : keys) {
+            String column = column(reference, key, false);
+            if (!column.equals(StringUtils.camelToSnake(column))) return true;
+        }
+        return false;
+    }
+}

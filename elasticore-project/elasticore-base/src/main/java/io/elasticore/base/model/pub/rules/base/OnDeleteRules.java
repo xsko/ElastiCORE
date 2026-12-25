@@ -31,6 +31,10 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * is handed another: {@code onDeletePost(em, row)} (static in Java; a member in Kotlin, beside any companion
  * object the class has). JPA (Java, Kotlin) only; MyBatis and the 2.x-compatible output stop the build rather
  * than delete without it.
+ *
+ * <p>A row filter ({@code @jpa:SQLRestriction}) is in every query of Hibernate's, and the rows it hides still hold their
+ * foreign key: where the pointing entity has one, the runtime's PointingRows asks for them in SQL. So it does for the
+ * hidden members of the deleted row, which the cascade of JPA does not meet.
  */
 public class OnDeleteRules implements CodeRules {
 
@@ -39,11 +43,20 @@ public class OnDeleteRules implements CodeRules {
         return CountRules.notJpa(c);
     }
 
+    private static final String POINTING = "io.elasticore.springboot3.entity.PointingRows";
+
+    /** Whether the model says @onDelete on a reference to the entity. */
+    private static boolean declared(EntitySpec e) {
+        for (EntitySpec.OnDeleteRef ref : e.onDeleteOf(e.getName())) if (!ref.member) return true;
+        return false;
+    }
+
     @Rule(value = "service-on-delete", target = "service", order = 90, phase = Rule.Phase.TAIL)
     void onDelete(EntitySpec e) {
         if (e.onDeleteOf(e.getName()).isEmpty()) return;
         SourceCode c = ctx(e);
         if (c.compatible() || notJpa(c)) {
+            if (!declared(e)) return;
             ModelCheck.fail(String.format(
                     "[%s] @onDelete on references to %s is not carried out %s yet - keep the"
                             + " domain on JPA (output v3), or delete the rows that point to it yourself",
@@ -150,6 +163,19 @@ public class OnDeleteRules implements CodeRules {
         }
         for (EntitySpec.OnDeleteRef ref : refs) {
             if (!"restrict".equals(ref.mode)) continue;
+            if (ref.filtered) {
+                lines.add(String.format(
+                        "    %s.refuse(em, %s, \"%s\", id, %s, \"%s\", \"%s.%s\")%s",
+                        POINTING,
+                        classOf(ref, kt),
+                        ref.where,
+                        deleted(ref),
+                        entity,
+                        ref.entity,
+                        ref.field,
+                        kt ? "" : ";"));
+                continue;
+            }
             String exists =
                     String.format("\"select 1 from %s x where x.%s = :id%s\"", ref.entity, ref.where, live(ref));
             String refusal = String.format(
@@ -179,17 +205,27 @@ public class OnDeleteRules implements CodeRules {
                     ref.versioned ? "versioned " : "", ref.entity, ref.set, ref.where);
             lines.add(String.format(
                     "    em.createQuery(%s).setParameter(\"id\", id).executeUpdate()%s", update, kt ? "" : ";"));
+            if (ref.filtered) {
+                lines.add(String.format(
+                        "    %s.clear(em, %s, \"%s\", id)%s", POINTING, classOf(ref, kt), ref.where, kt ? "" : ";"));
+            }
         }
         for (EntitySpec.OnDeleteRef ref : refs) {
             if (!"cascade".equals(ref.mode)) continue;
-            String select =
-                    String.format("\"select x from %s x where x.%s = :id%s\"", ref.entity, ref.where, live(ref));
             boolean deeper = !e.onDeleteOf(ref.entity).isEmpty();
+            // JPA takes the members its filter shows; asked for all the same where one has hidden ones of its own.
+            boolean hiddenAlone = ref.member && !deeper;
+            String rows = ref.filtered
+                    ? String.format(
+                            "%s.%s(em, %s, \"%s\", id, %s)",
+                            POINTING, hiddenAlone ? "hidden" : "all", classOf(ref, kt), ref.where, deleted(ref))
+                    : String.format(
+                            "em.createQuery(\"select x from %s x where x.%s = :id%s\").setParameter(\"id\", id).%s",
+                            ref.entity, ref.where, live(ref), kt ? "resultList" : "getResultList()");
             // A row an earlier one took with it (a reply of a comment of the same post) is gone already,
             // and one on the way already (a cycle) is not taken again.
             if (kt) {
-                lines.add(String.format(
-                        "    for (each in em.createQuery(%s).setParameter(\"id\", id).resultList) {", select));
+                lines.add(String.format("    for (each in %s) {", rows));
                 lines.add("        if (each == null || !em.contains(each)) continue");
                 lines.add("        if (!seen.add(each))");
                 lines.add(String.format(
@@ -201,9 +237,7 @@ public class OnDeleteRules implements CodeRules {
                 }
                 lines.add("        em.remove(each)");
             } else {
-                lines.add(String.format(
-                        "    for (Object each : em.createQuery(%s).setParameter(\"id\", id).getResultList()) {",
-                        select));
+                lines.add(String.format("    for (Object each : %s) {", rows));
                 lines.add("        if (!em.contains(each)) continue;");
                 lines.add("        if (!seen.add(each))");
                 lines.add(String.format(
@@ -231,6 +265,14 @@ public class OnDeleteRules implements CodeRules {
                 "\"cycle\", \"%s rows point to each other through %s.%s - @onDelete(cascade) does not"
                         + " delete a cycle\"",
                 ref.entity, ref.entity, ref.field);
+    }
+
+    private static String classOf(EntitySpec.OnDeleteRef ref, boolean kt) {
+        return ref.entity + (kt ? "::class.java" : ".class");
+    }
+
+    private static String deleted(EntitySpec.OnDeleteRef ref) {
+        return ref.deleted == null ? "null" : "\"" + ref.deleted + "\"";
     }
 
     /** The condition that leaves a soft-deleted row out, or nothing for an entity deleted outright. */

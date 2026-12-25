@@ -78,6 +78,8 @@ public class DddDeriveRules implements CodeRules {
     static String call(SourceCode c) {
         String em = c.varValue("emRef");
         if (em == null || em.isEmpty()) em = "entityManager";
+        if (c.getEntity().checksHidden(c.getEntity().getName()))
+            return c.syntax().statement(String.format("entity.derive(%s)", DddReferenceRules.asked(em)));
         return c.syntax() == Syntax.KOTLIN
                 ? String.format("entity.derive { type, id -> %s.find(type, id) }", em)
                 : String.format("entity.derive(%s::find);", em);
@@ -153,10 +155,16 @@ public class DddDeriveRules implements CodeRules {
             if (id != null) {
                 body.add(String.format("if (this.%s == null && this.%s != null) {", target, id.name()));
                 body.add(String.format("    val source = lookup.find(%s::class.java, this.%s) as %s?", type, id.name(), type));
-                body.add(String.format("        ?: throw io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", this.%s.toString())",
-                        DddReferenceRules.missingCode(e, relation), type, id.name(), id.name()));
+                boolean hidden = e.mayBeHidden(type);
+                body.add(String.format(
+                        "        ?: %sthrow io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", this.%s.toString())",
+                        hidden ? "if (" + stored(id) + ") null else " : "",
+                        DddReferenceRules.missingCode(e, relation),
+                        type,
+                        id.name(),
+                        id.name()));
                 DddReferenceRules.recordMissing(e, relation, type);
-                body.add(String.format("    this.%s = source.%s", target, source));
+                body.add(String.format("    this.%s = source%s%s", target, hidden ? "?." : ".", source));
                 body.add("}");
             } else {
                 body.add(String.format("if (this.%s == null) this.%s = this.%s?.%s", target, target, relation, source));
@@ -165,11 +173,13 @@ public class DddDeriveRules implements CodeRules {
             if (id != null) {
                 body.add(String.format("if (this.%s == null && this.%s != null) {", target, id.name()));
                 body.add(String.format("    %s source = (%s) lookup.find(%s.class, this.%s);", type, type, type, id.name()));
-                body.add("    if (source == null)");
+                boolean hidden = e.mayBeHidden(type);
+                body.add(hidden ? "    if (source == null && !" + stored(id) + ")" : "    if (source == null)");
                 body.add(String.format("        throw new io.elasticore.springboot3.validation.InvariantViolationException(\"%s\", \"%s \" + this.%s + \" does not exist\", String.valueOf(this.%s));",
                         DddReferenceRules.missingCode(e, relation), type, id.name(), id.name()));
                 DddReferenceRules.recordMissing(e, relation, type);
-                body.add(String.format("    this.%s = %s;", target, read("source", source)));
+                body.add(String.format(
+                        "    %sthis.%s = %s;", hidden ? "if (source != null) " : "", target, read("source", source)));
                 body.add("}");
             } else {
                 body.add(String.format(
@@ -177,6 +187,11 @@ public class DddDeriveRules implements CodeRules {
                         target, relation, target, read("this." + relation, source)));
             }
         }
+    }
+
+    /** The row may name one that is hidden by now (DddReferenceRules): there is nothing to take from it. */
+    private static String stored(FieldSpec id) {
+        return String.format("lookup.stored(this, \"%s\", this.%s)", id.name(), id.name());
     }
 
     /**

@@ -143,6 +143,13 @@ final class DdlRun {
         this.enumCodes = codes;
     }
 
+    /** The references that are required though their class does not say so (SpecFactory.requiredByTheirKeys). */
+    private Set<String> required = java.util.Collections.emptySet();
+
+    void required(Set<String> references) {
+        this.required = references;
+    }
+
     /** The columns that hold one of these keys ({@code Topic.kind}), an enumeration, as the JPA sources have them. */
     EnumKeyCodes enumKeys(Set<String> keys) {
         JpaSchemaReader jpa = reader(false);
@@ -450,6 +457,7 @@ final class DdlRun {
                 .forOracle(oracle)
                 .readSettings(resources)
                 .enumCodes(enumCodes)
+                .required(required)
                 .without(going)
                 .read(roots());
         // A domain mapped in XML (mapping: xml) says it in orm.xml, which Hibernate reads too.

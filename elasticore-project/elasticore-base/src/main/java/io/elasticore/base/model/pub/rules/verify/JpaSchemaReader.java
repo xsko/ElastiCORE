@@ -91,6 +91,14 @@ public final class JpaSchemaReader {
         return this;
     }
 
+    /** The references, Loan.card, that are required though their class does not say so (SpecFactory.requiredByTheirKeys). */
+    private java.util.Set<String> required = Collections.emptySet();
+
+    JpaSchemaReader required(java.util.Set<String> references) {
+        this.required = references;
+        return this;
+    }
+
     /** Envers' names, which an application may change (org.hibernate.envers.audit_table_suffix ...). */
     private String auditPrefix = "";
     private String auditSuffix = "_aud";
@@ -498,7 +506,7 @@ public final class JpaSchemaReader {
     // final among the modifiers: the Kotlin rules write a relation read through
     // its id as "final var", and a line not matched is a field not read.
     private static final Pattern KT_PROP = Pattern.compile(
-            "^\\s*(?:(?:private|protected|internal|public|open|final|override|lateinit)\\s+)*(var|val)\\s+(\\w+)\\s*:\\s*([\\w.<>?, ]+?)\\s*(?:=.*)?$");
+            "^\\s*(?:(?:private|protected|internal|public|open|final|override|lateinit)\\s+)*(var|val)\\s+`?([\\w$]+)`?\\s*:\\s*([\\w.<>?, ]+?)\\s*(?:=.*)?$");
     private static final java.util.Set<String> KT_PRIMITIVES = new java.util.HashSet<String>(java.util.Arrays.asList(
             "Int", "Long", "Short", "Byte", "Boolean", "Double", "Float", "Char"));
     private static final Pattern KT_CONVERTER =
@@ -878,6 +886,16 @@ public final class JpaSchemaReader {
         return enumKeyOf(c, out);
     }
 
+    /** Whether the field is the key of a reference once more (card$cardId, HiddenReference): the column is the reference's. */
+    private static boolean isKeyOnceMore(JClass c, JField f) {
+        int mark = f.name.indexOf('$');
+        if (mark <= 0) return false;
+        for (JField r : c.fields) {
+            if (r.name.equals(f.name.substring(0, mark)) && (r.has("ManyToOne") || r.has("OneToOne"))) return true;
+        }
+        return false;
+    }
+
     /**
      * Marks the key's column where the key is an enumeration with a code (EnumKeyCodes). In a key of several fields a Java
      * class mapped by annotations had the code before.
@@ -926,8 +944,12 @@ public final class JpaSchemaReader {
     /** The columns one field maps to; an embedded value gives several, a collection none. */
     private List<Mapped> columns(JClass owner, JField f, Map<String, List<OrmMapping.Anno>> overrides) {
         List<Mapped> out = new ArrayList<Mapped>();
-        if (f.has("Transient") || f.has("Formula") || f.has("OneToMany") || f.has("ManyToMany")
-                || f.has("ElementCollection")) return out;
+        if (f.has("Transient")
+                || f.has("Formula")
+                || f.has("OneToMany")
+                || f.has("ManyToMany")
+                || f.has("ElementCollection")
+                || isKeyOnceMore(owner, f)) return out;
         boolean audited = !f.has("NotAudited");
         if ((f.has("OneToOne") && f.anno("OneToOne").arg("mappedBy") != null)) return out;
 
@@ -947,7 +969,8 @@ public final class JpaSchemaReader {
                 boolean required = (jc != null && "false".equals(String.valueOf(jc.arg("nullable"))))
                         || "false".equals(String.valueOf(anyArg(f, "optional")))
                         || f.has("NotNull")
-                        || f.has("Id");
+                        || f.has("Id")
+                        || this.required.contains(owner.simple + "." + f.name);
                 Column col = k.column.named(name).nullable(!required);
                 // Hibernate puts a relation's @Comment on its join column when there is one.
                 if (keys.size() == 1) col = col.comment(comment(f));

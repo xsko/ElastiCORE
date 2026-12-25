@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.rules.base;
 
 import io.elasticore.base.model.pub.rules.AnnoCode;
+import io.elasticore.base.model.pub.rules.ClassLines;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
@@ -193,34 +194,48 @@ public class JpaEntityAnnotationRules implements CodeRules {
      * Annotations the DSL hands to the class as written - "@jpa:..." and the
      * env.yml "@entity:..." mappings - after the rule-made ones, as the
      * compatibility shell writes them too (JpaEntityClassRules). Left out,
-     * a soft-delete filter went away without a word.
+     * a soft-delete filter went away without a word. A split entity's that
+     * belong to its table are on the other half (entityLines) - a row filter
+     * of its own on both: Hibernate 7 reads one off the superclass too, so it
+     * holds there whatever the developer's half has.
      */
     @Rule(value = "v3-class-native-annotations", order = 7)
     void nativeAnnotations(EntitySpec e) {
         boolean split = io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules.splits(e);
-        for (String line : e.nativeEntityAnnotationLines()) {
-            // On the class with the table (hierarchyAnnotations): Hibernate refuses one on a mapped superclass.
-            if (split && belongsToTheTable(e, line)) continue;
-            ctx(e).ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
+        for (String line : e.writtenClassLines()) {
+            boolean ownFilter =
+                    ClassLines.isFilter(line) && e.nativeEntityAnnotationLines().contains(line);
+            if (split && belongsToTheTable(e, line) && !ownFilter) continue;
+            nativeLine(e, line);
         }
     }
 
-    /** The annotations that say how the classes of a hierarchy are kept, as JPA reads them off the entity alone. */
-    private static final java.util.regex.Pattern HIERARCHY = java.util.regex.Pattern.compile(
-            "^\\s*@(?:jakarta\\.persistence\\.)?(?:Inheritance|DiscriminatorColumn|DiscriminatorValue)\\b");
-
-    private static final java.util.regex.Pattern INHERITANCE =
-            java.util.regex.Pattern.compile("^\\s*@(?:jakarta\\.persistence\\.)?Inheritance\\b");
+    /** A line of the DSL stands for the one a rule has written of the same annotation: twice does not compile. */
+    private static void nativeLine(EntitySpec e, String line) {
+        SourceCode c = ctx(e);
+        if (ClassLines.nameOf(line).equals("SQLDelete") && SoftDelete.applies(e)) {
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s @jpa:SQLDelete: @deleted has the statement a delete runs, and this one is not written.",
+                    e.domainClassName(), e.getName()));
+            return;
+        }
+        for (String fqcn : TABLE_LEVEL) {
+            if (fqcn.endsWith("." + ClassLines.nameOf(line))) c.removeClassAnnotation(fqcn);
+        }
+        c.ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
+        for (String type : ClassLines.importsBesideThePackages(line)) c.addImport(type);
+    }
 
     /**
-     * Whether a line of the DSL's goes to the class of a split entity that has the table. @Inheritance does: on the
-     * mapped superclass Hibernate 6.5 and later do not start, and 6.4 read it there. A discriminator is read there by
-     * none, and a project that runs has its rows told apart without it: it goes along only where the hierarchy also says
-     * {@code @Inheritance}, and stays where it was in any other (discriminatorsNotRead says so).
+     * Whether a line of the DSL's goes to the class of a split entity that has the table, as what is read off an entity
+     * alone does (ClassLines): on the mapped superclass Hibernate 6.5 and later do not start with @Inheritance, and take
+     * the others for nothing. A project that runs has its rows told apart without a discriminator: it goes along only
+     * where the hierarchy says @Inheritance as well, and stays where it was in any other (discriminatorsNotRead says so).
      */
     private static boolean belongsToTheTable(EntitySpec e, String line) {
-        return INHERITANCE.matcher(line).find()
-                || (HIERARCHY.matcher(line).find() && e.hierarchySaysInheritance() && inHierarchy(e));
+        return ClassLines.onTheEntity(line)
+                && (!ClassLines.nameOf(line).startsWith("Discriminator")
+                        || (e.hierarchySaysInheritance() && inHierarchy(e)));
     }
 
     private static boolean inHierarchy(EntitySpec e) {
@@ -337,25 +352,23 @@ public class JpaEntityAnnotationRules implements CodeRules {
         return sql;
     }
 
-    /** Those of them the DSL writes (@jpa:Inheritance), for the class of a split entity that has the table. */
-    public static void hierarchyAnnotations(EntitySpec e) {
-        SourceCode c = ctx(e);
-        for (String line : e.nativeEntityAnnotationLines()) {
+    /** The lines of the DSL that JPA and Hibernate read off the entity alone, for the half of a split one that is it. */
+    public static void entityLines(EntitySpec e) {
+        for (String line : e.writtenClassLines()) {
             if (!belongsToTheTable(e, line)) continue;
-            c.ensureClassAnnotation(AnnoCode.raw(String.format("native:%s", line), "%s", line));
-            java.util.regex.Matcher type = java.util.regex.Pattern.compile("\\b(Inheritance|Discriminator)\\w*")
-                    .matcher(line);
-            while (type.find()) c.addImport("jakarta.persistence." + type.group());
+            nativeLine(e, line);
+            for (String type : ClassLines.imports(line)) ctx(e).addImport(type);
         }
     }
 
     /**
      * The import lines a class carrying native annotation lines needs: the
      * packages they are written against, on demand. Empty for any other
-     * class, whose import block stays the types it uses.
+     * class, whose import block stays the types it uses: one of MyBatis or
+     * MongoDB, off which the lines are taken again, has neither package.
      */
     public static String nativeLineImports(EntitySpec e, Syntax syntax) {
-        if (e.nativeEntityAnnotationLines().isEmpty()) return "";
+        if (e.writtenClassLines().isEmpty() || !ctx(e).hasClassAnnotation("jakarta.persistence.")) return "";
         StringBuilder sb = new StringBuilder();
         for (String pkg : NATIVE_LINE_PACKAGES) {
             sb.append(syntax.importLine(pkg + ".*")).append('\n');

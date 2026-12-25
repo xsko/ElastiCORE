@@ -437,6 +437,27 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   그대로이므로 업그레이드할 때 실행할 문장은 없습니다. DSL 에 적은 이름을 쓰려면 경고에 나온 문장(이름 변경과 값 변경)을 먼저 실행하고,
   두 어노테이션 옆에 `@jpa:Inheritance(strategy = InheritanceType.SINGLE_TABLE)` 을 적으세요.
   셋이 함께 있을 때만 JPA 가 읽는 클래스로 옮겨집니다. `ddl-auto: update` 는 컬럼 이름을 바꾸지 않습니다.
+- JPA: `@jpa:` 로 적은 클래스 어노테이션(`@jpa:Where`, `@jpa:SQLRestriction`, `@jpa:SQLDelete`, `@jpa:Immutable`, `@jpa:Cache` 등)을 Hibernate 가
+  읽는 자리인 엔티티 클래스에 씁니다. 그래서 두 가지가 바뀝니다. ddd 와 hexagonal 에서는 생성되는 `NoteBase` 에 있던 것이 `Note` 로
+  옮겨집니다(행 필터는 두 클래스에 모두 있습니다). 그리고 모든 아키텍처에서 엔티티에 `@abstract` 부모의 행 필터와 `@Immutable`, `@OptimisticLocking`, `@Cache`,
+  `@Cacheable`, `@Check`, `@Synchronize` 가 적용됩니다. 키가 있는 부모에서 2.x 코드가 하던 것과 같습니다. Spring Boot 3 에서는
+  업그레이드한 뒤 이런 엔티티의 행이 줄어듭니다: 필터에 걸러지는 행은 목록, 검색, 건수에 나오지 않고, 키로 읽으면 404 입니다. 행이 더 나오는
+  엔티티는 없습니다. `gone = 0` 같은 필터는 컬럼이 `NULL` 인 행도 거릅니다: 업그레이드하기 전에 그런 행이 있는지 세어 보세요
+  (`SELECT count(*) FROM note WHERE gone IS NULL`). Spring Boot 4 에서는 행 필터가 전에도 적용되었고, 나머지는 여기 적은 대로 바뀝니다. 삭제는 `@SQLDelete` 의 문장을
+  실행하고, `@Immutable` 인 행은 수정되지 않습니다. `Note` 는 개발자의 클래스입니다: 빌드가 그 줄을 병합해 넣고, 없는 동안에는 붙여 넣을
+  줄을 경고로 알립니다. 그 행이 계속 나와야 하는 엔티티가 있으면 부모에서 필터를 빼고, 필요한 엔티티마다
+  적습니다.
+- JPA: 행 필터에 걸러지는 행을 참조하는 행(`Card` 나 그 부모에 `@jpa:SQLRestriction` 이 있을 때의 `Loan.card`)은 키만 나오고 `card` 는 빠진 채로
+  응답에 나오며, 수정할 수 있습니다. layered 에서는 값 객체 안의 참조도 같습니다. 걸러지는 행으로 참조를 바꾸면 404 입니다(`reference.Loan.card`). 전에는 이런 행을 키로 읽으면 404 였고,
+  하나만 있어도 검색 페이지 전체가 실패했습니다(404 또는 500): Spring Boot 4 의 ddd 와 hexagonal(`Card` 가 `@editable` 이면 3 에서도), 그리고 필수 참조(`Card!`)가 있는 layered 에서 그랬습니다. layered 에서 참조를 읽는 방식은 전과 같습니다.
+  클래스에는 같은 컬럼이 읽기 전용으로 하나 더 생깁니다. getter 는 없습니다: `card$cardId`. 빌드가 개발자의 클래스에 병합해 넣고, 런타임의 리스너 `HiddenKeys` 가 관리합니다(env 가이드 6-9). 런타임 사본을 쓰면(`runtimePackages`) 이 클래스와 서비스 파일도 가져옵니다(rule 가이드).
+  **직접 작성한 코드**는 전에 받지 못하던 `Loan` 을 받게 됩니다. 필수 참조(`Card!`)가 가리키는 `Card` 가 걸러졌을 때입니다. layered 에서는 모든 `em.find` 와 쿼리에서 나옵니다. ddd 와 hexagonal 에서는 `left join fetch l.card`(전에는 `FetchNotFoundException`), 그리고
+  `card` 의 엔티티 그래프를 준 `em.find` 와 쿼리(전에는 빠졌습니다)에서 나오고, Kotlin 에서 `Card` 에 다른 엔티티를 가리키는 참조가 있으면 모든 `em.find` 와 쿼리에서 나옵니다. 이때 `loan.getCard()` 는 `null` 이므로 쓰기 전에 확인하세요. `Loan` 과 함께 읽지 않았다면(Java 의 ddd 와
+  hexagonal) 전과 같이 프록시이고, 처음 쓸 때 `EntityNotFoundException` 이 납니다. 키는 ddd 와 hexagonal 에서는 `loan.getCardId()`, JPQL 에서는 어디서나 `l.card.cardId` 입니다. `join fetch l.card` 와 `l.card.name` 같은 경로는 전과 같이 그 `Loan` 을 뺍니다.
+  layered 에서 `Loan` 에 `@dynamicupdate(false)` 를 적었거나 프로젝트의 규칙으로 `@DynamicUpdate` 를 뺐다면 **저장된 행을 확인하세요**: 이런 `Loan` 을
+  수정할 때마다 참조가 `NULL` 로 저장되었습니다. 값 객체 안의 참조(`Place.keeper`)는 그 값을 바꿀 때마다 그랬습니다. `SELECT * FROM loan WHERE card_card_id IS NULL` 로 참조가 없는 행을 찾고, 원래 있었는지는 백업에서 확인합니다.
+- JPA: 행을 삭제하면 그 행을 가리키는, 필터에 걸러지는 행도 함께 삭제됩니다: `@onDelete(cascade)` 로 가리키는 행과 그 행의 멤버가 다른 행과 똑같이 삭제됩니다. layered 에서는 지금까지 외래 키가 이런
+  삭제를 막았습니다(409 `referenced`). `@onDelete(restrict)` 는 걸러지는 행까지 세고 몇 개가 걸러지는지 알려 줍니다. 그 행을 남기려면 `setNull` 이나 `restrict` 를 적습니다.
 - 공백이나 제어 문자만 있는 검색어는 이제 모든 저장소와 언어에서 조건이 없는 것으로 봅니다. 검색에서는 그 조건이 빠지고,
   그런 검색으로 수정하면 거절합니다. 그전에는 JPA 가 제어 문자를, MyBatis 와 MongoDB(Java)가 줄바꿈 없는 공백과 전각
   공백을 값으로 보았습니다. 문자열을 검색하는 매퍼, MyBatis XML, MongoDB 리포지토리에서 그 줄이 바뀝니다.

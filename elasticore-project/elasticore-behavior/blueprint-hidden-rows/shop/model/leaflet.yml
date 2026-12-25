@@ -1,0 +1,52 @@
+# The tables and the columns by name: the filters say them in each combination, with a naming dictionary or without.
+entity:
+  Leaflet:
+    meta: entity @root @expose(20) @table(leaflets) @jpa:SQLRestriction("withdrawn = 0") -- read by nobody once it is withdrawn
+    fields:
+      leafletId: long @id @sequence
+      title:     string(50)! @editable @search(like)
+      withdrawn: int! @column(withdrawn)
+      sheets:    List<LeafletSheet> @OneToMany(mappedBy="leaflet") @dtype(List<LeafletSheetDTO>) @editable
+
+  LeafletSheet:
+    meta: entity @aggregate(Leaflet) @dto @extend(Withheld) -- a member that may be hidden behind its root
+    fields:
+      sheetId: long @id @sequence
+      leaflet: Leaflet @ManyToOne
+      text:    string(50)
+
+  Withheld:
+    meta: entity @abstract @jpa:SQLRestriction("withheld = 0") -- what extends it is read while it is not withheld
+    fields:
+      withheld: int! @column(withheld)
+
+  Pamphlet:
+    meta: entity @root @expose(20) @table(pamphlets) @extend(Withheld)
+    fields:
+      pamphletId: long @id @sequence
+      title:      string(50)! @editable @search(like)
+      origin:     Pamphlet @ManyToOne
+
+  BookletCard:
+    meta: entity @root @editable @expose(20) -- cannot be without the pamphlets it names, one of which names one itself
+    fields:
+      cardId: long @id @sequence
+      title:  string(50)
+      held:   Pamphlet! @ManyToOne
+      seen:   Pamphlet! @ManyToOne @fetchjoin -- read with each page of a search
+
+  BookletSlot:
+    meta: entity @root @editable @expose(20) -- names pamphlets in the other ways a search reads them with the slot
+    fields:
+      slotId: long @id @sequence
+      title:  string(50)
+      label:  Pamphlet! @ManyToOne @joinBy(labelNo) @fetchjoin
+      labelNo: long!
+      spare:  Pamphlet! @ManyToOne @fetch(LAZY) @fetchjoin
+
+  Booklet:
+    meta: entity @root @editable @expose(20) @extend(Withheld) -- names a pamphlet, which may be withheld by now
+    fields:
+      bookletId: long @id @sequence
+      title:     string(50)!
+      pamphlet:  Pamphlet @ManyToOne

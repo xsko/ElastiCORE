@@ -4,6 +4,7 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.FieldCode;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.RulesConfig;
@@ -308,9 +309,10 @@ public class JpaEntityBaseRules implements CodeRules {
         java.util.List<AnnoCode> overrides = new java.util.ArrayList<AnnoCode>();
         for (ValuePart part : parts) {
             boolean lifted = requiredAbove(e, f, part);
+            HiddenReference.sayUnreadable(e, f, part);
             if (!renamed && !lifted) continue;
             if (part.in(e).isEntityRef()) {
-                AnnoCode relation = associationOverride(e, part, parts, prefix, lifted);
+                AnnoCode relation = associationOverride(e, part, parts, prefix, lifted, overrides);
                 if (relation != null) relations.add(relation);
                 continue;
             }
@@ -368,10 +370,16 @@ public class JpaEntityBaseRules implements CodeRules {
      * The key column of a value's relation behind the prefix. JPA renames it by an override of the relation: one of an
      * attribute says nothing of it, so that Hibernate went on reading clerk_clerk_id where the schema had home_clerk, and
      * a value embedded twice had one column for two relations. Null for a relation the value holds no key of: a
-     * collection, and the inverse side of a one-to-one.
+     * collection, and the inverse side of a one-to-one. The key the value has once more (jpa-hidden-key) is the same
+     * column, and is renamed with it among the attributes.
      */
     private AnnoCode associationOverride(
-            EntitySpec e, ValuePart part, java.util.List<ValuePart> parts, String prefix, boolean lifted) {
+            EntitySpec e,
+            ValuePart part,
+            java.util.List<ValuePart> parts,
+            String prefix,
+            boolean lifted,
+            java.util.List<AnnoCode> attributes) {
         FieldSpec f = part.in(e);
         String mappedBy = f.dslProperty("onetoone", "mappedBy");
         if (f.isList() || (mappedBy != null && !mappedBy.trim().isEmpty())) return null;
@@ -400,6 +408,14 @@ public class JpaEntityBaseRules implements CodeRules {
         // The override replaces the relation's own @JoinColumn, and what it says.
         if (lifted) for (AnnoCode column : columns) column.valRaw("nullable", "true");
         else if (requiredAndFiltered(e, f)) for (AnnoCode column : columns) column.valRaw("nullable", "false");
+        for (java.util.Map.Entry<String, FieldSpec> once :
+                HiddenReference.keysIn(e, part).entrySet()) {
+            FieldSpec key = once.getValue();
+            String column = keys.size() > 1 ? String.format("%s_%s", name, HiddenReference.columnOf(key)) : name;
+            attributes.add(attributeOverride(
+                    RuleText.inLiteral(once.getKey(), ctx(e).syntax() == Syntax.KOTLIN),
+                    readOnly(column(e, key, column, false, false))));
+        }
         return AnnoCode.of(JPA, "AssociationOverride")
                 .val("name", part.path)
                 .val("joinColumns", AnnoCode.AnnoList.of(columns));
@@ -411,7 +427,10 @@ public class JpaEntityBaseRules implements CodeRules {
      * the row that names it. So the column stays as it is declared, in an optional value too.
      */
     private static boolean requiredAndFiltered(EntitySpec e, FieldSpec f) {
-        return f.required() && f.isEntityRef() && e.hasRowFilter(f.coreItemType());
+        return f.required()
+                && f.isEntityRef()
+                && e.mayBeHidden(f.coreItemType())
+                && !HiddenReference.isSaidByItsKey(e, f);
     }
 
     /**
@@ -536,6 +555,7 @@ public class JpaEntityBaseRules implements CodeRules {
         if (joinName == null || joinName.isEmpty()) {
             // No named column: 2.x still enforces NOT NULL on the join.
             if (required
+                    && !saidByItsKey(e, f)
                     && !ctx(e).compatible()
                     && keyColumns(e, f.coreItemType(), 0).size() > 1) {
                 // One @JoinColumn says one column, and Hibernate does not start with it for a key of several: the
@@ -543,16 +563,15 @@ public class JpaEntityBaseRules implements CodeRules {
                 ctx(e).field(f)
                         .merge(AnnoCode.of(JPA, f.hasDsl("onetoone") ? "OneToOne" : "ManyToOne")
                                 .valRaw("optional", "false"));
-            } else if (required) {
+            } else if (required && !saidByItsKey(e, f)) {
                 ctx(e).field(f).ensure(AnnoCode.of(JPA, "JoinColumn").valRaw("nullable", "false"));
             }
             return;
         }
 
         if (required) {
-            AnnoCode join = AnnoCode.of(JPA, "JoinColumn")
-                    .val("name", joinName)
-                    .valRaw("nullable", "false");
+            AnnoCode join = AnnoCode.of(JPA, "JoinColumn").val("name", joinName);
+            if (!saidByItsKey(e, f)) join.valRaw("nullable", "false");
             if (readOnly) join.valRaw("insertable", "false").valRaw("updatable", "false");
             ctx(e).field(f).ensure(join);
         } else {
@@ -563,6 +582,55 @@ public class JpaEntityBaseRules implements CodeRules {
             ctx(e).field(f).ensure(AnnoCode.raw(String.format(JPA, "JoinColumn"),
                     "@JoinColumn(name = %s %s)", RuleText.quote(joinName), extra));
         }
+    }
+
+    private boolean saidByItsKey(EntitySpec e, FieldSpec f) {
+        return !ctx(e).compatible() && HiddenReference.isSaidByItsKey(e, f);
+    }
+
+    // ---- 26. the key of a reference once more, where its row may be hidden ----
+
+    @Rule(value = "jpa-hidden-key", order = 26)
+    void hiddenKey(EntitySpec e, FieldSpec f) {
+        if (ctx(e).compatible()) return;
+        java.util.List<FieldSpec> keys = HiddenReference.keysOf(e, f);
+        if (HiddenReference.saysItsColumn(f, keys)) {
+            java.util.List<AnnoCode> columns = new java.util.ArrayList<AnnoCode>();
+            for (FieldSpec key : keys) {
+                AnnoCode join = joinColumn(HiddenReference.column(f, key, keys.size() == 1));
+                columns.add(keys.size() == 1 ? join : join.val("referencedColumnName", HiddenReference.columnOf(key)));
+            }
+            ctx(e).addImport(JPA, "JoinColumn");
+            ctx(e).field(f)
+                    .ensure(
+                            keys.size() == 1
+                                    ? columns.get(0)
+                                    : AnnoCode.of(JPA, "JoinColumns")
+                                            .value(AnnoCode.AnnoList.of(columns.toArray(new AnnoCode[0]))));
+        }
+        for (FieldSpec key : keys) {
+            String column = HiddenReference.column(f, key, keys.size() == 1);
+            FieldCode code = ctx(e).addProperty(f.name(), HiddenReference.attribute(f, key), key.typeName())
+                    .comment(
+                            "The key of %s where its row filter hides the row; read-only, and kept by the runtime.",
+                            f.name())
+                    .ensure(readOnly(column(e, key, column, f.required() && !optionalValue(e), false)));
+            if (e.isKnownEnum(key.typeName()) && e.enumHasDb(key.typeName())) code.ensure(convert(e, key.typeName()));
+            // Envers maps a column once.
+            if (e.hasMeta("audited") || e.inAHistory(e.getName()))
+                code.ensure(AnnoCode.of("org.hibernate.envers.NotAudited"));
+            if (ctx(e).syntax() == Syntax.KOTLIN) {
+                code.modifier("private var").rename("`" + HiddenReference.attribute(f, key) + "`");
+            } else {
+                ctx(e).addImport("lombok.AccessLevel");
+                code.ensure(AnnoCode.raw("lombok.Getter", "@Getter(AccessLevel.NONE)"))
+                        .ensure(AnnoCode.raw("lombok.Setter", "@Setter(AccessLevel.NONE)"));
+            }
+        }
+    }
+
+    private static AnnoCode readOnly(AnnoCode column) {
+        return column.valRaw("insertable", "false").valRaw("updatable", "false");
     }
 
     // ---- 30. setFieldColumnAnnotation: @Column and @Formula ----
@@ -620,7 +688,7 @@ public class JpaEntityBaseRules implements CodeRules {
      * and a NOT NULL column would refuse every row that has no such value.
      */
     private static boolean optionalValue(EntitySpec e) {
-        return !ctx(e).compatible() && e.hasMeta("embeddable") && e.embeddedOptionally(e.getName());
+        return !ctx(e).compatible() && e.isOptionalValue();
     }
 
     /** What the DSL says of the field's column, under the name given - its own, or one behind a prefix (columnBehind). */
@@ -949,18 +1017,19 @@ public class JpaEntityBaseRules implements CodeRules {
                 keptByItsCode(e, f, type);
                 return;
             }
-            String moved = ctx(e).compatible() ? null : convertedElsewhere(e, type);
-            ctx(e).field(f)
-                    .ensure(AnnoCode.of(JPA, "Convert")
-                            .valRaw(
-                                    "converter",
-                                    "%s",
-                                    ctx(e).syntax()
-                                            .classLiteral(
-                                                    moved != null
-                                                            ? moved
-                                                            : String.format("%s.EntityConverter", type))));
+            ctx(e).field(f).ensure(convert(e, type));
         }
+    }
+
+    /** The line that has the enumeration's converter read and write the column. */
+    private AnnoCode convert(EntitySpec e, String type) {
+        String moved = ctx(e).compatible() ? null : convertedElsewhere(e, type);
+        return AnnoCode.of(JPA, "Convert")
+                .valRaw(
+                        "converter",
+                        "%s",
+                        ctx(e).syntax()
+                                .classLiteral(moved != null ? moved : String.format("%s.EntityConverter", type)));
     }
 
     /**

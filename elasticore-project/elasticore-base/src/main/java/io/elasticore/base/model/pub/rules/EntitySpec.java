@@ -429,6 +429,32 @@ public final class EntitySpec {
         return references == null ? java.util.Collections.<ValueReference>emptyList() : references;
     }
 
+    private final java.util.Set<String> filteredEntities = new java.util.HashSet<String>();
+    private final java.util.Set<String> namingFiltered = new java.util.HashSet<String>();
+
+    /** Registers an entity this one refers to, or itself, whose class has a row filter (ClassLines). */
+    public EntitySpec knownFiltered(String entityName) {
+        filteredEntities.add(entityName);
+        return this;
+    }
+
+    /** Whether a reference to that entity may name a row Hibernate does not read: over JPA, one its row filter hides. */
+    public boolean mayBeHidden(String entityName) {
+        return entityName != null
+                && filteredEntities.contains(entityName.replace("?", "").trim());
+    }
+
+    /** Registers one of the entities that references() says of, where a row it or its members name may be hidden. */
+    public EntitySpec knownNamingFiltered(String entityName) {
+        namingFiltered.add(entityName);
+        return this;
+    }
+
+    /** Whether the check of that entity's references meets one to a row that may be hidden. */
+    public boolean checksHidden(String entityName) {
+        return namingFiltered.contains(entityName);
+    }
+
     /**
      * A reference that says what becomes of it when the row it points to is deleted:
      * {@code post: Post @onDelete(cascade)} on Comment.
@@ -450,6 +476,10 @@ public final class EntitySpec {
         public final String deleted;
         /** Whether the pointing entity has a @Version: setNull then moves it, as a write through JPA would. */
         public final boolean versioned;
+        /** Whether the pointing entity has a row filter (ClassLines), which no query of Hibernate's looks past. */
+        public final boolean filtered;
+        /** Whether the pointing rows are the members the row holds, which its delete takes along by the cascade of JPA. */
+        public final boolean member;
 
         public OnDeleteRef(
                 String entity,
@@ -459,7 +489,9 @@ public final class EntitySpec {
                 String mode,
                 String targetKey,
                 String deleted,
-                boolean versioned) {
+                boolean versioned,
+                boolean filtered,
+                boolean member) {
             this.entity = entity;
             this.field = field;
             this.where = where;
@@ -468,6 +500,8 @@ public final class EntitySpec {
             this.targetKey = targetKey;
             this.deleted = deleted;
             this.versioned = versioned;
+            this.filtered = filtered;
+            this.member = member;
         }
     }
 
@@ -604,17 +638,9 @@ public final class EntitySpec {
         return optionalEmbeddables.contains(embeddableName);
     }
 
-    private final java.util.Set<String> withRowFilter = new java.util.HashSet<String>();
-
-    /** Registers an entity over JPA whose class, or one above it, has Hibernate's @SQLRestriction or @Where. */
-    public EntitySpec knownRowFilter(String entityName) {
-        withRowFilter.add(entityName);
-        return this;
-    }
-
-    /** Whether Hibernate leaves rows of that entity out of its reads. */
-    public boolean hasRowFilter(String entityName) {
-        return withRowFilter.contains(entityName);
+    /** Whether this is a value object a field holds without being required. */
+    public boolean isOptionalValue() {
+        return hasMeta("embeddable") && embeddedOptionally(getName());
     }
 
     private final java.util.Set<String> ofEntityAbove = new java.util.HashSet<String>();
@@ -639,6 +665,19 @@ public final class EntitySpec {
 
     public boolean inSeveralPlaces(String className) {
         return inSeveralPlaces.contains(className);
+    }
+
+    private final java.util.Set<String> inAHistory = new java.util.HashSet<String>();
+
+    /** Registers a value object, or a class one extends, that an @audited entity holds. */
+    public EntitySpec knownInAHistory(String className) {
+        inAHistory.add(className);
+        return this;
+    }
+
+    /** Whether Envers keeps the fields of that class: all those of a value object an @audited entity holds. */
+    public boolean inAHistory(String className) {
+        return inAHistory.contains(className);
     }
 
     /** Declares a business command; its parameters are parsed like fields. */
@@ -1267,6 +1306,24 @@ public final class EntitySpec {
 
     public List<String> nativeEntityAnnotationLines() {
         return nativeEntityAnnotations;
+    }
+
+    private ClassLines classLines;
+
+    /** The lines the 3.0 code of the entity has, those of its frames with them (ClassLines). */
+    public EntitySpec classLines(ClassLines lines) {
+        this.classLines = lines;
+        return this;
+    }
+
+    /** Null for a spec no model made. */
+    public ClassLines classLines() {
+        return classLines;
+    }
+
+    /** As nativeEntityAnnotationLines, of the 3.0 code: what the class of the entity has, or its two halves. */
+    public List<String> writtenClassLines() {
+        return classLines == null ? nativeEntityAnnotations : classLines.written();
     }
 
     private String docLabel;

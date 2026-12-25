@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -63,6 +65,44 @@ public class OssieSemanticModelFileTest {
         assertNotEquals(LONG_AGO, Files.getLastModifiedTime(exported), "a changed semantic model was not written");
         String yaml = new String(Files.readAllBytes(exported), StandardCharsets.UTF_8);
         assertTrue(yaml.contains("- name: title\n"), yaml);
+    }
+
+    @Test
+    @DisplayName("2.x's code over MongoDB has no Hibernate filter: it is not exported, and the export says so")
+    public void aFilterOfTwoXOverMongo() throws IOException {
+        Path blueprint = tempDir.resolve("blueprint");
+        Path domain = Files.createDirectories(blueprint.resolve("desk/model"));
+        Files.write(
+                domain.resolveSibling("env.yml"),
+                ENV.replace("mode: jpa", "mode: mongo").getBytes(StandardCharsets.UTF_8));
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Note:",
+                "    meta: entity @jpa:Where(clause = \"hidden = 0\")",
+                "    fields:",
+                "      noteId: string(20) @id",
+                "      hidden: int",
+                "  Kept:",
+                "    meta: entity @abstract @jpa:Where(clause = \"gone = 0\")",
+                "    fields:",
+                "      gone: int",
+                "  Card:",
+                "    meta: entity @extend(Kept)",
+                "    fields:",
+                "      cardId: string(20) @id",
+                "");
+        Files.write(domain.resolve("model.yml"), model.getBytes(StandardCharsets.UTF_8));
+        List<String> said = new ArrayList<String>();
+        BlueprintLoader loader = BlueprintLoader.load(blueprint.toString());
+        String yaml = OssieSemanticModelExporter.preview(
+                new ArrayList<ECoreModelContext>(loader.contexts().values()), false, said);
+        assertTrue(yaml.contains("- name: Card\n") && !yaml.contains("row_filter"), yaml);
+        String why = " on its class is Hibernate's, and the code over MongoDB reads every row - it is not exported.";
+        assertEquals(
+                Arrays.asList(
+                        "[ossie] Note: the row filter" + why, "[ossie] Card: the row filter its parent Kept has" + why),
+                said);
     }
 
     /** One generation's export: the blueprint loaded afresh, as each run loads it. */

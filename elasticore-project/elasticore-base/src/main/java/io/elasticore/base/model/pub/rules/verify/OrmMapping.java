@@ -82,6 +82,7 @@ final class OrmMapping {
             "OneToMany",
             "ManyToMany",
             "JoinColumn",
+            "JoinColumns",
             "JoinTable",
             "Embedded",
             "EmbeddedId",
@@ -263,11 +264,12 @@ final class OrmMapping {
     private static final Pattern JAVA_METHOD = Pattern.compile(
             "^\\s*(?:(?:public|protected|private|static|final|synchronized|abstract|default)\\s+)*"
                     + "[\\w<>\\[\\],.? ]+?\\s+(\\w+)\\s*\\([^;]*$");
-    private static final Pattern KT_PROPERTY = Pattern.compile("\\b(?:var|val)\\s+(\\w+)");
+    // With a $, the key of a reference once more (HiddenReference), which Kotlin has between backticks.
+    private static final Pattern KT_PROPERTY = Pattern.compile("\\b(?:var|val)\\s+`?([\\w$]+)");
     // The terminator is optional: an initializer may continue on the next line.
-    private static final Pattern JAVA_FIELD = Pattern.compile(
-            "^\\s*(?:(?:public|protected|private|static|final|transient|volatile)\\s+)*"
-                    + "[\\w<>\\[\\],.? ]+?\\s+(\\w+)\\s*(=.*)?;?\\s*$");
+    private static final Pattern JAVA_FIELD =
+            Pattern.compile("^\\s*(?:(?:public|protected|private|static|final|transient|volatile)\\s+)*"
+                    + "[\\w<>\\[\\],.? ]+?\\s+([\\w$]+)\\s*(=.*)?;?\\s*$");
 
     /**
      * The class without its JPA annotations; what they said is remembered for
@@ -670,7 +672,11 @@ final class OrmMapping {
     private static Object value(String v, Map<String, String> imports, String pkg) {
         v = v.trim();
         if (v.startsWith("\"")) {
-            return new Str(v.substring(1, v.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\"));
+            // Kotlin has a $ behind a backslash: the key of a reference once more, in a value behind a prefix.
+            return new Str(v.substring(1, v.length() - 1)
+                    .replace("\\\"", "\"")
+                    .replace("\\$", "$")
+                    .replace("\\\\", "\\"));
         }
         if (v.startsWith("{") || v.startsWith("[")) {
             List<Object> list = new ArrayList<Object>();
@@ -1086,6 +1092,10 @@ final class OrmMapping {
             for (Anno a : m.annos) {
                 if (a.simple.equals("JoinColumn") && !requiredByTheRelation(a, cm))
                     column(body, inner, "join-column", a);
+                if (!a.simple.equals("JoinColumns")) continue;
+                for (Object jc : list(a.arg("value"))) {
+                    if (jc instanceof Anno) column(body, inner, "join-column", (Anno) jc);
+                }
             }
             if (rel != null && rel.arg("cascade") != null) {
                 body.append(inner).append("<cascade>\n");

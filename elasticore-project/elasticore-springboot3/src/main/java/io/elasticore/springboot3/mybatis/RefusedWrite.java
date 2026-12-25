@@ -28,6 +28,12 @@ public final class RefusedWrite {
      * back to be thrown: {@code throw RefusedWrite.discard(refused);}.
      */
     public static RuntimeException discard(RuntimeException refusal) {
+        clearSessions();
+        return refusal;
+    }
+
+    /** The next read of the transaction reads the database. */
+    static void clearSessions() {
         try {
             for (Object held :
                     TransactionSynchronizationManager.getResourceMap().values()) {
@@ -37,6 +43,5 @@ public final class RefusedWrite {
         } catch (RuntimeException ignored) {
             // The refusal is what the caller is told, not this.
         }
-        return refusal;
     }
 }

@@ -1963,12 +1963,13 @@ elasticore {
 3. jar 가 가져오던 Spring 자동 구성: 그 jar 의
    `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 는 `ElastiCoreAutoConfiguration`
    (포트, `DbmsService`, 트랜잭션 게이트웨이), `ElastiCoreLookupAutoConfiguration`, `ElastiCoreGraphQlAutoConfiguration`,
-   `ElastiCoreMaskAutoConfiguration`, `ElastiCoreCryptoAutoConfiguration`, `ElastiCoreMyBatisAutoConfiguration` 을 적고 있습니다.
+   `ElastiCoreMaskAutoConfiguration`, `ElastiCoreCryptoAutoConfiguration`, `ElastiCoreHiddenKeysAutoConfiguration`, `ElastiCoreMyBatisAutoConfiguration` 을 적고 있습니다.
    애플리케이션이 쓰는 것을 복사하고, 새 이름으로 같은 경로의 자기 파일에 적으세요. 없으면 생성된 코드가 받는 빈(필드 암호화,
    lookup, GraphQL 스칼라, 포트)이 애플리케이션 시작 때 없습니다.
 4. `META-INF/services/jakarta.validation.ConstraintValidator`: `Money`·`Quantity` 의 범위 검사
    (`ValueBoundValidators$MoneyDecimalMin` 등)를 새 이름으로. 없으면 money·quantity 필드의 `@min`/`@max` 가
-   검사되지 않습니다.
+   검사되지 않습니다. JPA 에서는 `META-INF/services/org.hibernate.integrator.spi.Integrator` 도 `entity.HiddenKeys` 의
+   새 이름으로 둡니다: 없으면 행 필터에 걸러지는 행의 키가 응답에 나오지 않습니다(env 가이드 6-9).
 5. 복사한 클래스가 쓰는, jar 가 함께 가져오던 라이브러리. elasticore-template-ddd(아래)에서는:
    `spring-boot-starter-webflux`(`HttpApiClient`: WebClient 와 reactor-netty), `commons-lang3`, `commons-jexl3` 3.0
    (`SqlPortGateway`), `reflections` 0.10.2(`PortServiceRegistrar`), `jnanoid` 2.0.0(`IdUtils`),
@@ -1983,7 +1984,8 @@ elasticore {
 `build/elasticore/runtime-classes.txt` 를 지난번 것과 비교하고, 새로 생겼거나 바뀐 클래스를 새 버전의 소스 jar 에서 가져오세요.
 컴파일 오류가 아직 빠진 것을 알려 줍니다. 예를 들어 3.0.261128 부터 생성된 서비스는 쓰기가 거절되면
 `entity.RefusedWrite`(JPA)나 `mybatis.RefusedWrite`(MyBatis)를 부릅니다: 이것들을 사본에 가져오고, MyBatis 는 사본의 클래스패스에
-`mybatis-spring` 을 두세요 - jar 는 그것에 대해 컴파일만 했습니다.
+`mybatis-spring` 을 두세요 - jar 는 그것에 대해 컴파일만 했습니다. 3.1.0-rc6 부터는 행 필터가 있는 엔티티를 참조하는 엔티티의 매퍼가
+`entity.HiddenRows` 를 부르고, 이 클래스는 `entity.HiddenKeys` 를 씁니다. 그런 행이 삭제되는 서비스는 `entity.PointingRows` 를 부릅니다.
 
 `elasticore-template-ddd`(hexagonal Java, Spring Boot 3.3)에서 확인했습니다: 목록 38개, 런타임 클래스 140개 중 92개 복사
 (목록과 그것이 쓰는 것). 클래스패스에 `io.elasticore` 아티팩트 없이 컴파일되고 테스트가 돌았습니다.
@@ -2083,7 +2085,7 @@ relationships:
 | `@password`, `@writeonly` (`@nooutput`), `@encrypt` | **내보내지 않음** | 애플리케이션도 읽어 주지 않는 값, 그리고 암호문과 그 인덱스. `omitted_columns` 에 기록. 키와 relationship 은 이런 컬럼을 쓰지 않음: 이런 컬럼으로 조인하는 참조(`customerId: long @writeonly` 옆의 `customer: Customer`)는 relationship 으로 내보내지 않고 경고. 참조에 붙이면 조인 컬럼과 그 relationship |
 | `@sensitive` | **내보내지 않음** | 애플리케이션은 읽지만, 모델을 보고 쿼리를 쓰는 BI·AI 도구에는 내놓지 않을 값 (이메일, 로그인 제공자의 계정 id, API 키). `omitted_columns` 에 기록하고, 모델의 `ai_context` 가 그런 컬럼을 뺐다고 알림. `@Embedded` 값 객체에 붙이면 그 컬럼 전부. 참조에 붙이면 조인 컬럼과 그 relationship (따로 있는 `customerId` 필드는 그 필드의 표시대로). `@sensitive` 필드로 조인하는 참조도 relationship 으로 내보내지 않고 경고. 그 필드를 읽는 지표는 dataset 에 없는 컬럼을 읽는 지표처럼 거절. `@id` (키와 그 키로 오는 relationship 에 컬럼이 필요)와 컬렉션(자기 컬럼이 없음)에서는 경고하고 무시. 그 밖에는 바뀌는 것이 없음: DTO, 응답, 접근 규칙, DDL, Kotlin/TypeScript 출력은 붙이지 않았을 때와 같음 |
 | `states:`, `@access`, `@owner`, `@event` | `nonportable_extensions` (`ELASTICORE`) | Ossie 에 해당 어휘가 없음 |
-| 엔티티의 행 필터: `@jpa:Where(clause = "...")`, `@jpa:SQLRestriction("...")` | dataset `nonportable_extensions` 의 `row_filter`(적은 절 그대로) + `description` 끝의 `(rows only where: ...)` | Ossie 에는 dataset 의 행 필터가 없어 `source` 는 테이블 그대로. `Where` 보다 `SQLRestriction`. 상속 계층에서는 Hibernate 가 읽는 대로 맨 위 엔티티의 필터를 계층의 모든 엔티티에 씀. `JOINED` 에서는 키로 씀: `doc_id IN (SELECT doc_id FROM doc WHERE gone = 0)`. 다른 엔티티를 상속하는 엔티티의 필터는 Hibernate 가 읽지 않으므로 경고하고 내보내지 않음. MyBatis 와 MongoDB 에서도 내보내지 않음 (3.1.0-rc6 부터). `@abstract` 부모의 것은 경고하고 내보내지 않음: Hibernate 는 부모가 `@MappedSuperclass` 가 아니라 엔티티로 쓰였을 때만 자식에 적용한다. 그 dataset 의 지표는 `nonportable_extensions` 에 `dataset_row_filter: true` |
+| 엔티티의 행 필터: `@jpa:Where(clause = "...")`, `@jpa:SQLRestriction("...")` | dataset `nonportable_extensions` 의 `row_filter`(적은 절 그대로) + `description` 끝의 `(rows only where: ...)` | Ossie 에는 dataset 의 행 필터가 없어 `source` 는 테이블 그대로. `Where` 보다 `SQLRestriction`. 상속 계층에서는 Hibernate 가 읽는 대로 맨 위 엔티티의 필터를 계층의 모든 엔티티에 씀. `JOINED` 에서는 키로 씀: `doc_id IN (SELECT doc_id FROM doc WHERE gone = 0)`. 다른 엔티티를 상속하는 엔티티의 필터는 Hibernate 가 읽지 않으므로 경고하고 내보내지 않음. MyBatis 와 MongoDB 에서도 내보내지 않음 (3.1.0-rc6 부터). `@abstract` 부모의 것은 생성 클래스와 같이 그 부모를 상속하는 엔티티마다 씀: 엔티티 자신의 것, 없으면 가까운 부모의 것 (3.1.0-rc6 부터). 2.x 호환 출력에서는 경고하고 내보내지 않음. 그 dataset 의 지표는 `nonportable_extensions` 에 `dataset_row_filter: true` |
 | `@compute`, `@snapshot`, `money`/`quantity` | 필드의 `nonportable_extensions` | 파생 규칙과 값 타입 |
 | `metrics:` 의 지표 | 엔티티 하나: 그 dataset 의 `metrics[]`. 두 엔티티 이상의 지표를 계산: 모델의 `metrics[]` (`expression.sql`, `datatype`, `description`) | 선언한 것만. 문법은 DSL 가이드 "업무 지표". 지표는 자기 dataset 의 테이블 하나만 읽음: `JOINED` 에서 부모의 필드를 쓰면 경고하고 뺌 - `Letter.size` 가 아니라 `Doc.size` (3.1.0-rc6 부터). 아래 "지표가 들어가는 곳" |
 | `@terms(…)` (엔티티·필드·지표) | `ai_context.synonyms` | 업무 용어 |

@@ -402,6 +402,35 @@ Album:
 `entity=`), 그것도 없으면 엔티티 이름(`"Album"`)입니다. `@rollup(Item)` 처럼 이름 없이 쓴 값은 판별값이 아닙니다 - 2.x 와
 3.0 의 모든 번들이 같습니다.
 
+### @jpa:SQLRestriction 등 엔티티 클래스의 어노테이션
+> **동작:** v3 (JPA), Kotlin · **안 됨:** MyBatis (mode: mybatis), MongoDB (mode: mongo) - 생성되는 것이 없고, 대신 무엇을 쓸지 DSL 경고가 알려 줍니다
+
+`meta:` 의 `@jpa:` 는 Hibernate 나 JPA 의 어노테이션을 엔티티 클래스 위에 적은 그대로 씁니다. `@jpa:SQLRestriction("...")` 은 행 필터입니다: 걸러진 행은
+목록, 검색, 건수에 나오지 않고, 키로 읽으면 404 입니다. Spring Boot 3 까지는 `@jpa:Where(clause = "...")` 도 있습니다.
+```yaml
+Kept:
+  meta: entity @abstract @jpa:SQLRestriction("gone = 0")
+  fields:
+    gone: int! @column(gone)
+Note:
+  meta: entity @extend(Kept) @expose(20)
+  fields:
+    noteId: long @id @sequence
+```
+- `@abstract` 부모의 행 필터는 그 부모를 상속하는 엔티티마다 적용됩니다. `@Immutable`, `@OptimisticLocking`, `@Cache`, `@Cacheable`,
+  `@Check`, `@Synchronize` 도 같습니다(3.1.0-rc6 부터). Hibernate 는 클래스마다 필터를 하나만 읽습니다: 부모의 것보다 엔티티의 것, 먼 부모의 것보다
+  가까운 부모의 것을 씁니다. 빠지는 필터가 있으면 DSL 경고가 둘을 합친 조건을 알려 줍니다.
+- 자기 행이 있는 엔티티를 상속하는 엔티티에는 그 부모 엔티티의 필터가 적용됩니다. 직접 적은 필터는 빠지고, DSL 경고가 나옵니다.
+- 걸러지는 행을 참조하는 행은 키만 나오고 참조한 행은 빠진 채로 응답에 나오며, 다시 저장할 수 있습니다. 걸러지는 행으로 참조를 바꾸면 404 입니다.
+  Hibernate 가 참조를 행과 함께 읽으면(layered) 이때 참조는 `null` 이고, 키는 그 클래스(엔티티나 값 객체)의 `card$cardId` 에 있습니다. 생성된 코드만 쓰는 필드입니다(env 가이드 6-9).
+- 삭제할 때는 걸러지는 행도 셉니다: 그 행의 멤버는 함께 삭제되고, `@onDelete` 도 걸러지는 행까지 봅니다(아래).
+- ddd 와 hexagonal 에서 엔티티 클래스에만 효과가 있는 것은 생성되는 `NoteBase` 가 아니라 개발자의 클래스(`Note`) 위에 씁니다. 행 필터는
+  두 클래스에 모두 씁니다. 직접 고친 클래스에는 빌드가 그 줄을 병합해 넣습니다. 클래스에 그 줄이 없는 동안에는 빌드마다 붙여 넣을 줄을 경고로
+  알립니다(Spring Boot 4 의 행 필터는 `NoteBase` 의 것으로 적용되므로 경고하지 않습니다).
+- MyBatis 에서는 `NoteRepository.xml` 의 `<sql id="from">` 에 필터를 씁니다: `(SELECT * FROM note WHERE gone = 0) t`.
+  걸러지는 행을 참조하는 행은 그 행의 매퍼(`<sql id="from">`)가 조인으로 읽으므로, 조건을 그 조인에도 넣습니다.
+  여기서도 참조를 바꾸지 않으면 그 행을 다시 저장할 수 있습니다. 다만 걸러지는 행에서 가져올 `@snapshot` 이 비어 있으면 저장할 때 그 값을 읽으므로 수정이 404 입니다.
+
 ### @terms(용어, 동의어, …)
 업무에서 이 엔티티를 부르는 이름과 동의어. 필드와 `metrics:` 의 지표에도 씁니다. 코드 생성에는 영향이 없고,
 Apache Ossie 시맨틱 모델(`ossie-export`)의 `ai_context.synonyms` 로 나갑니다 (DSL 가이드 "업무 지표와 업무 용어").
@@ -798,7 +827,6 @@ N+1 방지를 위한 JOIN FETCH. Service의 `withJoinFetches()`에서 적용 - �
 postMan: PostMan @fetchjoin
 category: Category @fetchjoin
 ```
-
 #### @formula(expression)
 > **동작:** JPA · **안 됨:** MyBatis (mode: mybatis) - 값은 null 이고 검색 조건에서 빠짐 (경고)
 읽기 전용 SQL 표현식 매핑. DB 컬럼이 아닌 계산값.
@@ -938,6 +966,7 @@ Bookmark:
 - 행마다 순서: 그 행의 `restrict`, `setNull`, `cascade`. cascade 되는 행은 자기 `@onDelete` 를 먼저 처리하고(대댓글이 댓글과 함께) JPA 로 지웁니다: 그 행의 소프트 삭제·삭제 가드 적용. 도중의 거절은 삭제 전체를 취소합니다 - 같은 트랜잭션 안에서 직접 잡지 않는 한.
 - `restrict` 는 409 `"code": "restricted"`, `detail` `Post 7 is still pointed to by Report rows (Report.post @onDelete(restrict))`. 서로를 가리키는 행(부모의 부모가 된 대댓글)은 409 `"code": "cycle"`: 행마다 한 번만 방문합니다.
 - `setNull` 은 JPQL update 한 문장입니다(도메인 엔티티는 참조를 밖에서 바꾸지 못하게 함): `@Version` 은 올라가고(`update versioned` - 이어서 지울 행은 먼저 다시 읽음), 감사 필드·Envers 리비전은 남지 않습니다. 소프트 삭제된 행은 `restrict`·`cascade` 에서 빠지지만 외래 키는 그대로라, 대상을 진짜로 지우면 DB 가 막습니다(진짜 삭제되는 대상에서 소프트 삭제 엔티티로의 cascade 는 빌드 경고). 소프트 삭제되는 대상은 행이 남지만, 가리키던 것들은 이미 비워지거나 지워집니다.
+- 행 필터(`@jpa:SQLRestriction`)에 걸러지는 행도 가리키는 행입니다: `cascade` 는 그 행을 지우고, `setNull` 은 참조를 비우고, `restrict` 는 그 행까지 셉니다 - `Post 7 is still pointed to by 3 Report rows, 2 of them hidden (Report.post @onDelete(restrict))`. 여러 테이블에 저장되는 엔티티(`InheritanceType.JOINED`)는 예외입니다: `cascade` 가 걸러지는 행을 남기고, 외래 키가 삭제를 막습니다(409 `referenced`).
 - 지워지는 루트의 CoreService 에 생성됩니다: `onDeletePost(em, row)` (Java 는 static, Kotlin 은 클래스 멤버 - companion object 와 함께), 참조의 id 로 JPQL(`x.postId`), layered 는 관계를 통해(`x.post.postId`). 행마다 참조마다 쿼리 하나: 수천 행 삭제는 수천 번의 쿼리입니다.
 - 잘못 쓰면 빌드가 멈춥니다: 다른 값; 도메인 엔티티 한 행을 가리키는 참조가 아닌 필드; 필수(`!`) 참조의 `setNull`; 일대일의 `mappedBy` 쪽; 복합 키 대상; aggregate 멤버인 대상(루트를 가리키세요) 또는 멤버에서의 `cascade`. cascade 되는 행의 도메인 이벤트는 없고 DDL 의 `ON DELETE` 도 쓰지 않습니다. 고친 적 있는 Kotlin 생성 서비스 테스트는 entity manager 의 `createQuery` 스텁이 필요합니다. `elasticore-template-ddd` `BoardOnDeleteTest`(HTTP)·`CatalogApiTest`(layered, versioned setNull), `elasticore-template-kt` `OnDeleteTest`·`Ticket.agent`(`@access` 대상).
 

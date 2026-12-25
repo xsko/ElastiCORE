@@ -39,6 +39,10 @@ if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 if (store == 'jpa') models << file("$shared/blueprint-many-searches")
 // blueprint-native-query/ is SQL, which MongoDB does not run.
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
+// blueprint-hidden-rows/ is a condition in SQL too.
+if (store != 'mongo') models << file("$shared/blueprint-hidden-rows")
+// blueprint-hidden-values/ is such a row that a value object refers to: a value has a DTO of its own in layered JPA.
+if (store == 'jpa' && elasticore.architecture.get() == 'layered') models << file("$shared/blueprint-hidden-values")
 // blueprint-native-page/ is such SQL answered a page at a time, which MyBatis refuses as well.
 if (store == 'jpa') models << file("$shared/blueprint-native-page")
 // blueprint-inheritance/ is what JPA alone maps: an entity that extends one with rows of its own, a relation in a key.
@@ -157,6 +161,7 @@ sourceSets {
 
 test {
 	systemProperty 'behavior.store', store
+	systemProperty 'behavior.language', kotlin ? 'kotlin' : 'java'
 	systemProperty 'behavior.architecture', elasticore.architecture.get()
 	systemProperty 'behavior.naming', naming
 	systemProperty 'spring.profiles.active', store
@@ -200,7 +205,8 @@ tasks.named('elcore3') {
 	// What the application writes itself (overrides/): the methods of <Service>.<java|kt>.txt and
 	// <Service>.<store>.<java|kt>.txt go into the service the generator has just written for it to own, and what stands in
 	// <Repository>.xml.txt into the mapper's searchCondition - @field@ as the column the mapper reads that field from,
-	// which is the dictionary's where the combination has one (ext.naming).
+	// which is the dictionary's where the combination has one (ext.naming). The filter of the model's @jpa:SQLRestriction,
+	// which MyBatis does not read, goes into <sql id="from"> of the two entities that have it, as the build says.
 	inputs.dir("$shared/overrides")
 	doLast {
 		def ext = kotlin ? 'kt' : 'java'
@@ -226,6 +232,12 @@ tasks.named('elcore3') {
 			def condition = file("$shared/overrides/TalkRepository.xml.txt").getText('UTF-8').replace('\r\n', '\n')
 					.replaceAll(/@(\w+)@/) { all, field -> (text =~ /property="$field" column="([^"]+)"/)[0][1] }
 			mapper.setText(text.replace(empty, empty + condition), 'UTF-8')
+			[Leaflet: 'withdrawn', Pamphlet: 'withheld'].each { entity, hidden ->
+				def filtered = written("${entity}Repository.xml")
+				def source = filtered.getText('UTF-8').replace('\r\n', '\n')
+				def from = (source =~ /(<sql id="from">\s+)(\w+) t\n/)[0]
+				filtered.setText(source.replace(from[0], "${from[1]}(SELECT * FROM ${from[2]} WHERE $hidden = 0) t\n"), 'UTF-8')
+			}
 		}
 	}
 }

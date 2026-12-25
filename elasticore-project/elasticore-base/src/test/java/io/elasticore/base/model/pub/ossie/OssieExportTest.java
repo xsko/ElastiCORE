@@ -300,10 +300,18 @@ public class OssieExportTest {
 
     @Test
     @DisplayName(
-            "a filter on an @abstract parent is said, not exported: whether Hibernate applies it is the generated code's")
-    public void aParentsFilterIsSaidNotExported() throws Exception {
+            "a filter on an @abstract parent is that of the entity that extends it, whose class has it in the 3.0 code")
+    public void aParentsFilterIsItsChildrens() throws Exception {
         String[] filtered = export(desk(true));
-        String[] unfiltered = export(desk(false));
+        assertEquals("delete_yn = 'N'", extension(dataset(filtered[0], "Child")).get("row_filter"));
+        assertFalse(filtered[1].contains("row filter on its class"), filtered[1]);
+    }
+
+    @Test
+    @DisplayName("of 2.x's code it is said, not exported: whether Hibernate applies it is the generated code's")
+    public void aParentsFilterIsSaidOfTwoX() throws Exception {
+        String[] filtered = OssieMetricScopeTest.exportOfTwoX("jpa", "desk", desk(true));
+        String[] unfiltered = OssieMetricScopeTest.exportOfTwoX("jpa", "desk", desk(false));
         assertFalse(extension(dataset(filtered[0], "Child")).containsKey("row_filter"), filtered[0]);
         assertTrue(filtered[1].contains("[ossie] Child: its parent Kept has a row filter on its class"), filtered[1]);
         assertFalse(unfiltered[1].contains("has a row filter on its class"), unfiltered[1]);
@@ -340,9 +348,7 @@ public class OssieExportTest {
         String without = export(desk(false))[0];
         assertFalse(without.contains("row_filter") || without.contains("rows only where"), without);
         // Tag's entry holds its metric tagCount.
-        for (String name : new String[] {"Tag", "Child"}) {
-            assertEquals(block(without, name), block(with, name), name);
-        }
+        assertEquals(block(without, "Tag"), block(with, "Tag"));
         assertTrue(block(with, "Tag").contains("\n      - name: tagCount\n"), block(with, "Tag"));
     }
 

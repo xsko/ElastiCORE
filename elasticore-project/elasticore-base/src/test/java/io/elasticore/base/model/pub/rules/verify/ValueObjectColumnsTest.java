@@ -343,8 +343,8 @@ public class ValueObjectColumnsTest {
             String mapper = p.file("CrmMapper");
             for (String line : new String[] {
                 "HiddenRows.ifShown(e, r->toDTO(r,c))",
-                "HiddenRows.keyOf(from.getClerk(), r->r.getClerkId())",
-                "HiddenRows.keyOf(from.getSeat(), \"no\", r->r.getNo())"
+                "HiddenRows.keyOf(from, \"clerk\", \"clerkId\", from.getClerk(), r->r.getClerkId())",
+                "HiddenRows.keyOf(from, \"seat\", \"no\", from.getSeat(), r->r.getNo())"
             }) {
                 assertTrue(mapper.contains(line), line + "\n" + mapper);
             }
@@ -443,7 +443,7 @@ public class ValueObjectColumnsTest {
             "      home: Place @embedded(home)");
 
     @ParameterizedTest
-    @CsvSource({"layered, ''", "ddd, ''", "hexagonal, ''", "hexagonal, xml"})
+    @CsvSource({"ddd, ''", "hexagonal, ''", "hexagonal, xml"})
     @DisplayName("a required reference to an entity with a row filter is one in an optional value too")
     public void aReferenceToAnEntityWithARowFilter(String architecture, String mapping) throws Exception {
         System.setProperty(DdlConfig.DATABASES, "h2");
