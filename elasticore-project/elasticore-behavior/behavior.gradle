@@ -185,6 +185,8 @@ tasks.named('elcore3') {
 	doLast {
 		def expected = file("$shared/warnings.txt").readLines('UTF-8').findAll { it && !it.startsWith('#') }*.split(': ', 2)
 		def log = printed.toString('UTF-8').replaceAll(/\u001b\[[0-9;]*m/, '').readLines()
+		// Every combination has some of the list: without one, what elcore3 printed was not read here, and nothing would stop.
+		if (!log.any { it.startsWith('[elcore3] DSL validation warnings:') }) throw new GradleException('No DSL warnings were read from what elcore3 printed')
 		def unknown = []
 		log.eachWithIndex { line, at ->
 			if (!line.startsWith('[elcore3] DSL validation warnings:')) return
