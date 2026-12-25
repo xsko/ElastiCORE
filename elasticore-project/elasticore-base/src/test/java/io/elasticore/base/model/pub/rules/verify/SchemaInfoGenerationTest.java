@@ -141,6 +141,34 @@ public class SchemaInfoGenerationTest {
     }
 
     /**
+     * A field of a related row, {@code productName @ref(product.name)}, is shown and not asked for: MyBatis and MongoDB
+     * update the one row and store nothing of what a request sends for it, and no store takes what the row's own API does
+     * not. A screen gets no input for it.
+     */
+    @Test
+    public void aFieldOfARelatedRowIsReadOnlyInEveryStore() throws Exception {
+        String[][] runs = {
+            {"jpa", "layered", "java"},
+            {"jpa", "hexagonal", "kotlin"},
+            {"mybatis", "layered", "java"},
+            {"mybatis", "layered", "kotlin"},
+            {"mybatis", "hexagonal", "java"},
+            {"mongo", "layered", "java"},
+        };
+        for (String[] run : runs) {
+            String what = String.join("/", run);
+            try (GeneratedProject p = GeneratedProject.ok(run[1], run[2], run[0], SETTING, MODEL)) {
+                String json = p.named("crm-schema.json");
+                int at = json.indexOf("\"productName\": {");
+                assertTrue(at > 0, what + "\n" + json);
+                String field = json.substring(at, json.indexOf('}', json.indexOf("\"html\"", at)));
+                assertTrue(field.contains("\"readOnly\": true,"), what + "\n" + field);
+                assertTrue(field.contains("\"required\": false,"), what + "\n" + field);
+            }
+        }
+    }
+
+    /**
      * A {@code @searchFlag} property is part of the search too: its own name, the field it asks about and the condition
      * true asks - in every mode, the ones main added included (MyBatis in Kotlin, MongoDB under ddd and hexagonal).
      */
