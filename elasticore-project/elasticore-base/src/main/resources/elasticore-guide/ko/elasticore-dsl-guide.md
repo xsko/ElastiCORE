@@ -1044,7 +1044,7 @@ dto:
 |-----------|------|
 | `@template(Entity)` | 엔티티 필드 상속. 다중 가능: `@template(A,B)` |
 | `@template(Entity[a, b])` | 엔티티 필드 중 이것만 받음. DTO 에 선언한 필드는 그대로. 다중: `@template(A[a, b], B)` |
-| `@searchable(entity=E, pageSize=n)` | 검색 DTO 생성 (Specification 자동 변환) |
+| `@searchable(entity=E, pageSize=n)` | 검색 DTO 생성 (Specification 자동 변환). `pageSize` 가 없으면 엔티티 서비스가 검색에 쓰는 `<Entity>SrchDTO` 는 `@expose` 의 페이지 크기, 없으면 20 (3.0 코드) |
 | `@jsonview` / `@jsonview(auto)` | JsonView 기반 필드 가시성 제어 활성화 |
 
 ### 필드 어노테이션

@@ -601,6 +601,86 @@ public class FieldKindsTest {
         }
     }
 
+    /** An aggregate, its list as said, and what stands below them. */
+    private static String basket(String meta, String lines, String more) {
+        return "entity:\n  Basket:\n    meta: entity @root " + meta
+                + "\n    fields:\n      basketId: long @id @sequence\n"
+                + "      label: string(20)\n" + lines
+                + "  Line:\n    meta: entity @aggregate(Basket) @dto\n    fields:\n"
+                + "      lineId: long @id @sequence\n      basket: Basket @ManyToOne\n      count: int\n" + more;
+    }
+
+    @Test
+    @DisplayName("a declared search DTO without a page size has the one of @expose, which its service pages by")
+    public void aDeclaredSearchDtoWithoutAPageSize() throws Exception {
+        String declared = "dto:\n  BasketSrchDTO:\n    meta: dto @searchable(entity=Basket)\n    fields:\n"
+                + "      label: string(20) @search(like)\n";
+        String[][] sizes = {
+            {"@editable @expose", "20"},
+            {"@editable @expose(30)", "30"},
+            {"@editable @expose(50, methods=\"read,search\")", "50"},
+            {"@editable @expose(pageSize=40, methods=\"read,search\")", "40"},
+            {"@editable @service", "20"}
+        };
+        for (String mode : new String[] {"jpa", "mybatis", "mongo"}) {
+            for (String[] size : sizes) {
+                try (GeneratedProject p =
+                        GeneratedProject.ok("layered", "java", mode, "", basket(size[0], "", declared))) {
+                    assertTrue(
+                            p.file("BasketCoreService").contains("getPageable()"), mode + p.file("BasketCoreService"));
+                    has(p.file("BasketSrchDTO"), "int pageSize=" + size[1] + ";", mode + " " + size[0]);
+                }
+            }
+            try (GeneratedProject p =
+                    GeneratedProject.ok("hexagonal", "kotlin", mode, "", basket(sizes[1][0], "", declared))) {
+                assertTrue(p.file("BasketSrchDTO").matches("(?s).*pageSize: Int = 30\\b.*"), p.file("BasketSrchDTO"));
+            }
+        }
+        // One its service does not search by has none, as before; nor has it in the 2.x-compatible output.
+        String other = declared.replace("BasketSrchDTO", "BasketFindDTO");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", basket(sizes[0][0], "", other))) {
+            assertFalse(p.file("BasketFindDTO").contains("pageSize"), p.file("BasketFindDTO"));
+        }
+        try (GeneratedProject p = GeneratedProject.twoX("jpa", "", basket(sizes[0][0], "", declared))) {
+            assertFalse(p.file("BasketSrchDTO").contains("pageSize"), p.file("BasketSrchDTO"));
+        }
+    }
+
+    @Test
+    @DisplayName("a list of members whose @dtype is the entity itself is written by no request, and that is said")
+    public void aListOfTheEntityItself() throws Exception {
+        String lines = "      lines: List<Line> @OneToMany(mappedBy=\"basket\") @dtype(List<Line>)\n";
+        String said = "Basket.lines: @dtype(List<Line>) is the entity itself and not a DTO";
+        String[][] all = {
+            {"ddd", "jpa"},
+            {"hexagonal", "jpa"},
+            {"layered", "mybatis"},
+            {"ddd", "mybatis"},
+            {"layered", "mongo"},
+            {"ddd", "mongo"}
+        };
+        for (String[] each : all) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                String at = String.join(" ", each) + " " + language;
+                try (GeneratedProject p =
+                        GeneratedProject.ok(each[0], language, each[1], "", basket("@editable @expose", lines, ""))) {
+                    String mapper = p.file("CrmMapper");
+                    assertFalse(mapper.contains("memberOf(") || mapper.matches("(?s).*[sS]etLines.*"), at + mapper);
+                    has(p.log, said, at);
+                }
+                try (GeneratedProject p = GeneratedProject.ok(
+                        each[0],
+                        language,
+                        each[1],
+                        "",
+                        basket("@editable @expose", lines.replace("List<Line>)", "List<LineDTO>)"), ""))) {
+                    assertFalse(p.log.contains(said), at);
+                    has(p.file("CrmMapper"), "memberOf(", at);
+                }
+            }
+        }
+    }
+
     private static final String ORDERS = String.join(
             "\n",
             "entity:",

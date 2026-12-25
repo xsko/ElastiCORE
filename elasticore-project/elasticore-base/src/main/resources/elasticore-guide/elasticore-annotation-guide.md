@@ -772,7 +772,7 @@ Article:
 | Use case | new object-oriented design | legacy DB migration / analysis |
 
 #### @dtype(ClassName)
-Names the type to use when converting to a DTO.
+Names the type to use when converting to a DTO. For a member of the aggregate that is its DTO: `@dtype(List<Article>)`, the entity itself, is written by no request, and the build says so.
 ```yaml
 articles: List<Article> @dtype(List<ArticleDTO>)
 ```

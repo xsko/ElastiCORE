@@ -1240,7 +1240,15 @@ public final class SpecFactory {
         } else {
             spec.dtoClassName(declaredName);
         }
-        spec.searchPageSize(searchPageSizeOf(dto));
+        Integer pageSize = searchPageSizeOf(dto);
+        if (pageSize == null && searchable && entity != null) {
+            io.elasticore.base.model.dto.DataTransfer served = searchDtoOf(entity, model);
+            if (served != null
+                    && served.getIdentity().getName().equals(dto.getIdentity().getName())) {
+                pageSize = servedPageSizeOf(entity);
+            }
+        }
+        spec.searchPageSize(pageSize);
         if (searchable) {
             spec.declaredMaxPageSize(declaredMaxPageSizeOf(entity, model));
             spec.defaultSort(defaultSortOf(dto, entity, model));
@@ -2126,6 +2134,35 @@ public final class SpecFactory {
         }
         String pageable = dto.getMetaInfo().getMetaAnnotationValue("searchable.pageable");
         return "true".equals(pageable) ? Integer.valueOf(100) : null;
+    }
+
+    /**
+     * The page size of a search DTO the model declares without one, where the entity's service searches by it: its page
+     * methods take any (3.0 code). As the loader derives a search DTO: @expose(N), else 20. Null in the 2.x-compatible
+     * output, where such a search answers a list.
+     */
+    private static Integer servedPageSizeOf(Entity entity) {
+        if (!valueListsInDto || compatibleServer) return null;
+        io.elasticore.base.model.MetaInfo meta = entity.getMetaInfo();
+        if (!meta.hasMetaAnnotation("expose") && !meta.hasMetaAnnotation("service")) return null;
+        io.elasticore.base.model.core.Annotation expose = meta.getMetaAnnotation(EntityAnnotation.META_EXPOSE);
+        java.util.List<String> said = new java.util.ArrayList<String>();
+        said.add(meta.getMetaAnnotationValue(EntityAnnotation.META_PAGEABLE));
+        if (expose != null) {
+            said.add(expose.getValue());
+            // @expose(50, methods="..."): the number stands alone beside a named one.
+            if (expose.getFlags() != null) said.addAll(expose.getFlags());
+            if (expose.getProperties() != null) {
+                for (String key : expose.getProperties().stringPropertyNames()) {
+                    if ("pageSize".equalsIgnoreCase(key))
+                        said.add(expose.getProperties().getProperty(key));
+                }
+            }
+        }
+        for (String size : said) {
+            if (size != null && size.trim().matches("[1-9][0-9]{0,8}")) return Integer.valueOf(size.trim());
+        }
+        return Integer.valueOf(20);
     }
 
     /**

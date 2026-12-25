@@ -315,6 +315,15 @@ public class DddMapperRules implements CodeRules {
             } else {
                 memberDto = memberEntity + "DTO";
             }
+            // @dtype(List<Line>) holds the rows themselves: past what a DTO keeps back, so none is taken from a
+            // request.
+            if (e.isKnownEntity(memberDto)) {
+                SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s: @dtype(List<%s>) is the entity itself and not a DTO, so no request writes it and no"
+                                + " answer shows it - say @dtype(List<%sDTO>), with @dto on %s",
+                        e.domainName(), e.getName(), f.name(), memberDto, memberEntity, memberEntity));
+                return null;
+            }
         }
         if (memberEntity == null || memberEntity.isEmpty()) return null;
         return new String[]{memberDto, memberEntity};

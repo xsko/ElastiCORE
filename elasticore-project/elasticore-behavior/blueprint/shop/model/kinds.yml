@@ -126,3 +126,11 @@ entity:
       localAt:  datetime
       exactAt:  timestamp
       kind:     CoinState @default(CoinState.MINTED) @search
+
+dto:
+  # A search of the application's own that says no page size, so it has the one of @expose.
+  AlloySrchDTO:
+    meta: dto @searchable(entity=Alloy)
+    fields:
+      metal: Metal @search(eq)
+      label: string(50) @search(like)

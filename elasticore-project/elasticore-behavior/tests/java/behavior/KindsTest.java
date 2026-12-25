@@ -69,6 +69,13 @@ class KindsTest extends Behavior {
             assertThat(found).as(search.toString()).hasSize(1);
             assertThat(found.get(0).path("metal").asText()).isEqualTo("GLD");
         }
+        // Its search DTO is the application's, and names no page size.
+        assertThat(post(VISITOR, "/shop/alloy/search", of()).is(200).at("content"))
+                .hasSizeBetween(2, 20);
+        assertThat(post(VISITOR, "/shop/alloy/search", of("pageSize", 1))
+                        .is(200)
+                        .at("content"))
+                .hasSize(1);
 
         long ingot = post(VISITOR, "/shop/ingot", of("label", "a bar", "alloyMetal", "GLD")).is(200).id("ingotId");
         String path = "/shop/ingot/" + ingot;

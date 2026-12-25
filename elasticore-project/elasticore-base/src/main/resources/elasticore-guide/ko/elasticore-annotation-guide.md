@@ -772,7 +772,7 @@ Article:
 | 사용 시나리오 | 신규 객체지향 설계 | Legacy DB 마이그레이션/분석 |
 
 #### @dtype(ClassName)
-DTO 전환시 사용할 타입 명시.
+DTO 전환시 사용할 타입 명시. 애그리거트의 멤버라면 그 DTO 를 적는다: 엔티티 자체인 `@dtype(List<Article>)` 는 어떤 요청도 쓰지 않고, 빌드가 그렇다고 알려 준다.
 ```yaml
 articles: List<Article> @dtype(List<ArticleDTO>)
 ```
