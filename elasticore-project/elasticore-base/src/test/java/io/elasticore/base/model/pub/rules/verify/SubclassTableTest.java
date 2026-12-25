@@ -74,7 +74,8 @@ public class SubclassTableTest {
     @DisplayName("has one where the hierarchy says so, and a @rollup is as it was")
     public void aTableForEachClassWhereItIsSaid() throws Exception {
         String joined = " @jpa:Inheritance(strategy=InheritanceType.JOINED)";
-        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model(joined, " @table(tb_card)"))) {
+        try (GeneratedProject p =
+                GeneratedProject.ok("layered", "java", "jpa", "", model(joined, " @table(tb_card)"))) {
             assertTrue(p.file("Card").contains("@Table(name = \"tb_card\")"), p.file("Card"));
             assertTrue(p.file("Gold").contains("@Table(name = \"gold\")"), p.file("Gold"));
         }
@@ -93,10 +94,35 @@ public class SubclassTableTest {
                         GeneratedProject.ok(architecture, language, "jpa", "", model("", " @table(tb_card)"))) {
                     assertFalse(p.file("Card").contains("@Table"), p.file("Card"));
                     assertTrue(
-                            p.log.contains("Card: @table(tb_card) is not used - the rows of an entity that extends Payment lie in"
-                                    + " Payment's table. Take it out, or give each a table of its own with"
-                                    + " @jpa:Inheritance(strategy=InheritanceType.JOINED) on Payment"),
+                            p.log.contains(
+                                    "Card: @table(tb_card) is not used - the rows of an entity that extends Payment lie in"
+                                            + " Payment's table. Take it out, or give each a table of its own with"
+                                            + " @jpa:Inheritance(strategy=InheritanceType.JOINED) on Payment"),
                             p.log);
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a @discriminator JPA has no type for is refused, with its line; a string and an int are written")
+    public void aDiscriminatorOfAnotherType() throws Exception {
+        String model =
+                "enumeration:\n  Way:\n    meta: enum @db(code)\n    fields:\n      code: string(3)\n    enum:\n      A: AA\n"
+                        + "entity:\n  Pay:\n    meta: entity @expose(20)\n    fields:\n      payId: long @id @sequence\n      way: TYPE @discriminator\n";
+        for (String type : new String[] {"Way", "long", "string(20)", "int"}) {
+            for (String language : new String[] {"java", "kotlin"}) {
+                boolean written = type.startsWith("string") || type.equals("int");
+                try (GeneratedProject p =
+                        GeneratedProject.of("layered", language, "jpa", "3", "", model.replace("TYPE", type))) {
+                    assertEquals(written ? 0 : 1, p.code, type + p.log);
+                    assertEquals(
+                            !written,
+                            p.log.contains(
+                                    "crm/model/model.yml:13: [Crm] Pay.way: @discriminator is for a string or an int"),
+                            type + p.log);
+                    if (written)
+                        assertTrue(p.file("Pay").contains("@DiscriminatorColumn(name = \"way\""), type + p.file("Pay"));
                 }
             }
         }
@@ -107,9 +133,10 @@ public class SubclassTableTest {
     public void theSemanticModelSaysWhatIsStored() throws Exception {
         String rules = "elasticore.publisher.rules.add";
         String before = System.getProperty(rules);
-        String model = "enumeration:\n  Kind:\n    meta: enum\n    fields:\n      label: string(20)\n    enum:\n      X: ex\n"
-                + "      Y: why\nentity:\n  Note:\n    meta: entity @expose(20)\n    fields:\n      noteId: long @id @sequence\n"
-                + "      kind: Kind\n";
+        String model =
+                "enumeration:\n  Kind:\n    meta: enum\n    fields:\n      label: string(20)\n    enum:\n      X: ex\n"
+                        + "      Y: why\nentity:\n  Note:\n    meta: entity @expose(20)\n    fields:\n      noteId: long @id @sequence\n"
+                        + "      kind: Kind\n";
         System.setProperty(rules, "ossie-export");
         System.setProperty(DdlConfig.DATABASES, "h2");
         try {
@@ -119,7 +146,9 @@ public class SubclassTableTest {
                     String kind = said.substring(said.indexOf("- name: kind"));
                     boolean jpa = mode.equals("jpa");
                     assertTrue(kind.contains("datatype: " + (jpa ? "Integer" : "String")), mode + "\n" + kind);
-                    assertTrue(kind.contains(jpa ? "Codes: 0 = X (ex), 1 = Y (why)" : "Codes: X = ex, Y = why"), mode + "\n" + kind);
+                    assertTrue(
+                            kind.contains(jpa ? "Codes: 0 = X (ex), 1 = Y (why)" : "Codes: X = ex, Y = why"),
+                            mode + "\n" + kind);
                     String ddl = p.named("schema-h2.sql");
                     assertTrue(ddl.contains(jpa ? "    kind TINYINT" : "    kind VARCHAR(50)"), mode + "\n" + ddl);
                 }

@@ -77,13 +77,21 @@ public class JpaEntityAnnotationRules implements CodeRules {
         // file imports the types of its annotations, not what their values say.
         for (FieldSpec f : e.fields()) {
             if (!f.hasDsl("discriminator")) continue;
+            String type = f.typeName().toUpperCase(java.util.Locale.ROOT);
+            if (!java.util.Arrays.asList("STRING", "INTEGER").contains(type)) {
+                io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                        "[%s] %s.%s: @discriminator is for a string or an int, and the field is %s - JPA tells the rows of a table"
+                                + " apart by a text or a whole number. Write it as string(20), and the value of each child with"
+                                + " @rollup(discriminator=...)",
+                        e.domainClassName(), e.getName(), f.name(), f.typeName()));
+                break;
+            }
             c.ensureClassAnnotation(AnnoCode.raw("jakarta.persistence.Inheritance",
                     "@Inheritance(strategy = InheritanceType.SINGLE_TABLE)"));
             c.addImport("jakarta.persistence.InheritanceType");
             c.ensureClassAnnotation(AnnoCode.of("jakarta.persistence.DiscriminatorColumn")
                     .val("name", f.dbColumnName())
-                    .valRaw("discriminatorType", "DiscriminatorType.%s",
-                            f.typeName().toUpperCase(java.util.Locale.ROOT)));
+                    .valRaw("discriminatorType", "DiscriminatorType.%s", type));
             c.addImport("jakarta.persistence.DiscriminatorType");
             String value = f.dslValue("discriminator");
             if (value != null) {
