@@ -78,20 +78,6 @@ public class HiddenReferenceTest {
             "      cardName: string @ref(card.name)",
             "");
 
-    @ParameterizedTest
-    @CsvSource({"java,;", "kotlin,''"})
-    @DisplayName("ddd, hexagonal: a row its own filter may hide is read back only where it is shown")
-    public void readBack(String language, String end) throws Exception {
-        String model = MODEL.replace(
-                "  Cup:\n    meta: entity @root", "  Cup:\n    meta: entity @jpa:SQLRestriction(\"cupId > 0\") @root");
-        try (GeneratedProject p = GeneratedProject.ok("hexagonal", language, "jpa", "", model)) {
-            has(
-                    p.file("CupCoreService"),
-                    "        if (" + ROWS + "isShown(entityManager, saved)) entityManager.refresh(saved)" + end + "\n");
-            has(p.file("LoanCoreService"), "        entityManager.refresh(saved)" + end + "\n");
-        }
-    }
-
     private static void has(String text, String... parts) {
         for (String part : parts) assertTrue(text.contains(part), part + "\n" + text);
     }
@@ -830,8 +816,6 @@ public class HiddenReferenceTest {
                     "      pen: Pen @ManyToOne @joinBy(penNo)",
                     "      penNo: long",
                     "      same: Pen @OneToOne @joinBy(rentalId)",
-                    "      other: Pen @ManyToOne @joinBy(otherNo)",
-                    "      otherNo: string(20)",
                     "      spot: Spot @embedded(sp)",
                     "      spots: List<Spot>",
                     "dto:",
@@ -872,9 +856,8 @@ public class HiddenReferenceTest {
             assertEquals(
                     "requireKey lookup, this Card.class, one.getHostNo(), \"spots.hostNo\"",
                     asked.get("Rental.spots.host"));
-            // Not by its own key, whose row may come later, and not by a column that is no key.
-            for (String none : new String[] {"Rental.same", "Rental.other"})
-                assertFalse(asked.containsKey(none), asked.toString());
+            // Not by its own key, whose row may come later.
+            for (String none : new String[] {"Rental.same"}) assertFalse(asked.containsKey(none), asked.toString());
             String above = asked(p.file("Rental") + p.file("Named")).get("Named.above") + asked.get("Rental.above");
             assertTrue(above.contains("Card.class, this.getAboveNo(), \"aboveNo\""), above);
             has(p.file("RentalCoreService"), "entity.requireReferences(" + ROWS + "lookup(entityManager));");

@@ -531,14 +531,15 @@ public class MapperBaseRules implements CodeRules {
                 emitSetter(code, REV_BODY, f, keeping(code, e, f, read, plain), code.mapperTarget(f.name()), once);
 
             Conversion managed = pointing(code, e, f, conversion(e, read, false, true));
-            if (!managed.skip)
-                emitSetter(
-                        code,
-                        REV_BODY_EM,
-                        f,
-                        existing(code, e, f, keeping(code, e, f, read, managed)),
-                        code.mapperTarget(f.name()),
-                        once);
+            if (managed.skip) continue;
+            String created = onlyOfANewRow(code, e, f);
+            emitSetter(
+                    code,
+                    REV_BODY_EM,
+                    f,
+                    existing(code, e, f, keeping(code, e, f, read, managed)),
+                    code.mapperTarget(f.name()),
+                    created == null ? once : once == null ? created : created + " && " + once);
         }
     }
 
@@ -602,6 +603,20 @@ public class MapperBaseRules implements CodeRules {
             if (whole || JsonViews.in(JsonViews.CREATE, own.getEntity(), part)) out.add(part);
         }
         return out;
+    }
+
+    /**
+     * The condition of a field an update leaves as it is in the table (@updatable(false), JPA): written into a new row, and
+     * not into one that is stored - the entity would say what the table does not, and the answer is made from it. Null for
+     * any other field.
+     */
+    private static String onlyOfANewRow(SourceCode code, EntitySpec e, FieldSpec f) {
+        if (code.compatible()
+                || !"false".equals(f.dslValue("updatable"))
+                || e.isEmbeddableType(e.getName())
+                || io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return null;
+        return "(em == null || !em.contains(to))";
     }
 
     /**

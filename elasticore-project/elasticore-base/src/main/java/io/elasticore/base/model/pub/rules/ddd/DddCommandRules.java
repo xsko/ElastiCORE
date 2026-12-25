@@ -183,13 +183,8 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         String mapper = orDefault(c.varValue("mapperName"), e.domainClassName() + "Mapper");
         // Read back as create and update do, when the entity references another by id.
         String open = orDefault(c.varValue("readBackOpen"), "");
-        String close = orDefault(c.varValue("readBackClose"), "");
         String dto = String.format("%sDTO", e.getName());
         FieldSpec pk = e.servedKey().get(0);
-        // A row the DTO carries for readers alone is not handed to whoever may give the command.
-        String answer = io.elasticore.base.model.pub.rules.base.ServiceAccessRules.answered(
-                e, String.format("%s.toDTO(%s%s.save(entity)%s)", mapper, open, repo, close));
-
         // A rule that refuses after the aggregate changed leaves no trace in what the transaction reads.
         String rethrow = io.elasticore.base.model.pub.rules.base.RefusedWrites.rethrow(c, e, "entity");
         String in = rethrow == null ? "        " : "            ";
@@ -200,6 +195,10 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
         String transactional = said == null ? "@Transactional" : said.trim();
 
         for (CommandSpec cmd : e.commands()) {
+            String close = io.elasticore.base.model.pub.rules.lang.java.JpaServiceFileRules.closeOf(c, cmd.name());
+            // A row the DTO carries for readers alone is not handed to whoever may give the command.
+            String answer = io.elasticore.base.model.pub.rules.base.ServiceAccessRules.answered(
+                    e, String.format("%s.toDTO(%s%s.save(entity)%s)", mapper, open, repo, close));
             StringBuilder m = new StringBuilder();
             m.append("    /**\n")
                     .append(String.format(

@@ -909,6 +909,7 @@ versions) check the following before writing. The 2.x-compatible bundle (`jpa-sp
 | Create (`save`) with an identifier that already exists | Refuses (`DuplicateKeyException`). Does not overwrite | 409 |
 | The `version` sent with an update differs from the row's | Refuses (`ObjectOptimisticLockingFailureException`) | 409 |
 | A value sent with an update violates a constraint (`@Size` etc.) | Refuses (`ConstraintViolationException`). Checks only the fields sent | 400 |
+| An update without the row's key | Refuses (`BadRequestException`, code `key.required`), in `PUT /batch` too | 400 - `itemId is missing: it says which row to update` |
 | Update of a row that does not exist | `EntityNotFoundException` | 404 |
 | The row the request points to does not exist - references another aggregate by id (`loan.memberId`, `itemId` of an order line), itself or in a value object (`home.clerk`), also by a field of the model's own (`@joinBy`) | `InvariantViolationException`, code `reference.<Entity>.<relation>` (DDD bundle, `requireReferences` before save) | 404 - `Member 99 does not exist` |
 | A command or delete that cannot be done in the current state (`states:`) | `InvariantViolationException`, code `state.…` | 409 |
@@ -1085,6 +1086,8 @@ With no `Accept-Language`, or a language with no translation, it is (the field b
 | `unreadable`, `method-not-allowed`, `unsupported-media-type`, `not-acceptable` | Refusal before the controller (`RequestShapeErrors`; title `error.<code>.title`, sentence `error.<code>`) | 405 `{0}` method, 415 `{0}` body format, 406 `{0}` formats it can give |
 | `error.no-such-path`, `error.missing-value` | The sentence for a path that does not exist (404 `not-found`), the field message for a missing parameter | `{0}` path / - |
 | `reference-incomplete` | A reference to a row whose key has several fields came with some of them only (400) | `{0}` the reference, `{1}` the missing fields |
+| `key.required` | An update that does not say which row it is for (400, title `error.bad-request.title`) | `{0}` the field of the key |
+| `row.required` | A `null` among the rows of `PUT /batch` (400, the same title) | `{0}` the place of the row, from 1 |
 | `page.number-min`, `page.size-min`, `page.size-max` | A search's page refused by `PageableObject.getPageable()` (400, title `error.bad-request.title`): a negative `pageNumber`, a `pageSize` below 1, one above the search's maximum | `{0}` the number asked for; `.size-max`: `{0}` the maximum, `{1}` the size asked for - numbers as written (`1000`); the values come as text, so write `{0}`: a `{0,number}` cannot format them and the English sentence is said |
 | `typeMismatch.<field>` | The field message for a value the type does not accept. `typeMismatch.lines[0].quantity` is that line only, `typeMismatch.lines.quantity` is all lines. If neither exists, the message the type refused with (`Quantity`, `fromCode` of an enum - English), and if that does not exist either, `error.type.number` / `.boolean` / `.text` / `.datetime` / `.enum` / `.other` | `{0}` of `.enum` is the allowed values |
 | (hand-written code) | The message code given to a hand-written refusal (below) | the values given |

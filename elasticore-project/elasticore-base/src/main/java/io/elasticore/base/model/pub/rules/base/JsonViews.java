@@ -356,9 +356,23 @@ public final class JsonViews {
 
     /**
      * The check of an update's request before it is written: of what it sends, where the rest stays as it is, and
-     * else of all the update reads.
+     * else of all the update reads. Before it, that the request says which row it is for.
      */
     public static String validateUpdate(SourceCode c, EntitySpec e, boolean isSkipNull) {
+        String values = validateValues(c, e, isSkipNull);
+        java.util.List<String> key = new java.util.ArrayList<String>();
+        for (FieldSpec f : e.servedKey()) {
+            key.add(RuleText.quote(f.name()));
+            key.add(c.syntax().getter("dto", f.name()));
+        }
+        if (c.compatible() || key.isEmpty()) return values;
+        return c.syntax()
+                        .statement(
+                                "io.elasticore.springboot3.validation.RowKey.required(" + String.join(", ", key) + ")")
+                + "\n        " + values;
+    }
+
+    private static String validateValues(SourceCode c, EntitySpec e, boolean isSkipNull) {
         if (isSkipNull) return "BeanValidation.validatePresent(dto)";
         String views = c.compatible() ? null : narrowedBy(e.getName() + "DTO", UPDATE);
         return views == null

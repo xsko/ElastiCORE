@@ -177,7 +177,17 @@ abstract class Behavior {
      * own (rule guide, "Aggregate members").
      */
     static void membersAreWritten() {
-        Assumptions.assumeFalse(LAYERED && "jpa".equals(STORE), "layered JPA does not write members with their root");
+        Assumptions.assumeTrue(membersWritten(), "layered JPA does not write members with their root");
+    }
+
+    /** The same, for a test that has more to say than its members. */
+    static boolean membersWritten() {
+        return !(LAYERED && "jpa".equals(STORE));
+    }
+
+    /** Whether {@code @updatable(false)} keeps a column from an update: a document of MongoDB is written whole. */
+    static boolean keepsWhatIsFixed() {
+        return !"mongo".equals(STORE);
     }
 
     /**

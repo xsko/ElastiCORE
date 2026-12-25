@@ -186,20 +186,6 @@ class HiddenRowsTest {
     }
 
     @Test
-    @DisplayName("a row a request has hidden is not read back")
-    void aRowHiddenNow() {
-        inTransaction(loan -> {
-            HrCard card = em.find(HrCard.class, 1L);
-            assertThat(HiddenRows.isShown(em, card)).isTrue();
-            em.createNativeQuery("update HrCard set gone = 1 where id = 1").executeUpdate();
-            assertThat(HiddenRows.isShown(em, card)).isFalse();
-        });
-        EntityManager mock = (EntityManager) java.lang.reflect.Proxy.newProxyInstance(
-                getClass().getClassLoader(), new Class<?>[] {EntityManager.class}, (proxy, method, args) -> null);
-        assertThat(HiddenRows.isShown(mock, new HrCard(5L, "new", 0, null))).isTrue();
-    }
-
-    @Test
     @DisplayName("what a row is stored with is asked without writing what the request has changed so far")
     void whatIsStored() {
         inTransaction(loan -> {

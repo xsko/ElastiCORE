@@ -94,8 +94,11 @@ class HiddenRowsTest extends Behavior {
                 .containsEntry("title", "fifth")
                 .containsEntry("pamphletPamphletId", named);
 
-        // Hidden by the request itself: written, and then read by nobody.
-        put(VISITOR, "/shop/booklet", of("bookletId", booklet, "withheld", 1)).is(200);
+        // Hidden by the request itself: written and answered so, and then read by nobody.
+        Answer hidden = put(VISITOR, "/shop/booklet", of("bookletId", booklet, "withheld", 1))
+                .is(200);
+        assertThat(hidden.at("withheld").asInt()).as(hidden.text()).isEqualTo(1);
+        assertThat(hidden.at("title").asText()).as(hidden.text()).isEqualTo("fifth");
         get(VISITOR, "/shop/booklet/" + booklet).is(404);
         assertThat(stored.row("booklet", "bookletId", booklet))
                 .containsEntry("withheld", 1)

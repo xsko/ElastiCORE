@@ -1,0 +1,41 @@
+# Every mark that makes what is stored another thing than what was sent: what a write answers is what the next read says.
+enumeration:
+  Stage:
+    meta: enum @db(code) @json(code)
+    fields:
+      code:  string(3) @code
+      label: string(20)
+    enum:
+      DRAFT: DRF, Draft
+      FILED: FLD, Filed
+
+entity:
+  Filing:
+    meta: entity @root @expose(20)
+    fields:
+      filingId: long @id @sequence
+      title:   string(30)! @editable
+      price:   money(10.2) @editable @column(price)
+      rate:    decimal(8.3) @editable
+      fixed:   string(10) @updatable(false) @editable
+      hidden:  string(10) @writeonly @editable
+      lead:    string(10) @access(admin) @editable
+      phone:   string(20) @env:maskphone @editable
+      heldOn:  date @readonly
+      doubled: int @formula(price * 2)
+      goods:   Goods @ManyToOne
+      stage:   Stage
+      version: long @jpa:Version
+      parts:   List<FilingPart> @OneToMany(mappedBy="filing") @dtype(List<FilingPartDTO>) @editable
+    states:
+      stage:
+        initial: DRAFT
+        file: DRAFT -> FILED
+
+  FilingPart:
+    meta: entity @aggregate(Filing) @dto
+    fields:
+      partId: long @id @sequence
+      filing: Filing @ManyToOne
+      share:  decimal(8.3)
+      fixed:  string(10) @updatable(false)

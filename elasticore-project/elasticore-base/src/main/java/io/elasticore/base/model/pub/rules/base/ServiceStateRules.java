@@ -383,7 +383,7 @@ public class ServiceStateRules implements CodeRules {
                     store.mapper,
                     orDefault(c.varValue("readBackOpen"), ""),
                     store.repo,
-                    orDefault(c.varValue("readBackClose"), ""));
+                    io.elasticore.base.model.pub.rules.lang.java.JpaServiceFileRules.closeOf(c, command));
         }
         body.add(String.format("return %s%s", ServiceAccessRules.answered(e, answer), end));
 

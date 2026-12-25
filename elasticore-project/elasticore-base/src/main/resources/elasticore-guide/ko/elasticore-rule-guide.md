@@ -909,6 +909,7 @@ public class OrderRepositoryAdapter implements OrderRepositoryPort, OrderQueryPo
 | 생성(`save`)에 이미 있는 식별자 | 거절 (`DuplicateKeyException`). 덮어쓰지 않음 | 409 |
 | 수정에 보낸 `version` 이 행의 것과 다름 | 거절 (`ObjectOptimisticLockingFailureException`) | 409 |
 | 수정이 보낸 값이 제약 위반 (`@Size` 등) | 거절 (`ConstraintViolationException`). 보낸 필드만 검사 | 400 |
+| 행의 키가 없는 수정 | 거절 (`BadRequestException`, 코드 `key.required`). `PUT /batch` 도 같음 | 400 - `itemId is missing: it says which row to update` |
 | 없는 행 수정 | `EntityNotFoundException` | 404 |
 | 요청이 가리킨 행이 없음 - 다른 애그리거트를 id 로 참조 (`loan.memberId`, 주문 줄의 `itemId`), 값 객체 안의 참조(`home.clerk`)와 모델이 가진 필드로 가리키는 `@joinBy` 도 같음 | `InvariantViolationException`, 코드 `reference.<Entity>.<relation>` (DDD 번들, 저장 전 `requireReferences`) | 404 - `Member 99 does not exist` |
 | 지금 상태로는 할 수 없는 명령·삭제 (`states:`) | `InvariantViolationException`, 코드 `state.…` | 409 |
@@ -1085,6 +1086,8 @@ HTTP/1.1 409
 | `unreadable`, `method-not-allowed`, `unsupported-media-type`, `not-acceptable` | 컨트롤러 전의 거절 (`RequestShapeErrors`; 제목 `error.<code>.title`, 문장 `error.<code>`) | 405 `{0}` 메서드, 415 `{0}` 본문 형식, 406 `{0}` 낼 수 있는 형식 |
 | `error.no-such-path`, `error.missing-value` | 없는 경로(404 `not-found`)의 문장, 없는 파라미터의 필드 메시지 | `{0}` 경로 / - |
 | `reference-incomplete` | 키 필드가 여럿인 행을 가리키면서 그중 일부만 보냄 (400) | `{0}` 참조, `{1}` 빠진 필드 |
+| `key.required` | 어느 행인지 알 수 없는 수정 (400, 제목 `error.bad-request.title`) | `{0}` 키 필드 |
+| `row.required` | `PUT /batch` 의 행들 가운데 있는 `null` (400, 같은 제목) | `{0}` 행의 순서, 1 부터 |
 | `page.number-min`, `page.size-min`, `page.size-max` | `PageableObject.getPageable()` 이 검색 페이지를 거절 (400, 제목 `error.bad-request.title`): 음수 `pageNumber`, 1 보다 작은 `pageSize`, 검색의 상한보다 큰 `pageSize` | `{0}` 요청한 수; `.size-max` 는 `{0}` 상한, `{1}` 요청한 크기 - 숫자는 쓴 그대로 (`1000`); 값은 텍스트로 오므로 `{0}` 으로 쓰세요: `{0,number}` 는 형식화하지 못해 영어 문장이 나갑니다 |
 | `typeMismatch.<필드>` | 타입이 받지 않는 값의 필드 메시지. `typeMismatch.lines[0].quantity` 그 줄만, `typeMismatch.lines.quantity` 모든 줄. 둘 다 없으면 타입이 거절한 메시지(`Quantity`, enum 의 `fromCode` - 영어), 그것도 없으면 `error.type.number` / `.boolean` / `.text` / `.datetime` / `.enum` / `.other` | `.enum` 의 `{0}` 가능한 값 |
 | (손으로 쓴 코드) | 손으로 쓴 거절에 준 메시지 코드 (아래) | 준 값 |

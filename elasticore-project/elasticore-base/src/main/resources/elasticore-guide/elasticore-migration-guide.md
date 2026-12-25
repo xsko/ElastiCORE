@@ -514,6 +514,12 @@ member of the buyer too) stays an object, as with `@objectref`; so does one whos
 - A word, a key, a section or a setting that nothing reads where it stands is a DSL warning, and so is a name that names nothing (`methods:` of an
   entity there is not, a `@searchable` field it does not have). `elcoreValidate -Pstrict` fails on it. Each did nothing before too, and the generated code
   does not change: take it out, or write what the warning names (the annotation guide, at the start; `elasticore-dsl-guide.md`, chapter 1).
+- JPA: a create, an update and a command answer the row as stored: the new `version`, the stored value of an `@updatable(false)` field, a
+  decimal with its digits (`2.00`). An update answered the old version before, so sending that answer back was a 409. It takes no more
+  statements, but one `SELECT` for an entity with a `@formula`; `PUT /batch` reads its rows in one. A service called inside a longer transaction of
+  yours (an import that saves many rows) does not flush for its answer, which then has the old version and the digits you gave, as before.
+- `PUT` without the row's key is a 400 (`code: key.required`) in every store. It was a 500 over JPA and a 404 over MyBatis and MongoDB. A `null` among the
+  rows of `PUT /batch` is a 400 too (`code: row.required`).
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

@@ -42,6 +42,18 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  */
 public class JpaServiceFileRules implements CodeRules {
 
+    private static final String WRITTEN_ROW = "io.elasticore.springboot3.entity.WrittenRow";
+
+    /** How the saved row a command answers ends, with a place for the command's name; readBackClose where it has none. */
+    private static final String ANSWERS_A_COMMAND = "readBackCommand";
+
+    /** What stands behind the save of a command: the row is flushed for the answer in a transaction of that method. */
+    public static String closeOf(SourceCode c, String command) {
+        String close = c.varValue(ANSWERS_A_COMMAND);
+        if (close != null && !close.isEmpty()) return String.format(close, command);
+        return c.varValue("readBackClose") == null ? "" : c.varValue("readBackClose");
+    }
+
     /**
      * The relations fetched with the root - @fetchjoin, or every relation to
      * an entity under table.autoJoin - chosen by the rule 2.x's CoreService
@@ -228,6 +240,7 @@ public class JpaServiceFileRules implements CodeRules {
                 .var("emRef", syntax.getter("helper", "entityManager"))
                 // What a saved row is passed through before the reply is made from
                 // it: nothing, unless a rule set needs the row read back.
+                .var("readAhead", "")
                 .var("readBackOpen", "")
                 .var("readBackClose", "")
                 // What is said to JPA of new members before the root is saved: nothing, unless their keys are
@@ -235,6 +248,37 @@ public class JpaServiceFileRules implements CodeRules {
                 .var("insertMembers", "")
                 .var("insertMembersUpdate", "")
                 .var("insertMembersEach", "");
+    }
+
+    /**
+     * What a write answers is the row as the next read has it (WrittenRow): its new version, the digits of its columns, the
+     * rows it refers to by their ids. The MyBatis and MongoDB services read it through their own repositories. After the
+     * ports (15), which bring an EntityManager of their own.
+     */
+    @Rule(value = "service-written-row", target = "service", order = 16)
+    void writtenRow(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (c.compatible()
+                || io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return;
+        c.var("readBackOpen", "%s.of(%s, this, ", WRITTEN_ROW, c.varValue("emRef"))
+                .var("readBackClose", ")")
+                .var(ANSWERS_A_COMMAND, ", \"%s\")");
+        // One field for a key, and a findById that JPA answers from the rows it has: not the query of @deleted.
+        if (e.servedKey().size() != 1 || io.elasticore.base.model.pub.rules.base.SoftDelete.applies(e)) return;
+        Syntax s = c.syntax();
+        String key = s.getter("dto", e.servedKey().get(0).name());
+        c.var(
+                "readAhead",
+                "\n        %s",
+                s.statement(String.format(
+                        "%s.ahead(%s, %s, %s)",
+                        WRITTEN_ROW,
+                        c.varValue("emRef"),
+                        s.javaClassLiteral(e.getName()),
+                        s == Syntax.KOTLIN
+                                ? "dtoList.map { dto -> " + key + " }"
+                                : "dtoList.stream().map(dto -> " + key + ").toList()")));
     }
 
     /**

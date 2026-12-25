@@ -37,10 +37,10 @@ words:
   buoy: BUOY
   c: C
   cabin: CBN
-  cargo: CRGO
   card: CARD
   card number: CARD_NO
   care: CARE
+  cargo: CRGO
   census: CNSS
   chalet: CHLT
   charter: CHTR
@@ -54,8 +54,8 @@ words:
   colour: CLOR
   content: CTNT
   counted: CNTD
-  craft: CRFT
   coupon: CPN
+  craft: CRFT
   crane: CRN
   crate: CRT
   crew: CREW
@@ -73,6 +73,7 @@ words:
   dock: DCK
   door: DOOR
   dose: DOSE
+  doubled: DBLD
   drill: DRLL
   dto: DTO
   e: E
@@ -85,7 +86,9 @@ words:
   feast: FST
   fee: FEE
   ferry: FRRY
+  filing: FLNG
   finish: FNSH
+  fixed: FXD
   flagged: FLGD
   found: FND
   gate: GT
@@ -118,8 +121,8 @@ words:
   item: ITM
   java: JAVA
   jetty: JTTY
-  keeper: KPR
   kedge: KDGE
+  keeper: KPR
   kind: KIND
   kit: KIT
   knot: KNOT
@@ -190,6 +193,7 @@ words:
   rack: RACK
   raft: RAFT
   rank: RANK
+  rate: RATE
   ratio: RTO
   reach: RCH
   reading: RDNG
@@ -226,6 +230,7 @@ words:
   spare: SPR
   speed: SPD
   spool: SPOL
+  stage: STG
   stall: STL
   start: STRT
   state: STT

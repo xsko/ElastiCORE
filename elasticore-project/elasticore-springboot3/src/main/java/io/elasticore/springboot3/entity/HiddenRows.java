@@ -210,15 +210,6 @@ public final class HiddenRows {
         return same || (held == null && HiddenKeys.inAList(em, row, reference, fields, values));
     }
 
-    /**
-     * Whether the row, written as it is now, is one that is read: a request may have hidden it. An EntityManager that is
-     * a mock, as in the generated service tests, answers nothing, and hides none.
-     */
-    public static boolean isShown(EntityManager em, Object row) {
-        Query read = em.createQuery("select 1 from " + nameOf(row) + " r where r = :row");
-        return read == null || !read.setParameter("row", row).getResultList().isEmpty();
-    }
-
     private static String nameOf(Object row) {
         return Hibernate.getClass(row).getName();
     }

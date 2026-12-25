@@ -220,6 +220,7 @@ open class ${className}(
         if (dtoList.isNullOrEmpty()) {
             return
         }
+        io.elasticore.springboot3.validation.RowKey.rows(dtoList)
         for (dto in dtoList) {
             update(dto)
         }

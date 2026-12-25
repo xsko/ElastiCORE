@@ -257,6 +257,7 @@ public class ${className} {
         if (dtoList == null || dtoList.isEmpty()) {
             return;
         }
+        io.elasticore.springboot3.validation.RowKey.rows(dtoList);
         for (${dtoClassName} dto : dtoList) {
             update(dto);
         }

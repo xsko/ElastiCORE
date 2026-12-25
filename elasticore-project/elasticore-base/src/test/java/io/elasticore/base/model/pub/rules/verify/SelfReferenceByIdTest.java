@@ -364,7 +364,7 @@ public class SelfReferenceByIdTest {
         assertTrue(entity.contains("\"reference.SfNode.parent\""), entity);
         String service = found(hexagonal, "SfNodeCoreService.java");
         assertTrue(service.contains("entity.requireReferences("), service);
-        assertTrue(service.contains("private SfNode readBack(SfNode saved)"), service);
+        assertTrue(service.contains("SfNode result = io.elasticore.springboot3.entity.WrittenRow.of("), service);
     }
 
     @Test
