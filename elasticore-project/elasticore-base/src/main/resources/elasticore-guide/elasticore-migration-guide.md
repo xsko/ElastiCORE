@@ -354,6 +354,10 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
 - `@search(words:...)` over the entity's own `@encrypt` field stops the build, as the annotation guide says: such a word search found
   nothing. Leave the field out of the words, and search it by its own `@search(eq)`.
 - `@jpa:Enumerated(STRING)` compiles: the 3.0 code imports `EnumType`.
+- JPA: the DDL of a list of an enumeration with a code (`marks: List<Status>`, `@db(code)`) keeps the code, `code VARCHAR(5)` or `INTEGER`, where it
+  had a `TINYINT`: the application did not start with `validate`, and a save failed. In Kotlin, and for a list in a value object, there was no
+  table at all. With migrations the next one makes the missing tables (take out one you made by hand) and has the change of the
+  type as a comment to review: remove the comment marks. If the enumeration had no code before, its rows hold ordinals: change them first.
 - MyBatis and MongoDB: a search condition `@expose` derived that the mode cannot apply is left out without a warning; the
   generated files are the same (#408).
 - MongoDB: a model with an inverse one-to-one (`card: Card @OneToOne(mappedBy="holder")`) that stopped the build now builds;

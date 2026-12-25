@@ -347,7 +347,7 @@ public class NamedColumnsTest {
             String note = p.file("Note");
             assertTrue(note.contains("@Column(name = \"EXTRA_J\", columnDefinition = \"jsonb\")"), note);
             assertTrue(note.contains("@CollectionTable(name = \"note_roles\""), note);
-            assertTrue(note.contains("@Column(name = \"code\")"), note);
+            assertTrue(note.contains("@Column(name = \"code\", length = 10)"), note);
             assertFalse(note.contains("ROLES_CD"), note);
             assertTrue(note.contains("@Column(name = \"role_alone\", length = 10)"), note);
         }

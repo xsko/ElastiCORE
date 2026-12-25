@@ -597,19 +597,23 @@ public class JpaEntityBaseRules implements CodeRules {
             // the property is still a List, so the mapper and code that assign one are unchanged.
             ctx(e).field(f).type(String.format("List<@JvmSuppressWildcards %s>", f.coreItemType()));
         }
+        AnnoCode code = AnnoCode.of(JPA, "Column").val("name", "code");
+        // As long as the code, as the column of a single one is; by its name (@jpa:Enumerated) it has no length of its
+        // own.
+        String length = e.enumDbLength(f.coreItemType());
+        if (!ctx(e).compatible() && !length.isEmpty() && !f.hasDsl("jpa:enumerated"))
+            code.valRaw("length", "%s", length);
         ctx(e).field(f)
-              // 2.x's extra space after "(" here is a genuine template quirk;
-              // AnnoCode always renders "(attr" with none, so this one line
-              // stays raw to keep byte-identical output.
-              .ensure(AnnoCode.raw(String.format(JPA, "ElementCollection"),
-                      "@ElementCollection( fetch = FetchType.EAGER)"))
-              .ensure(AnnoCode.of(JPA, "CollectionTable")
-                      .val("name", table)
-                      .valRaw("joinColumns", joinColumn))
-              .ensure(AnnoCode.of(JPA, "Column").val("name", "code"));
+                // 2.x's extra space after "(" here is a genuine template quirk;
+                // AnnoCode always renders "(attr" with none, so this one line
+                // stays raw to keep byte-identical output.
+                .ensure(AnnoCode.raw(
+                        String.format(JPA, "ElementCollection"), "@ElementCollection( fetch = FetchType.EAGER)"))
+                .ensure(AnnoCode.of(JPA, "CollectionTable").val("name", table).valRaw("joinColumns", joinColumn))
+                .ensure(code);
         if (named != null) {
-            String code = f.dslProperty(Field.PHYSICAL_TABLE, "target");
-            ctx(e).field(f).merge(AnnoCode.of(JPA, "Column").val("name", code));
+            String column = f.dslProperty(Field.PHYSICAL_TABLE, "target");
+            ctx(e).field(f).merge(AnnoCode.of(JPA, "Column").val("name", column));
         }
     }
 

@@ -219,6 +219,11 @@ abstract class Behavior {
         Assumptions.assumeFalse("mybatis".equals(STORE), "a value object inside a value object stops the build under mode: mybatis");
     }
 
+    /** A list of an enumeration has a table of its own over JPA; MyBatis stops the build: blueprint-value-lists. */
+    static void listsOfValuesAreKept() {
+        Assumptions.assumeFalse("mybatis".equals(STORE), "a list of values stops the build under mode: mybatis");
+    }
+
     /**
      * The key of a one-to-one is unique in a table; a MongoDB document has no index for it (env guide, 2.4).
      */

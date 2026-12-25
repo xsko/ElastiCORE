@@ -9,6 +9,7 @@ blueprint/          the model, with @mode@ for the store
 blueprint-one-row/  one row held by a to-one relation, which layered MyBatis refuses: not in that combination
 blueprint-encrypt/  encrypted columns, which MongoDB refuses: not in its combinations
 blueprint-nested-values/  a value object inside a value object, which MyBatis refuses: not in its combinations
+blueprint-value-lists/    a list of an enumeration, which MyBatis refuses: not in its combinations
 blueprint-native-query/  a query in SQL, which MongoDB does not run: not in its combinations
 overrides/          what the application writes itself: the methods its Talk and Paper services override, and the
                     condition of its MyBatis statements - put into the generated files behind each elcore3
