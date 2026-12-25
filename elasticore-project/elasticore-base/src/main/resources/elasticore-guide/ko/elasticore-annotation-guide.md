@@ -538,7 +538,8 @@ item:        Item @ManyToOne @updatable(false)   # 리뷰는 처음 정한 상�
 ```
 DDD·헥사고날 번들에서 다른 루트로 가는 참조는 식별자 필드(`itemId`)로 쓰이므로, 그 식별자 필드가 `@updatable(false)` 를
 물려받습니다: `@Column(name = "item_item_id", updatable = false)` 이고, 매퍼는 행에 값이 없을 때(생성)만 씁니다 - 수정
-요청이 다른 `itemId` 를 보내도 저장된 값과 응답은 처음 상품 그대로입니다.
+요청이 다른 `itemId` 를 보내도 저장된 값과 응답은 처음 상품 그대로입니다. 관계의 `@editable`, `@behavior`,
+`@access(admin)` 도 그 식별자 필드에 적용됩니다.
 
 #### @readonly / @noinput - 서버가 정하는 필드
 > **동작:** v3, Kotlin · **안 됨:** 2.x-compatible output (output = 'v2'), 2.x generator - JSON 의 `READ_ONLY` 뿐, 매퍼는 그 필드를 그대로 씀 (생성 안 됨)

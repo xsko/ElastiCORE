@@ -538,7 +538,8 @@ item:        Item @ManyToOne @updatable(false)   # a review stays with the item 
 ```
 In the DDD and hexagonal bundles, a reference to another root is written as an identifier field (`itemId`), so that identifier field inherits
 `@updatable(false)`: it is `@Column(name = "item_item_id", updatable = false)`, and the mapper writes it only when the row has no value (creation) - even if an update
-request sends a different `itemId`, the stored value and the response stay with the first item.
+request sends a different `itemId`, the stored value and the response stay with the first item. `@editable`, `@behavior` and `@access(admin)` on
+the relation hold for the identifier field too.
 
 #### @readonly / @noinput - a field the server decides
 > **Works in:** v3, Kotlin · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator - only `READ_ONLY` in the JSON; the mapper still writes the field (not generated)

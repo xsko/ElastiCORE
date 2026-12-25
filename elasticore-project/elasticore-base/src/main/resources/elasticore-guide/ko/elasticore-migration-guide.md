@@ -509,6 +509,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   같은 값을 가지면 실패합니다 - 먼저 보십시오: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`. 마이그레이션에도
   인덱스 위에 주석으로 있습니다. 겹치는 행마다 다른 로그인 값을 주거나, 아무도 쓰지 않는 행을 지우십시오. MongoDB: 문서에 유일
   인덱스가 붙고 `spring.data.mongodb.auto-index-creation=true` 일 때 만들어집니다. 아니면 직접 만드십시오.
+- 다른 루트로 가는 관계의 `@editable` 과 `@behavior` 가, `ddd` 와 `hexagonal` 에서 그 관계를 보관하는 식별자에도 적용됩니다:
+  `@editable` 이면 `PUT` 이 `buyerId` 를 바꾸고(전에는 거절했습니다), `@behavior` 면 생성을 포함한 어떤 요청도 넣지 못합니다.
 - 엔티티 자신의 `@encrypt` 필드를 `@search(words:...)` 에 넣으면 어노테이션 가이드에 적힌 대로 빌드가 멈춥니다. 그런 단어 검색은 아무것도
   찾지 못했습니다. 단어 목록에서 그 필드를 빼고, 필드 자신의 `@search(eq)` 로 찾습니다.
 - `@encrypt` 필드를 이름으로 찾는 저장소 메서드(`existsByPhone`)는 DSL 경고이고, `-Pstrict` 빌드는 멈춥니다. 그런 메서드는 행을 찾은 적이

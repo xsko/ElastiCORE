@@ -203,6 +203,9 @@ final class IdReferences {
                 if ("false".equalsIgnoreCase(String.valueOf(f.getAnnotationValue("updatable")).trim())) {
                     line.append(" @updatable(false)");
                 }
+                // Whether a PUT changes it once the root is stored, and whether only the root's own methods do.
+                if (f.hasAnnotation("editable")) line.append(" @editable");
+                if (f.hasAnnotation("behavior")) line.append(" @behavior");
                 // And whose it is to write: which row the relation points at is what the identity says.
                 if (GuardMarks.adminOnly(f)) line.append(" @access(admin)");
                 // The identity is what the DTO carries of the relation, so a relation never answered is not told by it.
