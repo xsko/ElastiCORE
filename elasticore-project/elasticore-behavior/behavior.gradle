@@ -34,7 +34,7 @@ if (store != 'mybatis') models << file("$shared/blueprint-nested-values")
 if (store != 'mybatis') models << file("$shared/blueprint-value-lists")
 // blueprint-hierarchies/ is JPA's: entities that extend one another, each with rows of its own.
 if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
-// blueprint-many-searches/ too: more searches in one domain than a class holds, which are Specifications with JPA alone.
+// blueprint-many-searches/ too: more searches in one domain than a class holds, and just as many, Specifications with JPA alone.
 if (store == 'jpa') models << file("$shared/blueprint-many-searches")
 // blueprint-native-query/ is SQL, which MongoDB does not run.
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
