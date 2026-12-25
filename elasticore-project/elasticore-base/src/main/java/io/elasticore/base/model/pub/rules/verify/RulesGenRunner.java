@@ -5055,6 +5055,11 @@ public final class RulesGenRunner {
                                 "[%s] @%s gives a subclass of the @abstract(entity) %s no repository, service or controller:"
                                         + " its key is %s's, and its rows are served through %s.",
                                 name, exposed ? "expose" : "service", root, root, root));
+            } else if (!entity.getMetaInfo().hasMetaAnnotation("abstract")
+                    && !entity.getMetaInfo().hasMetaAnnotation("embeddable")) {
+                String problem = io.elasticore.base.model.pub.rules.base.EntityChecks.servedWithoutKey(
+                        spec, exposed ? "expose" : "service");
+                if (problem != null) io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(problem);
             }
         }
 

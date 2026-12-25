@@ -330,4 +330,68 @@ public class KeyKindsTest {
         }
     }
 
+    private static final String INHERITED = String.join(
+            "\n",
+            "entity:",
+            "  Base:",
+            "    meta: entity @abstract",
+            "    fields:",
+            "      baseId: %s",
+            "  Child:",
+            "    meta: entity @root @editable @expose(20) @extend(Base)",
+            "    fields:",
+            "      label: string(20)",
+            "  Quiet:",
+            "    meta: entity @extend(Base)",
+            "    fields:",
+            "      label: string(20)",
+            "  Keyless:",
+            "    meta: entity @service",
+            "    fields:",
+            "      label: string(20)",
+            "");
+
+    @Test
+    @DisplayName("an entity with @expose or @service and no key at all is said to be served by nothing")
+    public void anEntityWithoutAKeyIsSaid() throws Exception {
+        for (String mode : MODES) {
+            for (String key : new String[] {"long @id @sequence", "string(20) @id"}) {
+                try (GeneratedProject p =
+                        GeneratedProject.ok("layered", "java", mode, "", String.format(INHERITED, key))) {
+                    String at = mode + " " + key + "\n" + p.log;
+                    assertNull(p.file("KeylessCoreService"), at);
+                    assertTrue(
+                            p.log.contains("[Crm] Keyless: @service gives it no repository, service or controller: it has no"
+                                    + " key (@id)"),
+                            at);
+                    // One that inherits its key is served over JPA, and named by its own warning over the others.
+                    assertEquals("jpa".equals(mode), p.file("ChildController") != null, at);
+                    assertEquals(
+                            !"jpa".equals(mode),
+                            p.log.contains("[Child] @expose gives it no repository, service or controller over mode: " + mode),
+                            at);
+                    assertFalse(p.log.contains("Quiet: @") || p.log.contains("Base: @"), at);
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("MyBatis: an inherited @sequence key is no generated value beside the key")
+    public void anInheritedSequenceIsTheKey() throws Exception {
+        String model = String.format(INHERITED, "long @id @sequence");
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered",
+                "java",
+                "mybatis",
+                "3",
+                "",
+                model.replace("label: string(20)\n  Quiet", "no: long @sequence\n  Quiet"))) {
+            assertEquals(1, p.code, p.log);
+            assertTrue(
+                    p.failures.toString().contains("Crm.Child: mode: mybatis does not write no: a generated value"),
+                    p.log);
+            assertFalse(p.failures.toString().contains("baseId: a generated value"), p.log);
+        }
+    }
 }

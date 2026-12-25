@@ -112,4 +112,12 @@ public final class EntityChecks {
                 explicit,
                 explicit.substring(prefix.length()));
     }
+
+    /** Why nothing serves an entity with @expose or @service that has no key, its own or an inherited one; else null. */
+    public static String servedWithoutKey(EntitySpec e, String word) {
+        if (!e.pkFieldsOrInherited().isEmpty()) return null;
+        return String.format(
+                "[%s] %s: @%s gives it no repository, service or controller: it has no key (@id)",
+                e.domainClassName(), e.getName(), word);
+    }
 }
