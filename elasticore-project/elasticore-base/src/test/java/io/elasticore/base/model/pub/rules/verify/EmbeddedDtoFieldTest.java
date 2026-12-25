@@ -386,9 +386,15 @@ public class EmbeddedDtoFieldTest {
         for (String name : new String[] {"ShipmentSrchDTO.java", "PlainSrchDTO.java", "PlainChildSrchDTO.java"}) {
             String search = found(project, name);
             for (String field : new String[] {"fromAddr", "toAddr", "point", "bizInfo"}) {
-                assertFalse(search.contains(field), name + ": " + search);
+                assertFalse(search.contains(" " + field + ";"), name + ": " + search);
             }
         }
+        // What a sort may name is another matter: the parts the answer shows.
+        String shipment = found(project, "ShipmentSrchDTO.java");
+        for (String part : new String[] {"fromAddr.zipCode", "toAddr.street", "billAddr.street"}) {
+            assertTrue(shipment.contains("\"" + part + "\""), shipment);
+        }
+        assertFalse(shipment.contains("\"point"), "left out of the answer: " + shipment);
     }
 
     /** DDD and hexagonal keep the value class in the DTO, copied as it is. */

@@ -1499,13 +1499,16 @@ return join.in(items);
 ```
 
 ### 3.7 @ref와 검색 조건 조합
-> **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 조인한 행보다 먼 경로(`@ref(shop.region.name)`) (빌드 중단)
+> **동작:** JPA, MyBatis (mode: mybatis), MongoDB (mode: mongo) · **안 됨:** MyBatis (mode: mybatis) 에서 조인한 행보다 먼 경로(`@ref(shop.region.name)`), MongoDB 에서 다른 문서의 값(`@ref(company.name)`) (빌드 중단)
 
 `@ref(parentEntity.childField)` 사용시 nested get 생성:
 ```yaml
 companyName: string @search(like) @ref(company.name)
 # -> r.get("company").get("name")
+pinTel: string @search(eq) @ref(box.pin.tel)          # 값 객체 안의 값 객체 (JPA, MongoDB)
+# -> r.get("box").get("pin").get("tel")
 ```
+값 객체가 물려받은 필드도 자기 필드처럼 적습니다(`@ref(home.auto)`). 3.1.0 부터 JPA 와 MongoDB 에서는 경로가 두 마디보다 길어도 되고, 조건 없는 `@search` 는 경로 끝의 필드와 비교합니다.
 
 ### 3.8 실용 예시
 
@@ -1638,6 +1641,7 @@ entity:
   `@sort(buyer.phone)` 와 그것을 가진 값 객체로 정한 `@sort(buyer)` 도 같습니다.
 - 엔티티에 없는 속성도 같은 답을 받으므로, 거절만으로는 숨긴 속성과 없는 속성을 구별할 수 없습니다. JPA 는 전에도 그 경우
   `no-such-property` 로 답했고, MyBatis 와 MongoDB 는 `bad-request` 와 `X cannot be sorted by ...` 로 답했습니다.
+- 값 객체는 그 부분으로 정렬합니다. 물려받은 것과 안쪽 값 객체의 것(`box.pin.tel`)도 됩니다. 값 객체 전체(`box`, `box.pin`)로는 정렬하지 않습니다. layered JPA 는 `@dto` 가 있는 값 객체를 응답에 담고, 3.1.0 부터 그 부분으로 정렬합니다.
 - 응답이 보여 주지 않는 조인 값으로 정렬하려면 보여 주십시오: DTO 에 `customerEmail: string @ref(customer.email)` 를 두면
   `customer.email` 로 정렬됩니다. 순서가 말하는 것과 응답이 말하는 것이 같아집니다.
 - 검사는 검색 DTO 자신의 `getSort()` 이므로 검색을 부르는 모든 곳에 적용됩니다: `POST .../search`, `POST .../export`(본문의

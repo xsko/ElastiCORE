@@ -558,7 +558,7 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 
 Search conditions: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, `@searchFlag` (`isNull` also finds a missing field, `isEmpty` a missing array), text (`like`, prefix, suffix, ignoring case) as
 a regular expression with the value's own characters escaped. A search path is a value of the document, of an embedded
-value, or a reference's id (`customer.customerId`); one further (`customer.name`) stops the build. The id of a relation
+value (`home.city`, `box.pin.tel`), or a reference's id (`customer.customerId`); one further (`customer.name`) stops the build. The id of a relation
 the document does not store - the other side of a one-to-one (`mappedBy`), which the search DTO still flattens
 (`cardCardId`) - is left out of the search, and a request that sends it is refused (400); the build warns only when
 you wrote `@search` on that relation.

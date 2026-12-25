@@ -80,6 +80,11 @@ final class GeneratedProject implements AutoCloseable {
         return p;
     }
 
+    /** The 2.x-compatible output of a model over JPA. */
+    static GeneratedProject compatible(String model) throws Exception {
+        return twoX("jpa", "", model);
+    }
+
     /** The same project generated once more, with these properties besides ({@code elasticore.ddl.databases=h2}). */
     GeneratedProject again(String... properties) throws Exception {
         GeneratedProject p = run(project, architecture, extension.equals(".kt") ? "kotlin" : "java", "3", properties);

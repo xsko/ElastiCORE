@@ -5,6 +5,7 @@ import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.base.SearchFlags;
 import io.elasticore.base.model.pub.rules.base.ServiceAccessRules;
@@ -305,9 +306,7 @@ public class MongoRepositoryRules implements CodeRules {
             if (MyBatisSql.isValue(e, f)) {
                 m.put(f.name(), f.name());
             } else if (MyBatisSql.isEmbedded(e, f)) {
-                for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
-                    m.put(f.name() + "." + p.field.name(), f.name() + "." + p.field.name());
-                }
+                for (String part : partsOf(e, f).keySet()) m.put(part, part);
             } else if (MongoDocs.isReference(e, f)) {
                 EntitySpec t = e.related(f.coreItemType());
                 if (t != null && t.pkField() != null)
@@ -315,6 +314,16 @@ public class MongoRepositoryRules implements CodeRules {
             }
         }
         return m;
+    }
+
+    /** What the document holds of a value object, by its path: home.city, and box.pin.tel of a value inside it. */
+    private static Map<String, FieldSpec> partsOf(EntitySpec e, FieldSpec value) {
+        Map<String, FieldSpec> out = new LinkedHashMap<String, FieldSpec>();
+        for (ValuePart part : e.valueParts(value.coreItemType())) {
+            FieldSpec f = part.in(e);
+            if (!f.hasDsl("formula") && !f.hasDsl("transient")) out.put(value.name() + "." + part.path, f);
+        }
+        return out;
     }
 
     /**
@@ -392,12 +401,9 @@ public class MongoRepositoryRules implements CodeRules {
         if (f != null && !MongoDocs.isTransient(e, f)) {
             if (seg.length == 1 && MyBatisSql.isValue(e, f)) {
                 out = new Condition(cond, f.name(), MongoDocs.converted(e, f), null);
-            } else if (seg.length == 2 && MyBatisSql.isEmbedded(e, f)) {
-                for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
-                    if (p.field.name().equals(seg[1])) {
-                        out = new Condition(cond, f.name() + "." + seg[1], MongoDocs.converted(e, p.field), null);
-                    }
-                }
+            } else if (MyBatisSql.isEmbedded(e, f)) {
+                FieldSpec part = partsOf(e, f).get(cond[1]);
+                if (part != null) out = new Condition(cond, cond[1], MongoDocs.converted(e, part), null);
             } else if (seg.length == 2 && MongoDocs.isReference(e, f)) {
                 EntitySpec t = e.related(f.coreItemType());
                 if (t != null && t.pkField() != null && t.pkField().name().equals(seg[1])) {
@@ -565,10 +571,8 @@ public class MongoRepositoryRules implements CodeRules {
                 if (seg.length == 1 && f.isList() && MongoDocs.isEmbeddedMember(e, f)) path = f.name();
             } else if (seg.length == 1 && (MyBatisSql.isValue(e, f) || MongoDocs.isReference(e, f))) {
                 path = f.name();
-            } else if (seg.length == 2 && MyBatisSql.isEmbedded(e, f)) {
-                for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
-                    if (p.field.name().equals(seg[1])) path = f.name() + "." + seg[1];
-                }
+            } else if (MyBatisSql.isEmbedded(e, f)) {
+                if (partsOf(e, f).containsKey(cond[1])) path = cond[1];
             } else if (seg.length == 2 && MongoDocs.isReference(e, f)) {
                 // A reference's id, flattened (productId: long @ref(product.productId)): empty when the reference is.
                 EntitySpec t = e.related(f.coreItemType());

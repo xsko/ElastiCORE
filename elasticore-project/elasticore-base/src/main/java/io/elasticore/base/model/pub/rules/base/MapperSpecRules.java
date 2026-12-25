@@ -122,16 +122,17 @@ public class MapperSpecRules implements CodeRules {
         String capFieldNm = capitalize(fieldNm);
         String entityFieldNm = fieldNm;
 
-        // @ref(a.b) searches through a relation: r.get("a").get("b")
+        // @ref(a.b) searches through a relation or a value object: r.get("a").get("b"), and on through a value inside
+        // it.
         String childField = "";
         boolean isListEntityField = f.isList();
         String ref = ownColumn ? null : f.dslValue("ref");
         if (ref != null) {
             String[] parts = ref.split("\\.");
-            if (parts.length == 2) {
+            if (parts.length == 2 || (parts.length > 2 && !c.compatible())) {
                 String relation = c.compatible() ? null : MapperBaseRules.refRelation(e, f, false);
                 entityFieldNm = relation != null ? relation : parts[0];
-                childField = String.format(".get(%s)", RuleText.quote(parts[1]));
+                childField = ref.substring(ref.indexOf('.') + 1);
             } else {
                 entityFieldNm = ref;
             }
@@ -180,7 +181,9 @@ public class MapperSpecRules implements CodeRules {
         }
 
         boolean isAuto = "auto".equals(condition);
-        if (isAuto) {
+        if (isAuto && !childField.isEmpty() && !c.compatible() && f.isStringType()) {
+            emitAuto(c, e.getName(), entityFieldNm, childField, fieldNm, type);
+        } else if (isAuto) {
             c.line(BLOCK, "%s%s", I2, c.syntax().statement(String.format(
                     "sp=setSpec(sp, %s, %s)", RuleText.quote(entityFieldNm),
                     c.syntax().getter("searchDTO", fieldNm))));
@@ -349,13 +352,7 @@ public class MapperSpecRules implements CodeRules {
             Syntax sx = c.syntax();
             String sp = String.format("Specification<%s>", e.getName());
             // @ref(a.b): the item is compared with b of the joined a, not with a itself.
-            String joined = childField.isEmpty()
-                    ? "join"
-                    : sx.genericCall(
-                            "join",
-                            "get",
-                            "Any",
-                            childField.substring(childField.indexOf('(') + 1, childField.length() - 1));
+            String joined = within(sx, "join", childField, "Any");
             c.line(BLOCK, "%ssp = sp.and(%s", I3, sx.samBlockOpen(sp, "root, query, criteriaBuilder"))
                     .line(
                             BLOCK,
@@ -398,26 +395,25 @@ public class MapperSpecRules implements CodeRules {
     }
 
     /**
-     * The Criteria path a condition reads: the root's own column, or the one
-     * reached through a relation when the search field flattens one.
-     */
-    private static String path(String entityFieldNm, String childField) {
-        return String.format("r.get(%s)%s", RuleText.quote(entityFieldNm), childField);
-    }
-
-    /**
-     * The same path with its type stated. Java reads the type off the method
+     * The Criteria path a condition reads - the root's own column, or the one
+     * reached through a relation or a value object when the search field
+     * flattens one - with its type stated. Java reads the type off the method
      * it is handed to; Kotlin infers only from the arguments, and a path names
      * its column with a string.
      */
-    private static String path(Syntax syntax, String entityFieldNm,
-                               String childField, String leafType) {
-        if (childField.isEmpty()) {
-            return syntax.genericCall("r", "get", leafType, RuleText.quote(entityFieldNm));
-        }
-        String parent = syntax.genericCall("r", "get", "Any", RuleText.quote(entityFieldNm));
-        String child = childField.substring(childField.indexOf('(') + 1, childField.length() - 1);
-        return syntax.genericCall(parent, "get", leafType, child);
+    private static String path(Syntax syntax, String entityFieldNm, String childField, String leafType) {
+        String root = childField.isEmpty() ? leafType : "Any";
+        return within(
+                syntax, syntax.genericCall("r", "get", root, RuleText.quote(entityFieldNm)), childField, leafType);
+    }
+
+    /** The path from there on, a get for each part of it (pin.tel); there itself for an empty one. */
+    private static String within(Syntax syntax, String from, String path, String leafType) {
+        if (path.isEmpty()) return from;
+        int dot = path.indexOf('.');
+        if (dot < 0) return syntax.genericCall(from, "get", leafType, RuleText.quote(path));
+        String first = syntax.genericCall(from, "get", "Any", RuleText.quote(path.substring(0, dot)));
+        return within(syntax, first, path.substring(dot + 1), leafType);
     }
 
     private void emitIn(SourceCode c, EntitySpec e, FieldSpec f, String entityFieldNm,
@@ -455,6 +451,26 @@ public class MapperSpecRules implements CodeRules {
     }
 
     /**
+     * A bare {@code @search} through a @ref, as the mapper's setSpec does it for a field of the row: a pattern when the
+     * value has a % at an end, an equality otherwise. setSpec takes one name, and compared the text with the relation or
+     * the value object itself, which Hibernate refuses on every request.
+     */
+    private void emitAuto(
+            SourceCode c, String entityName, String entityFieldNm, String childField, String fieldNm, String type) {
+        Syntax syntax = c.syntax();
+        String path = path(syntax, entityFieldNm, childField, type);
+        String value = nn(syntax, fieldNm);
+        c.line(BLOCK, "%s%s", I2, syntax.localVar(type, fieldNm, syntax.getter("searchDTO", fieldNm)))
+                .line(BLOCK, "%sif(hasValue(%s)){", I2, fieldNm)
+                .line(BLOCK, "%sif(%s.startsWith(\"%%\") || %s.endsWith(\"%%\")){", I3, value, value)
+                .line(BLOCK, "%s    %s", I3, and(syntax, entityName, "c.like(%s,%s)", path, value))
+                .line(BLOCK, "%s}else{", I3)
+                .line(BLOCK, "%s    %s", I3, and(syntax, entityName, "c.equal(%s,%s)", path, value))
+                .line(BLOCK, "%s}", I3)
+                .line(BLOCK, "%s}", I2);
+    }
+
+    /**
      * An emptiness check reads the three-state xEmpty property: absent
      * searches by nothing, true finds an empty column, false a set one.
      */
@@ -487,7 +503,7 @@ public class MapperSpecRules implements CodeRules {
         Syntax syntax = c.syntax();
         for (SearchFlags.Flag flag : SearchFlags.of(e)) {
             String[] at = SearchFlags.entityPath(e, flag.field);
-            String child = at[1] == null ? "" : String.format(".get(%s)", RuleText.quote(at[1]));
+            String child = at[1] == null ? "" : at[1];
             String type = flag.asksTruth() ? "Boolean" : flag.asksEmpty() ? "Collection<*>" : flag.field.typeName();
             String path = path(syntax, at[0], child, type);
             String nm = flag.property;

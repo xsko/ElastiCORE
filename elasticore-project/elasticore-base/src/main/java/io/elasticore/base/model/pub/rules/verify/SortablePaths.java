@@ -167,14 +167,14 @@ final class SortablePaths {
             if (target == null) {
                 out.add(prefix + d.getName());
             } else if (target.getMetaInfo().hasMetaAnnotation("embeddable")) {
-                // Carried whole only where the run puts value objects in DTOs; left out otherwise.
-                if (!SpecFactory.valueObjectsInDto() || !sameType(d, stored)) continue;
-                ListMap<String, Field> parts = target.getAllFieldListMap();
-                if (parts == null) continue;
-                String partMode = JsonViews.mode(target, model);
-                for (Field p : parts.getList()) {
-                    if (!p.getTypeInfo().isList() && !hidden(p, partMode) && !encrypted(p))
-                        out.add(prefix + d.getName() + "." + p.getName());
+                String at = prefix + d.getName() + ".";
+                if (SpecFactory.valueObjectsInDto() && sameType(d, stored)) {
+                    parts(target, model, at, new java.util.HashSet<String>(), out);
+                } else if (depth < DEPTH) {
+                    // Held as its embeddable's DTO (SpecFactory.embeddedAsDto), or as the one @dtype names.
+                    DataTransfer held = loadedDto(
+                            sameType(d, stored) ? target.getIdentity().getName() + "DTO" : dtoTypeOf(d), model);
+                    if (held != null) shown(held, target, model, at, depth + 1, out);
                 }
             } else if (depth < DEPTH && carried(entity, target, model)) {
                 // A relation is shown as far as the DTO it is carried as shows it - and that DTO is
@@ -184,6 +184,25 @@ final class SortablePaths {
                 if (nested != null) shown(nested, target, model, prefix + d.getName() + ".", depth + 1, out);
             }
         }
+    }
+
+    /**
+     * The paths a value object shows where the DTO holds it as it is: its own values, those it inherits, and those of a
+     * value inside it ({@code box.pin.tel}), which is no value to sort by itself.
+     */
+    private static void parts(Entity value, ECoreModel model, String prefix, Set<String> around, Set<String> out) {
+        ListMap<String, Field> parts = value.getAllFieldListMap();
+        String name = value.getIdentity().getName();
+        // A value inside itself has no end.
+        if (parts == null || !around.add(name)) return;
+        String mode = JsonViews.mode(value, model);
+        for (Field p : parts.getList()) {
+            if (p.getTypeInfo().isList() || hidden(p, mode) || encrypted(p)) continue;
+            Entity inside = valueObjectOf(p, model);
+            if (inside == null) out.add(prefix + p.getName());
+            else parts(inside, model, prefix + p.getName() + ".", around, out);
+        }
+        around.remove(name);
     }
 
     /**
@@ -396,6 +415,14 @@ final class SortablePaths {
         if (name == null || name.isEmpty()) return null;
         Entity e = model.getEntityModels().findByName(name);
         return e != null ? e : SpecFactory.globalEntity(name);
+    }
+
+    /** A DTO of this domain, or of any other loaded one: a value object may be declared in another (issue 484). */
+    private static DataTransfer loadedDto(String name, ECoreModel model) {
+        DataTransfer own = dtoNamed(name, model);
+        if (own != null) return own;
+        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        return ctx == null ? null : ctx.findModelComponent(name, DataTransfer.class);
     }
 
     static DataTransfer dtoNamed(String name, ECoreModel model) {

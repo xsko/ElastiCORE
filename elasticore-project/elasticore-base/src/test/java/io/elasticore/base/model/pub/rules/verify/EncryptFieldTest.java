@@ -1085,12 +1085,7 @@ public class EncryptFieldTest {
                     assertTrue(srch.contains("city"), at + "\n" + srch);
                     List<String> listed = sortable(found(project, "EnOrderSrchDTO" + ext));
                     java.util.Collections.sort(listed);
-                    assertEquals(
-                            "jpa".equals(mode) && "layered".equals(architecture)
-                                    ? Arrays.asList("orderId")
-                                    : Arrays.asList("buyer.city", "orderId", "receiver.city"),
-                            listed,
-                            at);
+                    assertEquals(Arrays.asList("buyer.city", "orderId", "receiver.city"), listed, at);
                 }
             }
         }

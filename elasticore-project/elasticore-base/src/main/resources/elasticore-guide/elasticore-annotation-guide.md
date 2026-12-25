@@ -1499,13 +1499,16 @@ return join.in(items);
 ```
 
 ### 3.7 @ref combined with a search condition
-> **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for a path farther than a joined row (`@ref(shop.region.name)`) (stops the build)
+> **Works in:** JPA, MyBatis (mode: mybatis), MongoDB (mode: mongo) · **Not in:** MyBatis (mode: mybatis) for a path farther than a joined row (`@ref(shop.region.name)`), MongoDB for a value of another document (`@ref(company.name)`) (stops the build)
 
 With `@ref(parentEntity.childField)`, a nested get is generated:
 ```yaml
 companyName: string @search(like) @ref(company.name)
 # -> r.get("company").get("name")
+pinTel: string @search(eq) @ref(box.pin.tel)          # a value object inside a value object (JPA, MongoDB)
+# -> r.get("box").get("pin").get("tel")
 ```
+A part a value object inherits is reached as its own is (`@ref(home.auto)`). Since 3.1.0 the path may have more than two parts over JPA and MongoDB, and a bare `@search` compares the field the path ends at.
 
 ### 3.8 Practical example
 
@@ -1638,6 +1641,7 @@ with **400**, code `no-such-property`, before the query is built:
   a value object (`@sort(buyer.phone)`) or by a value object that holds one (`@sort(buyer)`).
 - A property the entity does not have gets the same answer, so the refusal does not tell a hidden property from a missing one.
   JPA answered `no-such-property` for it before; MyBatis and MongoDB answered `bad-request` with `X cannot be sorted by ...`.
+- A value object is sorted by its parts, those it inherits and those of a value object inside it (`box.pin.tel`), never as a whole (`box`, `box.pin`). Layered JPA shows a value object that has `@dto`, and sorts by its parts since 3.1.0.
 - To sort by a joined value the response does not show, show it: `customerEmail: string @ref(customer.email)` in the DTO - then
   `customer.email` sorts. The order is what the response says, and so is the value.
 - Every caller of the search is held to it, since the check is the search DTO's own `getSort()`: `POST .../search`,

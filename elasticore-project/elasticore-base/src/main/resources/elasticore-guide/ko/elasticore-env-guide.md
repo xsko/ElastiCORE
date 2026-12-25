@@ -557,7 +557,7 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 | `long @sequence` | `elasticore_sequences` 컬렉션의 번호(`MongoSequences`, `$inc`), 1 부터 - 멤버도 |
 
 검색 조건: `eq`, `!=`, `>` `>=` `<` `<=`, `between`, `in`, `isnull`, `@searchFlag` (`isNull` 은 필드가 없는 문서도, `isEmpty` 는 배열이 없는 문서도 찾음), 텍스트(`like`, 접두, 접미, 대소문자 무시)는 값의
-문자를 이스케이프한 정규식. 검색 경로는 문서의 값, 임베디드 값의 값, 참조의 id(`customer.customerId`)까지이고 그보다
+문자를 이스케이프한 정규식. 검색 경로는 문서의 값, 임베디드 값의 값(`home.city`, `box.pin.tel`), 참조의 id(`customer.customerId`)까지이고 그보다
 먼 것(`customer.name`)은 빌드를 멈춥니다.
 문서에 저장하지 않는 관계 - 일대일의 반대쪽(`mappedBy`) - 의 id 는 검색 DTO 가
 여전히 펼치지만(`cardCardId`) 검색에서 빠지고, 그 값을 보낸 요청은 400 으로 거절됩니다.

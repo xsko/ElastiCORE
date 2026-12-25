@@ -429,16 +429,17 @@ public final class SearchFlags {
 
     /**
      * The entity path a flag asks about, as the mapper reads a search field: the field itself, or through the
-     * relation its @ref names - {"customer", "name"} for @ref(customer.name), {"memo", null} for memo.
+     * relation or the value object its @ref names - {"customer", "name"} for customer.name, {"box", "pin.tel"} for
+     * box.pin.tel, {"memo", null} for memo.
      */
     public static String[] entityPath(EntitySpec e, FieldSpec f) {
         boolean ownColumn = MapperBaseRules.refIgnoredForOwnColumn(e, f, false);
         String ref = ownColumn ? null : f.dslValue("ref");
         if (ref == null || ref.isEmpty()) return new String[] {f.name(), null};
-        String[] parts = ref.split("\\.", -1);
-        if (parts.length != 2 || parts[1].isEmpty()) return new String[] {ref, null};
+        int dot = ref.indexOf('.');
+        if (dot < 0 || dot == ref.length() - 1) return new String[] {ref, null};
         String relation = MapperBaseRules.refRelation(e, f, false);
-        return new String[] {relation != null ? relation : parts[0], parts[1]};
+        return new String[] {relation != null ? relation : ref.substring(0, dot), ref.substring(dot + 1)};
     }
 
     /** The dotted form of entityPath: customer.name. */
