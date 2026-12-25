@@ -2348,6 +2348,33 @@ Maven 프로젝트에서는 `mvn elasticore:generate -Delasticore.domain=hr,bbs`
 `elcoreDdl --erd` 는 이번 실행의 모듈만 그리고, 어느 모듈의 테이블이 빠졌는지 알려 준다. Maven 에서는 꺼진 프로필의 모듈까지 모두 알려 준다.
 3.1.0-rc5 까지는 모듈을 빼고 실행하면 그 파일을 지우고 이력에서 테이블을 뺐으며, 다음 전체 빌드가 그 테이블을 다시 만들었다.
 
+### 12.7 도메인을 다른 모듈로 옮기기
+
+도메인의 blueprint 폴더를 다른 모듈로 옮기고 빌드한다:
+
+```bash
+git mv app/src/main/resources/blueprint/shop web/src/main/resources/blueprint/shop
+./gradlew elcore
+```
+
+3.1.0 부터 그 도메인에서 생성된 것이 함께 옮겨 간다. 파일마다 고친 내용과 병합 기준까지 따라간다. 네임스페이스에
+다른 모듈을 적었을 때(8.2)와 `-Pdomain=shop` 으로 실행했을 때도 같다.
+
+- 직접 만든 클래스는 그 자리에 남는다. 그 도메인의 패키지에 있거나 그 클래스를 쓰는 것을 실행 끝의 한 줄이
+  알려 준다. 그 도메인에 속하는 클래스라면 함께 옮긴다:
+
+```
+[elcore3] moved: 16 generated file(s) of shop from app/ to web/, with what you wrote in them; written by hand and left in app/: src/main/java/com/acme/shop/PriceRule.java
+```
+
+- 테이블은 바뀌지 않으므로 마이그레이션도 생기지 않는다. DB 를 따로 쓰는 도메인(`ddl.separate: true`)은
+  `db/{domain}/migration/` 을 그대로 가져간다. `elcoreDdl --squash` 는 옮긴 것을 커밋한 다음에 실행한다.
+- `mapping: xml` 이면 새 모듈의 `orm.xml` 이 그 클래스를 매핑한다. 예전 모듈에 매핑된 다른 도메인이 남아 있고 이 도메인 부분을
+  손으로 고쳐 두었다면, 예전 파일에 충돌 표시를 남기고 빌드가 멈춘다. 고친 내용을 새 파일에 옮겨 적는다.
+
+`output = 'v2'` 에서는 마이그레이션만 따라간다. 2.x 생성기는 파일을 지우지 않으므로 예전 모듈의 클래스는 직접 지운다.
+3.1.0-rc5 까지는 새 모듈에 클래스가 한 벌 더 생기고, 예전 파일은 고친 내용과 함께 그대로 남았다.
+
 ---
 
 ## 12-1. 가이드 언어 (`guides`)

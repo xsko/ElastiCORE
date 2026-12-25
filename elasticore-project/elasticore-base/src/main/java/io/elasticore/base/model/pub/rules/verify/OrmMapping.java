@@ -754,6 +754,17 @@ final class OrmMapping {
         return out;
     }
 
+    /** An orm.xml without the mapping of these classes. */
+    static String without(String xml, Set<String> classes) {
+        Matcher m = CLASS_BLOCK.matcher(xml.replace("\r\n", "\n"));
+        StringBuffer out = new StringBuffer();
+        while (m.find())
+            m.appendReplacement(out, classes.contains(m.group(2)) ? "\0" : Matcher.quoteReplacement(m.group()));
+        m.appendTail(out);
+        // Each class is written after an empty line.
+        return out.toString().replace("\n\0", "").replace("\0", "");
+    }
+
     /** Whether this run maps the class. */
     boolean maps(String fqcn) {
         return classes.containsKey(fqcn);

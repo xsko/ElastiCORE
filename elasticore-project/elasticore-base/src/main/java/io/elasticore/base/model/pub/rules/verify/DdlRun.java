@@ -73,6 +73,11 @@ final class DdlRun {
             this.entities = entities;
             this.indexed = indexed;
         }
+
+        /** The same domain, its DDL under another module's root. */
+        Part at(String root) {
+            return new Part(domain, config, root, mybatis, entityPackage, entities, indexed);
+        }
     }
 
     /** What writes a generated (stamped, regenerable) file under a root. */

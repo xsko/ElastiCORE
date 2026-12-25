@@ -4,25 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.elasticore.base.extract.ModelExtractor;
 import io.elasticore.base.model.pub.rules.graphql.GraphQlSettings;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -31,90 +22,7 @@ import org.junit.jupiter.api.Test;
  * base of them, the tables they have in the project's DDL and its migrations, their part of the files that hold the
  * whole project. What a deleted blueprint left is cleaned up as before.
  */
-public class LeftOutModulesTest {
-
-    private static final String[] KEYS = {
-        "elasticore.base.path",
-        "elasticore.modules",
-        "elasticore.merge",
-        "elasticore.rules.v2",
-        "elasticore.rules.v3",
-        "elasticore.publisher.rules.add",
-        "elasticore.validate",
-        "elasticore.validate.strict",
-        "elasticore.migration.check",
-        "elasticore.domain",
-        "elasticore.ddl.now",
-        "elasticore.ddl.only",
-        "elasticore.erd.dir",
-        "elasticore.runtime.packages",
-        "elasticore.springBoot",
-        DdlRun.BASELINE,
-        DdlConfig.DATABASES,
-        DdlConfig.MIGRATION,
-        DdlConfig.ERD,
-    };
-
-    private static final String CLUB = String.join(
-            "\n",
-            "entity:",
-            "  Club:",
-            "    meta: entity @dto @expose(20)",
-            "    fields:",
-            "      clubId: long @id @sequence",
-            "      name: string(30)",
-            "");
-
-    private static final String ROOM = String.join(
-            "\n",
-            "  Room:",
-            "    meta: entity @dto @expose(20)",
-            "    fields:",
-            "      roomId: long @id @sequence",
-            "      title: string(30)",
-            "");
-
-    private static final String MEMBER = String.join(
-            "\n",
-            "enumeration:",
-            "  Grade:",
-            "    meta: enum",
-            "    fields:",
-            "      label: string(20)",
-            "    enum:",
-            "      G: gold",
-            "entity:",
-            "  Member:",
-            "    meta: entity @dto @expose(20)",
-            "    fields:",
-            "      memberId: long @id @sequence",
-            "      name: string(30)",
-            "      grade: Grade",
-            "      club: Club @ManyToOne",
-            "");
-
-    private final Map<String, String> saved = new TreeMap<String, String>();
-    private final List<File> projects = new ArrayList<File>();
-    private int clock;
-
-    {
-        for (String key : KEYS) if (System.getProperty(key) != null) saved.put(key, System.getProperty(key));
-    }
-
-    @AfterEach
-    void clean() throws IOException {
-        for (String key : KEYS) {
-            if (saved.get(key) == null) System.clearProperty(key);
-            else System.setProperty(key, saved.get(key));
-        }
-        for (File p : projects) {
-            List<Path> all;
-            try (Stream<Path> found = Files.walk(p.toPath())) {
-                all = found.collect(Collectors.toList());
-            }
-            for (int i = all.size() - 1; i >= 0; i--) Files.deleteIfExists(all.get(i));
-        }
-    }
+public class LeftOutModulesTest extends ModulesProject {
 
     @Test
     public void nothingOfAModuleLeftOutChangesAndItsEditsGoOnMerging() throws Exception {
@@ -566,162 +474,5 @@ public class LeftOutModulesTest {
         System.setProperty("elasticore.domain", "base");
         String log = run(project, 0, "core", "app");
         assertUnchanged(whole, project, log);
-    }
-
-    // ---- the project ---------------------------------------------------------
-
-    private static final String BLUEPRINT = "src/main/resources/blueprint/";
-
-    /** core (base), app (shop), whose Member points at core's Club, and web, which has no blueprint. */
-    private File project(String mode, String coreConfig, String appConfig) throws IOException {
-        File dir = Files.createTempDirectory("elcore-modules").toFile();
-        projects.add(dir);
-        put(dir, "core/" + BLUEPRINT + "base/env.yml", env("base", mode, coreConfig));
-        put(dir, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
-        put(dir, "app/" + BLUEPRINT + "shop/env.yml", env("shop", mode, appConfig));
-        put(dir, "app/" + BLUEPRINT + "shop/model/model.yml", MEMBER);
-        assertTrue(new File(dir, "web").mkdirs());
-        System.setProperty("elasticore.springBoot", "3");
-        System.setProperty("elasticore.rules.v3", "true");
-        System.setProperty(DdlConfig.DATABASES, "h2");
-        System.setProperty(DdlConfig.MIGRATION, "flyway");
-        System.clearProperty("elasticore.merge");
-        return dir;
-    }
-
-    private static String env(String domain, String mode, String config) {
-        return String.join(
-                "\n",
-                "elasticore:",
-                "  enable: true",
-                "  config:",
-                "    domainName: " + domain,
-                "    framework: springboot",
-                "    mode: " + mode,
-                "    j2ee: jakarta",
-                config + "  namespace:",
-                "    base: io.acme." + domain,
-                "    dto: io.acme." + domain + ".dto",
-                "    control: io.acme.web",
-                "");
-    }
-
-    private static List<String> roots(File project, String... modules) {
-        List<String> out = new ArrayList<String>();
-        for (String module : modules) out.add(new File(project, module).getAbsolutePath());
-        return out;
-    }
-
-    private String run(File project, int expected, String... modules) throws Exception {
-        System.setProperty("elasticore.base.path", project.getAbsolutePath());
-        System.setProperty("elasticore.modules", String.join(",", roots(project, modules)));
-        System.setProperty("elasticore.ddl.now", String.format("202601010000%02d", ++clock));
-        int[] code = new int[1];
-        String log = heard(() -> code[0] = RulesGenRunner.run(new String[0]));
-        assertEquals(expected, code[0], log);
-        return log;
-    }
-
-    private static String extract(File project, String... modules) throws Exception {
-        System.setProperty("elasticore.base.path", project.getAbsolutePath());
-        return heard(() -> new ModelExtractor().extractMultiModule(String.join(",", roots(project, modules))));
-    }
-
-    private interface Step {
-        void run() throws Exception;
-    }
-
-    private static String heard(Step step) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        PrintStream out = System.out;
-        System.setOut(new PrintStream(bytes, true, "UTF-8"));
-        try {
-            step.run();
-        } finally {
-            System.setOut(out);
-        }
-        return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    private static int count(String log, String words) {
-        return log.split(java.util.regex.Pattern.quote(words), -1).length - 1;
-    }
-
-    /** The files are as they were: none gone, none new, none with another text - said by their names. */
-    private static void assertUnchanged(Map<String, String> was, File project, String log) throws IOException {
-        Map<String, String> now = snapshot(project);
-        List<String> differ = new ArrayList<String>();
-        for (Map.Entry<String, String> en : was.entrySet()) {
-            String text = now.remove(en.getKey());
-            if (!en.getValue().equals(text)) differ.add((text == null ? "gone " : "changed ") + en.getKey());
-        }
-        for (String path : now.keySet()) differ.add("new " + path);
-        assertEquals(Collections.emptyList(), differ, log);
-    }
-
-    /** Every file under src, and the merge base, by path. */
-    private static Map<String, String> snapshot(File project) throws IOException {
-        Map<String, String> out = new TreeMap<String, String>();
-        try (Stream<Path> all = Files.walk(project.toPath())) {
-            for (Path p : all.filter(Files::isRegularFile).collect(Collectors.toList())) {
-                String path = project.toPath().relativize(p).toString().replace('\\', '/');
-                if (path.contains("build/") || path.contains("/blueprint/elasticore-")) continue;
-                if (path.endsWith(".zip")) {
-                    for (Map.Entry<String, String> en :
-                            GeneratedCache.read(Files.readAllBytes(p)).entrySet()) {
-                        out.put("base:" + en.getKey(), en.getValue());
-                    }
-                    continue;
-                }
-                out.put(path, read(p.toFile()));
-            }
-        }
-        return out;
-    }
-
-    private static List<String> migrations(File project) throws IOException {
-        File[] files = new File(project, "src/main/resources/db/migration/h2").listFiles();
-        if (files == null) return Collections.emptyList();
-        Arrays.sort(files);
-        List<String> out = new ArrayList<String>();
-        for (File f : files) out.add(read(f));
-        return out;
-    }
-
-    private static String state(File project) throws IOException {
-        return read(new File(project, "src/main/resources/db/migration/schema-state.json"));
-    }
-
-    private static boolean exists(File project, String module, String name) throws IOException {
-        try (Stream<Path> all = Files.walk(new File(project, module).toPath())) {
-            return all.anyMatch(p -> p.getFileName().toString().equals(name));
-        }
-    }
-
-    private static File find(File project, String module, String name) throws IOException {
-        try (Stream<Path> all = Files.walk(new File(project, module).toPath())) {
-            return all.filter(p -> p.getFileName().toString().equals(name))
-                    .findFirst()
-                    .orElseThrow(() -> new AssertionError("no " + name + " in " + module))
-                    .toFile();
-        }
-    }
-
-    private static void edit(File source) throws IOException {
-        String text = read(source);
-        put(source, text.substring(0, text.lastIndexOf('}')) + "    // written by hand\n}\n");
-    }
-
-    private static String read(File file) throws IOException {
-        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).replace("\r\n", "\n");
-    }
-
-    private static void put(File project, String path, String text) throws IOException {
-        put(new File(project, path), text);
-    }
-
-    private static void put(File file, String text) throws IOException {
-        Files.createDirectories(file.getParentFile().toPath());
-        Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
     }
 }

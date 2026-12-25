@@ -435,7 +435,7 @@ public final class LeftOutModules {
     }
 
     /** The package a generated file is of: its folder's, a .proto's as it says it. */
-    private static String packageOf(String path, String text) {
+    static String packageOf(String path, String text) {
         if (path.endsWith(".proto")) {
             Matcher m = JAVA_PACKAGE.matcher(text);
             return m.find() ? m.group(1) : "";

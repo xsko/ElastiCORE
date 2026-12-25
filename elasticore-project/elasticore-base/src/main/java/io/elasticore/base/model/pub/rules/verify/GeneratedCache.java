@@ -236,14 +236,18 @@ final class GeneratedCache {
         int moved = 0;
         for (String path : paths()) {
             if (!path.startsWith(from)) continue;
-            String now = to + path.substring(from.length());
-            entries.put(now, entries.remove(path));
-            String mapping = mappings.remove(path);
-            if (mapping != null) mappings.put(now, mapping);
+            rename(path, to + path.substring(from.length()));
             moved++;
         }
-        changed |= moved > 0;
         return moved;
+    }
+
+    /** A file is under another path now: its base, and the mapping that was written with, are the same. */
+    void rename(String from, String to) {
+        entries.put(to, entries.remove(from));
+        String mapping = mappings.remove(from);
+        if (mapping != null) mappings.put(to, mapping);
+        changed = true;
     }
 
     Set<String> paths() {

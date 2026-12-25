@@ -2348,6 +2348,33 @@ A module that has a build of its own now, and keeps its blueprint, is still left
 `elcoreDdl --erd` draws the modules of the run and says whose tables are missing. With Maven the modules of every profile are told, also of one that is off.
 Up to 3.1.0-rc5 a run without a module deleted its files and took its tables out of the history, and the next full build created them again.
 
+### 12.7 Moving a domain into another module
+
+Put the domain's blueprint folder into the other module and build:
+
+```bash
+git mv app/src/main/resources/blueprint/shop web/src/main/resources/blueprint/shop
+./gradlew elcore
+```
+
+Since 3.1.0 what was generated for the domain goes along: each file, with your edits in it and the base they are merged with. The same
+holds for a namespace that names another module (8.2) and for a run with `-Pdomain=shop`.
+
+- Classes of your own stay where they are. The line at the end of the run names the ones in the domain's packages and the ones
+  that use its classes. Move them too if they belong to the domain:
+
+```
+[elcore3] moved: 16 generated file(s) of shop from app/ to web/, with what you wrote in them; written by hand and left in app/: src/main/java/com/acme/shop/PriceRule.java
+```
+
+- No table changes, so no migration is written. A domain with a database of its own (`ddl.separate: true`) takes its
+  `db/{domain}/migration/` along as it is. Commit the move before you run `elcoreDdl --squash`.
+- With `mapping: xml` its classes are mapped in the new module's `orm.xml`. Where the old module keeps other mapped domains and you had edited
+  the part of this one by hand, the build stops with conflict marks in the old file: put the edit into the new one.
+
+With `output = 'v2'` only the migrations go along: the 2.x generator removes no file, so delete the old module's classes yourself.
+Up to 3.1.0-rc5 the classes were generated a second time in the new module, and the old ones stayed with your edits.
+
 ---
 
 ## 12-1. The guides' language (`guides`)
