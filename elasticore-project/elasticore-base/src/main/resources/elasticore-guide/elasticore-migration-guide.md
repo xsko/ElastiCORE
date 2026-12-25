@@ -117,8 +117,8 @@ JPA with `@embedded(prefix)` where Hibernate makes the tables (`ddl-auto`). **Wh
   marked `@updatable(false)` keeps its first value under MyBatis and behind a prefix too.
 - *A value object with `@dto` in ddd and hexagonal Java* compiles: the mapper makes it with its constructor. One that also refers to an
   entity stops the build: put the reference on the entity that holds the value, or leave `@dto` off the value (not under MyBatis).
-- *A reference a value object takes from an `@abstract` class* (`createdBy: User @ManyToOne`) has no column under MyBatis, as before, and is in no
-  DTO of the value: the build goes on and says so with a DSL warning. One the value declares itself stops the build. Put it on the entity that holds the value.
+- *A reference, a collection, another value or a `java.time.Period` that a value object takes from an `@abstract` class* (`createdBy: User @ManyToOne`)
+  has no column under MyBatis, as before: the build goes on and says so with a DSL warning. One the value declares itself stops the build. Put it on the entity that holds the value.
 - *A relation in a value object under a prefix* (JPA) is read by the column with the prefix, `home_clerk`, which the project DDL always had: 3.0
   read `clerk_clerk_id`, so on that DDL the application did not start. Where Hibernate made the table, the column gets the new name.
 - *`!` fields of an `@abstract` class* above an optional value are nullable in that table: 3.0 refused a row without the value.

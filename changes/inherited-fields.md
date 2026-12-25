@@ -17,8 +17,8 @@
   refuses the value's own, and says what to write: the reference on the entity that holds the value, or (not over MyBatis) no `@dto` on the value, which the
   DTOs carry itself then. In Java under `ddd` and `hexagonal` such a model compiled on neither 3.0.261221 nor 3.1.0-rc5. In Kotlin it
   ran on both and builds here: an update that leaves the value alone and a read of a row with a stored reference answered 500 there and answer 200 now.
-- Over MyBatis a value object has no column for a reference. One of `Base` was dropped without a word in 3.1.0-rc5: the model goes on building, the reference is
-  in no DTO of the value and not stored, and a DSL warning says so and what to write. The value's own is refused, as before, and the message says the same.
+- Over MyBatis a value object has no column for a reference, a collection, another value or a `java.time.Period`. One of `Base` was dropped without a word in 3.1.0-rc5: the model
+  goes on building, it is not stored, and a DSL warning says so and what to write. The value's own is refused, as before.
 - Under `ddd` and `hexagonal` a relation of `Base` to another root is held by its identity (`buyerId`, the relation beside it to read), as one of the
   entity's own is, once every entity that extends `Base` would hold it that way. The column stays. `setBuyer(buyer)` stays too, for code of the
   application, and sets `buyerId`: it is deprecated and goes after 3.1. A buyer that is new when it is set has its key stored

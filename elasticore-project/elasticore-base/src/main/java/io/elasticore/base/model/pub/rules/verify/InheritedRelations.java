@@ -43,7 +43,7 @@ final class InheritedRelations {
      * Writes them into the DTOs of the model; a second call finds nothing left to do.
      *
      * @param store JPA's search compares a row with a row: the whole relation, which it has, stays in the search DTO.
-     *     MyBatis stores none in a value object (MyBatisSql.isReferenceFromAbove), so the DTO of one gets none.
+     *     MyBatis stores none in a value object (MyBatisSql.isUnstoredFromAbove), so the DTO of one gets none.
      */
     static void apply(ECoreModel model, RulesConfig.Persistence store) {
         boolean jpa = store == RulesConfig.Persistence.JPA;

@@ -129,7 +129,7 @@ class InheritedReferenceTest {
             assertEquals(builds, p.failures.isEmpty(), p.failures.toString());
             if (builds) {
                 assertTrue(p.log.contains("PlaceDesk.home: mode: mybatis does not store agent"), p.log);
-                assertTrue(p.log.contains("Put the reference on the entity that holds the value, PlaceDesk."), p.log);
+                assertTrue(p.log.contains("Put it on the entity that holds the value, PlaceDesk."), p.log);
                 String mapper = p.named("PlaceDeskRepository.xml");
                 assertTrue(mapper.contains("home_note"), mapper);
                 assertFalse(mapper.contains("agent"), mapper);
@@ -141,6 +141,42 @@ class InheritedReferenceTest {
         }
         try (GeneratedProject p = GeneratedProject.of(architecture, language, "mybatis", "3", "", BUYER + own)) {
             assertTrue(p.failures.toString().contains("put the reference on"), p.log);
+        }
+    }
+
+    /** The same of a collection and of another value, which the build refused of a class above as well. */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "layered|true|buyers: List<Buyer> @ManyToMany",
+                "layered|false|buyers: List<Buyer> @ManyToMany",
+                "layered|false|buyers: List<Buyer> @OneToMany",
+                "hexagonal|false|buyers: List<Buyer> @ManyToMany",
+                "layered|true|spots: List<Spot> @ElementCollection",
+                "layered|true|spot: Spot @embedded(spot)",
+                "layered|true|span: java.time.Period"
+            })
+    void overMyBatisNothingElseWithoutAColumnRefusesIt(String architecture, boolean dto, String line) throws Exception {
+        String spot = "  Spot:\n    meta: entity @embeddable @dto\n    fields:\n      mark: string(9)\n";
+        String above = "  Above:\n    meta: entity @abstract\n    fields:\n      note: string(9)\n      " + line + "\n";
+        String inherited = above + value("Place", " @extend(Above)", "");
+        String own = value("Place", "", "      " + line + "\n");
+        if (!dto) {
+            inherited = inherited.replace("@embeddable @dto", "@embeddable");
+            own = own.replace("@embeddable @dto", "@embeddable");
+        }
+        String name = line.substring(0, line.indexOf(':'));
+        try (GeneratedProject p =
+                GeneratedProject.of(architecture, "java", "mybatis", "3", "", BUYER + spot + inherited)) {
+            assertTrue(p.failures.isEmpty(), p.failures.toString());
+            assertTrue(p.log.contains("PlaceDesk.home: mode: mybatis does not store " + name + ","), p.log);
+            String mapper = p.named("PlaceDeskRepository.xml");
+            assertTrue(mapper.contains("home_note"), mapper);
+            assertFalse(mapper.contains("home_" + name), mapper);
+        }
+        try (GeneratedProject p = GeneratedProject.of(architecture, "java", "mybatis", "3", "", BUYER + spot + own)) {
+            assertTrue(p.failures.toString().contains("home." + name + ": "), p.log);
         }
     }
 
