@@ -17,7 +17,6 @@ import io.elasticore.base.util.MapWrapper;
 import io.elasticore.shaded.jsqlparser.expression.Expression;
 import io.elasticore.shaded.jsqlparser.statement.select.*;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +26,13 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
 
     private ModelLoaderContext ctx;
 
-    private List<SqlQueryInfo> sqlQueryInfoList = new ArrayList<>();
+    /** The section being read, and in it the method: what leads to a query. */
+    private String section;
 
+    private int methodAt;
 
     public boolean loadModel(ModelLoaderContext ctx, FileSource source) {
+        reading(source);
         return loadModel(ctx, source.getInfoMap());
     }
 
@@ -38,17 +40,20 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
         this.ctx = ctx;
         boolean isProcess = false;
         if (map.containsKey(ConstantParam.KEYNAME_REPOSITORY)) {
+            section = ConstantParam.KEYNAME_REPOSITORY;
             loadModel(ctx.getRepositoryItems(), map.get(ConstantParam.KEYNAME_REPOSITORY));
             isProcess = true;
         }
 
         if (map.containsKey(ConstantParam.KEYNAME_ENTITY)) {
+            section = ConstantParam.KEYNAME_ENTITY;
             loadModel(ctx.getRepositoryItems(), map.get(ConstantParam.KEYNAME_ENTITY));
             isProcess = true;
         }
 
 
         if (map.containsKey(ConstantParam.KEYNAME_DTO)) {
+            section = ConstantParam.KEYNAME_DTO;
             loadModel(ctx.getRepositoryItems(), map.get(ConstantParam.KEYNAME_DTO));
             isProcess = true;
         }
@@ -81,11 +86,7 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
             }
         }
 
-        for (SqlQueryInfo sqlQueryInfo : this.sqlQueryInfoList) {
-            sqlQueryInfo.initialize(this.ctx);
-        }
-
-
+        completeQueries(this.ctx);
     }
 
     private static boolean looksLikeKeyedMethods(Map<String, Object> entityMap) {
@@ -124,8 +125,10 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
 
         methodItems = Items.create(Method.class);
 
+        methodAt = 0;
         for (Map<String, Object> method : methods) {
             Method methodInfo = loadMethodInfo(entityNm,  method);
+            methodAt++;
 
             methodItems.addItem(methodInfo);
         }
@@ -167,7 +170,15 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
         SqlQueryInfo queryInfo = null;
         if(query !=null && query.length()>0) {
             queryInfo = SqlQueryInfo.creat(ctx.getDomainId(), query, isNativeQuery , pageable, mapWrapper ,returnType ,isReturnTypeSet);
-            this.sqlQueryInfoList.add(queryInfo);
+            String called = id != null ? id : methodName != null ? methodName : "methods[" + (methodAt + 1) + "]";
+            keepQuery(
+                    queryInfo,
+                    rootObjName + "." + called,
+                    section,
+                    rootObjName,
+                    PROPERTY_METHODS,
+                    String.valueOf(methodAt),
+                    "query");
 
             if(!queryInfo.isSelectQuery()) {
                 returnType = queryInfo.getReturnType();

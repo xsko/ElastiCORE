@@ -204,6 +204,8 @@ public class ModelNotReadTest {
                 "enumeration:;  State: | 8 | State has nothing under it - it is left out",
                 "repository:;  Club:;    methods:;      find: x | 9 | methods: of Club is a map, so it is left out -"
                         + " write a list, - id: findByName",
+                "metrics:;  clubs: | 8 | metric clubs has nothing after it, so it is left out - write an aggregate,"
+                        + " count(Order)",
                 "---;entity:;  Pub: | 8 | the file is read up to the line ---, and this is after it - put it in a file"
                         + " of its own",
             },
@@ -217,11 +219,98 @@ public class ModelNotReadTest {
 
     /** A section with nothing under it declares nothing, as a file of comments does. */
     @ParameterizedTest
-    @CsvSource({"entity", "dto", "enumeration", "port", "repository"})
+    @CsvSource({"entity", "dto", "enumeration", "port", "repository", "metrics"})
     public void anEmptySectionDeclaresNothing(String section) throws Exception {
         write("shop/model/later.yml", section + ":\n#  X:\n");
         String log = built(GOOD);
-        assertFalse(log.contains("later.yml"), log);
+        assertFalse(log.contains("later.yml") || log.contains("DSL validation warnings"), log);
+    }
+
+    /** A query whose entity was renamed ended the run in a stack trace, and with it hid every other mistake. */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "repository:;  Club:;    methods:;      - id: byId;        query: SELECT c FROM Club c;      - id: names;"
+                        + "        return: List<Club>;        query: SELECT c FROM Clubb c | 14 | Club.names: its query"
+                        + " reads Clubb, and the domain has no entity of that name - did you mean Club?",
+                "repository:;  Club:;    methods:;      - name: all;        query: SELECT c FROM Culb c | 11 | Club.all: its query"
+                        + " reads Culb, and the domain has no entity of that name - did you mean Club?",
+                "    methods:;      - id: names;        query: SELECT c FROM Zebra c | 9 | Club.names: its query reads"
+                        + " Zebra, and the domain has no entity of that name - write the name of one",
+                "    methods:;      - query: SELECT c FROM Clubb c | 8 | Club.methods[1]: its query reads Clubb, and the"
+                        + " domain has no entity of that name - did you mean Club?",
+                // Clxb is as near to Club as to Clab.
+                "  Clab:;    meta: entity;    fields:;      clabId: long @id;    methods:;      - id: all;        query:"
+                        + " SELECT c FROM Clxb c | 13 | Clab.all: its query reads Clxb, and the domain has no entity of"
+                        + " that name - write the name of one",
+                "port:;  Look:;    methods:;      names:;        query: SELECT c FROM Clubb c | 11 | Look.names: its"
+                        + " query reads Clubb, and the domain has no entity of that name - did you mean Club?",
+            },
+            ignoreLeadingAndTrailingWhitespace = false)
+    public void aQueryOfAnEntityThatIsNotThere(String more, String line, String why) throws Exception {
+        write("shop/model/pub.yml", GOOD.replace("Club", "Pub").replace("clubId", "pubId") + "      size: Nothing\n");
+        String log = refused(GOOD + more.replaceAll(" $", "").replace(";", "\n") + "\n");
+        String place = "src/main/resources/blueprint/shop/model/club.yml:" + line.trim() + ": ";
+        assertTrue(log.contains(" * LOAD ERROR: " + place + why.trim() + ConsoleReset.CODE), log);
+        assertTrue(log.contains("  " + place + "LOAD ERROR - " + why.trim() + ConsoleReset.CODE), log);
+        assertTrue(log.contains("the model check failed (1)"), log);
+        // The rest of the model is looked over, and generated.
+        assertTrue(log.contains("pub.yml:7: [shop] Pub.size: unresolved type 'Nothing'"), log);
+        assertTrue(repository("Club").contains("interface ClubRepository"), log);
+    }
+
+    /** Until the build stops the repository is written with the method: an edit of it is not merged away. */
+    @Test
+    public void theMethodOfSuchAQueryStays() throws Exception {
+        refused(GOOD + "    methods:\n      - id: names\n        query: SELECT c FROM Clubb c\n");
+        assertTrue(repository("Club").contains("List<Club> names("), repository("Club"));
+    }
+
+    private String repository(String entity) throws IOException {
+        try (Stream<Path> files = Files.walk(project.toPath())) {
+            Path found = files.filter(p -> p.endsWith(entity + "Repository.java"))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("no repository of " + entity));
+            return new String(Files.readAllBytes(found), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** The fields of an order by were looked up for a method name nothing used, and c.name is no field's name. */
+    @Test
+    public void aQueryMayBeOrdered() throws Exception {
+        built(GOOD
+                + String.join(
+                        "\n",
+                        "    methods:",
+                        "      - name: named",
+                        "        query: SELECT c FROM Club c WHERE c.name = :name order by c.name, c.clubId desc",
+                        ""));
+        String repository = repository("Club");
+        assertTrue(repository.contains("order by c.name, c.clubId desc"), repository);
+        assertTrue(repository.contains("List<Club> named("), repository);
+    }
+
+    /** The DDL has no table without a column: it said to run elcore3 first, which had just run. */
+    @Test
+    public void anEntityWithoutFieldsIsSaidWhereItIs() throws Exception {
+        String model = GOOD + "  Pub:\n    meta: entity @dto\n  Frame:\n    meta: entity @abstract\n  Place:\n    meta:"
+                + " entity @embeddable\n  Bar:\n    meta: entity @extend(Club) @rollup\n";
+        assertFalse(built(model).contains("has no fields"), "no DDL is written");
+        System.setProperty("elasticore.ddl.databases", "h2");
+        try {
+            String log = refused(model);
+            assertTrue(
+                    log.contains(
+                            "  src/main/resources/blueprint/shop/model/club.yml:7: [shop] Pub has no fields, so the"
+                                    + " DDL has no column for its table - write fields: under it, its key first, pubId: long @id"
+                                    + " @sequence" + ConsoleReset.CODE),
+                    log);
+            assertTrue(log.contains("the model check failed (1)"), log);
+            assertFalse(log.contains("run elcore3 first"), log);
+        } finally {
+            System.clearProperty("elasticore.ddl.databases");
+        }
     }
 
     /** OPEN: 1 for a code that is an int; 01 is the text of the line, not the number it is to YAML. */
@@ -344,6 +433,10 @@ public class ModelNotReadTest {
         for (String[] wrong : new String[][] {
             {"entity:\n  - Club\n", ":1: entity: is a list - write each entry by its name"},
             {"entity:\n\tClub:\n", ":2: found character '\\t(TAB)'"},
+            {
+                GOOD + "    methods:\n      - id: all\n        query: SELECT c FROM Clubb c\n",
+                ":9: Club.all: its query reads Clubb, and the domain has no entity of that name - did you mean Club?"
+            },
         }) {
             Files.write(model.toPath(), wrong[0].getBytes(StandardCharsets.UTF_8));
             DslLoader.getInstance().invalidateAll();

@@ -118,8 +118,8 @@ public class YamlFileMainModelLoader implements MainModelLoader {
         io.elasticore.base.model.loader.ModelLoader<Entity> entityModelLoader = new EntityModelLoader();
         io.elasticore.base.model.loader.ModelLoader<EnumModel> enumerationModelLoader = new EnumerationModelLoader();
         io.elasticore.base.model.loader.ModelLoader<DataTransfer> dataTransferModelLoader = new DataTransferModelLoader();
-        io.elasticore.base.model.loader.ModelLoader<Repository> repositoryModelLoader = new RepositoryModelLoader();
-        io.elasticore.base.model.loader.ModelLoader<Port> portModelLoader = new PortModelLoader();
+        RepositoryModelLoader repositoryModelLoader = new RepositoryModelLoader();
+        PortModelLoader portModelLoader = new PortModelLoader();
         DomainLevelModelLoader domainLevelModelLoader = new DomainLevelModelLoader();
 
         for (FileSource fileSource : fileSources) {
@@ -150,6 +150,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
         enumerationModelLoader.completeLoad();
         dataTransferModelLoader.completeLoad();
         portModelLoader.completeLoad();
+        refused(portModelLoader);
 
         // Type reference validation moved to ModelExtractor.validateGlobalTypeReferences()
         // It now runs after ALL domains/modules are loaded so cross-domain references resolve correctly.
@@ -170,6 +171,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
 
 
         repositoryModelLoader.completeLoad();
+        refused(repositoryModelLoader);
         RepositoryModels repositoryModels = RepositoryModels.create(context.getDomainId(), "repoGroup", null, context.getRepositoryItems());
 
         // EnumModels enumModels = getEnumModels();
@@ -351,6 +353,15 @@ public class YamlFileMainModelLoader implements MainModelLoader {
         ConsoleLog.printWarn(" * LOAD ERROR: " + place + ": " + why);
         io.elasticore.base.model.pub.rules.ModelCheck.notRead(
                 place + ": LOAD ERROR - not read, nothing it declares was generated: " + why);
+    }
+
+    /** Says the queries of an entity that does not exist, as a file that was not read; the rest of the file was. */
+    private void refused(AbstractModelLoader loader) {
+        for (String[] query : loader.refusedQueries()) {
+            notRead.add(query[0] + ": " + query[1]);
+            ConsoleLog.printWarn(" * LOAD ERROR: " + query[0] + ": " + query[1]);
+            io.elasticore.base.model.pub.rules.ModelCheck.failSaid(query[0] + ": LOAD ERROR - " + query[1]);
+        }
     }
 
     /** The file as the loaders take it, or - said, with its line - without its content (DslShape). */

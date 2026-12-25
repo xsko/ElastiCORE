@@ -131,9 +131,14 @@ public class SqlQueryInfo {
         return matcher.find();
     }
 
-
-    public void initialize(ModelLoaderContext ctx) {
-
+    /**
+     * Looks up the entity the query reads.
+     *
+     * @param owner the entity the query is declared for, or null: it stands in for one that does not exist, so that
+     *              what is written until the build stops keeps the method
+     * @return the entity the query names and the domain does not have, or null
+     */
+    public String initialize(ModelLoaderContext ctx, Entity owner) {
 
         if (containsIfComment(this.sqlTxt))
             this.isDynamicQuery = true;
@@ -141,23 +146,23 @@ public class SqlQueryInfo {
         this.setVarNameList = StringUtils.extractVariablesSet(this.sqlTxt);
         this.columnNameList = StringUtils.extractFirstSelectColumnNames(this.sqlTxt);
 
-
-        if (tableList == null)
-            return;
+        if (tableList == null) return null;
 
         this.targetTableName = tableList.get(0);
 
-
+        String unknown = null;
         if (this.isNativeQuery) {
             this.targetEntity = ctx.getEntityItems().filter(e -> e.getTableName().equalsIgnoreCase(targetTableName));
         } else {
             this.targetEntity = ctx.getEntityItems().findByName(targetTableName);
             if (this.targetEntity == null) {
-                throw new IllegalArgumentException("NOT FOUND TBL NAME: " + targetTableName);
+                unknown = targetTableName;
+                this.targetEntity = owner;
             }
         }
 
         setTarget();
+        return unknown;
     }
 
     /**
@@ -542,9 +547,8 @@ public class SqlQueryInfo {
                             || t.equalsIgnoreCase("asc") || t.equalsIgnoreCase("desc")) {
 
                     } else {
+                        // c.name is none of its fields, and the name made here is not used: see below.
                         findName = this.targetEntity.findFieldName(t);
-                        if( findName ==null)
-                            throw new IllegalArgumentException("not found order field: "+t+" SQL: "+orderTxt);
                     }
 
                     if (findName != null) {
@@ -561,9 +565,8 @@ public class SqlQueryInfo {
             // NOT SUPPORT named query not yet
             this.jpaMethodName = this.repositoryContext.getString("id");
 
-
-            if (Arrays.stream(JPA_PREDEFIEND_METHODS).anyMatch(this.jpaMethodName::equals))
-                isPredefinedJpaMethodName = true;
+            // None where the method has a name: alone, which is the one written.
+            if (Arrays.asList(JPA_PREDEFIEND_METHODS).contains(this.jpaMethodName)) isPredefinedJpaMethodName = true;
 
             //this.isEnableNativeJpaMethod = true;
 
@@ -651,6 +654,8 @@ public class SqlQueryInfo {
             }
         }
 
+        // The query of a port, of an entity that does not exist: the build stops on it.
+        if (this.targetEntity == null) return "List<Object>";
         String entityName = this.targetEntity.getIdentity().getName();
         if (isUniqueSearch())
             return "Optional<" + entityName + ">";

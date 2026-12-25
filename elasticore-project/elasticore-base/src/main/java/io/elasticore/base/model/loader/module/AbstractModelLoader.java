@@ -4,13 +4,17 @@ import io.elasticore.base.model.ConstantParam;
 import io.elasticore.base.model.MetaInfo;
 import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.core.Items;
+import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.DslLocations;
+import io.elasticore.base.model.loader.FileSource;
 import io.elasticore.base.model.loader.ModelLoaderContext;
+import io.elasticore.base.model.repo.SqlQueryInfo;
 import io.elasticore.base.util.ConsoleLog;
 import io.elasticore.base.util.StringUtils;
 
+import java.io.File;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -822,6 +826,72 @@ public class AbstractModelLoader implements ConstantParam {
                 .description(parsedDesc)
                 .annotationMap(annotationMap).build();
 
+    }
+
+    /** A query of the DSL, and where it is written. */
+    private static final class Query {
+        final SqlQueryInfo info;
+        final String name;
+        final File file;
+        final String[] keys;
+
+        Query(SqlQueryInfo info, String name, File file, String[] keys) {
+            this.info = info;
+            this.name = name;
+            this.file = file;
+            this.keys = keys;
+        }
+    }
+
+    /** The file being read. */
+    private File file;
+
+    private final List<Query> queries = new ArrayList<>();
+
+    private final List<String[]> refusedQueries = new ArrayList<>();
+
+    /** The file whose content is loaded next. */
+    protected void reading(FileSource source) {
+        file = source == null || source.getFilepath() == null ? null : new File(source.getFilepath());
+    }
+
+    /** Keeps a query until the entities are loaded: Club.names, and the keys to it: repository, Club, methods, 0. */
+    protected void keepQuery(SqlQueryInfo info, String name, String... keys) {
+        queries.add(new Query(info, name, file, keys));
+    }
+
+    /** Looks up the entity each query reads, now that all of them are loaded. */
+    protected void completeQueries(ModelLoaderContext ctx) {
+        for (Query q : queries) {
+            String unknown = q.info.initialize(ctx, ctx.getEntityItems().findByName(q.keys[1]));
+            if (unknown == null) continue;
+            String near = nearest(unknown, ctx.getEntityItems().getItemList());
+            refusedQueries.add(new String[] {
+                q.file == null ? ctx.getDomainId() : DslLocations.place(q.file, q.keys),
+                q.name + ": its query reads " + unknown + ", and the domain has no entity of that name - "
+                        + (near == null ? "write the name of one" : "did you mean " + near + "?")
+            });
+        }
+    }
+
+    /** The queries of an entity the domain does not have, each its place and why. */
+    List<String[]> refusedQueries() {
+        return refusedQueries;
+    }
+
+    /** The one entity called nearly so, or null. */
+    private static String nearest(String word, List<Entity> entities) {
+        String near = null;
+        int best = word.length() <= 4 ? 2 : 3;
+        for (Entity entity : entities) {
+            String name = entity.getIdentity().getName();
+            int distance = AnnotationWords.distance(word, name);
+            if (distance > best) continue;
+            // Two of the same distance are no evidence for either.
+            near = distance == best ? null : name;
+            best = distance;
+        }
+        return near;
     }
 
     /**

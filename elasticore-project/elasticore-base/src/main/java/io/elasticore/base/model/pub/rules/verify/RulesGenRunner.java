@@ -3211,8 +3211,11 @@ public final class RulesGenRunner {
         String root = domainRoot != null ? domainRoot : projectRoot;
         List<String> entities = new ArrayList<String>();
         ModelComponentItems<Entity> items = model.getEntityModels().getItems();
-        for (int i = 0; i < items.size(); i++)
-            entities.add(items.get(i).getIdentity().getName());
+        for (int i = 0; i < items.size(); i++) {
+            Entity entity = items.get(i);
+            entities.add(entity.getIdentity().getName());
+            if (ddl.enabled() && !mybatis) refuseWithoutFields(domainDirName, entity);
+        }
         // A collection's index is on its fields, not on a table's columns: checked by the MongoDB rules.
         boolean indexed = false;
         if (!RulesConfig.mongo(model.getConfig("mode"))) {
@@ -3220,6 +3223,17 @@ public final class RulesGenRunner {
         }
         ddlParts.add(new DdlRun.Part(
                 domainDirName, ddl, root, mybatis ? specs : null, model.getNamespace("entity"), entities, indexed));
+    }
+
+    /** A table of no column cannot be written; a frame and a value object have no table. */
+    private static void refuseWithoutFields(String domainDirName, Entity entity) {
+        if (!entity.getAllFieldListMap().isEmpty()
+                || entity.getMetaInfo().hasMetaAnnotation("abstract")
+                || entity.getMetaInfo().hasMetaAnnotation("embeddable")) return;
+        String name = entity.getIdentity().getName();
+        io.elasticore.base.model.pub.rules.ModelCheck.fail("[" + domainDirName + "] " + name
+                + " has no fields, so the DDL has no column for its table - write fields: under it, its key first, "
+                + io.elasticore.base.util.StringUtils.uncapitalize(name) + "Id: long @id @sequence");
     }
 
     /** The project's DDL, and the check of the indexes' columns: run when every domain has been generated. */

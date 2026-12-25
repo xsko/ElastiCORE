@@ -895,7 +895,7 @@ entity:
 - Debug a Specification: split the individual conditions and unit-test them
 - Check the generated code: look in `build/generated/sources/` or directly in the namespace path
 - A model that cannot be read: `* LOAD ERROR: src/main/resources/blueprint/shop/model/order.yml:41: ...` names the file, the line and what to write - a YAML error
-  (`mapping values are not allowed here`), or a list or a number where a map or a type belongs (`entity: is a list - write each entry by its name, ...`; since 3.1.0-rc6). A common cause is a `: ` inside a `-- description` (for example `-- the person who ordered: the logged-in member`),
+  (`mapping values are not allowed here`), or a list or a number where a map or a type belongs (`entity: is a list - write each entry by its name, ...`), or a query of an entity that was renamed (`Order.recent: its query reads Ordr, ... - did you mean Order?`; since 3.1.0-rc6). A common cause is a `: ` inside a `-- description` (for example `-- the person who ordered: the logged-in member`),
   and you can change it to `,` or ` - `. From 3.0.261022-rc1, the rule engine (`elcore3`) stops the build in this case
   (`[elcore3] the model check failed`). Before, generation succeeded without that file and the problem showed up only as a compile error somewhere else.
   A stopped run does not delete generated files that the DSL no longer produces - the DTOs, mappers and so on of an entity declared by the file that could not be read

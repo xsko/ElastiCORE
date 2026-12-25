@@ -60,6 +60,7 @@ public final class DslShape {
         shape.enumerations(content);
         shape.ports(content);
         shape.repositories(content);
+        shape.metrics(content);
         return shape;
     }
 
@@ -176,6 +177,18 @@ public final class DslShape {
             if (methods != null && !(methods instanceof List)) {
                 leftOut(and(at, key), key + ": of " + name(at), methods, "a list, - id: findByName");
             }
+        }
+    }
+
+    /** What the loader of metrics: does not say itself. */
+    private void metrics(Map<?, ?> content) {
+        String section = ConstantParam.KEYNAME_METRICS;
+        Object metrics = content.get(section);
+        if (metrics == null) content.remove(section);
+        if (!(metrics instanceof Map)) return;
+        for (Map.Entry<?, ?> metric : ((Map<?, ?>) metrics).entrySet()) {
+            if (metric.getValue() != null) continue;
+            leftOut(keys(section, metric.getKey()), "metric " + metric.getKey(), null, "an aggregate, count(Order)");
         }
     }
 

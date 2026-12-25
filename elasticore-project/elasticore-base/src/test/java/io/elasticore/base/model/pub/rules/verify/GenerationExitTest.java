@@ -91,6 +91,14 @@ public class GenerationExitTest {
         assertFalse(r.log.contains("\tat "), "a stack trace: " + r.log);
         assertFalse(r.log.contains("Generated schema file"), "schema.yml without that file: " + r.log);
 
+        r = extractInItsOwnJvm(project(ENTITY.replace("OrderStatus", "string(3)")
+                + "    methods:\n      - id: all\n        query: SELECT o FROM Ordr o\n"));
+        assertEquals(1, r.exit, r.log);
+        assertTrue(
+                r.log.contains(": LOAD ERROR - PurchaseOrder.all: its query reads Ordr, and the domain has no entity"),
+                r.log);
+        assertFalse(r.log.contains("\tat "), "a stack trace: " + r.log);
+
         File project = project(ENTITY);
         Files.write(
                 new File(project, "src/main/resources/blueprint/shop/env.yml").toPath(),
