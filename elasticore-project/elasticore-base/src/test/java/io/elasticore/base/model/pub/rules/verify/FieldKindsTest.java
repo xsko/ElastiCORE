@@ -566,7 +566,7 @@ public class FieldKindsTest {
     }
 
     @Test
-    @DisplayName("JPA in Kotlin: the same from 501 conditions on; 500 of the largest kind stay in the one mapper")
+    @DisplayName("JPA in Kotlin: the same from 301 conditions on; 300 of the largest kind stay in the one mapper")
     public void moreConditionsThanOneKotlinClassHolds() throws Exception {
         String lambda = "Specification<\\w+> \\{ ";
         for (String architecture : new String[] {"layered", "hexagonal"}) {
@@ -574,17 +574,17 @@ public class FieldKindsTest {
                     GeneratedProject many = GeneratedProject.ok(
                             architecture, "kotlin", "jpa", "", yard() + "      last: int @search(eq)\n")) {
                 String one = few.file("CrmMapper");
-                assertEquals(500, one.split(lambda, -1).length - 1);
+                assertEquals(300, one.split(lambda, -1).length - 1);
                 // No search keeps more than two values, and a range writes two conditions of one value beside it.
-                assertEquals(4 * 41, one.split("c\\.between\\(", -1).length - 1);
-                assertFalse(one.contains("ToSpec"), "500 conditions stay in the mapper");
+                assertEquals(6 * 16, one.split("c\\.between\\(", -1).length - 1);
+                assertFalse(one.contains("ToSpec"), "300 conditions stay in the mapper");
                 has(
                         one,
                         "    fun toSpec(searchDTO: Lane4SrchDTO, spec: Specification<Lane4>): Specification<Lane4> {\n"
                                 + "        var sp = spec\n",
                         "as it was");
                 String mapper = many.file("CrmMapper");
-                assertEquals(501, mapper.split(lambda, -1).length - 1);
+                assertEquals(301, mapper.split(lambda, -1).length - 1);
                 has(
                         mapper,
                         "    fun toSpec(searchDTO: Lane4SrchDTO, spec: Specification<Lane4>): Specification<Lane4> {\n"
@@ -596,7 +596,7 @@ public class FieldKindsTest {
                                 + "        fun of(searchDTO: Lane4SrchDTO, spec: Specification<Lane4>): Specification<Lane4> {\n"
                                 + "            var sp = spec\n",
                         "its object");
-                assertEquals(4, mapper.split("ToSpec \\{", -1).length - 1, mapper);
+                assertEquals(6, mapper.split("ToSpec \\{", -1).length - 1, mapper);
             }
         }
     }

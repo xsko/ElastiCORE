@@ -1,7 +1,7 @@
 entity:
   # A range is what takes the most room in the mapper: three conditions - both ends, from, to - and the first keeps two values.
-  # Four entities with 41 ranges, the key and the condition each search begins with are 500, which the Kotlin mapper holds itself;
-  # from 501 on each search has an object of its own (depot). FieldKindsTest counts them here.
+  # Six entities with 16 ranges, the key and the condition each search begins with are 300, which the mapper holds itself;
+  # from 301 on each search has a class or an object of its own (depot). FieldKindsTest counts them here.
   Ranged:
     meta: entity @abstract -- what is searched by ranges
     fields:
@@ -21,31 +21,6 @@ entity:
       level14: int @search(between)
       level15: int @search(between)
       level16: int @search(between)
-      level17: int @search(between)
-      level18: int @search(between)
-      level19: int @search(between)
-      level20: int @search(between)
-      level21: int @search(between)
-      level22: int @search(between)
-      level23: int @search(between)
-      level24: int @search(between)
-      level25: int @search(between)
-      level26: int @search(between)
-      level27: int @search(between)
-      level28: int @search(between)
-      level29: int @search(between)
-      level30: int @search(between)
-      level31: int @search(between)
-      level32: int @search(between)
-      level33: int @search(between)
-      level34: int @search(between)
-      level35: int @search(between)
-      level36: int @search(between)
-      level37: int @search(between)
-      level38: int @search(between)
-      level39: int @search(between)
-      level40: int @search(between)
-      level41: int @search(between)
 
   Lane1:
     meta: entity @extend(Ranged) @root @editable @expose(20)
@@ -63,6 +38,16 @@ entity:
       laneId: long @id @sequence @search(eq)
 
   Lane4:
+    meta: entity @extend(Ranged) @root @editable @expose(20)
+    fields:
+      laneId: long @id @sequence @search(eq)
+
+  Lane5:
+    meta: entity @extend(Ranged) @root @editable @expose(20)
+    fields:
+      laneId: long @id @sequence @search(eq)
+
+  Lane6:
     meta: entity @extend(Ranged) @root @editable @expose(20)
     fields:
       laneId: long @id @sequence @search(eq)

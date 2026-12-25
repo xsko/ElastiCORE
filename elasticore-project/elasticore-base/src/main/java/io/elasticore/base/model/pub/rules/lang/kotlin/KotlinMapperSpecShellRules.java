@@ -54,13 +54,6 @@ public class KotlinMapperSpecShellRules implements CodeRules {
               .line(BLOCK, "    }");
     }
 
-    /**
-     * How many lambdas the mapper itself may hold: kotlinc writes the way back of them into one method, as javac does
-     * (MapperSpecShellRules), in some 120 bytes each. One that keeps two values - a between - takes 128, and 500 of
-     * those are the 64 KB a method may have.
-     */
-    private static final int CONDITIONS = 500;
-
     private static final Pattern LAMBDA = Pattern.compile("Specification<\\w+> \\{ ");
 
     private static final Pattern TO_SPEC = Pattern.compile("(?s)(.*fun toSpec\\(searchDTO: (\\w+), "
@@ -71,7 +64,6 @@ public class KotlinMapperSpecShellRules implements CodeRules {
         return MapperSpecShellRules.assembled(
                 searches,
                 LAMBDA,
-                CONDITIONS,
                 TO_SPEC,
                 m -> m.group(1)
                         + "        return " + m.group(2) + "ToSpec.of(searchDTO, spec)\n    }\n    \n"
