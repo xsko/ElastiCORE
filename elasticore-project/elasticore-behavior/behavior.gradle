@@ -233,4 +233,11 @@ tasks.named('processResources') {
 	dependsOn 'elcore3'
 }
 
-if (kotlin) tasks.named('compileKotlin') { mustRunAfter 'elcore3' }
+// The names of the parameters stay in the classes, as Spring Boot's plugin has it, which is not applied here: a port's SQL
+// is bound by them (port guide), and every value was null without.
+tasks.withType(JavaCompile).configureEach { options.compilerArgs << '-parameters' }
+
+if (kotlin) tasks.named('compileKotlin') {
+	mustRunAfter 'elcore3'
+	compilerOptions.javaParameters = true
+}
