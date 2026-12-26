@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Assumptions;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -31,7 +30,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
  * <p>Requests are committed as in production: no test runs in a transaction of its own, each makes the rows it needs.
  */
 @SpringBootTest(classes = BehaviorApp.class)
-@AutoConfigureMockMvc
+@WithMockMvc
 abstract class Behavior {
 
     static final String STORE = System.getProperty("behavior.store");
@@ -52,8 +51,9 @@ abstract class Behavior {
     @Autowired
     private MockMvc mvc;
 
-    @Autowired
-    ObjectMapper json;
+    /** The application's; Boot 4 has none of Jackson 2, and a plain one reads and writes the same maps. */
+    @Autowired(required = false)
+    ObjectMapper json = new ObjectMapper();
 
     @Autowired
     Stored stored;

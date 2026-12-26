@@ -54,4 +54,5 @@
 - Not run: PostgreSQL, Oracle and SQL Server; the order of a MongoDB page against a server.
 - Files: `SearchPage`, `service.tmpl`, `mybatis_repository.tmpl`, `MyBatisMapperRules`, `MongoRepositoryRules`; tests
   `SearchPageTest`, `SortTermGenerationTest`, `FetchedSortsTest` with `blueprint-fetched-sorts` and
-  `overrides/ReelService.java.txt`; the annotation guide (en, ko).
+  `overrides/ReelService.java.txt`; the annotation guide (en, ko). `jpa-java-layered-boot4`, the first combination of
+  `elasticore-behavior` on Spring Boot 4: it compiles the whole model and runs `FetchedSortsTest`.

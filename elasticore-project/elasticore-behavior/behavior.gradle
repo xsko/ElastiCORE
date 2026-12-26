@@ -7,6 +7,8 @@
 def store = project.ext.store as String
 def shared = file('..')
 def kotlin = project.plugins.hasPlugin('org.jetbrains.kotlin.jvm')
+// Spring Boot 3, unless the combination says ext.boot.
+def boot = project.ext.has('boot') ? project.ext.boot as String : '3'
 
 group = 'elasticore-behavior'
 
@@ -112,7 +114,8 @@ if (naming) {
 
 dependencyManagement {
 	imports {
-		mavenBom('org.springframework.boot:spring-boot-dependencies:3.5.16') {
+		if (boot == '4') mavenBom('org.springframework.boot:spring-boot-dependencies:4.0.10')
+		else mavenBom('org.springframework.boot:spring-boot-dependencies:3.5.16') {
 			// The patch releases the other samples take, with the reasons (elasticore-template-ddd-mybatis).
 			bomProperty 'tomcat.version', '10.1.59'
 			bomProperty 'netty.version', '4.1.141.Final'
@@ -127,11 +130,11 @@ dependencies {
 	elasticore project(':elasticore-project:elasticore-base')
 
 	implementation project(':elasticore-project:elasticore-base')
-	implementation project(':elasticore-project:elasticore-springboot3')
-	implementation 'org.springframework.boot:spring-boot-starter-web'
+	implementation project(":elasticore-project:elasticore-springboot$boot")
+	implementation "org.springframework.boot:spring-boot-starter-${boot == '4' ? 'webmvc' : 'web'}"
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-graphql'
-	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'
+	implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${boot == '4' ? '3.0.3' : '2.8.17'}"
 
 	if (store == 'jpa') {
 		implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
@@ -162,13 +165,18 @@ dependencies {
 	}
 
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	if (boot == '4') {
+		testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+		// The tests read the answers with Jackson 2.
+		testImplementation 'com.fasterxml.jackson.core:jackson-databind'
+	}
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 // The tests, in Java for the Kotlin application too: they know the API and what is stored, no generated class.
 sourceSets {
 	test {
-		java.srcDirs = ["$shared/tests/java", "$shared/tests/${store == 'mongo' ? 'mongo' : 'sql'}"]
+		java.srcDirs = ["$shared/tests/java", "$shared/tests/boot$boot", "$shared/tests/${store == 'mongo' ? 'mongo' : 'sql'}"]
 		resources.srcDirs = ["$shared/tests/resources"]
 		if (store == 'mongo') resources.srcDirs += "$shared/tests/resources-mongo"
 	}

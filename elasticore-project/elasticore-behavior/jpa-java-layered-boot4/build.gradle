@@ -1,0 +1,20 @@
+plugins {
+	id 'java'
+	id 'io.spring.dependency-management' version '1.1.6'
+	id 'io.elasticore'
+}
+
+elasticore {
+	architecture = 'layered'
+	language = 'java'
+	springBoot = '4'
+}
+
+ext.store = 'jpa'
+ext.boot = '4'
+apply from: '../behavior.gradle'
+
+// The whole model is generated and compiled; what is asked is what the version of Hibernate decides.
+test {
+	filter { includeTestsMatching '*FetchedSortsTest' }
+}

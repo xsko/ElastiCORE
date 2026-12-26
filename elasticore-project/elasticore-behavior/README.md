@@ -30,11 +30,13 @@ overrides/          what the application writes itself: the methods its Talk, Pa
                     condition of its MyBatis statements - put into the generated files behind each elcore3
                     (the condition of the two mappers of blueprint-hidden-rows is in behavior.gradle)
 tests/java/         the tests: requests, answers, and what is stored
+tests/boot3, boot4/ the one annotation that has another package on each Spring Boot
 tests/sql, mongo/   how "what is stored" is read, and the tests of one of the two alone
 behavior.gradle     what the combinations share
 words.yml           the naming dictionary of the four that say ext.naming
 warnings.txt        the DSL warnings the model is known to give: another one stops the build
 <store>-<language>-<architecture>/build.gradle     the combination: three words
+jpa-java-layered-boot4/     the same on Spring Boot 4: the whole model compiled, FetchedSortsTest run
 ```
 
 ```bash

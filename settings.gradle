@@ -37,6 +37,7 @@ include('elasticore-project:elasticore-quality-tools')
 // One model and one set of requests, run over every store, language and architecture (elasticore-behavior/README.md).
 [
 	'jpa-java-layered',
+	'jpa-java-layered-boot4',
 	'jpa-java-hexagonal',
 	'jpa-kotlin-layered',
 	'jpa-kotlin-hexagonal',
