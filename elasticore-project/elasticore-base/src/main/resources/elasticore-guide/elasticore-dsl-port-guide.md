@@ -638,6 +638,7 @@ port:
 | `decimal` | `inqueryFirst` | One number, `java.math.BigDecimal` (totals, amounts) |
 | `string` | `inqueryFirst` | Returns a single string |
 | `boolean` | `inqueryFirst` | Returns a boolean |
+| any other value type of the DSL (`date`, `text`, `money`, `quantity`, `blob` ...) | `inqueryFirst` | One value of the class a field of that type has: `LocalDate`, `String`, `Money`, `Quantity`, `byte[]` (3.1.0) |
 
 A method that returns one value converts the first column of the result row to that type. If the column value is NULL (`SUM` over an empty set) or there is no row, it is
 `null`. If the parameter is one value (`long`, `string`, date, enum), it is bound to `:name` in the SQL by that name, and if it is one DTO, it is

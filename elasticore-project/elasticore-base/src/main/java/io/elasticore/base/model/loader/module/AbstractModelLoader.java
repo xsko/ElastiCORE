@@ -877,6 +877,14 @@ public class AbstractModelLoader implements ConstantParam {
     static {
         String[][] words = {
             {"string", "String"},
+            {"text", "String"},
+            {"longtext", "String"},
+            {"clob", "String"},
+            {"html", "String"},
+            {"json", "String"},
+            {"blob", "byte[]"},
+            {"money", "io.elasticore.springboot3.domain.Money"},
+            {"quantity", "io.elasticore.springboot3.domain.Quantity"},
             {"object", "Object"},
             {"integer", "Integer"},
             {"int", "Integer"},

@@ -638,6 +638,7 @@ port:
 | `decimal` | `inqueryFirst` | 숫자 하나, `java.math.BigDecimal` (합계·금액) |
 | `string` | `inqueryFirst` | 단일 문자열 반환 |
 | `boolean` | `inqueryFirst` | 불린 반환 |
+| DSL 의 나머지 값 타입 (`date`, `text`, `money`, `quantity`, `blob` 등) | `inqueryFirst` | 그 타입의 필드와 같은 클래스의 값 하나: `LocalDate`, `String`, `Money`, `Quantity`, `byte[]` (3.1.0) |
 
 값 하나를 돌려주는 메서드는 결과 행의 첫 열을 그 타입으로 바꿉니다. 열 값이 NULL 이거나(`SUM` 이 빈 집합) 행이 없으면
 `null` 입니다. 파라미터가 값 하나(`long`·`string`·날짜·enum)이면 SQL 의 `:이름` 에 그 이름으로 묶이고, DTO 하나이면 그 getter 로

@@ -3,6 +3,8 @@ package io.elasticore.springboot3.bean;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import io.elasticore.springboot3.domain.Money;
+import io.elasticore.springboot3.domain.Quantity;
 import io.elasticore.springboot3.entity.EnumCodes;
 import io.elasticore.runtime.port.DbmsService;
 import io.elasticore.springboot3.dbms.DbmsSqlExecutor;
@@ -699,6 +701,9 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
                 || type == Character.class
                 || java.time.temporal.Temporal.class.isAssignableFrom(type)
                 || java.util.Date.class.isAssignableFrom(type)
+                || type == byte[].class
+                || type == Money.class
+                || type == Quantity.class
                 || type.isEnum();
     }
 
@@ -802,6 +807,22 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
             if (targetType == Byte.class || targetType == byte.class) return num.byteValue();
             if (targetType == java.math.BigDecimal.class) return new java.math.BigDecimal(num.toString());
             if (targetType == java.math.BigInteger.class) return new java.math.BigDecimal(num.toString()).toBigInteger();
+            if (targetType == Money.class) return Money.of(new java.math.BigDecimal(num.toString()));
+            if (targetType == Quantity.class) {
+                return Quantity.of(new java.math.BigDecimal(num.toString()).intValueExact());
+            }
+        }
+
+        // A long text or long bytes, which Hibernate answers as the driver's locator: its toString() is no text.
+        try {
+            if (value instanceof java.sql.Clob clob && targetType == String.class) {
+                return clob.getSubString(1, Math.toIntExact(clob.length()));
+            }
+            if (value instanceof java.sql.Blob blob && targetType == byte[].class) {
+                return blob.getBytes(1, Math.toIntExact(blob.length()));
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("Reading a long column failed", e);
         }
 
         // Boolean

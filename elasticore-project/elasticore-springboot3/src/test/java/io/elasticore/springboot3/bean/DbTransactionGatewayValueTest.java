@@ -1,6 +1,8 @@
 package io.elasticore.springboot3.bean;
 
 import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
+import io.elasticore.springboot3.domain.Money;
+import io.elasticore.springboot3.domain.Quantity;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.jpa.HibernatePersistenceProvider;
 import org.junit.jupiter.api.AfterAll;
@@ -107,6 +109,26 @@ class DbTransactionGatewayValueTest {
     @Test
     void aStringIsTheColumnNotAnEmptyString() {
         assertThat(run("SELECT name FROM value_item WHERE id = 1", String.class)).containsExactly("Pen");
+    }
+
+    /** Hibernate answers a CLOB as the driver's locator, whose toString() was given for the text. */
+    @Test
+    void aLongTextAndLongBytesAreRead() {
+        assertThat(run("SELECT CAST('a long text' AS CLOB) FROM value_item WHERE id = 1", String.class))
+                .containsExactly("a long text");
+        assertThat(run("SELECT CAST(X'0102' AS BLOB) FROM value_item WHERE id = 1", byte[].class))
+                .containsExactly(new byte[] {1, 2});
+        assertThat(run("SELECT CAST(X'0102' AS VARBINARY) FROM value_item WHERE id = 1", byte[].class))
+                .containsExactly(new byte[] {1, 2});
+    }
+
+    @Test
+    void anAmountAndACountAreTheirValueTypes() {
+        assertThat(run("SELECT price FROM value_item ORDER BY id", Money.class))
+                .containsExactly(Money.of("1.50"), Money.of("3.00"));
+        assertThat(run("SELECT COUNT(*) FROM value_item", Quantity.class)).containsExactly(Quantity.of(2));
+        assertThat(run("SELECT SUM(price) FROM value_item WHERE id > 10", Money.class))
+                .containsExactly((Money) null);
     }
 
     @Test

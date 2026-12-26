@@ -35,6 +35,57 @@ class PortTablesTest {
         }
     }
 
+    /** The types of the DSL guide's table, and the class each is in Java. */
+    private static final String[][] VALUES = {
+        {"string", "String"},
+        {"text", "String"},
+        {"longtext", "String"},
+        {"clob", "String"},
+        {"html", "String"},
+        {"json", "String"},
+        {"int", "Integer"},
+        {"long", "Long"},
+        {"biginteger", "java.math.BigInteger"},
+        {"quantity", "io.elasticore.springboot3.domain.Quantity"},
+        {"decimal", "java.math.BigDecimal"},
+        {"bigdecimal", "java.math.BigDecimal"},
+        {"money", "io.elasticore.springboot3.domain.Money"},
+        {"float", "Float"},
+        {"double", "Double"},
+        {"boolean", "Boolean"},
+        {"date", "java.time.LocalDate"},
+        {"time", "java.time.LocalTime"},
+        {"datetime", "java.time.LocalDateTime"},
+        {"timestamp", "java.time.Instant"},
+        {"blob", "byte[]"},
+    };
+
+    @Test
+    @DisplayName("a list of each value type of the DSL, and one value of it, is written as the class a field of it has")
+    void everyValueInAList() throws Exception {
+        StringBuilder methods = new StringBuilder();
+        for (String[] value : VALUES) {
+            for (String type : new String[] {value[0], "List<" + value[0] + ">"}) {
+                methods.append("      ")
+                        .append(type.equals(value[0]) ? "one" : "all")
+                        .append(value[0]);
+                methods.append(":\n        params:\n          name: string\n        return: ")
+                        .append(type);
+                methods.append("\n        query: SELECT a FROM legacy_orders WHERE name = :name\n");
+            }
+        }
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            try (GeneratedProject p = GeneratedProject.of("layered", "java", mode, "3", "", model("") + methods)) {
+                assertEquals(0, p.code, p.log);
+                String port = p.file("OrderDbService");
+                for (String[] value : VALUES) {
+                    assertTrue(port.contains(value[1] + " one" + value[0] + "("), value[0] + "\n" + port);
+                    assertTrue(port.contains("List<" + value[1] + "> all" + value[0] + "("), value[0] + "\n" + port);
+                }
+            }
+        }
+    }
+
     @Test
     @DisplayName("JPQL names entities: one the domain does not have is said with its line")
     void jpqlNamesEntities() throws Exception {
