@@ -60,3 +60,9 @@ whole.yml: the table of a collection of an @abstract class keeps the names JPA g
 leaflet.yml: it is Hibernate's and does nothing over mode: mybatis
 quay.yml: it is read lazily
 quay.yml: a request cannot point at such a row
+# The hidden-rows model in the hexagonal combinations: a key that holds a relation to a row keyed by an enumeration keeps JPA's column names; an @abstract class above an entity with @editable.
+quay.yml: Hitch.cleat: Cleat has no single key that is a value
+quay.yml: TightHitch.cleat: Cleat has no single key that is a value
+quay.yml: Barge.cleat: Cleat has no single key that is a value
+quay.yml: Barge.mustCleat: Cleat has no single key that is a value
+leaflet.yml: Pamphlet: PUT sets withheld of the @abstract class above
