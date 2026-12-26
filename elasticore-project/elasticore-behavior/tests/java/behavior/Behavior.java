@@ -234,6 +234,12 @@ abstract class Behavior {
         Assumptions.assumeFalse("mybatis".equals(STORE), "a list of values stops the build under mode: mybatis");
     }
 
+    /** A field called io or java hides that package from the Kotlin code: blueprint-package-names is in Java's combinations. */
+    static void packageNamesAreFields() {
+        Assumptions.assumeFalse(
+                Boolean.getBoolean("behavior.kotlin"), "a field called as a package does not compile in Kotlin");
+    }
+
     /** Entities that extend one another, each with rows, are JPA's inheritance: blueprint-hierarchies. */
     static void entitiesOfOneHierarchyAreKept() {
         Assumptions.assumeTrue("jpa".equals(STORE), "an entity with rows that extends another is JPA's");

@@ -10086,6 +10086,7 @@ public final class RulesGenRunner {
         // 2.x always terminates the file with a newline; templates do not
         // necessarily end with one.
         String content = rendered.endsWith("\n") ? rendered : rendered + "\n";
+        if (v3 && !kotlin && !typescript) content = HiddenPackages.shown(content);
         content = style.apply(content);
         // mapping: xml - the domain class says nothing of JPA; orm.xml does.
         if (xmlMapping() && inDomainModel(out) && ("java".equals(out.scheme()) || "kotlin".equals(out.scheme()))) {

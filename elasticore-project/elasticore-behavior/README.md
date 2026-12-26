@@ -21,6 +21,7 @@ blueprint-hidden-values/  a value object that refers to a row such a filter hide
 blueprint-hidden-whole-values/  the same where the API holds the value itself: ddd and hexagonal over JPA, in Java
 blueprint-native-page/  a page of what SQL finds, which MyBatis refuses too: in JPA's combinations only
 blueprint-inheritance/  an entity that extends one with rows of its own, and a relation in a composite key: JPA alone
+blueprint-package-names/  fields called as the first part of a package (io, java, org), which the Kotlin code cannot have yet: Java alone
 blueprint-reference-key/  a key that refers to another aggregate, held by its id: ddd and hexagonal
 blueprint-reference-keys/ the same in a key of several fields: JPA
 overrides/          what the application writes itself: the methods its Talk and Paper services override, and the

@@ -1,0 +1,49 @@
+enumeration:
+  GaugeState:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(3) @code
+      java: string(20)
+    enum:
+      RUNNING: RUN, Running
+      HALTED:  HLT, Halted
+
+entity:
+  # Names that are the first part of a package the generated code names in full: io.elasticore, java.util, lombok, org.hibernate,
+  # and behavior.shop, the project's own.
+  Gauge:
+    meta: entity @root @expose(20) @event(Gauged(java), Halted)
+    fields:
+      io:       long @id @sequence
+      java:     string(20)! @editable @search(like)
+      lombok:   datetime @editable
+      behavior: money(12.2) @editable @search(eq)
+      state:    GaugeState
+    states:
+      state:
+        initial: RUNNING
+        halt:   RUNNING -> HALTED
+        delete: HALTED
+
+  # The same as a key the request gives, as plain fields and as a reference.
+  Dial:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,delete,export")
+    fields:
+      java: string(20) @id
+      io:   date @search(between)
+      org:  Gauge @ManyToOne @search(eq)
+      shop: decimal(5.2)! @default(1.5)
+      made: DialPlace @embedded(made)
+
+  DialPlace:
+    meta: entity @embeddable @dto
+    fields:
+      org: string(20)
+      io:  int
+
+dto:
+  DialNoteDTO:
+    meta: dto
+    fields:
+      io:   string(20)! @notblank
+      java: datetime
