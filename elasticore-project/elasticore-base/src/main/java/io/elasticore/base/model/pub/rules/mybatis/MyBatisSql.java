@@ -273,6 +273,14 @@ public final class MyBatisSql {
         return p.isEntityRef() && !p.isList() && !isEmbedded(value, p);
     }
 
+    /** The same, asked of the value's class or of its DTO, whose fields are named by their DTOs. */
+    public static boolean isUnstoredOfValue(EntitySpec value, FieldSpec p) {
+        return applies(value)
+                && p.declaringAbstract()
+                && value.isEmbeddableType(value.getName())
+                && (p.isList() || isTypeless(value, p));
+    }
+
     private static boolean isTypeless(EntitySpec e, FieldSpec p) {
         return !isEnum(e, p) && "OTHER".equals(jdbcType(e, p));
     }

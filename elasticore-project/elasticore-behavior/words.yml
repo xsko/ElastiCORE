@@ -109,6 +109,7 @@ words:
   issuer: ISSR
   item: ITM
   java: JAVA
+  jetty: JTTY
   keeper: KPR
   kind: KIND
   kit: KIT
@@ -175,6 +176,7 @@ words:
   query: QRY
   r: R
   rack: RACK
+  raft: RAFT
   rank: RANK
   ratio: RTO
   reach: RCH

@@ -38,6 +38,8 @@ if (store != 'mybatis') models << file("$shared/blueprint-value-lists")
 if (store != 'mybatis' && (elasticore.architecture.get() == 'layered' || elasticore.language.get() == 'kotlin')) {
 	models << file("$shared/blueprint-value-reference")
 }
+// blueprint-value-unstored/ is MyBatis's: a value that takes from an @abstract class what no column of it holds. In Java.
+if (store == 'mybatis' && elasticore.language.get() == 'java') models << file("$shared/blueprint-value-unstored")
 // blueprint-hierarchies/ is JPA's: entities that extend one another, each with rows of its own.
 if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 // blueprint-many-searches/ too: more searches in one domain than a class holds, and just as many, Specifications with JPA alone.
@@ -169,6 +171,7 @@ sourceSets {
 test {
 	systemProperty 'behavior.store', store
 	systemProperty 'behavior.architecture', elasticore.architecture.get()
+	systemProperty 'behavior.language', elasticore.language.get()
 	systemProperty 'behavior.naming', naming
 	systemProperty 'spring.profiles.active', store
 	jvmArgs '-Duser.language=ko', '-Duser.country=KR'

@@ -1,0 +1,19 @@
+entity:
+  Adrift:
+    meta: entity @abstract
+    fields:
+      note:  string(20)
+      spot:  Spot! @embedded(spot)
+      crew:  Crew! @ManyToOne
+      crews: List<Crew>! @ManyToMany
+
+  Raft:
+    meta: entity @embeddable @extend(Adrift) -- all of it required, and only the note in a column
+    fields:
+      label: string(20)!
+
+  Jetty:
+    meta: entity @root @editable @expose(20)
+    fields:
+      jettyId: long @id @sequence
+      raft:     Raft @embedded(raft)

@@ -180,6 +180,53 @@ class InheritedReferenceTest {
         }
     }
 
+    /** Required, it was asked of every request, and each answer has it empty: a row read could not be sent back. */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "layered|true|agent: Buyer! @ManyToOne",
+                "layered|false|agent: Buyer! @ManyToOne",
+                "hexagonal|false|agent: Buyer! @ManyToOne",
+                "layered|true|buyers: List<Buyer>! @ManyToMany",
+                "layered|true|buyers: List<Buyer> @ManyToMany @minsize(1)",
+                "hexagonal|true|span: java.time.Period!",
+                "layered|true|span: java.time.Period!",
+                "layered|true|spot: Spot! @embedded(spot)"
+            })
+    void overMyBatisWhatIsNotStoredIsNotAsked(String architecture, boolean dto, String line) throws Exception {
+        String spot = "  Spot:\n    meta: entity @embeddable @dto\n    fields:\n      mark: string(9)\n";
+        String model = "  Above:\n    meta: entity @abstract\n    fields:\n      note: string(9)!\n      " + line + "\n"
+                + value("Place", " @extend(Above)", "");
+        if (!dto) model = model.replace("@embeddable @dto", "@embeddable");
+        String getter = " get" + Character.toUpperCase(line.charAt(0)) + line.substring(1, line.indexOf(':')) + "() {";
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "mybatis", "", BUYER + spot + model)) {
+            String place = p.file("Place");
+            assertTrue(place.contains("@NotNull\n\t@Size(max=9)\n\tpublic String getNote()"), place);
+            int at = place.indexOf(getter);
+            assertFalse(
+                    at >= 0
+                            && place.substring(place.lastIndexOf("@Override", at), at)
+                                    .contains("NotNull"),
+                    place);
+            if (dto) {
+                String own = p.file("PlaceDTO");
+                assertEquals(1, own.split("@NotNull", -1).length - 1, own);
+                assertEquals(1, own.split("REQUIRED", -1).length - 1, own);
+            }
+        }
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", BUYER + spot + model)) {
+            String asked = p.file("Place");
+            int at = asked.indexOf(getter);
+            assertTrue(
+                    line.contains("@minsize")
+                            || at >= 0
+                                    && asked.substring(asked.lastIndexOf("@Override", at), at)
+                                            .contains("NotNull"),
+                    asked);
+        }
+    }
+
     private static String value(String name, String above, String line) {
         return "  " + name + ":\n    meta: entity @embeddable @dto" + above + "\n    fields:\n      street: string(9)\n"
                 + line + "  " + name + "Desk:\n    meta: entity @root @editable @dto @expose(20)\n    fields:\n"

@@ -444,9 +444,13 @@ public final class FieldSpec {
         return field.getTypeInfo().getCoreItemType();
     }
 
-    /** True when the DSL marks the field required (trailing '!' or @notnull). */
+    /**
+     * True when the DSL marks the field required (trailing '!' or @notnull) - but not what a value object takes from an
+     * &#64;abstract class and MyBatis stores nowhere: each answer has it empty, and is sent back as it was read.
+     */
     public boolean required() {
-        return hasDsl("notnull") || hasDsl("required") || hasDsl("nn");
+        return (hasDsl("notnull") || hasDsl("required") || hasDsl("nn"))
+                && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.isUnstoredOfValue(owner, this);
     }
 
     /** Whether its Kotlin property takes no null: a required one that starts with a value (Syntax.declaration). */

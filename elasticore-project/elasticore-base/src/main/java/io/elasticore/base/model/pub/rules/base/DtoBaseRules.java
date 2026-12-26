@@ -481,7 +481,12 @@ public class DtoBaseRules implements CodeRules {
         String[] maxBound = maxSize == null ? null : Bound.split(maxSize);
         // A collection that must hold a member is required as well: @Size lets a missing list
         // through, and the request then reached the entity's invariant (422) instead of 400.
-        if (!ctx(e).compatible() && f.isList() && !f.required() && minBound != null && atLeastOne(minBound[0])) {
+        if (!ctx(e).compatible()
+                && f.isList()
+                && !f.required()
+                && minBound != null
+                && atLeastOne(minBound[0])
+                && !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.isUnstoredOfValue(e, f)) {
             ctx(e).field(f).ensure(minBound[1] == null
                     ? AnnoCode.of(VALIDATION, "NotNull")
                     : AnnoCode.raw(String.format(VALIDATION, "NotNull"), "@NotNull(message=%s)", RuleText.quote(minBound[1])));

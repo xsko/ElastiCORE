@@ -12,6 +12,7 @@ blueprint-nested-values/  a value object inside a value object, one that refers 
                     refuses: not in its combinations
 blueprint-value-lists/    a list of an enumeration, which MyBatis refuses: not in its combinations
 blueprint-value-reference/  a value object with @dto that refers to a row: not over MyBatis, and in Java layered alone
+blueprint-value-unstored/   a value object that takes from an @abstract class what MyBatis has no column for: over MyBatis in Java
 blueprint-hierarchies/    entities that extend one another, each with rows, which is JPA's: in its combinations alone
 blueprint-many-searches/  a domain with more searched fields than one class can hold the conditions of, and one at the limit: JPA alone
 blueprint-native-query/  a query in SQL, which MongoDB does not run: not in its combinations

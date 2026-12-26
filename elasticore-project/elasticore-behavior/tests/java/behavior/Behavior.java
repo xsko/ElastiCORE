@@ -36,6 +36,7 @@ abstract class Behavior {
 
     static final String STORE = System.getProperty("behavior.store");
     static final boolean LAYERED = "layered".equals(System.getProperty("behavior.architecture"));
+    static final boolean JAVA = !"kotlin".equals(System.getProperty("behavior.language"));
 
     static final Caller VISITOR = new Caller(null, null);
     static final Caller ADMIN = new Caller(1L, "ADMIN");
