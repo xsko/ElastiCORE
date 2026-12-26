@@ -36,6 +36,8 @@ dependencies {
 
     testImplementation libs.junit.jupiter
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // CheckedRun: what holds for every run of the generator is asked of these builds as well.
+    testImplementation files({ project(':elasticore-project:elasticore-base').sourceSets.test.output.classesDirs })
 }
 
 // META-INF/maven/plugin.xml: the goals of src/main/plugin/plugin.xml, each with the parameters all of them take, which

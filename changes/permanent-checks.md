@@ -4,7 +4,8 @@
 - Why: a defect was found by the test written for it, and the same one in another model by a user. A test looked at what it was about, and nothing else its run had written.
 - Now every test that builds a model, over 1500 of them, goes through `CheckedRun`: no source file is written twice with two texts (names compared without case, as Windows and macOS keep them, and in a build of several modules each module's for itself), unless a
   warning says that the two are one file or 2.x did it (`output = 'v2'` writes the key class of an entity for each of its DTOs), and nothing ends in a stack trace. A test calls `CheckedRun` where it
-  called `RulesGenRunner`, also as the main class of a JVM of its own; one that goes past it fails `CheckedRunTest`. A model that breaks a rule by a known defect names it
+  called `RulesGenRunner`, also as the main class of a JVM of its own; one that goes past it, in any module, fails `CheckedRunTest`. A run that passes and names no file fails too: nothing was asked of it.
+  `MavenBuildTest`, whose builds run the generator, asks the rules of their logs. A model that breaks a rule by a known defect names it
   (`CheckedRun.runWithout`), and that test fails once the defect is fixed, until the exception is taken away.
 
 #### Models made at random

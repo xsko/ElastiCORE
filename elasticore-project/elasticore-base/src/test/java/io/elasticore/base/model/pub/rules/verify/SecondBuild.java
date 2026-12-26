@@ -45,15 +45,15 @@ final class SecondBuild {
 
     /** Whether the build that ran with the System properties of now is one to repeat. */
     static boolean fits() {
-        String base = System.getProperty("elasticore.base.path");
+        String base = System.getProperty(CheckedRun.BASE);
         if (!ASKED || base == null || !new File(base).isDirectory()) return false;
         for (String once : ONCE) if (System.getProperty(once) != null) return false;
         return true;
     }
 
     /** What a second build changes, and what a validation says after it: tried on a copy, the project is the test's. */
-    static List<String> wrong(IntSupplier build, String log) {
-        String base = System.getProperty("elasticore.base.path");
+    static List<String> wrong(IntSupplier build, String log, StringBuffer printed) {
+        String base = System.getProperty(CheckedRun.BASE);
         Map<String, String> settings = new TreeMap<String, String>();
         for (String key : System.getProperties().stringPropertyNames()) {
             if (key.startsWith("elasticore.") && System.getProperty(key).contains(base))
@@ -65,7 +65,7 @@ final class SecondBuild {
             copy(new File(base).toPath(), copy.toPath());
             for (Map.Entry<String, String> s : settings.entrySet())
                 System.setProperty(s.getKey(), s.getValue().replace(base, copy.getPath()));
-            return wrong(build, copy, log);
+            return wrong(build, copy, log, printed);
         } catch (IOException e) {
             return new ArrayList<String>(Collections.singletonList(String.valueOf(e)));
         } finally {
@@ -92,7 +92,7 @@ final class SecondBuild {
         file.delete();
     }
 
-    private static List<String> wrong(IntSupplier build, File project, String log) {
+    private static List<String> wrong(IntSupplier build, File project, String log, StringBuffer printed) {
         List<String> wrong = new ArrayList<String>();
         try {
             Map<String, String> before = files(project);
@@ -101,15 +101,20 @@ final class SecondBuild {
             Map<String, String> after = files(project);
             TreeSet<String> names = new TreeSet<String>(before.keySet());
             names.addAll(after.keySet());
+            boolean keyClass = false;
             for (String f : names) {
                 if (!before.containsKey(f)) wrong.add("a second build without a change wrote " + f);
                 else if (!after.containsKey(f)) wrong.add("a second build without a change removed " + f);
-                else if (!before.get(f).equals(after.get(f)))
+                else if (before.get(f).equals(after.get(f))) continue;
+                // Of its two texts each takes the place of the other, in every build.
+                else if (CheckedRun.isKeyClassOf2x(log, f)) keyClass = true;
+                else
                     wrong.add("a second build without a change wrote another " + f + "\n"
                             + difference(before.get(f), after.get(f)));
             }
             // A build of one domain is no build of the project: the others have still to come.
-            if (code == 0 && System.getProperty("elasticore.domain") == null) validate(build, wrong);
+            if (code == 0 && !keyClass && System.getProperty("elasticore.domain") == null)
+                validate(build, printed, wrong);
             // An index on a column the table does not have is written, and said (#323).
             if (!log.contains(" has no column ")) ddl(project, wrong);
         } catch (IOException e) {
@@ -118,11 +123,14 @@ final class SecondBuild {
         return wrong;
     }
 
-    private static void validate(IntSupplier build, List<String> wrong) {
+    private static void validate(IntSupplier build, StringBuffer printed, List<String> wrong) {
         System.setProperty("elasticore.validate", "true");
         try {
+            printed.setLength(0);
             int code = build.getAsInt();
-            if (code != 0) wrong.add("elcoreValidate behind a build ended with " + code);
+            if (code != 0)
+                wrong.add("elcoreValidate behind a build ended with " + code + ":\n"
+                        + printed.substring(Math.max(0, printed.indexOf("[elcore3] validate"))));
         } finally {
             System.clearProperty("elasticore.validate");
         }
