@@ -42,14 +42,30 @@ final class TwoFieldsOneColumn {
                 one(e, writes, MyBatisSql.column(f), f, mybatis);
             } else if (MyBatisSql.isEmbedded(e, f)) {
                 for (MyBatisSql.Part p : MyBatisSql.parts(e, f)) {
+                    if (saysItsColumnItself(p.field)) continue;
                     if (MyBatisSql.isValue(e, p.field)) one(e, writes, p.column, f, mybatis);
+                    // With @embedded(prefix) the column is not the reference's own.
+                    else if (p.column.equals(MyBatisSql.column(p.field)))
+                        reference(e, e.related(f.coreItemType()), writes, p.field, f, mybatis);
                 }
-            } else if (MyBatisSql.isToOne(e, f)) {
-                EntitySpec target = e.related(f.coreItemType());
-                if (target == null || target.pkFields().size() != 1) continue;
-                one(e, writes, MyBatisSql.foreignKey(f, target), f, mybatis);
+            } else {
+                reference(e, e, writes, f, f, mybatis);
             }
         }
+    }
+
+    /** The key a reference stores: a field of the entity, or of the value object it is in. */
+    private static void reference(
+            EntitySpec e,
+            EntitySpec holder,
+            Map<String, FieldSpec> writes,
+            FieldSpec reference,
+            FieldSpec in,
+            boolean mybatis) {
+        if (!MyBatisSql.isToOne(holder, reference)) return;
+        EntitySpec target = holder.related(reference.coreItemType());
+        if (target == null || target.pkFields().size() != 1) return;
+        one(e, writes, MyBatisSql.foreignKey(reference, target), in, mybatis);
     }
 
     /** One the database writes, or whose column a JPA annotation of the model's own names. */
@@ -61,7 +77,9 @@ final class TwoFieldsOneColumn {
                 || f.hasDsl("jpa:joincolumns")
                 || f.hasDsl("jpa:mapsid")
                 || f.hasDsl("jpa:attributeoverride")
-                || f.hasDsl("jpa:attributeoverrides");
+                || f.hasDsl("jpa:attributeoverrides")
+                || f.hasDsl("jpa:associationoverride")
+                || f.hasDsl("jpa:associationoverrides");
     }
 
     private static void one(EntitySpec e, Map<String, FieldSpec> writes, String column, FieldSpec f, boolean mybatis) {

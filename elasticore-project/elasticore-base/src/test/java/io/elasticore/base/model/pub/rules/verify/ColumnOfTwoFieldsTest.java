@@ -56,11 +56,17 @@ class ColumnOfTwoFieldsTest {
 
     /** Two fields that both write the column: such an entity never started over JPA. */
     private static final List<Pair> WRITTEN_TWICE = Arrays.asList(
-            new Pair("relation and key", "ref: Card! @ManyToOne @column(c_id)", "cNo: long! @column(c_id) @readonly", ""),
+            new Pair(
+                    "relation and key",
+                    "ref: Card! @ManyToOne @column(c_id)",
+                    "cNo: long! @column(c_id) @readonly",
+                    ""),
             new Pair("key required", "ref: Card @ManyToOne @column(c_id)", "cNo: long! @column(c_id) @readonly", ""),
             new Pair("texts", "one: string(10) @column(c_t)", "two: string(40)! @column(c_t) @readonly", ""),
             new Pair("decimals", "one: decimal(5,2) @column(c_t)", "two: decimal(9,4)! @column(c_t) @readonly", ""),
-            new Pair("in a value", "zip: string(5) @column(z)", "zipToo: string(9)! @column(z) @readonly", "value"));
+            new Pair("in a value", "zip: string(5) @column(z)", "zipToo: string(9)! @column(z) @readonly", "value"),
+            new Pair("relation in a value", "ref: Card! @ManyToOne @column(z)", "zNo: long! @column(z)", "value"),
+            new Pair("two relations", "ref: Card @ManyToOne", "ref: Card @ManyToOne", "value"));
 
     private static String model(List<Pair> pairs, boolean turned, String cardLine) {
         StringBuilder b = new StringBuilder("entity:\n  Card:\n    meta: entity @root @editable @expose(20)" + cardLine
@@ -83,7 +89,8 @@ class ColumnOfTwoFieldsTest {
                 first = "place: Place" + i + " @Embedded";
             }
             b.append("  Item" + i + ":\n    meta: entity @root @editable @expose(20)" + extend
-                    + "\n    fields:\n      itemId: long @id @sequence\n      " + (turned ? p.second : first) + "\n      "
+                    + "\n    fields:\n      itemId: long @id @sequence\n      " + (turned ? p.second : first)
+                    + "\n      "
                     + (turned ? first : p.second) + "\n");
         }
         return b.toString();

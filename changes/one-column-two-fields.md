@@ -24,9 +24,11 @@
 - `noted: int` with `card: Card @ManyToOne @joinBy(noted)`, where Card's key is a long, and a DTO: the generated mapper did
   not compile. The build now stops with both lines and what to write. Without a DTO such a model builds and runs as
   before, with a DSL warning.
-- `noted: string(20)` with `other: string(12) @column(noted)`, two relations or a field and a relation in one column:
+- `noted: string(20)` with `other: string(12) @column(noted)`, two relations or a field and a relation in one column, one of
+  them in a value object too, and `@readonly` on one of them, which does not take it out of what is written:
   - JPA in Java: the application did not start ("Column 'noted' is duplicated in mapping"). The build now stops.
   - MyBatis in Java: a DSL warning. It starts and reads, and every create and update fails with "Duplicate column name".
+    Its DDL still has the column as the first of the two says it: neither can be stored.
   - Kotlin: as before, nothing is said.
 - Checked, in Java:
   - 3.1.0-rc5 and this change over JPA, both orders of the two lines: `layered`, `hexagonal` and `ddd` on Boot 3 start on
@@ -34,9 +36,12 @@
   - An upgrade from 3.1.0-rc5 with rows on H2, JPA `layered`: every row is kept, the application starts with `validate`.
     MyBatis `hexagonal`: the migration holds comments only, the application starts.
   - The key of another kind and the two writers on 3.1.0-rc5: JPA, MyBatis; the key of another kind on MongoDB too.
+  - `ColumnOfTwoFieldsTest`: 16 pairs of a field and a relation read through it, both orders, the DDL of the four databases:
+    JPA `layered`, `ddd` and `hexagonal`, with `@jpa:SQLRestriction` and with `mapping: xml`; MyBatis `layered` and
+    `hexagonal`. Seven pairs that both write the column are refused over JPA in both orders.
   - `RandomColumnsTest` (six seeds): 30 of 30, and 5 of 30 without the change. `RandomHistoriesTest`: 18 of 18.
 - Not run: SQL Server, PostgreSQL and Oracle. Whether SQL Server takes the foreign key between columns of two lengths is
   asked by `KeyOfAnotherLengthOnSqlServerTest` in CI. Kotlin was not run on the finished change.
 - Files: `Table`, `Column`, `SchemaDiff`, `JpaSchemaReader`, `MyBatisTables`, `TwoFieldsOneColumn`, `MapperBaseRules`,
-  `RulesGenRunner`, `DslLocations`; tests `TwoFieldsOneColumnTest`, `RandomColumnsTest`, `RandomHistoriesTest`,
+  `RulesGenRunner`, `DslLocations`; tests `TwoFieldsOneColumnTest`, `ColumnOfTwoFieldsTest`, `RandomColumnsTest`, `RandomHistoriesTest`,
   `ColumnModel`, `MigrationHistory`, `TestDatabase`.
