@@ -447,7 +447,12 @@ public final class WordPlaces {
         if ("0".equals(row[2])) {
             return empty ? null : String.format("@%s takes no value; (%s) is not read", word.name, word.arguments);
         }
-        if (empty) return row[2].isEmpty() ? null : "@" + word.name + " says nothing without a value, as in " + row[2];
+        if (empty) {
+            // A bracket that is not closed has a line of its own.
+            return row[2].isEmpty() || AnnotationWords.unclosed(line.text).contains(word.name)
+                    ? null
+                    : "@" + word.name + " says nothing without a value, as in " + row[2];
+        }
         return parameters(line, word, row);
     }
 

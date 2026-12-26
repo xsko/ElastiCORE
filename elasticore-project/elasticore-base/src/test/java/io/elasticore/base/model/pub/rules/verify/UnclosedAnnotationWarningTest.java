@@ -178,7 +178,7 @@ public class UnclosedAnnotationWarningTest {
                 "",
                 "dto:",
                 "  ProductView:",
-                "    meta: dto",
+                "    meta: dto @searchable(entity=Product, pageSize=20)",
                 "    fields:",
                 "      code: string " + (open ? "@search(like" : "@search(like)"),
                 "");

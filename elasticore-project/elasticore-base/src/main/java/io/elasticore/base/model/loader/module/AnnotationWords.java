@@ -329,10 +329,7 @@ public final class AnnotationWords {
     static List<String> written(String line) {
         List<String> out = new ArrayList<String>();
         if (line == null) return out;
-        String text = line;
-        int comment = text.indexOf(" --");
-        if (comment < 0 && text.startsWith("--")) comment = 0;
-        if (comment >= 0) text = text.substring(0, comment);
+        String text = beforeText(line);
         Matcher m = ANNOTATION.matcher(text);
         while (m.find()) {
             String name = m.group(1);
@@ -355,10 +352,7 @@ public final class AnnotationWords {
     static List<String> unclosed(String line) {
         List<String> out = new ArrayList<String>();
         if (line == null) return out;
-        String text = line;
-        int comment = text.indexOf(" --");
-        if (comment < 0 && text.startsWith("--")) comment = 0;
-        if (comment >= 0) text = text.substring(0, comment);
+        String text = beforeText(line);
         Matcher m = ANNOTATION.matcher(text);
         while (m.find()) {
             if (m.end() == m.end(1) && m.end() < text.length() && text.charAt(m.end()) == '(') out.add(m.group(1));
