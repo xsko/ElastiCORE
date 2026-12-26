@@ -2908,8 +2908,9 @@ public final class RulesGenRunner {
         String keyName = String.format("%sKeyDTO", simple);
         EntitySpec keySpec = SpecFactory.fromDto(dto, model, domainDirName);
         if (v3 || kotlin || typescript) {
-            // A DTO without the key gives the entity none; another one may.
-            boolean keyed = false;
+            // The service and the controller take it whatever the DTO says of the key: again without @id, by another
+            // name, or not at all.
+            boolean keyed = hasKey(model.getEntityModels().findByName(simple));
             for (io.elasticore.base.model.pub.rules.FieldSpec f : keySpec.fields())
                 keyed |= f.hasDsl("id") || f.hasDsl("pk");
             ArtifactTarget out = target(model.getNamespace("dto"), keyName);
@@ -2926,6 +2927,52 @@ public final class RulesGenRunner {
                 "jpa-dto", typescript ? "jpa-dto-file-ts"
                         : kotlin ? "jpa-dto-file-kt"
                         : v3 ? "jpa-dto-file-v3" : "jpa-dto-file");
+    }
+
+    /** The entities whose service reads the key of a create or an update from their DTO, by the name of that DTO. */
+    private final Map<String, EntitySpec> keysRead = new java.util.HashMap<String, EntitySpec>();
+
+    /**
+     * A create and an update of the service read the key from the DTO of the entity: one that drops it (saleId: --), or
+     * has it under another name alone, did not compile. The services are written before the DTOs.
+     */
+    private void refuseWithoutKey(EntitySpec spec, String target, ArtifactTarget out, SourceCode code) {
+        if (code.compatible() || typescript || currentModel == null) return;
+        String domain = currentModel.getInternalDomainName() + ":";
+        if ("service".equals(target)) {
+            if (!code.isMethodExcluded("save")
+                    || !code.isMethodExcluded("update")
+                    || !code.isMethodExcluded("batchUpdate")) keysRead.put(domain + spec.dtoClassName(), spec);
+            return;
+        }
+        // What a DTO takes from another one is declared there.
+        if (!"dto".equals(target)
+                || code.declaredFields().isEmpty()
+                || spec.hasMeta("extend")
+                || spec.parentName() != null) return;
+        EntitySpec entity = keysRead.get(domain + out.fileName());
+        if (entity == null) return;
+        for (io.elasticore.base.model.pub.rules.FieldSpec key : entity.servedKey()) {
+            // The key of a relation is in the DTO under the name it flattens to.
+            if (code.declaredFields().containsKey(key.name()) || key.isEntityRef()) continue;
+            io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                    "[%s] %s: the key of %s, %s, is not in it, and a create and an update read it there - declare it: %s: %s",
+                    entity.domainClassName(),
+                    out.fileName(),
+                    entity.getName(),
+                    key.name(),
+                    key.name(),
+                    key.raw().getTypeInfo().getInitTypeInfo().trim()));
+        }
+    }
+
+    /** Whether the entity has a key, its own or one of a class above. */
+    private static boolean hasKey(Entity entity) {
+        if (entity == null || entity.getAllFieldListMap() == null) return false;
+        for (Object f : entity.getAllFieldListMap().values()) {
+            if (((io.elasticore.base.model.entity.Field) f).hasAnnotation("id", "pk")) return true;
+        }
+        return false;
     }
 
     /** The key DTOs written, by their file. */
@@ -5921,6 +5968,7 @@ public final class RulesGenRunner {
             if ("behavior".equals(target) && (v3 || kotlin)) warnIfClassLinesMissing(spec, out);
             dslLines = java.util.Collections.emptyList();
             recordSchemaInfo(spec, target, out, code, text);
+            refuseWithoutKey(spec, target, out, code);
             if (!code.declaredFields().isEmpty()) wrote(out, spec.getName(), text, code.declaredFields());
             // POST /export, PUT /batch and POST /delete where the controller has them: a rule set may leave them out
             // (excludeMethod), and a controller the merge keeps as the developer's is read as it is on disk.

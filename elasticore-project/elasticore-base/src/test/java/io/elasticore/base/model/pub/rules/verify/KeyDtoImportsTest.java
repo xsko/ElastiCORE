@@ -27,6 +27,55 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class KeyDtoImportsTest {
 
+    /** The service and the controller take the key DTO of an entity whatever its DTO says of the key. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "layered, saleId: long",
+        "ddd, saleId: long",
+        "hexagonal, saleId: long",
+        "layered, saleId: long @ref(saleId)",
+        "layered, saleId: long @id"
+    })
+    void aKeyTheDtoDeclaresAgain(String architecture, String key) throws Exception {
+        String model = "entity:\n  Sale:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
+                + "      saleId: long @id @sequence\n      name: string(9)\n"
+                + "dto:\n  SaleDTO:\n    meta: dto @template(Sale)\n    fields:\n      " + key + "\n";
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", model)) {
+            String keyDto = p.file("SaleKeyDTO");
+            assertTrue(keyDto.contains("private Long saleId;"), keyDto);
+            assertFalse(keyDto.contains("name"), keyDto);
+        }
+    }
+
+    /** Without it the service, which reads the key of a create and an update from the DTO, did not compile. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "layered, jpa, ''",
+        "ddd, jpa, no: long @ref(saleId)",
+        "hexagonal, jpa, ''",
+        "layered, mybatis, no: long @ref(saleId)",
+        "hexagonal, mybatis, ''",
+        "layered, mongo, ''"
+    })
+    void aKeyTheDtoLeavesOut(String architecture, String mode, String other) throws Exception {
+        String model = "entity:\n  Sale:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
+                + "      saleId: long @id\n      name: string(9)\n"
+                + "dto:\n  SaleDTO:\n    meta: dto @template(Sale)\n    fields:\n      saleId: --\n"
+                + (other.isEmpty() ? "" : "      " + other + "\n");
+        try (GeneratedProject p = GeneratedProject.of(architecture, "java", mode, "3", "", model)) {
+            String said = p.failures.toString();
+            assertEquals(1, p.failures.size(), said);
+            assertTrue(said.contains("model.yml:"), said);
+            assertTrue(said.contains("SaleDTO: the key of Sale, saleId, is not in it"), said);
+            assertTrue(said.contains("declare it: saleId: long"), said);
+        }
+        // Read alone, nothing asks the DTO for it.
+        String read = model.replace("@root @editable @expose(20)", "@root @readonly @expose(20)");
+        try (GeneratedProject p = GeneratedProject.of(architecture, "java", mode, "3", "", read)) {
+            assertTrue(p.failures.isEmpty(), p.failures.toString());
+        }
+    }
+
     private static final String MODEL = String.join(
             "\n",
             "enumeration:",
