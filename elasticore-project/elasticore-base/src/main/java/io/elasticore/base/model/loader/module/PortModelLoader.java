@@ -26,15 +26,6 @@ import java.util.*;
 
 public class PortModelLoader extends AbstractModelLoader implements ConstantParam, ModelLoader<Port> {
 
-    /**
-     * The DSL words "decimal" and "bigdecimal" as a whole type name: alone, or a
-     * type argument. Lower case only - a class of the project's called Decimal is
-     * its own type.
-     */
-    private static final java.util.regex.Pattern DECIMAL_WORD =
-            java.util.regex.Pattern.compile("(?<![\\w.])(?:big)?decimal(?![\\w.])");
-
-
     private ModelLoaderContext ctx;
 
     /** The port being read. */
@@ -218,16 +209,16 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
             if (PrimitiveTypeUtil.isPrimitiveType(returnType)) {
                 returnType = PrimitiveTypeUtil.getWrapperType(returnType);
             } else {
-                // The DSL's decimal, as on a field - alone or in List<...>/Page<...>.
                 // Written out in full: a port interface imports java.util, the model
-                // and the DTOs, not java.math.
-                returnType = DECIMAL_WORD.matcher(returnType).replaceAll("java.math.BigDecimal");
+                // and the DTOs, not java.math or java.time.
+                returnType = resultType(returnType);
             }
         }
 
         SqlQueryInfo queryInfo = null;
         if (query != null && query.length() > 0) {
             queryInfo = SqlQueryInfo.creat(ctx.getDomainId(), query, isNativeQuery, pageable, mapWrapper, returnType, isReturnTypeSet);
+            if (map.get("nativeQuery") == null) queryInfo.nativeWhereUnsaid();
             String[] keys = {ConstantParam.KEYNAME_PORT, port, PROPERTY_METHODS, rootObjName, "query"};
             keepQuery(queryInfo, port + "." + rootObjName, keys);
 

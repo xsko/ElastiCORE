@@ -1,6 +1,8 @@
 package io.elasticore.springboot3.bean;
 
 import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
+import io.elasticore.springboot3.domain.Money;
+import io.elasticore.springboot3.domain.Quantity;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.jpa.HibernatePersistenceProvider;
 import org.junit.jupiter.api.AfterAll;
@@ -107,6 +109,39 @@ class DbTransactionGatewayValueTest {
     @Test
     void aStringIsTheColumnNotAnEmptyString() {
         assertThat(run("SELECT name FROM value_item WHERE id = 1", String.class)).containsExactly("Pen");
+    }
+
+    /** Hibernate answers a CLOB as the driver's locator, whose toString() was given for the text. */
+    @Test
+    void aLongTextAndLongBytesAreRead() {
+        assertThat(run("SELECT CAST('a long text' AS CLOB) FROM value_item WHERE id = 1", String.class))
+                .containsExactly("a long text");
+        assertThat(run("SELECT CAST(X'0102' AS BLOB) FROM value_item WHERE id = 1", byte[].class))
+                .containsExactly(new byte[] {1, 2});
+        assertThat(run("SELECT CAST(X'0102' AS VARBINARY) FROM value_item WHERE id = 1", byte[].class))
+                .containsExactly(new byte[] {1, 2});
+    }
+
+    @Test
+    void anAmountAndACountAreTheirValueTypes() {
+        assertThat(run("SELECT price FROM value_item ORDER BY id", Money.class))
+                .containsExactly(Money.of("1.50"), Money.of("3.00"));
+        assertThat(run("SELECT COUNT(*) FROM value_item", Quantity.class)).containsExactly(Quantity.of(2));
+        assertThat(run("SELECT SUM(price) FROM value_item WHERE id > 10", Money.class))
+                .containsExactly((Money) null);
+    }
+
+    /** Oracle's DATE is a timestamp to its driver, and Hibernate 7 answers java.time itself. */
+    @Test
+    void aMomentIsADateOrAnInstant() {
+        java.time.LocalDateTime at = java.time.LocalDateTime.of(2026, 10, 3, 9, 30);
+        java.time.Instant instant = at.atZone(java.time.ZoneId.systemDefault()).toInstant();
+        java.sql.Timestamp timestamp = java.sql.Timestamp.valueOf(at);
+        assertThat(PortRows.values(java.util.Arrays.asList(timestamp, at, null), java.time.LocalDate.class))
+                .containsExactly(at.toLocalDate(), at.toLocalDate(), null);
+        assertThat(PortRows.values(
+                        List.of(timestamp, at, instant.atOffset(java.time.ZoneOffset.UTC)), java.time.Instant.class))
+                .containsExactly(instant, instant, instant);
     }
 
     @Test

@@ -663,7 +663,8 @@ public class MyBatisMapperRules implements CodeRules {
         }
 
         // What repository.yml declares for the entity.
-        MyBatisQueries.statements(x, e, joins, MyBatisQueries.of(e));
+        MyBatisQueries.statements(
+                x, e, joins, MyBatisQueries.of(e), ctx(e).syntax() == io.elasticore.base.model.pub.rules.Syntax.JAVA);
 
         c.var("body", RuleText.stripTrailing(x.toString()));
     }

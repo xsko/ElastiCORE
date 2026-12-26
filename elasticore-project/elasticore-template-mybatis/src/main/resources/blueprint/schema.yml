@@ -38,6 +38,15 @@ entities:
       changedAt: Date @Column(name = "changed_at")
       orders: List<PurchaseOrder> @relation(mappedBy="customer") -- List<PurchaseOrder> entity relationship
 
+  Errand:
+    meta: entity @java(io.elasticore.sample.mybatis.shop.domain.model.Errand) -- has such an enumeration
+    table: errand
+    java: io.elasticore.sample.mybatis.shop.domain.model.Errand
+    fields:
+      errandId: Long @Column(name = "errand_id") @Id @GeneratedValue
+      name: string(50) @Column(name = "name", length = 50)
+      urgency: Integer @Column(name = "urgency") -- 후보값( 10=Low, 20=High)
+
   Gadget:
     meta: entity @java(io.elasticore.sample.mybatis.shop.domain.model.Gadget) -- every column type
     table: gadget
@@ -178,4 +187,13 @@ enumeration:
       NEW: N,New
       PAID: P,Paid
       SHIPPED: S,Shipped
+
+  Urgency:
+    meta: enum -- a code that is a number, kept as text
+    fields:
+      code: Integer @Column(name = "code")
+      name: string(20) @Column(name = "name", length = 20)
+    enum:
+      LOW: 10,Low
+      HIGH: 20,High
 

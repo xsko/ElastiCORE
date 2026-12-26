@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.lang.kotlin;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EnumSpec;
+import io.elasticore.base.model.pub.rules.EnumValues;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Lines;
 import io.elasticore.base.model.pub.rules.Rule;
@@ -51,7 +52,7 @@ public class KotlinEnumRules implements CodeRules {
             StringList one = StringList.create(",");
             one.append(c.name()).append("(");
             for (int i = 0; i < c.values().size() && i < e.fields().size(); i++) {
-                one.add(literal(c.values().get(i), e.fields().get(i)));
+                one.add(EnumValues.literal(e.fields().get(i), c.values().get(i), true));
             }
             one.append(")");
             constantLine.add(one);
@@ -81,13 +82,6 @@ public class KotlinEnumRules implements CodeRules {
             return String.format("%sValue", fieldName);
         }
         return fieldName;
-    }
-
-    /** A value declared for a string field is quoted unless it already is. */
-    private String literal(String value, FieldSpec field) {
-        if (!field.isStringType()) return value;
-        if (value.indexOf('"') == 0) return value;
-        return RuleText.quote(value);
     }
 
     /**
@@ -219,7 +213,9 @@ public class KotlinEnumRules implements CodeRules {
             cb.line("if (%s.isEmpty()) return null", name);
         }
         cb.line("for (type in values())").block();
-        cb.line("if (type.%s == %s) return type", name, name);
+        // 1.5 and 1.50, as a DECIMAL column answers it, are one code.
+        if (EnumValues.scaled(f)) cb.line("if (type.%s.compareTo(%s) == 0) return type", name, name);
+        else cb.line("if (type.%s == %s) return type", name, name);
         cb.end();
         cb.line("throw IllegalArgumentException(\"Unknown %s %s: $%s\")", enumName, name, name);
         cb.end();
@@ -241,7 +237,9 @@ public class KotlinEnumRules implements CodeRules {
         cb.line("class CustomSerializer : JsonSerializer<%s>()", enumName).block();
         cb.line("override fun serialize(value: %s, gen: JsonGenerator, serializers: SerializerProvider)",
                 enumName).block();
-        cb.line("gen.writeString(value.%s)", propertyName(name));
+        // A code that is no text is written and read as Jackson does its type: 100, not "100".
+        if (f.isStringType()) cb.line("gen.writeString(value.%s)", propertyName(name));
+        else cb.line("serializers.defaultSerializeValue(value.%s, gen)", propertyName(name));
         cb.end();
         cb.end();
 
@@ -249,7 +247,13 @@ public class KotlinEnumRules implements CodeRules {
         cb.line("class CustomDeserializer : JsonDeserializer<%s>()", enumName).block();
         cb.line("override fun deserialize(p: JsonParser, ctxt: DeserializationContext): %s?",
                 enumName).block();
-        cb.line("return from%s(p.text)", byName ? "Json" : f.capitalName());
+        if (f.isStringType()) {
+            cb.line("return from%s(p.text)", byName ? "Json" : f.capitalName());
+        } else {
+            cb.line(
+                    "return from%s(ctxt.readValue(p, %s::class.javaObjectType))",
+                    f.capitalName(), io.elasticore.base.model.pub.rules.Syntax.KOTLIN.typeName(f.typeName()));
+        }
         cb.end();
         cb.end();
     }

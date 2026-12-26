@@ -131,6 +131,14 @@ public class SqlQueryInfo {
         return matcher.find();
     }
 
+    /** Whether nothing says JPQL or SQL, and it is SQL then: the query of a port. */
+    private boolean nativeUnsaid;
+
+    /** Says that the query is the database's SQL where the DSL says nothing: its tables need not be entities. */
+    public void nativeWhereUnsaid() {
+        this.nativeUnsaid = true;
+    }
+
     /**
      * Looks up the entity the query reads.
      *
@@ -156,7 +164,10 @@ public class SqlQueryInfo {
             this.targetEntity = ctx.getEntityItems().filter(e -> e.getTableName().equalsIgnoreCase(targetTableName));
         } else {
             this.targetEntity = ctx.getEntityItems().findByName(targetTableName);
-            if (this.targetEntity == null) {
+            if (this.targetEntity == null && nativeUnsaid) {
+                this.targetEntity =
+                        ctx.getEntityItems().filter(e -> targetTableName.equalsIgnoreCase(e.getTableName()));
+            } else if (this.targetEntity == null) {
                 unknown = targetTableName;
                 this.targetEntity = owner;
             }

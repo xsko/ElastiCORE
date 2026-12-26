@@ -2431,8 +2431,11 @@ public final class RulesGenRunner {
         ECoreModel saved = currentModel;
         try {
             for (ECoreModel model : models) {
-                if (model == null || model.getEntityModels() == null) continue;
+                if (model == null) continue;
                 currentModel = model;
+                // The column of a 2.x server is what 2.x made it.
+                if (!typescript || serverIsClean()) SpecFactory.prepareEnumCodes(model, saidByServer());
+                if (model.getEntityModels() == null) continue;
                 if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model);
                 else if (!typescript) warnReferenceColumnUnused(model);
                 if (!typescript) IdReferences.sayNotWritten(model);
@@ -2446,6 +2449,11 @@ public final class RulesGenRunner {
         } finally {
             currentModel = saved;
         }
+    }
+
+    /** Whether this is the client's run of a build whose server's run has said what the model warns of. */
+    private boolean saidByServer() {
+        return typescript && Boolean.getBoolean("elasticore.rules.tsWithBuild");
     }
 
     /** The class of the domain's entities as the last run left it, or null. */
@@ -2635,7 +2643,7 @@ public final class RulesGenRunner {
             }
             // Said by the server's run; a client's run says it too, unless the build runs it right
             // after the server's (tsWithBuild), which has said it already.
-            if (!typescript || !Boolean.getBoolean("elasticore.rules.tsWithBuild")) {
+            if (!saidByServer()) {
                 RemovedDsl.record(RemovedDsl.of(model.getInternalDomainName(), model, specs), deprecationsSaid);
                 String unlabelled = v3 || kotlin || typescript ? describedWithoutLabel(domainDirName, specs) : null;
                 if (unlabelled != null) notes.add(unlabelled);
@@ -3324,6 +3332,15 @@ public final class RulesGenRunner {
 
             io.elasticore.base.model.pub.rules.EnumSpec spec = SpecFactory.fromEnum(em, model);
             if (readsNames && spec.readsInputByName()) refuseNameCodeCollisions(model, spec);
+            if (v3 || kotlin || typescript) {
+                String domain = model.getInternalDomainName();
+                for (String problem : io.elasticore.base.model.pub.rules.EnumValues.problems(domain, spec, kotlin))
+                    io.elasticore.base.model.pub.rules.ModelCheck.fail(problem);
+                if (!saidByServer()) {
+                    for (String warning : io.elasticore.base.model.pub.rules.EnumValues.warnings(domain, spec, kotlin))
+                        io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(warning);
+                }
+            }
             emitEnum(spec, name, target(model.getNamespace("enumeration"), name));
         }
     }

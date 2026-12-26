@@ -12,6 +12,7 @@ words:
   amount: AMNT
   approved by: APRV_USR
   badge: BDG
+  barrel: BRRL
   berth: BRTH
   bin: BIN
   board: BRD
@@ -40,24 +41,30 @@ words:
   crate: CRT
   crew: CREW
   cupboard: CPBD
+  cut: CT
+  cuts: CTS
   deck: DECK
   decks: DCKS
+  degree: DGR
   depth: DPTH
   desk: DSK
   diesel: DSL
   dock: DCK
   door: DOOR
+  dose: DOSE
   drill: DRLL
   e: E
   email: EML
   engine: ENG
   exact: EXCT
+  fare: FAR
   favorite: FAV
   feast: FST
   ferry: FRRY
   finish: FNSH
   flagged: FLGD
   found: FND
+  gate: GT
   gauge: GAUG
   glyph: GLPH
   gone: GONE
@@ -110,6 +117,7 @@ words:
   passage: PSSG
   password: PSWD
   permit: PRMT
+  phase: PHS
   phone: PHN
   pieces: PCS
   pier: PIER
@@ -117,6 +125,7 @@ words:
   plan: PLN
   plot: PLOT
   post: POST
+  potion: PTN
   price: PRC
   profile: PRFL
   pupil: PUPL
@@ -124,6 +133,7 @@ words:
   pylon: PYLN
   quantity: QTY
   ratio: RTO
+  reach: RCH
   reading: RDNG
   refused: RFSD
   report: RPT
@@ -136,8 +146,10 @@ words:
   secret: SCRT
   seen: SEEN
   serial: SRL
+  share: SHR
   ship: SHIP
   side: SIDE
+  signal: SGNL
   size: SZ
   slot: SLOT
   sold: SOLD
@@ -156,6 +168,7 @@ words:
   textual: TXTL
   ticket: TCKT
   title: TTL
+  toll: TLL
   tool: TOOL
   trail: TRL
   turbo: TRB
@@ -163,9 +176,11 @@ words:
   twin: TWIN
   version: VER
   vessel: VSSL
+  voyage: VYG
   weight: WGHT
   worth: WRTH
   writer: WRTR
+  zone: ZN
 
 classes:
   id: ID

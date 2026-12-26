@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules.base;
 
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EnumSpec;
+import io.elasticore.base.model.pub.rules.EnumValues;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Lines;
 import io.elasticore.base.model.pub.rules.Rule;
@@ -45,7 +46,7 @@ public class EnumBaseRules implements CodeRules {
             StringList one = StringList.create(",");
             one.append(c.name()).append("(");
             for (int i = 0; i < c.values().size() && i < e.fields().size(); i++) {
-                one.add(literal(c.values().get(i), e.fields().get(i)));
+                one.add(literal(e, c.values().get(i), e.fields().get(i)));
             }
             one.append(")");
             constantLine.add(one);
@@ -68,8 +69,9 @@ public class EnumBaseRules implements CodeRules {
               .var("paramLine", paramLine.toString());
     }
 
-    /** A value declared for a string field is quoted unless it already is. */
-    private String literal(String value, FieldSpec field) {
+    /** A value declared for a string field is quoted unless it already is; one of another type is written as that type. */
+    private static String literal(EnumSpec e, String value, FieldSpec field) {
+        if (!ctx(e).compatible()) return EnumValues.literal(field, value, false);
         if (!field.isStringType()) return value;
         if (value.indexOf('"') == 0) return value;
         return RuleText.quote(value);
@@ -100,17 +102,18 @@ public class EnumBaseRules implements CodeRules {
         if (jsonField != null || dbField != null) {
             boolean sameField = jsonField != null && dbField != null
                     && e.jsonFieldName().equals(e.dbFieldName());
+            boolean v3 = !ctx(e).compatible();
             if (sameField) {
-                lookup(body, enumName, jsonField, true, true, byName);
+                lookup(body, e, jsonField, true, true, byName, v3);
                 needsJson = true;
                 needsDb = true;
             } else {
                 if (jsonField != null) {
-                    lookup(body, enumName, jsonField, true, false, byName);
+                    lookup(body, e, jsonField, true, false, byName, v3);
                     needsJson = true;
                 }
                 if (dbField != null) {
-                    lookup(body, enumName, dbField, false, true, false);
+                    lookup(body, e, dbField, false, true, false, v3);
                     needsDb = true;
                 }
             }
@@ -137,6 +140,9 @@ public class EnumBaseRules implements CodeRules {
                    .line("import com.fasterxml.jackson.databind.SerializerProvider;")
                    .line("import com.fasterxml.jackson.databind.annotation.JsonDeserialize;")
                    .line("import com.fasterxml.jackson.databind.annotation.JsonSerialize;");
+
+            // With @db the import comes below, as it always has.
+            if (!needsDb && !ctx(e).compatible()) imports.line("import java.io.IOException;");
 
             classAnnotations.line("@JsonSerialize(using = %s.CustomSerializer.class)", enumName)
                             .line("@JsonDeserialize(using = %s.CustomDeserializer.class)", enumName);
@@ -177,9 +183,16 @@ public class EnumBaseRules implements CodeRules {
      * JPA converter the caller asked for.
      */
     private void lookup(
-            CodeStringBuilder cb, String enumName, FieldSpec f, boolean withJson, boolean withDb, boolean byName) {
+            CodeStringBuilder cb,
+            EnumSpec e,
+            FieldSpec f,
+            boolean withJson,
+            boolean withDb,
+            boolean byName,
+            boolean v3) {
         cb.block("");
 
+        String enumName = e.getName();
         String fieldName = f.name();
         String type = f.typeName();
         String capitalNm = f.capitalName();
@@ -194,7 +207,11 @@ public class EnumBaseRules implements CodeRules {
             cb.line("if(%s.isEmpty()) return null;", fieldName);
         }
         cb.line("for (%s type : %s.values())", enumName, enumName).block();
-        cb.line("if (type.%s.equals(%s)) return type;", fieldName, fieldName);
+        // 1.5 and 1.50, as a DECIMAL column answers it, are one code.
+        String same = v3 && EnumValues.scaled(f) ? "type.%s.compareTo(%s) == 0" : "type.%s.equals(%s)";
+        // A constant without a code is nobody's, and is no end of the look-up.
+        String some = v3 && EnumValues.anyNone(e, f) ? "type." + fieldName + " != null && " : "";
+        cb.line("if (" + some + same + ") return type;", fieldName, fieldName);
         cb.end();
         cb.line("throw new IllegalArgumentException(\"Unknown %s %s: \" + %s);",
                 enumName, fieldName, fieldName);
@@ -204,9 +221,9 @@ public class EnumBaseRules implements CodeRules {
 
         if (jackson3) {
             jsonValue(cb, type, fieldName);
-            propertyEditor(cb, enumName, inputLookup);
+            propertyEditor(cb, enumName, inputLookup, f, v3);
         } else if (withJson) {
-            jsonMembers(cb, enumName, capitalNm, inputLookup);
+            jsonMembers(cb, enumName, capitalNm, inputLookup, f, v3);
         }
         if (withDb) {
             dbConverter(cb, enumName, type, capitalNm);
@@ -236,7 +253,10 @@ public class EnumBaseRules implements CodeRules {
         cb.end();
     }
 
-    private void jsonMembers(CodeStringBuilder cb, String enumName, String capitalNm, String inputLookup) {
+    private void jsonMembers(
+            CodeStringBuilder cb, String enumName, String capitalNm, String inputLookup, FieldSpec f, boolean v3) {
+        // A code that is no text is written and read as Jackson does its type: 100, not "100".
+        boolean text = !v3 || f.isStringType();
         cb.line("");
         cb.line("public static class CustomSerializer extends JsonSerializer<%s>", enumName);
         cb.block();
@@ -244,7 +264,8 @@ public class EnumBaseRules implements CodeRules {
         cb.line("public void serialize(%s value, JsonGenerator gen, SerializerProvider serializers) throws IOException",
                 enumName);
         cb.block();
-        cb.line("gen.writeString(value.get%s());", capitalNm);
+        if (text) cb.line("gen.writeString(value.get%s());", capitalNm);
+        else cb.line("serializers.defaultSerializeValue(value.get%s(), gen);", capitalNm);
         cb.end();
         cb.end();
 
@@ -255,11 +276,12 @@ public class EnumBaseRules implements CodeRules {
         cb.line("public %s deserialize(JsonParser p, DeserializationContext ctxt) throws IOException, JsonProcessingException",
                 enumName);
         cb.block();
-        cb.line("return %s.from%s(p.getText());", enumName, inputLookup);
+        if (text) cb.line("return %s.from%s(p.getText());", enumName, inputLookup);
+        else cb.line("return %s.from%s(ctxt.readValue(p, %s.class));", enumName, inputLookup, f.typeName());
         cb.end();
         cb.end();
 
-        propertyEditor(cb, enumName, inputLookup);
+        propertyEditor(cb, enumName, inputLookup, f, v3);
     }
 
     /** What the enum is written as in JSON, for Jackson 2 and 3 alike. */
@@ -273,7 +295,9 @@ public class EnumBaseRules implements CodeRules {
     }
 
     /** Binds a request parameter or path variable written as the field's value. */
-    private void propertyEditor(CodeStringBuilder cb, String enumName, String capitalNm) {
+    private void propertyEditor(CodeStringBuilder cb, String enumName, String capitalNm, FieldSpec f, boolean v3) {
+        String value = v3 ? EnumValues.parsed(f, "txt") : "txt";
+        if (value == null) return;
         cb.line("");
         cb.line("public static class PropertyEditor extends java.beans.PropertyEditorSupport");
         cb.block();
@@ -281,7 +305,7 @@ public class EnumBaseRules implements CodeRules {
         cb.line("public void setAsText(String txt) throws IllegalArgumentException");
         cb.block();
         cb.line("if(txt!=null && !txt.isEmpty())");
-        cb.line("  setValue(%s.from%s(txt));", enumName, capitalNm);
+        cb.line("  setValue(%s.from%s(%s));", enumName, capitalNm, value);
         cb.end();
         cb.end();
     }

@@ -1089,8 +1089,8 @@ enumeration:
 ### Meta annotations
 | Annotation | Description |
 |-----------|------|
-| `@db(field)` | The field used when saving to the DB |
-| `@json(field)` | The field used for JSON serialization. JSON input that sends the constant's name too: `enumInputByName` (3.0 code, `elasticore-env-guide.md` 6-8) |
+| `@db(field)` | The field used when saving to the DB: a text, a number (`int`, `long`, `decimal(9,4)`) or a `boolean`. Over JPA the column has that type; over MyBatis it is a text, sorted as one. A `decimal` without digits has two behind the point: where a code has more digits than its field, the build takes the type every code fits and names it: write that one. Each constant has a code of its own: a row of the second of two with one code is read as the first, which the build warns of |
+| `@json(field)` | The field used for JSON serialization, a number as a number (`20`). JSON input that sends the constant's name too: `enumInputByName` (3.0 code, `elasticore-env-guide.md` 6-8) |
 
 ### Field annotations
 | Annotation | Description |
@@ -1188,6 +1188,10 @@ repository:
         pageable: false       # true adds Pageable as the last parameter
 ```
 
+> **One value a row**: a native query answers a value in the DSL's words, alone or in a list: `return: List<date>`, `List<money>`, `text`. For a
+> `CLOB` column write `text` or `clob`: `string` reads a `VARCHAR`. Over JPA in Java the build writes the query as `<id>Values` and the method over it,
+> which makes the declared type of what the driver answers. In Kotlin over JPA a list of `date`, `time`, `datetime` or `text` of a `CLOB` fails when it is called: write JPQL.
+>
 > **Paging**: `pageable: true` adds the `Pageable`, with `nativeQuery: true` as well, and so does `return: Page<...>` or `Slice<...>` alone.
 > Over a native `Page` the build writes the `countQuery` too, also for a query with `WITH`, `UNION`, `DISTINCT` or a subquery. A native query
 > sorts by **column** (`Sort.by("on_hand")`), JPQL by property. Leave `LIMIT`, `OFFSET`, `FETCH` and `TOP` out of a paged query: the page writes its own

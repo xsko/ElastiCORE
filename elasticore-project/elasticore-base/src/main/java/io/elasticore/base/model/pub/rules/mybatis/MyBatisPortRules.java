@@ -102,11 +102,11 @@ public class MyBatisPortRules implements CodeRules {
         for (String[] param : op.params()) {
             if (!paging(param)) params.add(param);
         }
-        if (params.size() == 1 && !PortSpec.Operation.isSimple(params.get(0))) {
+        if (params.size() == 1 && !value(p, PortSpec.Operation.typeOf(params.get(0)))) {
             String type = PortSpec.Operation.typeOf(params.get(0)).trim();
             if (o.kind == Kind.WRITE && (type.startsWith("List<") || type.startsWith("java.util.List<"))) {
                 String element = RepositoryBaseRules.typeArgument(type);
-                if (element != null && !PortSpec.Operation.isSimple(new String[]{element, "x"})) o.batch = true;
+                if (element != null && !value(p, element)) o.batch = true;
             }
             if (!type.startsWith("List<") && !type.startsWith("java.util.List<")) o.object = params.get(0);
             else if (o.batch) o.object = new String[]{RepositoryBaseRules.typeArgument(type), "row"};
@@ -133,6 +133,14 @@ public class MyBatisPortRules implements CodeRules {
     static boolean paging(String[] param) {
         String type = RuleText.simpleName(PortSpec.Operation.typeOf(param).trim());
         return "Pageable".equals(type) || "Sort".equals(type);
+    }
+
+    /** Whether a parameter is one value, bound by its own name - a number, a text, a date, an enumeration. */
+    private static boolean value(PortSpec p, String type) {
+        return PortSpec.Operation.isSimple(new String[] {type, "x"})
+                || p.enumeration(type) != null
+                || singleValue(type)
+                || "UUID".equals(RuleText.simpleName(type.trim()));
     }
 
     private static boolean singleValue(String type) {
@@ -409,12 +417,44 @@ public class MyBatisPortRules implements CodeRules {
             scanned = m.end();
             if (quoted) continue;
             sb.append(escape(line.substring(at, m.start())));
-            if (m.group(1) != null) sb.append("#{").append(expression(p, o, m.group(1))).append('}');
+            if (m.group(1) != null) sb.append(bind(p, o, m.group(1)));
             else sb.append("${").append(expression(p, o, m.group(2))).append('}');
             at = m.end();
         }
         sb.append(escape(line.substring(at)));
         return sb.toString();
+    }
+
+    /**
+     * A name of the SQL as MyBatis binds it: an enumeration through the handler that writes its code, and a list as
+     * the values of IN (:names) - none at all as NULL, which no row equals.
+     */
+    private static String bind(PortSpec p, Op o, String name) {
+        String expression = expression(p, o, name);
+        String type = null;
+        if (o.object != null) {
+            type = p.property(o.object[0], name);
+        } else {
+            for (String[] param : o.op.params()) if (param[1].equals(name)) type = PortSpec.Operation.typeOf(param);
+        }
+        if (type == null) return "#{" + expression + "}";
+        String t = type.trim();
+        String item = t.endsWith("[]") && !"byte[]".equals(t)
+                ? t.substring(0, t.length() - 2)
+                : t.matches("(java\\.util\\.)?(List|Set|Collection)<.*>") ? RepositoryBaseRules.typeArgument(t) : null;
+        if (item == null) return one(p, t, expression);
+        String some = t.endsWith("[]") ? expression + ".length > 0" : "!" + expression + ".isEmpty()";
+        return "<choose><when test=\"" + expression + " != null and " + escape(some) + "\"><foreach collection=\""
+                + expression + "\" item=\"v\" separator=\",\">" + one(p, item, "v")
+                + "</foreach></when><otherwise>NULL</otherwise></choose>";
+    }
+
+    private static String one(PortSpec p, String type, String expression) {
+        String enumeration = p.enumeration(type);
+        if (enumeration == null) return "#{" + expression + "}";
+        // As every column of an enumeration here: a text, which the handler makes of any code.
+        return "#{" + expression + ",javaType=" + enumeration + ",typeHandler=" + MyBatisSql.ENUM_HANDLER
+                + ",jdbcType=VARCHAR}";
     }
 
     /** What a name of the SQL reads: the parameter of that name, or the one object's property of that name. */

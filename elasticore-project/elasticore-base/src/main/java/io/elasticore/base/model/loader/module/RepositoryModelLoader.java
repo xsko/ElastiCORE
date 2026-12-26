@@ -154,7 +154,8 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
         boolean isNativeQuery = mapWrapper.getBoolean("nativeQuery", isDefaultNativeQuery);
         boolean pageable = mapWrapper.getBoolean("pageable", false);
         String query = mapWrapper.getString("query");
-        String returnType = mapWrapper.getString("return");
+        String declared = mapWrapper.getString("return");
+        String returnType = resultType(declared);
 
         boolean isReturnTypeSet = true;
         if(returnType==null) {
@@ -210,9 +211,8 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
             requestType = paramsObj.toString();
         }
 
-
         return Method.builder()
-                .identity(BaseComponentIdentity.create(ComponentType.METHOD,ctx.getDomainId(),id))
+                .identity(BaseComponentIdentity.create(ComponentType.METHOD, ctx.getDomainId(), id))
                 .name(methodName)
                 .query(query)
                 .inputType(requestType)
@@ -220,6 +220,7 @@ public class RepositoryModelLoader extends AbstractModelLoader implements Consta
                 .params(fieldItems)
                 .queryInfo(queryInfo)
                 .pageable(pageable)
+                .longText(isLongText(declared))
                 .build();
     }
 

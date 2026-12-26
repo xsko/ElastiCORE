@@ -1,0 +1,83 @@
+enumeration:
+  Speed:
+    meta: enum @db(code) @json(code) -- a code of each type, the first a whole number
+    fields:
+      code: int
+      name: string(20)
+    enum:
+      SLOW: 10,Slow
+      FAST: 20,Fast
+
+  Reach:
+    meta: enum @db(code) @json(code) -- one no int holds
+    fields:
+      code: long
+      name: string(20)
+    enum:
+      NEAR: 4,Near
+      FAR:  3000000000,Far
+
+  Share:
+    meta: enum @db(code) @json(code) -- a decimal, with more digits than two behind the point
+    fields:
+      code: decimal(9,4)
+      name: string(20)
+    enum:
+      HALF: 0.5,Half
+      BIT:  0.0125,Bit
+
+  Lane:
+    meta: enum @db(code) @json(code) -- a boolean
+    fields:
+      code: boolean
+      name: string(20)
+    enum:
+      WIDE:   true,Wide
+      NARROW: false,Narrow
+
+  Zone:
+    meta: enum @json(code) -- a code the JSON has and the column does not
+    fields:
+      code: string(2)
+      name: string(20)
+    enum:
+      NORTH: NO,North
+      SOUTH: SO,South
+
+entity:
+  Voyage:
+    meta: entity @root @editable @expose(20) -- an enumeration by a code of each type
+    fields:
+      voyageId: long @id @sequence
+      name:    string(50)!
+      speed:   Speed @search(eq)
+      reach:   Reach @search(eq)
+      share:   Share @search(eq)
+      lane:    Lane @search(eq)
+      zone:    Zone @search(eq)
+
+  Toll:
+    meta: entity @root @editable @expose(20) -- keyed by a number code
+    fields:
+      speed: Speed @id
+      label: string(50)
+
+  Fare:
+    meta: entity @root @editable @expose(20) -- names such a row, and has members keyed by a decimal code
+    fields:
+      fareId: long @id @sequence
+      toll:   Toll @ManyToOne @s(eq)
+      cuts:   List<FareCut> @OneToMany(mappedBy="fare") @dtype(List<FareCutDTO>)
+
+  FareCut:
+    meta: entity @aggregate(Fare) @dto
+    fields:
+      share: Share @id
+      fare:  Fare @ManyToOne
+      motif: string(50)
+
+  Gate:
+    meta: entity @root @editable @expose(20) -- keyed by a boolean code
+    fields:
+      lane:  Lane @id
+      label: string(50)

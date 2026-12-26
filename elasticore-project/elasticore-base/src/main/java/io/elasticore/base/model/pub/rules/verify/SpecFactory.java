@@ -1615,6 +1615,10 @@ public final class SpecFactory {
             op.sql(m.getQuery());
         }
         spec.mode(String.valueOf(model.getConfig("mode", "jpa")));
+        for (io.elasticore.base.model.pub.rules.PortSpec.Operation op : spec.operations()) {
+            for (String[] param : op.params())
+                teachBound(spec, io.elasticore.base.model.pub.rules.PortSpec.Operation.typeOf(param));
+        }
 
         // A port the Spring client cannot send as the runtime does stays on the runtime.
         if (spec.springHttp()) {
@@ -1644,6 +1648,53 @@ public final class SpecFactory {
             spec.pkg("enumeration", model.getNamespace("enumeration"));
         }
         return spec;
+    }
+
+    /**
+     * What the SQL of a port may bind of a parameter's type: an enumeration by its code, and the enumerations and lists
+     * the object holds. A MyBatis mapper sees a name in the SQL and must say how its value is bound.
+     */
+    private static void teachBound(io.elasticore.base.model.pub.rules.PortSpec spec, String typeName) {
+        String type = coreType(typeName);
+        io.elasticore.base.ECoreModelContext all = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        if (all == null || type == null || teachEnumeration(spec, all, type)) return;
+        java.util.Collection<Field> fields = null;
+        io.elasticore.base.model.dto.DataTransfer dto =
+                all.findModelComponent(type, io.elasticore.base.model.dto.DataTransfer.class);
+        Entity entity = dto == null ? all.findModelComponent(type, Entity.class) : null;
+        if (dto != null) fields = dto.getAllFieldListMap().getList();
+        else if (entity != null) fields = entity.getAllFieldListMap().getList();
+        if (fields == null) return;
+        for (Field f : fields) {
+            if (f.getTypeInfo() == null) continue;
+            String core = f.getTypeInfo().getCoreItemType();
+            boolean enumeration = teachEnumeration(spec, all, core);
+            if (enumeration || f.getTypeInfo().isList()) {
+                spec.property(type, f.getName(), f.getTypeInfo().isList() ? "List<" + core + ">" : core);
+            }
+        }
+    }
+
+    private static boolean teachEnumeration(
+            io.elasticore.base.model.pub.rules.PortSpec spec, io.elasticore.base.ECoreModelContext all, String type) {
+        if (type == null) return false;
+        io.elasticore.base.model.enums.EnumModel found =
+                all.findModelComponent(type, io.elasticore.base.model.enums.EnumModel.class);
+        if (found == null) return false;
+        String pkg = io.elasticore.base.model.pub.rules.base.RuleText.componentPackage(type);
+        spec.enumeration(type, pkg == null || pkg.isEmpty() ? type : pkg + "." + type);
+        return true;
+    }
+
+    /** The element of a list, the type itself otherwise, without its package. */
+    private static String coreType(String typeName) {
+        if (typeName == null) return null;
+        String t = typeName.trim();
+        if (t.endsWith("[]")) t = t.substring(0, t.length() - 2).trim();
+        int open = t.indexOf('<');
+        if (open >= 0 && t.endsWith(">") && t.indexOf(',') < 0)
+            t = t.substring(open + 1, t.length() - 1).trim();
+        return t.substring(t.lastIndexOf('.') + 1);
     }
 
     /**
@@ -1819,6 +1870,10 @@ public final class SpecFactory {
                         && itemBase != io.elasticore.base.model.entity.BaseFieldType.UNKNOWN
                         && itemBase != io.elasticore.base.model.entity.BaseFieldType.LIST) {
                     itemType = itemBase.getWrapperClassName();
+                } else if ("decimal".equalsIgnoreCase(itemType)
+                        && io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) {
+                    // The DSL's other word for BigDecimal, as in the return type of a method.
+                    itemType = "java.math.BigDecimal";
                 }
                 type = String.format("List<%s>", itemType);
             }
@@ -2582,6 +2637,35 @@ public final class SpecFactory {
         if (member != null && member.getMetaInfo().hasMetaAnnotation("aggregate")) return holder;
         Entity root = model.getEntityModels().findByName(holder);
         return root != null && root.getMetaInfo().hasMetaAnnotation("root") ? holder : null;
+    }
+
+    /**
+     * A decimal code with more digits than its field says (EnumValues.room): the field takes the type every constant
+     * fits, and the build says which to write. Done here, before any output is written, so the entity, the DDL, the
+     * mapper, schema.yml and the semantic model read one type, as if the DSL had it.
+     *
+     * @param said whether another run of the same build has said it
+     */
+    static void prepareEnumCodes(ECoreModel model, boolean said) {
+        if (model.getEnumModels() == null) return;
+        ModelComponentItems<io.elasticore.base.model.enums.EnumModel> all =
+                model.getEnumModels().getItems();
+        io.elasticore.base.model.pub.rules.RulesConfig.Persistence store =
+                io.elasticore.base.model.pub.rules.RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa"));
+        for (int i = 0; i < all.size(); i++) {
+            io.elasticore.base.model.pub.rules.EnumSpec spec = fromEnum(all.get(i), model);
+            io.elasticore.base.model.pub.rules.EnumValues.Room room =
+                    io.elasticore.base.model.pub.rules.EnumValues.room(model.getInternalDomainName(), spec, store);
+            if (room != null)
+                all.get(i).getFieldItems().findByName(spec.dbFieldName()).takeType(room.type);
+            if (said) continue;
+            for (String s : io.elasticore.base.model.pub.rules.EnumValues.uncounted(
+                    model.getInternalDomainName(), fromEnum(all.get(i), model), store))
+                io.elasticore.base.model.pub.rules.SourceCode.dslNoticeOnce(s);
+            if (room == null) continue;
+            if (room.kept) io.elasticore.base.model.pub.rules.SourceCode.dslNoticeOnce(room.said);
+            else io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(room.said);
+        }
     }
 
     /**
@@ -4337,6 +4421,7 @@ public final class SpecFactory {
                     Field enumField = em.getFieldItems().findByName(dbFieldNm);
                     if (enumField != null) {
                         length = enumField.getAnnotationValue("length");
+                        spec.enumCode(enumName, enumField);
                     }
                 }
             }

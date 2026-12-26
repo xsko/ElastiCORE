@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.mongo;
 
+import io.elasticore.springboot3.entity.EnumCodes;
 import jakarta.persistence.AttributeConverter;
 import org.springframework.data.mongodb.core.convert.MongoConversionContext;
 import org.springframework.data.mongodb.core.convert.MongoValueConverter;
@@ -61,6 +62,11 @@ public class AttributeValueConverter implements MongoValueConverter<Object, Obje
         if (value == null || type.isInstance(value)) return value;
         // A BigDecimal column value (Money's) is kept as Decimal128, and read back as one.
         if (value instanceof org.bson.types.Decimal128) value = ((org.bson.types.Decimal128) value).bigDecimalValue();
+        // A number in the width of the code: a document another program wrote may have an int for a long.
+        if (type.isEnum()) {
+            Object constant = EnumCodes.constant(type, value);
+            if (constant != null) return constant;
+        }
         return converterOf(type).convertToEntityAttribute(value);
     }
 

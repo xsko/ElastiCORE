@@ -562,7 +562,7 @@ public class EnumKeyUpgradeTest {
                 "  Share:",
                 "    meta: enum @db(code)",
                 "    fields:",
-                "      code: decimal(5,2)",
+                "      code: %s",
                 "      label: string(20)",
                 "    enum:",
                 "      HALF: new java.math.BigDecimal(\"1.50\"), Half",
@@ -576,8 +576,12 @@ public class EnumKeyUpgradeTest {
                 "      WIDE: true, Wide",
                 "      NARROW: false, Narrow",
                 "");
-        for (String language : new String[] {"java", "kotlin"}) {
-            try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", model)) {
+        // The field of the second says fewer digits than 2.25 has.
+        for (String[] of :
+                new String[][] {{"java", "decimal(5,2)"}, {"java", "decimal(9,1)"}, {"kotlin", "decimal(9,1)"}}) {
+            String language = of[0];
+            try (GeneratedProject p =
+                    GeneratedProject.ok("layered", language, "jpa", "", String.format(model, of[1]))) {
                 p.again("elasticore.ddl.databases=h2");
                 asBefore(p, 2);
                 String log = p.again("elasticore.ddl.databases=h2").log;

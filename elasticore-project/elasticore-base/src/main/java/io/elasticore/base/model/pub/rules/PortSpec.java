@@ -164,6 +164,36 @@ public final class PortSpec {
         return mode;
     }
 
+    /** The enumerations a statement of the port may bind: simple name -> class. */
+    private final Map<String, String> enumerations = new java.util.LinkedHashMap<String, String>();
+
+    public PortSpec enumeration(String typeName, String className) {
+        enumerations.put(typeName, className);
+        return this;
+    }
+
+    /** The class of an enumeration, by its simple name; null for another type. */
+    public String enumeration(String typeName) {
+        return typeName == null ? null : enumerations.get(simple(typeName));
+    }
+
+    /** The types of what an object a method takes holds, for the ones a statement binds in a way of their own. */
+    private final Map<String, String> properties = new java.util.LinkedHashMap<String, String>();
+
+    public PortSpec property(String owner, String name, String typeName) {
+        properties.put(owner + "." + name, typeName);
+        return this;
+    }
+
+    public String property(String owner, String name) {
+        return owner == null ? null : properties.get(simple(owner) + "." + name);
+    }
+
+    private static String simple(String typeName) {
+        String t = typeName.trim();
+        return t.substring(t.lastIndexOf('.') + 1);
+    }
+
     public PortSpec(String name, String domainId) {
         this.name = name;
         this.domainId = domainId;

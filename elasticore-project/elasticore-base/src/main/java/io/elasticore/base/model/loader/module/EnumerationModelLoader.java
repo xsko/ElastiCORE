@@ -71,7 +71,7 @@ public class EnumerationModelLoader extends AbstractModelLoader implements Const
         Items<EnumConstant> enumItems = null;
         if (enumMap != null) {
             int fieldCount = (fieldItems != null) ? fieldItems.getItemList().size() : 0;
-            enumItems = parseEnum(ctx, enumMap, fieldCount);
+            enumItems = parseEnum(ctx, wholeCalls(enumMap, fieldItems), fieldCount);
         }
 
         // DSL validation: check enum constant values against field definitions
@@ -135,6 +135,49 @@ public class EnumerationModelLoader extends AbstractModelLoader implements Const
         }
     }
 
+    /** Stands for a comma inside a call while the line is taken apart: no line has it. */
+    private static final char COMMA_OF_A_CALL = '\uE000';
+
+    /**
+     * The lines with the commas of a call kept out of the way: BigDecimal.valueOf(125, 4) is one value of a field that is
+     * no text. For the 3.0 rule engine; the 2.x generator reads the lines as it always did.
+     */
+    private static Map<String, String> wholeCalls(Map<String, Object> lines, Items<Field> fieldItems) {
+        Map<String, String> out = new LinkedHashMap<>();
+        List<Field> fields = fieldItems == null ? Collections.<Field>emptyList() : fieldItems.getItemList();
+        lines.forEach((name, line) -> out.put(
+                name,
+                line == null || !io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()
+                        ? (String) line
+                        : wholeCalls((String) line, fields)));
+        return out;
+    }
+
+    private static String wholeCalls(String line, List<Field> fields) {
+        StringBuilder out = new StringBuilder(line);
+        int field = 0;
+        int open = 0;
+        int start = 0;
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            // A quote holds a text where a value begins with it, as in the pattern below.
+            if (c == '\'' && (quoted || i == start)) quoted = !quoted;
+            if (quoted) continue;
+            boolean call =
+                    field < fields.size() && !fields.get(field).getTypeInfo().isStringType();
+            if (call && c == '(') open++;
+            if (call && c == ')' && open > 0) open--;
+            if (c != ',') continue;
+            if (open == 0) {
+                field++;
+                start = i + 1;
+            }
+            if (open > 0 && line.indexOf(')', i) > 0) out.setCharAt(i, COMMA_OF_A_CALL);
+        }
+        return out.toString();
+    }
+
     protected Items<EnumConstant> parseEnum(ModelLoaderContext ctx,Map<String, String> fieldInfo, int fieldCount) {
         Items<EnumConstant> enumConstantItems = Items.create(EnumConstant.class);
 
@@ -171,7 +214,7 @@ public class EnumerationModelLoader extends AbstractModelLoader implements Const
 
         // Add matched groups from regex to list
         while (matcher.find()) {
-            results.add(matcher.group().trim());
+            results.add(matcher.group().trim().replace(COMMA_OF_A_CALL, ','));
         }
 
         String[] items = results.toArray(new String[0]);

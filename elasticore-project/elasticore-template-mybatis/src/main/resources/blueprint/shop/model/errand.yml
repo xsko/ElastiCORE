@@ -1,0 +1,50 @@
+enumeration:
+  Urgency:
+    meta: enum @db(code) @json(code) -- a code that is a number, kept as text
+    fields:
+      code: int
+      name: string(20)
+    enum:
+      LOW:  10,Low
+      HIGH: 20,High
+
+entity:
+  Errand:
+    meta: entity @root @editable @expose(20) -- has such an enumeration
+    fields:
+      errandId: long @id @sequence
+      name:     string(50)! @search(eq)
+      urgency:  Urgency @search(eq)
+
+port:
+  ErrandDb:
+    meta: dbms
+    methods:
+      namesOf:
+        params:
+          urgency: Urgency
+          name: string
+        return: List<string>
+        query: SELECT name FROM errand WHERE urgency = :urgency AND name = :name
+      namesIn:
+        params:
+          urgencies: list<Urgency>
+        return: List<string>
+        query: SELECT name FROM errand WHERE urgency IN (:urgencies)
+      updateUrgency:
+        params:
+          name: string
+          urgency: Urgency
+        return: int
+        query: UPDATE errand SET urgency = :urgency WHERE name = :name
+      insertOwn:
+        params:
+          id: long
+          urgency: Urgency
+        return: int
+        query: INSERT INTO own_errand (id, urgency) VALUES (:id, :urgency)
+      ownOf:
+        params:
+          urgency: Urgency
+        return: List<long>
+        query: SELECT id FROM own_errand WHERE urgency = :urgency

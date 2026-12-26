@@ -78,6 +78,13 @@ public final class PortRows {
         return (O) SqlPortGateway.convertValue(value, type);
     }
 
+    /** Values as {@link #value} answers each: what a generated repository's native query reads, as the declared type. */
+    public static <O> List<O> values(java.util.Collection<?> read, Class<O> type) {
+        List<O> out = new ArrayList<O>(read.size());
+        for (Object one : read) out.add(value(one, type));
+        return out;
+    }
+
     /**
      * Whether a conditional line of the port's SQL is kept (/* if:name *&#47;):
      * the value is there, and a text is not empty.

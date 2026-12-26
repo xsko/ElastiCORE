@@ -5,6 +5,7 @@ import io.elasticore.base.model.ModelComponentItems;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.EnumSpec;
+import io.elasticore.base.model.pub.rules.EnumValues;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.AccessExpression;
@@ -1753,8 +1754,9 @@ final class ContractTestSource {
                 return null;
             }
             if (targetDto.isKnownEnum(type) || target.isKnownEnum(type)) {
-                String v = enumValue(targetDto.isKnownEnum(type) ? targetDto : target, type, null);
-                return v == null ? null : lang.string(v);
+                EntitySpec owner = targetDto.isKnownEnum(type) ? targetDto : target;
+                String v = enumValue(owner, type, null);
+                return v == null ? null : codeIsNoText(owner, type) ? EnumValues.bare(v) : lang.string(v);
             }
             if (targetDto.isEmbeddableType(type) || target.isEmbeddableType(type)) {
                 EntitySpec value = entity(type);
@@ -4265,6 +4267,13 @@ final class ContractTestSource {
     }
 
     // ---- enums and time --------------------------------------------------------------
+
+    /** Whether the JSON has a number or a boolean for the enumeration's constants. */
+    private static boolean codeIsNoText(EntitySpec owner, String type) {
+        EnumSpec spec = owner.enumSpec(type);
+        if (spec == null || spec.constants().isEmpty()) return false;
+        return !(EnumValues.wire(spec, spec.constants().get(0)) instanceof String);
+    }
 
     /** The JSON value of an enum constant (the first one when none is named): its @json field's, or its name. */
     private static String enumValue(EntitySpec owner, String type, String constant) {

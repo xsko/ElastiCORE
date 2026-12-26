@@ -1089,8 +1089,8 @@ enumeration:
 ### Meta 어노테이션
 | 어노테이션 | 설명 |
 |-----------|------|
-| `@db(field)` | DB 저장시 사용할 필드 |
-| `@json(field)` | JSON 직렬화시 사용할 필드. 상수 이름으로 보내는 JSON 입력도 받으려면: `enumInputByName` (3.0 코드, `elasticore-env-guide.md` 6-8) |
+| `@db(field)` | DB 저장시 사용할 필드: 문자열, 숫자(`int`, `long`, `decimal(9,4)`), `boolean`. JPA 는 컬럼도 그 타입이고, MyBatis 는 문자열 컬럼이며 문자열로 정렬됩니다. 자릿수 없는 `decimal` 은 소수점 아래 두 자리입니다. 코드가 필드보다 길면 빌드는 모든 코드가 들어가는 타입으로 만들고, 그 타입을 알려 줍니다. DSL 에 그 타입을 쓰세요. 코드는 상수마다 달라야 합니다: 두 상수의 코드가 같으면 둘째로 저장한 행도 첫째로 읽히며, 빌드가 경고합니다 |
+| `@json(field)` | JSON 직렬화시 사용할 필드. 숫자는 숫자로 나갑니다(`20`). 상수 이름으로 보내는 JSON 입력도 받으려면: `enumInputByName` (3.0 코드, `elasticore-env-guide.md` 6-8) |
 
 ### 필드 어노테이션
 | 어노테이션 | 설명 |
@@ -1188,6 +1188,10 @@ repository:
         pageable: false       # true 면 마지막 파라미터로 Pageable 추가
 ```
 
+> **한 행에 값 하나**: 네이티브 쿼리의 결과를 DSL 의 타입 이름으로 적습니다. 하나든 목록이든 같습니다: `return: List<date>`, `List<money>`, `text`.
+> `CLOB` 컬럼은 `text` 나 `clob` 으로 적습니다. `string` 은 `VARCHAR` 를 읽습니다. Java 의 JPA 에서는 빌드가 쿼리를 `<id>Values` 로 쓰고, 그 값을 선언한 타입으로
+> 바꾸는 메서드를 함께 씁니다. Kotlin 의 JPA 에서는 `date`, `time`, `datetime`, `CLOB` 의 `text` 목록이 호출할 때 실패합니다: JPQL 로 적습니다.
+>
 > **페이징**: `pageable: true` 는 `nativeQuery: true` 와 함께 써도 `Pageable` 을 추가합니다. `return: Page<...>` 나 `Slice<...>` 만 적어도 같습니다.
 > 네이티브 쿼리가 `Page` 를 답하면 빌드가 `countQuery` 도 씁니다. `WITH`, `UNION`, `DISTINCT`, 서브쿼리가 있어도 됩니다. 정렬은 네이티브
 > 쿼리에서 **컬럼** 이름으로(`Sort.by("on_hand")`), JPQL 에서 속성 이름으로 합니다. 페이징하는 쿼리에는 `LIMIT`, `OFFSET`, `FETCH`, `TOP` 을 쓰지 않습니다.

@@ -1,0 +1,27 @@
+enumeration:
+  Dose:
+    meta: enum @db(code) @json(code) -- a decimal without digits is one of two, and a code has four
+    fields:
+      code: decimal
+      name: string(20)
+    enum:
+      DROP:  0.0125,Drop
+      SPOON: 5,Spoon
+
+  Barrel:
+    meta: enum @db(code) @json(code) -- a field with room for neither code
+    fields:
+      code: decimal(5,1)
+      name: string(20)
+    enum:
+      SMALL: 0.25,Small
+      LARGE: 123456,Large
+
+entity:
+  Potion:
+    meta: entity @root @editable @expose(20) -- kept by such codes
+    fields:
+      potionId: long @id @sequence
+      name:     string(50)!
+      dose:     Dose @search(eq)
+      barrel:   Barrel @search(eq)

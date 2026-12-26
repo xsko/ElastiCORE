@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.lang.typescript;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EnumSpec;
+import io.elasticore.base.model.pub.rules.EnumValues;
 import io.elasticore.base.model.pub.rules.FieldFacts;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Lines;
@@ -40,12 +41,51 @@ public class TypeScriptEnumRules implements CodeRules {
         // What the server sends for each constant (FieldFacts.enumWireValue).
         StringList constants = StringList.create(NEXT);
         for (EnumSpec.Constant c : e.constants()) {
-            constants.add(String.format("%s: %s", c.name(), RuleText.quote(FieldFacts.enumWireValue(e, c))));
+            constants.add(String.format("%s: %s", c.name(), wire(e, c)));
         }
 
         ctx(e).var("className", e.getName())
                 .var("enumConstant", constants.toString())
                 .var("extraLine", lookup(e));
+    }
+
+    /** The value the server sends for a constant: a number as a number, a text between quotes. */
+    private static String wire(EnumSpec e, EnumSpec.Constant c) {
+        Object value = EnumValues.wire(e, c);
+        return value instanceof String ? RuleText.quote((String) value) : literal(value);
+    }
+
+    /** What xxxOf takes: the type of the value the server sends. */
+    private static String wireType(EnumSpec e) {
+        boolean number = false;
+        boolean text = false;
+        boolean bool = false;
+        for (EnumSpec.Constant c : e.constants()) {
+            Object value = EnumValues.wire(e, c);
+            number |= value instanceof BigDecimal;
+            bool |= value instanceof Boolean;
+            text |= value instanceof String;
+        }
+        StringList types = StringList.create(" | ");
+        if (text || !(number || bool)) types.add("string");
+        if (number) types.add("number");
+        if (bool) types.add("boolean");
+        return types.toString();
+    }
+
+    /** Whether a value of the enumeration is no key of an object: true and false are written as texts there. */
+    private static boolean booleans(EnumSpec e) {
+        return wireType(e).contains("boolean");
+    }
+
+    /** The key of a constant's entry in a record by value. */
+    private static String key(EnumSpec e, EnumSpec.Constant c) {
+        return booleans(e) ? wire(e, c) : "[" + e.getName() + "." + c.name() + "]";
+    }
+
+    /** The type of the keys of a record by value. */
+    private static String keys(EnumSpec e) {
+        return booleans(e) ? "`${" + e.getName() + "}`" : e.getName();
     }
 
     /**
@@ -57,8 +97,10 @@ public class TypeScriptEnumRules implements CodeRules {
         CodeStringBuilder cb = new CodeStringBuilder("{", "}");
 
         cb.line("/** The constant a wire value stands for, or undefined. */");
-        cb.line("export function %sOf(value: string | null | undefined): %s | undefined",
-                uncapital(name), name).block();
+        cb.line(
+                        "export function %sOf(value: %s | null | undefined): %s | undefined",
+                        uncapital(name), wireType(e), name)
+                .block();
         cb.line("if (value == null) return undefined;");
         if (e.readsInputByName()) {
             // env.yml enumInputByName: the server reads the constant's name too, and so does this.
@@ -104,15 +146,14 @@ public class TypeScriptEnumRules implements CodeRules {
         StringBuilder out = new StringBuilder();
         out.append(String.format("%n%n/** The enumeration's other columns, by value. */%n"));
         out.append(String.format(
-                "export const %sColumns: Record<%s, { %s }> = {%n", e.getName(), e.getName(), type.toString()));
+                "export const %sColumns: Record<%s, { %s }> = {%n", e.getName(), keys(e), type.toString()));
         for (int r = 0; r < rows.size(); r++) {
             StringList values = StringList.create(", ");
             for (int i = 0; i < columns.size(); i++) {
                 values.add(String.format(
                         "%s: %s", columns.get(i).name(), literal(rows.get(r).get(i))));
             }
-            out.append(String.format(
-                    "    [%s.%s]: { %s },%n", e.getName(), e.constants().get(r).name(), values.toString()));
+            out.append(String.format("    %s: { %s },%n", key(e, e.constants().get(r)), values.toString()));
         }
         out.append("};");
         return out.toString();
@@ -162,10 +203,9 @@ public class TypeScriptEnumRules implements CodeRules {
     private String labels(EnumSpec e) {
         StringBuilder out = new StringBuilder();
         out.append("/** What a screen shows for each value. */\n");
-        out.append(String.format("export const %sLabel: Record<%s, string> = {%n", e.getName(), e.getName()));
+        out.append(String.format("export const %sLabel: Record<%s, string> = {%n", e.getName(), keys(e)));
         for (EnumSpec.Constant c : e.constants()) {
-            out.append(String.format(
-                    "    [%s.%s]: %s,%n", e.getName(), c.name(), RuleText.quote(FieldFacts.enumLabel(e, c))));
+            out.append(String.format("    %s: %s,%n", key(e, c), RuleText.quote(FieldFacts.enumLabel(e, c))));
         }
         out.append("};");
         translations(e, out);
@@ -181,12 +221,11 @@ public class TypeScriptEnumRules implements CodeRules {
         if (e.labelTranslations().isEmpty()) return;
         out.append(String.format(
                 "%n%n/** What a screen shows for each value in other languages: language -> label. */%n"));
-        out.append(String.format(
-                "export const %sLabels: Record<%s, Record<string, string>> = {%n", e.getName(), e.getName()));
+        out.append(
+                String.format("export const %sLabels: Record<%s, Record<string, string>> = {%n", e.getName(), keys(e)));
         for (EnumSpec.Constant c : e.constants()) {
             out.append(String.format(
-                    "    [%s.%s]: %s,%n",
-                    e.getName(), c.name(), TypeScriptDtoFileRules.languages(FieldFacts.enumLabels(e, c))));
+                    "    %s: %s,%n", key(e, c), TypeScriptDtoFileRules.languages(FieldFacts.enumLabels(e, c))));
         }
         out.append("};");
     }

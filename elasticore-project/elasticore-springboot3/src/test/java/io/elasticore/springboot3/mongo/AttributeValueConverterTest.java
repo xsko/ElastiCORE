@@ -57,6 +57,24 @@ class AttributeValueConverterTest {
         }
     }
 
+    /** One whose code is a number. */
+    enum Pace {
+        SLOW,
+        FAST;
+
+        public static class EntityConverter implements AttributeConverter<Pace, Integer> {
+            @Override
+            public Integer convertToDatabaseColumn(Pace attribute) {
+                return attribute == null ? null : attribute == SLOW ? 10 : 20;
+            }
+
+            @Override
+            public Pace convertToEntityAttribute(Integer dbData) {
+                return dbData == null ? null : dbData == 10 ? SLOW : FAST;
+            }
+        }
+    }
+
     /** A value type stored as text, as Money and Quantity are (JpaConverter). */
     static final class Amount {
         final int cents;
@@ -87,6 +105,14 @@ class AttributeValueConverterTest {
 
         @org.springframework.data.convert.ValueConverter(AttributeValueConverter.class)
         Status before;
+    }
+
+    static class Paced {
+        @org.springframework.data.annotation.Id
+        Pace pace;
+
+        @org.springframework.data.convert.ValueConverter(AttributeValueConverter.class)
+        Pace before;
     }
 
     /** The same with the converter on the key too. */
@@ -123,6 +149,23 @@ class AttributeValueConverterTest {
         Row read = mapping.read(Row.class, stored);
         assertSame(Status.NEW, read.status);
         assertSame(Status.PAID, read.before);
+
+        // The same where the code is a number: the key is the name, any other field the code.
+        Paced paced = new Paced();
+        paced.pace = Pace.FAST;
+        paced.before = Pace.SLOW;
+        Document numbered = new Document();
+        mapping.write(paced, numbered);
+        assertEquals("FAST", numbered.get("_id"));
+        assertEquals(10, numbered.get("before"));
+        assertEquals(
+                "FAST",
+                queries.getMappedObject(
+                                new Document("_id", Pace.FAST), context.getRequiredPersistentEntity(Paced.class))
+                        .get("_id"));
+        Paced back = mapping.read(Paced.class, numbered);
+        assertSame(Pace.FAST, back.pace);
+        assertSame(Pace.SLOW, back.before);
 
         Converted other = new Converted();
         other.status = Status.NEW;

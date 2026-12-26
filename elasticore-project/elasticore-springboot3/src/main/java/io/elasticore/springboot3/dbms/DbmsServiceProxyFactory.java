@@ -373,7 +373,10 @@ public class DbmsServiceProxyFactory {
             if (!(parameter.getParameterizedType() instanceof java.lang.reflect.ParameterizedType generic))
                 return false;
             Type[] args = generic.getActualTypeArguments();
-            return args.length == 1 && args[0] instanceof Class<?> item && isSimpleValueType(item);
+            if (args.length != 1) return false;
+            // Kotlin compiles a parameter of List<Status> to List<? extends Status>.
+            Type item = args[0] instanceof java.lang.reflect.WildcardType wild ? wild.getUpperBounds()[0] : args[0];
+            return item instanceof Class<?> itemType && isSimpleValueType(itemType);
         }
 
         /**

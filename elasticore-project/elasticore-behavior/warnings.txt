@@ -7,6 +7,8 @@
 # What the model is wrong in on purpose, or says for one combination alone.
 crew.yml: Hand.pin is not written from a DTO
 crew.yml: Hand.grade is not written from a DTO
+dose.yml: enum Barrel.SMALL: field 'code' value '0.25' has 2 digits behind the point, and the field keeps 1
+dose.yml: enum Dose.DROP: field 'code' value '0.0125' has 4 digits behind the point, and the field keeps 2
 hierarchy.yml: Drill: @table(
 hierarchy.yml: Hammer: @table(
 hierarchy.yml: Breaker: @table(

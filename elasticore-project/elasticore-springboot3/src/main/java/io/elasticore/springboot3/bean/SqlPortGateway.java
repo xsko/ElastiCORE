@@ -3,6 +3,9 @@ package io.elasticore.springboot3.bean;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import io.elasticore.springboot3.domain.Money;
+import io.elasticore.springboot3.domain.Quantity;
+import io.elasticore.springboot3.entity.EnumCodes;
 import io.elasticore.runtime.port.DbmsService;
 import io.elasticore.springboot3.dbms.DbmsSqlExecutor;
 import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
@@ -698,6 +701,9 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
                 || type == Character.class
                 || java.time.temporal.Temporal.class.isAssignableFrom(type)
                 || java.util.Date.class.isAssignableFrom(type)
+                || type == byte[].class
+                || type == Money.class
+                || type == Quantity.class
                 || type.isEnum();
     }
 
@@ -733,13 +739,23 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     }
 
     /**
-     * A column read as an enum, the reverse of how a condition writes one: a
-     * number is the ordinal; text is what the enum's fromCode(String) answers
-     * (the @db code, as the generated enums have it - in Kotlin on the
-     * companion), and otherwise the constant of that name.
+     * A column read as an enum, the reverse of how a condition writes one ({@link #bound}): its @db code, a text
+     * or a number. For an enum without one a number is the ordinal, and a text what its fromCode(String) answers
+     * (in Kotlin on the companion), or the constant of that name.
      */
     static Object toEnum(Object value, Class<?> enumType) {
         Object[] constants = enumType.getEnumConstants();
+        if (EnumCodes.has(enumType)) {
+            Object coded;
+            try {
+                coded = EnumCodes.constant(enumType, value);
+            } catch (IllegalArgumentException unknown) {
+                coded = null;
+            }
+            if (coded != null) return coded;
+            if (value instanceof Number && EnumCodes.numeric(enumType))
+                throw new IllegalArgumentException("No " + enumType.getName() + " has the code " + value);
+        }
         if (value instanceof Number num) {
             int ordinal = num.intValue();
             if (ordinal >= 0 && ordinal < constants.length) return constants[ordinal];
@@ -791,6 +807,22 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
             if (targetType == Byte.class || targetType == byte.class) return num.byteValue();
             if (targetType == java.math.BigDecimal.class) return new java.math.BigDecimal(num.toString());
             if (targetType == java.math.BigInteger.class) return new java.math.BigDecimal(num.toString()).toBigInteger();
+            if (targetType == Money.class) return Money.of(new java.math.BigDecimal(num.toString()));
+            if (targetType == Quantity.class) {
+                return Quantity.of(new java.math.BigDecimal(num.toString()).intValueExact());
+            }
+        }
+
+        // A long text or long bytes, which Hibernate answers as the driver's locator: its toString() is no text.
+        try {
+            if (value instanceof java.sql.Clob clob && targetType == String.class) {
+                return clob.getSubString(1, Math.toIntExact(clob.length()));
+            }
+            if (value instanceof java.sql.Blob blob && targetType == byte[].class) {
+                return blob.getBytes(1, Math.toIntExact(blob.length()));
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("Reading a long column failed", e);
         }
 
         // Boolean
@@ -811,7 +843,22 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
                 return timestamp.toLocalDateTime();
             } else if (targetType == java.time.Instant.class) {
                 return timestamp.toInstant();
+            } else if (targetType == java.time.LocalDate.class) {
+                // Oracle's DATE has a time of day.
+                return timestamp.toLocalDateTime().toLocalDate();
             }
+        }
+
+        // Hibernate 7 answers java.time where Hibernate 6 answers java.sql.
+        if (value instanceof java.time.LocalDateTime time) {
+            if (targetType == java.time.Instant.class) {
+                return time.atZone(java.time.ZoneId.systemDefault()).toInstant();
+            } else if (targetType == java.time.LocalDate.class) {
+                return time.toLocalDate();
+            }
+        }
+        if (value instanceof java.time.OffsetDateTime time && targetType == java.time.Instant.class) {
+            return time.toInstant();
         }
 
         // java.sql.Time -> LocalTime
@@ -897,6 +944,29 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
             values.put(paramName, value);
         }
         return values;
+    }
+
+    /**
+     * A value as a native statement binds it: a constant of an enum with a @db code as that code, which is what its
+     * column holds, and each of a list's or an array's. A driver or Hibernate given the constant binds its ordinal, so
+     * a condition found nothing and an update wrote 0 into a column of codes. JPQL takes the constant itself.
+     */
+    static Object bound(Object value) {
+        if (value instanceof Enum<?> constant) {
+            return EnumCodes.has(constant.getDeclaringClass()) ? EnumCodes.stored(constant) : value;
+        }
+        if (value instanceof java.util.Collection<?> all) {
+            if (all.stream().noneMatch(one -> one instanceof Enum<?>)) return value;
+            List<Object> out = new ArrayList<>(all.size());
+            for (Object one : all) out.add(bound(one));
+            return out;
+        }
+        if (value instanceof Enum<?>[] all) {
+            Object[] out = new Object[all.length];
+            for (int i = 0; i < all.length; i++) out[i] = bound(all[i]);
+            return out;
+        }
+        return value;
     }
 
     private static String getProjectRootDirectory() {

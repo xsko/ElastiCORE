@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.mybatis;
 
+import io.elasticore.springboot3.entity.EnumCodes;
 import jakarta.persistence.AttributeConverter;
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
@@ -62,13 +63,16 @@ public class ConvertedEnumTypeHandler<E extends Enum<E>> extends BaseTypeHandler
     }
 
     @Override
+    public void setParameter(PreparedStatement ps, int i, E parameter, JdbcType jdbcType) throws SQLException {
+        if (parameter == null) EnumCodes.bindNull(ps, i, columnType);
+        else super.setParameter(ps, i, parameter, jdbcType);
+    }
+
+    @Override
     public void setNonNullParameter(PreparedStatement ps, int i, E parameter, JdbcType jdbcType) throws SQLException {
         Object value = converter != null ? converter.convertToDatabaseColumn(parameter) : parameter.name();
-        if (value == null) {
-            ps.setNull(i, jdbcType != null ? jdbcType.TYPE_CODE : java.sql.Types.VARCHAR);
-        } else {
-            ps.setObject(i, value);
-        }
+        if (value == null) EnumCodes.bindNull(ps, i, columnType);
+        else EnumCodes.bind(ps, i, value);
     }
 
     @Override
@@ -91,18 +95,8 @@ public class ConvertedEnumTypeHandler<E extends Enum<E>> extends BaseTypeHandler
         if (raw == null) return null;
         if (columnType.isInstance(raw)) return raw;
         if (columnType == String.class) return String.valueOf(raw).trim();
-        if (raw instanceof Number) {
-            Number n = (Number) raw;
-            if (columnType == Integer.class) return n.intValue();
-            if (columnType == Long.class) return n.longValue();
-            if (columnType == Short.class) return n.shortValue();
-        }
-        if (raw instanceof String) {
-            String s = ((String) raw).trim();
-            if (columnType == Integer.class) return Integer.valueOf(s);
-            if (columnType == Long.class) return Long.valueOf(s);
-            if (columnType == Short.class) return Short.valueOf(s);
-        }
+        Object code = EnumCodes.as(raw, columnType);
+        if (code != null) return code;
         return raw;
     }
 

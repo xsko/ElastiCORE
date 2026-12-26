@@ -281,7 +281,8 @@ public final class SchemaCatalog {
             List<Object> options = new ArrayList<Object>();
             for (EnumSpec.Constant c : type.constants()) {
                 Map<String, Object> o = new LinkedHashMap<String, Object>();
-                o.put("value", FieldFacts.enumWireValue(type, c));
+                Object value = EnumValues.wire(type, c);
+                o.put("value", value instanceof java.math.BigDecimal ? JsonNumber.of(value.toString()) : value);
                 o.put("name", c.name());
                 o.put("label", FieldFacts.enumLabel(type, c));
                 o.put("labels", FieldFacts.enumLabels(type, c));
