@@ -4,9 +4,10 @@
 - What happened: the generated code names some classes in full, `io.elasticore.springboot3.validation.Label.of(...)`. Where a variable called `io` is in reach, Java reads that as a member of the variable, and the class does not compile
   (`cannot find symbol`). A key `io: long @id` stopped the service of its entity (its methods take the key as a parameter) and, under ddd and hexagonal, the entity's class; a field `java` stopped its search DTO
   (`java.util.Collections.unmodifiableSet`), a field `lombok` the entity's class (`lombok.AccessLevel.NONE`). The build of the generator ended with 0.
-- Now a file that has such a variable imports the class instead: `import io.elasticore.springboot3.validation.Label;` and `Label.of(...)`. The field, its getter, the JSON, the path and the column keep the model's name. It holds for any name
-  and any package, the project's own among them (`org` in `org.acme.shop`), wherever the field stands: a key, a value, a state, a reference, a member, a value object, a DTO, an enumeration, a parameter of a port or of a repository.
+- Now a file that has such a variable imports the class instead: `import io.elasticore.springboot3.validation.Label;` and `Label.of(...)`. The field, its getter, the JSON, the path and the column keep the model's name. But for the case named below it holds for a name
+  and a package of any kind, the project's own among them (`org` in `org.acme.shop`), wherever the field stands: a key, a value, a state, a reference, a member, a value object, a DTO, an enumeration, a parameter of a port or of a repository.
 - Files without such a variable are written as before, and so is the code 2.x generates and its compatible output.
+- Not done: a model with a type called as the class such a file would import (an entity `Html`, `Bidx` or `FixedAtCreation` beside a field `io`, `Safelist` beside a field `org`). The full name stays there, and the class still does not compile.
 - Not done: Kotlin. A field called `io`, or as the first part of the project's own package over JPA, still does not compile there.
 - When upgrading: a class that reads such a name may import what it wrote in full before; what it does is the same. A model without such a name is written as before. Run on 3.1.0-rc5: a key called `io` or `java` over JPA, in layered and
   hexagonal, and a field `java` that is searched did not compile. The other names were not run on it.
