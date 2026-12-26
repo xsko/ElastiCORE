@@ -99,7 +99,7 @@ public final class HiddenRows {
         }
         // A key that is a relation: its identifier is the row's own instance, its key reached field by field.
         Object value = whole;
-        for (String part : field.split(java.util.regex.Pattern.quote(String.valueOf(HiddenKeys.MARK)))) {
+        for (String part : field.split(java.util.regex.Pattern.quote(String.valueOf(HiddenKeys.MARK)), -1)) {
             if (value == null) return null;
             value = (value instanceof HibernateProxy
                             ? PropertyAccessorFactory.forBeanPropertyAccess(value)
@@ -261,7 +261,7 @@ public final class HiddenRows {
         ManagedType<?> type = em.getMetamodel().managedType(entity);
         String from = entity.getName() + " r";
         String way = "r";
-        for (String name : path.split("\\.")) {
+        for (String name : path.split("\\.", -1)) {
             Attribute<?, ?> at = type == null ? null : type.getAttribute(name);
             way += "." + name;
             Type<?> next = at instanceof SingularAttribute<?, ?> one ? one.getType() : null;

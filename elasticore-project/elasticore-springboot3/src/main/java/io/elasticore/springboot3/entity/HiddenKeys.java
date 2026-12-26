@@ -203,6 +203,7 @@ public final class HiddenKeys
      *
      * @param but the reference that was asked for as it is, or null
      */
+    @SuppressWarnings("ReferenceEquality") // the same instance is not carried into itself
     static void carry(Object from, Object to, String but) {
         if (from == null || to == null || from == to || from.getClass() != to.getClass()) return;
         Class<?> type = from.getClass();
@@ -668,7 +669,7 @@ public final class HiddenKeys
 
     /** Sets the value at the field, or at the fields a relation key is held by: seat$kind -> row.seat.kind. */
     private static boolean setPath(Object row, String path, Object value) {
-        String[] parts = path.split(java.util.regex.Pattern.quote(String.valueOf(MARK)));
+        String[] parts = path.split(java.util.regex.Pattern.quote(String.valueOf(MARK)), -1);
         Object at = row;
         for (int i = 0; i < parts.length; i++) {
             Field f = field(at.getClass(), parts[i]);
