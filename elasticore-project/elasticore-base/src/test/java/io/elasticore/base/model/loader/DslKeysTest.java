@@ -139,6 +139,15 @@ class DslKeysTest {
                         "    meta: dbms",
                         "    methods:",
                         "      count: { return: int, query: SELECT 1, nativeQuery: true, pageable: false, ref: x }"));
+        // A repository in the keyed form of 2.x is its loader's to say, once; a key of another kind is not.
+        assertEquals(
+                Arrays.asList(":4: [shop] Order: metods: is no key of a declaration of repository: - did you mean methods:?;"
+                        + " it is ignored"),
+                ofModel(
+                        "repository:",
+                        "  Order:",
+                        "    findByName: { query: SELECT 1, return: long }",
+                        "    metods: [ { id: findAll } ]"));
         // What is no map is another reader's to say.
         assertEquals(Collections.emptyList(), ofModel("entity: [ a ]", "port: { Db: text }"));
     }
@@ -254,8 +263,6 @@ class DslKeysTest {
             }
         }
         assertTrue(files > 60, "the blueprints were found: " + files);
-        // Kept as a keyed form that is said already: "[repository] Product: no 'methods' list".
-        said.removeIf(s -> s.contains("shop/model/repository.yml"));
         assertEquals(Collections.emptyList(), said);
     }
 

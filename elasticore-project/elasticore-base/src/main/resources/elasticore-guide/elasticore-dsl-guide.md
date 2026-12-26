@@ -83,6 +83,9 @@ src/main/resources/blueprint/shop/model/order.yml:4: [shop] Order: field: is no 
 Names of your own are not checked: an entity, a field, a command, what stands below `annotations:`, and a section that starts with `x-` or a dot, for
 the anchors (`&name`) of a file. Nor is a setting in a project that adds rule sets of its own, which may read any.
 
+**A name that names nothing is said as well**, with the nearest one: an entry of `repository:` no entity has, the entity of `@template` or
+`@aggregate`, the field of `mappedBy`, `@joinBy` or `@fk` (`[shop] repository order: no entity has the name - did you mean Order?; its queries are written nowhere`).
+
 - File location: `src/main/resources/blueprint/{domain}/`
 - File extension: `.yml`
 - File layout: splitting by model type is recommended (entity.yml, dto.yml and so on)

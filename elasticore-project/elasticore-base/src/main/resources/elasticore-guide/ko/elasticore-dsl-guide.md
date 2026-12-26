@@ -83,6 +83,9 @@ src/main/resources/blueprint/shop/model/order.yml:4: [shop] Order: field: is no 
 직접 지은 이름은 검사하지 않습니다: 엔티티, 필드, 명령, `annotations:` 아래의 이름, 그리고 앵커(`&name`)를 두려고 `x-` 나 점으로 시작하게 쓴
 섹션. 자체 규칙 세트를 더한 프로젝트는 어떤 설정이든 읽을 수 있으므로 설정도 검사하지 않습니다.
 
+**가리키는 대상이 없는 이름도** 가장 가까운 이름과 함께 알려 줍니다: 같은 이름의 엔티티가 없는 `repository:` 항목, `@template` 이나
+`@aggregate` 의 엔티티, `mappedBy`, `@joinBy`, `@fk` 의 필드 (`[shop] repository order: no entity has the name - did you mean Order?; its queries are written nowhere`).
+
 - 파일 위치: `src/main/resources/blueprint/{domain}/`
 - 파일 확장자: `.yml`
 - 파일 구성: 모델 타입별 분리 권장 (entity.yml, dto.yml 등)

@@ -247,6 +247,11 @@ public final class DslKeys {
         for (Object key : body.keySet()) {
             String name = String.valueOf(key).trim();
             if (known.contains(name)) continue;
+            // Methods by their names, without a methods: list: the loader of the repository says it, once for all.
+            if (path.length == 2
+                    && ConstantParam.KEYNAME_REPOSITORY.equals(path[0])
+                    && body.get(key) instanceof Map
+                    && !body.containsKey(ConstantParam.PROPERTY_METHODS)) continue;
             String[] at = Arrays.copyOf(path, path.length + 1);
             at[path.length] = name;
             String where = path[1];
@@ -330,7 +335,7 @@ public final class DslKeys {
      * The one known name close to this one, or null: a letter or two apart, else the one that starts as it does
      * (enum - enumeration, entities - entity).
      */
-    static String closest(String name, Collection<String> known) {
+    public static String closest(String name, Collection<String> known) {
         List<String> found = new ArrayList<String>();
         int best = name.length() <= 4 ? 2 : 3;
         for (String each : known) {

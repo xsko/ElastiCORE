@@ -801,6 +801,9 @@ public final class RulesGenRunner {
             List<io.elasticore.base.ECoreModelContext> all =
                     new ArrayList<>(loader.contexts().values());
             io.elasticore.base.extract.ModelExtractor.validateGlobalTypeReferences(all);
+            for (String unresolved : io.elasticore.base.extract.UnresolvedNames.of(all)) {
+                io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", unresolved);
+            }
         } catch (io.elasticore.base.model.loader.NotReadException e) {
             return nothingWritten(e);
         }
