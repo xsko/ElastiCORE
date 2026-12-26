@@ -20,6 +20,12 @@ kinds.yml: Sample.openAt: a name ending in 'at'
 patient.yml: Patient.father is left out of Patient
 patient.yml: Patient.mother is left out of Patient
 pitch.yml: Tent.pitch: Pitch has no single key that is a value
+pitch.yml: Sleeper.bed: Bunk has no single key that is a value
+pitch.yml: Sleeper.spare: Bunk has no single key that is a value
+pitch.yml: Sleeper.cot: Bunk has no single key that is a value
+pitch.yml: Sleeper.nook: Bunk has no single key that is a value
+pitch.yml: Sleeper.stub: Stub has no single key that is a value
+pitch.yml: Sleeper.kept: Stub has no single key that is a value
 pupil.yml: Pupil.seat is left out of Pupil
 shop.yml: Board.reports is left out
 shop.yml: Closed @access names no operation

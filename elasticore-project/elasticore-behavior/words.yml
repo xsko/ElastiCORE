@@ -25,6 +25,7 @@ words:
   box: BOX
   breaker: BRKR
   buddy: BDDY
+  bunk: BNK
   c: C
   cabin: CBN
   card: CARD
@@ -179,6 +180,7 @@ words:
   sign: SIGN
   signal: SGNL
   size: SZ
+  sleeper: SLPR
   slot: SLOT
   sold: SOLD
   sp: SP
@@ -190,6 +192,7 @@ words:
   step: STP
   stock: STCK
   storey: STRY
+  stub: STUB
   summed: SMD
   tags: TAGS
   talk: TALK

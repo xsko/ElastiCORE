@@ -12,3 +12,37 @@ entity:
       tentId: long @id @sequence
       pitch: Pitch @ManyToOne @s(eq)
       colour: string(20)
+
+  Bunk:
+    meta: entity @root @editable @expose(20) @jpa:SQLRestriction("gone = 0") -- a key of two fields, and rows a filter hides
+    fields:
+      cabin: string(10) @id
+      no: int @id
+      gone: int
+
+  Stub:
+    meta: entity @root @editable @expose(20) @jpa:SQLRestriction("gone = 0") -- the same, the first of them a code
+    fields:
+      grade: StubGrade @id
+      no: int @id
+      gone: int
+
+  Sleeper:
+    meta: entity @root @editable @expose(20) -- refers to them required and not, at once and later
+    fields:
+      sleeperId: long @id @sequence
+      bed: Bunk! @ManyToOne
+      spare: Bunk @ManyToOne
+      cot: Bunk! @ManyToOne @fetch(LAZY)
+      nook: Bunk @ManyToOne @fetch(LAZY)
+      stub: Stub! @ManyToOne
+      kept: Stub @ManyToOne @fetch(LAZY)
+
+enumeration:
+  StubGrade:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(3) @code
+    enum:
+      NEAR: N1
+      FAR: F1

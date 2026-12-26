@@ -85,4 +85,36 @@ class CompositeReferenceTest extends Behavior {
         Answer without = post(VISITOR, "/shop/tent", of("colour", "none")).is(200);
         assertThat(without.at("pitchAisle").isNumber()).as(without.text()).isFalse();
     }
+
+    /** One @JoinColumn names one column: with a filter on the rows of the other entity the application did not start. */
+    @Test
+    @DisplayName("rows a filter may hide are referred to by both fields, required or not, read at once or later")
+    void behindARowFilter() {
+        for (int no = 1; no < 3; no++) {
+            post(VISITOR, "/shop/bunk", of("cabin", "C33", "no", no, "gone", 0)).is(200);
+            post(VISITOR, "/shop/stub", of("grade", "F1", "no", 330 + no, "gone", 0))
+                    .is(200);
+        }
+        Map<String, Object> all = of("bedCabin", "C33", "bedNo", 1, "spareCabin", "C33", "spareNo", 2);
+        all.putAll(of("cotCabin", "C33", "cotNo", 2, "nookCabin", "C33", "nookNo", 1));
+        all.putAll(of("stubGrade", "F1", "stubNo", 331, "keptGrade", "F1", "keptNo", 332));
+        long id = post(VISITOR, "/shop/sleeper", all).is(200).id("sleeperId");
+        Answer read = get(VISITOR, "/shop/sleeper/" + id).is(200);
+        all.forEach((name, value) ->
+                assertThat(read.at(name).asText()).as(name + read.text()).isEqualTo("" + value));
+
+        for (String required : new String[] {"bedNo", "cotNo", "stubNo"}) {
+            Map<String, Object> less = new java.util.LinkedHashMap<>(all);
+            less.remove(required);
+            post(VISITOR, "/shop/sleeper", less).is(400);
+            less.put(required, 99);
+            post(VISITOR, "/shop/sleeper", less).is(404);
+        }
+        for (String[] optional :
+                new String[][] {{"spareCabin", "spareNo"}, {"nookCabin", "nookNo"}, {"keptGrade", "keptNo"}}) {
+            all.remove(optional[0]);
+            all.remove(optional[1]);
+        }
+        post(VISITOR, "/shop/sleeper", all).is(200);
+    }
 }

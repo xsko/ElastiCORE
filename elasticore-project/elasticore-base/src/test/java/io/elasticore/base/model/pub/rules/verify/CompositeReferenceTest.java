@@ -141,6 +141,28 @@ public class CompositeReferenceTest {
         }
     }
 
+    /** With a filter on the rows of the other entity too, whose required references are written by another rule. */
+    @Test
+    public void aRowFilterLeavesNoJoinColumnOfOneName() throws Exception {
+        String model = MODEL.replace("  Line:\n" + ROOT, "  Line:\n" + ROOT + " @jpa:SQLRestriction(\"amount = 0\")")
+                .replace(
+                        "      line: Line @ManyToOne\n",
+                        "      line: Line! @ManyToOne\n      late: Line! @ManyToOne @fetch(LAZY)\n      kept: Line @ManyToOne\n");
+        for (String architecture : new String[] {"layered", "ddd", "hexagonal"}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", model)) {
+                String note = p.file("Note") + p.file("NoteBase");
+                assertFalse(note.contains("JoinColumn("), architecture + note);
+                String ddl = p.again("elasticore.ddl.databases=h2").named("schema-h2.sql");
+                for (String column : new String[] {
+                    "line_room INTEGER NOT NULL",
+                    "line_seq INTEGER NOT NULL",
+                    "late_seq INTEGER NOT NULL",
+                    "kept_seq INTEGER,"
+                }) assertTrue(ddl.contains(column), architecture + column + ddl);
+            }
+        }
+    }
+
     /** The parent is no entity, and a repository keyed by its class does not start where nothing names that. */
     @Test
     public void anInheritedKeyIsNamed() throws Exception {
