@@ -131,9 +131,9 @@ public class ModelExtractor {
             if (domains.size() > 1) {
                 // Anchor warning to the first domain so it gets routed correctly when printed.
                 // The rule engine writes each of them from its own (BaseECoreModelContext.findModelComponent); a
-                // third domain's reference to the name is the first one's (firstOf): one of them is renamed. Domains
-                // that
-                // share the package write one file, which OneFile says once the run has written it.
+                // third domain's reference to the name is the first one's (firstOf), unless it writes the domain
+                // before it (WrittenDomains). Domains that share the package write one file, which OneFile says once
+                // the run has written it.
                 int files = BaseFieldType.ruleEngineTypes() ? OneFile.filesOf(entry.getKey(), domains) : 0;
                 if (files == 1) continue;
                 ConsoleLog.storeLog(
@@ -148,12 +148,19 @@ public class ModelExtractor {
                                 files == domains.size() && !ofBoth.contains(entry.getKey())
                                         ? "each of these domains uses its own, and any other domain the one of "
                                                 + io.elasticore.base.model.core.BaseECoreModelContext.firstOf(domains)
-                                                + "; " + notStarted(entry.getKey(), domains, allContexts)
+                                                + ", or the one it names (" + domains.get(domains.size() - 1) + ":"
+                                                + entry.getKey() + "); "
+                                                + notStarted(entry.getKey(), domains, allContexts)
                                         : ""));
             }
         }
 
-        for (String warning : io.elasticore.base.model.core.BaseECoreModelContext.writtenDomainWarnings()) {
+        List<String> loaded = new ArrayList<>();
+        for (ECoreModelContext ctx : allContexts) {
+            if (ctx.getInternalDomainNames() != null)
+                loaded.addAll(java.util.Arrays.asList(ctx.getInternalDomainNames()));
+        }
+        for (String warning : io.elasticore.base.model.core.BaseECoreModelContext.writtenDomainWarnings(loaded)) {
             ConsoleLog.storeLog("DSL_WARN", warning);
         }
 

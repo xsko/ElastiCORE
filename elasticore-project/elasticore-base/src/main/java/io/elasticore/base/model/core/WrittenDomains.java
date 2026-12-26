@@ -9,7 +9,9 @@ import io.elasticore.base.model.dto.DataTransferAnnotation;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
+import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.port.Port;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.repo.Method;
 import io.elasticore.base.model.repo.Repository;
 import java.util.ArrayList;
@@ -57,7 +59,40 @@ public final class WrittenDomains {
             Set<String> written = declaring(e.getKey(), e.getValue(), domains);
             if (written.size() == 1) out.put(e.getKey(), written.iterator().next());
         }
+        // A DTO and the type it is made from are of one domain: the mapper copies one to the other.
+        for (Map.Entry<String, ModelDomain> each : domains.entrySet()) {
+            ECoreModel model = each.getValue().getModel();
+            if (model == null || model.getDataTransferModels() == null) continue;
+            ModelComponentItems<DataTransfer> dtos =
+                    model.getDataTransferModels().getItems();
+            for (int i = 0; i < dtos.size(); i++) {
+                Map<String, List<Use>> made = new HashMap<String, List<Use>>();
+                named(made, "", dtos.get(i).getMetaInfo(), false, DataTransferAnnotation.META_TEMPLATE);
+                named(made, "", dtos.get(i).getMetaInfo(), false, DataTransferAnnotation.META_SEARCHABLE_NAME);
+                String dto = dtos.get(i).getIdentity().getName();
+                for (String of : made.keySet()) {
+                    together(own, declaredTwice, out, of, dto, each.getKey());
+                    together(own, declaredTwice, out, dto, of, each.getKey());
+                }
+            }
+        }
         return out;
+    }
+
+    /** Where a domain is chosen for one of the two, it is for the other, unless that one has a domain of its own. */
+    private static void together(
+            ECoreModel own,
+            Set<String> declaredTwice,
+            Map<String, String> out,
+            String one,
+            String other,
+            String domain) {
+        if (domain.equals(out.get(one))
+                && !out.containsKey(other)
+                && declaredTwice.contains(other)
+                && own.findModelByName(other) == null) {
+            out.put(other, domain);
+        }
     }
 
     /** The domains written before a name that declare it. */
@@ -73,7 +108,11 @@ public final class WrittenDomains {
 
     /** What the build says of them, each as "[domain] Type.field: ...". */
     static List<String> warnings(
-            String domain, ECoreModel own, Map<String, ModelDomain> domains, Set<String> declaredTwice) {
+            String domain,
+            ECoreModel own,
+            Map<String, ModelDomain> domains,
+            Set<String> declaredTwice,
+            List<String> loaded) {
         List<String> out = new ArrayList<String>();
         for (Map.Entry<String, List<Use>> e : usesOf(own).entrySet()) {
             String name = e.getKey();
@@ -97,9 +136,8 @@ public final class WrittenDomains {
                             + " read: rename one of the two");
                 }
             }
-            if (has || !declaredTwice.contains(name)) continue;
+            if (has || !declaredTwice.contains(name) || own.writtenDomain(name) != null) continue;
             Set<String> written = declaring(name, uses, domains);
-            if (written.size() == 1) continue;
             if (written.size() > 1) {
                 List<String> at = new ArrayList<String>();
                 for (Use use : uses)
@@ -122,10 +160,57 @@ public final class WrittenDomains {
                     + (stored.isEmpty()
                             ? ""
                             : ": what is stored for " + String.join(", ", stored) + " was written with that one")
-                    + ". To keep it, write " + before + ":" + name + "; " + now + ":" + name
+                    + "." + columns(name, uses, now, before, own, domains, loaded)
+                    + " To keep it, write " + before + ":" + name + "; " + now + ":" + name
                     + " takes the other one and ends this warning");
         }
         return out;
+    }
+
+    /**
+     * What becomes of the columns 3.1.0-rc5 made of the type. The length of an enumeration's was that of the domain loaded
+     * last which declares it, whichever one the values were of. The columns of a value object, a parent and a relation were
+     * of the type taken, over MyBatis of the first domain loaded.
+     */
+    private static String columns(
+            String name,
+            List<Use> uses,
+            String now,
+            String before,
+            ECoreModel own,
+            Map<String, ModelDomain> domains,
+            List<String> loaded) {
+        boolean stored = false;
+        for (Use use : uses) stored |= use.stored;
+        RulesConfig.Persistence store = RulesConfig.persistenceOfMode(own.getConfig("mode", "jpa"));
+        if (!stored || store == RulesConfig.Persistence.MONGO) return "";
+        List<String> declaring = new ArrayList<String>();
+        for (String each : loaded) if (declares(domains.get(each), name)) declaring.add(each);
+        if (declaring.isEmpty()) return "";
+        String had = lengthOf(domains.get(declaring.get(declaring.size() - 1)), name);
+        if (had != null) {
+            String kept = lengthOf(domains.get(before), name);
+            String other = lengthOf(domains.get(now), name);
+            if (had.equals(kept) && had.equals(other)) return "";
+            return " The column was " + had + " long: the migration makes it " + kept + " with " + before + ":" + name
+                    + ", " + other + " with " + now + ":" + name + ".";
+        }
+        String of = store == RulesConfig.Persistence.MYBATIS ? declaring.get(0) : before;
+        List<String> changing = new ArrayList<String>();
+        for (String each : new String[] {before, now}) if (!each.equals(of)) changing.add(each + ":" + name);
+        return " Its columns were made of the one of " + of + ": with " + String.join(" and with ", changing)
+                + " the migration changes what differs.";
+    }
+
+    /** The length of the codes a column holds, 255 where it holds the names; null for a type that is no enumeration. */
+    private static String lengthOf(ModelDomain domain, String name) {
+        Object type = domain.getModel().findModelByName(name);
+        if (!(type instanceof EnumModel)) return null;
+        EnumModel e = (EnumModel) type;
+        String code = e.getMetaInfo().getMetaAnnotationValue("db");
+        Field field = code == null ? null : e.getFieldItems().findByName(code);
+        String length = field == null ? null : field.getAnnotationValue(EntityAnnotation.LENGTH);
+        return length == null ? "255" : length.trim();
     }
 
     // ---- where a model names a type -------------------------------------------------------

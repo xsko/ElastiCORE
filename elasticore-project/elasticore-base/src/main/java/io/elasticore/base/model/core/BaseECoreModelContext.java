@@ -172,12 +172,13 @@ public class BaseECoreModelContext implements ECoreModelContext {
     }
 
     /** What the build says of the domains written before types, and of a type that is another domain's than it was. */
-    public static List<String> writtenDomainWarnings() {
+    public static List<String> writtenDomainWarnings(List<String> loaded) {
         List<String> out = new java.util.ArrayList<String>();
         if (!allLoaded) return out;
         for (String each : byName(STATIC_DOMAIN_MAP.keySet())) {
             ECoreModel model = STATIC_DOMAIN_MAP.get(each).getModel();
-            if (model != null) out.addAll(WrittenDomains.warnings(each, model, STATIC_DOMAIN_MAP, DECLARED_TWICE));
+            if (model != null)
+                out.addAll(WrittenDomains.warnings(each, model, STATIC_DOMAIN_MAP, DECLARED_TWICE, loaded));
         }
         return out;
     }

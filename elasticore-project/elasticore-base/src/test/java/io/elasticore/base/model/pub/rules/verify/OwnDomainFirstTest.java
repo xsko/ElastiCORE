@@ -374,7 +374,7 @@ public class OwnDomainFirstTest {
             for (String type : new String[] {"Kept", "Spot", "Client", "Grade"}) {
                 Matcher said = Pattern.compile(
                                 "duplicate type '" + type + "' is defined in multiple domains: pet, xyz -"
-                                        + " each of these domains uses its own, and any other domain the one of (\\w+)[ ;]")
+                                        + " each of these domains uses its own, and any other domain the one of (\\w+)[ ,;]")
                         .matcher(log);
                 assertTrue(said.find(), log);
                 if (of != null) assertEquals(of, said.group(1));
@@ -454,6 +454,7 @@ public class OwnDomainFirstTest {
         String now =
                 "[mmm] Visit.grade: Grade is the one of pet since 3.1.0-rc6, and 3.1.0-rc5 took the one of xyz here"
                         + " and in Visit.second: what is stored for Visit.grade, Visit.second was written with that one."
+                        + LENGTH
                         + " To keep it, write xyz:Grade; pet:Grade takes the other one and ends this warning";
         generate(mode, "mmm", asks, "pet", ONE, "xyz", TWO);
         assertTrue(log.contains(now), log);

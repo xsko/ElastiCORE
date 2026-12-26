@@ -66,7 +66,7 @@ unitCost:  money(10.2)!  @min(0.01, 'price must be positive')  @terms(price, 가
 | 지울 수 있는 상태 | 같은 `states:` 안의 한 줄 | `delete: CANCELLED` |
 | 업무 지표 | `이름: 식 @표시 -- 설명` 한 줄 | `revenue: sum(PurchaseOrder.total) where status != CANCELLED @terms(sales, 매출액) -- 매출 ...` |
 | 권한·소유 | `meta:` 줄의 표시 | `@owner(customerId) @access(read=owner, create=user, cancel=owner)` |
-| 다른 컨텍스트의 이벤트 | `컨텍스트:루트이벤트` | `on: [shop:OrderPlaced]` (다른 도메인의 타입은 단순 이름: `Product`) |
+| 다른 컨텍스트의 이벤트 | `컨텍스트:루트이벤트` | `on: [shop:OrderPlaced]` (다른 도메인의 타입은 단순 이름: `Product`; `shop:Product` 는 두 도메인이 같은 이름을 선언했을 때만) |
 
 DSL 이 잘못되면 생성기가 **한 문장으로** 무엇이 틀렸고 어떻게 고치는지 말합니다
 (`... names SHIPED, which OrderStatus does not have (it has PLACED, SHIPPED, CANCELLED)`). 사람이든 AI 든 그 문장을

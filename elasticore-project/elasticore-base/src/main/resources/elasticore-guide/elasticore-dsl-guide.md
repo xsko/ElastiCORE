@@ -66,7 +66,7 @@ Written by hand, the same fact is written four times in four places, and the bui
 | A state that can be deleted | One line in the same `states:` | `delete: CANCELLED` |
 | Business metric | One line `name: expression @mark -- description` | `revenue: sum(PurchaseOrder.total) where status != CANCELLED @terms(sales, 매출액) -- Revenue ...` |
 | Access and ownership | A mark on the `meta:` line | `@owner(customerId) @access(read=owner, create=user, cancel=owner)` |
-| Event of another context | `context:RootEvent` | `on: [shop:OrderPlaced]` (a type of another domain is named simply: `Product`) |
+| Event of another context | `context:RootEvent` | `on: [shop:OrderPlaced]` (a type of another domain is named simply: `Product`; `shop:Product` only where two domains declare one) |
 
 When the DSL is wrong, the generator says **in one sentence** what is wrong and how to fix it
 (`... names SHIPED, which OrderStatus does not have (it has PLACED, SHIPPED, CANCELLED)`). A person or an AI reads that sentence

@@ -16,11 +16,17 @@
 - A type the domain does not have is found in another one, as before: a relation to another domain's entity, a DTO field of its type, a shared
   `@abstract` base, value object or enumeration.
 - The DSL warning says it: `duplicate type 'Customer' is defined in multiple domains: pet, xyz - each of these domains uses its own, and any other
-  domain the one of pet; one application of both does not start (two JPA entities called Customer); a type name is unique across domains: rename
+  domain the one of pet, or the one it names (xyz:Customer); one application of both does not start (two JPA entities called Customer); a type name is unique across domains: rename
   one, and let the other domains use it from where it is declared`. The part on the start is there where it is so: two entities over JPA, as in
   3.1.0-rc5, and two with @expose or @service over any store.
 - A domain that has neither takes everything of such a type from the one domain the warning names. It took a part from each: the import of one
-  `Grade`, and `@Convert` for the codes of the other, which did not compile. To use the other one, rename it.
+  `Grade`, and `@Convert` for the codes of the other, which did not compile.
+- That one is the first domain by name. It depended on which domain was loaded last, and on the order of a hash map, so a new domain could turn it.
+- To use the other one, write its domain before the type: `grade: xyz:Grade`, `client: xyz:Client`, `@extend(xyz:Kept)`. The domain was accepted
+  there and dropped, since a type name is unique across domains; it is still dropped where one domain declares the name. Where more than one does,
+  it says which is meant for the whole domain that writes it, and the DTOs of the type follow. The build warns where it cannot be read: the
+  domain has no such type or does not exist, the domain that writes it has a type of its own of that name, or two are written in one domain -
+  then neither is read. No DSL word is new.
 - The example of a field in the API description is made of the type the name has in its domain, not of another domain's enumeration.
 - Two domains that also share the package write the same files, `Customer.java` and what is generated with it, and one domain's text of each is left -
   as in 3.0.261221 and 3.1.0-rc5. The warning said nothing of it; now it says that in place of the above, once for each type, with both places and every
@@ -30,7 +36,11 @@
   folder for every domain, so its run says it whatever the packages are. Over JPA, domains with entities in one package both write its
   `Q.java`, so there elcoreValidate does not pass after the renaming either.
 - **When upgrading:** a project without that warning generates what it did. One with it gets the code of its own model in each domain: read the
-  difference of the first build before you commit it.
+  difference of the first build before you commit it. A domain that has no type of the name may take another domain's than it did in 3.1.0-rc5, and
+  what its columns hold was written with that one. The build says it for each such type, until the domain is written before it: `[mmm] Visit.grade:
+  Grade is the one of pet since 3.1.0-rc6, and 3.1.0-rc5 took the one of xyz here: what is stored for Visit.grade was written with that one. The
+  column was 9 long: the migration makes it 9 with xyz:Grade, 5 with pet:Grade. To keep it, write xyz:Grade; ...`. A migration only ever makes a
+  column longer by itself; a shorter one waits for review, as a comment.
 - The 2.x generator loads and writes one domain after the other, and is not changed.
 - Checked: `OwnDomainFirstTest` holds the code of a domain beside one with the same names against the code it has alone, file by file, in the 18 modes
   and with the other before it and after it by name; whole runs on disk compare the DDL, `schema.yml`, the semantic model and the naming
