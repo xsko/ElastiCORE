@@ -9,8 +9,8 @@ entity:
     fields:
       label: string(20)
 
-  Quay:
+  Wharf:
     meta: entity @root @editable @expose(20)
     fields:
-      quayId: long @id @sequence
+      wharfId: long @id @sequence
       buoy:   Buoy @embedded(buoy)
