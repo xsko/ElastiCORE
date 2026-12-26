@@ -84,7 +84,8 @@ abstract class SilentWords {
             Probe p = e.getKey();
             boolean nothing = e.getValue() == Found.SILENT || e.getValue() == Found.DESCRIBED;
             boolean meant = reason(p.silent, mode) != null;
-            if (e.getValue() == Found.WRITTEN && SAID_TO_DO_NOTHING.matcher(result.why.get(p)).find()) {
+            if (e.getValue() == Found.WRITTEN
+                    && SAID_TO_DO_NOTHING.matcher(result.why.get(p)).find()) {
                 untrue.add(at(p) + " - " + result.why.get(p));
             }
             if (nothing && !meant) {

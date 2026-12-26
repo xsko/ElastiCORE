@@ -452,7 +452,8 @@ public class JpaEntityAnnotationRules implements CodeRules {
             warnMappedBy(e, f, written, problem);
             return;
         }
-        if (f.required() && SourceCode.firstInRun("mappedBy", e.domainClassName() + "." + e.getName() + "." + f.name() + "!")) {
+        if (f.required()
+                && SourceCode.firstInRun("mappedBy", e.domainClassName() + "." + e.getName() + "." + f.name() + "!")) {
             io.elasticore.base.util.ConsoleLog.storeLog(
                     "DSL_WARN",
                     String.format(
@@ -493,7 +494,8 @@ public class JpaEntityAnnotationRules implements CodeRules {
     }
 
     private static void warnMappedBy(EntitySpec e, FieldSpec f, String mappedBy, String problem) {
-        if (SourceCode.firstInRun("mappedBy", e.domainClassName() + "." + e.getName() + "." + f.name() + "=" + mappedBy)) {
+        if (SourceCode.firstInRun(
+                "mappedBy", e.domainClassName() + "." + e.getName() + "." + f.name() + "=" + mappedBy)) {
             io.elasticore.base.util.ConsoleLog.storeLog(
                     "DSL_WARN",
                     String.format(

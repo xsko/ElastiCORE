@@ -438,8 +438,8 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
                 }
                 boolean moment = "occurredOn".equals(fn);
                 if (f == null || f.isList() || f.isEntityRef() || f.hasDslAny("id", "pk") || moment) {
-                    if (!SourceCode.firstInRun("event", e.domainClassName() + "." + e.getName() + "." + name + "." + fn))
-                        continue;
+                    if (!SourceCode.firstInRun(
+                            "event", e.domainClassName() + "." + e.getName() + "." + name + "." + fn)) continue;
                     io.elasticore.base.util.ConsoleLog.storeLog(
                             "DSL_WARN",
                             String.format(

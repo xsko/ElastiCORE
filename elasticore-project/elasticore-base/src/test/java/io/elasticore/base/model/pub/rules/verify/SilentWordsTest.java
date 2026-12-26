@@ -37,7 +37,8 @@ public class SilentWordsTest {
     @DisplayName("every known word has a line in dsl-words.txt")
     public void everyKnownWordIsTried() throws IOException {
         Set<String> tried = new TreeSet<String>();
-        for (Probe p : WordForms.read()) tried.add(p.word.toLowerCase(Locale.ROOT).split("\\.")[0]);
+        for (Probe p : WordForms.read())
+            tried.add(p.word.toLowerCase(Locale.ROOT).split("\\.")[0]);
         Set<String> missing = new TreeSet<String>(DslWords.known());
         missing.removeAll(tried);
         assertEquals(Collections.emptySet(), missing);
@@ -65,7 +66,8 @@ public class SilentWordsTest {
 
     /** The parameters of the annotations of a line, "column(length)", in lower case. */
     private static void parameters(String line, Set<String> into) {
-        Matcher m = Pattern.compile("@(\\w+)\\(((?:[^()\"']|\"[^\"]*\"|'[^']*'|\\([^()]*\\))*)\\)").matcher(line);
+        Matcher m = Pattern.compile("@(\\w+)\\(((?:[^()\"']|\"[^\"]*\"|'[^']*'|\\([^()]*\\))*)\\)")
+                .matcher(line);
         while (m.find()) {
             String arguments = m.group(2).replaceAll("\"[^\"]*\"|'[^']*'", "''");
             Matcher key = Pattern.compile("(?:^|,)\\s*(\\w+)\\s*=(?!=)").matcher(arguments);

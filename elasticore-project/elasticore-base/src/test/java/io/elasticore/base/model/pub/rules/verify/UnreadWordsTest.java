@@ -149,8 +149,9 @@ public class UnreadWordsTest {
     @Test
     public void aDtoIsSaidInOneLineWithoutWhatItsEntityHas() throws Exception {
         assertEquals(
-                lines(":12: [shop] ParcelView: @unique (extra, other), @column (other) are read on a field of an entity, not on"
-                        + " a field of a DTO"),
+                lines(
+                        ":12: [shop] ParcelView: @unique (extra, other), @column (other) are read on a field of an entity, not on"
+                                + " a field of a DTO"),
                 said(
                         "entity:",
                         "  Parcel:",
@@ -328,8 +329,7 @@ public class UnreadWordsTest {
             "    meta: entity",
             "    fields: { partId: long @id @sequence, parcel: Parcel }"
         };
-        assertEquals(
-                ":3: [shop] Parcel: @invariant is read by architecture = 'ddd' and 'hexagonal' only", said(model));
+        assertEquals(":3: [shop] Parcel: @invariant is read by architecture = 'ddd' and 'hexagonal' only", said(model));
         config = "    publisher: { rules: ddd-springboot }\n";
         assertEquals(
                 ":7: [shop] Parcel.parts: @fetch is not read on the members of a root, which are loaded when they are asked"
@@ -448,10 +448,13 @@ public class UnreadWordsTest {
 
     @Test
     public void theSettingsOf2xAreSaidWhenTheyAskForSomething() throws Exception {
-        String[] model = {"entity:", "  Parcel:", "    meta: entity @expose(20)", "    fields: { parcelId: long @id @sequence }"};
+        String[] model = {
+            "entity:", "  Parcel:", "    meta: entity @expose(20)", "    fields: { parcelId: long @id @sequence }"
+        };
         config = "    testCode: \"false\"\n    defaultGeneration: { api: true }\n";
         assertEquals("", said(model));
-        config = "    testCode: \"true\"\n    defaultGeneration: { api: false }\n    template: { entity: custom/entity.tmpl }\n";
+        config =
+                "    testCode: \"true\"\n    defaultGeneration: { api: false }\n    template: { entity: custom/entity.tmpl }\n";
         assertEquals(3, said(model).split("\n").length, said(model));
     }
 
@@ -485,15 +488,16 @@ public class UnreadWordsTest {
     private String said(String... model) throws Exception {
         Path at = dir.resolve("src/main/resources/blueprint/shop");
         Files.createDirectories(at.resolve("model"));
-        String env = "elasticore:\n  enable: true\n  config:\n    domainName: shop\n    framework: springboot\n    mode: " + store
-                + "\n    j2ee: jakarta\n" + config + "  namespace:\n    base: io.acme.shop\n";
+        String env =
+                "elasticore:\n  enable: true\n  config:\n    domainName: shop\n    framework: springboot\n    mode: "
+                        + store + "\n    j2ee: jakarta\n" + config + "  namespace:\n    base: io.acme.shop\n";
         Files.write(at.resolve("env.yml"), env.getBytes(StandardCharsets.UTF_8));
         Files.write(at.resolve("model/model.yml"), (String.join("\n", model) + "\n").getBytes(StandardCharsets.UTF_8));
         PrintStream out = System.out;
         ByteArrayOutputStream log = new ByteArrayOutputStream();
         try {
             System.setOut(new PrintStream(log, true, "UTF-8"));
-            assertEquals(0, RulesGenRunner.run(new String[0]), log.toString("UTF-8"));
+            assertEquals(0, CheckedRun.run(), log.toString("UTF-8"));
         } finally {
             System.setOut(out);
         }
@@ -508,5 +512,4 @@ public class UnreadWordsTest {
                         line -> Integer.parseInt("0" + line.replaceAll("^:?(\\d*).*", "$1"))))
                 .collect(Collectors.joining("\n"));
     }
-
 }

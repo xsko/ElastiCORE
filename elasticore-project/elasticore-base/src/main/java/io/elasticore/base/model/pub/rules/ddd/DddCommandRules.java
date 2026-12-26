@@ -468,7 +468,8 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
     private static void warnEntityParams(EntitySpec e, CommandSpec cmd) {
         for (FieldSpec p : cmd.params()) {
             if (!p.isEntityRef() && !p.isList()) continue;
-            if (SourceCode.firstInRun("commands", e.domainName() + "." + e.getName() + "." + cmd.name() + "." + p.name())) {
+            if (SourceCode.firstInRun(
+                    "commands", e.domainName() + "." + e.getName() + "." + cmd.name() + "." + p.name())) {
                 io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
                         "[%s] %s.%s(%s): a command parameter is a value - pass the other aggregate's"
                                 + " identity (e.g. itemCode: string(20)) and load it in the service.",

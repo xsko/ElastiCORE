@@ -116,9 +116,9 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
         if(meta!=null) {
             String text = LineText.text(meta);
             meta = LineText.annotations(meta);
-            if( (saysDto(meta)  || meta.indexOf("@pageable")>=0  || meta.indexOf("@searchable")>=0 )
-                && !meta.contains("@expose") && !meta.contains("@service") )
-                return;
+            if ((saysDto(meta) || meta.indexOf("@pageable") >= 0 || meta.indexOf("@searchable") >= 0)
+                    && !meta.contains("@expose")
+                    && !meta.contains("@service")) return;
 
             // Handle both @expose and @service annotations
             if(meta.contains("@expose") || meta.contains("@service")) {
@@ -172,7 +172,8 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
 
     /** Whether a meta line has @dto - not a native annotation, @dto:com.acme.Marked, which took the entity's DTO away. */
     private static boolean saysDto(String meta) {
-        String line = io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes() ? meta.replace("@dto:", "") : meta;
+        String line =
+                io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes() ? meta.replace("@dto:", "") : meta;
         return line.contains("@dto");
     }
 

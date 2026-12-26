@@ -584,10 +584,15 @@ public class ServiceAccessRules implements CodeRules {
             // A parent that says whose the row is means it to be kept, as one with @access does.
             if (meta.hasMetaAnnotation("access", "owner")) {
                 io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
-                        "[%s] %s has no @access, and its parent %s's" + (meta.hasMetaAnnotation("access") ? "" : " @owner")
+                        "[%s] %s has no @access, and its parent %s's"
+                                + (meta.hasMetaAnnotation("access") ? "" : " @owner")
                                 + " is not inherited: its service"
                                 + " checks nobody who reads or changes a %s. Write @access on %s too (@access(*=public) where that is meant).",
-                        e.domainClassName(), e.getName(), parent, e.getName(), e.getName()));
+                        e.domainClassName(),
+                        e.getName(),
+                        parent,
+                        e.getName(),
+                        e.getName()));
                 return;
             }
             parent = trim(meta.getMetaAnnotationValue("extend"));

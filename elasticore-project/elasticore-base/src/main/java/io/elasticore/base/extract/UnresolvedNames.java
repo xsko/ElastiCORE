@@ -59,7 +59,8 @@ public final class UnresolvedNames {
     }
 
     private void register(String domain, ECoreModel model) {
-        for (Entity e : listed(model.getEntityModels() == null ? null : model.getEntityModels().getItems())) {
+        for (Entity e : listed(
+                model.getEntityModels() == null ? null : model.getEntityModels().getItems())) {
             entities.put(e.getIdentity().getName(), e);
             domains.put(e.getIdentity().getName(), domain);
         }
@@ -70,7 +71,8 @@ public final class UnresolvedNames {
             dtos.put(d.getIdentity().getName(), d);
             domains.put(d.getIdentity().getName(), domain);
         }
-        for (EnumModel e : listed(model.getEnumModels() == null ? null : model.getEnumModels().getItems())) {
+        for (EnumModel e : listed(
+                model.getEnumModels() == null ? null : model.getEnumModels().getItems())) {
             domains.put(e.getIdentity().getName(), domain);
         }
     }
@@ -79,7 +81,8 @@ public final class UnresolvedNames {
         if (model.getRepositoryModels() != null) {
             for (Repository r : listed(model.getRepositoryModels().getItems())) repository(domain, r);
         }
-        for (Entity e : listed(model.getEntityModels() == null ? null : model.getEntityModels().getItems())) {
+        for (Entity e : listed(
+                model.getEntityModels() == null ? null : model.getEntityModels().getItems())) {
             entity(domain, e);
         }
         for (DataTransfer d : listed(
@@ -88,7 +91,8 @@ public final class UnresolvedNames {
                         : model.getDataTransferModels().getItems())) {
             dto(domain, d);
         }
-        for (EnumModel e : listed(model.getEnumModels() == null ? null : model.getEnumModels().getItems())) {
+        for (EnumModel e : listed(
+                model.getEnumModels() == null ? null : model.getEnumModels().getItems())) {
             for (String word : new String[] {"db", "json"}) {
                 String field = e.getMetaInfo() == null ? null : e.getMetaInfo().getMetaAnnotationValue(word);
                 if (isName(field)) field(domain, e.getIdentity().getName() + " @" + word + "(" + field + ")", e, field);
@@ -104,13 +108,17 @@ public final class UnresolvedNames {
         String name = repository.getIdentity().getName();
         if (entities.containsKey(name) && domain.equals(domains.get(name))) return;
         if (entities.containsKey(name)) {
-            say(domain, "repository " + name + ": " + name + " is an entity of " + domains.get(name)
-                    + " - declare its queries there; these are written nowhere");
+            say(
+                    domain,
+                    "repository " + name + ": " + name + " is an entity of " + domains.get(name)
+                            + " - declare its queries there; these are written nowhere");
         } else if (dtos.containsKey(name)) {
             say(domain, name + ": methods: are read on an entity, not on a DTO; they are written nowhere");
         } else {
-            say(domain, "repository " + name + ": no entity has the name" + meant(name, entities.keySet())
-                    + "; its queries are written nowhere");
+            say(
+                    domain,
+                    "repository " + name + ": no entity has the name" + meant(name, entities.keySet())
+                            + "; its queries are written nowhere");
         }
     }
 
@@ -183,11 +191,16 @@ public final class UnresolvedNames {
                 if (!isName(model) || entities.containsKey(model) || dtos.containsKey(model)) continue;
                 Set<String> known = new LinkedHashSet<String>(entities.keySet());
                 known.addAll(dtos.keySet());
-                say(domain, name + " @template(" + model + "): no domain has a model " + model + meant(model, known)
-                        + "; the DTO has the fields of its own alone");
+                say(
+                        domain,
+                        name + " @template(" + model + "): no domain has a model " + model + meant(model, known)
+                                + "; the DTO has the fields of its own alone");
             }
         }
-        entityNamed(domain, name + " @searchResult(", meta.getMetaAnnotationValue(DataTransferAnnotation.META_SEARCH_RESULT_NAME));
+        entityNamed(
+                domain,
+                name + " @searchResult(",
+                meta.getMetaAnnotationValue(DataTransferAnnotation.META_SEARCH_RESULT_NAME));
         String searched = meta.getMetaAnnotationValue(DataTransferAnnotation.META_SEARCHABLE_NAME);
         Entity of = searched == null ? null : entities.get(searched.trim());
         for (Field f : of == null ? new ArrayList<Field>() : listed(dto.getItems())) {
@@ -215,7 +228,10 @@ public final class UnresolvedNames {
     private void field(String domain, String quoted, DataModelComponent model, String field) {
         Map<String, Field> fields = model.getAllFieldListMap();
         if (fields.containsKey(field)) return;
-        say(domain, quoted + ": " + model.getIdentity().getName() + " has no field " + field + meant(field, fields.keySet()));
+        say(
+                domain,
+                quoted + ": " + model.getIdentity().getName() + " has no field " + field
+                        + meant(field, fields.keySet()));
     }
 
     private void say(String domain, String text) {

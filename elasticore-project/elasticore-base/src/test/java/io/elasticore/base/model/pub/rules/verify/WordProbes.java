@@ -46,6 +46,7 @@ final class WordProbes {
         final String word;
         /** Whether it stands in a model of its own at a place that takes many: it changes the whole of it. */
         final boolean alone;
+
         final String silent;
         final int at;
         private int number;
@@ -170,7 +171,8 @@ final class WordProbes {
     private static final Pattern DESCRIBES = Pattern.compile("^semantic_model\\.yml|^\\w+-schema\\.json");
 
     /** The settings of a domain of lines: /schema/info from the model, and an annotation of its own. */
-    private static final String SETTINGS = "schemaInfo=model; annotations.shout=\"@dto:Email\"; annotations.keep=\"@entity:com.acme.Keep\"";
+    private static final String SETTINGS =
+            "schemaInfo=model; annotations.shout=\"@dto:Email\"; annotations.keep=\"@entity:com.acme.Keep\"";
 
     private WordProbes() {}
 
@@ -293,7 +295,8 @@ final class WordProbes {
         try (Stream<Path> all = Files.walk(project.toPath())) {
             for (Path p : (Iterable<Path>) all.filter(Files::isRegularFile)::iterator) {
                 String path = project.toPath().relativize(p).toString().replace('\\', '/');
-                if (!REPEATS.matcher(path).find()) out.put(path, new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
+                if (!REPEATS.matcher(path).find())
+                    out.put(path, new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
             }
         }
         return out;
@@ -417,9 +420,7 @@ final class WordProbes {
         List<String> lines = files.get(file);
         if (lines == null) files.put(file, lines = new ArrayList<String>());
         // Without what only joins it to the next one: a comma, the end of a list or of a constructor's parameters.
-        lines.add(TAG.matcher(line)
-                .replaceAll("#")
-                .replaceAll("^[\\s,|&]+|[\\s,;){|&\\]}]+$", ""));
+        lines.add(TAG.matcher(line).replaceAll("#").replaceAll("^[\\s,|&]+|[\\s,;){|&\\]}]+$", ""));
     }
 
     // ---- the model ------------------------------------------------------------------------
@@ -539,14 +540,22 @@ final class WordProbes {
                 if (written.add(above)) out.append(indent).append(keys[i]).append(":\n");
                 indent += "  ";
             }
-            out.append(indent).append(keys[keys.length - 1]).append(": ").append(settings.get(path)).append('\n');
+            out.append(indent)
+                    .append(keys[keys.length - 1])
+                    .append(": ")
+                    .append(settings.get(path))
+                    .append('\n');
         }
         return out.toString();
     }
 
     private static void line(File dir, Place place, String tag, String line, StringBuilder shared) throws IOException {
         if (shared != null) {
-            shared.append("      m").append(tag).append(": ").append(line.replace("#", tag)).append('\n');
+            shared.append("      m")
+                    .append(tag)
+                    .append(": ")
+                    .append(line.replace("#", tag))
+                    .append('\n');
             return;
         }
         String own = dir.getName().substring(3).toUpperCase(Locale.ROOT);
@@ -591,12 +600,15 @@ final class WordProbes {
             PrintStream said = new PrintStream(log, true, "UTF-8");
             System.setOut(said);
             capture.set(null, captured);
+            // Not CheckedRun: the files are taken in memory, and a run that writes none is an error there.
             int code = RulesGenRunner.run(new String[0]);
             // A run that writes nothing prints none of what it stored.
             for (String key : new String[] {"DSL_WARN", DeprecatedDsl.NOTICE, RemovedDsl.NOTICE}) {
                 for (String warning : ConsoleLog.storedLogs(key)) said.println(warning);
             }
             failures.addAll(ModelCheck.failures());
+            List<String> broken = CheckedRun.broken(log.toString("UTF-8"));
+            if (!broken.isEmpty()) throw new AssertionError(String.join("\n", broken));
             return code;
         } finally {
             capture.set(null, null);

@@ -49,8 +49,7 @@ public final class DslKeys {
         METHOD.put(
                 ConstantParam.KEYNAME_PORT,
                 keys("id name meta desc info params input return query nativeQuery pageable ref"));
-        METHOD.put(
-                ConstantParam.KEYNAME_REPOSITORY, keys("id name params input return query nativeQuery pageable"));
+        METHOD.put(ConstantParam.KEYNAME_REPOSITORY, keys("id name params input return query nativeQuery pageable"));
     }
 
     /** The sections of a model file: those with declarations, and those of the domain. */

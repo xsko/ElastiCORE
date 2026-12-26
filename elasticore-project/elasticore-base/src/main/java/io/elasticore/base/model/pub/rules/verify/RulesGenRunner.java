@@ -2522,25 +2522,33 @@ public final class RulesGenRunner {
         java.util.List<String> out = new ArrayList<String>();
         String read = "[" + model.getInternalDomainName() + "] %s is read by the 2.x generator alone%s";
         String instead = ": write @expose or @service on what is to be served";
-        if ("false".equals(String.valueOf(model.getConfig("defaultGeneration.api")).trim())) {
+        if ("false"
+                .equals(String.valueOf(model.getConfig("defaultGeneration.api")).trim())) {
             out.add(String.format(read, "defaultGeneration.api: false", instead));
         }
-        if ("false".equals(String.valueOf(model.getConfig("defaultGeneration.service")).trim())) {
+        if ("false"
+                .equals(String.valueOf(model.getConfig("defaultGeneration.service"))
+                        .trim())) {
             out.add(String.format(read, "defaultGeneration.service: false", instead));
         }
-        Object templates = model.getConfigMap() == null ? null : model.getConfigMap().get("template");
+        Object templates =
+                model.getConfigMap() == null ? null : model.getConfigMap().get("template");
         if (templates instanceof java.util.Map && !((java.util.Map<?, ?>) templates).isEmpty()) {
             out.add(String.format(
                     read,
                     "template: " + ((java.util.Map<?, ?>) templates).keySet(),
                     ": the 3.0 code takes rule sets (publisher.rules)"));
         }
-        if (!kotlin && "true".equals(String.valueOf(model.getConfig("testCode", "false")).trim())) {
+        if (!kotlin
+                && "true"
+                        .equals(String.valueOf(model.getConfig("testCode", "false"))
+                                .trim())) {
             out.add("[" + model.getInternalDomainName() + "] testCode: true writes no test for the 3.0 Java code; write"
                     + " contract for the tests of the API");
         }
         if ("true".equals(String.valueOf(model.getConfig("outbox", "false")).trim()) && !composesDomainModel()) {
-            out.add("[" + model.getInternalDomainName() + "] outbox: true is read by architecture = 'ddd' and 'hexagonal' only");
+            out.add("[" + model.getInternalDomainName()
+                    + "] outbox: true is read by architecture = 'ddd' and 'hexagonal' only");
         }
         return out;
     }

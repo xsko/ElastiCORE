@@ -261,7 +261,8 @@ public final class RuleEngine {
                 Class<?>[] p = m.getParameterTypes();
                 if (p.length == 1 && p[0] == specType) {
                     rules.add(new RuleMethod(rs, m, meta, index));
-                } else if (p.length >= 1 && p[0] == EntitySpec.class
+                } else if (p.length >= 1
+                        && p[0] == EntitySpec.class
                         && !rs.getClass().getName().startsWith("io.elasticore.")
                         && SourceCode.firstInRun("never called", rs.getClass().getName() + "#" + m.getName())) {
                     // A project's rule written for an entity on a file made once

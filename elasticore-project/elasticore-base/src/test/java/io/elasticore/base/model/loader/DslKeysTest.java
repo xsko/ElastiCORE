@@ -64,7 +64,8 @@ class DslKeysTest {
                 Arrays.asList(
                         ":4: [shop] Order: field: is no key of a declaration of entity: - did you mean fields:?;"
                                 + " it is ignored",
-                        ":6: [shop] Order: \"@\": is no key of a declaration of entity:; it is ignored".replace("\"", ""),
+                        ":6: [shop] Order: \"@\": is no key of a declaration of entity:; it is ignored"
+                                .replace("\"", ""),
                         ":12: [shop] Kind: values: is no key of a declaration of enumeration:; it is ignored"),
                 ofModel(
                         "entity:",
@@ -141,8 +142,9 @@ class DslKeysTest {
                         "      count: { return: int, query: SELECT 1, nativeQuery: true, pageable: false, ref: x }"));
         // A repository in the keyed form of 2.x is its loader's to say, once; a key of another kind is not.
         assertEquals(
-                Arrays.asList(":4: [shop] Order: metods: is no key of a declaration of repository: - did you mean methods:?;"
-                        + " it is ignored"),
+                Arrays.asList(
+                        ":4: [shop] Order: metods: is no key of a declaration of repository: - did you mean methods:?;"
+                                + " it is ignored"),
                 ofModel(
                         "repository:",
                         "  Order:",
@@ -179,7 +181,9 @@ class DslKeysTest {
                 ":12: namespace.controller is no setting ElastiCORE reads - did you mean control:?; it is ignored",
                 ":13: configs is no setting ElastiCORE reads - did you mean config:?; it is ignored");
         assertEquals(expected, ofEnv(null, env));
-        assertEquals(expected.get(0).replace(": config", ": [shop] config"), ofEnv("shop", env).get(0));
+        assertEquals(
+                expected.get(0).replace(": config", ": [shop] config"),
+                ofEnv("shop", env).get(0));
     }
 
     @Test
@@ -277,14 +281,15 @@ class DslKeysTest {
                     .listFiles((d, n) -> n.endsWith(".md") && !n.equals("elasticore-history.md"));
             assertTrue(guides != null && guides.length > 7, "the guides are there");
             for (File guide : guides) {
-                String text = new String(Files.readAllBytes(guide.toPath()), StandardCharsets.UTF_8)
-                        .replace("\r\n", "\n");
+                String text =
+                        new String(Files.readAllBytes(guide.toPath()), StandardCharsets.UTF_8).replace("\r\n", "\n");
                 Matcher m = yaml.matcher(text);
                 while (m.find()) {
                     String example = m.group(2).replaceAll("(?m)^" + m.group(1), "");
                     // One that leaves a part out, with a line of dots, is no YAML.
                     if (Pattern.compile("(?m)^ *\\.\\.\\.$").matcher(example).find()) continue;
-                    String at = folder + guide.getName() + ":" + text.substring(0, m.start()).split("\n", -1).length;
+                    String at = folder + guide.getName() + ":"
+                            + text.substring(0, m.start()).split("\n", -1).length;
                     Object read;
                     try {
                         read = YAML.readValue(example, Object.class);

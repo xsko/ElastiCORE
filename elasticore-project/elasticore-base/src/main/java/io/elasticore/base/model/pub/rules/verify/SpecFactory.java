@@ -2064,7 +2064,8 @@ public final class SpecFactory {
         String v = model.getConfig("httpPort");
         if (v == null || !"spring".equalsIgnoreCase(v.trim())) return false;
         if (io.elasticore.base.model.pub.rules.RulesConfig.springBootMajor() >= 4) return true;
-        if (io.elasticore.base.model.pub.rules.SourceCode.firstInRun("httpPort", String.valueOf(model.getConfigDomainName()))) {
+        if (io.elasticore.base.model.pub.rules.SourceCode.firstInRun(
+                "httpPort", String.valueOf(model.getConfigDomainName()))) {
             io.elasticore.base.util.ConsoleLog.printWarn(String.format(
                     "[%s] httpPort: spring needs Spring Boot 4 (Spring Framework 7's HTTP service registry);"
                             + " the ports are generated for the ElastiCORE port runtime.", model.getConfigDomainName()));

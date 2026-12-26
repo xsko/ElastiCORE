@@ -158,13 +158,15 @@ public class GenerationExitTest {
     /** A section, a key and a setting nothing reads (DslKeys): the 2.x generator fails on any DSL warning, and takes them. */
     @Test
     public void whatNothingReadsBuildsIn2x() throws Exception {
-        File project = project(model("C,Cancelled") + "    field: { open: string }\nentitys:\n  Member: { meta: entity }\n");
+        File project =
+                project(model("C,Cancelled") + "    field: { open: string }\nentitys:\n  Member: { meta: entity }\n");
         File env = new File(project, "src/main/resources/blueprint/shop/env.yml");
         String settings = new String(Files.readAllBytes(env.toPath()), StandardCharsets.UTF_8);
         assertTrue(settings.contains("  config:\n"), settings);
         Files.write(
                 env.toPath(),
-                settings.replace("  config:\n", "  config:\n    maxPagesize: 50\n").getBytes(StandardCharsets.UTF_8));
+                settings.replace("  config:\n", "  config:\n    maxPagesize: 50\n")
+                        .getBytes(StandardCharsets.UTF_8));
         Result r = extractInItsOwnJvm(project);
         assertEquals(0, r.exit, r.log);
         assertFalse(r.log.contains(" is no "), r.log);

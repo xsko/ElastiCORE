@@ -23,7 +23,11 @@ import org.junit.jupiter.api.io.TempDir;
 public class UnresolvedNamesTest {
 
     private static final String[] KEYS = {
-        "elasticore.base.path", "elasticore.architecture", "elasticore.language", "elasticore.rules.v3", "elasticore.merge"
+        "elasticore.base.path",
+        "elasticore.architecture",
+        "elasticore.language",
+        "elasticore.rules.v3",
+        "elasticore.merge"
     };
 
     private final String[] saved = new String[KEYS.length];
@@ -146,13 +150,14 @@ public class UnresolvedNamesTest {
         ByteArrayOutputStream log = new ByteArrayOutputStream();
         try {
             System.setOut(new PrintStream(log, true, "UTF-8"));
-            RulesGenRunner.run(new String[0]);
+            CheckedRun.run();
         } finally {
             System.setOut(out);
         }
         return Arrays.stream(new String(log.toByteArray(), StandardCharsets.UTF_8).split("\r?\n"))
                 .map(line -> line.replaceAll("\\u001B\\[\\d*m", "").trim())
-                .filter(line -> line.matches(".*(has no field|no domain (declares|has)|no entity has|is an entity of).*"))
+                .filter(line ->
+                        line.matches(".*(has no field|no domain (declares|has)|no entity has|is an entity of).*"))
                 .map(line -> line.replaceAll("^.*?model\\.yml", ""))
                 .distinct()
                 .sorted(java.util.Comparator.comparingInt(
@@ -164,7 +169,8 @@ public class UnresolvedNamesTest {
         Path at = dir.resolve("src/main/resources/blueprint/" + name);
         Files.createDirectories(at.resolve("model"));
         String env = "elasticore:\n  enable: true\n  config:\n    domainName: " + name
-                + "\n    framework: springboot\n    mode: jpa\n    j2ee: jakarta\n  namespace:\n    base: io.acme." + name
+                + "\n    framework: springboot\n    mode: jpa\n    j2ee: jakarta\n  namespace:\n    base: io.acme."
+                + name
                 + "\n";
         Files.write(at.resolve("env.yml"), env.getBytes(StandardCharsets.UTF_8));
         Files.write(at.resolve("model/model.yml"), (String.join("\n", model) + "\n").getBytes(StandardCharsets.UTF_8));

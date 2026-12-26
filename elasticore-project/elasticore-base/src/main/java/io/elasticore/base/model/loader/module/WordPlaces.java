@@ -40,6 +40,7 @@ public final class WordPlaces {
         private final Map<?, ?> content;
         /** annotations: of env.yml, what a line takes as @env:name. */
         private final Map<String, String> annotations;
+
         private final String store;
 
         Source(String domain, File file, Map<?, ?> content, Map<String, String> annotations, String store) {
@@ -91,7 +92,8 @@ public final class WordPlaces {
     private static final String FIELDS = "FOLTQC";
 
     /** The type a field line starts with, the entity's name in it: Order, List<Order>, shop:Order. */
-    private static final Pattern TYPE = Pattern.compile("^\\s*(?:(List|Set)<)?\\s*(?:\\w+:)?(\\w+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TYPE =
+            Pattern.compile("^\\s*(?:(List|Set)<)?\\s*(?:\\w+:)?(\\w+)", Pattern.CASE_INSENSITIVE);
 
     /** What each letter of the table is called. */
     private static final Map<String, String> PLACES = new LinkedHashMap<String, String>();
@@ -146,9 +148,8 @@ public final class WordPlaces {
         if (!BaseFieldType.ruleEngineTypes() || AnnotationWords.teamRules(context.getConfigMap())) return;
         String mode = context.getConfig("mode", "jpa").toLowerCase(Locale.ROOT);
         String store = mode.contains("mybatis") ? "MyBatis" : mode.contains("mongo") ? "MongoDB" : "JPA";
-        Object named = context.getConfigMap() == null
-                ? null
-                : context.getConfigMap().get("annotations");
+        Object named =
+                context.getConfigMap() == null ? null : context.getConfigMap().get("annotations");
         Map<String, String> annotations = new LinkedHashMap<String, String>();
         for (Map.Entry<?, ?> e : entries(named)) annotations.put(name(e), String.valueOf(e.getValue()));
         for (FileSource s : sources) {
@@ -201,7 +202,8 @@ public final class WordPlaces {
         VALUES.removeAll(ofEntities);
         for (Source s : SOURCES) {
             for (Map.Entry<?, ?> e : entries(s.content.get(ConstantParam.KEYNAME_DTO))) {
-                String from = argumentsOf(String.valueOf(body(e.getValue()).get(ConstantParam.PROPERTY_META)), "template");
+                String from =
+                        argumentsOf(String.valueOf(body(e.getValue()).get(ConstantParam.PROPERTY_META)), "template");
                 if (from == null) continue;
                 for (String part : from.replaceAll("\\[[^\\]]*\\]", "").split(",", -1)) {
                     String name = part.substring(part.indexOf(':') + 1).trim();
@@ -425,13 +427,15 @@ public final class WordPlaces {
         if (word.name.indexOf('.') >= 0) return dotted(word, row);
         if (row == null) {
             if (s.annotations.containsKey(word.name)) {
-                return String.format("@%s is an annotation of env.yml, which a line takes as @env:%s", word.name, word.name);
+                return String.format(
+                        "@%s is an annotation of env.yml, which a line takes as @env:%s", word.name, word.name);
             }
             // An entity's and a DTO's unknown words are said where the loader reads the line.
             return "EFOLDTSQX".contains(line.place) ? null : AnnotationWords.unknown(word.name, line.text);
         }
         if (row[1].isEmpty()) {
-            if ("-".equals(row[2])) return "@" + word.name + " is a mark the generator makes for itself, no word of the DSL";
+            if ("-".equals(row[2]))
+                return "@" + word.name + " is a mark the generator makes for itself, no word of the DSL";
             return "@" + word.name + " is not read by the 3.0 code" + (row[2].isEmpty() ? "" : "; write " + row[2]);
         }
         if (!isReadAt(row, line)) return null;
@@ -459,14 +463,17 @@ public final class WordPlaces {
         boolean mongo = "MongoDB".equals(s.store);
         // Spring Data MongoDB writes who and when in a nested value too.
         boolean stamp = name.startsWith("created") || name.startsWith("lastmodified");
-        if (line.inValue && NOT_IN_A_VALUE.contains(name) && !(mongo && stamp)) return "belongs to the row of an entity, not to a value object";
+        if (line.inValue && NOT_IN_A_VALUE.contains(name) && !(mongo && stamp))
+            return "belongs to the row of an entity, not to a value object";
         switch (name) {
             case "sequence":
             case "identity":
                 if ("identity".equals(name) && jpa && "F".equals(line.place)) {
                     return "does not number the key over JPA; write @sequence";
                 }
-                return "F".equals(line.place) && !jpa && !has(line, "id", "pk") ? "is read on the key, beside @id" : null;
+                return "F".equals(line.place) && !jpa && !has(line, "id", "pk")
+                        ? "is read on the key, beside @id"
+                        : null;
             case "column":
             case "col":
                 if (mongo && has(line, "id", "pk")) return "is not read on the key over MongoDB, which is _id";
@@ -486,7 +493,8 @@ public final class WordPlaces {
                         : null;
             case "transient":
                 if (!"F".equals(line.place)) return null;
-                return jpa ? "keeps its column over JPA; write @jpa:Transient"
+                return jpa
+                        ? "keeps its column over JPA; write @jpa:Transient"
                         : mongo ? "is stored in the document over MongoDB all the same" : null;
             case "searchresult":
                 return "E".equals(line.place) && !has(line, "expose", "service")
@@ -494,7 +502,8 @@ public final class WordPlaces {
                         : null;
             case "cascade":
                 if (jpa || !layered || !("L".equals(line.place) || has(line, "onetoone"))) return null;
-                if (!mongo) return "is not read over MyBatis in layered: the service of an entity writes its own row alone";
+                if (!mongo)
+                    return "is not read over MyBatis in layered: the service of an entity writes its own row alone";
                 // A row without a service lies in the document that holds it, and is saved with it.
                 Matcher row = TYPE.matcher(line.text);
                 return row.find() && SERVED.contains(row.group(2))
@@ -536,14 +545,21 @@ public final class WordPlaces {
                 if ("L".equals(line.place) && jpa && !layered) {
                     return "is not read on the members of a root, which are loaded when they are asked for";
                 }
-                return "O".equals(line.place) && has(line, "onetoone") && !value.equalsIgnoreCase("EAGER") && "JPA".equals(s.store)
+                return "O".equals(line.place)
+                                && has(line, "onetoone")
+                                && !value.equalsIgnoreCase("EAGER")
+                                && "JPA".equals(s.store)
                         ? "is not read on a @OneToOne, which is loaded with its row"
                         : null;
             case "notnull":
             case "nn":
             case "required":
                 // Where ddd and hexagonal hold the relation by its id, IdReferences says what it does not take over.
-                if ("O".equals(line.place) && "nn".equals(name) && mongo && layered && !has(line, "dtype", "dtotype", "dto")) {
+                if ("O".equals(line.place)
+                        && "nn".equals(name)
+                        && mongo
+                        && layered
+                        && !has(line, "dtype", "dtotype", "dto")) {
                     return "is not read on a relation over MongoDB; write a ! after the type";
                 }
                 return "L".equals(line.place) && !has(line, "dtype", "dtotype", "dto")
@@ -570,8 +586,10 @@ public final class WordPlaces {
                         ? "is read on a DTO made from an entity, with @template"
                         : null;
             case "body":
-                return sentAsBody(line) ? null : "changes nothing: this parameter goes into the address - only an object is sent as"
-                        + " the body, and none by a GET";
+                return sentAsBody(line)
+                        ? null
+                        : "changes nothing: this parameter goes into the address - only an object is sent as"
+                                + " the body, and none by a GET";
             case "table":
             case "schema":
             case "index":
@@ -591,13 +609,7 @@ public final class WordPlaces {
 
     /** What a row has, and a value inside of it has not: a key of its own, who wrote it and when, its kind. */
     private static final List<String> NOT_IN_A_VALUE = Arrays.asList(
-            "sequence",
-            "identity",
-            "discriminator",
-            "createdby",
-            "createddate",
-            "lastmodifiedby",
-            "lastmodifieddate");
+            "sequence", "identity", "discriminator", "createdby", "createddate", "lastmodifiedby", "lastmodifieddate");
 
     /** An @embeddable value and an @abstract parent have no table; the root of a hierarchy, @abstract(entity), has. */
     private static boolean hasTable(Line line) {
@@ -693,9 +705,11 @@ public final class WordPlaces {
         }
         if ("jpa".equals(prefix) || "entity".equals(prefix)) {
             if (!"EFOL".contains(line.place)) return "is written on an entity and its fields, not on " + at(line);
-            // Without JPA the entity is a plain class: of its annotations the service reads who and when, and the version.
+            // Without JPA the entity is a plain class: of its annotations the service reads who and when, and the
+            // version.
             boolean kept = "JPA".equals(s.store)
-                    || name.matches("(?:.*\\.)?(CreatedBy|CreatedDate|LastModifiedBy|LastModifiedDate|Version)(?:\\(.*)?");
+                    || name.matches(
+                            "(?:.*\\.)?(CreatedBy|CreatedDate|LastModifiedBy|LastModifiedDate|Version)(?:\\(.*)?");
             return kept ? null : "is written on a JPA entity alone, not over " + s.store;
         }
         return "is written nowhere - " + prefixes(name);
@@ -724,7 +738,9 @@ public final class WordPlaces {
         // A value of another row: a list is not sorted by an encrypted one, and over MyBatis and MongoDB a @formula is
         // no condition, which the search says itself.
         return has(line, "ref", "reference")
-                && ("encrypt".equals(row[0]) ? "T".equals(line.place) : "formula".equals(row[0]) && "Q".equals(line.place));
+                && ("encrypt".equals(row[0])
+                        ? "T".equals(line.place)
+                        : "formula".equals(row[0]) && "Q".equals(line.place));
     }
 
     /** Whether a word is read at a place; a parameter of a command is a field of the command's DTO. */
@@ -749,8 +765,7 @@ public final class WordPlaces {
     }
 
     /** Whether the field of this name of one of the models a DTO is made from, or of their parents, has the word. */
-    private static boolean modelHas(
-            Map<String, Map<?, ?>> models, String meta, String field, String word, int depth) {
+    private static boolean modelHas(Map<String, Map<?, ?>> models, String meta, String field, String word, int depth) {
         for (String made : new String[] {"template", "searchable", "searchresult", "extend"}) {
             String arguments = argumentsOf(meta, made);
             if (arguments == null || depth > 9) continue;

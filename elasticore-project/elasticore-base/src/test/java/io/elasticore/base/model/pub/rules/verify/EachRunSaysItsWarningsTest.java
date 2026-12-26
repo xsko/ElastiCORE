@@ -27,7 +27,11 @@ import org.junit.jupiter.api.io.TempDir;
 public class EachRunSaysItsWarningsTest {
 
     private static final String[] KEYS = {
-        "elasticore.base.path", "elasticore.architecture", "elasticore.language", "elasticore.rules.v3", "elasticore.merge"
+        "elasticore.base.path",
+        "elasticore.architecture",
+        "elasticore.language",
+        "elasticore.rules.v3",
+        "elasticore.merge"
     };
 
     private final String[] saved = new String[KEYS.length];
@@ -120,8 +124,10 @@ public class EachRunSaysItsWarningsTest {
         try (Stream<Path> files = Files.walk(new File("src/main/java").toPath())) {
             for (Path p : files.filter(f -> f.toString().endsWith(".java")).collect(Collectors.toList())) {
                 String source = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
-                boolean set = source.matches("(?s).*static final [\\w.]*Set<String> \\w+\\s*=\\s*[\\w.]*synchronizedSet.*");
-                if (set && !cleared.contains(p.getFileName().toString())) own.add(p.getFileName().toString());
+                boolean set =
+                        source.matches("(?s).*static final [\\w.]*Set<String> \\w+\\s*=\\s*[\\w.]*synchronizedSet.*");
+                if (set && !cleared.contains(p.getFileName().toString()))
+                    own.add(p.getFileName().toString());
             }
         }
         assertEquals("[]", own.toString());
@@ -133,7 +139,7 @@ public class EachRunSaysItsWarningsTest {
         ByteArrayOutputStream log = new ByteArrayOutputStream();
         try {
             System.setOut(new PrintStream(log, true, "UTF-8"));
-            RulesGenRunner.run(new String[0]);
+            CheckedRun.run();
         } finally {
             System.setOut(out);
         }
@@ -148,7 +154,8 @@ public class EachRunSaysItsWarningsTest {
         Path at = dir.resolve("src/main/resources/blueprint/" + name);
         Files.createDirectories(at.resolve("model"));
         String env = "elasticore:\n  enable: true\n  config:\n    domainName: " + name
-                + "\n    framework: springboot\n    mode: jpa\n    j2ee: jakarta\n" + config + "  namespace:\n    base: io.acme."
+                + "\n    framework: springboot\n    mode: jpa\n    j2ee: jakarta\n" + config
+                + "  namespace:\n    base: io.acme."
                 + name + "\n";
         Files.write(at.resolve("env.yml"), env.getBytes(StandardCharsets.UTF_8));
         Files.write(at.resolve("model/model.yml"), (String.join("\n", model) + "\n").getBytes(StandardCharsets.UTF_8));

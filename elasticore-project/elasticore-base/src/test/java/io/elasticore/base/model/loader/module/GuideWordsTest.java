@@ -76,9 +76,16 @@ public class GuideWordsTest {
 
     @Test
     void theNamesThatAreRead() {
-        assertEquals("[expose, search, Transactional]", names("`@expose` @search(like) a@b.c @jpa:Version @dto:a.B")
-                .toString()
-                .replace("]", ", " + names("(@Transactional) @io.acme.Mask x/@y").toString().substring(1)));
+        assertEquals(
+                "[expose, search, Transactional]",
+                names("`@expose` @search(like) a@b.c @jpa:Version @dto:a.B")
+                        .toString()
+                        .replace(
+                                "]",
+                                ", "
+                                        + names("(@Transactional) @io.acme.Mask x/@y")
+                                                .toString()
+                                                .substring(1)));
     }
 
     // ---- reading ------------------------------------------------------------------------
@@ -97,8 +104,8 @@ public class GuideWordsTest {
     /** The names the guides of a language write outside of code, each with the first place. */
     private static Map<String, String> named(String folder) throws IOException {
         Map<String, String> out = new TreeMap<String, String>();
-        File[] guides = new File("src/main/resources/elasticore-guide/" + folder)
-                .listFiles((d, n) -> n.endsWith("-guide.md"));
+        File[] guides =
+                new File("src/main/resources/elasticore-guide/" + folder).listFiles((d, n) -> n.endsWith("-guide.md"));
         assertTrue(guides != null && guides.length > 7, "the guides are there");
         for (File guide : guides) {
             String kind = null;
