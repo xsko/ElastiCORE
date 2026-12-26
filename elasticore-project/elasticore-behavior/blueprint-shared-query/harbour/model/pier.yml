@@ -1,0 +1,6 @@
+entity:
+  Wharf:
+    meta: entity @root @editable @expose(20) -- what a row of the other domain refers to
+    fields:
+      wharfId: long @id @sequence
+      name:    string(30)!

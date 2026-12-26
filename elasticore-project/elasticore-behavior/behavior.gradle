@@ -64,6 +64,8 @@ if (elasticore.architecture.get() != 'layered') {
 	models << file("$shared/blueprint-reference-key")
 	if (store == 'jpa') models << file("$shared/blueprint-reference-keys")
 }
+// blueprint-shared-query/ is two domains with one Q, which is JPA's. Its relation is a method of Q in Java.
+if (store == 'jpa' && !kotlin) models << file("$shared/blueprint-shared-query")
 def sources = [:]
 def types = [:]
 models.each { model ->

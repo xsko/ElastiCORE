@@ -4,6 +4,8 @@ area:
   account: AC
   depot: DP
   yard: YD
+  harbour: HB
+  freight: FR
 
 # The parts of a value object keep their words (day, turn, rank): Stored.set names them as they are.
 words:
@@ -152,6 +154,7 @@ words:
   p: P
   pamphlet: PMPH
   paper: PPR
+  parcel: PRCL
   part: PRT
   pass: PASS
   passage: PSSG
@@ -248,6 +251,7 @@ words:
   voucher: VCHR
   voyage: VYG
   weight: WGHT
+  wharf: WHRF
   withdrawn: WTHD
   withheld: WHLD
   word: WORD

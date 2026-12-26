@@ -24,6 +24,7 @@ blueprint-inheritance/  an entity that extends one with rows of its own, and a r
 blueprint-package-names/  fields called as the first part of a package (io, java, org), which the Kotlin code cannot have yet: Java alone
 blueprint-reference-key/  a key that refers to another aggregate, held by its id: ddd and hexagonal
 blueprint-reference-keys/ the same in a key of several fields: JPA
+blueprint-shared-query/   two domains whose entities are in one package, and one Q of both: JPA in Java
 overrides/          what the application writes itself: the methods its Talk and Paper services override, and the
                     condition of its MyBatis statements - put into the generated files behind each elcore3
                     (the condition of the two mappers of blueprint-hidden-rows is in behavior.gradle)

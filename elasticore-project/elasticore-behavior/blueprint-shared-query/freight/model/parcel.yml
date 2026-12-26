@@ -1,0 +1,7 @@
+entity:
+  Parcel:
+    meta: entity @root @editable @expose(20) -- refers to a row of the other domain
+    fields:
+      parcelId: long @id @sequence
+      name:     string(30)!
+      wharf:    Wharf @ManyToOne
