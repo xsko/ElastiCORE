@@ -117,9 +117,13 @@ public class MapperBaseRules implements CodeRules {
                 String[] path = ref.split("\\.");
                 Syntax syntax = code.syntax();
                 String relRead = syntax.getter("from", relation);
+                String value = keyOfHidden(e, relation, path[1], relRead);
                 code.line(FWD_BODY, "        if(hasValue(%s))", relRead)
-                    .line(FWD_BODY, "            %s", syntax.statement(syntax.setter(
-                            "to", f.name(), syntax.getter(relRead, path[1]))));
+                        .line(
+                                FWD_BODY,
+                                "            %s",
+                                syntax.statement(syntax.setter(
+                                        "to", f.name(), value == null ? syntax.getter(relRead, path[1]) : value)));
                 continue;
             }
 
@@ -896,6 +900,10 @@ public class MapperBaseRules implements CodeRules {
             boolean value = !ctx(e).compatible()
                     && (embeddable(e, f.typeName()) || embeddable(e, e.dtoTemplateEntity(checkType)));
             String c = !value ? "c" : ctx(e).syntax() == Syntax.KOTLIN ? "c?.forValue()" : "c!=null?c.forValue():null";
+            if (toDto && !value && hiddenInValue(e, f.name()) != null) {
+                String shown = ctx(e).syntax().lambda("r", mapper + "toDTO(r,c)");
+                return Conversion.of(method, String.format("%s.ifShown(e, %s)", HIDDEN_ROWS, shown));
+            }
             return Conversion.of(
                     method,
                     toDto
@@ -920,6 +928,38 @@ public class MapperBaseRules implements CodeRules {
         // what a request sent of one was stored nowhere.
         if (isList && !ctx(e).compatible() && sameListOfValues(e, f.name())) return listOf(e);
         return Conversion.SKIP;
+    }
+
+    private static final String HIDDEN_ROWS = "io.elasticore.springboot3.entity.HiddenRows";
+
+    /**
+     * The entity a reference of a value object names, where that has a row filter; null for any other. A lazy reference
+     * is opened for the answer, and Hibernate throws there for a row the filter hides: one took a whole search down.
+     */
+    private static String hiddenInValue(EntitySpec e, String relation) {
+        if (ctx(e).compatible() || !e.isEmbeddableType(e.getName())) return null;
+        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+            if (f.name().equals(relation) && f.isEntityRef() && !f.isList() && e.hasRowFilter(f.coreItemType()))
+                return f.coreItemType();
+        }
+        return null;
+    }
+
+    /** The key of such a reference, which it says for a hidden row too; null for a field that is not of the key. */
+    private static String keyOfHidden(EntitySpec e, String relation, String field, String read) {
+        String type = hiddenInValue(e, relation);
+        if (type == null) return null;
+        java.util.List<FieldSpec> key = MembersByKey.keyOf(e, type);
+        for (FieldSpec k : key) {
+            if (!k.name().equals(field)) continue;
+            Syntax syntax = ctx(e).syntax();
+            // Kotlin takes the row for one that may be null, as the reference may be.
+            String part = syntax.lambda("r", syntax == Syntax.KOTLIN ? "r?." + field : syntax.getter("r", field));
+            return key.size() == 1
+                    ? String.format("%s.keyOf(%s, %s)", HIDDEN_ROWS, read, part)
+                    : String.format("%s.keyOf(%s, %s, %s)", HIDDEN_ROWS, read, RuleText.quote(field), part);
+        }
+        return null;
     }
 
     private static final String COPIES = "io.elasticore.springboot3.mapper.Copies";

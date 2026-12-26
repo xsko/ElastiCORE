@@ -2564,6 +2564,11 @@ public final class RulesGenRunner {
     /** The entities whose rows Hibernate filters (SpecFactory.rowFilters). */
     private java.util.Set<String> rowFilters;
 
+    private java.util.Set<String> rowFilters(List<ECoreModel> models) {
+        if (rowFilters == null) rowFilters = SpecFactory.rowFilters(models);
+        return rowFilters;
+    }
+
     /** Models already emitted, by identity: the shared context re-offers them. */
     private final java.util.Set<ECoreModel> generatedModels =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
@@ -3105,6 +3110,7 @@ public final class RulesGenRunner {
                 // Whether a field holds an embeddable's DTO as a list, which keeps its list methods.
                 if (spec.isEmbeddableType(entityName)) {
                     spec.knownListMappedDtos(io.elasticore.base.model.pub.jpa.ListMappedDtos.of(runModels));
+                    SpecFactory.knownRowFilters(spec, rowFilters(runModels));
                 }
                 SourceCode code = sectionEngine("jpa-mapper",
                         kotlin ? "jpa-mapper-assemble-kt" : "jpa-mapper-assemble")
@@ -3808,8 +3814,7 @@ public final class RulesGenRunner {
         SpecFactory.knownOptionalEmbeddables(spec, optionalEmbeddables);
         if (inSeveralPlaces == null) inSeveralPlaces = SpecFactory.inSeveralPlaces(allModels);
         SpecFactory.knownInSeveralPlaces(spec, inSeveralPlaces);
-        if (rowFilters == null) rowFilters = SpecFactory.rowFilters(allModels);
-        SpecFactory.knownRowFilters(spec, rowFilters);
+        SpecFactory.knownRowFilters(spec, rowFilters(allModels));
         SpecFactory.registerParentReferencing(spec, model, allModels);
         return spec;
     }

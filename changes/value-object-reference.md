@@ -7,6 +7,8 @@
   of its own, `PlaceClerk`, so `Clerk` may be served beside it.
 - A reference that is read when it is asked for (`@fetch(lazy)`, or one the value takes over from an `@abstract` class, lazy in ddd and hexagonal) is read before the DTO is
   handed on, so it is answered with `spring.jpa.open-in-view: false` too. The entities that extend the same class keep theirs lazy.
+- In layered JPA a value inside a row is answered with the row its reference names, not with the key alone. Where that row is hidden by a filter
+  (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`), a lazy reference is answered with its key alone, as in 3.0, in a search as well (`HiddenRows`, new in the runtime).
 - A list of references in a value (`helpers: List<Clerk> @ManyToMany`) has its join table in the generated DDL, `store_helpers`.
 - Such a model is no longer refused because of what `Clerk` guards; only a key no answer shows stops the build. A port that names an entity as its body or answer, where that entity guards
   a field, is a DSL warning.

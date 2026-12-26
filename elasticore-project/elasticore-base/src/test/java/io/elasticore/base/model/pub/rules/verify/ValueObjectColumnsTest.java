@@ -306,6 +306,57 @@ public class ValueObjectColumnsTest {
         }
     }
 
+    @Test
+    @DisplayName(
+            "a lazy reference to an entity with a row filter is answered with its key where the filter hides the row")
+    public void aLazyReferenceToAnEntityWithARowFilter() throws Exception {
+        String model = lines(
+                "entity:",
+                "  Clerk:",
+                "    meta: entity @dto @jpa:SQLRestriction(\"gone = 0\")",
+                "    fields:",
+                "      clerkId: long @id @sequence",
+                "      gone: int @column(gone)",
+                "  Seat:",
+                "    meta: entity @dto @jpa:SQLRestriction(\"gone = 0\")",
+                "    fields:",
+                "      hall: string(10) @id",
+                "      no: int @id",
+                "      gone: int @column(gone)",
+                "  Agent:",
+                "    meta: entity @dto",
+                "    fields:",
+                "      agentId: long @id @sequence",
+                "  Place:",
+                "    meta: entity @embeddable @dto",
+                "    fields:",
+                "      city: string(50)",
+                "      clerk: Clerk! @ManyToOne @fetch(LAZY)",
+                "      seat: Seat @ManyToOne @fetch(LAZY)",
+                "      agent: Agent! @ManyToOne @fetch(LAZY)",
+                "  Store:",
+                "    meta: entity @dto @expose(20)",
+                "    fields:",
+                "      storeId: long @id @sequence",
+                "      place: Place @Embedded");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            String mapper = p.file("CrmMapper");
+            for (String line : new String[] {
+                "HiddenRows.ifShown(e, r->toDTO(r,c))",
+                "HiddenRows.keyOf(from.getClerk(), r->r.getClerkId())",
+                "HiddenRows.keyOf(from.getSeat(), \"no\", r->r.getNo())"
+            }) {
+                assertTrue(mapper.contains(line), line + "\n" + mapper);
+            }
+            // An entity without a filter is read as before.
+            assertTrue(
+                    mapper.contains("to.setAgentId(from.getAgent().getAgentId())")
+                            || mapper.contains("to.setAgentAgentId(from.getAgent().getAgentId())"),
+                    mapper);
+            assertFalse(mapper.contains("keyOf(from.getAgent()"), mapper);
+        }
+    }
+
     /** Required references of optional values, to an entity with a row filter (Clerk), one that has it from above, and one without. */
     private static final String FILTERED = lines(
             "entity:",
