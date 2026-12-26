@@ -14,6 +14,39 @@ public class KeyKindsTest {
     private static final String[] MODES = {"jpa", "mybatis", "mongo"};
     private static final String[] ARCHITECTURES = {"layered", "ddd", "hexagonal"};
 
+    /**
+     * Every kind of key the DSL has, for the tests of what refers to an entity: its name, the lines of the key, and what
+     * the entity's own line has beside. The entities and the enumeration they name are KEYED_BY and LEVELS.
+     */
+    public static final String[][] KEYS = {
+        {"generated", "keyOf: int @id @sequence", ""},
+        {"date", "keyOf: date @id", ""},
+        {"biginteger", "keyOf: biginteger @id", ""},
+        {"enumeration", "keyOf: Level @id", ""},
+        {"text", "keyOf: string(20) @id", ""},
+        {"genid", "keyOf: string(36) @id @genid", ""},
+        {"named", "keyOf: long @id @column(key_no)", ""},
+        {"several", "hall: string(10) @id\n      no: int @id", ""},
+        {"severalWithAnEnumeration", "level: Level @id\n      no: int @id @column(line_no)", ""},
+        {"relation", "bill: Bill @id @OneToOne", ""},
+        {"severalWithRelations", "bill: Bill @id @ManyToOne\n      grade: Grade @id @ManyToOne\n      seq: int @id", ""
+        },
+        {"inherited", "", " @extend(KeyedByOne)"},
+        {"severalInherited", "", " @extend(KeyedBySeveral)"},
+    };
+
+    /** The entities the keys of KEYS name. */
+    public static final String KEYED_BY = entity("Grade", "level: Level @id")
+            + entity("Bill", "billId: long @id @sequence")
+            + "  KeyedByOne:\n    meta: entity @abstract\n    fields:\n      keyOf: Level @id\n"
+            + "  KeyedBySeveral:\n    meta: entity @abstract\n    fields:\n      hall: string(10) @id\n      no: int @id\n";
+
+    /** The line of the key of one field of that kind, without its name. */
+    private static String keyOf(String kind) {
+        for (String[] key : KEYS) if (key[0].equals(kind)) return key[1].substring("keyOf: ".length());
+        throw new IllegalArgumentException(kind);
+    }
+
     private static String entity(String name, String key) {
         return String.join(
                 "\n",
@@ -68,11 +101,11 @@ public class KeyKindsTest {
     public void aKeyInAServiceTest() throws Exception {
         String deleted = "      goneAt: datetime @deleted\n      ver: long @jpa:Version\n";
         String[][] keys = {
-            {"Coin", "int @id @sequence", "Int", "1"},
-            {"Feast", "date @id", "java.time.LocalDate", "java.time.LocalDate.now()"},
-            {"Census", "biginteger @id", "java.math.BigInteger", "java.math.BigInteger(\"1\")"},
-            {"Rung", "Level @id", "Level", "Level.values().first()"},
-            {"Bag", "string(20) @id", "String", "\"SampleKeyOf\""},
+            {"Coin", keyOf("generated"), "Int", "1"},
+            {"Feast", keyOf("date"), "java.time.LocalDate", "java.time.LocalDate.now()"},
+            {"Census", keyOf("biginteger"), "java.math.BigInteger", "java.math.BigInteger(\"1\")"},
+            {"Rung", keyOf("enumeration"), "Level", "Level.values().first()"},
+            {"Bag", keyOf("text"), "String", "\"SampleKeyOf\""},
         };
         StringBuilder model = new StringBuilder("entity:\n");
         for (String[] key : keys)
@@ -95,7 +128,8 @@ public class KeyKindsTest {
         }
     }
 
-    private static final String LEVELS = String.join(
+    /** Grade, with the enumeration of its key: {@code enumeration:} is where the entities end. */
+    public static final String LEVELS = String.join(
             "\n",
             "entity:",
             entity("Grade", "level: Level @id") + "enumeration:",

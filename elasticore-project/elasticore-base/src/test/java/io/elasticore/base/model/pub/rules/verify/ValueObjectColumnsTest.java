@@ -357,6 +357,50 @@ public class ValueObjectColumnsTest {
         }
     }
 
+    /** A key that a value's reference names, required and optional, eager and lazy; {@code %s} is the reference's line. */
+    @ParameterizedTest
+    @CsvSource({"! @ManyToOne", "! @ManyToOne @fetch(LAZY)", "' @ManyToOne @fetch(LAZY)'"})
+    @DisplayName("whatever its key is, a reference to an entity with a row filter keeps it")
+    public void everyKindOfKeyBehindARowFilter(String reference) throws Exception {
+        StringBuilder entities = new StringBuilder();
+        for (String[] key : KeyKindsTest.KEYS) {
+            String card = "CardOf" + key[0].substring(0, 1).toUpperCase(java.util.Locale.ROOT) + key[0].substring(1);
+            entities.append("  " + card + ":\n    meta: entity @dto @jpa:SQLRestriction(\"gone = 0\")" + key[2]
+                    + "\n    fields:\n      " + key[1] + "\n      gone: int @column(gone)\n");
+            entities.append("  PlaceOf" + card + ":\n    meta: entity @embeddable @dto\n    fields:\n"
+                    + "      city: string(50)\n      inside: " + card + reference + "\n");
+            entities.append("  LoanOf" + card + ":\n    meta: entity @dto @expose(20)\n    fields:\n"
+                    + "      loanId: long @id @sequence\n      place: PlaceOf" + card + " @Embedded\n");
+        }
+        String model = "entity:\n" + KeyKindsTest.KEYED_BY + entities
+                + KeyKindsTest.LEVELS.substring(KeyKindsTest.LEVELS.indexOf("enumeration:"));
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            String mapper = p.file("CrmMapper");
+            for (String[] key : KeyKindsTest.KEYS) {
+                String card =
+                        "CardOf" + key[0].substring(0, 1).toUpperCase(java.util.Locale.ROOT) + key[0].substring(1);
+                String inside = above(p.file("PlaceOf" + card), "inside");
+                boolean several = key[0].startsWith("several");
+                boolean required = reference.startsWith("!");
+                // One @JoinColumn is one column: with a key of several Hibernate does not start.
+                assertEquals(required && !several, inside.contains("@JoinColumn(nullable = false)"), inside);
+                assertEquals(required && several, inside.contains("optional = false"), inside);
+                assertFalse(several && inside.contains("@JoinColumn("), inside);
+            }
+            // Each part of a key an answer says beside the row is read without the row.
+            Matcher said = Pattern.compile("to\\.setInside\\w+\\(([^;]*)\\);").matcher(mapper);
+            int keys = 0;
+            while (said.find()) {
+                if (said.group(1).startsWith("from.getInside()")
+                        || said.group(1).startsWith("io.")) {
+                    assertTrue(said.group(1).contains("HiddenRows.keyOf(from.getInside(), "), said.group());
+                    keys++;
+                }
+            }
+            assertTrue(keys >= 13, keys + "\n" + mapper);
+        }
+    }
+
     /** Required references of optional values, to an entity with a row filter (Clerk), one that has it from above, and one without. */
     private static final String FILTERED = lines(
             "entity:",

@@ -71,6 +71,20 @@ public final class ReferenceInValue {
         return null;
     }
 
+    /**
+     * Whether that field of the key is left out for being a row itself, which no answer in a value has, and for no mark:
+     * nothing is kept back by it, so such a model is built.
+     */
+    public static boolean isARow(Entity entity, String key) {
+        EntitySpec row = specOf(entity);
+        for (FieldSpec f : row.fields()) {
+            if (!f.name().equals(key)) continue;
+            Entity named = f.isBaseType() ? null : named(f.coreItemType(), Entity.class);
+            return named != null && !isValue(named) && !kept(row, f);
+        }
+        return false;
+    }
+
     /** The fields of the entity of that name the answers leave out, mask or guard; empty for any other type. */
     static List<String> keptBack(String type) {
         List<String> names = new ArrayList<String>();

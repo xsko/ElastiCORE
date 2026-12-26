@@ -186,6 +186,35 @@ public class ReferenceInValueTest {
         }
     }
 
+    /** The row a key names by an enumeration has no id beside it in a domain model: no mark keeps it back. */
+    @Test
+    public void aKeyThatIsARelationIsSaid() throws Exception {
+        String model = "entity:\n" + KeyKindsTest.KEYED_BY
+                + String.join(
+                        "\n",
+                        "  Line:",
+                        "    meta: entity @root",
+                        "    fields:",
+                        "      grade: Grade @id @ManyToOne",
+                        "      seq: int @id",
+                        "  Place:",
+                        "    meta: entity @embeddable",
+                        "    fields:",
+                        "      line: Line @ManyToOne",
+                        "  Loan:",
+                        "    meta: entity @root @editable @expose(20)",
+                        "    fields:",
+                        "      loanId: long @id @sequence",
+                        "      place: Place @embedded",
+                        "")
+                + KeyKindsTest.LEVELS.substring(KeyKindsTest.LEVELS.indexOf("enumeration:"));
+        for (String architecture : new String[] {"ddd", "hexagonal"}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", model)) {
+                assertTrue(p.log.contains("no answer shows Line.grade as it is"), p.log);
+            }
+        }
+    }
+
     /** A port's type is what was written: an entity there is sent with all it has, which is said and nothing more. */
     @Test
     public void anEntityInAPortIsSaid() throws Exception {

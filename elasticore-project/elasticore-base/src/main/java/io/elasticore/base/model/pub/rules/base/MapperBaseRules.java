@@ -949,7 +949,7 @@ public class MapperBaseRules implements CodeRules {
     private static String keyOfHidden(EntitySpec e, String relation, String field, String read) {
         String type = hiddenInValue(e, relation);
         if (type == null) return null;
-        java.util.List<FieldSpec> key = MembersByKey.keyOf(e, type);
+        java.util.List<FieldSpec> key = MembersByKey.keyFields(e, type);
         for (FieldSpec k : key) {
             if (!k.name().equals(field)) continue;
             Syntax syntax = ctx(e).syntax();

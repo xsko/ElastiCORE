@@ -15,7 +15,8 @@
 - A required reference in a value (`clerk: Clerk! @ManyToOne`) keeps its `@JoinColumn(nullable = false)` where the entity it names, or a class above
   that, has a row filter (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`): in an optional value, taken over from an `@abstract` class, and
   behind a prefix. A row that names one the filter hides is answered 404 and keeps its key, as in 3.0. A row without the value is stored and read, as in 3.0
-  too: the generated DDL leaves the column nullable.
+  too: the generated DDL leaves the column nullable. To a key of several fields the relation says `optional = false` instead: one
+  `@JoinColumn` is one column, and Hibernate did not start with it.
 - **When upgrading:** with the generated DDL nothing changes, but that such an application starts. Where Hibernate made the tables, `ddl-auto: update` adds
   `home_clerk`, empty, beside `clerk_clerk_id`: rename the column first, and take the NOT NULL off (migration guide, "Value objects: inherited fields
   and prefixed columns").
@@ -23,4 +24,5 @@
   on a field (`@joinBy`), embedded plainly, with a prefix, twice and one value further in, to a key of one column and of two; layered and hexagonal Java,
   layered Kotlin, and `mapping: xml`. References to an entity with a row filter: over HTTP in layered, ddd and hexagonal Java and with
   `mapping: xml`, a hidden row, a visible one and a row without the value, against 3.1.0-rc5; not run in Kotlin.
+  By every kind of key (`KeyKindsTest.KEYS`): `ListTablesOnHibernateTest` starts each on the generated DDL.
 - Files: `EntitySpec`, `SpecFactory`, `RulesGenRunner`, `JpaEntityBaseRules`, `JpaSchemaReader`, `OrmMapping`, `ValuePart`

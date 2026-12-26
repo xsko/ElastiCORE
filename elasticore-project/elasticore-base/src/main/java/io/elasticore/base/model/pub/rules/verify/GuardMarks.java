@@ -260,7 +260,7 @@ final class GuardMarks {
                     : ReferenceInValue.keyKeptBack(entity, f.getName(), row);
             if (key != null) {
                 String name = row.getIdentity().getName();
-                ModelCheck.fail(String.format(
+                String said = String.format(
                         "%s: a DTO carries a value object whole, and says which %s it refers to by its key - and no answer"
                                 + " shows %s.%s as it is. Put the reference on the entity that holds the value object.",
                         at(
@@ -269,7 +269,9 @@ final class GuardMarks {
                                 f),
                         name,
                         name,
-                        key));
+                        key);
+                if (ReferenceInValue.isARow(row, key)) SourceCode.dslWarnOnce(said);
+                else ModelCheck.fail(said);
             }
             boolean password = f.hasAnnotation("password");
             if (!password && !adminOnly(f)) continue;

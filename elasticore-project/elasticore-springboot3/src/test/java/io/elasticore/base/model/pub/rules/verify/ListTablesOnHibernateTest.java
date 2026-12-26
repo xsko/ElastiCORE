@@ -265,6 +265,46 @@ public class ListTablesOnHibernateTest {
         }
     }
 
+    // ---- a reference in a value object, by the key of the row it names -----------------------------------
+
+    @ParameterizedTest
+    @CsvSource({"layered, false", "ddd, false", "hexagonal, false", "hexagonal, true"})
+    void aRowWithoutTheValueIsReadWhateverKeyTheValueNames(String architecture, boolean xml) throws Exception {
+        StringBuilder model = new StringBuilder("entity:\n" + KeyKindsTest.KEYED_BY);
+        for (String form : List.of("", " @fetch(LAZY)")) {
+            for (int i = 0; i < KeyKindsTest.KEYS.length; i++) {
+                String[] key = KeyKindsTest.KEYS[i];
+                String n = i + (form.isEmpty() ? "Read" : "Lazy");
+                model.append("  Card" + n + ":\n    meta: entity @root @jpa:SQLRestriction(\"gone = 0\")" + key[2]
+                        + "\n    fields:\n      " + key[1] + "\n      gone: int @column(gone)\n");
+                model.append("  Place" + n + ":\n    meta: entity @embeddable\n    fields:\n      street: string(20)\n"
+                        + "      inside: Card" + n + "! @ManyToOne" + form + "\n");
+                model.append("  Loan" + n + ":\n    meta: entity @root\n    fields:\n      loanId: long @id @sequence\n"
+                        + "      place: Place" + n + " @embedded\n      home: Place" + n + " @embedded(home)\n");
+            }
+        }
+        model.append(KeyKindsTest.LEVELS.substring(KeyKindsTest.LEVELS.indexOf("enumeration:")));
+        assertThat(generate(architecture, xml, model.toString())).as(log).isZero();
+        try (URLClassLoader classes = compile();
+                SessionFactory factory = factory(classes, xml)) {
+            Rows rows = new Rows(factory, classes);
+            for (int i = 0; i < KeyKindsTest.KEYS.length; i++) {
+                for (String form : List.of("Read", "Lazy")) {
+                    Object loan = rows.made("Loan" + i + form);
+                    rows.in(session -> session.persist(loan));
+                    Object id = rows.get(loan, "loanId");
+                    rows.in(session -> assertThat(session.find(loan.getClass(), id))
+                            .as(KeyKindsTest.KEYS[i(loan)][0] + form)
+                            .isNotNull());
+                }
+            }
+        }
+    }
+
+    private static int i(Object loan) {
+        return Integer.parseInt(loan.getClass().getSimpleName().replaceAll("\\D", ""));
+    }
+
     /** The entities of the lists, {@code Store.helpers} a list of Store. */
     private static String model(Map<String, String> lines) {
         Map<String, String> entities = new TreeMap<>();
@@ -374,6 +414,8 @@ public class ListTablesOnHibernateTest {
                 .applySetting("hibernate.connection.url", url)
                 .applySetting("hibernate.hbm2ddl.auto", "validate")
                 .applySetting("jakarta.persistence.validation.mode", "none")
+                // Hibernate's own default beside Bean Validation, which every application has.
+                .applySetting("hibernate.check_nullability", "false")
                 .applySetting(
                         "hibernate.physical_naming_strategy",
                         SEVEN

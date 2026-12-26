@@ -510,7 +510,15 @@ public class JpaEntityBaseRules implements CodeRules {
         boolean required = f.required() && (!optionalValue(e) || requiredAndFiltered(e, f));
         if (joinName == null || joinName.isEmpty()) {
             // No named column: 2.x still enforces NOT NULL on the join.
-            if (required) {
+            if (required
+                    && !ctx(e).compatible()
+                    && keyColumns(e, f.coreItemType(), 0).size() > 1) {
+                // One @JoinColumn says one column, and Hibernate does not start with it for a key of several: the
+                // relation says that they are required, and they have the names Hibernate gives them.
+                ctx(e).field(f)
+                        .merge(AnnoCode.of(JPA, f.hasDsl("onetoone") ? "OneToOne" : "ManyToOne")
+                                .valRaw("optional", "false"));
+            } else if (required) {
                 ctx(e).field(f).ensure(AnnoCode.of(JPA, "JoinColumn").valRaw("nullable", "false"));
             }
             return;

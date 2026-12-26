@@ -362,6 +362,17 @@ public final class MembersByKey {
         return key;
     }
 
+    /** The key fields of an entity whatever they are, an enumeration or a relation too (keyOf: of plain values alone). */
+    static List<FieldSpec> keyFields(EntitySpec e, String entityName) {
+        List<FieldSpec> key = new ArrayList<FieldSpec>();
+        ECoreModelContext model = BaseECoreModelContext.getContext();
+        Entity entity = model == null ? null : model.findModelComponent(entityName, Entity.class);
+        ListMap<String, Field> fields = entity == null ? null : entity.getAllFieldListMap();
+        if (fields == null) return key;
+        for (Field f : fields.getList()) if (f.hasAnnotation("id", "pk")) key.add(e.specOf(f));
+        return key;
+    }
+
     /** Whether a save goes on through the relation: a cascade that says more than REMOVE. */
     public static boolean savedThrough(FieldSpec f) {
         if (!ServiceAccessRules.cascades(f)) return false;
