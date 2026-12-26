@@ -250,6 +250,13 @@ abstract class Behavior {
         Assumptions.assumeTrue("jpa".equals(STORE), "MyBatis and MongoDB keep no condition in the mapper");
     }
 
+    /** A search fetches relations with {@code @fetchjoin} over JPA; in Kotlin it sorts by the fetched alone so far. */
+    static void relationsAreFetched() {
+        Assumptions.assumeTrue(
+                "jpa".equals(STORE) && "java".equals(System.getProperty("behavior.language")),
+                "blueprint-fetched-sorts is in the combinations of JPA in Java");
+    }
+
     /**
      * The key of a one-to-one is unique in a table; a MongoDB document has no index for it (env guide, 2.4).
      */

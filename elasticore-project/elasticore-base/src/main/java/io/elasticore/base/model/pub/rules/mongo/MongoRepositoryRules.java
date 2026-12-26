@@ -184,7 +184,7 @@ public class MongoRepositoryRules implements CodeRules {
                 .append("}\n\n");
 
         body.append(I)
-                .append("/** The order of a sort, from SORT_FIELDS only; null when unsorted. */\n")
+                .append("/** The order of a sort, from SORT_FIELDS only, and the key last; null when unsorted. */\n")
                 .append(I)
                 .append("static Sort sort(Sort sort) {\n")
                 .append(I)
@@ -227,7 +227,12 @@ public class MongoRepositoryRules implements CodeRules {
                 .append("}\n")
                 .append(I)
                 .append(I)
-                .append("return Sort.by(orders);\n")
+                .append("Sort asked = Sort.by(orders);\n")
+                .append(I)
+                .append(I)
+                .append("return asked.getOrderFor(" + RuleText.quote(e.pkField().name())
+                        + ") != null ? asked : asked.and(Sort.by("
+                        + RuleText.quote(e.pkField().name()) + "));\n")
                 .append(I)
                 .append("}\n\n");
 

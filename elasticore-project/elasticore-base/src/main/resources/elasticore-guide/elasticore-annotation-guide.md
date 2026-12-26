@@ -1659,7 +1659,7 @@ entity:
 Generated: `@Builder.Default private String sortCode="name+";` (Kotlin `override var sortCode: String? = "name+"`).
 If the request sends `sortCode`, that wins. `ShopFlowTest` checks that the Pet Store product search comes out in name order.
 - If you write a property that the entity does not have, a DSL warning (`@sort(...): x is not a field of Product`) is printed and only that property is dropped (this prevents a sort 400).
-- Without `@sort`, the query runs with no ordering, as before.
+- Without `@sort`, the query runs with no ordering, as before. A page of a sorted search ends its order with the entity's key, ascending, so rows that are equal in the sort come once over the pages (Java; from 3.1.0-rc6).
 - It is a 3.0 rule engine (`elcore3`) feature. The 2.x generator does not read `@sort`.
 
 #### What a search may sort by - only what its response shows

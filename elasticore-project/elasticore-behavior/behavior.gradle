@@ -44,6 +44,8 @@ if (store == 'mybatis' && elasticore.language.get() == 'java') models << file("$
 if (store == 'jpa') models << file("$shared/blueprint-hierarchies")
 // blueprint-many-searches/ too: more searches in one domain than a class holds, and just as many, Specifications with JPA alone.
 if (store == 'jpa') models << file("$shared/blueprint-many-searches")
+// blueprint-fetched-sorts/ is a search with @fetchjoin: over JPA, in Java. Kotlin's still sorts by what it fetches only.
+if (store == 'jpa' && !kotlin) models << file("$shared/blueprint-fetched-sorts")
 // blueprint-native-query/ is SQL, which MongoDB does not run.
 if (store != 'mongo') models << file("$shared/blueprint-native-query")
 // blueprint-hidden-rows/ is a condition in SQL too.
@@ -178,6 +180,7 @@ test {
 	systemProperty 'behavior.language', elasticore.language.get()
 	systemProperty 'behavior.kotlin', kotlin
 	systemProperty 'behavior.naming', naming
+	systemProperty 'behavior.language', kotlin ? 'kotlin' : 'java'
 	systemProperty 'spring.profiles.active', store
 	jvmArgs '-Duser.language=ko', '-Duser.country=KR'
 	if (store == 'mongo') {
@@ -225,7 +228,7 @@ tasks.named('elcore3') {
 	doLast {
 		def ext = kotlin ? 'kt' : 'java'
 		def written = { name -> fileTree('src/main').matching { include "**/$name" }.singleFile }
-		['Talk', 'Paper'].each { entity ->
+		(['Talk', 'Paper'] + (types.containsKey('Reel') ? ['Reel'] : [])).each { entity ->
 			def methods = ["${entity}Service.${ext}.txt", "${entity}Service.${store}.${ext}.txt"]
 					.collect { file("$shared/overrides/$it") }.findAll { it.isFile() }
 					.collect { it.getText('UTF-8').replace('\r\n', '\n') }.join('')

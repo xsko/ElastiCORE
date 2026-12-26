@@ -1659,7 +1659,7 @@ entity:
 생성: `@Builder.Default private String sortCode="name+";` (Kotlin `override var sortCode: String? = "name+"`).
 요청이 `sortCode` 를 보내면 그것이 이깁니다. Pet Store 상품 검색이 이름순으로 나오는 것을 `ShopFlowTest` 가 확인합니다.
 - 엔티티에 없는 속성을 적으면 DSL 경고(`@sort(...): x is not a field of Product`) 후 그 속성만 빠집니다 (정렬 400 방지).
-- `@sort` 가 없으면 예전처럼 정렬 없이 조회합니다.
+- `@sort` 가 없으면 예전처럼 정렬 없이 조회합니다. 정렬한 검색의 페이지는 항상 엔티티의 키 오름차순으로 끝나므로, 정렬 값이 같은 행도 여러 페이지에 걸쳐 한 번만 나옵니다 (Java, 3.1.0-rc6 부터).
 - 3.0 규칙 엔진(`elcore3`) 기능입니다. 2.x 생성기는 `@sort` 를 읽지 않습니다.
 
 #### 검색이 정렬할 수 있는 것 - 응답이 보여 주는 것만

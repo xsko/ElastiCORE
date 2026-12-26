@@ -77,10 +77,14 @@ public interface ${className} {
         return ${conditionTest};
     }
 
-    /** The ORDER BY text of a sort, from SORT_COLUMNS only; null when unsorted. */
+    /**
+     * The ORDER BY text of a sort, from SORT_COLUMNS only; null when unsorted. The key comes last: rows equal in the
+     * rest keep one order, and no page repeats a row of another.
+     */
     static String orderBy(Sort sort) {
         if (sort == null || sort.isUnsorted()) return null;
         StringBuilder sb = new StringBuilder();
+        boolean keyed = false;
         for (Sort.Order order : sort) {
             String column = SORT_COLUMNS.get(order.getProperty());
             if (column == null)
@@ -88,8 +92,9 @@ public interface ${className} {
                         + "'; sort by one of " + SORT_COLUMNS.keySet());
             if (sb.length() > 0) sb.append(", ");
             sb.append(column).append(order.isAscending() ? " ASC" : " DESC");
+            keyed |= column.equals("${keyColumn}");
         }
-        return sb.toString();
+        return keyed ? sb.toString() : sb.append(", ${keyColumn}").toString();
     }
 
     private static Map<String, String> sortColumns() {

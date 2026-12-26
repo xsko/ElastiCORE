@@ -1,0 +1,55 @@
+enumeration:
+  Hue:
+    meta: enum @db(code) @json(code)
+    fields:
+      code: string(3)
+      name: string(20)
+    enum:
+      RED:  RED,Red
+      BLUE: BLU,Blue
+
+entity:
+  Rack:
+    meta: entity @root @editable @expose(20)
+    fields:
+      rackId: long @id @sequence
+      name:   string(20)
+
+  Reel:
+    meta: entity @root @editable @expose(20) @sort(seen.name+) -- a search fetches one reference and a list with it, and sorts by every other
+    fields:
+      reelId: long @id @sequence
+      title:  string(20)
+      home:   Rack @ManyToOne @fetchjoin
+      seen:   Rack @ManyToOne
+      idle:   Rack @ManyToOne @fetch(LAZY)
+      must:   Rack! @ManyToOne
+      knots:  List<Knot> @OneToMany(mappedBy="reel") @fetchjoin @dtype(List<KnotDTO>)
+      hues:   List<Hue>
+
+  Knot:
+    meta: entity @aggregate(Reel) @dto
+    fields:
+      knotId: long @id @sequence
+      reel:   Reel @ManyToOne
+      text:   string(20)
+
+dto:
+  ReelDTO:
+    meta: dto @template(Reel)
+    fields:
+      homeRackId: long @ref(home.rackId)
+      homeName:   string @ref(home.name)
+      seenRackId: long @ref(seen.rackId)
+      seenName:   string @ref(seen.name)
+      idleRackId: long @ref(idle.rackId)
+      idleName:   string @ref(idle.name)
+      mustRackId: long @ref(must.rackId)
+      mustName:   string @ref(must.name)
+
+  ReelSrchDTO:
+    meta: dto @searchable(entity=Reel,pageSize=20)
+    fields:
+      title: string(20) @search(like)
+      hues:  List<Hue> @search(in)
+      hued:  boolean -- asked by ReelService (overrides/)

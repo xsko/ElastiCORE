@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -102,6 +103,25 @@ public class SortTermGenerationTest {
         }
         compatible = project("elcore-sort-v2", "jpa", MODEL);
         run(compatible, "java", "layered", false);
+    }
+
+    /** Rows that are equal in the sort have one order on every page. Kotlin has none yet. */
+    @Test
+    public void thePageOfASortEndsItsOrderWithTheKey() throws Exception {
+        int asked = 0;
+        for (Map.Entry<String, File> r : RUNS.entrySet()) {
+            if (r.getKey().contains("/kotlin/")) continue;
+            asked++;
+            boolean jpa = r.getKey().startsWith("jpa");
+            String text = found(r.getValue(), jpa ? "StOrderCoreService.java" : "StOrderRepository.java");
+            String said = jpa
+                    ? "SearchPage.of(specification, pageable, "
+                    : r.getKey().startsWith("mybatis")
+                            ? "return keyed ? sb.toString() : sb.append(\", t.order_id\").toString();"
+                            : "return asked.getOrderFor(\"orderId\") != null ? asked : asked.and(Sort.by(\"orderId\"));";
+            assertTrue(text.contains(said), r.getKey() + ":\n" + text);
+        }
+        assertEquals(6, asked);
     }
 
     @Test

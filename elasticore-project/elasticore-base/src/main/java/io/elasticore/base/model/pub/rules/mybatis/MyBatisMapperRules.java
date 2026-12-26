@@ -165,6 +165,7 @@ public class MyBatisMapperRules implements CodeRules {
 
         String srch = e.searchDtoClassName();
         c.var("searchDTOClassName", srch);
+        c.var("keyColumn", MyBatisSql.ROOT + "." + MyBatisSql.column(e.pkField()));
 
         for (Map.Entry<String, String> s : sortColumns(e).entrySet()) {
             c.varLine("sortColumnList", "m.put(%s, %s);", RuleText.quote(s.getKey()), RuleText.quote(s.getValue()));
