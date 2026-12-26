@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.elasticore.base.model.pub.rules.graphql.GraphQlSettings;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import io.elasticore.base.util.FileOrder;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -449,7 +450,7 @@ public class LeftOutModulesTest extends ModulesProject {
             assertTrue(new File(mine, "app/" + BLUEPRINT + "shop/" + each).delete());
         }
         run(mine, 0, "core");
-        assertTrue(new File(mine, "src/main/resources/db/migration/h2").listFiles()[0].delete());
+        assertTrue(FileOrder.list(new File(mine, "src/main/resources/db/migration/h2"))[0].delete());
         for (Map.Entry<String, String> en : pulled.entrySet()) put(mine, en.getKey(), en.getValue());
 
         String log = run(mine, 0, "core");
