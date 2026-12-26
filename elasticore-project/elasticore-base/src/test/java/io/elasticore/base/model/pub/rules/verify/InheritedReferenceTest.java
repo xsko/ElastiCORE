@@ -227,6 +227,29 @@ class InheritedReferenceTest {
         }
     }
 
+    /** The class above is a value itself, and what it asks for on its getters the one that extends it asks for too. */
+    @ParameterizedTest
+    @CsvSource({"layered, true", "layered, false", "hexagonal, true"})
+    void overMyBatisWhatAValueAboveHasIsNotAskedEither(String architecture, boolean dto) throws Exception {
+        String above = "  Above:\n    meta: entity @embeddable @dto\n    fields:\n      note: string(9)!\n"
+                + "      span: java.time.Period!\n      buyers: List<Buyer>! @ManyToMany\n";
+        String model = above + value("Place", " @extend(Above)", "");
+        if (!dto) model = model.replace("@embeddable @dto", "@embeddable");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "mybatis", "", BUYER + model)) {
+            for (String type :
+                    dto ? new String[] {"Above", "Place", "AboveDTO", "PlaceDTO"} : new String[] {"Above", "Place"}) {
+                String code = p.file(type);
+                assertFalse(code.matches("(?s).*@NotNull[^;{]*(span|buyers|getSpan|getBuyers).*"), code);
+            }
+            assertTrue(p.file("Above").matches("(?s).*@NotNull[^;{]* note;.*"), p.file("Above"));
+        }
+        // One no other value extends asks as it did: over MyBatis no row embeds it, and a request may carry it.
+        String alone = above.replace("Above", "Alone");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "mybatis", "", BUYER + alone)) {
+            assertTrue(p.file("AloneDTO").matches("(?s).*@NotNull[^;{]* span;.*"), p.file("AloneDTO"));
+        }
+    }
+
     private static String value(String name, String above, String line) {
         return "  " + name + ":\n    meta: entity @embeddable @dto" + above + "\n    fields:\n      street: string(9)\n"
                 + line + "  " + name + "Desk:\n    meta: entity @root @editable @dto @expose(20)\n    fields:\n"

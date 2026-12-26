@@ -33,6 +33,14 @@ class UnstoredInValueTest extends Behavior {
         JsonNode raft = get(VISITOR, "/shop/jetty/" + id).is(200).at("raft");
         assertThat(raft.path("label").asText()).as(raft.toString()).isEqualTo("south");
         assertThat(raft.path("note").asText()).as(raft.toString()).isEqualTo("second");
+        // From a value another one extends, too.
+        long other = post(VISITOR, "/shop/jetty", of("boom", of("badge", "red", "length", 3)))
+                .is(200)
+                .id("jettyId");
+        JsonNode boom = get(VISITOR, "/shop/jetty/" + other).is(200).body();
+        put(VISITOR, "/shop/jetty", boom).is(200);
+        assertThat(boom.at("/boom/badge").asText()).as(boom.toString()).isEqualTo("red");
+        assertThat(boom.at("/boom/length").asInt()).as(boom.toString()).isEqualTo(3);
         // What it does store is asked for as before.
         post(VISITOR, "/shop/jetty", of("raft", of("note", "alone"))).is(400);
     }

@@ -12,8 +12,21 @@ entity:
     fields:
       label: string(20)!
 
+  Mast:
+    meta: entity @embeddable -- a value another one extends
+    fields:
+      badge: string(20)
+      tip:   Spot! @embedded(tip)
+      hands: List<Crew>! @ManyToMany
+
+  Boom:
+    meta: entity @embeddable @extend(Mast)
+    fields:
+      length: int
+
   Jetty:
     meta: entity @root @editable @expose(20)
     fields:
       jettyId: long @id @sequence
       raft:     Raft @embedded(raft)
+      boom:     Boom @embedded(boom)

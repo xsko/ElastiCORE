@@ -18,7 +18,7 @@
   DTOs carry itself then. In Java under `ddd` and `hexagonal` such a model compiled on neither 3.0.261221 nor 3.1.0-rc5. In Kotlin it
   ran on both and builds here: an update that leaves the value alone and a read of a row with a stored reference answered 500 there and answer 200 now.
 - Over MyBatis a value object has no column for a reference, a collection, another value or a `java.time.Period`. One of `Base` was dropped without a word in 3.1.0-rc5: the model
-  goes on building, it is not stored, and a DSL warning says so and what to write. Required (`!`), it is asked of no request, or a row could not be sent back as it was read. The value's own is refused, as before.
+  goes on building, it is not stored, and a DSL warning says so and what to write. Required (`!`), it is asked of no request, or a row could not be sent back as it was read; so where the class above is a value object itself, whose field stopped every create in 3.1.0-rc5 too. The value's own is refused, as before.
 - Under `ddd` and `hexagonal` a relation of `Base` to another root is held by its identity (`buyerId`, the relation beside it to read), as one of the
   entity's own is, once every entity that extends `Base` would hold it that way. The column stays. `setBuyer(buyer)` stays too, for code of the
   application, and sets `buyerId`: it is deprecated and goes after 3.1. A buyer that is new when it is set has its key stored

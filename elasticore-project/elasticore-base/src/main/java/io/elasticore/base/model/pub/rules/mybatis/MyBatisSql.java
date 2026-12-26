@@ -273,12 +273,19 @@ public final class MyBatisSql {
         return p.isEntityRef() && !p.isList() && !isEmbedded(value, p);
     }
 
-    /** The same, asked of the value's class or of its DTO, whose fields are named by their DTOs. */
+    /**
+     * The same, asked of the value's class or of its DTO, whose fields are named by their DTOs. A value another one
+     * extends asks it of its own field too: what its class says of the field, the other one inherits.
+     */
     public static boolean isUnstoredOfValue(EntitySpec value, FieldSpec p) {
         return applies(value)
-                && p.declaringAbstract()
                 && value.isEmbeddableType(value.getName())
-                && (p.isList() || isTypeless(value, p));
+                && (p.isList() || isTypeless(value, p))
+                && (!isDeclaredBy(value, p) || value.isAboveValue());
+    }
+
+    private static boolean isDeclaredBy(EntitySpec value, FieldSpec p) {
+        return value.getName().equals(p.declaringName());
     }
 
     private static boolean isTypeless(EntitySpec e, FieldSpec p) {
@@ -297,8 +304,7 @@ public final class MyBatisSql {
      */
     private static boolean isUnstoredFromAbove(EntitySpec value, FieldSpec p) {
         if (!p.isList() && !isEmbedded(value, p) && !p.isEntityRef() && !isTypeless(value, p)) return false;
-        for (FieldSpec own : value.ownFields()) if (own.name().equals(p.name())) return false;
-        return true;
+        return !isDeclaredBy(value, p);
     }
 
     /** What an embedded value holds that its columns cannot: another embedded value, a relation, a collection. */
