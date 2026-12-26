@@ -444,7 +444,7 @@ public class ValueObjectColumnsTest {
 
     @ParameterizedTest
     @CsvSource({"ddd, ''", "hexagonal, ''", "hexagonal, xml"})
-    @DisplayName("a required reference to an entity with a row filter is one in an optional value too")
+    @DisplayName("a reference to an entity with a row filter does not say that there is a row; the table does")
     public void aReferenceToAnEntityWithARowFilter(String architecture, String mapping) throws Exception {
         System.setProperty(DdlConfig.DATABASES, "h2");
         String config = mapping.isEmpty() ? "" : "    mapping: xml\n";
@@ -458,30 +458,27 @@ public class ValueObjectColumnsTest {
 
             if (!mapping.isEmpty()) {
                 String orm = p.named("orm.xml").replaceAll("\\s+", " ");
-                assertTrue(orm.contains("<join-column name=\"own_id\" nullable=\"false\"/>"), orm);
-                assertTrue(orm.contains("<join-column name=\"home_clerk\" nullable=\"false\"/>"), orm);
+                assertTrue(orm.contains("<join-column name=\"own_id\"/>"), orm);
+                assertTrue(orm.contains("<join-column name=\"home_clerk\"/>"), orm);
                 assertTrue(orm.contains("<join-column name=\"home_agent\"/>"), orm);
                 return;
             }
             String place = p.file("Place");
-            for (String field : new String[] {"clerk", "guard"}) {
-                assertTrue(above(place, field).contains("@JoinColumn(nullable = false)"), field + "\n" + place);
-            }
-            assertTrue(above(place, "owner").contains("@JoinColumn(name = \"own_id\", nullable = false)"), place);
-            assertFalse(above(place, "agent").contains("nullable"), place);
-            assertFalse(above(place, "other").contains("nullable"), place);
+            assertFalse(place.contains("nullable"), place);
+            assertTrue(above(place, "owner").contains("@JoinColumn(name = \"own_id\" )"), place);
+            assertTrue(place.contains("private Long guard$guardId;"), place);
 
-            // The holder takes the NOT NULL of an @abstract class off, but not of such a reference.
+            // The holder takes the NOT NULL of an @abstract class off: of such a reference its key says it.
             String plain = above(p.file("Store"), "place");
-            assertFalse(plain.contains("name = \"chief\""), plain);
+            assertTrue(plain.contains("name = \"chief_clerk_id\", nullable = true"), plain);
             assertTrue(plain.contains("name = \"deputy_agent_id\", nullable = true"), plain);
-            // Behind a prefix the override stands for the reference's own column, and says it as well.
+            assertTrue(plain.contains("\"chief$clerkId\""), plain);
+            // Behind a prefix the override stands for the reference's own column.
             String home = above(p.file("Store"), "home");
             for (String column : new String[] {"home_clerk", "home_owner", "home_chief", "home_guard"}) {
-                assertTrue(
-                        home.contains("@JoinColumn(name = \"" + column + "\", nullable = false)"),
-                        column + "\n" + home);
+                assertTrue(home.contains("@JoinColumn(name = \"" + column + "\""), column + "\n" + home);
             }
+            assertFalse(home.contains("nullable = false"), home);
             assertTrue(home.contains("@JoinColumn(name = \"home_agent\")"), home);
             assertTrue(home.contains("@JoinColumn(name = \"home_other\")"), home);
         }

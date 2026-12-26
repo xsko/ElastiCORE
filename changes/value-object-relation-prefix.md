@@ -12,12 +12,12 @@
   column nullable, as it does for the value's own `!` fields, and the class said `nullable = false`, so Hibernate refused a row without the value
   (400 `required`).
 - Now the holder overrides the column, as it does under a prefix. The column of an entity that extends the same class stays NOT NULL.
-- A required reference in a value (`clerk: Clerk! @ManyToOne`) keeps its `@JoinColumn(nullable = false)` where the entity it names, or a class above
-  that, has a row filter (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`): in an optional value, taken over from an `@abstract` class, and
-  behind a prefix. A row that names one the filter hides is answered 404 and keeps its key, as in 3.0. A row without the value is stored and read, as in 3.0
-  too: the generated DDL leaves the column nullable. To a key of several fields the relation says `optional = false` instead: one
-  `@JoinColumn` is one column, and Hibernate did not start with it. With `mapping: xml` it says so for any key: on Spring Boot 4
-  Hibernate did not start with a `<join-column>` in a value embedded with a prefix.
+- A required reference in a value (`clerk: Clerk! @ManyToOne`) to an entity with a row filter (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`, its own or a parent's): that there is a row is said by the column of its key, and a row that names a hidden one
+  is read and keeps its key (the class lines entry). Under ddd and hexagonal in Kotlin it keeps its `@JoinColumn(nullable = false)`, in an optional value, taken over from an `@abstract` class, and behind a prefix: such a row is a 404 and keeps its key,
+  as in 3.0. A row without the value is stored and read everywhere, as in 3.0 too: the generated DDL leaves the column nullable.
+  To a key of several fields a required relation without a key beside it says `optional = false` instead: one `@JoinColumn` is one column,
+  and Hibernate did not start with it. With `mapping: xml` it says so for any key: on Spring Boot 4 Hibernate did not start with a
+  `<join-column>` in a value embedded with a prefix.
 - **When upgrading:** with the generated DDL nothing changes, but that such an application starts. Where Hibernate made the tables, `ddl-auto: update` adds
   `home_clerk`, empty, beside `clerk_clerk_id`: rename the column first, and take the NOT NULL off (migration guide, "Value objects: inherited fields
   and prefixed columns").

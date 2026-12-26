@@ -4503,6 +4503,17 @@ public final class SpecFactory {
         rootsSplitByDefault = on;
     }
 
+    /** Whether the value objects of the domain rules are Kotlin's, which have no field beside their constructor's. */
+    private static volatile boolean kotlinValues;
+
+    public static void kotlinValues(boolean on) {
+        kotlinValues = on;
+    }
+
+    public static boolean kotlinValues() {
+        return kotlinValues;
+    }
+
     /** Whether the run's server - a client's, too - is written by the domain rules: ddd or hexagonal. */
     public static boolean domainModel() {
         return rootsSplitByDefault;

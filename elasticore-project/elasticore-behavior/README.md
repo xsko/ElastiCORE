@@ -16,6 +16,7 @@ blueprint-many-searches/  a domain with more searched fields than one class can 
 blueprint-native-query/  a query in SQL, which MongoDB does not run: not in its combinations
 blueprint-hidden-rows/  a row filter in SQL, an entity's own and its parent's: not in MongoDB's combinations
 blueprint-hidden-values/  a value object that refers to a row such a filter hides: layered JPA
+blueprint-hidden-whole-values/  the same where the API holds the value itself: ddd and hexagonal over JPA, in Java
 blueprint-native-page/  a page of what SQL finds, which MyBatis refuses too: in JPA's combinations only
 blueprint-inheritance/  an entity that extends one with rows of its own, and a relation in a composite key: JPA alone
 blueprint-reference-key/  a key that refers to another aggregate, held by its id: ddd and hexagonal

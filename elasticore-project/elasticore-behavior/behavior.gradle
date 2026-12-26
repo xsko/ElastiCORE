@@ -43,6 +43,8 @@ if (store != 'mongo') models << file("$shared/blueprint-native-query")
 if (store != 'mongo') models << file("$shared/blueprint-hidden-rows")
 // blueprint-hidden-values/ is such a row that a value object refers to: a value has a DTO of its own in layered JPA.
 if (store == 'jpa' && elasticore.architecture.get() == 'layered') models << file("$shared/blueprint-hidden-values")
+// blueprint-hidden-whole-values/ is the same where the API holds the value itself. Kotlin does not keep the key there yet.
+if (store == 'jpa' && elasticore.architecture.get() != 'layered' && !kotlin) models << file("$shared/blueprint-hidden-whole-values")
 // blueprint-native-page/ is such SQL answered a page at a time, which MyBatis refuses as well.
 if (store == 'jpa') models << file("$shared/blueprint-native-page")
 // blueprint-inheritance/ is what JPA alone maps: an entity that extends one with rows of its own, a relation in a key.

@@ -1,0 +1,23 @@
+# A value object the API holds itself, that refers to rows a filter may hide (Pamphlet of blueprint-hidden-rows/).
+entity:
+  Bookshelf:
+    meta: entity @embeddable
+    fields:
+      aisle: string(20)
+      guide: Pamphlet! @ManyToOne
+      other: Pamphlet @ManyToOne @fetch(LAZY)
+
+  Bookrack:
+    meta: entity @embeddable
+    fields:
+      label: string(20)
+      shelf: Bookshelf @embedded(inside)
+
+  Bookcase:
+    meta: entity @root @editable @expose(20)
+    fields:
+      bookcaseId: long @id @sequence
+      title:      string(50)!
+      shelf:      Bookshelf! @embedded
+      spare:      Bookshelf @embedded(spare)
+      rack:       Bookrack @embedded

@@ -21,8 +21,8 @@ import java.util.Map;
  * reference stays what it was, fetched as before, for code of the developer's that takes it for the row.
  *
  * A lazy reference knows its key itself (HiddenRows), but not where a search has fetched it: it has the attribute too. Another
- * aggregate's in ddd and hexagonal has none, its key is a field of the entity. Nor has one in a value object there: its
- * constructor takes its fields, and the API holds the value as it is.
+ * aggregate's in ddd and hexagonal has none, its key is a field of the entity. Nor has one in a value object of Kotlin
+ * there, whose copy takes the fields of the constructor alone.
  */
 public final class HiddenReference {
 
@@ -52,13 +52,19 @@ public final class HiddenReference {
      * attribute, none for one whose column is not the reference's own (@joinBy, the other side of a one-to-one, @join) or
      * which is part of the entity's key, and none where the key is a reference itself.
      */
-    static List<FieldSpec> keysOf(EntitySpec e, FieldSpec f) {
+    public static List<FieldSpec> keysOf(EntitySpec e, FieldSpec f) {
+        return keysOf(e, f, isOfAValue(e));
+    }
+
+    /** The same of a reference the entity reaches in a value object of its. */
+    private static List<FieldSpec> keysOf(EntitySpec e, FieldSpec f, boolean ofAValue) {
         if (f == null
                 || !f.isEntityRef()
                 || f.isList()
                 || !e.mayBeHidden(f.coreItemType())
                 // A lazy one too: a search that fetches it reads it with its holder.
-                || (SpecFactory.domainModel() && (isOfAValue(e) || DddReferenceRules.crossesBoundary(e, f)))
+                || (SpecFactory.domainModel()
+                        && (ofAValue ? SpecFactory.kotlinValues() : DddReferenceRules.crossesBoundary(e, f)))
                 || f.hasDslAny("manytomany", "embedded", "joinby", "joinfield", "join", "id", "pk")
                 || JpaEntityAnnotationRules.inverseOneToOne(e, f) != null) return Collections.emptyList();
         for (String line : f.nativeAnnotationLines()) if (line.contains("Join")) return Collections.emptyList();
@@ -73,10 +79,9 @@ public final class HiddenReference {
     /** The same of a reference in a value object the entity, or another value, holds: the attributes as it reaches them. */
     static Map<String, FieldSpec> keysIn(EntitySpec e, ValuePart part) {
         Map<String, FieldSpec> out = new LinkedHashMap<String, FieldSpec>();
-        if (SpecFactory.domainModel()) return out;
         FieldSpec f = part.in(e);
         String to = part.path.substring(0, part.path.length() - f.name().length());
-        for (FieldSpec key : keysOf(e, f)) out.put(to + attribute(f, key), key);
+        for (FieldSpec key : keysOf(e, f, true)) out.put(to + attribute(f, key), key);
         return out;
     }
 
@@ -97,10 +102,29 @@ public final class HiddenReference {
         return keepsItsKey(e, f) || isHeldByAnother(e, f);
     }
 
+    /** The same of a reference in a value object. */
+    static boolean isSaidByItsKeyInAValue(EntitySpec e, FieldSpec f) {
+        return !keysOf(e, f, true).isEmpty() || isHeldByAnother(e, f);
+    }
+
+    /**
+     * Whether the value object, or one in it, may name a hidden row: by any reference, since an eager one is given the proxy
+     * a lazy one of the same row has made; or by one whose key the value keeps.
+     */
+    static boolean mayNameHidden(EntitySpec e, String value, boolean kept) {
+        for (ValuePart part : e.allValueParts(value)) {
+            FieldSpec f = part.in(e);
+            if (!f.isEntityRef() || !e.mayBeHidden(f.coreItemType())) continue;
+            if (!kept || !keysOf(e, f, true).isEmpty()) return true;
+        }
+        return false;
+    }
+
     /**
      * Says that a value of ddd and hexagonal takes its row away where its required reference names a hidden one. The value
      * has no key beside it, so the mapping keeps NOT NULL: without it the row is read, and an update that changes a part
-     * of the value writes none for the key. Not in a list, which is read apart from its row.
+     * of the value writes none for the key. Not in a list, which is read apart from its row. Only of Kotlin yet: a value
+     * object of Java has the key.
      */
     static void sayUnreadable(EntitySpec e, FieldSpec holder, ValuePart part) {
         FieldSpec f = part.in(e);
@@ -110,11 +134,11 @@ public final class HiddenReference {
                 || !f.isEntityRef()
                 || !f.required()
                 || !e.mayBeHidden(f.coreItemType())
-                || isHeldByAnother(e, f)) return;
+                || isSaidByItsKeyInAValue(e, f)) return;
         SourceCode.dslWarnOnce(String.format(
-                "[%s] %s.%s: %s has a row filter, and a value object of ddd and hexagonal has no field for the key of a"
-                        + " hidden one: a row whose value names it cannot be read, and a search page with such a row"
-                        + " fails. Put the reference on the entity that holds the value.",
+                "[%s] %s.%s: %s has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for"
+                        + " the key of a hidden one: a row whose value names it cannot be read, and a search page with"
+                        + " such a row fails. Put the reference on the entity that holds the value.",
                 e.domainClassName(), part.declaredBy, f.name(), f.coreItemType()));
     }
 

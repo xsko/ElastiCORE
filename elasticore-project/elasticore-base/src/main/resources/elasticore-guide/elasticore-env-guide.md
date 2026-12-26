@@ -1473,10 +1473,12 @@ With a row filter on `Card` (`@jpa:SQLRestriction`), Hibernate reads `loan.card`
   `HiddenKeys is not registered with the session factory of Loan`.
 - An update by a query (`update Loan l set l.name = ...`) writes its own columns, and the key stays. A `StatelessSession` passes the listener by up to Hibernate 6.6: its `update` writes every column, `null` for a hidden card, as before.
 - To take a hidden card away in your own code, `loan.setCard(null)` is not enough, since it is `null` already: `HiddenRows.none(em, loan, "card")`, in a value object `HiddenRows.none(em, visit.getPlace(), "keeper")`.
-- Not kept, and as before 3.1.0-rc6: the key of a reference to an entity whose key is a reference itself. And under ddd and hexagonal that of a reference in a value object, which the API holds as it is:
-  the answer has no key for a hidden card, and an update that changes any part of the value stores `null` for it (every update, with `@dynamicupdate(false)` or `mapping: xml`). Put the reference on the entity that holds the value.
-  If the reference is required (`keeper: Card!`), the row cannot be read: 404 or 500, and a search page with such a row fails. The build warns with the line of the model:
-  `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has no field for the key of a hidden one`.
+- Not kept, and as before 3.1.0-rc6: the key of a reference to an entity whose key is a reference itself.
+- Under ddd and hexagonal the API holds a value object as it is. The answer has `"keeper": null` for a hidden card, without its key, and an update that sends the value without a keeper keeps the key.
+  So a client cannot take a hidden card away by sending `null`, since it cannot tell it from none. It can name another card. A shown card is taken away by `null` as before.
+  In your own code `place.withStreet("...")` keeps the key. A value you make with the constructor has none, and is stored without the card.
+- Kotlin: not yet in a value object under ddd and hexagonal. An update that changes any part of the value stores `null` for a hidden card, and a row with a required reference (`keeper: Card!`) cannot be read: 404 or 500, and a search page
+  with such a row fails. Put the reference on the entity that holds the value. The build warns with the line of the model: `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for the key of a hidden one`.
 - `card$cardId` is not part of any API, table, client or query class. In JPQL say `l.card.cardId`, which knows the key of a hidden card too.
 
 ## 7. apiPath setting

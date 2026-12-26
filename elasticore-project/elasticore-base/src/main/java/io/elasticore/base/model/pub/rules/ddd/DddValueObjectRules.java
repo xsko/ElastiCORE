@@ -9,6 +9,7 @@ import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.ValuePart;
+import io.elasticore.base.model.pub.rules.base.HiddenReference;
 import io.elasticore.base.model.pub.rules.base.MapperBaseRules;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 import java.util.ArrayList;
@@ -38,6 +39,8 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * Ordered before the file shell, which renders the class annotations at 90.
  */
 public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.pub.rules.ImmutableValueObjects {
+
+    private static final String HIDDEN_ROWS = "io.elasticore.springboot3.entity.HiddenRows";
 
     /**
      * What it says to the mapper, by running for it: a value object has no setters, so its DTO is made into one by the
@@ -78,7 +81,8 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
                         ? AnnoCode.of("lombok.EqualsAndHashCode")
                         : AnnoCode.of("lombok.EqualsAndHashCode").val("callSuper", false));
         // Without a field of its own it would be the no-args one again.
-        if (!e.fields().isEmpty()) c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
+        // With the key of a reference once more it would take that too (replacement).
+        if (!e.fields().isEmpty() && !hasKeys(e)) c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
         c.ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"));
 
         for (FieldSpec f : e.fields()) {
@@ -113,6 +117,9 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
 
         List<FieldSpec> inherited = inherited(e);
         List<FieldSpec> all = values(e);
+        if (hasKeys(e)) ownConstructor(c, e);
+        boolean keeps = false;
+        for (FieldSpec f : all) keeps |= !HiddenReference.keysOf(e, f).isEmpty();
         if (!inherited.isEmpty()) {
             wholeConstructor(c, e, inherited, all);
             equality(c, inherited);
@@ -129,6 +136,10 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
                 else args.append("this.").append(f.name());
             }
 
+            String made = String.format("new %s(%s)", type, args);
+            if (keeps)
+                made = String.format("%s.replaced(this, %s, %s)", HIDDEN_ROWS, made, RuleText.quote(target.name()));
+
             c.varLine("fieldList", "")
                     .varLine(
                             "fieldList",
@@ -143,7 +154,7 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
                             target.capitalName(),
                             target.typeName(),
                             target.name())
-                    .varLine("fieldList", "    return new %s(%s);", type, args)
+                    .varLine("fieldList", "    return %s;", made)
                     .varLine("fieldList", "}");
         }
     }
@@ -160,6 +171,24 @@ public class DddValueObjectRules implements CodeRules, io.elasticore.base.model.
         List<FieldSpec> out = new ArrayList<FieldSpec>();
         for (FieldSpec f : values(e)) if (!own.contains(f.name())) out.add(f);
         return out;
+    }
+
+    /** Whether the class has the key of one of its own references once more (HiddenReference). */
+    private static boolean hasKeys(EntitySpec e) {
+        for (FieldSpec f : e.fields()) if (!HiddenReference.keysOf(e, f).isEmpty()) return true;
+        return false;
+    }
+
+    /** The constructor Lombok makes elsewhere, without the keys of hidden rows, which are no values of the object. */
+    private static void ownConstructor(SourceCode c, EntitySpec e) {
+        StringBuilder params = new StringBuilder();
+        for (FieldSpec f : e.fields()) {
+            if (params.length() > 0) params.append(", ");
+            params.append(f.typeName()).append(' ').append(f.name());
+        }
+        c.varLine("fieldList", "").varLine("fieldList", "public %s(%s) {", e.getName(), params);
+        for (FieldSpec f : e.fields()) c.varLine("fieldList", "    this.%s = %s;", f.name(), f.name());
+        c.varLine("fieldList", "}");
     }
 
     private static boolean extendsValue(EntitySpec e) {

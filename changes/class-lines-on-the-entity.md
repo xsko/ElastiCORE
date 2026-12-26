@@ -56,11 +56,13 @@
   `EntityNotFoundException` at its first use. The key is `loan.getHeldCardId()` under ddd and hexagonal, and `l.held.cardId` in JPQL everywhere. `join fetch l.held` and a path (`l.held.name`) leave the loan out as before; so does, in the Kotlin case, a graph given as `fetchgraph` if another
   reference of the loan is hidden (`loadgraph` does not).
 - A reference by another field's column (`@joinBy`) has its key in that field: the answer takes it from there, and a required one (`joined: Card! @joinBy(cardNo)`) no longer takes the row out of a search - in layered, ddd and hexagonal, lazy or fetched.
-- A value object keeps the key in each place it is: embedded plainly, under a prefix, twice, in another value, in a list (`stops: List<Place>`). An entry a request sends back for a list may name the hidden row the list has. Under ddd and hexagonal,
-  where the API holds the value itself, such a reference is as in 3.1.0-rc5: no answer has the key of a hidden row, and a change of any part of the value stores `NULL` for it (env guide 6-9).
-  Where the reference is required (`keeper: Card!`) the row cannot be read, as before: it is a 404 or a 500, and so is a search page with it. The value has no field for the key, so a row that could be read would lose it with the next
-  change. The build now warns once for each such field, with its line: `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has no field for the key of a hidden one ... Put the reference on the entity that holds the value.` Not for one
-  in a list, whose row is read, and not in layered. An optional reference that is lazy or comes from an `@abstract` parent is a 500 in Java where its row is hidden, as before, and has no warning. Over MyBatis the build refuses a reference in a value object, as before.
+- A value object keeps the key in each place it is: embedded plainly, under a prefix, twice, in another value, in a list (`stops: List<Place>`). An entry a request sends back for a list may name the hidden row the list has.
+- Under ddd and hexagonal in Java, where the API holds the value itself, the answer has none for a hidden row and not its key, and the row keeps it: `HiddenRows.carried` in the mapper hands the keys of the stored value to the one a request sends, and
+  `withStreet(...)` those of a value to the new one. In 3.1.0-rc5 a change of any part of the value stored `NULL` for it (every update, with `mapping: xml`), a row with a required one (`keeper: Card!`) was a 404, and one with a lazy one, or one from an `@abstract`
+  parent, a 500, and a search page with it. All are read and changed now. A client cannot take a hidden row away by sending the value without it, since it cannot tell it from none; it can name another one (env guide 6-9). The value class has its constructor written out
+  where it has such a reference, in place of `@AllArgsConstructor`, with the same parameters.
+- Kotlin: not yet, in a value object of ddd and hexagonal. It is as in 3.1.0-rc5, and the build now warns once for each required one, with its line: `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for
+  the key of a hidden one ... Put the reference on the entity that holds the value.` Over MyBatis the build refuses a reference in a value object, as before.
 - An application without the listener (a session factory made without Hibernate's service loader, an own copy of the runtime without the service file) works as before and says so once at its start.
 - MyBatis, ddd and hexagonal: a condition of the application's in the mapper of the row referred to had the same effect, an update that left the reference alone was refused. The check passes a row the aggregate is stored with
   (`StoredReferences`); it reads the stored aggregate only when a row is not found. Each service of a root with a reference changes by that line. Layered MyBatis checks no reference, and needed nothing.
@@ -73,7 +75,7 @@
   A required reference beside 3.1.0-rc5 in layered, ddd and hexagonal, Java and Kotlin: reads, searches and sorts with hidden rows among them, an application's own queries, and writes that name a hidden row, an unknown one or none. `HiddenKeysTest`
   on Hibernate 6.4.10, 6.6.53 and 7.2.25 and on both Boot versions: updates flushed twice, in a batch, with a version, merged, by a query and in a `StatelessSession`, an audited entity, the second-level cache. A value object plain, under a
   prefix, twice, in another value and in a list, Java on Spring Boot 3 and Kotlin on 4, also with `mapping: xml`: the key in the answer, and in the table after an update of another part, of all of it, and of the reference; the tables beside
-  those of the version before. `HiddenRowsTest`, `HiddenReferenceTest`, `elasticore-behavior` `HiddenRowsTest` and, in layered over JPA, `HiddenValuesTest` (new).
+  those of the version before. `HiddenRowsTest`, `HiddenReferenceTest`, `elasticore-behavior` `HiddenRowsTest` and, over JPA, `HiddenValuesTest` (layered) and `HiddenWholeValuesTest` (hexagonal, Java), both new.
 - A key of several fields is said field by field (`seatHall`, `seatNo`) for a hidden row as for any other. In layered an update that sent one back wrote it into the other row: nothing, a 404 where that
   row is hidden, a 500 where the value was another. It is not written any more: the answer has the key the row keeps, and the build says that a request cannot point such a reference at another row.
 - MyBatis, ddd and hexagonal: an update of a row whose `@snapshot` of the hidden row is still empty is a 404 as before, since the value is read then (guide).
@@ -86,7 +88,7 @@
 - Checked: over HTTP on H2, Java and Kotlin, Hibernate 6.6 and 7.2, by the key and by a list of keys; `PointingRowsTest` on 6.4.10, 6.6.53 and 7.2.25, `OnDeleteTest`, `elasticore-behavior` `HiddenRowsTest`.
 
 #### Files
-- `HiddenRows`, `HiddenKeys`, `PointingRows`, `StoredReferences`, `ElastiCoreHiddenKeysAutoConfiguration` (new) and `Lookup` in the runtime libraries, `HiddenReference` (new), `MapperBaseRules`, `JpaEntityBaseRules`, `MembersByKey`, `DddReferenceRules`,
+- `HiddenRows`, `HiddenKeys`, `PointingRows`, `StoredReferences`, `ElastiCoreHiddenKeysAutoConfiguration` (new) and `Lookup` in the runtime libraries, `HiddenReference` (new), `MapperBaseRules`, `DddValueObjectRules`, `JpaEntityBaseRules`, `MembersByKey`, `DddReferenceRules`,
   `DddDeriveRules`, `OnDeleteRules`, `SourceCode`, `JpaSchemaReader`, `DdlRun`, `OrmMapping` (which writes a `@JoinColumns` to `orm.xml` now); and of the first entry
   `ClassLines` (new), `JpaEntityAnnotationRules`, `DddBehaviorRules`, `EntitySpec`, `SpecFactory`, `RulesGenRunner`, `OssieSemanticModelExporter`;
-  annotation, env, rule and migration guides (en, ko); `elasticore-behavior` (`blueprint-hidden-rows`, `blueprint-hidden-values`).
+  annotation, env, rule and migration guides (en, ko); `elasticore-behavior` (`blueprint-hidden-rows`, `blueprint-hidden-values`, `blueprint-hidden-whole-values`).

@@ -859,6 +859,59 @@ class HiddenKeysTest {
         assertThat(visit(2)).isEqualTo("s 2 s null s null | a 1 | b 2 | c null");
     }
 
+    private static Trip trip(String title, Place goal) {
+        Trip out = new Trip();
+        out.title = title;
+        out.goal = goal;
+        return out;
+    }
+
+    @Test
+    @DisplayName("a value made anew in the place of the stored one takes its keys, but where it names a row itself")
+    void aValueObjectMadeAnew() {
+        run(s -> {
+            Visit visit = s.find(Visit.class, 2L);
+            visit.place = HiddenRows.carried(visit.place, Place.of("p", null));
+            visit.home = HiddenRows.carried(visit.home, Place.of("h", s.find(Card.class, 3L)));
+            visit.trip = HiddenRows.carried(visit.trip, trip("n", Place.of("g", null)));
+            assertThat(keeper(visit.trip.goal)).isEqualTo(2L);
+        });
+        assertThat(visit(2)).isEqualTo("p 2 h 3 g 2 | a 1 | b 2 | c null");
+
+        run(s -> {
+            Visit shown = s.find(Visit.class, 1L);
+            // A row that is read was seen by who sends the value, and is gone where the value does not name it.
+            shown.place = HiddenRows.carried(shown.place, Place.of("p", null));
+            Place hidden = s.find(Visit.class, 2L).place;
+            shown.home = HiddenRows.replaced(hidden, Place.of("h", null), "street");
+            shown.trip.goal = HiddenRows.replaced(hidden, Place.of("g", null), "keeper");
+        });
+        assertThat(visit(1)).isEqualTo("p null h 2 g null | a 1 | b 3");
+        assertThat(HiddenRows.<Place>carried(null, null)).isNull();
+        assertThat(keeper(HiddenRows.carried(null, new Place()))).isNull();
+        assertThat(keeper(HiddenRows.carried(new Trip(), new Place()))).isNull();
+    }
+
+    @Test
+    @DisplayName(
+            "a reference not read yet is carried by its key, and an answer has none of a hidden row, one of a shown")
+    void aLazyReferenceInAValue() {
+        run(s -> {
+            Place named = Place.of("s", s.getReference(Card.class, 2L));
+            assertThat(keeper(HiddenRows.carried(named, new Place()))).isEqualTo(2L);
+            Card shown = s.getReference(Card.class, 1L);
+            assertThat(keeper(HiddenRows.carried(Place.of("s", shown), new Place())))
+                    .isNull();
+
+            assertThat(HiddenRows.shown(named).keeper).isNull();
+            assertThat(HiddenRows.shown(Place.of("s", shown)).keeper).isSameAs(shown);
+            Trip trip = trip("t", Place.of("s", s.getReference(Card.class, 2L)));
+            assertThat(HiddenRows.shown(trip).goal.keeper).isNotNull();
+            assertThat(HiddenRows.shown(trip, "goal").goal.keeper).isNull();
+            assertThat(HiddenRows.<Place>shown(null)).isNull();
+        });
+    }
+
     @Test
     @DisplayName("a list of values is written whole with the keys, whatever changed in it, and not again")
     void aListOfValues() {

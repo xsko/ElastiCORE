@@ -103,6 +103,9 @@ public final class HiddenKeys
         }
     };
 
+    /** The fields of a class that hold a value object with such a reference in it, by their names. */
+    private static final Map<Class<?>, Set<String>> INSIDE = Collections.synchronizedMap(new WeakHashMap<>());
+
     /** What each entity has of them, by its name. */
     private final Map<String, Found> found = new ConcurrentHashMap<>();
 
@@ -192,6 +195,37 @@ public final class HiddenKeys
         KEYS.get(has.getClass()).forEach((name, key) -> {
             if (name.startsWith(reference + MARK)) ReflectionUtils.setField(key, has, null);
         });
+    }
+
+    /**
+     * Gives the value object the keys of the hidden rows another of its class names, where it names none itself, and the
+     * same of the values in it.
+     *
+     * @param but the reference that was asked for as it is, or null
+     */
+    static void carry(Object from, Object to, String but) {
+        if (from == null || to == null || from == to || from.getClass() != to.getClass()) return;
+        Class<?> type = from.getClass();
+        if (KEPT.contains(type)) {
+            KEYS.get(type).forEach((name, key) -> {
+                String reference = name.substring(0, name.indexOf(MARK));
+                Field named = field(type, reference);
+                if (reference.equals(but) || named == null || ReflectionUtils.getField(named, to) != null) return;
+                if (ReflectionUtils.getField(key, to) != null) return;
+                Object row = ReflectionUtils.getField(named, from);
+                Object its = row == null
+                        ? ReflectionUtils.getField(key, from)
+                        : HiddenRows.keyIfHidden(row, name.substring(reference.length() + 1));
+                ReflectionUtils.setField(key, to, its);
+            });
+        }
+        for (Class<?> at = type; at != null; at = at.getSuperclass()) {
+            for (String name : INSIDE.getOrDefault(at, Set.of())) {
+                Field value = field(at, name);
+                if (value != null && !name.equals(but))
+                    carry(ReflectionUtils.getField(value, from), ReflectionUtils.getField(value, to), null);
+            }
+        }
     }
 
     @SuppressWarnings("ReferenceEquality") // the value object itself, not one that says the same
@@ -379,6 +413,8 @@ public final class HiddenKeys
         });
         if (found.isEmpty()) return;
         listed.values().forEach(its -> its.forEach(k -> types.add(k.holder())));
+        found.values().forEach(its -> its.its().forEach(HiddenKeys::holds));
+        listed.values().forEach(its -> its.forEach(HiddenKeys::holds));
         EventListenerRegistry listeners = factory.getServiceRegistry().getService(EventListenerRegistry.class);
         listeners.appendListeners(EventType.POST_LOAD, this);
         listeners.appendListeners(EventType.PRE_UPDATE, this);
@@ -392,6 +428,12 @@ public final class HiddenKeys
             listeners.appendListeners(EventType.POST_COLLECTION_UPDATE, this);
         }
         KEPT.addAll(types);
+    }
+
+    private static void holds(Kept k) {
+        for (Field field : k.inside())
+            INSIDE.computeIfAbsent(field.getDeclaringClass(), c -> ConcurrentHashMap.newKeySet())
+                    .add(field.getName());
     }
 
     @Override

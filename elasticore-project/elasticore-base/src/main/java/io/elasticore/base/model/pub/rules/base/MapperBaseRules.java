@@ -6,6 +6,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.verify.SpecFactory;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -257,6 +258,16 @@ public class MapperBaseRules implements CodeRules {
      * part the server sets, one the DTO leaves out. Any other conversion as it is.
      */
     private static Conversion keeping(SourceCode code, EntitySpec e, FieldSpec f, FieldSpec read, Conversion made) {
+        if (carriesKeys(code, e, f)) {
+            // The value itself: no answer has shown the key of a hidden row, and the request does not say it.
+            return Conversion.of(
+                    null,
+                    String.format(
+                            "%s.carried(%s, %s)",
+                            HIDDEN_ROWS,
+                            code.syntax().getter(code.mapperTarget(f.name()), f.name()),
+                            made.func == null ? "e" : made.func));
+        }
         if (code.compatible() || made.func == null || e.isEmbeddableType(e.getName())) return made;
         String kept = MaskedFields.keepUncarried(
                 code.syntax(),
@@ -380,6 +391,17 @@ public class MapperBaseRules implements CodeRules {
     /** Whether the entity is a value object without setters: made by its constructor, and written into by nobody. */
     static boolean madeWhole(SourceCode code, EntitySpec e) {
         return code.hasRule(MADE_WHOLE) && e.isEmbeddableType(e.getName());
+    }
+
+    /** Whether the DTO holds the value object itself, and that may name a hidden row. */
+    private static boolean carriesKeys(SourceCode code, EntitySpec e, FieldSpec f) {
+        return !code.compatible()
+                && !f.isList()
+                && e.valueObjectsInDto()
+                && embeddable(e, f.coreItemType())
+                && !e.isEmbeddableType(e.getName())
+                && HiddenReference.mayNameHidden(e, f.coreItemType(), true)
+                && !SpecFactory.kotlinValues();
     }
 
     /**
@@ -1111,7 +1133,11 @@ public class MapperBaseRules implements CodeRules {
         // Kotlin carry it in the DTO; 2.x does not, and its output stays as is.
         // The lists and arrays in one are no less the row's own for that.
         if (!isList && e.valueObjectsInDto() && embeddable(e, checkType) && !ctx(e).compatible()) {
-            return holdsContent(e, checkType) ? Conversion.of(null, copyOf(e, checkType)) : Conversion.PLAIN;
+            if (!holdsContent(e, checkType)) return Conversion.PLAIN;
+            String copy = copyOf(e, checkType, COPIES + ".of(e");
+            // One that is lazy would look for its row while the answer is written, and find none.
+            boolean shown = toDto && !SpecFactory.kotlinValues() && HiddenReference.mayNameHidden(e, checkType, false);
+            return Conversion.of(null, shown ? copyOf(e, checkType, HIDDEN_ROWS + ".shown(" + copy) : copy);
         }
         // A list of values, List<String>, is a value on both sides. 2.x copies none, and neither did the 3.0 code:
         // what a request sent of one was stored nowhere.
@@ -1142,10 +1168,10 @@ public class MapperBaseRules implements CodeRules {
     }
 
     /** The value again, with its lists and arrays, and those of the values in it that hold some, named by their paths. */
-    private static String copyOf(EntitySpec e, String type) {
+    private static String copyOf(EntitySpec e, String type, String call) {
         java.util.Set<String> paths = new java.util.TreeSet<String>();
         valuesWithContent(e, type, "", paths, 0);
-        StringBuilder out = new StringBuilder(COPIES).append(".of(e");
+        StringBuilder out = new StringBuilder(call);
         for (String path : paths) out.append(", ").append(RuleText.quote(path));
         return out.append(')').toString();
     }

@@ -1,0 +1,101 @@
+package behavior;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** A value object the API holds itself, that refers to rows a filter hides: one it requires, and one read when asked for. */
+class HiddenWholeValuesTest extends Behavior {
+
+    private static final List<String> COLUMNS =
+            List.of("guidePamphletId", "spareGuide", "insideGuide", "otherPamphletId", "spareOther", "insideOther");
+
+    private long guide;
+    private long other;
+    private long bookcase;
+
+    @BeforeEach
+    void aBookcaseWhoseGuidesAreHidden() {
+        Assumptions.assumeTrue(
+                "jpa".equals(STORE) && !LAYERED, "the API holds the value itself under ddd and hexagonal");
+        Assumptions.assumeTrue("java".equals(System.getProperty("behavior.language")), "not in Kotlin yet");
+        guide = pamphlet("a guide");
+        other = pamphlet("another");
+        var shelf = of("aisle", "A", "guide", of("pamphletId", guide), "other", of("pamphletId", other));
+        bookcase = post(
+                        VISITOR,
+                        "/shop/bookcase",
+                        of("title", "one", "shelf", shelf, "spare", shelf, "rack", of("label", "r", "shelf", shelf)))
+                .is(200)
+                .id("bookcaseId");
+        for (long hidden : List.of(guide, other)) stored.set("pamphlets", "pamphletId", hidden, "withheld", 1);
+    }
+
+    private long pamphlet(String title) {
+        return post(VISITOR, "/shop/pamphlet", of("title", title, "withheld", 0))
+                .is(200)
+                .id("pamphletId");
+    }
+
+    /** The keys in the table, those of the guides first. */
+    private List<Long> keys() {
+        Map<String, Object> row = stored.row("bookcase", "bookcaseId", bookcase);
+        return COLUMNS.stream()
+                .map(c -> row.get(c) == null ? null : ((Number) row.get(c)).longValue())
+                .toList();
+    }
+
+    @Test
+    @DisplayName("the row is read and found, without the hidden rows, and keeps their keys whatever is written of it")
+    void theKeysStay() {
+        List<Long> all = List.of(guide, guide, guide, other, other, other);
+        assertThat(keys()).isEqualTo(all);
+        Answer read = get(VISITOR, "/shop/bookcase/" + bookcase).is(200);
+        assertThat(read.at("shelf").path("aisle").asText()).as(read.text()).isEqualTo("A");
+        assertThat(read.at("shelf").path("guide").isNull()).as(read.text()).isTrue();
+        assertThat(read.at("rack").path("shelf").path("other").isNull())
+                .as(read.text())
+                .isTrue();
+        Answer page = post(VISITOR, "/shop/bookcase/search", of("title", "one")).is(200);
+        assertThat(page.text()).contains("\"bookcaseId\":" + bookcase).doesNotContain("a guide", "$");
+
+        put(VISITOR, "/shop/bookcase", of("bookcaseId", bookcase, "title", "two"))
+                .is(200);
+        assertThat(keys()).isEqualTo(all);
+        put(VISITOR, "/shop/bookcase", sentBack(read, "title", "three")).is(200);
+        assertThat(keys()).isEqualTo(all);
+        var aisle = of("aisle", "A2");
+        put(
+                        VISITOR,
+                        "/shop/bookcase",
+                        of("bookcaseId", bookcase, "shelf", aisle, "spare", aisle, "rack", of("shelf", aisle)))
+                .is(200);
+        assertThat(keys()).isEqualTo(all);
+        assertThat(get(VISITOR, "/shop/bookcase/" + bookcase)
+                        .is(200)
+                        .at("spare")
+                        .path("aisle")
+                        .asText())
+                .isEqualTo("A2");
+    }
+
+    @Test
+    @DisplayName("a request names another row, or takes a shown one away: that one is written, the others stay")
+    void anotherRow() {
+        long next = pamphlet("the next");
+        var sent = of("aisle", "B", "guide", of("pamphletId", next));
+        put(VISITOR, "/shop/bookcase", of("bookcaseId", bookcase, "shelf", sent))
+                .is(200);
+        assertThat(keys()).containsExactly(next, guide, guide, other, other, other);
+
+        stored.set("pamphlets", "pamphletId", other, "withheld", 0);
+        put(VISITOR, "/shop/bookcase", of("bookcaseId", bookcase, "spare", of("aisle", "C")))
+                .is(200);
+        assertThat(keys()).containsExactly(next, guide, guide, other, null, other);
+    }
+}

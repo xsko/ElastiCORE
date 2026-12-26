@@ -635,16 +635,18 @@ public class HiddenReferenceTest {
 
     @ParameterizedTest
     @CsvSource({
-        "ddd,java,true",
+        "ddd,java,false",
         "ddd,kotlin,true",
-        "hexagonal,java,true",
+        "hexagonal,java,false",
         "hexagonal,kotlin,true",
         "layered,java,false",
         "layered,kotlin,false"
     })
-    @DisplayName("ddd, hexagonal: the build says which reference in a value object takes the row away, once a field")
+    @DisplayName(
+            "ddd, hexagonal in Kotlin: the build says which reference in a value object takes the row away, once a field")
     public void aValueThatTakesTheRowAway(String architecture, String language, boolean said) throws Exception {
-        String unreadable = ": Card has a row filter, and a value object of ddd and hexagonal has no field for the key";
+        String unreadable =
+                ": Card has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for the key";
         try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", IN_VALUES)) {
             for (String field : new String[] {
                 "Kept.above", "Whole.inside", "Whole.slow", "Deep.nested", "Loose.loose", "Named.named"
@@ -686,8 +688,39 @@ public class HiddenReferenceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"ddd,java", "hexagonal,kotlin"})
-    @DisplayName("ddd, hexagonal: a value object is made whole by its constructor, and has what the model says alone")
+    @CsvSource({"ddd", "hexagonal"})
+    @DisplayName("ddd, hexagonal: a value object has the key beside the reference, but not in its constructor")
+    public void aValueMadeWholeKeepsTheKey(String architecture) throws Exception {
+        String model = VALUES.replace(" AUDITED", "")
+                .replace(" @embeddable @dto", " @embeddable")
+                .replace(" @dtype(List<PlaceDTO>)", "");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", model)) {
+            String place = p.file("Place").replaceAll("\\n\\s*", "|");
+            has(
+                    place,
+                    "|@Column(name = \"keeper_card_id\", insertable = false, updatable = false)|@Getter(AccessLevel.NONE)|",
+                    "|private Long keeper$cardId;",
+                    "|private Long slow$cardId;",
+                    "|public Place(String street, Card keeper, Card guard, Seat seat, Level level, Card slow) {",
+                    "|return " + ROWS
+                            + "replaced(this, new Place(street, this.keeper, this.guard, this.seat, this.level, this.slow, this.getWatcher()), \"street\");");
+            assertFalse(place.contains("AllArgsConstructor") || place.contains("nullable"), place);
+            has(p.file("Watched"), "private Long watcher$cardId;");
+            // A value whose own fields are no reference is as it was.
+            has(p.file("Trip"), "@AllArgsConstructor", "return new Trip(title, this.goal);", "goal_keeper");
+            has(
+                    p.file("CrmMapper"),
+                    ROWS + "carried(to.getPlace(), io.elasticore.springboot3.mapper.Copies.of(e))",
+                    ROWS + "carried(to.getTrip(), io.elasticore.springboot3.mapper.Copies.of(e, \"goal\"))",
+                    ROWS + "shown(io.elasticore.springboot3.mapper.Copies.of(e))",
+                    ROWS + "shown(io.elasticore.springboot3.mapper.Copies.of(e, \"goal\"), \"goal\")");
+            assertFalse(p.log.contains("Card has a row filter"), p.log);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"hexagonal,kotlin"})
+    @DisplayName("ddd, hexagonal in Kotlin: a value object has what the model says alone")
     public void aValueMadeWhole(String architecture, String language) throws Exception {
         String model = VALUES.replace(" AUDITED", "")
                 .replace(" @embeddable @dto", " @embeddable")

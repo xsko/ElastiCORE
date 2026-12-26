@@ -120,6 +120,7 @@ public final class RulesGenRunner {
         SpecFactory.valueListsInDto(false);
         SpecFactory.sortsShownOnly(false);
         SpecFactory.rootsSplitByDefault(false);
+        SpecFactory.kotlinValues(false);
         SpecFactory.lifecyclesInService(false);
         SpecFactory.commandOnlyRoots(false);
         SpecFactory.referenceRequiredByKey(false);
@@ -2651,6 +2652,7 @@ public final class RulesGenRunner {
             // is selected.
             boolean splitByDefault = shaped && shapes(io.elasticore.base.model.pub.rules.EntityClassNamer.class);
             SpecFactory.rootsSplitByDefault(splitByDefault);
+            SpecFactory.kotlinValues(kotlin);
             // A layered run writes a lifecycle in the CoreService (issue 320); a DDD one in the behaviour class.
             // Only a plain layered bundle: a selection that adds a domain-model rule set (ddd-*, hex-*) to
             // it generates what it did before (the owner's decision on issue 320).

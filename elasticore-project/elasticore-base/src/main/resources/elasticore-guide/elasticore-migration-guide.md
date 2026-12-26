@@ -448,7 +448,7 @@ list you keep by hand on a screen can read it instead (`elasticore-dsl-guide.md`
   with the line to paste while it is missing. Where an entity is to go on answering those rows, take the filter off the parent and write it on
   the entities that need it.
 - JPA: a row that refers to one a row filter hides (`Loan.card`, with `@jpa:SQLRestriction` on `Card` or its parent) is answered with the key and
-  without the card, and can be changed; in layered, one in a value object too. A reference changed to a hidden row is a 404 (`reference.Loan.card`). One such row was not found by its key and
+  without the card, and can be changed; one in a value object too (under ddd and hexagonal in Java, and there without the key: env guide 6-9). A reference changed to a hidden row is a 404 (`reference.Loan.card`). One such row was not found by its key and
   failed a whole page of a search (404, or 500): under ddd and hexagonal on Spring Boot 4 (on 3 too if `Card` is `@editable`), and in layered with a required reference (`Card!`). In layered the reference is fetched as before.
   The class has the column once more beside it, read-only and without a getter: `card$cardId`. The build merges it into your class. A listener of the runtime, `HiddenKeys`, keeps it (env guide 6-9); your own copy of the runtime (`runtimePackages`) takes the class and its service file (rule guide).
   **Your own code** gets a loan it did not get, if the reference is required (`Card!`) and the card hidden: in layered from every `em.find` and query; under ddd and hexagonal from `left join fetch l.card` (it threw `FetchNotFoundException`) and from

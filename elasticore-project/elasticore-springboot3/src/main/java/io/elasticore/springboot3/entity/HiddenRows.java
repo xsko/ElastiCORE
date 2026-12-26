@@ -6,6 +6,9 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.FlushModeType;
 import jakarta.persistence.Query;
+import java.lang.reflect.Modifier;
+import java.util.Collection;
+import java.util.List;
 import java.util.function.Function;
 import org.hibernate.Hibernate;
 import org.hibernate.ObjectNotFoundException;
@@ -13,6 +16,7 @@ import org.hibernate.engine.spi.SessionImplementor;
 import org.hibernate.proxy.HibernateProxy;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.PropertyAccessorFactory;
+import org.springframework.util.ReflectionUtils;
 
 /**
  * What the generated JPA code does with a row that names a row its entity's filter hides
@@ -86,6 +90,51 @@ public final class HiddenRows {
         return whole == null || BeanUtils.isSimpleValueType(whole.getClass())
                 ? (K) whole
                 : (K) PropertyAccessorFactory.forDirectFieldAccess(whole).getPropertyValue(field);
+    }
+
+    /** The field of the key of the row a reference names that finds none; null where the row is read. */
+    static Object keyIfHidden(Object named, String field) {
+        return named instanceof HibernateProxy && hidden(named) ? keyOf(null, "", field, named, r -> null) : null;
+    }
+
+    /**
+     * The value object a request sends, for the row that has one: with the keys of the hidden rows that one names, since
+     * no answer has shown them. A reference the request names is as it says.
+     */
+    public static <T> T carried(Object stored, T sent) {
+        HiddenKeys.carry(stored, sent, null);
+        return sent;
+    }
+
+    /** The same value with one of its fields replaced: that one is as given, a hidden row it named before is gone. */
+    public static <T> T replaced(Object value, T with, String field) {
+        HiddenKeys.carry(value, with, field);
+        return with;
+    }
+
+    /**
+     * The copy of a value object for an answer: a reference in it that finds no row says none. Read before, any other
+     * has its row (Copies).
+     *
+     * @param paths the values in it that hold some, as for the copy: {@code geo}
+     */
+    public static <T> T shown(T copy, String... paths) {
+        shown(copy, "", List.of(paths));
+        return copy;
+    }
+
+    private static void shown(Object value, String at, List<String> paths) {
+        if (value instanceof Collection<?> items) for (Object item : items) shown(item, at, paths);
+        if (value == null || value instanceof Collection<?>) return;
+        ReflectionUtils.doWithFields(
+                value.getClass(),
+                f -> {
+                    ReflectionUtils.makeAccessible(f);
+                    Object has = f.get(value);
+                    if (has instanceof HibernateProxy && hidden(has)) f.set(value, null);
+                    else if (paths.contains(at + f.getName())) shown(has, at + f.getName() + ".", paths);
+                },
+                f -> !Modifier.isStatic(f.getModifiers()));
     }
 
     /** Takes a reference away whose row is hidden, and which says so already: the column is written as none. */

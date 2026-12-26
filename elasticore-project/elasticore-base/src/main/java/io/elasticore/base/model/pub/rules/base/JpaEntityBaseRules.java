@@ -359,7 +359,7 @@ public class JpaEntityBaseRules implements CodeRules {
      */
     private static boolean requiredAbove(EntitySpec e, FieldSpec f, ValuePart part) {
         FieldSpec p = part.in(e);
-        if (!p.required() || !p.declaringAbstract() || requiredAndFiltered(e, p)) return false;
+        if (!p.required() || !p.declaringAbstract() || requiredAndFiltered(e, p, true)) return false;
         // The entries of a list are values that are there.
         boolean optional = !f.required() && !f.isList();
         for (FieldSpec inside : part.throughIn(e)) optional |= !inside.required();
@@ -407,7 +407,7 @@ public class JpaEntityBaseRules implements CodeRules {
         }
         // The override replaces the relation's own @JoinColumn, and what it says.
         if (lifted) for (AnnoCode column : columns) column.valRaw("nullable", "true");
-        else if (requiredAndFiltered(e, f)) for (AnnoCode column : columns) column.valRaw("nullable", "false");
+        else if (requiredAndFiltered(e, f, true)) for (AnnoCode column : columns) column.valRaw("nullable", "false");
         for (java.util.Map.Entry<String, FieldSpec> once :
                 HiddenReference.keysIn(e, part).entrySet()) {
             FieldSpec key = once.getValue();
@@ -426,11 +426,11 @@ public class JpaEntityBaseRules implements CodeRules {
      * as no reference, and the next change of the value stores that over the key; of one that is not, it does not find
      * the row that names it. So the column stays as it is declared, in an optional value too.
      */
-    private static boolean requiredAndFiltered(EntitySpec e, FieldSpec f) {
+    private static boolean requiredAndFiltered(EntitySpec e, FieldSpec f, boolean inAValue) {
         return f.required()
                 && f.isEntityRef()
                 && e.mayBeHidden(f.coreItemType())
-                && !HiddenReference.isSaidByItsKey(e, f);
+                && !(inAValue ? HiddenReference.isSaidByItsKeyInAValue(e, f) : HiddenReference.isSaidByItsKey(e, f));
     }
 
     /**
@@ -526,7 +526,7 @@ public class JpaEntityBaseRules implements CodeRules {
         }
 
         // An optional value's columns are nullable, a relation's too (column), but to an entity with a row filter.
-        boolean required = f.required() && (!optionalValue(e) || requiredAndFiltered(e, f));
+        boolean required = f.required() && (!optionalValue(e) || requiredAndFiltered(e, f, false));
         // One @JoinColumn does not say the columns of a key of several fields, and Hibernate does not start with it:
         // they have the names it gives them, and are required by the relation.
         java.util.List<String> key =
@@ -544,7 +544,7 @@ public class JpaEntityBaseRules implements CodeRules {
                         key.size(),
                         String.join(", ", key)));
             }
-            if (required) {
+            if (required && !saidByItsKey(e, f)) {
                 ctx(e).field(f)
                         .merge(AnnoCode.of(JPA, f.hasDsl("onetoone") ? "OneToOne" : "ManyToOne")
                                 .valRaw("optional", "false"));
