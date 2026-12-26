@@ -19,6 +19,8 @@ public final class Proxies {
 
     private static final Method INITIALIZED = find("isInitialized", Object.class);
 
+    private static final Method INITIALIZER = initializer();
+
     private Proxies() {
     }
 
@@ -26,6 +28,27 @@ public final class Proxies {
         try {
             return Class.forName("org.hibernate.Hibernate").getMethod(name, parameters);
         } catch (ReflectiveOperationException | LinkageError e) {
+            return null;
+        }
+    }
+
+    private static Method initializer() {
+        try {
+            return Class.forName("org.hibernate.proxy.HibernateProxy").getMethod("getHibernateLazyInitializer");
+        } catch (ReflectiveOperationException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /** The key a proxy holds, also one that has looked for its row in vain and answers nothing else; null for no proxy. */
+    public static Object keyOf(Object candidate) {
+        if (INITIALIZER == null || !INITIALIZER.getDeclaringClass().isInstance(candidate)) return null;
+        try {
+            Object initializer = INITIALIZER.invoke(candidate);
+            return Class.forName("org.hibernate.proxy.LazyInitializer")
+                    .getMethod("getInternalIdentifier")
+                    .invoke(initializer);
+        } catch (ReflectiveOperationException e) {
             return null;
         }
     }

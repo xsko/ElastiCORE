@@ -798,4 +798,116 @@ public class HiddenReferenceTest {
             }
         }
     }
+
+    /** Keys in fields of the model's own (@joinBy): on the entity, taken over, by its own key, and in a value object. */
+    private static final String BY_A_FIELD = MODEL.replace(
+            "dto:\n",
+            String.join(
+                    "\n",
+                    "  Named:",
+                    "    meta: entity @abstract",
+                    "    fields:",
+                    "      above: Card @ManyToOne @joinBy(aboveNo)",
+                    "      aboveNo: long",
+                    "  Spot:",
+                    "    meta: entity @embeddable",
+                    "    fields:",
+                    "      host: Card @ManyToOne @joinBy(hostNo)",
+                    "      hostNo: long",
+                    "      guest: Card @ManyToOne",
+                    "      lamp: Pen @ManyToOne",
+                    "  Rental:",
+                    "    meta: entity @root @editable @expose(20) @extend(Named)",
+                    "    fields:",
+                    "      rentalId: long @id",
+                    "      card: Card! @ManyToOne @joinBy(cardNo)",
+                    "      cardNo: long!",
+                    "      pen: Pen @ManyToOne @joinBy(penNo)",
+                    "      penNo: long",
+                    "      same: Pen @OneToOne @joinBy(rentalId)",
+                    "      other: Pen @ManyToOne @joinBy(otherNo)",
+                    "      otherNo: string(20)",
+                    "      spot: Spot @embedded(sp)",
+                    "      spots: List<Spot>",
+                    "dto:",
+                    ""));
+
+    /** What the class asks for, each by its code: the method and what it is given besides. */
+    private static java.util.Map<String, String> asked(String file) {
+        java.util.Map<String, String> out = new java.util.TreeMap<String, String>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                        "ReferencedRows\\.(\\w+)\\((lookup(?:, this)?), \"reference\\.([\\w.]+)\", ([^;]*)\\);")
+                .matcher(file.replaceAll("\\s+", " "));
+        while (m.find())
+            out.put(m.group(3), m.group(1) + " " + m.group(2) + " " + m.group(4).replaceAll("io\\.[a-z.]+\\.", ""));
+        return out;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ddd", "hexagonal"})
+    @DisplayName("ddd, hexagonal: a key in a field of the model's own is looked up as a reference is")
+    public void byAFieldOfItsOwn(String architecture) throws Exception {
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", BY_A_FIELD)) {
+            java.util.Map<String, String> asked = asked(p.file("Rental"));
+            assertEquals(
+                    "requireKey lookup, this Card.class, this.getCardNo(), \"cardNo\"",
+                    asked.get("Rental.card"),
+                    asked.toString());
+            assertEquals("requireKey lookup, this Pen.class, this.getPenNo(), \"penNo\"", asked.get("Rental.pen"));
+            assertEquals(
+                    "requireKey lookup, this Card.class, this.getSpot().getHostNo(), \"spot.hostNo\"",
+                    asked.get("Rental.spot.host").replace("this.spot.", "this.getSpot()."));
+            // One it is stored with may be hidden by now; one without a filter is there or not.
+            assertTrue(
+                    asked.get("Rental.spot.guest").startsWith("requireOrStored lookup, this Card.class, "), asked + "");
+            assertTrue(asked.get("Rental.spot.lamp").startsWith("require lookup Pen.class, "), asked + "");
+            assertTrue(
+                    asked.get("Rental.spots.guest").startsWith("requireOrStored lookup, this Card.class, "),
+                    asked + "");
+            assertEquals(
+                    "requireKey lookup, this Card.class, one.getHostNo(), \"spots.hostNo\"",
+                    asked.get("Rental.spots.host"));
+            // Not by its own key, whose row may come later, and not by a column that is no key.
+            for (String none : new String[] {"Rental.same", "Rental.other"})
+                assertFalse(asked.containsKey(none), asked.toString());
+            String above = asked(p.file("Rental") + p.file("Named")).get("Named.above") + asked.get("Rental.above");
+            assertTrue(above.contains("Card.class, this.getAboveNo(), \"aboveNo\""), above);
+            has(p.file("RentalCoreService"), "entity.requireReferences(" + ROWS + "lookup(entityManager));");
+        }
+    }
+
+    @Test
+    @DisplayName("layered: a key in a field of the model's own names a row that is read, or the one it has")
+    public void byAFieldOfItsOwnInLayered() throws Exception {
+        String model = BY_A_FIELD.replace("entity @embeddable", "entity @embeddable @dto");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            String mapper = p.file("CrmMapper").replaceAll("\\s+", " ");
+            for (String[] one : new String[][] {
+                {"to.setCardNo", "cardNo", "Rental.card"},
+                {"to.setAboveNo", "aboveNo", "Rental.above"},
+                {"to.setHostNo", "hostNo", "Spot.host"}
+            }) {
+                has(
+                        mapper,
+                        ", e->" + ROWS + "existing(em, Card.class, e, to, \"" + one[1] + "\", \"reference." + one[2]
+                                + "\"");
+            }
+            assertFalse(mapper.contains("existing(em, Pen.class"), mapper);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"mybatis,true", "mongo,false"})
+    @DisplayName("over MyBatis such a key is looked up in ddd and hexagonal; over MongoDB it is a value")
+    public void byAFieldWithoutJpa(String mode, boolean looked) throws Exception {
+        String model = BY_A_FIELD
+                .replace("@editable @expose(20) @extend(Named)", "@editable")
+                .replace("      spots: List<Spot>\n", "")
+                .replace("      spot: Spot @embedded(sp)\n", "");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", mode, "", model)) {
+            String asked = asked(p.file("Rental")).toString();
+            assertEquals(looked, asked.contains("this.getCardNo(), \"cardNo\""), asked);
+            assertEquals(looked, asked.contains("this.getPenNo(), \"penNo\""), asked);
+        }
+    }
 }

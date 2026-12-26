@@ -29,6 +29,7 @@ public final class ValueReference {
     private final String type;
     private final List<String> keys;
     private final String keyClass;
+    private final String held;
 
     /**
      * @param type the class of the row, by its full name
@@ -36,6 +37,11 @@ public final class ValueReference {
      * @param keyClass the class of them together, by its full name; null for a key of one field
      */
     public ValueReference(List<Step> way, String field, String type, List<String> keys, String keyClass) {
+        this(way, field, type, keys, keyClass, field);
+    }
+
+    private ValueReference(List<Step> way, String field, String type, List<String> keys, String keyClass, String held) {
+        this.held = held;
         this.way = new ArrayList<Step>(way);
         this.field = field;
         this.type = type;
@@ -43,11 +49,30 @@ public final class ValueReference {
         this.keyClass = keyClass;
     }
 
+    /** The same reference where another field of the value holds its key ({@code @joinBy}): that one is read. */
+    public ValueReference heldBy(String other) {
+        return new ValueReference(way, field, type, keys, keyClass, other);
+    }
+
+    /** Whether another field of the value holds the key. */
+    public boolean joined() {
+        return !held.equals(field);
+    }
+
     /** The way from the entity to the reference, {@code home.cell}. */
     public String path() {
+        return pathTo(field);
+    }
+
+    /** The way to the field that is read, {@code home.cellNo}. */
+    public String heldPath() {
+        return pathTo(held);
+    }
+
+    private String pathTo(String last) {
         StringBuilder path = new StringBuilder();
         for (Step step : way) path.append(step.field).append('.');
-        return path.append(field).toString();
+        return path.append(last).toString();
     }
 
     /** The class of the row, by its full name. */
@@ -105,7 +130,7 @@ public final class ValueReference {
         }
         List<String> lines = new ArrayList<String>();
         lines.add(open + "if (" + there + ")");
-        for (String line : String.format(call, Syntax.JAVA.getter(at, field)).split("\n", -1)) lines.add("    " + line);
+        for (String line : String.format(call, Syntax.JAVA.getter(at, held)).split("\n", -1)) lines.add("    " + line);
         return lines;
     }
 
@@ -121,7 +146,7 @@ public final class ValueReference {
             lines.add(indent(lists - 1) + at + "?.filterNotNull()?.forEach { " + one + " ->");
             at = one;
         }
-        for (String line : String.format(call, Syntax.KOTLIN.getter(at, field)).split("\n", -1))
+        for (String line : String.format(call, Syntax.KOTLIN.getter(at, held)).split("\n", -1))
             lines.add(indent(lists) + line);
         for (int i = lists; i > 0; i--) lines.add(indent(i - 1) + "}");
         return lines;

@@ -1102,4 +1102,45 @@ class HiddenKeysTest {
         @Override
         protected void releaseFromUse() {}
     }
+
+    @Test
+    @DisplayName("what a row is stored with is asked through a value, a value in it and a list of them")
+    void whatIsStoredInValues() {
+        run(s -> {
+            Visit visit = s.find(Visit.class, 2L);
+            io.elasticore.springboot3.domain.Lookup lookup = HiddenRows.lookup(s);
+            for (String path : new String[] {
+                "place.keeper.cardId", "trip.goal.keeper.cardId", "stops.keeper.cardId", "stops.keeper$cardId"
+            }) {
+                assertThat(lookup.stored(visit, path, 2L)).as(path).isTrue();
+                assertThat(lookup.stored(visit, path, 3L)).as(path).isFalse();
+            }
+            assertThat(lookup.stored(visit, "stops.street", "b")).isTrue();
+            assertThat(lookup.stored(s.find(Visit.class, 1L), "stops.keeper.cardId", 2L))
+                    .as("of another row")
+                    .isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("an entry sent for a list of values has a value in a field of its own that an entry of the list has")
+    void anEntryByAFieldOfItsOwn() {
+        run(s -> {
+            Visit visit = s.find(Visit.class, 2L);
+            assertThat(HiddenKeys.inAListByField(s, new Trip(), "title", "b"))
+                    .as("a list of another class")
+                    .isFalse();
+            assertThat(org.hibernate.Hibernate.isInitialized(visit.stops)).isFalse();
+            assertThat(HiddenKeys.inAListByField(s, new Place(), "street", "b"))
+                    .as("the list is read for it")
+                    .isTrue();
+            assertThat(HiddenKeys.inAListByField(s, new Place(), "street", "none"))
+                    .isFalse();
+            assertThat(HiddenKeys.inAListByField(s, new Place(), "noField", "b"))
+                    .isFalse();
+            assertThat(HiddenKeys.inAListByField(s, visit, "name", "b"))
+                    .as("a row, and no value")
+                    .isFalse();
+        });
+    }
 }

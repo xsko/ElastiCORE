@@ -331,6 +331,18 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                         code, type, id.name(), id.name()));
             }
         }
+        // By a field of the entity's own (@joinBy), marked by IdReferences.
+        for (FieldSpec rel : e.fields()) {
+            String by = rel.dslValue("joinkey");
+            if (by == null) continue;
+            recordMissing(e, rel.name(), rel.coreItemType());
+            body.add(byItsKey(
+                    c.syntax(),
+                    missingCode(e, rel.name()),
+                    rel.coreItemType(),
+                    c.syntax().getter("this", by),
+                    by));
+        }
         for (FieldSpec f : e.fields()) {
             for (ValueReference reference : e.valueReferences(f.name()))
                 body.addAll(inAValue(e, reference, c.syntax()));
@@ -372,16 +384,28 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         c.varLine("fieldList", "}");
     }
 
+    /** The lookup of a row by the key a field of the entity, or of a value of it, holds: that it is stored with passes. */
+    private static String byItsKey(Syntax syntax, String code, String type, String read, String path) {
+        return syntax.statement(String.format(
+                "io.elasticore.springboot3.domain.ReferencedRows.requireKey(lookup, this, %s, %s, %s, %s)",
+                RuleText.quote(code), syntax.javaClassLiteral(type), read, RuleText.quote(path)));
+    }
+
     /** The lookup of the row a value object of the entity refers to, by the key of the object there (ReferencedRows). */
     private static java.util.List<String> inAValue(EntitySpec e, ValueReference reference, Syntax syntax) {
         String code = missingCode(e, reference.path());
         recordMissing(e, reference.path(), reference.simpleType());
+        if (reference.joined())
+            return reference.read(syntax, byItsKey(syntax, code, reference.type(), "%s", reference.heldPath()));
+        // One the row is stored with may be hidden by now.
+        boolean orStored = e.mayBeHidden(reference.simpleType());
         java.util.List<String> names = new java.util.ArrayList<String>();
         for (String name : reference.keys()) names.add(RuleText.quote(name));
         return reference.read(
                 syntax,
                 String.format(
-                                "io.elasticore.springboot3.domain.ReferencedRows.require(lookup, %s, %s, %%s,%n        %s, %s)%s",
+                                "io.elasticore.springboot3.domain.ReferencedRows.%s, %s, %s, %%s,%n        %s, %s)%s",
+                                orStored ? "requireOrStored(lookup, this" : "require(lookup",
                                 RuleText.quote(code),
                                 syntax.javaClassLiteral(reference.type()),
                                 syntax.lambdaSpaced("row", reference.keyOf(syntax, "row")),

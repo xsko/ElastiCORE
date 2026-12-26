@@ -286,6 +286,27 @@ public final class HiddenKeys
         return out[0];
     }
 
+    /** Whether a list read here has a value object of the class of this one with the value in a field of its own. */
+    static boolean inAListByField(EntityManager em, Object holder, String name, Object id) {
+        PersistenceContext context = em.unwrap(SessionImplementor.class).getPersistenceContext();
+        Field field = field(holder.getClass(), name);
+        if (field == null || context.getEntry(holder) != null) return false;
+        boolean[] out = {false};
+        context.forEachCollectionEntry(
+                (list, entry) -> {
+                    if (out[0]
+                            || entry.getLoadedPersister() == null
+                            || entry.getLoadedPersister().getElementType().getReturnedClass() != holder.getClass())
+                        return;
+                    for (Object value : valuesOf(list, entry))
+                        out[0] |= value != null
+                                && value.getClass() == holder.getClass()
+                                && id.equals(ReflectionUtils.getField(field, value));
+                },
+                true);
+        return out[0];
+    }
+
     /** Whether the value object is one a row read here holds itself, and so no entry of a list. */
     @SuppressWarnings("ReferenceEquality") // the value object itself, not one that says the same
     private boolean isOfARow(PersistenceContext context, Object value) {

@@ -498,6 +498,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   화면이 있는지 확인하세요. 어떤 필드가 일반 필드인지, 더 실으려면 참조를 어디에 두는지는 어노테이션 가이드(`@embeddable`)에 있습니다.
 - ddd 와 hexagonal 에서 값 객체 안의 참조가 없는 행을 가리키면 404(`reference.Store.home.clerk`)입니다. 3.0 은 행을 확인하지 않아 JPA 에서 409 나 500 이 났습니다.
   그 사이 삭제된 행을 가리키는 값도 수정할 때 거절됩니다. 엔티티 자신의 참조와 같습니다.
+- `@joinBy` 로 쓰는 키(`card: Card @ManyToOne @joinBy(cardNo)` 의 `cardNo`)도 참조처럼 확인합니다. 없는 행을 가리키면 404(`reference.Loan.card`)이고, 전에는 저장되거나 409 였습니다.
+  409 를 기다리는 클라이언트는 404 도 처리해야 합니다. 행에 이미 있는 키는 다시 보내도 됩니다.
 - 값 객체 안의 참조 목록(`helpers: List<Clerk> @ManyToMany`, JPA): 다음 마이그레이션이 프로젝트 DDL 에 없던 조인 테이블을 만듭니다.
   Hibernate 가 이미 만든 테이블이라면 마이그레이션에서 그 문장을 빼세요.
 - 목록이 있는 값 객체를 한 엔티티가 두 번 가질 때(`home`, `work`, JPA): 자리마다 테이블이 따로 생기고(`store_home_helpers`, `store_work_helpers`) 빌드도 알려

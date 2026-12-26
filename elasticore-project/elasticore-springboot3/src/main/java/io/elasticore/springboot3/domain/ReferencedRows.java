@@ -28,12 +28,29 @@ public final class ReferencedRows {
      */
     public static <T> void require(
             Lookup lookup, String code, Class<T> type, Object reference, Function<? super T, ?> key, String... names) {
+        requireOrStored(lookup, null, code, type, reference, key, names);
+    }
+
+    /**
+     * The same, but for the row the entity is stored with: that may be one the row filter of its class hides by now.
+     *
+     * @param entity as it is about to be saved
+     */
+    public static <T> void requireOrStored(
+            Lookup lookup,
+            Object entity,
+            String code,
+            Class<T> type,
+            Object reference,
+            Function<? super T, ?> key,
+            String... names) {
         if (reference == null || Proxies.isUnread(reference)) return;
         if (reference instanceof Collection<?> rows) {
-            for (Object row : rows) require(lookup, code, type, row, key, names);
+            for (Object row : rows) requireOrStored(lookup, entity, code, type, row, key, names);
             return;
         }
-        Object id = key.apply(type.cast(reference));
+        Object held = Proxies.keyOf(reference);
+        Object id = held != null ? held : key.apply(type.cast(reference));
         List<String> values = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         for (String name : names) {
@@ -45,13 +62,38 @@ public final class ReferencedRows {
             throw new BadRequestException(
                     "reference-incomplete",
                     "{0} is named by all the fields of its key together; missing: {1}",
-                    // reference.Store.home.cell: the way within the entity.
-                    code.substring(code.indexOf('.', code.indexOf('.') + 1) + 1),
+                    wayIn(code),
                     String.join(", ", missing));
         }
-        if (lookup.find(type, id) == null) {
+        if (lookup.find(type, id) == null && !isStored(lookup, entity, wayIn(code), id, names)) {
             String named = String.join(", ", values);
             throw new InvariantViolationException(code, type.getSimpleName() + " " + named + " does not exist", named);
         }
+    }
+
+    /**
+     * The same of a row that is named by its key alone, in a field of the entity's own or of a value of it (@joinBy).
+     *
+     * @param path the way to that field in the entity, {@code home.cellNo}
+     */
+    public static void requireKey(Lookup lookup, Object entity, String code, Class<?> type, Object id, String path) {
+        if (id == null || lookup.find(type, id) != null || lookup.stored(entity, path, id)) return;
+        throw new InvariantViolationException(
+                code, type.getSimpleName() + " " + id + " does not exist", String.valueOf(id));
+    }
+
+    /** Each field of the key as the row has it. */
+    private static boolean isStored(Lookup lookup, Object entity, String way, Object id, String... names) {
+        if (entity == null || id == null) return false;
+        for (String name : names) {
+            Object value = names.length == 1 ? id : new DirectFieldAccessor(id).getPropertyValue(name);
+            if (!lookup.stored(entity, way + "." + name, value)) return false;
+        }
+        return true;
+    }
+
+    /** reference.Store.home.cell: the way within the entity. */
+    private static String wayIn(String code) {
+        return code.substring(code.indexOf('.', code.indexOf('.') + 1) + 1);
     }
 }

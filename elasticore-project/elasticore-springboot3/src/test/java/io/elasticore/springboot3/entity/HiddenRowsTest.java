@@ -217,4 +217,36 @@ class HiddenRowsTest {
                         .get(0))
                 .isEqualTo(new Object[] {2L, 2L, "changed"}));
     }
+
+    @Test
+    @DisplayName("a key in a field of its own names a row that is read, or the one it is stored with")
+    void aKeyInAFieldOfItsOwn() {
+        inTransaction(loan -> {
+            assertThat(HiddenRows.existing(em, HrCard.class, 2L, loan, "passId", CODE))
+                    .isEqualTo(2L);
+            assertThat(HiddenRows.existing(em, HrCard.class, 1L, loan, "passId", CODE))
+                    .isEqualTo(1L);
+            assertThat(HiddenRows.<Long>existing(em, HrCard.class, null, loan, "passId", CODE))
+                    .isNull();
+            assertThat(HiddenRows.existing(null, HrCard.class, 77L, loan, "passId", CODE))
+                    .as("no EntityManager to ask")
+                    .isEqualTo(77L);
+            loan.setPassId(1L);
+            assertThat(HiddenRows.existing(em, HrCard.class, 2L, loan, "passId", CODE))
+                    .as("changed, and stored with it")
+                    .isEqualTo(2L);
+            for (long other : new long[] {3L, 77L}) {
+                assertThatThrownBy(() -> HiddenRows.existing(em, HrCard.class, other, loan, "passId", CODE))
+                        .isInstanceOfSatisfying(InvariantViolationException.class, e -> {
+                            assertThat(e.getCode()).isEqualTo(CODE);
+                            assertThat(e.getMessage()).isEqualTo("HrCard " + other + " does not exist");
+                            assertThat(e.getArgs()).containsExactly(String.valueOf(other));
+                        });
+            }
+            assertThatThrownBy(
+                            () -> HiddenRows.existing(em, HrCard.class, 2L, new HrLoan(9L, null, null), "passId", CODE))
+                    .as("a new row is stored with none")
+                    .isInstanceOf(InvariantViolationException.class);
+        });
+    }
 }

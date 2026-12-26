@@ -1,15 +1,20 @@
 package io.elasticore.springboot3.domain;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.elasticore.springboot3.validation.BadRequestException;
 import io.elasticore.springboot3.validation.InvariantViolationException;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.hibernate.proxy.HibernateProxy;
+import org.hibernate.proxy.LazyInitializer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /** The rows the references in a value object name, looked up before the entity is saved. */
 class ReferencedRowsTest {
@@ -19,6 +24,31 @@ class ReferencedRowsTest {
 
         Clerk(Object clerkId) {
             this.clerkId = clerkId;
+        }
+    }
+
+    /** The proxy of a clerk that has looked for its row in vain: it knows its key, and answers nothing else. */
+    static class GoneClerk extends Clerk implements HibernateProxy {
+        private final Object id;
+
+        GoneClerk(Object id) {
+            super(null);
+            this.id = id;
+        }
+
+        @Override
+        public LazyInitializer getHibernateLazyInitializer() {
+            return (LazyInitializer) Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[] {LazyInitializer.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("isUninitialized")) return false;
+                        if (method.getName().equals("getInternalIdentifier")) return id;
+                        throw new IllegalStateException(method.getName());
+                    });
+        }
+
+        @Override
+        public Object writeReplace() {
+            return this;
         }
     }
 
@@ -107,5 +137,128 @@ class ReferencedRowsTest {
                     "home.clerk is named by all the fields of its key together; missing: clerkId", no.getMessage());
         }
         assertEquals(0, asked.size());
+    }
+
+    /** Knows the rows of the test, and that the entity is stored with clerk 7 at the given path. */
+    private Lookup storedWith7(String path) {
+        return new Lookup() {
+            @Override
+            public Object find(Class<?> type, Object id) {
+                return ReferencedRowsTest.this.find(type, id);
+            }
+
+            @Override
+            public boolean stored(Object entity, String at, Object value) {
+                return "the store".equals(entity)
+                        && path.equals(at)
+                        && Long.valueOf(7).equals(value);
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("the row the entity is stored with passes, though the lookup does not find it any more")
+    void theRowItIsStoredWith() {
+        Lookup lookup = storedWith7("home.clerk.clerkId");
+        for (Object clerk : new Object[] {new Clerk(7L), new Clerk(1L), List.of(new Clerk(7L))}) {
+            ReferencedRows.requireOrStored(
+                    lookup,
+                    "the store",
+                    "reference.Store.home.clerk",
+                    Clerk.class,
+                    clerk,
+                    (Clerk one) -> one.clerkId,
+                    "clerkId");
+        }
+        assertThrows(
+                InvariantViolationException.class,
+                () -> ReferencedRows.requireOrStored(
+                        lookup,
+                        "the store",
+                        "reference.Store.home.clerk",
+                        Clerk.class,
+                        new Clerk(8L),
+                        (Clerk one) -> one.clerkId,
+                        "clerkId"));
+        assertThrows(
+                InvariantViolationException.class,
+                () -> ReferencedRows.require(
+                        lookup,
+                        "reference.Store.home.clerk",
+                        Clerk.class,
+                        new Clerk(7L),
+                        one -> one.clerkId,
+                        "clerkId"));
+    }
+
+    @Test
+    @DisplayName("a reference that found no row is asked for its key alone")
+    void aProxyWithoutItsRow() {
+        for (long id : new long[] {7, 8}) {
+            Executable check = () -> ReferencedRows.requireOrStored(
+                    storedWith7("home.clerk.clerkId"),
+                    "the store",
+                    "reference.Store.home.clerk",
+                    Clerk.class,
+                    new GoneClerk(id),
+                    (Clerk one) -> {
+                        throw new IllegalStateException("its row is read");
+                    },
+                    "clerkId");
+            if (id == 7) assertDoesNotThrow(check);
+            else
+                assertEquals(
+                        "Clerk 8 does not exist",
+                        assertThrows(InvariantViolationException.class, check).getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("a key of two fields: the row the entity is stored with is the one both fields name")
+    void theRowItIsStoredWithByTwoFields() {
+        Lookup lookup = new Lookup() {
+            @Override
+            public Object find(Class<?> type, Object id) {
+                return null;
+            }
+
+            @Override
+            public boolean stored(Object entity, String at, Object value) {
+                return at.equals("home.cell.area")
+                        ? "S".equals(value)
+                        : at.equals("home.cell.no") && Long.valueOf(2).equals(value);
+            }
+        };
+        for (Cell cell : new Cell[] {new Cell("S", 2L), new Cell("S", 3L), new Cell("N", 2L)}) {
+            Executable check = () -> ReferencedRows.requireOrStored(
+                    lookup,
+                    "the store",
+                    "reference.Store.home.cell",
+                    Cell.class,
+                    cell,
+                    (Cell one) -> one.key,
+                    "area",
+                    "no");
+            if ("S".equals(cell.key.area) && cell.key.no == 2) assertDoesNotThrow(check);
+            else assertThrows(InvariantViolationException.class, check);
+        }
+    }
+
+    @Test
+    @DisplayName("a row named by its key alone, in a field of the entity's own or of a value")
+    void aKeyAlone() {
+        Lookup lookup = storedWith7("home.clerkNo");
+        String code = "reference.Store.home.clerk";
+        for (Object id : new Object[] {null, 1L, 7L})
+            ReferencedRows.requireKey(lookup, "the store", code, Clerk.class, id, "home.clerkNo");
+        InvariantViolationException no = assertThrows(
+                InvariantViolationException.class,
+                () -> ReferencedRows.requireKey(lookup, "the store", code, Clerk.class, 8L, "home.clerkNo"));
+        assertEquals(code, no.getCode());
+        assertEquals("Clerk 8 does not exist", no.getMessage());
+        assertEquals("8", no.getArgs()[0]);
+        assertThrows(
+                InvariantViolationException.class,
+                () -> ReferencedRows.requireKey(lookup, "the store", code, Clerk.class, 7L, "work.clerkNo"));
     }
 }

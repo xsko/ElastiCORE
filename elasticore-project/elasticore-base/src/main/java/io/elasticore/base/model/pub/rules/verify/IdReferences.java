@@ -7,6 +7,7 @@ import io.elasticore.base.model.entity.BaseFieldType;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.module.AbstractModelLoader;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.util.StringUtils;
 
 import java.util.ArrayList;
@@ -70,6 +71,46 @@ final class IdReferences {
         boolean more = true;
         while (more) more = apply(model, entities, parser, shortColumns, fieldColumns, true);
         apply(model, entities, parser, shortColumns, fieldColumns, false);
+        // Over MongoDB the field of @joinBy is a value the document has, and is asked for nowhere.
+        if (RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) == RulesConfig.Persistence.MONGO) return;
+        for (Entity entity : entities) {
+            if (!entity.getMetaInfo().hasMetaAnnotation("embeddable") && entity.getItems() != null)
+                joined(entity, model);
+        }
+    }
+
+    /**
+     * Marks each reference to another aggregate the model joins on a field of its own (@joinBy) with that field: it holds
+     * the identity as the one written above does, and the row it names has to exist as well (DddReferenceRules). Not where
+     * the column is no key of the row, nor an optional one by the entity's own key: that row may come after this one.
+     */
+    private static void joined(Entity entity, ECoreModel model) {
+        String name = entity.getIdentity().getName();
+        String ownRoot = rootOf(name, model);
+        ModelComponentItems<Field> items = entity.getItems();
+        for (int i = 0; i < items.size(); i++) {
+            Field f = items.get(i);
+            Entity target = f.hasAnnotation("idref") ? null : target(f, model);
+            String by = target == null ? null : f.getAnnotationValue("joinby", "joinfield");
+            Field held = null;
+            if (by != null)
+                for (Field own : SpecFactory.fieldsOf(entity)) if (own.getName().equals(by.trim())) held = own;
+            if (held == null || held.hasAnnotation("transient", "formula")) continue;
+            if ((held.isPrimaryKey() || held.hasAnnotation("pk")) && !f.hasAnnotation("notnull")) continue;
+            String targetName = target.getIdentity().getName();
+            if (SpecFactory.aggregateOfModel(targetName, model) != null) continue;
+            if (targetName.equals(ownRoot) && !targetName.equals(name)) continue;
+            Field pk = singleKey(target);
+            if (pk == null || !sameType(pk, held)) continue;
+            f.getAnnotationMap().put("joinkey", Annotation.create("joinkey", by.trim()));
+        }
+    }
+
+    /** Whether both hold the same kind of key: a long, an int or a string. */
+    static boolean sameType(Field one, Field other) {
+        String type = dslType(one);
+        String its = type == null ? null : dslType(other);
+        return its != null && type.replaceAll("\\(.*", "").equals(its.replaceAll("\\(.*", ""));
     }
 
     /** Rewrites the references in the keys, or all; whether there was one. */

@@ -3719,11 +3719,22 @@ public final class SpecFactory {
                 && filtered(f.getTypeInfo().getCoreItemType(), model);
     }
 
+    /** Whether a value object in the field names a row that may be hidden, or one by a field of the value's own. */
+    private static boolean valueLetsStoredPass(Field f, ECoreModel model) {
+        for (io.elasticore.base.model.pub.rules.ValueReference reference : ValueReferences.of(f, model)) {
+            if (reference.joined() || filtered(reference.simpleType(), model)) return true;
+        }
+        return false;
+    }
+
+    private static boolean overJpa(ECoreModel model) {
+        return RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) == RulesConfig.Persistence.JPA;
+    }
+
     private static boolean filtered(String type, ECoreModel model) {
         if (type == null) return false;
         ECoreModel its = model.getEntityModels().findByName(type) == null ? modelOf(type) : model;
-        if (its == null || RulesConfig.persistenceOfMode(its.getConfig("mode", "jpa")) != RulesConfig.Persistence.JPA)
-            return false;
+        if (its == null || !overJpa(its)) return false;
         Entity root = its.getEntityModels().findByName(type);
         for (Entity above : above(root, its)) {
             if (!io.elasticore.base.model.pub.rules.EntityTable.isFrame(above)) root = above;
@@ -3923,7 +3934,10 @@ public final class SpecFactory {
         return names;
     }
 
-    /** With filtered, those alone that name rows of an entity with a row filter, themselves or through a member. */
+    /**
+     * With filtered, those alone that let a row pass they are stored with, themselves or through a member: they name rows of
+     * an entity with a row filter, or any by a field of their own (@joinBy).
+     */
     private static java.util.Set<String> referencing(ECoreModel model, boolean filtered) {
         java.util.Set<String> referencing = new java.util.HashSet<String>();
         if (model.getEntityModels() == null) return referencing;
@@ -3939,9 +3953,14 @@ public final class SpecFactory {
         for (Entity candidate : entities) {
             if (candidate.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
             for (Field f : fieldsOf(candidate)) {
+                boolean joined = f.hasAnnotation("joinkey");
                 if (filtered
-                        ? f.hasAnnotation("idref") && namesFiltered(f, model)
-                        : f.hasAnnotation("idof") || !ValueReferences.of(f, model).isEmpty()) {
+                        ? (joined && overJpa(model))
+                                || (f.hasAnnotation("idref") && namesFiltered(f, model))
+                                || valueLetsStoredPass(f, model)
+                        : joined
+                                || f.hasAnnotation("idof")
+                                || !ValueReferences.of(f, model).isEmpty()) {
                     referencing.add(candidate.getIdentity().getName());
                     break;
                 }

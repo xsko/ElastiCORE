@@ -421,7 +421,7 @@ Note:
   `@Check` and `@Synchronize` (from 3.1.0-rc6). Hibernate takes one filter for a class: the entity's own before its parent's, a near parent's
   before a farther one's. Where one is left out, a DSL warning gives the clause that has both.
 - An entity that extends one with rows of its own has the filter of that entity. A filter of its own is left out, with a DSL warning.
-- A row that refers to a hidden one is answered with the key and without the row, and can be saved again. Changing a reference to a hidden row is a 404.
+- A row that refers to a hidden one is answered with the key and without the row, and can be saved again. Changing a reference to a hidden row is a 404, by the field of its `@joinBy` as well.
   Where Hibernate reads the reference with its row (layered), it is `null` then, and the class, an entity or a value object, has the key in `card$cardId`, for the generated code alone (env guide 6-9).
 - A delete meets the hidden rows as well: the members of the row go with it, and `@onDelete` counts them (below).
 - Under ddd and hexagonal what counts on the entity's class alone stands above your class (`Note`), not above the generated `NoteBase`; a row filter

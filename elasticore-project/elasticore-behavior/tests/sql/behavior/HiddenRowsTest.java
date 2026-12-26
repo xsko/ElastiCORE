@@ -181,6 +181,43 @@ class HiddenRowsTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a key another field has names a row that is read, or the one the row has")
+    void aKeyInAnotherField() {
+        rowsAreHiddenByTheModel();
+        long label = pamphlet("a label");
+        long hidden = pamphlet("a hidden label");
+        long spare = pamphlet("a spare for a label");
+        long slot = post(VISITOR, "/shop/bookletSlot", slot(null, label, spare))
+                .is(200)
+                .id("slotId");
+        stored.set("pamphlets", "pamphletId", hidden, "withheld", 1);
+
+        for (long other : new long[] {hidden, 987654321L}) {
+            put(VISITOR, "/shop/bookletSlot", slot(slot, other, spare)).is(404);
+            post(VISITOR, "/shop/bookletSlot", slot(null, other, spare)).is(404);
+        }
+        assertThat(stored.row("booklet_slot", "slotId", slot)).containsEntry("labelNo", label);
+
+        stored.set("pamphlets", "pamphletId", label, "withheld", 1);
+        put(VISITOR, "/shop/bookletSlot", slot(slot, label, spare)).is(200);
+        assertThat(stored.row("booklet_slot", "slotId", slot)).containsEntry("labelNo", label);
+    }
+
+    private static Object slot(Long slot, long label, long spare) {
+        return of(
+                "slotId",
+                slot,
+                "title",
+                "of a label",
+                "labelNo",
+                label,
+                "labelPamphletId",
+                label,
+                "sparePamphletId",
+                spare);
+    }
+
+    @Test
     @DisplayName("a required reference is still required, and none is made to a hidden row")
     void aRequiredReferenceIsWritten() {
         rowsAreHiddenByTheModel();

@@ -249,7 +249,13 @@ public class MapperBaseRules implements CodeRules {
 
             Conversion managed = conversion(e, read, false, true);
             if (!managed.skip)
-                emitSetter(code, REV_BODY_EM, f, keeping(code, e, f, read, managed), code.mapperTarget(f.name()), once);
+                emitSetter(
+                        code,
+                        REV_BODY_EM,
+                        f,
+                        existing(code, e, f, keeping(code, e, f, read, managed)),
+                        code.mapperTarget(f.name()),
+                        once);
         }
     }
 
@@ -391,6 +397,30 @@ public class MapperBaseRules implements CodeRules {
     /** Whether the entity is a value object without setters: made by its constructor, and written into by nobody. */
     static boolean madeWhole(SourceCode code, EntitySpec e) {
         return code.hasRule(MADE_WHOLE) && e.isEmbeddableType(e.getName());
+    }
+
+    /**
+     * The key of a row in a field of the entity's own (@joinBy) names one that is there, or the one it has, as the key sent
+     * for the reference does (attached). The domain rules ask the entity itself (DddReferenceRules).
+     */
+    private static Conversion existing(SourceCode code, EntitySpec e, FieldSpec f, Conversion made) {
+        if (code.compatible() || made.func != null || SpecFactory.domainModel()) return made;
+        String call = existing(code, e, f);
+        return call == null ? made : Conversion.of(null, call);
+    }
+
+    private static String existing(SourceCode code, EntitySpec e, FieldSpec f) {
+        FieldSpec to = HiddenReference.heldBy(e, f);
+        if (to == null) return null;
+        String missing = "reference." + e.getName() + "." + to.name();
+        io.elasticore.base.model.pub.rules.ErrorCatalog.record(missing, to.coreItemType() + " {0} does not exist");
+        return String.format(
+                "%s.existing(em, %s, e, %s, %s, \"%s\")",
+                HIDDEN_ROWS,
+                code.syntax().javaClassLiteral(to.coreItemType()),
+                code.mapperTarget(f.name()),
+                RuleText.quote(f.name()),
+                missing);
     }
 
     /** Whether the DTO holds the value object itself, and that may name a hidden row. */
@@ -662,9 +692,22 @@ public class MapperBaseRules implements CodeRules {
                 if (code.isWrittenByRoot(relField) && code.isSystemManaged(owningField)) continue;
                 if (!owningField.equals(f.name())) {
                     String write = code.syntax().setterRef(code.mapperTarget(owningField), owningField);
+                    FieldSpec owning = entityField(e, owningField);
+                    String call = code.compatible() || SpecFactory.domainModel() || owning == null
+                            ? null
+                            : existing(code, e, owning);
                     for (String block : new String[]{REV_TAIL, REV_TAIL_EM}) {
-                        code.line(block, "        %s", code.syntax().statement(String.format(
-                                "setVal(%s, %s, isSkipNull)", code.syntax().getter("from", f.name()), write)));
+                        code.line(
+                                block,
+                                "        %s",
+                                code.syntax()
+                                        .statement(String.format(
+                                                "setVal(%s, %s, isSkipNull%s)",
+                                                code.syntax().getter("from", f.name()),
+                                                write,
+                                                call == null || REV_TAIL.equals(block)
+                                                        ? ""
+                                                        : ", " + code.syntax().lambda("e", call))));
                     }
                 }
             } else if (pk != null && pk.equals(childField)) {

@@ -6,6 +6,11 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.FlushModeType;
 import jakarta.persistence.Query;
+import jakarta.persistence.metamodel.Attribute;
+import jakarta.persistence.metamodel.ManagedType;
+import jakarta.persistence.metamodel.PluralAttribute;
+import jakarta.persistence.metamodel.SingularAttribute;
+import jakarta.persistence.metamodel.Type;
 import java.lang.reflect.Modifier;
 import java.util.Collection;
 import java.util.List;
@@ -197,11 +202,48 @@ public final class HiddenRows {
         };
     }
 
+    /**
+     * The key a request gives a field of the holder's own a reference is joined on: of a row that is there, or the one the
+     * holder has.
+     *
+     * @param holder the entity or value object, not written yet
+     * @param code the message code of a row that is not there
+     */
+    public static <K> K existing(EntityManager em, Class<?> type, K id, Object holder, String field, String code) {
+        if (em == null || id == null) return id;
+        Object row = Hibernate.unproxy(holder);
+        if (id.equals(PropertyAccessorFactory.forDirectFieldAccess(row).getPropertyValue(field))
+                || em.find(type, id) != null
+                || stored(em, row, field, id)
+                || HiddenKeys.inAListByField(em, row, field, id)) return id;
+        throw new InvariantViolationException(
+                code, type.getSimpleName() + " " + id + " does not exist", String.valueOf(id));
+    }
+
+    /** The query of the path from an entity: a list of values on the way is joined. */
+    private static String selected(EntityManager em, Class<?> entity, String path) {
+        ManagedType<?> type = em.getMetamodel().managedType(entity);
+        String from = entity.getName() + " r";
+        String way = "r";
+        for (String name : path.split("\\.")) {
+            Attribute<?, ?> at = type == null ? null : type.getAttribute(name);
+            way += "." + name;
+            Type<?> next = at instanceof SingularAttribute<?, ?> one ? one.getType() : null;
+            if (at instanceof PluralAttribute<?, ?, ?> many) {
+                from += " join " + way + " e";
+                way = "e";
+                next = many.getElementType();
+            }
+            type = next instanceof ManagedType<?> inner ? inner : null;
+        }
+        return "select " + way + " from " + from;
+    }
+
     /** Read from the column: a reference Hibernate has loaded as none does not know its key any more. */
     private static boolean stored(EntityManager em, Object row, String path, Object value) {
         SessionImplementor session = value == null ? null : em.unwrap(SessionImplementor.class);
         if (session == null || session.getPersistenceContext().getEntry(Hibernate.unproxy(row)) == null) return false;
-        return em.createQuery("select r." + path + " from " + nameOf(row) + " r where r = :row")
+        return em.createQuery(selected(em, Hibernate.getClass(row), path) + " where r = :row")
                 .setParameter("row", row)
                 // The row is half changed: it is not written to be asked.
                 .setFlushMode(FlushModeType.COMMIT)
