@@ -690,6 +690,51 @@ public class MapperSrcPublisher extends SrcFilePublisher {
 
     private Map<String, AtomicInteger> mapperMethodSet = new HashMap<>();
 
+    /** Whether the mapping between the two has list methods. */
+    private boolean isEnableList(String fromClassNm, String toClassNm, boolean isEntityTarget) {
+        Entity entity = this.publisher.getECoreModelContext().findModelComponent(toClassNm, Entity.class);
+        if (entity == null) {
+            entity = this.publisher.getECoreModelContext().findModelComponent(fromClassNm, Entity.class);
+        }
+        if (entity == null) return true;
+        // An @embeddable has none - unless a field holds its DTO as a list, which maps
+        // through to<X>DTOList: without them the mapper did not compile (issue 475).
+        String dtoClassNm = isEntityTarget ? fromClassNm : toClassNm;
+        return !entity.getMetaInfo().hasMetaAnnotation(EntityAnnotation.META_EMBEDDABLE)
+                || ListMappedDtos.of(this.publisher.getECoreModelContext()).contains(dtoClassNm);
+    }
+
+    /** Whether a model of this name is mapped to, and so has to<Name>List for its own: the relationships makeMapper reads. */
+    private boolean hasListMethod(ECoreModel model, String toName) {
+        AbstractDataModel to = getDataModel(model, toName);
+        if (to == null) return false;
+        boolean isEntity = to.getIdentity().getComponentType() == ComponentType.ENTITY;
+        List<String> names = new java.util.ArrayList<>();
+        for (int i = 0; i < model.getEntityModels().getItems().size(); i++)
+            names.add(model.getEntityModels().getItems().get(i).getIdentity().getName());
+        for (int i = 0; i < model.getDataTransferModels().getItems().size(); i++)
+            names.add(model.getDataTransferModels()
+                    .getItems()
+                    .get(i)
+                    .getIdentity()
+                    .getName());
+        for (String name : names) {
+            AbstractDataModel from = getDataModel(model, name);
+            if (from == null
+                    || from.getIdentity().getComponentType() == to.getIdentity().getComponentType()) continue;
+            for (ModelRelationship r : RelationshipManager.getInstance(
+                            from.getIdentity().getDomainId())
+                    .findByFromName(name)) {
+                RelationType type = r.getRelationType();
+                if (toName.equals(r.getToName())
+                        && (type == RelationType.TEMPLATE
+                                || type == RelationType.TEMPLATE_TO
+                                || (type == RelationType.SEARCH_RESULT && !isEntity))
+                        && isEnableList(name, toName, isEntity)) return true;
+            }
+        }
+        return false;
+    }
 
     private void makeMappingCode(ECoreModel model, String fromName, String toName, CodeTemplate.Paragraph methodP ,RelationType relationType) {
 
@@ -1180,7 +1225,6 @@ public class MapperSrcPublisher extends SrcFilePublisher {
             methodP.add("");
         }
 
-
         /**
          * for (LoanCar from : fromList) {
          *             LoanCarDTO to = mapping(from);
@@ -1188,23 +1232,7 @@ public class MapperSrcPublisher extends SrcFilePublisher {
          *         }
          *         return toList;
          */
-
-        boolean isEnableList = true;
-
-        Entity entity = this.publisher.getECoreModelContext().findModelComponent(toClassNm, Entity.class);
-        if(entity==null) {
-            entity = this.publisher.getECoreModelContext().findModelComponent(fromClassNm, Entity.class);
-        }
-        if(entity!=null) {
-            // An @embeddable has none - unless a field holds its DTO as a list, which maps
-            // through to<X>DTOList: without them the mapper did not compile (issue 475).
-            String dtoClassNm = isEntityTarget ? fromClassNm : toClassNm;
-            if (entity.getMetaInfo().hasMetaAnnotation(EntityAnnotation.META_EMBEDDABLE)
-                    && !ListMappedDtos.of(this.publisher.getECoreModelContext()).contains(dtoClassNm))
-                isEnableList = false;
-        }
-
-        if(!isEnableList) {
+        if (!isEnableList(fromClassNm, toClassNm, isEntityTarget)) {
             return;
         }
 
@@ -1213,6 +1241,8 @@ public class MapperSrcPublisher extends SrcFilePublisher {
         if(mapperMethodSet.containsKey(keyNm)){
             AtomicInteger atomicInteger = mapperMethodSet.get(keyNm);
             int seq = atomicInteger.addAndGet(1);
+            // Item's second list method is toItem2List, and the first of an entity called Item2 as well.
+            while (hasListMethod(model, toClassNm + seq)) seq = atomicInteger.addAndGet(1);
             keyMethodName = "to"+toClassNm+seq+"List";
             //XList
         }else {

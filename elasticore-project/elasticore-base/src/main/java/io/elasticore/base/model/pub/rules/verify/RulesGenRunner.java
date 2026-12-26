@@ -2865,6 +2865,9 @@ public final class RulesGenRunner {
     /** How many DTOs of each entity the domain has produced sections for. */
     private final Map<String, Integer> mapperOrdinals = new java.util.HashMap<String, Integer>();
 
+    /** The DTOs whose list methods have a number, toItem2List, by the place of their reverse section. */
+    private final Map<Integer, EntitySpec> mapperNumbered = new java.util.TreeMap<Integer, EntitySpec>();
+
     private void generateDtos(String domainDirName, ECoreModel model, List<EntitySpec> entitySpecs) {
         if (model.getDataTransferModels() == null) return;
 
@@ -3207,7 +3210,10 @@ public final class RulesGenRunner {
                 String fwd = code.renderBlock("forward");
                 String rev = code.renderBlock("reverse");
                 if (!fwd.isEmpty()) mapperForwardSections.add(new String[]{entityName, fwd});
-                if (!rev.isEmpty()) mapperReverseSections.add(rev);
+                if (!rev.isEmpty()) {
+                    if (spec.mapperOrdinal() > 1) mapperNumbered.put(mapperReverseSections.size(), spec);
+                    mapperReverseSections.add(rev);
+                }
                 String member = code.renderBlock(io.elasticore.base.model.pub.rules.base.MembersByKey.METHODS);
                 if (!member.isEmpty())
                     mapperMemberSections.put(dto.getIdentity().getName(), member);
@@ -4597,6 +4603,41 @@ public final class RulesGenRunner {
         return m.find() ? m.group(1).replace("`", "") : "";
     }
 
+    private static final java.util.regex.Pattern LIST_METHOD =
+            java.util.regex.Pattern.compile("(?m)^ +(?:public static List<\\w+>|fun) (to\\w+List)\\(");
+
+    /**
+     * toItem2List is the second DTO's of Item, and the first's of an entity called Item2: the same method twice. The number
+     * passes over the names another entity's sections have, and those after it move on, as the 2.x generator counts them.
+     * One that is free stays, so any other mapper is written as before.
+     */
+    private void numberPastTheTaken() {
+        Map<String, Integer> passed = new java.util.HashMap<String, Integer>();
+        for (Map.Entry<Integer, EntitySpec> numbered : mapperNumbered.entrySet()) {
+            EntitySpec spec = numbered.getValue();
+            java.util.Set<String> taken = new java.util.HashSet<String>();
+            for (String[] section : mapperForwardSections) addListMethods(section[1], taken);
+            for (int i = 0; i < mapperReverseSections.size(); i++) {
+                EntitySpec other = i == numbered.getKey() ? spec : mapperNumbered.get(i);
+                if (other == null || !other.getName().equals(spec.getName()))
+                    addListMethods(mapperReverseSections.get(i), taken);
+            }
+            int before = passed.containsKey(spec.getName()) ? passed.get(spec.getName()) : 0;
+            int number = spec.mapperOrdinal() + before;
+            while (taken.contains("to" + spec.getName() + number + "List")) number++;
+            passed.put(spec.getName(), number - spec.mapperOrdinal());
+            if (number == spec.mapperOrdinal()) continue;
+            spec.mapperOrdinal(number);
+            SourceCode code = sectionEngine("jpa-mapper", kotlin ? "jpa-mapper-assemble-kt" : "jpa-mapper-assemble")
+                    .run(spec, "mapper");
+            mapperReverseSections.set(numbered.getKey(), code.renderBlock("reverse"));
+        }
+    }
+
+    private static void addListMethods(String section, java.util.Set<String> names) {
+        java.util.regex.Matcher m = LIST_METHOD.matcher(section);
+        while (m.find()) names.add(m.group(1));
+    }
 
     /**
      * The domain's mapper, in 2.x emission order: the forward mappings follow
@@ -4610,6 +4651,7 @@ public final class RulesGenRunner {
      */
     private void assembleMapper(io.elasticore.base.model.pub.rules.DomainSpec domain,
                                 ECoreModel model) {
+        numberPastTheTaken();
         List<String> ordered = new ArrayList<String>();
         ModelComponentItems<Entity> order = model.getEntityModels().getItems();
         for (int i = 0; i < order.size(); i++) {
@@ -4640,6 +4682,7 @@ public final class RulesGenRunner {
         }
         mapperNamespaces.clear();
         mapperOrdinals.clear();
+        mapperNumbered.clear();
         mapperForwardSections.clear();
         mapperReverseSections.clear();
         mapperMemberSections.clear();
