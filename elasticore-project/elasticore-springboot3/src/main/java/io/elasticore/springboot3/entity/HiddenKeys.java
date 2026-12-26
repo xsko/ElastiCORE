@@ -265,8 +265,8 @@ public final class HiddenKeys
      * Whether the value object, one that a request sends for a list, may name the hidden row: an entry of such a list of a
      * row read here does. It then has the key itself.
      */
-    static boolean inAList(EntityManager em, Object holder, String reference, String field, Object id) {
-        SessionImplementor session = em == null || id == null ? null : em.unwrap(SessionImplementor.class);
+    static boolean inAList(EntityManager em, Object holder, String reference, List<String> fields, List<?> key) {
+        SessionImplementor session = em == null || key.contains(null) ? null : em.unwrap(SessionImplementor.class);
         HiddenKeys listener = session == null || !KEPT.contains(holder.getClass()) ? null : listenerOf(session);
         if (listener == null) return false;
         PersistenceContext context = session.getPersistenceContext();
@@ -277,12 +277,19 @@ public final class HiddenKeys
                     for (Kept k : out[0] ? List.<Kept>of() : listener.listedIn(entry)) {
                         if (k.holder() != holder.getClass()
                                 || !k.reference().getName().equals(reference)) continue;
-                        for (Object value : valuesOf(list, entry))
-                            out[0] |= id.equals(of(k.holder(value), reference, field));
+                        for (Object value : valuesOf(list, entry)) {
+                            Object has = k.holder(value);
+                            boolean same = true;
+                            for (int i = 0; i < key.size(); i++)
+                                same &= key.get(i).equals(of(has, reference, fields.get(i)));
+                            out[0] |= same;
+                        }
                     }
                 },
                 true);
-        if (out[0]) ReflectionUtils.setField(KEYS.get(holder.getClass()).get(reference + MARK + field), holder, id);
+        for (int i = 0; out[0] && i < key.size(); i++)
+            ReflectionUtils.setField(
+                    KEYS.get(holder.getClass()).get(reference + MARK + fields.get(i)), holder, key.get(i));
         return out[0];
     }
 

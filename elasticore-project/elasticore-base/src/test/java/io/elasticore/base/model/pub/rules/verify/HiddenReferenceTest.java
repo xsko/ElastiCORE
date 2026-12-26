@@ -301,8 +301,13 @@ public class HiddenReferenceTest {
                             ? "em.getReference(Pen.class, from.getPenPenId())"
                             : "em.getReference(Pen::class.java, from.penPenId)");
             assertFalse(mapper.contains(ROWS + "none("), mapper);
-            // One field of a key of several is not written into the other row.
-            assertFalse(mapper.contains(java ? "from.getHomeSeatNo()" : "from.homeSeatNo"), mapper);
+            // A key of several fields: the row it names already is not looked up again.
+            has(
+                    mapper,
+                    " && !" + ROWS + "names(em, to, \"homeSeat\", \"hall\", "
+                            + (java
+                                    ? "from.getHomeSeatHall(), \"no\", from.getHomeSeatNo())){"
+                                    : "from.homeSeatHall, \"no\", from.homeSeatNo)){"));
         }
         try (GeneratedProject p =
                 GeneratedProject.ok("layered", language, "jpa", "", LAYERED.replace("AUDITED", "@audited"))) {

@@ -12,7 +12,9 @@ import jakarta.persistence.metamodel.PluralAttribute;
 import jakarta.persistence.metamodel.SingularAttribute;
 import jakarta.persistence.metamodel.Type;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 import org.hibernate.Hibernate;
@@ -169,9 +171,33 @@ public final class HiddenRows {
                 && proxy.getHibernateLazyInitializer().getInternalIdentifier().equals(id)) return type.cast(held);
         if (stored(em, holder, path, id)) return em.getReference(type, id);
         // An entry a request sends for a list of values is new, and is one the list has.
-        if (HiddenKeys.inAList(em, holder, reference, field, id)) return null;
+        if (HiddenKeys.inAList(em, holder, reference, List.of(field), Collections.singletonList(id))) return null;
         throw new InvariantViolationException(
                 code, type.getSimpleName() + " " + id + " does not exist", String.valueOf(id));
+    }
+
+    /**
+     * Whether the holder names this row already, one with a key of several fields: a request may send the key again, though
+     * the row is hidden by now.
+     *
+     * @param holder the row that refers to it, or a value object of one
+     * @param key each field of the key and its value: {@code "area", "N", "no", 1}
+     */
+    public static boolean names(EntityManager em, Object holder, String reference, Object... key) {
+        Object row = Hibernate.unproxy(holder);
+        Object held = PropertyAccessorFactory.forDirectFieldAccess(row).getPropertyValue(reference);
+        List<String> fields = new ArrayList<>();
+        List<Object> values = new ArrayList<>();
+        boolean same = true;
+        for (int i = 0; i < key.length; i += 2) {
+            String field = (String) key[i];
+            fields.add(field);
+            values.add(key[i + 1]);
+            Object has = keyOf(row, reference, field, held, r -> PropertyAccessorFactory.forDirectFieldAccess(r)
+                    .getPropertyValue(field));
+            same &= key[i + 1] != null && key[i + 1].equals(has);
+        }
+        return same || (held == null && HiddenKeys.inAList(em, row, reference, fields, values));
     }
 
     /**

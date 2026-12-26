@@ -332,7 +332,7 @@ public class MapperBaseRules implements CodeRules {
 
     /** Whether the field is one of several that are the key of the row named. */
     private static boolean isPartOfKeyOf(EntitySpec e, String relation, String field) {
-        java.util.List<FieldSpec> key = MembersByKey.keyOf(e, relationType(e, relation), true);
+        java.util.List<FieldSpec> key = MembersByKey.keyFields(e, relationType(e, relation));
         if (key.size() < 2) return false;
         for (FieldSpec k : key) if (k.name().equals(field)) return true;
         return false;
@@ -763,6 +763,7 @@ public class MapperBaseRules implements CodeRules {
         Syntax syntax = code.syntax();
         java.util.List<String> parts = new java.util.ArrayList<String>();
         java.util.List<String> values = new java.util.ArrayList<String>();
+        java.util.List<String> keyed = new java.util.ArrayList<String>();
         FieldSpec leading = null;
         for (String key : keys) {
             FieldSpec sent = null;
@@ -778,6 +779,8 @@ public class MapperBaseRules implements CodeRules {
             parts.add(RuleText.quote(sent.name()));
             values.add(syntax.getter("from", sent.name()));
             parts.add(values.get(values.size() - 1));
+            keyed.add(RuleText.quote(key));
+            keyed.add(values.get(values.size() - 1));
         }
         if (!leading.name().equals(first.name())) return;
 
@@ -812,9 +815,18 @@ public class MapperBaseRules implements CodeRules {
         io.elasticore.base.model.pub.rules.ErrorCatalog.record(
                 "reference." + e.getName() + "." + relField, relType + " {0} does not exist");
         boolean noStub = abstractEntityNamed(e, relType);
+        FieldSpec to = entityField(e, relField);
+        // The row it names already may be hidden by now, and is not looked up again.
+        String other = HiddenReference.isLazyToHidden(e, to) || HiddenReference.keepsItsKey(e, to)
+                ? String.format(
+                        " && !%s.names(em, %s, %s, %s)",
+                        HIDDEN_ROWS, target, RuleText.quote(relField), String.join(", ", keyed))
+                : "";
         for (String block : new String[] {REV_TAIL, REV_TAIL_EM}) {
             boolean em = block.equals(REV_TAIL_EM);
-            code.line(block, "        ").line(block, "        ").line(block, "        if(%s){", asked);
+            code.line(block, "        ")
+                    .line(block, "        ")
+                    .line(block, "        if(%s%s){", asked, em ? other : "");
             if (em) {
                 code.line(block, "            if(em != null){")
                         .line(block, "                %s", syntax.statement(syntax.setter(target, relField, row)))
@@ -1176,10 +1188,10 @@ public class MapperBaseRules implements CodeRules {
         // Kotlin carry it in the DTO; 2.x does not, and its output stays as is.
         // The lists and arrays in one are no less the row's own for that.
         if (!isList && e.valueObjectsInDto() && embeddable(e, checkType) && !ctx(e).compatible()) {
-            if (!holdsContent(e, checkType)) return Conversion.PLAIN;
-            String copy = copyOf(e, checkType, COPIES + ".of(e");
-            // One that is lazy would look for its row while the answer is written, and find none.
+            // One whose row is hidden would look for it while the answer is written, and find none.
             boolean shown = toDto && !SpecFactory.kotlinValues() && HiddenReference.mayNameHidden(e, checkType, false);
+            if (!shown && !holdsContent(e, checkType)) return Conversion.PLAIN;
+            String copy = copyOf(e, checkType, COPIES + ".of(e");
             return Conversion.of(null, shown ? copyOf(e, checkType, HIDDEN_ROWS + ".shown(" + copy) : copy);
         }
         // A list of values, List<String>, is a value on both sides. 2.x copies none, and neither did the 3.0 code:

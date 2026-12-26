@@ -151,6 +151,24 @@ class HiddenRowsTest {
     }
 
     @Test
+    @DisplayName("a key of two fields may be sent again as it is, and no other")
+    void whatARequestNamesByTwoFields() {
+        inTransaction(loan -> {
+            HrSeat.Ticket ticket = em.find(HrSeat.Ticket.class, 1L);
+            assertThat(HiddenRows.names(em, ticket, "seat", "hall", "a", "no", 7))
+                    .isTrue();
+            assertThat(HiddenRows.names(em, ticket, "seat", "hall", "a", "no", 8))
+                    .isFalse();
+            assertThat(HiddenRows.names(em, ticket, "seat", "hall", "b", "no", 7))
+                    .isFalse();
+            assertThat(HiddenRows.names(em, ticket, "seat", "hall", "a", "no", null))
+                    .isFalse();
+            HrSeat.Ticket made = new HrSeat.Ticket(2L, null);
+            assertThat(HiddenRows.names(em, made, "seat", "hall", "a", "no", 7)).isFalse();
+        });
+    }
+
+    @Test
     @DisplayName("nor may one in a value object, which is no row to be asked")
     void whatARequestNamesInAValueObject() {
         inTransaction(loan -> {
