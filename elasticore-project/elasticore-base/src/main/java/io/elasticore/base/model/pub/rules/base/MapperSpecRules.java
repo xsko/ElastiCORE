@@ -350,6 +350,11 @@ public class MapperSpecRules implements CodeRules {
             // One value searched against one column of the entity - an enum, a
             // code - is that column's equality; only a collection is joined.
             and(c, e.getName(), "c.equal(%s,%s)", path(c.syntax(), entityFieldNm, "", "Any"), nn(c, joinItemNm));
+        } else if (joinSingle && askedByMembers(c)) {
+            String member = childField.isEmpty()
+                    ? ""
+                    : "." + childField.substring(childField.indexOf('"') + 1, childField.lastIndexOf('"'));
+            and(c, e.getName(), MEMBERS + "equal(r, q, c, %s, %s)", RuleText.quote(entityFieldNm + member), joinItemNm);
         } else if (joinSingle) {
             Syntax sx = c.syntax();
             String sp = String.format("Specification<%s>", e.getName());
@@ -373,6 +378,16 @@ public class MapperSpecRules implements CodeRules {
         } else {
             and(c, e.getName(), "c.equal(%s,%s)", path, nn(c, fieldNm));
         }
+    }
+
+    private static final String MEMBERS = "io.elasticore.springboot3.mapper.Members.";
+
+    /**
+     * A condition on a list of the entity's is asked with EXISTS, by the runtime's Members: a join gives a row once for each
+     * member that matches, and counts it as often. The 2.x-compatible output joins, and so does Kotlin's for now.
+     */
+    private static boolean askedByMembers(SourceCode c) {
+        return !c.compatible() && c.syntax() == Syntax.JAVA;
     }
 
     /**
@@ -422,7 +437,9 @@ public class MapperSpecRules implements CodeRules {
                         String childField, String fieldNm, boolean isListEntityField) {
         Syntax syntax = c.syntax();
         String spec = String.format("Specification<%s>", e.getName());
-        if (isListEntityField) {
+        if (isListEntityField && askedByMembers(c)) {
+            and(c, e.getName(), MEMBERS + "in(r, q, c, %s, %s)", RuleText.quote(entityFieldNm), fieldNm);
+        } else if (isListEntityField) {
             c.line(BLOCK, "%ssp = sp.and(%s", I3, syntax.samBlockOpen(spec, "root, query, criteriaBuilder"))
                     .line(
                             BLOCK,

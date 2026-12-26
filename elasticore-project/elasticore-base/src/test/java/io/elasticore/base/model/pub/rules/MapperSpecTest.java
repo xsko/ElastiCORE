@@ -354,6 +354,11 @@ public class MapperSpecTest {
                 new SourceCode.TemplateSet[] {SourceCode.TemplateSet.COMPATIBLE, SourceCode.TemplateSet.V3}) {
             String out = renderIn(set, line);
             assertTrue(out.contains("String fItem = searchDTO.getFItem();"), set + ": " + out);
+            if (set == SourceCode.TemplateSet.V3) {
+                assertTrue(out.contains("Members.equal(r, q, c, \"lines.productName\", fItem)"), out);
+                assertFalse(out.contains("root.join"), out);
+                continue;
+            }
             assertTrue(out.contains("Join<Order, String> join = root.join(\"lines\");"), set + ": " + out);
             assertTrue(
                     out.contains("return criteriaBuilder.equal(join.get(\"productName\"), fItem);"), set + ": " + out);
@@ -362,10 +367,11 @@ public class MapperSpecTest {
         assertTrue(kotlin.contains("root.join<Order, String>(\"lines\")"), kotlin);
         assertTrue(kotlin.contains("criteriaBuilder.equal(join.get<Any>(\"productName\"), fItem)"), kotlin);
 
-        // @ref with one part names the collection joined: the item is compared with its element, as before.
+        // @ref with one part names the collection: the item is compared with its element.
         String whole = renderIn(SourceCode.TemplateSet.V3, "List<String> @search(eq) @ref(tags)");
-        assertTrue(whole.contains("Join<Order, String> join = root.join(\"tags\");"), whole);
-        assertTrue(whole.contains("return criteriaBuilder.equal(join, fItem);"), whole);
+        assertTrue(whole.contains("Members.equal(r, q, c, \"tags\", fItem)"), whole);
+        String in = renderIn(SourceCode.TemplateSet.V3, "List<String> @search(in)");
+        assertTrue(in.contains("Members.in(r, q, c, \"f\", f)"), in);
     }
 
     /** in through @ref(a.b), and one value through it, read b of a without a join - unchanged. */

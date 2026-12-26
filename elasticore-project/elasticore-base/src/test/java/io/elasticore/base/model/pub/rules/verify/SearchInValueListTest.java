@@ -272,7 +272,9 @@ public class SearchInValueListTest {
             File v3 = project(REF_MODEL);
             assertEquals(0, run(v3, output[0], "java", output[1]), output[0]);
             String v3Mapper = toSpec(found(v3, "ShopMapper.java"));
-            assertTrue(v3Mapper.contains(PRODUCT_EQ), output[0] + ": " + v3Mapper);
+            assertTrue(
+                    v3Mapper.contains("Members.equal(r, q, c, \"lines.productName\", productNameItem)"),
+                    output[0] + ": " + v3Mapper);
         }
         File kotlin = project(REF_MODEL);
         assertEquals(0, run(kotlin, "layered", "kotlin", null));

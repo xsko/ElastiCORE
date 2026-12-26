@@ -1517,18 +1517,18 @@ Kotlin 은 `var notReturned: Boolean? = null` 과 같은 `toSpec` (`c.isEmpty(r.
 
 `List<Entity>` 타입 필드에 `@search(eq)` 적용시:
 - SearchDTO에 `fieldNameItem` 필드 생성 (리스트 요소 타입)
-- JPA `root.join("field")` + `equal(join, value)` 자동 생성
+- JPA 는 값과 같은 요소가 있는지 `EXISTS` 로 조회: 일치하는 요소가 여럿이어도 행은 한 번만 나옴 (Java. 3.1.0-rc5 까지는 join)
 
 ```yaml
 drivers: List<RentDriver> @search(eq)
 # -> SearchDTO: driversItem (RentDriver 타입)
-# -> Join<Entity, RentDriver> join = root.join("drivers");
-#    return criteriaBuilder.equal(join, driversItem);
+# -> sp = sp.and((r, q, c) -> io.elasticore.springboot3.mapper.Members.equal(r, q, c, "drivers", driversItem));
+#    (Kotlin and 2.x: Join<Entity, RentDriver> join = root.join("drivers"), a row once for each match)
 ```
 
 엔티티의 한 컬럼을 값 목록으로 찾는 검색 DTO 필드 - 엔티티의 `status` 가 enum 하나일 때의 `status: List<OrderStatus> @search(eq)` - 도 `statusItem` 을 받고, join 없이 그 컬럼과 비교합니다: `c.equal(r.get("status"),statusItem)` (3.0.261119 까지는 join 으로 만들어져 쿼리가 실패했습니다).
 
-관계의 필드를 통한 검색 - `productName: List<String> @ref(lines.productName) @search(eq)` - 은 관계를 join 하고 값을 그 필드와 비교합니다: `return criteriaBuilder.equal(join.get("productName"), productNameItem);` (이전에는 join 한 행 자체를 값과 비교해, 검색이 실패했습니다).
+관계의 필드를 통한 검색 - `productName: List<String> @ref(lines.productName) @search(eq)` - 은 관련 행의 그 필드와 값을 비교합니다: `Members.equal(r, q, c, "lines.productName", productNameItem)` (이전에는 join 한 행 자체를 값과 비교해, 검색이 실패했습니다).
 
 ### 3.6 in 연산자와 List 필드
 

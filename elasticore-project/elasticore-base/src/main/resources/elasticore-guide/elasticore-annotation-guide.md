@@ -1517,18 +1517,18 @@ Calls:
 
 When you apply `@search(eq)` to a `List<Entity>` type field:
 - The SearchDTO gets a `fieldNameItem` field (the list element type)
-- JPA `root.join("field")` + `equal(join, value)` are generated automatically
+- JPA asks with `EXISTS` whether an element equals the value: a row comes once however many of its elements match (Java; up to 3.1.0-rc5 a join)
 
 ```yaml
 drivers: List<RentDriver> @search(eq)
 # -> SearchDTO: driversItem (RentDriver type)
-# -> Join<Entity, RentDriver> join = root.join("drivers");
-#    return criteriaBuilder.equal(join, driversItem);
+# -> sp = sp.and((r, q, c) -> io.elasticore.springboot3.mapper.Members.equal(r, q, c, "drivers", driversItem));
+#    (Kotlin and 2.x: Join<Entity, RentDriver> join = root.join("drivers"), a row once for each match)
 ```
 
 A search DTO's list of values for one column of the entity - `status: List<OrderStatus> @search(eq)` where the entity's `status` is one enum - also gets `statusItem`, and compares the column with it, no join: `c.equal(r.get("status"),statusItem)` (up to 3.0.261119 it was joined, so the query failed).
 
-Through a relation's field - `productName: List<String> @ref(lines.productName) @search(eq)` - the relation is joined and the value compared with that field of it: `return criteriaBuilder.equal(join.get("productName"), productNameItem);` (before, the joined row itself was compared with the value, so the search failed).
+Through a relation's field - `productName: List<String> @ref(lines.productName) @search(eq)` - the value is compared with that field of the related rows: `Members.equal(r, q, c, "lines.productName", productNameItem)` (before, the joined row itself was compared with the value, so the search failed).
 
 ### 3.6 The in operator and List fields
 
