@@ -16,7 +16,8 @@
   that, has a row filter (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`): in an optional value, taken over from an `@abstract` class, and
   behind a prefix. A row that names one the filter hides is answered 404 and keeps its key, as in 3.0. A row without the value is stored and read, as in 3.0
   too: the generated DDL leaves the column nullable. To a key of several fields the relation says `optional = false` instead: one
-  `@JoinColumn` is one column, and Hibernate did not start with it.
+  `@JoinColumn` is one column, and Hibernate did not start with it. With `mapping: xml` it says so for any key: on Spring Boot 4
+  Hibernate did not start with a `<join-column>` in a value embedded with a prefix.
 - **When upgrading:** with the generated DDL nothing changes, but that such an application starts. Where Hibernate made the tables, `ddl-auto: update` adds
   `home_clerk`, empty, beside `clerk_clerk_id`: rename the column first, and take the NOT NULL off (migration guide, "Value objects: inherited fields
   and prefixed columns").

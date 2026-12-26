@@ -289,7 +289,11 @@ public final class JpaSchemaReader {
             case "embedded": f.annos.add(anno("Embedded")); break;
             case "element-collection": f.annos.add(anno("ElementCollection")); break;
             case "many-to-one": f.annos.add(anno("ManyToOne", "optional", token(a.getAttribute("optional")))); break;
-            case "one-to-one": f.annos.add(anno("OneToOne", "mappedBy", a.getAttribute("mapped-by"))); break;
+            case "one-to-one":
+                OrmMapping.Anno one = anno("OneToOne", "mappedBy", a.getAttribute("mapped-by"));
+                put(one, "optional", token(a.getAttribute("optional")), false);
+                f.annos.add(one);
+                break;
             case "one-to-many": f.annos.add(anno("OneToMany", "mappedBy", a.getAttribute("mapped-by"))); break;
             case "many-to-many": f.annos.add(anno("ManyToMany", "mappedBy", a.getAttribute("mapped-by"))); break;
             default: return;

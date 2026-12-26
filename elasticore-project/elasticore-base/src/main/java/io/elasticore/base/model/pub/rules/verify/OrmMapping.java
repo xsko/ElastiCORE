@@ -992,6 +992,17 @@ final class OrmMapping {
         return "basic";
     }
 
+    /**
+     * Whether the join column says NOT NULL and nothing else, in a value object or what one takes over: Hibernate 7 lets no
+     * entity name the column of its place where the value's mapping file has a join-column, so the relation says it.
+     */
+    private static boolean requiredByTheRelation(Anno join, ClassMap cm) {
+        return join != null
+                && ("embeddable".equals(cm.kind) || "mapped-superclass".equals(cm.kind))
+                && join.args.size() == 1
+                && "false".equals(String.valueOf(join.arg("nullable")));
+    }
+
     private void writeMember(StringBuilder e, String kind, Member m, ClassMap cm) {
         String ind = "            ";
         e.append(ind).append('<').append(kind).append(" name=\"").append(m.name).append('"');
@@ -1001,6 +1012,7 @@ final class OrmMapping {
             if (rel.arg("fetch") != null) attr(e, "fetch", enumConstant(rel.arg("fetch")));
             if (rel.arg("mappedBy") != null) attr(e, "mapped-by", rel.arg("mappedBy"));
             if (rel.arg("optional") != null) attr(e, "optional", rel.arg("optional"));
+            else if (requiredByTheRelation(find(m.annos, "JoinColumn"), cm)) attr(e, "optional", "false");
             if (rel.arg("orphanRemoval") != null) attr(e, "orphan-removal", rel.arg("orphanRemoval"));
             if (rel.arg("targetEntity") != null) attr(e, "target-entity", classOf(rel.arg("targetEntity"), cm));
         }
@@ -1069,7 +1081,8 @@ final class OrmMapping {
             Anno table = find(m.annos, "JoinTable");
             if (table != null) joinTable(body, inner, table);
             for (Anno a : m.annos) {
-                if (a.simple.equals("JoinColumn")) column(body, inner, "join-column", a);
+                if (a.simple.equals("JoinColumn") && !requiredByTheRelation(a, cm))
+                    column(body, inner, "join-column", a);
             }
             if (rel != null && rel.arg("cascade") != null) {
                 body.append(inner).append("<cascade>\n");
