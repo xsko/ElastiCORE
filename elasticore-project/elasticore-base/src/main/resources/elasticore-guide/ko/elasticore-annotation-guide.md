@@ -711,6 +711,7 @@ DSL 경고가 납니다 (`... is left out: @ref(assignee.password) reads a @pass
 
 값 객체의 한 부분도 같은 방법으로 읽습니다: `homeCity: string(30) @ref(home.city)`, `pinTel: string(20) @ref(box.pin.tel)`, `buyerCity: string(30) @ref(buyer.place.city)`. 3.1.0 부터 경로가 두 마디보다 길어도 됩니다.
 - layered: 요청이 보낸 부분을 값 객체에 씁니다. 행에 값 객체가 없으면 새로 만들어 쓰는데, 값 객체의 필수(`!`) 부분이 빠지면 400 입니다 (`homeSpotNo is required`). ddd·hexagonal 에서는 읽기 전용입니다: 값 객체는 통째로 바꾸므로 `home` 을 보내세요.
+- 값 객체 전체로 끝나는 필드(`buyerPlace: Spot @ref(buyer.place)`)는 값 객체에 `@dto` 가 있으면 읽기 전용입니다. 부분마다 `@ref` 필드를 두어 보내거나, 그 행 자체를 보내세요.
 - 관계된 행의 필드(`buyer.title`, `buyer.place.city`)는 JPA 에서만 씁니다: MyBatis 와 MongoDB 는 한 행만 수정하므로 요청이 보낸 다른 행의 값은 저장되지 않습니다. 두 번째 행을 지나는 경로(`@ref(order.customer.name)`)는 어디서나 읽기만 합니다. MyBatis 는 두 번째 행의 키만 읽으므로, 다른 필드라면 거기서는 빌드가 멈춥니다.
 - 관계된 행의 필드는 그 행의 API 가 받는 것만 씁니다. 다음은 읽기만 합니다: 그 행의 DTO 에서 뺀(`--`) 필드, `@readonly` 나 `@jsonignore` 필드(Jackson 의 `@dto:...JsonIgnore` 로 적어도 같습니다), 행을 만들 때 정하는 필드(`@updatable(false)`, `@view(create,read)`), `states:` 의 상태와 `@stamp`, `html` 필드, 수정 API 가 없는 엔티티(`@readonly`, `@expose(methods=...)`)의 모든 필드. 바꾸려면 그 행의 API 로 보내세요.
 - 요청이 관계를 그대로 둘 때만 씁니다(3.1.0): 행을 가리키는 값(`buyerNo`)이 없거나 `null` 이거나, 이미 가리키는 행의 키와 같을 때입니다. 다른 행을 가리키는 요청과 생성 요청은 어느 행인지만 말합니다. 키와 함께 보낸 값은 그 행에 쓰지 않습니다: 화면에서 `buyerNo` 를 바꾸면 이전 구매자의 `buyerTitle` 도 함께 돌아오기 때문입니다. 중첩 DTO(`buyer: {buyerId: 2}`)나 `@joinBy` 의 필드로 행을 가리켜도 같습니다. 응답은 지금 가리키는 행을 보여 줍니다. 구매자를 바꾸면서 새 구매자의 이름도 고치려면, 이름은 그 구매자의 API 로 보내세요.

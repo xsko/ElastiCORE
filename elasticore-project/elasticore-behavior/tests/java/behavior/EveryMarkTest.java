@@ -45,7 +45,8 @@ class EveryMarkTest extends Behavior {
         MARKS.put("mk", new Says(true, true, Shown.MASKED));
         MARKS.put("ml", new Says(true, true, Shown.MASKED_IN_A_LIST));
         MARKS.put("js", new Says(true, true, Shown.AS_IT_IS));
-        // Jackson's own annotations, @dto:...JsonIgnore and JsonProperty(access, name), as they are or named in env.yml.
+        // Jackson's own annotations, @dto:...JsonIgnore and JsonProperty(access, name), as they are or named in
+        // env.yml.
         MARKS.put("ig", new Says(false, false, Shown.NEVER));
         MARKS.put("rx", new Says(false, false, Shown.AS_IT_IS));
         MARKS.put("wx", new Says(true, true, Shown.NEVER));
@@ -58,9 +59,10 @@ class EveryMarkTest extends Behavior {
             .split(" ");
 
     /** The fields of hood.yml: an annotation of Jackson's, alone and with a mark. */
-    private static final String[] TOLD = ("pl ig rx wx jn igro igwo igji igvr igfx igmk rxro rxni rxwo rxnt rxji rxvw rxvc rxfx rxmk wxro wxwo"
-                    + " wxnt wxji wxvr wxfx wxmk jnro jnwo jnji jnvw jnmk jnrx jsig jsrx jswx")
-            .split(" ");
+    private static final String[] TOLD =
+            ("pl ig rx wx jn igro igwo igji igvr igfx igmk rxro rxni rxwo rxnt rxji rxvw rxvc rxfx rxmk wxro wxwo"
+                            + " wxnt wxji wxvr wxfx wxmk jnro jnwo jnji jnvw jnmk jnrx jsig jsrx jswx")
+                    .split(" ");
 
     /**
      * Where the fields stand: the path in the JSON, and whether the DTO holds the value there itself - it is sent whole, so
@@ -347,24 +349,30 @@ class EveryMarkTest extends Behavior {
     }
 
     @Test
-    @DisplayName("the same with an annotation of Jackson's, alone and beside a mark: the class has one, for what both say")
+    @DisplayName(
+            "the same with an annotation of Jackson's, alone and beside a mark: the class has one, for what both say")
     void toldToJacksonToo() {
-        everyMarkHolds(new Rows("hood", "hoodId", List.of(new Place(false), new Place(WHOLE, "rim"), new Place(WHOLE, "brim")), TOLD) {
-            @Override
-            String path() {
-                return "/account/hood";
-            }
+        everyMarkHolds(
+                new Rows(
+                        "hood",
+                        "hoodId",
+                        List.of(new Place(false), new Place(WHOLE, "rim"), new Place(WHOLE, "brim")),
+                        TOLD) {
+                    @Override
+                    String path() {
+                        return "/account/hood";
+                    }
 
-            @Override
-            Map<String, Object> rowOf(Place place) {
-                return stored.row(table, key, id);
-            }
+                    @Override
+                    Map<String, Object> rowOf(Place place) {
+                        return stored.row(table, key, id);
+                    }
 
-            @Override
-            void set(Place place, String part, Object value) {
-                stored.set(table, key, id, part, value);
-            }
-        });
+                    @Override
+                    void set(Place place, String part, Object value) {
+                        stored.set(table, key, id, part, value);
+                    }
+                });
     }
 
     @Test

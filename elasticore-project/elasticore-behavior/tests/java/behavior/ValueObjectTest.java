@@ -97,13 +97,19 @@ class ValueObjectTest extends Behavior {
     }
 
     @Test
-    @DisplayName("a value an update brings to a row without one, or in the place of the one there is, has the parts it requires")
+    @DisplayName(
+            "a value an update brings to a row without one, or in the place of the one there is, has the parts it requires")
     void aRequiredPartLeftOutOfAnUpdate() {
         long bare = post(VISITOR, "/shop/fair", of("name", "bare")).is(200).id("fairId");
         Map<String, Object> half = of("fairId", bare, "hall", of("city", "Daegu"));
         assertThat(put(VISITOR, "/shop/fair", half).is(400).text()).contains("hall.spotNo");
         assertThat(put(VISITOR, "/shop/fair/batch", list(half)).is(400).text()).contains("hall.spotNo");
-        assertThat(get(VISITOR, "/shop/fair/" + bare).is(200).at("hall").path("city").isTextual()).isFalse();
+        assertThat(get(VISITOR, "/shop/fair/" + bare)
+                        .is(200)
+                        .at("hall")
+                        .path("city")
+                        .isTextual())
+                .isFalse();
 
         long id = fair();
         Answer answer = put(VISITOR, "/shop/fair", of("fairId", id, "hall", of("city", "Daegu")));

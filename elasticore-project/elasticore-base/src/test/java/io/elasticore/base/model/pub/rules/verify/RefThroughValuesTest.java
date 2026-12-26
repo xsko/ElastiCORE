@@ -270,6 +270,29 @@ public class RefThroughValuesTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"layered, jpa, true", "layered, mybatis, false", "hexagonal, jpa, false"})
+    @DisplayName("a whole value object at the end goes through its own DTO where the DTOs carry that")
+    public void wholeValue(String architecture, String mode, boolean itsDto) throws Exception {
+        String model =
+                VALUES.replace("  Spot:\n    meta: entity @embeddable", "  Spot:\n    meta: entity @embeddable @dto")
+                        + dto(OWN, "where: Spot @ref(buyer.place)", "here: Spot @ref(home)");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", model)) {
+            has(p.file("SaleDTO"), itsDto ? "private SpotDTO where;" : "private Spot where;");
+            String through = itsDto ? "toDTO(%s,c!=null?c.forValue():null)" : "%s";
+            has(
+                    method(
+                            p,
+                            "public static void mapping(Sale from, SaleDTO to, boolean isSkipNull, MappingContext c)"),
+                    "to.setWhere(" + String.format(through, "from.getBuyer().getPlace()") + ");");
+            // Over MyBatis the DTO has the value itself, and nothing sent of it is in the statement of this row.
+            if ("mybatis".equals(mode)) return;
+            String back = method(
+                    p, "public static void mapping(SaleDTO from, Sale to, boolean isSkipNull, MappingContext c)");
+            assertFalse(back.contains("getWhere"), back);
+        }
+    }
+
     @Test
     @DisplayName("the 2.x-compatible output is what 2.x writes")
     public void compatible() throws Exception {

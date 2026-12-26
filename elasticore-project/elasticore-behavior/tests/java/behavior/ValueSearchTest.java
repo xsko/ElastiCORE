@@ -14,7 +14,10 @@ import org.junit.jupiter.api.Test;
 class ValueSearchTest extends Behavior {
 
     private void parcel(String name, String spotNo, double fee, double rate, String city) {
-        post(VISITOR, "/shop/parcel", of("name", name, "site", of("spotNo", spotNo, "fee", fee, "rate", rate, "city", city)))
+        post(
+                        VISITOR,
+                        "/shop/parcel",
+                        of("name", name, "site", of("spotNo", spotNo, "fee", fee, "rate", rate, "city", city)))
                 .is(200);
     }
 
@@ -50,9 +53,14 @@ class ValueSearchTest extends Behavior {
     void sortedByAPart() {
         parcels("Yeosu");
 
-        assertThat(names(rows("/shop/parcel", "city", "Yeosu", "sortCode", "site.spotNo+"))).containsExactly("B", "A", "C");
-        assertThat(names(rows("/shop/parcel", "city", "Yeosu", "sortCode", "site.fee-"))).containsExactly("B", "C", "A");
-        assertThat(post(VISITOR, "/shop/parcel/search", of("sortCode", "site+")).is(400).text()).contains("site.spotNo");
+        assertThat(names(rows("/shop/parcel", "city", "Yeosu", "sortCode", "site.spotNo+")))
+                .containsExactly("B", "A", "C");
+        assertThat(names(rows("/shop/parcel", "city", "Yeosu", "sortCode", "site.fee-")))
+                .containsExactly("B", "C", "A");
+        assertThat(post(VISITOR, "/shop/parcel/search", of("sortCode", "site+"))
+                        .is(400)
+                        .text())
+                .contains("site.spotNo");
     }
 
     @Test
@@ -69,7 +77,8 @@ class ValueSearchTest extends Behavior {
     }
 
     @Test
-    @DisplayName("a part sent under a name of its own is stored, for a row without the value too - where values have setters")
+    @DisplayName(
+            "a part sent under a name of its own is stored, for a row without the value too - where values have setters")
     void sentByAPart() {
         long id = post(VISITOR, "/shop/parcel", of("name", "flat", "siteCity", "Gangneung", "siteSpotNo", "S9"))
                 .is(200)
@@ -102,7 +111,10 @@ class ValueSearchTest extends Behavior {
 
     private void trip(String name, String street, String mark, String lat, String exit) {
         Map<String, Object> geo = of("mark", mark, "lat", new BigDecimal(lat));
-        post(VISITOR, "/shop/trip", of("name", name, "halt", of("street", street, "geo", geo, "exit", of("mark", exit))))
+        post(
+                        VISITOR,
+                        "/shop/trip",
+                        of("name", name, "halt", of("street", street, "geo", geo, "exit", of("mark", exit))))
                 .is(200);
     }
 
@@ -120,8 +132,14 @@ class ValueSearchTest extends Behavior {
 
         JsonNode sorted = rows("/shop/trip", "street", "north", "sortCode", "halt.geo.mark+");
         assertThat(names(sorted)).containsExactly("B", "A", "C");
-        assertThat(sorted.path(0).path("exitMark").asText()).as(sorted.toString()).isEqualTo("e2");
-        assertThat(names(rows("/shop/trip", "street", "north", "sortCode", "halt.geo.lat-"))).containsExactly("B", "C", "A");
-        assertThat(post(VISITOR, "/shop/trip/search", of("sortCode", "halt.geo+")).is(400).text()).contains("halt.geo.mark");
+        assertThat(sorted.path(0).path("exitMark").asText())
+                .as(sorted.toString())
+                .isEqualTo("e2");
+        assertThat(names(rows("/shop/trip", "street", "north", "sortCode", "halt.geo.lat-")))
+                .containsExactly("B", "C", "A");
+        assertThat(post(VISITOR, "/shop/trip/search", of("sortCode", "halt.geo+"))
+                        .is(400)
+                        .text())
+                .contains("halt.geo.mark");
     }
 }

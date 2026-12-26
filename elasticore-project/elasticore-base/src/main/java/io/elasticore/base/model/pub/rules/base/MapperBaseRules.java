@@ -132,7 +132,9 @@ public class MapperBaseRules implements CodeRules {
                                     FWD_BODY,
                                     "            %s",
                                     syntax.statement(syntax.setter(
-                                            "to", f.name(), syntax.getter(relRead, path[path.length - 1]))));
+                                            "to",
+                                            f.name(),
+                                            throughItsDto(e, f, syntax.getter(relRead, path[path.length - 1])))));
                     continue;
                 }
                 String value = syntax.getter(relRead, path[1]);
@@ -180,7 +182,10 @@ public class MapperBaseRules implements CodeRules {
                             syntax.lambda("r", part));
                 }
                 code.line(FWD_BODY, "        if(hasValue(%s))", relRead)
-                        .line(FWD_BODY, "            %s", syntax.statement(syntax.setter("to", f.name(), value)));
+                        .line(
+                                FWD_BODY,
+                                "            %s",
+                                syntax.statement(syntax.setter("to", f.name(), throughItsDto(e, f, value))));
                 continue;
             }
 
@@ -373,6 +378,25 @@ public class MapperBaseRules implements CodeRules {
                 : (io.elasticore.base.model.entity.Field) last.getAllFieldListMap()
                         .get(ref.substring(ref.lastIndexOf('.') + 1).trim());
         return held != null && e.specOf(held).neverNull() ? syntax.notNull(sent) : sent;
+    }
+
+    /**
+     * Whether a @ref ends in a whole value object (dot: Dot @ref(keeper.dot)) the DTOs carry as its own DTO. It is read
+     * alone (WriteGuardRules), as ddd and hexagonal read any: what its parts keep from a request is asked of the row's
+     * own value, not of one behind a path.
+     */
+    static boolean endsInItsDto(EntitySpec e, FieldSpec f) {
+        if (f.isBaseType() || String.valueOf(f.dslValue("ref")).indexOf('.') < 0) return false;
+        String declared = f.dslValue("dtype");
+        String named = declared == null || declared.isEmpty() ? f.typeName() : declared;
+        String type = e.dtoTemplateEntity(named.startsWith("List<") ? typeParameterOf(named) : named);
+        return !type.isEmpty() && embeddable(e, type);
+    }
+
+    /** What is read at the end of a @ref, as the DTO carries it: a whole value through its own DTO, as the row's is. */
+    private static String throughItsDto(EntitySpec e, FieldSpec f, String read) {
+        if (ctx(e).compatible() || !endsInItsDto(e, f)) return read;
+        return conversion(e, f, true, false).func.replace("(e,", "(" + read + ",");
     }
 
     private static boolean managedByJpa(EntitySpec e) {

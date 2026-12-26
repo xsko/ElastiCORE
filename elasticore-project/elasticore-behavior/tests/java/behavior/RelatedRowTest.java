@@ -15,7 +15,12 @@ class RelatedRowTest extends Behavior {
     }
 
     private long issuer() {
-        return post(VISITOR, "/shop/issuer", of("title", "T1", "grade", "sent", "series", "S1", "origin", "O1", "memo", "sent", "score", "sent"))
+        return post(
+                        VISITOR,
+                        "/shop/issuer",
+                        of(
+                                "title", "T1", "grade", "sent", "series", "S1", "origin", "O1", "memo", "sent", "score",
+                                "sent"))
                 .is(200)
                 .id("issuerId");
     }
@@ -40,7 +45,24 @@ class RelatedRowTest extends Behavior {
     @DisplayName("an issuer's own update leaves what its DTO does not take")
     void updatedByItself() {
         long issuer = issuer();
-        put(VISITOR, "/shop/issuer", of("issuerId", issuer, "title", "T2", "grade", "G2", "series", "S2", "origin", "O2", "memo", "M2", "score", "C2"))
+        put(
+                        VISITOR,
+                        "/shop/issuer",
+                        of(
+                                "issuerId",
+                                issuer,
+                                "title",
+                                "T2",
+                                "grade",
+                                "G2",
+                                "series",
+                                "S2",
+                                "origin",
+                                "O2",
+                                "memo",
+                                "M2",
+                                "score",
+                                "C2"))
                 .is(200);
         assertThat(stored.row("issuer", "issuerId", issuer).get("title")).isEqualTo("T2");
         unchanged(issuer);
@@ -51,10 +73,24 @@ class RelatedRowTest extends Behavior {
     void updatedThroughAnother() {
         long issuer = issuer();
         long voucher = voucher(issuer);
-        assertThat(get(VISITOR, "/shop/voucher/" + voucher).is(200).at("issuerSeries").asText()).isEqualTo("S1");
+        assertThat(get(VISITOR, "/shop/voucher/" + voucher)
+                        .is(200)
+                        .at("issuerSeries")
+                        .asText())
+                .isEqualTo("S1");
 
         Map<String, Object> sent = of("voucherId", voucher, "name", "B", "issuerTitle", "T2", "issuerGrade", "G2");
-        sent.putAll(of("issuerSeries", "S2", "issuerOrigin", "O2", "issuerMemo", "M2", "issuerScore", "C2", "issuerDesk", "D2"));
+        sent.putAll(of(
+                "issuerSeries",
+                "S2",
+                "issuerOrigin",
+                "O2",
+                "issuerMemo",
+                "M2",
+                "issuerScore",
+                "C2",
+                "issuerDesk",
+                "D2"));
         put(VISITOR, "/shop/voucher", sent).is(200);
 
         unchanged(issuer);
@@ -74,10 +110,13 @@ class RelatedRowTest extends Behavior {
     @DisplayName("a voucher pointed at another issuer and sent back as it was read changes neither of the two")
     void pointedAtAnother() {
         long first = issuer();
-        long second = post(VISITOR, "/shop/issuer", of("title", "T9", "series", "S9", "origin", "O9")).is(200).id("issuerId");
+        long second = post(VISITOR, "/shop/issuer", of("title", "T9", "series", "S9", "origin", "O9"))
+                .is(200)
+                .id("issuerId");
         long voucher = voucher(first);
 
-        Map<String, Object> sent = sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuerRef(), second);
+        Map<String, Object> sent =
+                sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuerRef(), second);
         assertThat(sent.get("issuerTitle").toString()).contains("T1");
         shows(put(VISITOR, "/shop/voucher", sent).is(200), second, "T9");
         shows(get(VISITOR, "/shop/voucher/" + voucher).is(200), second, "T9");
@@ -87,7 +126,11 @@ class RelatedRowTest extends Behavior {
         unchanged(first);
 
         // The same in a batch, back to the first.
-        put(VISITOR, "/shop/voucher/batch", list(sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuerRef(), first))).is(200);
+        put(
+                        VISITOR,
+                        "/shop/voucher/batch",
+                        list(sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuerRef(), first)))
+                .is(200);
         shows(get(VISITOR, "/shop/voucher/" + voucher).is(200), first, "T1");
         assertThat(stored.row("issuer", "issuerId", first).get("title")).isEqualTo("T1");
         assertThat(stored.row("issuer", "issuerId", second).get("title")).isEqualTo("T9");
@@ -103,7 +146,11 @@ class RelatedRowTest extends Behavior {
     void pointedAtTheSame() {
         long issuer = issuer();
         long voucher = voucher(issuer);
-        put(VISITOR, "/shop/voucher", sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), "issuerTitle", "T2")).is(200);
+        put(
+                        VISITOR,
+                        "/shop/voucher",
+                        sentBack(get(VISITOR, "/shop/voucher/" + voucher).is(200), "issuerTitle", "T2"))
+                .is(200);
         boolean written = LAYERED && "jpa".equals(STORE);
         assertThat(stored.row("issuer", "issuerId", issuer).get("title")).isEqualTo(written ? "T2" : "T1");
         shows(get(VISITOR, "/shop/voucher/" + voucher).is(200), issuer, written ? "T2" : "T1");
@@ -120,6 +167,10 @@ class RelatedRowTest extends Behavior {
 
         assertThat(stored.row("issuer", "issuerId", issuer).get("title")).isEqualTo("T1");
         unchanged(issuer);
-        assertThat(get(VISITOR, "/shop/voucher/" + voucher).is(200).at("issuerTitle").asText()).isEqualTo("T1");
+        assertThat(get(VISITOR, "/shop/voucher/" + voucher)
+                        .is(200)
+                        .at("issuerTitle")
+                        .asText())
+                .isEqualTo("T1");
     }
 }

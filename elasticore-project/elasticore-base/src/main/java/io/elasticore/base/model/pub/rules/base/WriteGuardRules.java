@@ -65,6 +65,7 @@ public class WriteGuardRules implements CodeRules {
     void refsWriteWhatTheRowTakes(EntitySpec e) {
         SourceCode c = ctx(e);
         for (FieldSpec f : e.dtoFields()) {
+            if (MapperBaseRules.endsInItsDto(e, f)) c.refReadOnly(f.name());
             java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
             String[] path = String.valueOf(f.dslValue("ref")).split("\\.", -1);
             boolean related = false;
