@@ -1516,7 +1516,7 @@ companyName: string @search(like) @ref(company.name)
 pinTel: string @search(eq) @ref(box.pin.tel)          # a value object inside a value object (JPA, MongoDB)
 # -> r.get("box").get("pin").get("tel")
 ```
-A part a value object inherits is reached as its own is (`@ref(home.auto)`). Since 3.1.0 the path may have more than two parts over JPA and MongoDB, and a bare `@search` compares the field the path ends at.
+A part a value object inherits is reached as its own is (`@ref(home.auto)`). Since 3.1.0 the path may have more than two parts over JPA and MongoDB, and a bare `@search` compares the field the path ends at. What a constant of an enumeration says (`@ref(member.grade.label)`) is no column: search by the constant, `grade: Grade @search(eq) @ref(member.grade)`.
 
 ### 3.8 Practical example
 

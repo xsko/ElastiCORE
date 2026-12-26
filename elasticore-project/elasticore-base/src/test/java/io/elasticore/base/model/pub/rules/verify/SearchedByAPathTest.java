@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
@@ -52,6 +53,32 @@ public class SearchedByAPathTest {
             String search = p.file("SaleSrchDTO");
             assertEquals("layered".equals(architecture), search.contains("private Long keeperKeeperId;"), search);
             assertEquals(!"layered".equals(architecture), search.contains("private Long keeperId;"), search);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "layered, jpa, keeper.rank, 1",
+        "ddd, jpa, keeper.rank, 1",
+        "layered, mybatis, keeper.rank, 1",
+        "layered, jpa, rank, 1",
+        "layered, jpa, place.rank, 1",
+        "layered, jpa, keeper.boss.rank, 1"
+    })
+    @DisplayName("what a constant of an enumeration says is no column: the build says to search by the constant")
+    public void labelOfAConstant(String architecture, String mode, String path, int times) throws Exception {
+        String model = MODEL + "shown: string(20) @search(eq) @ref(" + path + ".label)\n";
+        try (GeneratedProject p = GeneratedProject.of(architecture, "java", mode, "3", "", model)) {
+            assertEquals(times, p.failures.size(), p.failures.toString());
+            String said = p.failures.toString();
+            assertTrue(said.contains("model.yml:"), said);
+            assertTrue(
+                    said.contains("SaleSrchDTO.shown @ref(" + path + ".label): a search cannot compare label"), said);
+            assertTrue(said.contains("shown: Grade @search(eq) @ref(" + path + ")"), said);
+        }
+        String right = MODEL + "shown: Grade @search(eq) @ref(" + path + ")\n";
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", right)) {
+            assertFalse(p.log.contains("a search cannot compare"), p.log);
         }
     }
 }

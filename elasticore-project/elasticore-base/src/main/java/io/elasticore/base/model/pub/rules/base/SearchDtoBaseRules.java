@@ -486,6 +486,7 @@ public class SearchDtoBaseRules implements CodeRules {
             plainProperty(e, f);
             return;
         }
+        if (saysAConstant(e, f)) return;
         if (p.kind() == SearchProperty.Kind.WORDS) {
             ctx(e).field(f)
                     .ensure(AnnoCode.raw(
@@ -540,6 +541,56 @@ public class SearchDtoBaseRules implements CodeRules {
                         + " a search DTO (@searchable(entity=%s)) with a field for a part of it, @search(eq)"
                         + " @ref(%s.<part>).",
                 e.domainClassName(), e.getName(), f.name(), e.getName(), e.getName(), f.name()));
+    }
+
+    /**
+     * Refuses a condition on what a constant of an enumeration says, @ref(member.grade.label): the column holds the
+     * constant, so every search that sent it failed.
+     */
+    private static boolean saysAConstant(EntitySpec e, FieldSpec f) {
+        String type = ctx(e).compatible() ? null : enumOfALabel(e, f);
+        if (type == null) return false;
+        String ref = f.dslValue("ref").trim();
+        int last = ref.lastIndexOf('.');
+        io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
+                "[%s] %s.%s @ref(%s): a search cannot compare %s, which a constant of %s says and no column holds - search"
+                        + " by the enumeration itself: %s: %s @search(eq) @ref(%s)",
+                e.domainClassName(),
+                e.searchDtoClassName(),
+                f.name(),
+                ref,
+                ref.substring(last + 1).trim(),
+                type,
+                f.name(),
+                type,
+                ref.substring(0, last)));
+        return true;
+    }
+
+    /**
+     * The enumeration whose field a @ref ends in (keeper.rank.label), or null. The search of MyBatis and MongoDB asks
+     * too, and leaves to the search DTO what is said of it.
+     */
+    // A path has no empty part at its end that counts.
+    @SuppressWarnings("StringSplitter")
+    public static String enumOfALabel(EntitySpec e, FieldSpec f) {
+        String ref = f.dslValue("ref");
+        if (ref == null) return null;
+        String[] path = ref.trim().split("\\.");
+        if (path.length < 2) return null;
+        String type = null;
+        java.util.List<io.elasticore.base.model.entity.Entity> through = ServiceAccessRules.refThrough(e, f);
+        if (!through.isEmpty()) {
+            if (through.size() >= path.length - 1) return null;
+            io.elasticore.base.model.entity.Field held =
+                    ServiceAccessRules.fieldOf(through.get(through.size() - 1), path[through.size()].trim());
+            if (held != null) type = e.specOf(held).coreItemType();
+        } else {
+            for (FieldSpec own : e.allFields()) {
+                if (own.name().equals(path[0].trim())) type = own.coreItemType();
+            }
+        }
+        return type != null && e.isKnownEnum(type) ? type : null;
     }
 
     /**

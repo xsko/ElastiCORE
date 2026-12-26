@@ -83,6 +83,9 @@ public class MyBatisSearchRules implements CodeRules {
             return;
         }
 
+        // The search DTO refuses it, and says what to write.
+        if (!c.compatible() && SearchDtoBaseRules.enumOfALabel(e, f) != null) return;
+
         String raw = f.dslValueAny("searchable", "search", "s", "srch", "filter");
         if (raw == null && derived != null) raw = derived;
         String condition = "auto";
