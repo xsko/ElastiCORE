@@ -298,8 +298,11 @@ public class MapperBaseRules implements CodeRules {
         String row = s.getter("to", relation);
         String joined = joinedOn(code, e, relation);
         java.util.List<String> keys = new java.util.ArrayList<String>();
-        for (FieldSpec key : MembersByKey.keyOf(e, type)) keys.add(key.name());
-        if (keys.isEmpty() && globalPkOf(type) != null) keys.add(globalPkOf(type));
+        java.util.List<FieldSpec> found = MembersByKey.keyFields(e, type);
+        // Every key field a DTO field can compare: an enumeration's, and those of plain fields. A key field that is a
+        // relation itself has no field of its own in the DTO to compare with.
+        for (FieldSpec key : found) if (!key.isEntityRef()) keys.add(key.name());
+        if (keys.isEmpty() && found.isEmpty() && globalPkOf(type) != null) keys.add(globalPkOf(type));
         for (FieldSpec d : e.dtoFields()) {
             String sent = s.getter("from", d.name());
             String ref = d.dslValue("ref");

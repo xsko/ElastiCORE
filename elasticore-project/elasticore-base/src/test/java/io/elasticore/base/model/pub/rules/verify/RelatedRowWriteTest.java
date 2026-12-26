@@ -490,6 +490,47 @@ public class RelatedRowWriteTest {
         }
     }
 
+    /** A key of an enumeration and a number: the fields of the row are compared by each key field, not by an id it has not. */
+    @Test
+    public void aKeyOfAnEnumerationAndANumber() throws Exception {
+        String model = String.join(
+                "\n",
+                "enumeration:",
+                "  Grade:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(2)",
+                "    enum:",
+                "      A: a1",
+                "      B: b2",
+                "entity:",
+                "  Card:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      grade: Grade @id",
+                "      no: int @id",
+                "      title: string(20)",
+                "  Sale:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      saleId: long @id @sequence",
+                "      ref: Card @ManyToOne",
+                "dto:",
+                "  SaleDTO:",
+                "    meta: dto @template(Sale)",
+                "    fields:",
+                "      refGrade: Grade @ref(ref.grade)",
+                "      refNo: int @ref(ref.no)",
+                "      refTitle: string(20) @ref(ref.title)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            String kept = line(p, "Sale", "refKept =");
+            assertTrue(kept.contains("from.getRefGrade()") && kept.contains("to.getRef().getGrade()"), kept);
+            assertTrue(kept.contains("from.getRefNo()") && kept.contains("to.getRef().getNo()"), kept);
+            assertFalse(kept.contains("getId"), kept);
+        }
+    }
+
     /** The mapping of a request with the EntityManager, which the service calls. */
     private static String written(GeneratedProject p, String name) throws Exception {
         String text = p.file("CrmMapper");
