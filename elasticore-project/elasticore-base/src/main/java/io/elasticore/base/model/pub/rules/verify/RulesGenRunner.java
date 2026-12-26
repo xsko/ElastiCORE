@@ -1228,7 +1228,7 @@ public final class RulesGenRunner {
         // The bounded contexts the domains declare (config.context), checked
         // before anything is written: a type taken across a boundary nobody
         // opened is the model's problem, said once for the whole project.
-        ContextMap contextMap = ContextMap.of(loader);
+        ContextMap contextMap = ContextMap.of(loader, name -> runner.leftOut().hasDomain(name));
         for (String w : contextMap.warnings()) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
         for (String w : io.elasticore.base.model.loader.DslLocations.oneNameInTwoModules()) {
             io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", w);
@@ -1725,7 +1725,7 @@ public final class RulesGenRunner {
         }
     }
 
-    private static final String CONTEXT_MAP = "context-map.md";
+    static final String CONTEXT_MAP = "context-map.md";
 
     /** context-map.md: the bounded contexts and what crosses between them, drawn in Mermaid. */
     private static void writeContextMap(ContextMap map, String blueprintRoot) {
@@ -1959,7 +1959,7 @@ public final class RulesGenRunner {
             leftOut = new LeftOutModules(
                             new File(projectRoot),
                             told.isEmpty() ? java.util.Collections.singletonList(projectRoot) : told,
-                            baseHeld.isEmpty() ? null : baseHeld)
+                            baseHeld)
                     .ofTheRun(this::isOfTheRun);
         }
         return leftOut;
@@ -7202,9 +7202,8 @@ public final class RulesGenRunner {
         String previous = base != null ? base : file.isFile() && ownOrmXml(file) ? readLf(file) : null;
         java.util.Set<String> packages = new java.util.HashSet<String>();
         for (String cls : OrmMapping.classesOf(previous)) {
-            int dot = cls.lastIndexOf('.');
-            if (!m.maps(cls) && leftOut().declares(cls.substring(dot + 1)))
-                packages.add(cls.substring(0, Math.max(0, dot)));
+            if (!m.maps(cls) && leftOut().declares(cls))
+                packages.add(cls.substring(0, Math.max(0, cls.lastIndexOf('.'))));
         }
         return packages.isEmpty() ? null : packages;
     }
@@ -7220,8 +7219,7 @@ public final class RulesGenRunner {
         for (String cls : OrmMapping.classesOf(text)) {
             if (m.maps(cls)) takesOver = true;
             // One of a domain this run does not write, or was not told of: the file is still that domain's.
-            else if (otherDomainPackages != null || leftOut().declares(cls.substring(cls.lastIndexOf('.') + 1)))
-                return true;
+            else if (otherDomainPackages != null || leftOut().declares(cls)) return true;
         }
         return !takesOver;
     }
@@ -7351,9 +7349,7 @@ public final class RulesGenRunner {
         try {
             return readStatus(f);
         } catch (RuntimeException e) {
-            // A first line that is no stamp at all - empty, as a generated TypeScript DTO with
-            // nothing to import starts - which HashUtils fails on: not a stamped file, so not this
-            // pass's. A merged one is removeStaleMerged's.
+            // A stamp that cannot be read: not a stamped file, so not this pass's. A merged one is removeStaleMerged's.
             return null;
         }
     }

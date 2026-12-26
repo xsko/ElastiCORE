@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.verify;
 import io.elasticore.base.model.ConstantParam;
 import io.elasticore.base.model.loader.FileBasedModelLoader;
 import io.elasticore.base.model.loader.ModelLoaderContext;
+import io.elasticore.base.model.pub.ossie.OssieSemanticModelExporter;
 import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.graphql.GraphQlRules;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
@@ -20,12 +21,14 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -40,6 +43,12 @@ import java.util.regex.Pattern;
  * theirs with it: a run of one domain (-Pdomain) leaves the others' alone the same way. A module or a domain whose
  * blueprint is gone is none of these: what it left is cleaned up. Nor is a copy of the project inside it - a git
  * worktree, a backup - or an example with a build of its own.
+ *
+ * Whether the project generated such a module is read off what is there, by the same question in the first build and in
+ * the tenth, with a merge base and without: the base holds a file of it, its generated code is on disk, or a file of the
+ * whole project names it. That is what a run leaves alone, so no run can take it away from the next. That a base does
+ * not hold a module says nothing: it is of the builds that wrote it, and one of them may have been told of the others
+ * alone.
  *
  * Looked for once something an earlier run wrote is not this run's; a run that is told of every module does not walk
  * the project's folders for it.
@@ -99,8 +108,11 @@ public final class LeftOutModules {
         /** Its env.yml with blueprint/env.yml under it; null when it cannot be read. */
         final ModelLoaderContext env;
 
+        /** The keys of its files, among them its types of every kind, and the table each entity says; null: none. */
         private Set<String> names;
-        private Set<String> entities;
+
+        private Set<String> types;
+        private Map<String, String> tables;
         private Pattern named;
         private String className;
 
@@ -113,26 +125,92 @@ public final class LeftOutModules {
             return env == null ? null : env.getConfig(key);
         }
 
-        /** Whether a type of this name - an entity, an enumeration - is declared here. */
+        /**
+         * Whether a type of this name - an entity, an enumeration - is declared here. One that starts in lower case
+         * could be a field: it has to be where the types are.
+         */
         boolean declares(String type) {
             read();
-            return names.contains(type);
+            return (Character.isUpperCase(type.charAt(0)) ? names : types).contains(type);
         }
 
         boolean declaresEntity(String name) {
             read();
-            return entities.contains(name);
+            return tables.containsKey(name);
+        }
+
+        /** Whether an entity of its is kept in the table: the one it says, or the one its name makes. */
+        boolean hasTable(String table) {
+            read();
+            String prefix = config("table.prefix") == null ? "" : config("table.prefix");
+            for (Map.Entry<String, String> en : tables.entrySet()) {
+                String own = en.getValue() == null ? en.getKey() : en.getValue();
+                if (plain(table).equals(plain(own)) || plain(table).equals(plain(prefix + own))) return true;
+            }
+            return false;
+        }
+
+        private static String plain(String name) {
+            return name.replaceAll("[_\"`]", "").toLowerCase(Locale.ROOT);
+        }
+
+        /**
+         * How much of a class's package is one of the domain's, by its length; 0: none of it. For a table of a MyBatis
+         * domain, whose entity is said with the domain and no package, the domain's name counts so.
+         */
+        int holds(String pkg) {
+            read();
+            int most = pkg.equals(className) ? pkg.length() : 0;
+            if (env == null || env.getNsMap() == null) return most;
+            for (String ns : env.getNsMap().values()) {
+                if (ns != null && (pkg + ".").startsWith(ns + ".")) most = Math.max(most, ns.length());
+            }
+            return most;
         }
 
         private void read() {
             if (names != null) return;
             names = new HashSet<String>();
-            entities = new HashSet<String>();
-            Set<String> types = new TreeSet<String>();
-            collect(folder, names, entities, types);
+            types = new TreeSet<String>();
+            tables = new HashMap<String, String>();
+            collect(folder, names, types, tables);
             className = SpecFactory.domainClassNameOf(config("domainName"), folder.getName());
-            types.add(className);
-            named = RulesGenRunner.namedAfter(types);
+            Set<String> all = new TreeSet<String>(types);
+            all.add(className);
+            named = RulesGenRunner.namedAfter(all);
+        }
+
+        /**
+         * Whether a module's sources have a file named after one of its types, in its packages.
+         *
+         * @param within the package its namespace puts there (web://com.acme.shop.control); null in its own module
+         */
+        boolean hasCodeIn(File module, String within) {
+            for (String lang : new String[] {"src/main/java", "src/main/kotlin"}) {
+                File sources = new File(module, lang);
+                if (!sources.isDirectory()) continue;
+                // An env.yml that cannot be read says no package.
+                if (env == null || env.getNsMap() == null) {
+                    if (hasNamedFile(sources)) return true;
+                    continue;
+                }
+                for (String ns : new LinkedHashSet<String>(env.getNsMap().values())) {
+                    if (ns == null || (within != null && !ns.startsWith(within))) continue;
+                    if (hasNamedFile(new File(sources, ns.replace('.', '/')))) return true;
+                }
+            }
+            return within == null && hasNamedFile(new File(module, CLIENT));
+        }
+
+        private boolean hasNamedFile(File dir) {
+            File[] files = FileOrder.list(dir);
+            if (files == null) return false;
+            for (File f : files) {
+                // A link may lead out of the project.
+                if (Files.isSymbolicLink(f.toPath())) continue;
+                if (f.isDirectory() ? hasNamedFile(f) : names(f.getName())) return true;
+            }
+            return false;
         }
 
         /** Whether a generated file's name has a type of the domain in it, or the domain: MemberDTO, ShopMapper. */
@@ -186,6 +264,11 @@ public final class LeftOutModules {
                 if (ns != null && (pkg.equals(ns) || pkg.startsWith(ns + "."))) return true;
             }
             return false;
+        }
+
+        /** What its domainName, or its folder, is called where a file names the project's domains. */
+        boolean isCalled(String name) {
+            return folder.getName().equals(name) || (env != null && name.equals(env.getDomainId()));
         }
 
         private static final String CLIENT = "src/main/ts/";
@@ -246,18 +329,13 @@ public final class LeftOutModules {
 
     /**
      * @param told the roots of the modules the run was told about; the project's own for a run of one module
-     * @param base the files the merge base holds, relative to the project - what tells a module this project generated
-     *     from one that has a blueprint and a build of its own; null when the project keeps no base
+     * @param base the files the merge base holds, relative to the project; null when the project keeps none, or has none
+     *     yet
      */
     public LeftOutModules(File project, Collection<String> told, Collection<String> base) {
         this.project = canonical(project);
         for (String root : told) this.told.add(canonical(new File(root.trim())));
-        this.base = base;
-    }
-
-    /** Whether the merge base says which modules this project generated. */
-    boolean known() {
-        return base != null;
+        this.base = base == null ? Collections.<String>emptySet() : base;
     }
 
     /** Whether a file an earlier run wrote, and this one did not, is one of theirs; text: what was generated into it. */
@@ -311,31 +389,151 @@ public final class LeftOutModules {
         return this;
     }
 
-    /** Whether one of them declares an entity or an enumeration of this name. */
-    boolean declares(String type) {
-        for (Module m : modules()) {
-            for (Domain d : m.domains) if (d.declares(type)) return left(m);
+    /**
+     * Whether an entity or an enumeration is one of theirs.
+     *
+     * @param pkg the package of its class; "" where it is not said
+     */
+    boolean declares(String type, String pkg) {
+        for (Module m : modules()) if (isOf(m.domains, ours(), type, pkg)) return left(m);
+        return false;
+    }
+
+    /** The same of a class by its full name. */
+    boolean declares(String cls) {
+        return declares(cls.substring(cls.lastIndexOf('.') + 1), packageOf(cls));
+    }
+
+    /**
+     * Whether a table is one of theirs, by what made it - com.acme.shop.Member.phones, or Shop.Member with the domain
+     * first.
+     */
+    boolean madeTable(String source) {
+        for (Module m : modules()) if (madeTable(m.domains, ours(), source)) return left(m);
+        return false;
+    }
+
+    /**
+     * Whether a type is of these domains and not of the others: they declare it, and where both do, or did, its class is
+     * in a package of theirs. A package that says nothing - both have it, or neither - leaves it to those that declare it.
+     */
+    private static boolean isOf(List<Domain> some, List<Domain> others, String type, String pkg) {
+        int here = -1;
+        for (Domain d : some) if (d.declares(type)) here = Math.max(here, d.holds(pkg));
+        if (here < 0) return false;
+        int there = 0;
+        for (Domain d : others) there = Math.max(there, d.holds(pkg));
+        if (here != there) return here > there;
+        for (Domain d : others) if (d.declares(type)) return false;
+        return true;
+    }
+
+    private static boolean madeTable(List<Domain> some, List<Domain> others, String source) {
+        String[] words = source.split("[. ]+", -1);
+        StringBuilder pkg = new StringBuilder();
+        boolean capital = false;
+        for (int i = 0; i < words.length; i++) {
+            if (!words[i].isEmpty() && Character.isUpperCase(words[i].charAt(0)) && (i > 0 || words.length == 1)) {
+                capital = true;
+                if (isOf(some, others, words[i], pkg.toString())) return true;
+            }
+            pkg.append(pkg.length() == 0 ? "" : ".").append(words[i]);
+        }
+        // No word starts with a capital: the entity's name does not. It is the last one, or the one before its field.
+        for (int i = words.length - 1; i > 0 && i >= words.length - 2 && !capital; i--) {
+            pkg.setLength(0);
+            for (int j = 0; j < i; j++) pkg.append(j == 0 ? "" : ".").append(words[j]);
+            if (words[i].isEmpty()) continue;
+            if (isOf(some, others, words[i], pkg.toString())) return true;
+            if (isOf(others, some, words[i], pkg.toString())) return false;
         }
         return false;
     }
 
     /**
-     * The same of an entity whose name says no more than a package's part does (io.acme.shop.shelf): only what is
-     * declared under entity: counts.
+     * Whether an entity the run does not have any more is in the blueprint of a module it was not told about, generated
+     * yet or not: it moved there, and its table stays.
      */
-    boolean declaresEntity(String name) {
-        for (Module m : modules()) {
-            for (Domain d : m.domains) if (d.declaresEntity(name)) return left(m);
+    private boolean hasEntity(String name) {
+        for (Domain d : ours()) if (d.declaresEntity(name)) return false;
+        for (Module m : whereItMayBe()) for (Domain d : m.domains) if (d.declaresEntity(name)) return left(m);
+        return false;
+    }
+
+    /** The same of the entity a table was made of, as madeTable is asked, where its new domain has its tables here too. */
+    boolean hasEntityOf(String source, DdlConfig project) {
+        String[] words = source.split("[. ]+", -1);
+        List<String> names = new ArrayList<String>();
+        for (int i = words.length == 1 ? 0 : 1; i < words.length; i++) {
+            if (!words[i].isEmpty() && Character.isUpperCase(words[i].charAt(0))) names.add(words[i]);
+        }
+        // An entity whose name starts in lower case: the last word, or the one before its field.
+        for (int i = words.length - 1; names.isEmpty() && i > 0 && i >= words.length - 2; i--) {
+            for (Module m : whereItMayBe())
+                for (Domain d : m.domains) if (d.declaresEntity(words[i])) names.add(words[i]);
+        }
+        for (String name : names) for (Domain d : ours()) if (d.declaresEntity(name)) return false;
+        for (Module m : whereItMayBe()) {
+            for (Domain d : m.domains) {
+                for (String name : names) if (d.declaresEntity(name) && d.writesDdl(project)) return left(m);
+            }
         }
         return false;
+    }
+
+    /** The same where only the table is known. */
+    boolean hasEntityIn(String table, DdlConfig project) {
+        if (hasTable(ours(), table)) return false;
+        for (Module m : whereItMayBe()) {
+            for (Domain d : m.domains) if (d.hasTable(table) && d.writesDdl(project)) return left(m);
+        }
+        return false;
+    }
+
+    /** Those an entity can have moved into: a folder with a build of its own is another project. */
+    private List<Module> whereItMayBe() {
+        List<Module> some = new ArrayList<Module>(modules());
+        for (Module m : never) if (!isABuildOfItsOwn(m.dir)) some.add(m);
+        return some;
+    }
+
+    private List<Module> all() {
+        List<Module> all = new ArrayList<Module>(modules());
+        all.addAll(never);
+        return all;
     }
 
     /** Whether one of them has its tables in the project's DDL. */
     boolean writesDdl(DdlConfig project) {
         for (Module m : modules()) {
-            for (Domain d : m.domains) if (d.writesDdl(project)) return left(m);
+            for (Domain d : m.domains) if (d.writesDdl(project) && isInTheSchema(d)) return left(m);
         }
         return false;
+    }
+
+    /**
+     * Whether the project's schema holds something of a domain. Generated code on disk may be of a project of its own
+     * inside this one, whose tables are none of these. Without a schema.yml nothing says so.
+     */
+    private boolean isInTheSchema(Domain d) {
+        List<Domain> one = Collections.singletonList(d);
+        for (SchemaType type : schemaTypes()) {
+            if (!type.pkg.isEmpty() && isOf(one, ours(), type.name, type.pkg)) return true;
+        }
+        return schemaTypes().isEmpty() || hasTables(one, schemaTypes());
+    }
+
+    private List<SchemaType> schemaTypes;
+
+    /** The types schema.yml names, as it was before this run writes it. */
+    private List<SchemaType> schemaTypes() {
+        if (schemaTypes == null) {
+            schemaTypes = new ArrayList<SchemaType>();
+            for (File root : told) {
+                schemaTypes.addAll(typesOf(read(new File(root, ConstantParam.PROPERTY_ELCORE_HOME + "/schema.yml"))));
+            }
+        }
+        return schemaTypes;
     }
 
     /**
@@ -387,16 +585,20 @@ public final class LeftOutModules {
      * file is in the first module's blueprint, which may be the one left out.
      */
     public boolean keepsSchema(File file, String text) {
-        Set<String> now = typesOf(text);
+        schemaTypes();
+        List<SchemaType> now = typesOf(text);
         String was = read(file);
         if (was != null) {
-            for (String type : typesOf(was)) if (!now.contains(type) && declares(type)) return true;
+            for (SchemaType type : typesOf(was)) {
+                if (!type.isIn(now) && (declares(type.name, type.pkg) || hasEntity(type.name))) return true;
+            }
             return false;
         }
         for (Module m : modules()) {
-            String theirs = read(new File(m.dir, ConstantParam.PROPERTY_ELCORE_HOME + "/" + file.getName()));
-            if (theirs == null) continue;
-            for (String type : typesOf(theirs)) if (now.contains(type)) return left(m);
+            File theirs = new File(m.dir, ConstantParam.PROPERTY_ELCORE_HOME + "/" + file.getName());
+            for (SchemaType type : typesOf(read(theirs))) {
+                if (isOf(ours(), m.domains, type.name, type.pkg)) return left(m);
+            }
         }
         return false;
     }
@@ -405,21 +607,29 @@ public final class LeftOutModules {
     public boolean keepsDomainsOf(File file) {
         String was = read(file);
         if (was == null) return false;
-        Set<String> domains = new HashSet<String>();
-        Matcher m = DOMAINS.matcher(was);
-        while (m.find()) domains.addAll(Arrays.asList((m.group(1) != null ? m.group(1) : m.group(2)).split(", ")));
-        domains.remove("Context"); // the table's head
-        for (File root : told) {
-            File[] folders = FileOrder.list(new File(root, ConstantParam.PROPERTY_ELCORE_HOME));
-            if (folders != null) for (File folder : folders) domains.remove(folder.getName());
-        }
-        if (domains.isEmpty()) return false;
-        for (Module module : modules()) {
-            for (Domain d : module.domains) {
-                String name = d.env == null ? null : d.env.getDomainId();
-                if (domains.contains(d.folder.getName()) || domains.contains(name)) return left(module);
+        for (Module m : modules()) if (namesDomainOf(was, m.domains, ours())) return left(m);
+        return false;
+    }
+
+    /** Whether a module the run was not told about has a domain of this name, generated yet or not. */
+    boolean hasDomain(String name) {
+        for (Module m : all()) if (isCalled(m.domains, name)) return true;
+        return false;
+    }
+
+    /** Whether such a file names a domain of these that is none of the others. */
+    private static boolean namesDomainOf(String text, List<Domain> some, List<Domain> others) {
+        Matcher m = DOMAINS.matcher(text);
+        while (m.find()) {
+            for (String name : (m.group(1) != null ? m.group(1) : m.group(2)).split(", ", -1)) {
+                if (isCalled(some, name) && !isCalled(others, name)) return true;
             }
         }
+        return false;
+    }
+
+    private static boolean isCalled(List<Domain> domains, String name) {
+        for (Domain d : domains) if (d.isCalled(name)) return true;
         return false;
     }
 
@@ -427,10 +637,14 @@ public final class LeftOutModules {
     private static final Pattern DOMAINS = Pattern.compile(
             "(?m)^description: \"Domain model of (.*), as its ElastiCORE|^\\| ([^| ]+)(?: \\(not declared\\))? \\| ");
 
-    /** The sources of the modules this project generated: their code may use a class that is about to be removed. */
+    /**
+     * The sources of the modules the run was not told about: their code may use a class that is about to be removed, also
+     * where nothing of theirs was generated yet.
+     */
     List<File> sources() {
         List<File> out = new ArrayList<File>();
         for (Module m : modules()) out.add(new File(m.dir, "src"));
+        for (Module m : never) out.add(new File(m.dir, "src"));
         return out;
     }
 
@@ -463,7 +677,6 @@ public final class LeftOutModules {
      * paths. Both as the base names them, with '/' at the end.
      */
     String renamedFrom(String module) {
-        if (base == null) return null;
         Map<String, List<String>> files = new java.util.TreeMap<String, List<String>>();
         for (String path : base) {
             if (path.startsWith(module)) return null;
@@ -505,7 +718,7 @@ public final class LeftOutModules {
             Module m = read(dir, relative(dir));
             if (m.domains.isEmpty()) continue;
             if (m.prefix != null && !m.prefix.isEmpty()) m.was = renamedFrom(m.prefix);
-            if (base != null && holdsAny(m)) modules.add(m);
+            if (holdsAny(m)) modules.add(m);
             else if (!hasBuildOfItsOwn(dir)) others.add(m);
         }
         // A copy of the project inside it - a git worktree, a backup - has the domains the project has, and so do the
@@ -519,7 +732,7 @@ public final class LeftOutModules {
             for (Domain d : m.domains) if (!known.contains(d.folder.getName())) own.add(d);
             if (own.isEmpty()) continue;
             known.addAll(domainsIn(m.dir));
-            if (generated(m, own)) modules.add(m);
+            if (isGenerated(m, own)) modules.add(m);
             else never.add(m);
         }
         return modules;
@@ -528,11 +741,9 @@ public final class LeftOutModules {
     /** The folders the base holds files of. */
     private Set<File> folders() {
         Set<String> prefixes = new LinkedHashSet<String>();
-        if (base != null) {
-            for (String path : base) {
-                int src = ("/" + path).indexOf("/src/");
-                if (src >= 0) prefixes.add(path.substring(0, Math.max(0, src - 1)));
-            }
+        for (String path : base) {
+            int src = ("/" + path).indexOf("/src/");
+            if (src >= 0) prefixes.add(path.substring(0, Math.max(0, src - 1)));
         }
         Set<File> dirs = new LinkedHashSet<File>();
         for (String prefix : prefixes) dirs.add(canonical(new File(project, prefix)));
@@ -548,20 +759,111 @@ public final class LeftOutModules {
         return false;
     }
 
+    /** Whether the folder, or one between it and the project, has a Gradle settings file: what is generated there is its. */
+    private boolean isABuildOfItsOwn(File dir) {
+        boolean inside = dir.toPath().startsWith(project.toPath());
+        for (File d = dir; d != null && !d.equals(project); d = inside ? d.getParentFile() : null) {
+            if (new File(d, "settings.gradle").isFile() || new File(d, "settings.gradle.kts").isFile()) return true;
+        }
+        return false;
+    }
+
     private boolean holdsAny(Module m) {
         for (String path : base) if (m.holds(path)) return true;
         return false;
     }
 
-    /** Whether this project generated these domains of a module, into others. Unknown, it may have. */
-    private boolean generated(Module m, List<Domain> domains) {
-        if (base == null || m.prefix == null) return true;
+    /** Whether this project generated these domains of a module whose folder the base holds nothing of. */
+    private boolean isGenerated(Module m, List<Domain> domains) {
+        for (Domain d : domains) if (hasCode(m, d)) return true;
         for (String path : base) {
             for (Domain d : domains) if (d.wroteElsewhere(path, "")) return true;
             // One whose first domain was put there from another module.
             if (tookTheDomainOf(domains, path, "", true)) return true;
         }
+        return isNamed(m, domains);
+    }
+
+    /** Whether generated code of the domain is on disk, in its own module or in one its namespaces name. */
+    private boolean hasCode(Module m, Domain d) {
+        if (!isABuildOfItsOwn(m.dir) && d.hasCodeIn(m.dir, null)) return true;
+        if (d.env == null || d.env.getModuleRedirectMap() == null) return false;
+        for (Map.Entry<String, String> to : d.env.getModuleRedirectMap().entrySet()) {
+            Set<File> dirs = new LinkedHashSet<File>();
+            for (File t : told) if (t.getName().equals(to.getValue())) dirs.add(t);
+            dirs.add(new File(m.dir.equals(project) ? project : m.dir.getParentFile(), to.getValue()));
+            for (File dir : dirs) if (d.hasCodeIn(dir, to.getKey())) return true;
+        }
         return false;
+    }
+
+    /**
+     * Whether a file of the whole project names these domains: schema.yml by the classes of their entities, the state of
+     * the migrations by those of their tables, the others by the domains. A schema.yml in their own module is the
+     * project's where it names the run's entities. An enumeration has no class there, and one of its name may have been
+     * the run's own. The project may not keep the generated code in its repository, and has these files.
+     */
+    private boolean isNamed(Module m, List<Domain> domains) {
+        for (File root : told) {
+            if (namesDomain(new File(root, ConstantParam.PROPERTY_ELCORE_HOME), domains, ours())) return true;
+        }
+        for (SchemaType type : schemaTypes()) {
+            if (!type.pkg.isEmpty() && isOf(domains, ours(), type.name, type.pkg)) return true;
+        }
+        File theirs = new File(m.dir, ConstantParam.PROPERTY_ELCORE_HOME);
+        for (SchemaType type : typesOf(read(new File(theirs, "schema.yml")))) {
+            if (!type.pkg.isEmpty() && isOf(ours(), domains, type.name, type.pkg)) return true;
+        }
+        return namesDomain(theirs, ours(), domains) || hasTables(domains, schemaTypes());
+    }
+
+    private static boolean namesDomain(File blueprint, List<Domain> some, List<Domain> others) {
+        for (String name : new String[] {OssieSemanticModelExporter.FILE_NAME, RulesGenRunner.CONTEXT_MAP}) {
+            String text = read(new File(blueprint, name));
+            if (text != null && namesDomainOf(text, some, others)) return true;
+        }
+        return false;
+    }
+
+    /** Whether the project's DDL has tables of these domains; types: what schema.yml says, of which class a table is. */
+    private boolean hasTables(List<Domain> domains, List<SchemaType> types) {
+        File db = new File(project, "src/main/resources/db");
+        String state = read(new File(db, "migration/schema-state.json"));
+        if (state != null) {
+            Matcher m = SOURCE.matcher(state);
+            while (m.find()) if (madeTable(domains, ours(), m.group(1))) return true;
+            return false;
+        }
+        Set<String> said = new HashSet<String>();
+        for (SchemaType type : types) said.add(Domain.plain(type.table));
+        File[] files = FileOrder.list(db);
+        if (files == null) return false;
+        for (File file : files) {
+            if (!file.getName().matches("schema-\\w+\\.sql")) continue;
+            Matcher m = DdlRun.CREATE_TABLE.matcher(String.valueOf(read(file)));
+            while (m.find()) {
+                String table = m.group(1);
+                if (!said.contains(Domain.plain(table)) && hasTable(domains, table) && !hasTable(ours(), table))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasTable(List<Domain> domains, String table) {
+        for (Domain d : domains) if (d.hasTable(table)) return true;
+        return false;
+    }
+
+    private List<Domain> ours;
+
+    /** The domains of the modules the run was told about. */
+    private List<Domain> ours() {
+        if (ours == null) {
+            ours = new ArrayList<Domain>();
+            for (File root : told) ours.addAll(read(root, null).domains);
+        }
+        return ours;
     }
 
     private static Set<String> domainsIn(File module) {
@@ -644,8 +946,15 @@ public final class LeftOutModules {
     /** A key of a YAML file: how deep it is, and its name, in any script. */
     private static final Pattern KEY = Pattern.compile("^(\\s*)[\"']?([\\p{L}_$][\\p{L}\\p{M}\\p{N}_$]*)[\"']?\\s*:.*");
 
-    /** A type of schema.yml, in quotes where YAML reads its name as something else (YamlText). */
-    private static final Pattern TYPE = Pattern.compile("(?m)^  \"?([\\p{L}\\p{M}\\p{N}_$]+)\"?:\\s*$");
+    /** A type of schema.yml, in quotes where YAML reads its name as something else (YamlText), and what it says of itself. */
+    private static final Pattern TYPE =
+            Pattern.compile("^  \"?([\\p{L}\\p{M}\\p{N}_$]+)\"?:\\s*$|^    (table|java): \"?([^\"\\s]+)");
+
+    /** What made a table, in the state of the migrations. */
+    private static final Pattern SOURCE = Pattern.compile("\"source\"\\s*:\\s*\"([^\"]*)\"");
+
+    /** The table an entity says. */
+    private static final Pattern TABLE = Pattern.compile("@(?:table|mapping|immutable)\\(\\s*[\"']?([^\"',)\\s]+)");
 
     private static final Pattern JAVA_PACKAGE = Pattern.compile("java_package\\s*=\\s*\"([^\"]+)\"");
 
@@ -656,17 +965,18 @@ public final class LeftOutModules {
             ConstantParam.KEYNAME_DTO,
             ConstantParam.KEYNAME_PORT));
 
-    /** The keys of every YAML file under a domain's folder, the entities among them, and the types of every kind. */
-    private static void collect(File file, Set<String> names, Set<String> entities, Set<String> types) {
+    /** The keys of every YAML file under a domain's folder, the types of every kind among them, and its entities' tables. */
+    private static void collect(File file, Set<String> names, Set<String> types, Map<String, String> tables) {
         File[] files = FileOrder.list(file);
         if (files != null) {
-            for (File f : files) collect(f, names, entities, types);
+            for (File f : files) collect(f, names, types, tables);
             return;
         }
         if (!file.getName().endsWith(".yml") && !file.getName().endsWith(".yaml")) return;
         String text = read(file);
         if (text == null) return;
         String section = "";
+        String entity = null;
         int depth = 0;
         for (String line : text.split("\n", -1)) {
             Matcher m = KEY.matcher(line);
@@ -674,22 +984,54 @@ public final class LeftOutModules {
             int indent = m.group(1).length();
             if (indent == 0) {
                 section = m.group(2);
+                entity = null;
                 depth = 0;
                 continue;
             }
             names.add(m.group(2));
             if (depth == 0) depth = indent;
-            if (indent == depth && section.equals(ConstantParam.KEYNAME_ENTITY)) entities.add(m.group(2));
             if (indent == depth && TYPES.contains(section)) types.add(m.group(2));
+            if (indent == depth && section.equals(ConstantParam.KEYNAME_ENTITY)) {
+                entity = m.group(2);
+                tables.put(entity, null);
+            }
+            Matcher table = TABLE.matcher(line);
+            if (entity != null && tables.get(entity) == null && table.find()) tables.put(entity, table.group(1));
         }
     }
 
-    /** The entities and enumerations a schema.yml names. */
-    private static Set<String> typesOf(String schema) {
-        Set<String> out = new LinkedHashSet<String>();
-        Matcher m = TYPE.matcher(schema);
-        while (m.find()) out.add(m.group(1));
+    /** An entity or an enumeration of a schema.yml: its name, and of an entity the table and the class's package. */
+    private static final class SchemaType {
+        final String name;
+        String table = "";
+        String pkg = "";
+
+        SchemaType(String name) {
+            this.name = name;
+        }
+
+        boolean isIn(List<SchemaType> types) {
+            for (SchemaType t : types) if (t.name.equals(name) && t.pkg.equals(pkg)) return true;
+            return false;
+        }
+    }
+
+    /** The entities and enumerations a schema.yml names; none of none. */
+    private static List<SchemaType> typesOf(String schema) {
+        List<SchemaType> out = new ArrayList<SchemaType>();
+        for (String line : schema == null ? new String[0] : schema.split("\n", -1)) {
+            Matcher m = TYPE.matcher(line);
+            if (!m.find()) continue;
+            if (m.group(1) != null) out.add(new SchemaType(m.group(1)));
+            else if (!out.isEmpty() && m.group(2).equals("table")) out.get(out.size() - 1).table = m.group(3);
+            else if (!out.isEmpty()) out.get(out.size() - 1).pkg = packageOf(m.group(3));
+        }
         return out;
+    }
+
+    /** com.acme.shop of com.acme.shop.Order; "" of a name alone. */
+    private static String packageOf(String cls) {
+        return cls.substring(0, Math.max(0, cls.lastIndexOf('.')));
     }
 
     /** The package a generated file is of: its folder's, a .proto's as it says it. */

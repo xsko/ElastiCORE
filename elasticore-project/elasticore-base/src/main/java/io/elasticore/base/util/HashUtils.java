@@ -161,8 +161,8 @@ public class HashUtils {
 
             originalEcdCode = extractEcdCode(firstLine);
 
-            String version = getVersion(firstLine);
-
+            // A first line without a stamp has no version, and may be empty: a TypeScript DTO that imports nothing.
+            String version = originalEcdCode == null ? null : getVersion(firstLine);
 
             // Read remaining file content and combine into string
             StringBuilder contentBuilder = new StringBuilder();

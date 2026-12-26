@@ -1054,6 +1054,26 @@ public class GeneratedMergeTest {
         assertTrue(server, entries.keySet().toString());
     }
 
+    /** A DTO of the client that imports nothing starts with an empty line, which is no stamp to be read. */
+    @Test
+    public void aClientFromARepositoryWithoutTheBaseIsBuiltAgain() throws Exception {
+        File project = project(CUSTOMER, "jpa", "");
+        System.setProperty("elasticore.rules.ts", "true");
+        run(project, 0);
+        Path ts = typescript(project, "CustomerKeyDTO.ts");
+        String was = read(ts);
+        assertEquals("", was.split("\r?\n", 2)[0], was);
+
+        Files.delete(new File(project, ".elasticore/generated-base.zip").toPath());
+        String log = run(project, 0);
+        assertEquals(was, read(ts), log);
+
+        // With the base there again, a change of the DSL reaches the client.
+        model(project, CUSTOMER + "      memo: string(200)\n");
+        log = run(project, 0);
+        assertTrue(read(typescript(project, "CustomerDTO.ts")).contains("memo"), log);
+    }
+
     @Test
     public void customBlocksOfAStampedFileAreKept() throws Exception {
         File project = project(CUSTOMER + ORDER);

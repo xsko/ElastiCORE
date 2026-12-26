@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.elasticore.base.model.pub.rules.graphql.GraphQlSettings;
 import io.elasticore.base.model.pub.rules.schema.DdlConfig;
+import io.elasticore.base.util.FileOrder;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -142,6 +144,7 @@ public class LeftOutModulesTest extends ModulesProject {
     @Test
     public void aProtoFileWrittenIntoAnotherModuleIsToldByItsPackage() throws Exception {
         File project = project("jpa", "", "");
+        put(project, "app/src/main/java/io/acme/shop/domain/model/Member.java", "");
         LeftOutModules modules = new LeftOutModules(project, roots(project, "core", "web"), null);
         String env = project + "/app/" + BLUEPRINT + "shop/env.yml";
         put(new File(env), read(new File(env)) + "    port: web://io.acme.shop.port\n");
@@ -160,27 +163,332 @@ public class LeftOutModulesTest extends ModulesProject {
         File project = project("jpa", "", "");
         File root = new File(project, "root");
         assertTrue(root.mkdirs());
-        LeftOutModules modules = new LeftOutModules(root, roots(project, "core"), null);
-        assertFalse(modules.known());
-        assertFalse(modules.declares("Club"));
-        assertEquals("", modules.describe());
-        assertTrue(modules.declares("Member"));
-        assertEquals("app (shop)", modules.describe());
-        // Its files are outside the project, so the base does not say whether it was generated.
-        modules = new LeftOutModules(root, roots(project, "core"), Collections.singleton("src/main/java/a/A.java"));
-        assertTrue(modules.known());
-        assertTrue(modules.declares("Grade"));
-        // Within the project the base does.
-        modules = new LeftOutModules(
-                project, roots(project, "core"), Collections.singleton("core/src/main/java/a/A.java"));
-        assertFalse(modules.declares("Grade"));
-        assertTrue(modules.sources().isEmpty());
-        modules = new LeftOutModules(
-                project, roots(project, "core"), Collections.singleton("app/src/main/java/a/A.java"));
-        assertTrue(modules.declares("Grade"));
-        assertEquals(Collections.singletonList(new File(project, "app/src").getCanonicalFile()), modules.sources());
+        put(project, "app/src/main/java/io/acme/shop/domain/model/Member.java", "");
+        // Its files are outside the project, so no base of it holds them.
+        for (String base : new String[] {null, "src/main/java/a/A.java"}) {
+            LeftOutModules modules =
+                    new LeftOutModules(root, roots(project, "core"), base == null ? null : Collections.singleton(base));
+            assertFalse(modules.declares("Club", ""));
+            assertEquals("", modules.describe());
+            assertTrue(modules.declares("Member", ""));
+            assertTrue(modules.declares("Grade", ""));
+            assertEquals("app (shop)", modules.describe());
+        }
+    }
+
+    /** What says that the project generated a module: each of them alone is enough, and a base without the module is none. */
+    @Test
+    public void whatIsThereSaysWhetherTheProjectGeneratedAModule() throws Exception {
+        String club = "entities:\n\n  Club:\n    table: club\n    java: io.acme.base.domain.model.Club\n";
+        String member = "  Member:\n    table: member\n    java: io.acme.%s.domain.model.Member\n";
+        String state = "{ \"tables\" : [ { \"name\" : \"%s\", \"source\" : \"%s\" } ] }";
+        String db = "src/main/resources/db/";
+        String[][] all = {
+            // In the module's folder, or where a namespace of its domain goes.
+            {"true", "app/src/main/java/io/acme/shop/domain/model/Member.java", ""},
+            {"true", "app/src/main/kotlin/io/acme/shop/application/MemberService.kt", ""},
+            {"true", "app/src/main/ts/api/member/MemberApi.ts", ""},
+            {"true", "web/src/main/java/io/acme/web/MemberController.java", ""},
+            {"false", "web/src/main/java/io/acme/web/ClubController.java", ""},
+            {"false", "app/src/main/java/io/acme/own/MemberReport.java", ""},
+            {"false", "app/src/main/java/io/acme/shop/application/Remembered.java", ""},
+            // The files of the whole project, by the class where they say one.
+            {"true", "core/" + BLUEPRINT + "schema.yml", club + String.format(member, "shop")},
+            {"false", "core/" + BLUEPRINT + "schema.yml", club},
+            {"false", "core/" + BLUEPRINT + "schema.yml", club + String.format(member, "base")},
+            {"false", "core/" + BLUEPRINT + "schema.yml", club + "enumeration:\n\n  Grade:\n    meta: enum\n"},
+            {"true", "app/" + BLUEPRINT + "schema.yml", club},
+            {"false", "app/" + BLUEPRINT + "schema.yml", "entities:\n\n" + String.format(member, "shop")},
+            {"true", "core/" + BLUEPRINT + "context-map.md", "| Context | Uses |\n| base | - |\n| shop | base |\n"},
+            {"false", "core/" + BLUEPRINT + "context-map.md", "| Context | Uses |\n| base | - |\n"},
+            {
+                "true",
+                "core/" + BLUEPRINT + "semantic_model.yml",
+                "description: \"Domain model of base, shop, as its ElastiCORE DSL says it\"\n"
+            },
+            {
+                "false",
+                "core/" + BLUEPRINT + "semantic_model.yml",
+                "description: \"Domain model of base, as its ElastiCORE DSL says it\"\n"
+            },
+            {
+                "true",
+                db + "migration/schema-state.json",
+                String.format(state, "m", "io.acme.shop.domain.model.Member.phones")
+            },
+            {"true", db + "migration/schema-state.json", String.format(state, "m", "Shop.Member")},
+            {
+                "false",
+                db + "migration/schema-state.json",
+                String.format(state, "member", "io.acme.base.domain.model.Member")
+            },
+            {"false", db + "migration/schema-state.json", String.format(state, "member", "Base.Member")},
+            {"true", db + "schema-h2.sql", "CREATE TABLE club (\n);\nCREATE TABLE member (\n);\n"},
+            {"false", db + "schema-h2.sql", "CREATE TABLE club (\n);\nCREATE TABLE members (\n);\n"},
+        };
+        for (String[] one : all) {
+            File project = project("jpa", "", "");
+            File env = new File(project, "app/" + BLUEPRINT + "shop/env.yml");
+            put(env, read(env).replace("control: ", "control: web://"));
+            put(project, one[1], one[2]);
+            for (String base : new String[] {null, "core/src/main/java/io/acme/base/domain/model/Club.java"}) {
+                LeftOutModules modules = new LeftOutModules(
+                        project, roots(project, "core"), base == null ? null : Collections.singleton(base));
+                // Asked of an entity no file names: whether the module is one of the project's at all.
+                assertEquals(one[0], String.valueOf(modules.declares("Grade", "")), one[1] + "\n" + one[2]);
+                // Its own code may use a class of the others either way.
+                assertEquals(
+                        Collections.singletonList(new File(project, "app/src").getCanonicalFile()), modules.sources());
+            }
+        }
+
+        File project = project("jpa", "", "");
+        Set<String> base = Collections.singleton("app/src/main/java/a/A.java");
+        assertTrue(new LeftOutModules(project, roots(project, "core"), base).declares("Grade", ""));
         // Every module told: nothing is left out.
-        assertFalse(new LeftOutModules(project, roots(project, "core", "app"), null).declares("Member"));
+        assertFalse(new LeftOutModules(project, roots(project, "core", "app"), base).declares("Member", ""));
+    }
+
+    /** Where two modules have a type of one name, its class says whose it is. */
+    @Test
+    public void aTypeOfOneNameInTwoModulesIsToldByItsPackage() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            File project = project(mode, "", "");
+            String room = ROOM.replace("@expose(20)", "@expose(20) @table(%s)");
+            put(
+                    project,
+                    "app/" + BLUEPRINT + "shop/env.yml",
+                    env("shop", mode, "").replace("io.acme.web", "io.acme.shop.web"));
+            put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + String.format(room, "base_room"));
+            put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + String.format(room, "shop_room"));
+            run(project, 0, "core", "app");
+            Map<String, String> whole = withoutBase(snapshot(project));
+            assertTrue(
+                    state(project).contains("\"base_room\"") && state(project).contains("\"shop_room\""));
+
+            // Only the class says that one of the two Rooms is not core's.
+            checkout(project, true);
+            String log = "";
+            for (int i = 0; i < 2; i++) {
+                log = run(project, 0, "core");
+                assertSame(whole, withoutBase(snapshot(project)), mode + i + log);
+            }
+
+            // The one of core goes with the next whole build, the other stays.
+            put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
+            log = run(project, 0, "core") + run(project, 0, "core", "app");
+            assertFalse(state(project).contains("\"base_room\""), log);
+            assertTrue(state(project).contains("\"shop_room\""), log);
+            String change = migrations(project).get(1);
+            assertTrue(change.contains("-- DROP TABLE base_room") && !change.contains("shop_room"), change);
+        }
+    }
+
+    /**
+     * Built again and again without a module, a project stays as it is, and the build that has them all finds what it
+     * wrote: no migration in any of them. From a repository without the merge base, as the first build after a clone is.
+     */
+    @Test
+    public void theTenthBuildWithoutAModuleLeavesAloneWhatTheFirstDid() throws Exception {
+        String context = "    context:\n      uses: %s\n";
+        String[][] all = {
+            {"jpa", "core", "true"},
+            {"jpa", "app", "true"},
+            {"jpa", "core", "false"},
+            {"mybatis", "core", "true"},
+            {"mybatis", "app", "false"},
+        };
+        for (String[] one : all) {
+            File project = project(one[0], String.format(context, "[]"), String.format(context, "base"));
+            System.setProperty("elasticore.publisher.rules.add", "ossie-export");
+            // The export of a model across two modules is refused.
+            put(
+                    project,
+                    "app/" + BLUEPRINT + "shop/model/model.yml",
+                    MEMBER.replace("club: Club @ManyToOne", "clubId: long"));
+            run(project, 0, "core", "app");
+            Map<String, String> whole = withoutBase(snapshot(project));
+            for (String name : new String[] {"schema.yml", "semantic_model.yml", "context-map.md"}) {
+                assertTrue(
+                        whole.containsKey("core/" + BLUEPRINT + name),
+                        whole.keySet().toString());
+            }
+            checkout(project, one[2].equals("true"));
+
+            String last = null;
+            for (int i = 1; i <= 3; i++) {
+                String what = String.join(" ", one) + ", build " + i + "\n";
+                String log = run(project, 0, one[1]);
+                Map<String, String> now = withoutBase(snapshot(project));
+                // Without its code in the repository, the module left out has none.
+                if (one[2].equals("false"))
+                    whole.keySet().removeIf(path -> !now.containsKey(path) && path.endsWith(".java"));
+                assertSame(whole, now, what + log);
+                // The line says the same each time, but for the number of files once the base knows them.
+                String line = log.substring(log.indexOf("[elcore3] left alone: "));
+                line = line.substring(0, line.indexOf('\n'));
+                assertTrue(line.contains("the DDL (db/), schema.yml, context-map.md, semantic_model.yml - "), line);
+                if (last != null) assertEquals(last, line, what);
+                last = line;
+
+                System.setProperty("elasticore.validate", "true");
+                System.setProperty("elasticore.validate.strict", "true");
+                run(project, 0, one[1]);
+                System.clearProperty("elasticore.validate");
+                System.clearProperty("elasticore.validate.strict");
+            }
+            String log = run(project, 0, "core", "app");
+            for (Map.Entry<String, String> en : whole.entrySet()) {
+                assertEquals(en.getValue(), snapshot(project).get(en.getKey()), en.getKey() + log);
+            }
+            assertEquals(1, migrations(project).size(), log);
+        }
+    }
+
+    /** A domain is one of the project's wherever its module is; a name that is nowhere is still said. */
+    @Test
+    public void aContextMayUseADomainOfAModuleLeftOut() throws Exception {
+        String context = "    context:\n      uses: %s\n";
+        File project = project("jpa", String.format(context, "[]"), String.format(context, "[base, bsae]"));
+        put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM);
+        String said = "context uses %s, which is no domain of this project.";
+
+        // The first of them before core was ever generated.
+        for (String[] modules : new String[][] {{"app"}, {"core", "app"}, {"app"}}) {
+            String log = run(project, 0, modules);
+            assertFalse(log.contains(String.format(said, "base")), log);
+            assertTrue(log.contains(String.format(said, "bsae")), log);
+        }
+    }
+
+    /** An entity goes from core into a module that is new, and core is built before both are: its table stays. */
+    @Test
+    public void anEntityMovedIntoANewModuleKeepsItsTable() throws Exception {
+        for (String mode : new String[] {"jpa", "mybatis"}) {
+            for (String migration : new String[] {"flyway", "none"}) {
+                for (boolean base : new boolean[] {true, false}) {
+                    String what = mode + " " + migration + " " + base + "\n";
+                    File project = project(mode, "", "");
+                    System.setProperty(DdlConfig.MIGRATION, migration);
+                    for (String each : new String[] {"env.yml", "model/model.yml"}) {
+                        assertTrue(new File(project, "app/" + BLUEPRINT + "shop/" + each).delete());
+                    }
+                    put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + ROOM);
+                    run(project, 0, "core");
+                    String schema = read(new File(project, "src/main/resources/db/schema-h2.sql"));
+                    if (!base) checkout(project, true);
+
+                    put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
+                    put(project, "app/" + BLUEPRINT + "shop/env.yml", env("shop", mode, ""));
+                    put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM);
+                    for (int i = 0; i < 2; i++) {
+                        String log = run(project, 0, "core");
+                        // The class of a JPA entity stays without a base, and so its table is in the DDL anyway.
+                        String said = mode.equals("jpa") && !base ? "schema.yml" : "the DDL (db/), schema.yml";
+                        assertTrue(log.contains("left alone: " + said + " - app (shop)"), what + log);
+                        assertEquals(schema, read(new File(project, "src/main/resources/db/schema-h2.sql")), what);
+                    }
+                    String log = run(project, 0, "core", "app");
+                    assertTrue(
+                            read(new File(project, "src/main/resources/db/schema-h2.sql"))
+                                    .contains("CREATE TABLE room"),
+                            what + log);
+                    if (migration.equals("none")) continue;
+                    assertTrue(state(project).contains("\"name\" : \"room\""), what + log);
+                    assertFalse(
+                            String.join(
+                                            "\n",
+                                            migrations(project)
+                                                    .subList(
+                                                            1,
+                                                            migrations(project).size()))
+                                    .contains("TABLE room"),
+                            what + migrations(project));
+
+                    // Taken out of the new module too, it goes; without a base the class in core stays, and its table.
+                    if (!base) continue;
+                    put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM.replace("oom", "ack"));
+                    // The tables are read off the sources, and the first run removes the entity's.
+                    log = run(project, 0, "core", "app") + run(project, 0, "core", "app");
+                    assertFalse(state(project).contains("\"name\" : \"room\""), what + log);
+                }
+            }
+        }
+    }
+
+    /** An example with a build of its own has an entity of the name: the one that leaves core did not go there. */
+    @Test
+    public void anEntityDoesNotMoveIntoAnotherProject() throws Exception {
+        for (String migration : new String[] {"flyway", "none"}) {
+            File project = project("mybatis", "", "");
+            System.setProperty(DdlConfig.MIGRATION, migration);
+            for (String each : new String[] {"env.yml", "model/model.yml"}) {
+                assertTrue(new File(project, "app/" + BLUEPRINT + "shop/" + each).delete());
+            }
+            put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + ROOM);
+            run(project, 0, "core");
+            put(project, "examples/demo/settings.gradle", "");
+            put(project, "examples/demo/" + BLUEPRINT + "demo/env.yml", env("demo", "mybatis", ""));
+            put(project, "examples/demo/" + BLUEPRINT + "demo/model/model.yml", "entity:\n" + ROOM);
+
+            put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
+            String log = run(project, 0, "core");
+            assertFalse(log.contains("left alone"), log);
+            String schema = read(new File(project, "src/main/resources/db/schema-h2.sql"));
+            assertFalse(schema.contains("CREATE TABLE room"), migration + schema);
+        }
+    }
+
+    /** The base is of builds that knew no app: what a colleague generated since comes with a pull. */
+    @Test
+    public void aModuleThatCameWithAPullIsNotForgottenByAnOlderBase() throws Exception {
+        File mine = project("jpa", "", "");
+        File theirs = project("jpa", "", "");
+        run(theirs, 0, "core", "app");
+        Map<String, String> pulled = withoutBase(snapshot(theirs));
+        for (String each : new String[] {"env.yml", "model/model.yml"}) {
+            assertTrue(new File(mine, "app/" + BLUEPRINT + "shop/" + each).delete());
+        }
+        run(mine, 0, "core");
+        assertTrue(FileOrder.list(new File(mine, "src/main/resources/db/migration/h2"))[0].delete());
+        for (Map.Entry<String, String> en : pulled.entrySet()) put(mine, en.getKey(), en.getValue());
+
+        String log = run(mine, 0, "core");
+
+        assertSame(pulled, withoutBase(snapshot(mine)), log);
+        assertTrue(log.contains("left alone: the DDL (db/), schema.yml - app (shop)"), log);
+        log = run(mine, 0, "core", "app");
+        assertSame(pulled, withoutBase(snapshot(mine)), log);
+    }
+
+    /** What names a module says that the project generated it, never that it has it still: that is its blueprint. */
+    @Test
+    public void whatIsNamedStillGoesWithTheBlueprint() throws Exception {
+        String context = "    context:\n      uses: %s\n";
+        File project = project("jpa", String.format(context, "[]"), String.format(context, "base"));
+        System.setProperty("elasticore.publisher.rules.add", "ossie-export");
+        put(
+                project,
+                "app/" + BLUEPRINT + "shop/model/model.yml",
+                MEMBER.replace("club: Club @ManyToOne", "clubId: long"));
+        run(project, 0, "core", "app");
+        checkout(project, true);
+        for (String each : new String[] {"env.yml", "model/model.yml"}) {
+            assertTrue(new File(project, "app/" + BLUEPRINT + "shop/" + each).delete());
+        }
+
+        String log = run(project, 0, "core");
+
+        assertEquals(0, count(log, "left alone"), log);
+        assertFalse(read(new File(project, "core/" + BLUEPRINT + "schema.yml")).contains("Member"), log);
+        assertFalse(
+                read(new File(project, "core/" + BLUEPRINT + "semantic_model.yml"))
+                        .contains("shop"),
+                log);
+        assertFalse(
+                read(new File(project, "core/" + BLUEPRINT + "context-map.md")).contains("shop"), log);
+        assertFalse(state(project).contains("\"name\" : \"member\""), log);
+        assertTrue(migrations(project).get(1).contains("-- DROP TABLE member"), log);
     }
 
     @Test
@@ -307,6 +615,7 @@ public class LeftOutModulesTest extends ModulesProject {
         File project = project("jpa", "", "");
         put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + ROOM);
         // A build of its own generates app, which has a Room too.
+        put(project, "app/settings.gradle", "");
         put(project, "app/" + BLUEPRINT + "shop/model/model.yml", "entity:\n" + ROOM);
         run(project, 0, "core");
         put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
@@ -319,6 +628,34 @@ public class LeftOutModulesTest extends ModulesProject {
         assertEquals(0, count(log, "left alone"), log);
         assertFalse(read(new File(project, "core/" + BLUEPRINT + "schema.yml")).contains("Room"));
         assertTrue(migrations(project).get(1).contains("-- DROP TABLE room"), log);
+    }
+
+    /** Its generated code is on disk, and its base is not in the repository. */
+    @Test
+    public void aProjectOfItsOwnInsideThisOneKeepsNoTableOfIt() throws Exception {
+        for (String settings : new String[] {"", "settings.gradle", "settings.gradle.kts"}) {
+            for (String migration : new String[] {"none", "flyway"}) {
+                File project = project("jpa", "", "");
+                System.setProperty(DdlConfig.MIGRATION, migration);
+                for (String each : new String[] {"env.yml", "model/model.yml"}) {
+                    assertTrue(new File(project, "app/" + BLUEPRINT + "shop/" + each).delete());
+                }
+                put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB + ROOM);
+                run(project, 0, "core");
+                String demo = "examples/demo/";
+                put(project, demo + BLUEPRINT + "demo/env.yml", env("demo", "jpa", ""));
+                put(project, demo + BLUEPRINT + "demo/model/model.yml", "entity:\n" + ROOM.replace("oom", "ack"));
+                put(project, demo + "src/main/java/io/acme/demo/domain/model/Rack.java", "class Rack {}\n");
+                if (!settings.isEmpty()) put(project, demo + settings, "");
+
+                put(project, "core/" + BLUEPRINT + "base/model/model.yml", CLUB);
+                String log = run(project, 0, "core");
+                String schema = read(new File(project, "src/main/resources/db/schema-h2.sql"));
+                assertTrue(schema.contains("CREATE TABLE club"), schema);
+                assertFalse(schema.contains("CREATE TABLE room"), settings + migration + log);
+                assertFalse(log.contains("left alone"), log);
+            }
+        }
     }
 
     @Test
@@ -350,24 +687,27 @@ public class LeftOutModulesTest extends ModulesProject {
     @Test
     public void withoutABaseABlueprintOfTheSameDomainsOrOfAnotherBuildIsNoneOfItsModules() throws Exception {
         File project = project("jpa", "", "");
+        put(project, "app/src/main/java/io/acme/shop/domain/model/Member.java", "");
         LeftOutModules modules = new LeftOutModules(project, roots(project, "core"), null);
-        assertTrue(modules.declares("Member"));
+        assertTrue(modules.declares("Member", ""));
 
         // What the run has itself: a copy, or another module for the same domain.
         put(project, "examples/core/" + BLUEPRINT + "base/env.yml", env("base", "jpa", ""));
         put(project, "examples/core/" + BLUEPRINT + "base/model/model.yml", "entity:\n" + ROOM);
+        put(project, "examples/core/src/main/java/io/acme/base/domain/model/Room.java", "");
         modules = new LeftOutModules(project, roots(project, "core"), null);
-        assertFalse(modules.declares("Room"));
+        assertFalse(modules.declares("Room", ""));
 
         // A domain of its own: one of the project's as far as anyone can tell, but for a base of its own.
         put(project, "examples/core/" + BLUEPRINT + "demo/env.yml", env("demo", "jpa", ""));
         put(project, "examples/core/" + BLUEPRINT + "demo/model/model.yml", "entity:\n" + ROOM);
+        put(project, "examples/core/src/main/java/io/acme/demo/domain/model/Room.java", "");
         modules = new LeftOutModules(project, roots(project, "core"), null);
-        assertTrue(modules.declares("Room"));
+        assertTrue(modules.declares("Room", ""));
         put(project, "examples/.elasticore/generated-base.zip", "");
         modules = new LeftOutModules(project, roots(project, "core"), null);
-        assertFalse(modules.declares("Room"));
-        assertTrue(modules.declares("Member"));
+        assertFalse(modules.declares("Room", ""));
+        assertTrue(modules.declares("Member", ""));
     }
 
     @Test
@@ -672,6 +1012,9 @@ public class LeftOutModulesTest extends ModulesProject {
         // One of the module that is there: the 2.x code is read for a project of modules as for one without.
         String club = read(find(project, "core", "ClubDTO.java"));
         assertTrue(club.startsWith("package ") && club.contains("written by hand"), club + log);
+        assertTrue(read(new File(project, "core/" + BLUEPRINT + "schema.yml")).contains("  Member:"), log);
+        Map<String, String> first = snapshot(project);
+        assertUnchanged(first, project, run(project, 0, "core"));
 
         log = run(project, 0, "core", "app");
         String merged = read(find(project, "app", "MemberDTO.java"));
