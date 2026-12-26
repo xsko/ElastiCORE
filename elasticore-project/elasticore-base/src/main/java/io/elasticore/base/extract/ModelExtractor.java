@@ -153,6 +153,10 @@ public class ModelExtractor {
             }
         }
 
+        for (String warning : io.elasticore.base.model.core.BaseECoreModelContext.writtenDomainWarnings()) {
+            ConsoleLog.storeLog("DSL_WARN", warning);
+        }
+
         refuseCircles(allContexts);
 
         // Validate field type references using the global registry
@@ -289,12 +293,16 @@ public class ModelExtractor {
     private static String parentOf(String at, Map<String, String> parents, Map<String, List<String>> domains) {
         String parent = parents.get(at);
         if (parent == null) return null;
-        int colon = parent.indexOf(':');
-        if (colon >= 0)
-            return parent.substring(0, colon).trim() + ":"
-                    + parent.substring(colon + 1).trim();
-        List<String> having = domains.get(parent);
         String own = at.substring(0, at.indexOf(':'));
+        int colon = parent.indexOf(':');
+        if (colon >= 0) {
+            String simple = parent.substring(colon + 1).trim();
+            List<String> declaring = domains.get(simple);
+            // Its own of that name stays its own (WrittenDomains).
+            boolean ownToo = declaring != null && declaring.contains(own);
+            return (ownToo ? own : parent.substring(0, colon).trim()) + ":" + simple;
+        }
+        List<String> having = domains.get(parent);
         String home = having == null || having.contains(own)
                 ? own
                 : io.elasticore.base.model.core.BaseECoreModelContext.firstOf(having);

@@ -68,6 +68,19 @@ public class ECoreModel {
         this.entitiesOfOthers = names;
     }
 
+    /** The domain written before a type here (xyz:Grade), by the name, where more than one domain declares it. */
+    private java.util.Map<String, String> writtenDomains;
+
+    /** Says which domain is written before the names more than one domain declares. */
+    public void writtenDomains(java.util.Map<String, String> domains) {
+        this.writtenDomains = domains;
+    }
+
+    /** The domain whose type a name means here because it is written before it; null where none is. */
+    public String writtenDomain(String name) {
+        return writtenDomains == null ? null : writtenDomains.get(name);
+    }
+
     /** Whether a name means another domain's entity here, though this domain has a DTO called so. */
     public boolean meansAnothersEntity(String name) {
         return entitiesOfOthers != null && entitiesOfOthers.contains(name);

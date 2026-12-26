@@ -318,53 +318,58 @@ public class OwnDomainFirstTest {
         }
     }
 
+    /** A domain that names four types it has none of: a parent, an enumeration, a value object and a relation. */
+    private static final String ASKS = lines(
+            "entity:",
+            "  Visit:",
+            "    meta: entity @root @editable @dto @expose(20) @extend(Kept) @access(*=public)",
+            "    fields:",
+            "      visitId: long @id @sequence",
+            "      grade: Grade @search(eq)",
+            "      at: Spot @embedded",
+            "      client: Client @ManyToOne");
+
+    /** The four types, in two ways. */
+    private static final String ONE = lines(
+            "entity:",
+            "  Kept:",
+            "    meta: entity @abstract",
+            "    fields: { mark: string(9)! }",
+            "  Spot:",
+            "    meta: entity @embeddable",
+            "    fields: { x: int }",
+            "  Client:",
+            "    meta: entity @root @editable @dto @expose(20) @access(*=public)",
+            "    fields: { clientId: long @id @sequence, name: string(30) }",
+            "enumeration:",
+            "  Grade:",
+            "    meta: enum",
+            "    fields: { label: string }",
+            "    enum: { FIRST: a, SECOND: b }");
+
+    private static final String TWO = lines(
+            "entity:",
+            "  Kept:",
+            "    meta: entity @abstract",
+            "    fields: { size: int, seen: datetime }",
+            "  Spot:",
+            "    meta: entity @embeddable",
+            "    fields: { y: string(7)!, z: date }",
+            "  Client:",
+            "    meta: entity @root @editable @dto @expose(20) @access(*=public)",
+            "    fields: { code: string(12) @id, title: string(10) @search(like) }",
+            "enumeration:",
+            "  Grade:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields: { code: string(3) @code }",
+            "    enum: { GOLD: G, IRON: I }");
+
     /** Two others have the type: a domain without one takes everything of it from the same one, which the warning names. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("someModes")
     public void aThirdDomainTakesOneOfTheTwoWhole(String mode) throws Exception {
-        String asks = lines(
-                "entity:",
-                "  Visit:",
-                "    meta: entity @root @editable @dto @expose(20) @extend(Kept) @access(*=public)",
-                "    fields:",
-                "      visitId: long @id @sequence",
-                "      grade: Grade @search(eq)",
-                "      at: Spot @embedded",
-                "      client: Client @ManyToOne");
-        String one = lines(
-                "entity:",
-                "  Kept:",
-                "    meta: entity @abstract",
-                "    fields: { mark: string(9)! }",
-                "  Spot:",
-                "    meta: entity @embeddable",
-                "    fields: { x: int }",
-                "  Client:",
-                "    meta: entity @root @editable @dto @expose(20) @access(*=public)",
-                "    fields: { clientId: long @id @sequence, name: string(30) }",
-                "enumeration:",
-                "  Grade:",
-                "    meta: enum",
-                "    fields: { label: string }",
-                "    enum: { FIRST: a, SECOND: b }");
-        String two = lines(
-                "entity:",
-                "  Kept:",
-                "    meta: entity @abstract",
-                "    fields: { size: int, seen: datetime }",
-                "  Spot:",
-                "    meta: entity @embeddable",
-                "    fields: { y: string(7)!, z: date }",
-                "  Client:",
-                "    meta: entity @root @editable @dto @expose(20) @access(*=public)",
-                "    fields: { code: string(12) @id, title: string(10) @search(like) }",
-                "enumeration:",
-                "  Grade:",
-                "    meta: enum @db(code) @json(code)",
-                "    fields: { code: string(3) @code }",
-                "    enum: { GOLD: G, IRON: I }");
-        for (String[] pair : new String[][] {{one, two}, {two, one}}) {
-            Map<String, String> beside = generate(mode, "mmm", asks, "pet", pair[0], "xyz", pair[1]);
+        for (String[] pair : new String[][] {{ONE, TWO}, {TWO, ONE}}) {
+            Map<String, String> beside = generate(mode, "mmm", ASKS, "pet", pair[0], "xyz", pair[1]);
             String of = null;
             for (String type : new String[] {"Kept", "Spot", "Client", "Grade"}) {
                 Matcher said = Pattern.compile(
@@ -384,7 +389,7 @@ public class OwnDomainFirstTest {
                             generate(
                                     mode,
                                     "mmm",
-                                    asks,
+                                    ASKS,
                                     "pet",
                                     pet ? pair[0] : pair[0].replaceAll(free, "Other$1"),
                                     "xyz",
@@ -392,8 +397,166 @@ public class OwnDomainFirstTest {
                     of("mmm", beside));
             // The entity it does not mean may be in a store its own cannot reach.
             if (mode.startsWith("jpa")) {
-                generate(mode, "mmm", asks, pet ? "pet" : "pet=mybatis", pair[0], pet ? "xyz=mybatis" : "xyz", pair[1]);
+                generate(mode, "mmm", ASKS, pet ? "pet" : "pet=mybatis", pair[0], pet ? "xyz=mybatis" : "xyz", pair[1]);
             }
+        }
+    }
+
+    private static final String FREE = "\\b(Kept|Spot|Client|Grade)\\b";
+
+    static List<String> javaModes() {
+        List<String> out = new ArrayList<String>();
+        for (String mode : modes()) if (mode.contains("/java/")) out.add(mode);
+        return out;
+    }
+
+    /** The domain before a type says which of two is meant: the code is what it is where only that domain has one. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("javaModes")
+    public void theDomainBeforeATypeSaysWhichIsMeant(String mode) throws Exception {
+        String other = ONE.replaceAll(FREE, "Other$1");
+        Map<String, String> alone = of("mmm", generate(mode, "mmm", ASKS, "pet", other, "xyz", TWO));
+        String[][] kinds = {{"@extend(", "Kept"}, {"grade: ", "Grade"}, {"at: ", "Spot"}, {"client: ", "Client"}};
+        String all = ASKS;
+        for (String[] kind : kinds) all = all.replace(kind[0] + kind[1], kind[0] + "xyz:" + kind[1]);
+        same(mode, alone, of("mmm", generate(mode, "mmm", all, "pet", ONE, "xyz", TWO)));
+        assertFalse(log.contains("since 3.1.0-rc6"), log);
+        assertFalse(log.contains("is not read"), log);
+        // One kind alone, with the others the first domain's.
+        for (String[] kind : kinds) {
+            String without = ONE.replaceAll("\\b" + kind[1] + "\\b", "Other" + kind[1]);
+            String theirs = TWO.replaceAll("\\b(?!" + kind[1] + "\\b)(Kept|Spot|Client|Grade)\\b", "Other$1");
+            same(
+                    mode + ", " + kind[1],
+                    of("mmm", generate(mode, "mmm", ASKS, "pet", without, "xyz", theirs)),
+                    of(
+                            "mmm",
+                            generate(
+                                    mode,
+                                    "mmm",
+                                    ASKS.replace(kind[0] + kind[1], kind[0] + "xyz:" + kind[1]),
+                                    "pet",
+                                    ONE,
+                                    "xyz",
+                                    TWO)));
+        }
+    }
+
+    /** What is said of a domain before a type, and of a type that is another domain's than 3.1.0-rc5 took. */
+    @Test
+    public void theBuildSaysWhichDomainsTypeItTakes() throws Exception {
+        String asks = lines(
+                "entity:",
+                "  Visit:",
+                "    meta: entity @root @editable @dto @expose(20) @access(*=public)",
+                "    fields: { visitId: long @id @sequence, grade: Grade, second: Grade }");
+        String mode = "jpa/java/layered";
+        String now =
+                "[mmm] Visit.grade: Grade is the one of pet since 3.1.0-rc6, and 3.1.0-rc5 took the one of xyz here"
+                        + " and in Visit.second: what is stored for Visit.grade, Visit.second was written with that one."
+                        + " To keep it, write xyz:Grade; pet:Grade takes the other one and ends this warning";
+        generate(mode, "mmm", asks, "pet", ONE, "xyz", TWO);
+        assertTrue(log.contains(now), log);
+        for (String domain : new String[] {"pet", "xyz"}) {
+            generate(mode, "mmm", asks.replace("grade: ", "grade: " + domain + ":"), "pet", ONE, "xyz", TWO);
+            assertFalse(log.contains("since 3.1.0-rc6"), log);
+        }
+        // The domain loaded last had none: the first of the map, which is the first by name here.
+        generate(
+                mode,
+                "mmm",
+                asks,
+                "billing",
+                TWO,
+                "pet",
+                ONE,
+                "zzz",
+                "entity:\n  Own:\n    meta: entity @embeddable\n    fields: { a: int }\n");
+        assertTrue(log.contains("3.1.0-rc5 took the one of pet here"), log);
+        // Two that contradict each other change nothing.
+        String both = asks.replace("grade: ", "grade: xyz:").replace("second: ", "second: pet:");
+        Map<String, String> plain = of("mmm", generate(mode, "mmm", asks, "pet", ONE, "xyz", TWO));
+        same("two domains", plain, of("mmm", generate(mode, "mmm", both, "pet", ONE, "xyz", TWO)));
+        assertTrue(
+                log.contains("two are written: Visit.grade (xyz:Grade), Visit.second (pet:Grade); neither is read"),
+                log);
+        assertTrue(log.contains(now), log);
+        // A domain that has none, one there is not, and one's own.
+        generate(
+                mode,
+                "mmm",
+                asks.replace("grade: ", "grade: pet:"),
+                "pet",
+                ONE.replaceAll(FREE, "Other$1"),
+                "xyz",
+                TWO);
+        assertTrue(
+                log.contains(
+                        "[mmm] Visit.grade: pet:Grade - pet has no Grade, so the domain is not read, and Grade is the one of xyz"),
+                log);
+        generate(mode, "mmm", asks.replace("grade: ", "grade: nowhere:"), "xyz", TWO);
+        assertTrue(log.contains("nowhere:Grade - there is no domain nowhere, so the domain is not read"), log);
+        generate(mode, "mmm", asks.replace("grade: ", "grade: xyz:"), "xyz", TWO);
+        assertFalse(log.contains("is not read"), log);
+        String own = asks
+                + lines(
+                        "",
+                        "enumeration:",
+                        "  Grade:",
+                        "    meta: enum",
+                        "    fields: { label: string }",
+                        "    enum: { MINE: m }");
+        plain = of("mmm", generate(mode, "mmm", own, "xyz", TWO));
+        same("its own", plain, of("mmm", generate(mode, "mmm", own.replace("grade: ", "grade: xyz:"), "xyz", TWO)));
+        assertTrue(log.contains("[mmm] Visit.grade: xyz:Grade - mmm has a Grade of its own"), log);
+    }
+
+    /**
+     * Which of the two a third domain takes is the first by name: a domain more, or another name for one, turns nothing.
+     * By the order of a map it was pet beside billing, and billing as soon as ten more domains were there.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"jpa/java/layered", "mybatis/java/ddd", "mongo/java/hexagonal"})
+    public void aDomainMoreDoesNotTurnTheChoice(String mode) throws Exception {
+        String asks = lines(
+                "entity:",
+                "  Visit:",
+                "    meta: entity @root @editable @dto @expose(20) @access(*=public)",
+                "    fields: { visitId: long @id @sequence, grade: Grade }");
+        String grade = lines(
+                "enumeration:",
+                "  Grade:",
+                "    meta: enum @db(code)",
+                "    fields: { code: string(3) }",
+                "    enum: { %s: %s }");
+        String[][] models = {
+            {"billing", "pet", "0"},
+            {"billing", "pet", "9"},
+            {"billing", "pet", "10"},
+            {"pet", "sales", "0"},
+            {"pet", "sales", "10"}
+        };
+        for (String[] each : models) {
+            List<String> domains = new ArrayList<String>(java.util.Arrays.asList(
+                    "mmm",
+                    asks,
+                    each[1],
+                    String.format(grade, "LAST", "L"),
+                    each[0],
+                    String.format(grade, "FIRST", "F")));
+            for (int i = 0; i < Integer.parseInt(each[2]); i++) {
+                domains.add("more" + i);
+                domains.add(asks.replace("Visit", "More" + i).replace("Grade", "string(3)"));
+            }
+            String visit = of("mmm", generate(mode, domains.toArray(new String[0]))).entrySet().stream()
+                    .filter(e -> e.getKey().endsWith("/Visit.java"))
+                    .findFirst()
+                    .get()
+                    .getValue();
+            String what = mode + ", " + String.join(" and ", each) + " more";
+            assertTrue(log.contains("any other domain the one of " + each[0]), what + ": " + log);
+            assertTrue(
+                    visit.contains("." + each[0] + ".") && !visit.contains("." + each[1] + "."), what + ": " + visit);
         }
     }
 

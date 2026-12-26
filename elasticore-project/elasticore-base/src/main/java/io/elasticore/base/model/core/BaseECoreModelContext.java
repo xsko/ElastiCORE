@@ -67,6 +67,10 @@ public class BaseECoreModelContext implements ECoreModelContext {
         for (ModelDomain each : STATIC_DOMAIN_MAP.values()) {
             if (each.getModel() != null) each.getModel().entitiesOfOthers(entitiesOfOthers(each.getModel()));
         }
+        for (ModelDomain each : STATIC_DOMAIN_MAP.values()) {
+            ECoreModel model = each.getModel();
+            if (model != null) model.writtenDomains(WrittenDomains.choicesOf(model, STATIC_DOMAIN_MAP, DECLARED_TWICE));
+        }
     }
 
     /**
@@ -111,14 +115,23 @@ public class BaseECoreModelContext implements ECoreModelContext {
      */
     public static DataModelComponent findFrom(String domainId, String name) {
         int colon = name.indexOf(':');
+        // The domain before a name two domains declare has said which is meant, for all of its own domain.
+        if (colon >= 0 && DECLARED_TWICE.contains(name.substring(colon + 1).trim())) {
+            name = name.substring(colon + 1).trim();
+            colon = -1;
+        }
         ModelDomain own = STATIC_DOMAIN_MAP.get(colon < 0 ? domainId : name.substring(0, colon));
         DataModelComponent found = own == null || own.getModel() == null
                 ? null
                 : own.getModel().findModelByName(name.substring(colon + 1));
         if (found != null || context == null) return found;
         if (!allLoaded || colon >= 0) return context.findModelComponent(name);
-        for (ModelDomain each : STATIC_DOMAIN_MAP.values()) {
-            found = each.getModel() == null ? null : each.getModel().findModelByName(name);
+        String written =
+                own == null || own.getModel() == null ? null : own.getModel().writtenDomain(name);
+        if (written != null) return STATIC_DOMAIN_MAP.get(written).getModel().findModelByName(name);
+        for (String each : byName(STATIC_DOMAIN_MAP.keySet())) {
+            ECoreModel model = STATIC_DOMAIN_MAP.get(each).getModel();
+            found = model == null ? null : model.findModelByName(name);
             if (found != null) return found;
         }
         return null;
@@ -132,14 +145,57 @@ public class BaseECoreModelContext implements ECoreModelContext {
         String name = type.getIdentity().getName();
         DataModelComponent found = own.findModelByName(name);
         if (found == null && allLoaded && !DECLARED_TWICE.contains(name)) return true;
-        if (found == null) found = findFrom(null, name);
+        if (found == null) found = findFrom(own.getInternalDomainName(), name);
         return found == null || found.equals(type);
+    }
+
+    /** The domain whose type a model means by a name; null where there is none. */
+    static String homeOf(ECoreModel own, String name) {
+        DataModelComponent found = findFrom(own.getInternalDomainName(), name);
+        return found == null ? null : found.getIdentity().getDomainId();
+    }
+
+    /**
+     * The domain whose type 3.1.0-rc5 took for a domain that has none of its own: that of the domain loaded last, and
+     * where it has none the first of the map.
+     */
+    static String tookBefore(String name) {
+        ModelDomain last = context == null ? null : context.getDomain();
+        if (last != null && last.getModel() != null && last.getModel().findModelByName(name) != null) {
+            return last.getModel().getInternalDomainName();
+        }
+        for (Map.Entry<String, ModelDomain> each : STATIC_DOMAIN_MAP.entrySet()) {
+            ECoreModel model = each.getValue().getModel();
+            if (model != null && model.findModelByName(name) != null) return each.getKey();
+        }
+        return null;
+    }
+
+    /** What the build says of the domains written before types, and of a type that is another domain's than it was. */
+    public static List<String> writtenDomainWarnings() {
+        List<String> out = new java.util.ArrayList<String>();
+        if (!allLoaded) return out;
+        for (String each : byName(STATIC_DOMAIN_MAP.keySet())) {
+            ECoreModel model = STATIC_DOMAIN_MAP.get(each).getModel();
+            if (model != null) out.addAll(WrittenDomains.warnings(each, model, STATIC_DOMAIN_MAP, DECLARED_TWICE));
+        }
+        return out;
     }
 
     /** Of these domains, which have a type of one name each, the one a domain without it takes the type of. */
     public static String firstOf(java.util.Collection<String> domains) {
-        for (String each : STATIC_DOMAIN_MAP.keySet()) if (domains.contains(each)) return each;
+        for (String each : byName(STATIC_DOMAIN_MAP.keySet())) if (domains.contains(each)) return each;
         return null;
+    }
+
+    /**
+     * The domains in the order of their names, where each is loaded. The map's own order turns when somebody adds a
+     * domain, and a third domain's column would go over to the values of another type.
+     */
+    private static List<String> byName(java.util.Collection<String> domains) {
+        List<String> out = new java.util.ArrayList<String>(domains);
+        if (allLoaded) java.util.Collections.sort(out);
+        return out;
     }
 
     private static void addNames(Set<String> names, ModelComponentItems<? extends DataModelComponent> items) {
@@ -323,6 +379,7 @@ public class BaseECoreModelContext implements ECoreModelContext {
 
     @Override
     public DataModelComponent findModelComponent(String domainId, String modelName, boolean isSearchOtherDdomain) {
+        if (isSearchOtherDdomain && allLoaded) return findFrom(domainId, modelName);
         if(isSearchOtherDdomain) {
             ECoreModelContext context = BaseECoreModelContext.getContext();
 
@@ -375,6 +432,9 @@ public class BaseECoreModelContext implements ECoreModelContext {
     public DataModelComponent findModelComponent(String modelName) {
         // ex)  common:Autye
         String[] items = modelName.split(":");
+        if (allLoaded && items.length == 2 && DECLARED_TWICE.contains(items[1].trim()))
+            items = new String[] {items[1].trim()};
+        modelName = items.length == 1 ? items[0] : modelName;
         if(items.length==2) {
 
             return findModelComponent(items[0], items[1]);
@@ -389,10 +449,12 @@ public class BaseECoreModelContext implements ECoreModelContext {
                     npe.printStackTrace();
                 }
 
+                if (modelByName == null && allLoaded && first() != null)
+                    return findFrom(first().getInternalDomainName(), modelName);
+
                 if (modelByName == null) {
 
-                    String[] domainNames = getAllDomainNames();
-                    for (String domainName : domainNames) {
+                    for (String domainName : getAllDomainNames()) {
                         DataModelComponent modelByName1 = getDomain(domainName).getModel().findModelByName(modelName);
                         if (modelByName1 != null)
                             return modelByName1;

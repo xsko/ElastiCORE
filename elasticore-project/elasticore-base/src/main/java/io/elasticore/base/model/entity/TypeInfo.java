@@ -23,6 +23,9 @@ public class TypeInfo {
 
     private String initTypeInfo;
 
+    /** The type as the model has it, with a domain written before it. */
+    private final String written;
+
     private String baseTypeName;
     private String typeParameterName;
 
@@ -40,6 +43,7 @@ public class TypeInfo {
         if (typeInfo == null || typeInfo.isEmpty())
             throw new IllegalArgumentException("type info is not normal. [" + typeInfo + "]");
 
+        this.written = typeInfo;
         this.initTypeInfo = simpleNamed(typeInfo);
         this.types = extractTypes(this.initTypeInfo);
         loadInfo();
@@ -50,6 +54,7 @@ public class TypeInfo {
         if (typeInfo == null || typeInfo.isEmpty())
             throw new IllegalArgumentException("type info is not normal. [" + typeInfo + "]");
 
+        this.written = typeInfo;
         this.initTypeInfo = simpleNamed(typeInfo);
         this.types = extractTypes(this.initTypeInfo);
         loadInfo();
@@ -69,6 +74,11 @@ public class TypeInfo {
     public static String simpleNamed(String typeInfo) {
         if (typeInfo == null || !BaseFieldType.ruleEngineTypes() || typeInfo.indexOf(':') < 0) return typeInfo;
         return DOMAIN_PREFIX.matcher(typeInfo).replaceAll("");
+    }
+
+    /** The type as the model has it: xyz:Grade, where getDefaultTypeName is Grade. */
+    public String getWritten() {
+        return written;
     }
 
     public Set<String> getTypes() {
