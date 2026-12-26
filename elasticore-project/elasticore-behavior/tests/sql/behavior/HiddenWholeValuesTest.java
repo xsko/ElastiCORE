@@ -13,9 +13,6 @@ import org.junit.jupiter.api.Test;
 /** A value object the API holds itself, that refers to rows a filter hides: one it requires, and one read when asked for. */
 class HiddenWholeValuesTest extends Behavior {
 
-    private static final List<String> COLUMNS =
-            List.of("guidePamphletId", "spareGuide", "insideGuide", "otherPamphletId", "spareOther", "insideOther");
-
     private long guide;
     private long other;
     private long bookcase;
@@ -43,12 +40,19 @@ class HiddenWholeValuesTest extends Behavior {
                 .id("pamphletId");
     }
 
-    /** The keys in the table, those of the guides first. */
+    /** The keys in the table, those of the guides first, read by the names the naming dictionary of the combination gives them. */
     private List<Long> keys() {
         Map<String, Object> row = stored.row("bookcase", "bookcaseId", bookcase);
-        return COLUMNS.stream()
-                .map(c -> row.get(c) == null ? null : ((Number) row.get(c)).longValue())
-                .toList();
+        List<Long> keys = new java.util.ArrayList<>();
+        for (String word : List.of("guid", "other")) {
+            row.forEach((field, value) -> {
+                String name = field.toLowerCase(java.util.Locale.ROOT);
+                if (name.contains(word) && name.contains("other") == word.equals("other")) {
+                    keys.add(value == null ? null : ((Number) value).longValue());
+                }
+            });
+        }
+        return keys;
     }
 
     @Test
