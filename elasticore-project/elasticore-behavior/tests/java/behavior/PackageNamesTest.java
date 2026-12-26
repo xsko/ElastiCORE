@@ -38,12 +38,13 @@ class PackageNamesTest extends Behavior {
         assertThat(read.at("lombok").asText()).isEqualTo("2026-12-26 10:00:00");
         assertThat(read.at("behavior").decimalValue()).isEqualByComparingTo("7.25");
 
-        JsonNode found = post(VISITOR, "/shop/gauge/search?sort=java,desc", of("java", mark))
-                .is(200)
-                .at("content");
-        assertThat(found).hasSize(2);
-        assertThat(found.get(0).path("io").asLong()).isEqualTo(first);
-        assertThat(found.get(1).path("io").asLong()).isEqualTo(second);
+        // Neither order is the one the rows were made in: a sort nobody reads would not pass.
+        for (String sort : new String[] {"java+", "io-"}) {
+            JsonNode found = post(VISITOR, "/shop/gauge/search", of("java", mark, "sortCode", sort))
+                    .is(200)
+                    .at("content");
+            assertThat(found.findValuesAsText("io")).as(sort).containsExactly("" + second, "" + first);
+        }
 
         send(VISITOR, "DELETE", path, null).is(409);
         assertThat(post(VISITOR, path + "/halt", null).is(200).at("state").asText())
@@ -68,11 +69,17 @@ class PackageNamesTest extends Behavior {
         assertThat(read.id("orgIo")).isEqualTo(gauge);
         assertThat(read.at("shop").decimalValue()).isEqualByComparingTo("1.5");
 
-        JsonNode found = post(VISITOR, "/shop/dial/search?sort=io,asc", of("orgIo", gauge))
-                .is(200)
-                .at("content");
-        assertThat(found).hasSize(1);
-        assertThat(found.get(0).path("java").asText()).isEqualTo(key);
+        String earlier = key + "e";
+        post(VISITOR, "/shop/dial", of("java", earlier, "io", "2026-11-01", "orgIo", gauge))
+                .is(200);
+        for (String sort : new String[] {"io+", "java-"}) {
+            JsonNode found = post(VISITOR, "/shop/dial/search", of("orgIo", gauge, "sortCode", sort))
+                    .is(200)
+                    .at("content");
+            assertThat(found).as(sort).hasSize(2);
+            assertThat(found.get(0).path("java").asText()).as(sort).isEqualTo(earlier);
+            assertThat(found.get(1).path("java").asText()).as(sort).isEqualTo(key);
+        }
 
         send(VISITOR, "DELETE", "/shop/dial/" + key, null).is(200);
         get(VISITOR, "/shop/dial/" + key).is(404);
