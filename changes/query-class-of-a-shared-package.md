@@ -29,7 +29,7 @@
 - Domain names: the build stops where a service of the one calls what only its own mapper or repository helper had, which did not compile. Where the class that is left has all that is called - an entity without
   `@expose` has no such service - it is a DSL warning, as for the error handler, the outbox, the HTTP configuration and the architecture test. Of a class only one of the two writes nothing is said.
 - Events: a DSL warning where both carry the same types, since a listener cannot tell them. Where the types differ the build stops.
-- Two policies whose names make one class name, in two domains of one package, are said by the build.
+- Two policies whose names make one class name (`kms-pii`, `kmsPii`), in two domains of one package: such a model is refused. Write one name in both, or a name that differs in more than its case and its separators.
 - Names that differ in case only (`shop`, `SHOP`) are one file on Windows and macOS and two on Linux: a DSL warning on every system.
 - **When upgrading**: the domain names and events that stop the build did not compile before. The DSL warnings are new, and `-Pstrict` counts them.
 - The 2.x generator, the 2.x-compatible output and the TypeScript client are as they were.
