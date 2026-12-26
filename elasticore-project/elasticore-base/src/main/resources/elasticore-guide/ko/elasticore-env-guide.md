@@ -1473,7 +1473,7 @@ config:
   `HiddenKeys is not registered with the session factory of Loan`.
 - 쿼리로 하는 수정(`update Loan l set l.name = ...`)은 적힌 컬럼만 쓰므로 키가 남습니다. `StatelessSession` 은 Hibernate 6.6 까지 리스너를 거치지 않습니다: `update` 가 모든 컬럼을 쓰고, 걸러지는 카드는 전처럼 `null` 이 됩니다.
 - 직접 작성한 코드에서 걸러지는 카드를 떼려면 `loan.setCard(null)` 로는 안 됩니다. 이미 `null` 이기 때문입니다: `HiddenRows.none(em, loan, "card")`, 값 객체에서는 `HiddenRows.none(em, visit.getPlace(), "keeper")`.
-- 키가 다시 참조인 엔티티를 가리키는 참조는 키를 남기지 않습니다. 3.1.0-rc6 전과 같습니다.
+- 키가 관계이거나 키에 관계가 든 엔티티(`seat: Seat @id @OneToOne`)를 가리키는 참조에는 이 필드가 없습니다. layered 에서는 그런 참조를 지연 로딩으로 읽고 빌드가 알립니다. `@fetch(LAZY)` 를 쓰면 됩니다.
 - ddd 와 hexagonal 의 API 는 값 객체를 그대로 담습니다. 걸러지는 카드는 응답에 키 없이 `"keeper": null` 로 나오고, keeper 없이 값 객체를 보낸 수정은 키를 남깁니다.
   클라이언트는 걸러지는 카드와 카드가 없는 경우를 구별할 수 없으므로, `null` 을 보내서 걸러지는 카드를 뗄 수 없습니다. 다른 카드로 바꿀 수는 있습니다. 보이는 카드는 전처럼 `null` 로 뗍니다.
   직접 작성한 코드에서 `place.withStreet("...")` 는 키를 남깁니다. 생성자로 새로 만든 값 객체에는 키가 없어서 카드 없이 저장됩니다.

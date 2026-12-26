@@ -910,4 +910,109 @@ public class HiddenReferenceTest {
             assertEquals(looked, asked.contains("this.getPenNo(), \"penNo\""), asked);
         }
     }
+
+    /** What the build says of a reference it reads lazily. */
+    private static final String LATE = "it is read lazily";
+
+    @ParameterizedTest
+    @CsvSource({
+        "layered,''",
+        "ddd,''",
+        "hexagonal,''",
+        "layered,'    mapping: xml|'",
+        "ddd,'    mapping: xml|'",
+        "hexagonal,'    mapping: xml|'"
+    })
+    @DisplayName(
+            "a key that is a relation, or holds one: layered reads the reference lazily where the row may be hidden, and the build says so once")
+    public void aRelationInTheKey(String architecture, String config) throws Exception {
+        String hidden = "entity @dto @jpa:SQLRestriction(\"gone = 0\")";
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Seat:",
+                "    meta: entity @root @expose(20)",
+                "    fields:",
+                "      seatId: long @id",
+                "  Card:",
+                "    meta: " + hidden,
+                "    fields:",
+                "      seat: Seat @id @OneToOne",
+                "      gone: int",
+                "  Pass:",
+                "    meta: " + hidden,
+                "    fields:",
+                "      seat: Seat @id @ManyToOne",
+                "      no: int @id",
+                "      gone: int",
+                "  Shown:",
+                "    meta: entity @dto",
+                "    fields:",
+                "      seat: Seat @id @OneToOne",
+                "  Plain:",
+                "    meta: " + hidden,
+                "    fields:",
+                "      plainId: long @id",
+                "      gone: int",
+                "  Place:",
+                "    meta: entity @embeddable" + ("layered".equals(architecture) ? " @dto" : ""),
+                "    fields:",
+                "      inCard: Card @ManyToOne",
+                "      inPass: Pass! @ManyToOne",
+                "      inShown: Shown @ManyToOne",
+                "      inPlain: Plain @ManyToOne",
+                "  Loan:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      loanId: long @id",
+                "      place: Place @embedded",
+                "      card: Card @ManyToOne @fetchjoin",
+                "      pass: Pass! @OneToOne @cascade(ALL)",
+                "      said: Card @ManyToOne @fetch(LAZY)",
+                "      shown: Shown @ManyToOne @fetchjoin",
+                "      plain: Plain @ManyToOne @fetch(EAGER)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", config.replace('|', '\n'), model)) {
+            String mapped = config.isEmpty() ? p.file("Loan") + p.file("Place") : p.named("orm.xml");
+            for (String late : new String[] {"card", "said"}) assertTrue(isLazy(mapped, late), late + mapped);
+            // There the key holds the id of the other aggregate, a plain value, and is kept beside the reference.
+            boolean plain = !"layered".equals(architecture);
+            for (String late : new String[] {"inCard", "inPass", "pass"})
+                assertEquals(!plain, isLazy(mapped, late), late + mapped);
+            if (plain) {
+                has(p.file("Place"), "inCard$seatId;", "inPass$seatId;", "inPass$no;");
+                has(p.file("Loan"), "pass$seatId;", "pass$no;");
+                assertFalse(p.log.contains(LATE), p.log);
+                return;
+            }
+            for (String eager : new String[] {"inShown", "inPlain"}) assertFalse(isLazy(mapped, eager), eager + mapped);
+            for (String said : new String[] {"Place.inCard", "Place.inPass", "Loan.card", "Loan.pass"}) {
+                assertEquals(
+                        2,
+                        p.log.split(java.util.regex.Pattern.quote("] " + said + ": " + LATE), -1).length,
+                        said + p.log);
+            }
+            has(
+                    p.log,
+                    "Loan.card: " + LATE + ", and not fetched with a page (@fetchjoin)",
+                    "Write @fetch(LAZY) in the place of @fetchjoin");
+            assertEquals(5, p.log.split(LATE, -1).length, p.log);
+        }
+    }
+
+    /** The mapping of one field: the lines above it, or its element in orm.xml. */
+    private static boolean isLazy(String mapped, String field) {
+        java.util.regex.Matcher xml = java.util.regex.Pattern.compile(
+                        "<(?:many|one)-to-one name=\"" + field + "\"[^>]*")
+                .matcher(mapped);
+        if (mapped.contains("<entity-mappings")) {
+            assertTrue(xml.find(), field + mapped);
+            return xml.group().contains("fetch=\"LAZY\"");
+        }
+        java.util.regex.Matcher line =
+                java.util.regex.Pattern.compile("private \\w+ " + field + ";").matcher(mapped);
+        assertTrue(line.find(), field + mapped);
+        String above = mapped.substring(0, line.start());
+        return above.substring(above.lastIndexOf("ToOne")).contains("LAZY");
+    }
 }

@@ -3712,7 +3712,7 @@ public final class SpecFactory {
     }
 
     /** Whether the field is a to-one reference to an entity with a row filter that Hibernate applies: over JPA. */
-    private static boolean namesFiltered(Field f, ECoreModel model) {
+    static boolean namesFiltered(Field f, ECoreModel model) {
         return f.getTypeInfo() != null
                 && !f.getTypeInfo().isList()
                 && !f.getTypeInfo().isBaseType()

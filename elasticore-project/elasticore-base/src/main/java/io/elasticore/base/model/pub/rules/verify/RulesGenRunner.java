@@ -2500,6 +2500,12 @@ public final class RulesGenRunner {
                 // A client of a 2.x server describes what 2.x answers.
                 if (!typescript || serverIsClean()) GuardMarks.settle(model, dtoCarriesValueObjects(model));
             }
+            // The keys of every domain are shaped by now.
+            for (ECoreModel model : models) {
+                if (typescript || model == null || model.getEntityModels() == null) continue;
+                currentModel = model;
+                IdReferences.readLate(model);
+            }
         } finally {
             currentModel = saved;
         }

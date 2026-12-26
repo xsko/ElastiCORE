@@ -382,9 +382,13 @@ public class ValueObjectColumnsTest {
                 String inside = above(p.file("PlaceOf" + card), "inside");
                 boolean several = key[0].startsWith("several");
                 boolean required = reference.startsWith("!");
+                // The key stands beside it, but where it is a relation or holds one: that is read lazily.
+                boolean beside = !key[1].contains("ToOne");
+                assertEquals(beside, p.file("PlaceOf" + card).contains("inside$"), key[0] + inside);
+                assertTrue(beside || inside.contains("FetchType.LAZY"), key[0] + inside);
                 // One @JoinColumn is one column: with a key of several Hibernate does not start.
-                assertEquals(required && !several, inside.contains("@JoinColumn(nullable = false)"), inside);
-                assertEquals(required && several, inside.contains("optional = false"), inside);
+                assertEquals(required && !beside && !several, inside.contains("@JoinColumn(nullable = false)"), inside);
+                assertEquals(required && !beside && several, inside.contains("optional = false"), inside);
                 assertFalse(several && inside.contains("@JoinColumn("), inside);
             }
             // Each part of a key an answer says beside the row is read without the row.
@@ -393,7 +397,9 @@ public class ValueObjectColumnsTest {
             while (said.find()) {
                 if (said.group(1).startsWith("from.getInside()")
                         || said.group(1).startsWith("io.")) {
-                    assertTrue(said.group(1).contains("HiddenRows.keyOf(from.getInside(), "), said.group());
+                    assertTrue(
+                            said.group(1).matches(".*HiddenRows\\.keyOf\\(from(\\.getInside\\(\\)|, \"inside\"), .*"),
+                            said.group());
                     keys++;
                 }
             }

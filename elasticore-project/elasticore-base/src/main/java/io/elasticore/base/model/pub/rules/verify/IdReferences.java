@@ -265,6 +265,50 @@ final class IdReferences {
         }
     }
 
+    /**
+     * Reads a reference lazily that could lose its key otherwise: read with its row it is null where the filter of the
+     * entity hides that row, and a key that is a relation, or holds one, has no field beside it that keeps it
+     * (HiddenReference). A lazy one knows its key itself.
+     */
+    static void readLate(ECoreModel model) {
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity entity = all.get(i);
+            for (Field f : SpecFactory.fieldsOf(entity)) {
+                if (f.hasAnnotation("joinby", "joinfield", "join", "manytomany", "embedded", "transient", "id", "pk")
+                        || "LAZY".equalsIgnoreCase(f.getAnnotationValue("fetch"))
+                        || !SpecFactory.namesFiltered(f, model)
+                        || !hasARelationInItsKey(f.getTypeInfo().getCoreItemType(), model)) continue;
+                f.getAnnotationMap().put("fetch", Annotation.create("fetch", "LAZY"));
+                f.getAnnotationMap().put("readlate", Annotation.create("readlate", "true"));
+                // It would be read with its row again by each page of a search.
+                boolean fetched = f.getAnnotationMap().remove("fetchjoin") != null;
+                String type = f.getTypeInfo().getCoreItemType();
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s: it is read lazily%s. The key of %s is a relation or holds one, and where the row filter of"
+                                + " %s hides the row, an update could not keep that key otherwise. Write @fetch(LAZY)%s to say"
+                                + " so yourself, and this note ends.",
+                        model.getInternalDomainName(),
+                        entity.getIdentity().getName(),
+                        f.getName(),
+                        fetched ? ", and not fetched with a page (@fetchjoin)" : "",
+                        type,
+                        type,
+                        fetched ? " in the place of @fetchjoin" : ""));
+            }
+        }
+    }
+
+    private static boolean hasARelationInItsKey(String type, ECoreModel model) {
+        Entity target = SortablePaths.entityNamed(type, model);
+        if (target == null) return false;
+        for (Field key : keyOf(target)) {
+            if (!key.getTypeInfo().isBaseType()
+                    && SortablePaths.entityNamed(key.getTypeInfo().getCoreItemType(), model) != null) return true;
+        }
+        return false;
+    }
+
     /** Whether the model says itself that no request writes the reference: the server sets it, or the DTO has none (--). */
     private static boolean noRequestWrites(Entity entity, Field f, ECoreModel model) {
         if (f.hasAnnotation("readonly", "noinput") || entity.getMetaInfo().hasMetaAnnotation("readonly")) return true;

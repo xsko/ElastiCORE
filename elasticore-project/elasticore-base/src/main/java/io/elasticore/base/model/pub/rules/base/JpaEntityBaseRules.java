@@ -237,10 +237,16 @@ public class JpaEntityBaseRules implements CodeRules {
             String cascade = f.dslValue("cascade");
             if (cascade == null) cascade = "ALL";
             ctx(e).addImport(JPA, "CascadeType");
-            ctx(e).field(f).ensure(AnnoCode.of(JPA, "OneToOne")
-                    .valRaw("cascade", ctx(e).syntax() == Syntax.KOTLIN
-                                    ? "[CascadeType.%s]" : "CascadeType.%s",
-                            cascade.toUpperCase(Locale.ROOT)));
+            AnnoCode relation = AnnoCode.of(JPA, "OneToOne")
+                    .valRaw(
+                            "cascade",
+                            ctx(e).syntax() == Syntax.KOTLIN ? "[CascadeType.%s]" : "CascadeType.%s",
+                            cascade.toUpperCase(Locale.ROOT));
+            if (f.hasDsl("readlate")) {
+                ctx(e).addImport(JPA, "FetchType");
+                relation.valRaw("fetch", "FetchType.LAZY");
+            }
+            ctx(e).field(f).ensure(relation);
         } else if (fetch != null) {
             ctx(e).addImport(JPA, "FetchType");
             ctx(e).field(f).ensure(AnnoCode.of(JPA, relationType)

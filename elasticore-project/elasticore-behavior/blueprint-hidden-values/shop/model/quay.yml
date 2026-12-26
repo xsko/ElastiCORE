@@ -1,0 +1,46 @@
+# A row that names hidden rows whose key is a relation (Bollard) or holds one (Cleat): on the entity and in a value object.
+entity:
+  Quay:
+    meta: entity @root @editable @expose(20)
+    fields:
+      quayId: long @id
+      name:   string(20)
+
+  Bollard:
+    meta: entity @dto @jpa:SQLRestriction("gone = 0")
+    fields:
+      quay: Quay @id @OneToOne
+      gone: int @column(gone)
+
+  Cleat:
+    meta: entity @dto @jpa:SQLRestriction("gone = 0")
+    fields:
+      quay: Quay @id @ManyToOne
+      no:   int @id
+      gone: int @column(gone)
+
+  Hitch:
+    meta: entity @embeddable @dto
+    fields:
+      knot:    string(20)
+      bollard: Bollard @ManyToOne
+      cleat:   Cleat @ManyToOne
+
+  TightHitch:
+    meta: entity @embeddable @dto
+    fields:
+      knot:    string(20)
+      bollard: Bollard! @ManyToOne
+      cleat:   Cleat! @ManyToOne
+
+  Barge:
+    meta: entity @root @editable @expose(20)
+    fields:
+      bargeId:   long @id
+      title:     string(50)
+      bollard:   Bollard @ManyToOne
+      cleat:     Cleat @ManyToOne
+      mustBollard: Bollard! @ManyToOne
+      mustCleat:   Cleat! @ManyToOne
+      hitch:     Hitch @embedded(hitch)
+      tight:     TightHitch @embedded(tight)

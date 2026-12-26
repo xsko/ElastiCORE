@@ -1473,7 +1473,7 @@ With a row filter on `Card` (`@jpa:SQLRestriction`), Hibernate reads `loan.card`
   `HiddenKeys is not registered with the session factory of Loan`.
 - An update by a query (`update Loan l set l.name = ...`) writes its own columns, and the key stays. A `StatelessSession` passes the listener by up to Hibernate 6.6: its `update` writes every column, `null` for a hidden card, as before.
 - To take a hidden card away in your own code, `loan.setCard(null)` is not enough, since it is `null` already: `HiddenRows.none(em, loan, "card")`, in a value object `HiddenRows.none(em, visit.getPlace(), "keeper")`.
-- Not kept, and as before 3.1.0-rc6: the key of a reference to an entity whose key is a reference itself.
+- A reference to an entity whose key is a relation, or holds one (`seat: Seat @id @OneToOne`), has no such field. In layered it is read lazily then, and the build says so: write `@fetch(LAZY)`.
 - Under ddd and hexagonal the API holds a value object as it is. The answer has `"keeper": null` for a hidden card, without its key, and an update that sends the value without a keeper keeps the key.
   So a client cannot take a hidden card away by sending `null`, since it cannot tell it from none. It can name another card. A shown card is taken away by `null` as before.
   In your own code `place.withStreet("...")` keeps the key. A value you make with the constructor has none, and is stored without the card.

@@ -49,3 +49,5 @@ trunk.yml: Trunk.care is left out of Trunk
 whole.yml: the table of a collection of an @abstract class keeps the names JPA gives it
 # The filters of the model, over MyBatis: the condition is in the mapper (overrides/), as the build says.
 leaflet.yml: it is Hibernate's and does nothing over mode: mybatis
+quay.yml: it is read lazily
+quay.yml: a request cannot point at such a row
