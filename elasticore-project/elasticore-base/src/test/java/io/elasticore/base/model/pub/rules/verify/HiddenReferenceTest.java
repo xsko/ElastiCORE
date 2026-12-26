@@ -916,6 +916,46 @@ public class HiddenReferenceTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"3,true", "4,false"})
+    @DisplayName(
+            "mapping: xml on Spring Boot 4: the place that holds a value names the column of its reference, not the value")
+    public void theHolderSaysTheColumn(String springBoot, boolean byTheValue) throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Card:",
+                "    meta: entity @dto @jpa:SQLRestriction(\"gone = 0\")",
+                "    fields:",
+                "      cardNo: long @id @column(cardNo)",
+                "      gone: int",
+                "  Place:",
+                "    meta: entity @embeddable @dto",
+                "    fields:",
+                "      street: string(20)",
+                "      card: Card @ManyToOne",
+                "  Loan:",
+                "    meta: entity @dto @expose(20)",
+                "    fields:",
+                "      loanId: long @id",
+                "      own: Place @embedded",
+                "      home: Place @embedded(home)",
+                "");
+        try (GeneratedProject p =
+                GeneratedProject.of("layered", "java", "jpa", springBoot, "    mapping: xml\n", model)) {
+            assertEquals(0, p.code, p.log);
+            String xml = p.named("orm.xml").replaceAll("\\s+", " ");
+            String value = xml.substring(xml.indexOf("<embeddable class="));
+            value = value.substring(0, value.indexOf("</embeddable>"));
+            assertEquals(byTheValue, value.contains("<join-column name=\"card_cardNo\"/>"), value);
+            assertEquals(
+                    !byTheValue,
+                    xml.contains("<association-override name=\"card\"> <join-column name=\"card_cardNo\"/>"),
+                    xml);
+            has(xml, "<association-override name=\"card\"> <join-column name=\"home_card\"/>");
+        }
+    }
+
     /** What the build says of a reference it reads lazily. */
     private static final String LATE = "it is read lazily";
 

@@ -2,6 +2,7 @@ package io.elasticore.base.model.pub.rules.base;
 
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.ValuePart;
 import io.elasticore.base.model.pub.rules.ddd.DddReferenceRules;
@@ -165,6 +166,23 @@ public final class HiddenReference {
     static String column(FieldSpec reference, FieldSpec key, boolean alone) {
         String named = alone ? reference.dslValueAny("column", "col", "db") : null;
         return named != null && !named.isEmpty() ? named : reference.name() + "_" + columnOf(key);
+    }
+
+    /**
+     * Whether the place that holds the value says that column, and the value does not: from orm.xml Hibernate 7 (Spring
+     * Boot 4) lets no entity name the column of its place where the value's mapping has a join-column.
+     */
+    static boolean isSaidByTheHolder(EntitySpec e) {
+        return "xml".equalsIgnoreCase(e.config("mapping")) && RulesConfig.springBootMajor() >= 4;
+    }
+
+    /** The same of a reference in the value object itself, one inside it apart: that one's holder is a value. */
+    static boolean isSaidByTheHolder(EntitySpec e, ValuePart part) {
+        FieldSpec f = part.in(e);
+        return part.path.equals(f.name())
+                && f.isEntityRef()
+                && saysItsColumn(f, keysOf(e, f, true))
+                && isSaidByTheHolder(e);
     }
 
     /** The column of a key; an enumeration says none, and has its name. */

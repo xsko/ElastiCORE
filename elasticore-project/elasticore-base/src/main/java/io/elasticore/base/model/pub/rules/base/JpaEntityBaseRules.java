@@ -316,7 +316,7 @@ public class JpaEntityBaseRules implements CodeRules {
         for (ValuePart part : parts) {
             boolean lifted = requiredAbove(e, f, part);
             HiddenReference.sayUnreadable(e, f, part);
-            if (!renamed && !lifted) continue;
+            if (!renamed && !lifted && !HiddenReference.isSaidByTheHolder(e, part)) continue;
             if (part.in(e).isEntityRef()) {
                 AnnoCode relation = associationOverride(e, part, parts, prefix, lifted, overrides);
                 if (relation != null) relations.add(relation);
@@ -600,7 +600,8 @@ public class JpaEntityBaseRules implements CodeRules {
     void hiddenKey(EntitySpec e, FieldSpec f) {
         if (ctx(e).compatible()) return;
         java.util.List<FieldSpec> keys = HiddenReference.keysOf(e, f);
-        if (HiddenReference.saysItsColumn(f, keys)) {
+        if (HiddenReference.saysItsColumn(f, keys)
+                && !(e.hasMeta("embeddable") && HiddenReference.isSaidByTheHolder(e))) {
             java.util.List<AnnoCode> columns = new java.util.ArrayList<AnnoCode>();
             for (FieldSpec key : keys) {
                 AnnoCode join = joinColumn(HiddenReference.column(f, key, keys.size() == 1));
