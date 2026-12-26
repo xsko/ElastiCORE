@@ -103,6 +103,24 @@ public class SharedQueryClassTest extends ModulesProject {
     }
 
     @Test
+    @DisplayName("a domain that is written last and has an @abstract entity alone leaves the Q of the others")
+    void aLastDomainWithoutATable() throws Exception {
+        String stamped = "entity:\n  Stamped:\n    meta: entity @abstract\n    fields:\n      note: string(20)\n";
+        for (String architecture : new String[] {"layered", "hexagonal"}) {
+            for (String[] of : new String[][] {
+                {"a", TICKET, "b", WITH_TICKET, "z", stamped}, {"a", TICKET, "z", stamped}, {"a", stamped, "z", TICKET}
+            }) {
+                System.setProperty("elasticore.architecture", architecture);
+                File project = shared("java", "", of);
+                run(project, 0, "core", "app");
+                String q = q(project, "app", "java");
+                assertTrue(names(q, "Ticket"), q);
+                assertEquals(of.length == 6, names(q, "Member"), q);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("a run of one domain writes the same Q, with what changed in the other one")
     void oneDomainAloneWritesAll() throws Exception {
         for (String[] out : OUTPUTS) {

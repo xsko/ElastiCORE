@@ -1355,7 +1355,7 @@ public final class RulesGenRunner {
         }
         runner.runModels = allModels;
         runner.sayNamesOfOneClass();
-        runner.sayDomainsOfOneName();
+        runner.findDomainsOfOneName();
         for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
             String domainDirName = loader.domainDirNameOf(en.getKey());
             if (domainFilter != null && !domainFilter.contains(domainDirName)) continue;
@@ -1372,6 +1372,7 @@ public final class RulesGenRunner {
             }
             runner.generate(domainDirName, loader.modelsOf(en.getKey()), allModels);
         }
+        runner.sayDomainsOfOneName();
         io.elasticore.base.model.core.BaseECoreModelContext.workOn(null);
         if (captured == null) {
             runner.oneGetter.say();
@@ -4900,19 +4901,17 @@ public final class RulesGenRunner {
 
     /**
      * Two domain names that are one name in Java, shop-order and shopOrder: a class named after the domain is one file
-     * where the two share its package. The mapper and the repository helper have methods of their own domain, and
-     * without them the project does not compile: that stops the build. Without the others - the error handler, the
-     * outbox, the HTTP configuration - it compiles, and one domain goes without its own: a warning. Two domains of the
-     * same name are DeclaredTwice's.
+     * where the two share its package, and one domain goes without its own. Found before the run, and said after it by
+     * what it wrote: many a domain has no mapper. Two domains of the same name are DeclaredTwice's.
      */
-    private void sayDomainsOfOneName() {
+    private void findDomainsOfOneName() {
         if (typescript || !(v3 || kotlin)) return;
         Map<String, List<ECoreModel>> byName = new java.util.LinkedHashMap<String, List<ECoreModel>>();
         for (ECoreModel m : runModels) {
             if (m == null) continue;
             String name = SpecFactory.domainClassNameOf(m, domainOf(m)).toLowerCase(java.util.Locale.ROOT);
             for (ECoreModel other : byName.computeIfAbsent(name, k -> new ArrayList<ECoreModel>())) {
-                if (!nameOf(m).equals(nameOf(other))) sayOneName(m, other);
+                if (!nameOf(m).equals(nameOf(other))) findOneName(m, other);
             }
             byName.get(name).add(m);
         }
@@ -4923,28 +4922,148 @@ public final class RulesGenRunner {
         return name == null || name.isEmpty() ? domainOf(m) : name;
     }
 
-    private void sayOneName(ECoreModel m, ECoreModel other) {
-        List<String> classes = new ArrayList<String>();
+    /** Two domains, and the classes named after both, by their files. */
+    private static final class OneName {
+        ECoreModel later;
+        ECoreModel earlier;
+        final Map<String, String> classes = new java.util.LinkedHashMap<String, String>();
+        boolean alike;
+    }
+
+    private final List<OneName> oneNames = new ArrayList<OneName>();
+
+    /** The texts of such a file, by the domain; of a domain this run does not generate, what the file held of it. */
+    private final Map<String, java.util.IdentityHashMap<ECoreModel, String>> textsOfOneName =
+            new java.util.HashMap<String, java.util.IdentityHashMap<ECoreModel, String>>();
+
+    /** The domain that wrote such a file last. */
+    private final Map<String, ECoreModel> lastOfOneName = new java.util.HashMap<String, ECoreModel>();
+
+    /** The simple names of such classes. */
+    private final java.util.Set<String> namesOfOneName = new java.util.LinkedHashSet<String>();
+
+    /** The other files of a domain that name such a class. */
+    private final java.util.IdentityHashMap<ECoreModel, List<String>> usersOfOneName =
+            new java.util.IdentityHashMap<ECoreModel, List<String>>();
+
+    private void findOneName(ECoreModel m, ECoreModel other) {
+        OneName n = new OneName();
+        n.later = m;
+        n.earlier = other;
         Map<String, String> here = classesOfDomain(m);
         Map<String, String> there = classesOfDomain(other);
         for (Map.Entry<String, String> en : here.entrySet()) {
-            if (there.containsKey(en.getKey())) classes.add(en.getValue());
+            if (!there.containsKey(en.getKey())) continue;
+            n.classes.put(en.getKey(), en.getValue());
+            n.alike |= !en.getValue().equals(there.get(en.getKey()));
+            namesOfOneName.add(simpleName(en.getValue()));
+            java.util.IdentityHashMap<ECoreModel, String> texts = textsOfOneName.computeIfAbsent(
+                    en.getKey(), k -> new java.util.IdentityHashMap<ECoreModel, String>());
+            for (ECoreModel each : new ECoreModel[] {other, m}) {
+                if (toGenerate.contains(each)) continue;
+                String text = readLf(new File(en.getKey()));
+                boolean judged =
+                        en.getValue().endsWith("Mapper") || en.getValue().endsWith("RepositoryHelper");
+                if (!judged || (text != null && namesEntityOf(text, each))) texts.put(each, judged ? text : "");
+            }
+        }
+        if (!n.classes.isEmpty()) oneNames.add(n);
+    }
+
+    private static String simpleName(String type) {
+        return type.substring(type.lastIndexOf('.') + 1);
+    }
+
+    private static boolean namesEntityOf(String text, ECoreModel m) {
+        ModelComponentItems<Entity> entities = m.getEntityModels().getItems();
+        for (int i = 0; i < entities.size(); i++) {
+            String name = entities.get(i).getIdentity().getName();
+            if (java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(name) + "\\b")
+                    .matcher(text)
+                    .find()) return true;
+        }
+        return false;
+    }
+
+    /** A text of this run, as it goes to its file: kept where a class of two domains is it, or is named in it. */
+    private void keepOfOneName(File file, String content) {
+        if (oneNames.isEmpty()) return;
+        String key = canonical(file).getPath().toLowerCase(java.util.Locale.ROOT);
+        java.util.IdentityHashMap<ECoreModel, String> texts = textsOfOneName.get(key);
+        if (texts != null) {
+            texts.put(currentModel, content);
+            lastOfOneName.put(key, currentModel);
+            return;
+        }
+        for (String name : namesOfOneName) {
+            if (!content.contains(name)) continue;
+            usersOfOneName
+                    .computeIfAbsent(currentModel, k -> new ArrayList<String>())
+                    .add(content);
+            return;
+        }
+    }
+
+    private void sayDomainsOfOneName() {
+        for (OneName n : oneNames) sayOneName(n);
+    }
+
+    /** Whether a domain calls what its text of the class has and the text that is left has not: it does not compile. */
+    private boolean misses(ECoreModel m, String type, String lost, String left) {
+        java.util.regex.Pattern call = java.util.regex.Pattern.compile(
+                "\\b(?:mapper|helper|" + java.util.regex.Pattern.quote(simpleName(type)) + ")\\s*(?:\\.|::)\\s*(\\w+)");
+        java.util.Set<String> called = new java.util.TreeSet<String>();
+        for (String text : usersOfOneName.getOrDefault(m, java.util.Collections.<String>emptyList())) {
+            if (!text.contains(simpleName(type))) continue;
+            for (java.util.regex.Matcher c = call.matcher(text); c.find(); ) called.add(c.group(1));
+        }
+        for (String name : called) {
+            boolean method = false;
+            for (String line : lost.split("\n", -1)) {
+                if (!line.matches("\\s*(?:public |fun |default ).*\\b" + name + "\\(.*")) continue;
+                method = true;
+                if (!left.contains(line.trim())) return true;
+            }
+            // A getter Lombok writes for the field.
+            String field = name.matches("get[A-Z].*")
+                    ? name.substring(3, 4).toLowerCase(java.util.Locale.ROOT) + name.substring(4)
+                    : name;
+            String declared = "(?s).*\\b" + field + "\\b\\s*[;:=,)].*";
+            if (!method && lost.matches(declared) && !left.matches(declared)) return true;
+        }
+        return false;
+    }
+
+    private void sayOneName(OneName one) {
+        ECoreModel m = one.later;
+        ECoreModel other = one.earlier;
+        boolean alike = one.alike;
+        List<String> classes = new ArrayList<String>();
+        boolean stops = false;
+        for (Map.Entry<String, String> en : one.classes.entrySet()) {
+            java.util.IdentityHashMap<ECoreModel, String> texts = textsOfOneName.get(en.getKey());
+            String here = texts.get(m);
+            String there = texts.get(other);
+            // Not written by both, or with one text.
+            if (here == null || there == null || (here.equals(there) && !here.isEmpty())) continue;
+            classes.add(en.getValue());
+            String left = texts.get(lastOfOneName.get(en.getKey()));
+            if (left == null) continue;
+            stops |= misses(m, en.getValue(), here, left) || misses(other, en.getValue(), there, left);
         }
         if (classes.isEmpty()) return;
         String[] names = {"elasticore", "config", "domainName"};
         File env = new File(placeOf.get(m)[2], "env.yml");
         File envOfOther = new File(placeOf.get(other)[2], "env.yml");
         List<String> also = new ArrayList<String>();
-        for (String c : classes.subList(1, classes.size())) also.add(c.substring(c.lastIndexOf('.') + 1));
+        for (String c : classes.subList(1, classes.size())) also.add(simpleName(c));
         String both = io.elasticore.base.model.loader.DslLocations.place(env, names) + ": domainName " + nameOf(m)
                 + " here and " + nameOf(other) + " in "
-                + io.elasticore.base.model.loader.DslLocations.place(envOfOther, names) + " are written as one file, "
+                + io.elasticore.base.model.loader.DslLocations.place(envOfOther, names) + oneFile(alike)
                 + classes.get(0) + ", and only one of them is left; "
                 + (also.isEmpty() ? "" : "the same goes for " + String.join(", ", also) + "; ")
                 + "rename one, or give each domain packages of its own";
-        String first = classes.get(0);
-        if (first.endsWith("Mapper") || first.endsWith("RepositoryHelper"))
-            io.elasticore.base.model.pub.rules.ModelCheck.fail(both);
+        if (stops && !alike) io.elasticore.base.model.pub.rules.ModelCheck.fail(both);
         else SourceCode.dslWarnOnce(both);
     }
 
@@ -4998,12 +5117,25 @@ public final class RulesGenRunner {
         classes.put(fileOf(target(pkg, name)).toLowerCase(java.util.Locale.ROOT), pkg + "." + name);
     }
 
+    /**
+     * Two names that differ in case only are two files on Linux, where the project compiles: a warning. Said on any
+     * system, as DeclaredTwice says it.
+     */
+    private static String oneFile(boolean alike) {
+        return alike
+                ? " differ in case only: on Windows and macOS they are written as one file, "
+                : " are written as one file, ";
+    }
+
     private static void sayOneClass(Named n, Named other) {
         // Within a domain SpecFactory.prepareEncrypt says a policy.
         if (n.holds == null && same(other.model, n.model)) return;
-        String both = n.at() + " here and " + other.at() + other.place() + " are written as one file, " + n.type
+        boolean alike = !n.type.equals(other.type);
+        String both = n.at() + " here and " + other.at() + other.place() + oneFile(alike) + n.type
                 + ", and only one of them is left; ";
-        if (n.holds != null && n.holds.equals(other.holds)) {
+        if (alike) {
+            SourceCode.dslWarnOnce(both + (n.holds == null ? "name one bean otherwise" : "rename one"));
+        } else if (n.holds != null && n.holds.equals(other.holds)) {
             SourceCode.dslWarnOnce(both + "both raise that class, and a listener cannot tell them: rename one");
         } else {
             io.elasticore.base.model.pub.rules.ModelCheck.fail(
@@ -7439,7 +7571,9 @@ public final class RulesGenRunner {
             return;
         }
         domain.queryPackage(out.packageName());
-        if (sharing.size() > 1) domain = shared(out, model, sharing, entities);
+        // The last to write it may have no table, only an @abstract entity: the Q is the others'.
+        if (sharing.size() > 1 || (sharing.size() == 1 && !same(sharing.get(0), model)))
+            domain = shared(out, model, sharing, entities);
         emitDomain(domain, "Q", out, ruleSet);
     }
 
@@ -7466,7 +7600,7 @@ public final class RulesGenRunner {
             }
             io.elasticore.base.model.pub.rules.DomainSpec d = SpecFactory.fromDomain(domainOf(m), m, named);
             domains.add(d.queryPackage(out.packageName()));
-            if (same(m, model)) own = d;
+            if (own == null || same(m, model)) own = d;
         }
         SpecFactory.shareQuery(out.packageName(), domains);
         return own;
@@ -10640,6 +10774,8 @@ public final class RulesGenRunner {
             boolean source = "java".equals(out.extension()) || "kt".equals(out.extension());
             if (source && out.packageName() != null) writtenPackages.add(out.packageName());
         }
+
+        keepOfOneName(file, content);
 
         // Gathering what the code 2.x generates, for an upgrade's bases: nothing is written.
         if (captured != null) {

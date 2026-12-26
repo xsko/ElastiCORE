@@ -23,7 +23,8 @@ import org.junit.jupiter.api.Test;
  */
 public class OneClassOfTwoValuesTest extends ModulesProject {
 
-    private static final Pattern WROTE = Pattern.compile("(?m)^\\s{2,}\\S+ +(\\S+/(\\w+)\\.java) {2}(?!SKIP)\\S");
+    private static final Pattern WROTE =
+            Pattern.compile("(?m)^\\s{2,}\\S+ +(\\S+/(\\w+)\\.java) {2}(?!SKIP|UNCHANGED)\\S");
     private static final String ONE_FILE = " are written as one file, ";
 
     private static String entity(String name, String meta, String field) {
@@ -63,7 +64,7 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
         return out;
     }
 
-    /** The classes a run wrote more than once. */
+    /** The classes a run wrote more than once, with another text. */
     private static List<String> twice(String log) {
         Map<String, Integer> files = new TreeMap<String, Integer>();
         for (Matcher m = WROTE.matcher(log); m.find(); ) files.merge(m.group(1), 1, Integer::sum);
@@ -113,9 +114,8 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
             String said = String.join("\n", said(log));
             List<String> twice = twice(log);
             assertTrue(twice.contains("ShopOrderMapper") && twice.contains("ShopOrderHttpServices"), log);
-            assertTrue(twice.contains("ShopOrderArchitectureTest"), log);
-            assertEquals(!out[2].equals("layered"), twice.contains("ShopOrderOutboxRelay"), log);
-            assertEquals(!out[2].equals("layered"), twice.contains("SaleLinePlacedEvent"), log);
+            assertEquals(!out[2].equals("layered"), log.contains("ShopOrderOutboxRelay.java"), log);
+            assertEquals(!out[2].equals("layered"), said.contains("SaleLinePlacedEvent"), log);
             assertEquals(sql, twice.toString().contains("KmsPiiPolicy"), log);
             for (String name : twice) assertTrue(said.contains(name), name + " is not said: " + said);
         }
@@ -151,6 +151,75 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
                                     + ", and only one of them is left; .*rename one.*"),
                     said.get(0));
             assertEquals(of[3] != null, said.get(0).contains("the same goes for " + of[3] + "; "), said.get(0));
+        }
+    }
+
+    /** 3.1.0-rc5 built these and they compiled: the class is written by one domain, or no file calls it. */
+    @Test
+    @DisplayName(
+            "two domain names of one name in Java stop no build where the class that is left has all that is called")
+    void twoDomainNamesThatCompile() throws Exception {
+        String called = entity("Ticket", "", "");
+        String alone = entity("Ticket", "", "").replace(" @expose(20)", "");
+        String other = entity("Member", "", "").replace(" @expose(20)", "");
+        String plain = other.replace(" @dto", "");
+        String stamped = "entity:\n  Stamped:\n    meta: entity @abstract\n    fields:\n      note: string(20)\n";
+        String[][] outputs = {{"jpa", "layered"}, {"jpa", "hexagonal"}, {"mybatis", "layered"}};
+        for (String[] out : outputs) {
+            System.setProperty("elasticore.architecture", out[1]);
+            for (String[] of : new String[][] {{alone, other}, {called, plain}, {plain, called}, {called, stamped}}) {
+                File project = domains(out[0], "", "shop-order/one", of[0], "shopOrder/one", of[1]);
+                String log = run(() -> RulesGenRunner.run(new String[0]), project, 0, "core", "app");
+                List<String> said = said(log);
+                List<String> twice = twice(log);
+                assertEquals(twice.isEmpty() ? 0 : 1, said.size(), twice + log);
+                for (String name : twice) assertTrue(said.get(0).contains(name), name + ": " + said);
+                if (of[0] == alone && out[0].equals("jpa")) assertTrue(twice.contains("ShopOrderMapper"), log);
+            }
+        }
+    }
+
+    /** On Linux they are two files, and the project compiles. */
+    @Test
+    @DisplayName("names that differ in case only are a warning on every system, and stop no build")
+    void inCaseOnly() throws Exception {
+        System.setProperty("elasticore.architecture", "hexagonal");
+        String[][] cases = {
+            {"shop", entity("Ticket", "", ""), "SHOP", entity("Member", "", ""), "domainName SHOP here and shop in "},
+            {
+                "crm",
+                entity("Ticket", "", " @encrypt(policy=pii)"),
+                "shop",
+                entity("Member", "", " @encrypt(policy=piI)"),
+                "Member.note: @encrypt(policy=piI) here and [d0] Ticket.note: @encrypt(policy=pii) in "
+            },
+            {
+                "crm",
+                entity("Sale", " @event(LinePlaced(note))", ""),
+                "shop",
+                entity("SaleLINE", " @event(Placed)", ""),
+                "SaleLINE: @event(Placed) here and [d0] Sale: @event(LinePlaced) in "
+            }
+        };
+        for (String[] of : cases) {
+            File project = project("jpa", "", "");
+            assertTrue(new File(project, "app/" + BLUEPRINT + "shop/env.yml").delete());
+            assertTrue(new File(project, "app/" + BLUEPRINT + "shop/model/model.yml").delete());
+            // The folders of shop and SHOP would be one here.
+            for (int i = 0; i < 4; i += 2) {
+                String env = env(of[i], "jpa", "")
+                        .replace("base: io.acme." + of[i] + "\n", "base: io.acme.one\n")
+                        .replaceAll("    (dto|control): .*\n", "");
+                put(project, "app/" + BLUEPRINT + "d" + i + "/env.yml", env);
+                put(project, "app/" + BLUEPRINT + "d" + i + "/model/model.yml", of[i + 1]);
+            }
+            String log = run(() -> RulesGenRunner.run(new String[0]), project, 0, "core", "app");
+            assertEquals(1, said(log).size(), log);
+            String said = said(log).get(0);
+            assertTrue(said.contains(of[4]), said);
+            assertTrue(
+                    said.contains(" differ in case only: on Windows and macOS they are written as one file, "), said);
+            assertTrue(log.contains("DSL validation warnings"), log);
         }
     }
 
