@@ -400,7 +400,7 @@ public class SearchDtoBaseRules implements CodeRules {
         // join and customerId on the root's own column. The identity the DDD
         // reference wrote is kept and the flattening dropped. Only a DDD run
         // writes @idof, so the 2.x output never reaches this.
-        if (flattensAReferenceById(e, f)) return new Decision(null);
+        if (searchedByTheIdentity(e, f)) return new Decision(null);
 
         // Nor is a collection of them.
         if (listOfRows(e, f)) return new Decision(null);
@@ -751,6 +751,14 @@ public class SearchDtoBaseRules implements CodeRules {
      */
     public static boolean flattensAReferenceById(EntitySpec e, FieldSpec f) {
         return identityOfReference(e, f) != null;
+    }
+
+    /**
+     * Whether the search DTO leaves such a field out for the identity. Not one it declares itself with a @search
+     * (keeperNo: long @search(eq) @ref(keeper.keeperId)): left out, a request that sent it was answered every row.
+     */
+    public static boolean searchedByTheIdentity(EntitySpec e, FieldSpec f) {
+        return flattensAReferenceById(e, f) && !(f.declaredInDto() && f.hasSearch() && !f.flattenedKey());
     }
 
     /** The identity field that holds the key a field flattens (see flattensAReferenceById), or null. */

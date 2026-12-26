@@ -47,7 +47,7 @@ public class MyBatisSearchRules implements CodeRules {
                 && (f.declaredInDto() || !f.hasDsl(io.elasticore.base.model.entity.EntityAnnotation.AUTOSEARCH));
         // As in the mapper: the search DTO dropped it for its flattened id.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
-        if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
+        if (SearchDtoBaseRules.searchedByTheIdentity(e, f)) return;
         if (SearchDtoBaseRules.wholeNobodyAsked(e, f)) return;
         SourceCode c = ctx(e);
         // A @formula is JPA's SELECT expression, not a column of the table:
@@ -106,6 +106,9 @@ public class MyBatisSearchRules implements CodeRules {
                         e, f, c.compatible())) {
             String relation = io.elasticore.base.model.pub.rules.base.MapperBaseRules.refRelation(e, f, c.compatible());
             path = relation == null ? ref : relation + ref.substring(ref.indexOf('.'));
+            // The key of a reference by id: the document holds it in the identity (keeperId @idof(keeper)).
+            FieldSpec identity = MONGO.equals(mode(e)) ? SearchDtoBaseRules.identityOfReference(e, f) : null;
+            if (identity != null) path = identity.name();
         }
 
         // An encrypted column is compared by its blind index (EncryptRules): "bidx", the index field, the value.

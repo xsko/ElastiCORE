@@ -1182,7 +1182,9 @@ public final class SpecFactory {
         // declared field stays in a search DTO even without a condition.
         for (io.elasticore.base.model.pub.rules.FieldSpec fs : spec.fields()) {
             fs.declaredInDto(dto.getItems().findByName(fs.name()) != null);
-            fs.flattenedUnsearched(Boolean.FALSE.equals(FLATTENED_IDS.get(fs.raw())));
+            Boolean flattened = FLATTENED_IDS.get(fs.raw());
+            fs.flattenedKey(flattened != null);
+            fs.flattenedUnsearched(Boolean.FALSE.equals(flattened));
         }
 
         // A search DTO that is not @expose still searches the fields its entity

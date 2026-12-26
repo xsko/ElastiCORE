@@ -73,7 +73,7 @@ public class MapperSpecRules implements CodeRules {
         SourceCode c = ctx(e);
         // The search DTO dropped it; the identity field carries the condition.
         if (SearchDtoBaseRules.searchedByItsFlattenedId(f)) return;
-        if (SearchDtoBaseRules.flattensAReferenceById(e, f)) return;
+        if (SearchDtoBaseRules.searchedByTheIdentity(e, f)) return;
         if (c.compatible() && SearchDtoBaseRules.leftOutBy2x(e, f)) return;
         // A member's own list, which its entity's @dto marks for the search too: no property carries it.
         if (!c.compatible() && SearchDtoBaseRules.listOfRows(e, f)) return;

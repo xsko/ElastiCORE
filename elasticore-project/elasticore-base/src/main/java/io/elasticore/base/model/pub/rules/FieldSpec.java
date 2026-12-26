@@ -160,6 +160,18 @@ public final class FieldSpec {
         return searchedAsInherited;
     }
 
+    private boolean flattenedKey;
+
+    /** Internal - not for rule authors: set by SpecFactory for a relation's id the search DTO flattened onto itself. */
+    public FieldSpec flattenedKey(boolean flattened) {
+        this.flattenedKey = flattened;
+        return this;
+    }
+
+    public boolean flattenedKey() {
+        return flattenedKey;
+    }
+
     private boolean flattenedUnsearched;
 
     /**
