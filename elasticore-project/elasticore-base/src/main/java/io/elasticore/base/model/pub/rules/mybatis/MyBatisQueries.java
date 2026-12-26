@@ -96,10 +96,6 @@ public final class MyBatisQueries {
 
     // ---- reading the DSL ---------------------------------------------------------
 
-    /** The native queries said to be paged, each warned of once a run. */
-    private static final java.util.Set<String> UNPAGED =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
-
     /** The declared queries of the entity, read; one MyBatis cannot run stops the build, named. */
     static List<Query> of(EntitySpec e) {
         List<Query> out = new ArrayList<Query>();
@@ -156,7 +152,9 @@ public final class MyBatisQueries {
 
         if (hasQuery) {
             q.sql = query.trim();
-            if (m.isPageable() && !"page".equals(q.container) && UNPAGED.add(e.getName() + "." + q.name)) {
+            if (m.isPageable()
+                    && !"page".equals(q.container)
+                    && SourceCode.firstInRun("unpaged", e.domainClassName() + "." + e.getName() + "." + q.name)) {
                 io.elasticore.base.util.ConsoleLog.storeLog(
                         "DSL_WARN",
                         String.format(
