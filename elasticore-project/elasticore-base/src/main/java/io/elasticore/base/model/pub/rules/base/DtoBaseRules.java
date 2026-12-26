@@ -349,7 +349,13 @@ public class DtoBaseRules implements CodeRules {
     void validation(EntitySpec e, FieldSpec f) {
         // A field whose row starts with a default may be left out of a create, '!' or not.
         boolean mayBeLeftOut = DtoDefaults.mayBeLeftOut(e, f, ctx(e).compatible());
-        if (f.required() && !mayBeLeftOut && !f.hasDsl("dto:jakarta.validation.constraints.NotNull")) {
+        // A reference to a row a filter may hide is null in an answer while its key is kept: a request that sends what
+        // it read back names none there, so the row is not demanded here.
+        boolean hiddenReference = f.isEntityRef() && e.mayBeHidden(f.coreItemType());
+        if (f.required()
+                && !mayBeLeftOut
+                && !hiddenReference
+                && !f.hasDsl("dto:jakarta.validation.constraints.NotNull")) {
             ctx(e).field(f).ensure(AnnoCode.of(VALIDATION, "NotNull"));
         }
         if (f.hasDsl("notblank") && !mayBeLeftOut) {

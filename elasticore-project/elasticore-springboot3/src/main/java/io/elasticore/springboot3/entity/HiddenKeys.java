@@ -643,24 +643,46 @@ public final class HiddenKeys
                 session.getFactory().getMappingMetamodel().getEntityDescriptor(k.to().getAssociatedEntityName());
         Object key = null;
         Object row = null;
+        boolean path = false;
         if (k.keys().size() == 1) {
             key = ReflectionUtils.getField(k.keys().get(0), holder);
             if (key == null) return null;
+            path = suffix(k, k.keys().get(0)).indexOf(MARK) >= 0;
         }
-        if (key == null || !target.hasProxy()) {
+        if (key == null || !target.hasProxy() || path) {
             row = rowOf(target.getMappedClass());
             if (row == null) return null;
             for (Field its : k.keys()) {
                 Object part = ReflectionUtils.getField(its, holder);
-                Field of = field(
-                        target.getMappedClass(),
-                        its.getName().substring(k.reference().getName().length() + 1));
-                if (part == null || of == null) return null;
-                ReflectionUtils.setField(of, row, part);
+                if (part == null || !setPath(row, suffix(k, its), part)) return null;
             }
         }
         if (!target.hasProxy()) return row;
-        return target.createProxy(key != null ? key : target.getIdentifier(row, session), session);
+        return target.createProxy(path ? row : key != null ? key : target.getIdentifier(row, session), session);
+    }
+
+    /** The field of the key's name after the reference: {@code cardId}, or {@code seat$kind} for a key that is a relation. */
+    private static String suffix(Kept k, Field its) {
+        return its.getName().substring(k.reference().getName().length() + 1);
+    }
+
+    /** Sets the value at the field, or at the fields a relation key is held by: seat$kind -> row.seat.kind. */
+    private static boolean setPath(Object row, String path, Object value) {
+        String[] parts = path.split(java.util.regex.Pattern.quote(String.valueOf(MARK)));
+        Object at = row;
+        for (int i = 0; i < parts.length; i++) {
+            Field f = field(at.getClass(), parts[i]);
+            if (f == null) return false;
+            if (i == parts.length - 1) {
+                ReflectionUtils.setField(f, at, value);
+                return true;
+            }
+            Object next = rowOf(f.getType());
+            if (next == null) return false;
+            ReflectionUtils.setField(f, at, next);
+            at = next;
+        }
+        return false;
     }
 
     private static Object rowOf(Class<?> type) {

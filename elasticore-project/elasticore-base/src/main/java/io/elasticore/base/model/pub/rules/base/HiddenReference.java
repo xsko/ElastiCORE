@@ -1,5 +1,7 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.model.core.Annotation;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.RulesConfig;
@@ -69,7 +71,34 @@ public final class HiddenReference {
                 || f.hasDslAny("manytomany", "embedded", "joinby", "joinfield", "join", "id", "pk")
                 || JpaEntityAnnotationRules.inverseOneToOne(e, f) != null) return Collections.emptyList();
         for (String line : f.nativeAnnotationLines()) if (line.contains("Join")) return Collections.emptyList();
-        return MembersByKey.keyOf(e, f.coreItemType(), true);
+        List<FieldSpec> keys = MembersByKey.keyOf(e, f.coreItemType(), true);
+        if (keys.isEmpty() && SpecFactory.domainModel()) keys = relationKeyToAnEnumeration(e, f.coreItemType());
+        return keys;
+    }
+
+    /**
+     * A row keyed by one relation to a row keyed by an enumeration: in ddd and hexagonal IdReferences keeps such a key
+     * a relation, and its key class names it after the relation with the type of that key. The column of its key is the
+     * join column of the relation, the relation's name and the key's column: seatKind on seat_kind.
+     */
+    private static List<FieldSpec> relationKeyToAnEnumeration(EntitySpec e, String type) {
+        List<FieldSpec> key = MembersByKey.keyFields(e, type);
+        if (key.size() != 1 || !key.get(0).isEntityRef() || key.get(0).isList()) return Collections.emptyList();
+        FieldSpec relation = key.get(0);
+        List<FieldSpec> target = MembersByKey.keyFields(e, relation.coreItemType());
+        if (target.size() != 1 || target.get(0).isEntityRef() || target.get(0).isList()) return Collections.emptyList();
+        FieldSpec pk = target.get(0);
+        String name = relation.name() + MARK + pk.name();
+        String column = StringUtils.camelToSnake(relation.name()) + "_" + columnOf(pk);
+        Map<String, Annotation> named = new LinkedHashMap<String, Annotation>();
+        named.put(Field.NAMED_COLUMN, Annotation.create(Field.NAMED_COLUMN, column));
+        Field made = Field.builder()
+                .name(name)
+                .type(pk.typeName())
+                .annotationMap(named)
+                .build();
+        made.getTypeInfo();
+        return Collections.singletonList(e.specOf(made));
     }
 
     /** A value object, or a class one extends. */

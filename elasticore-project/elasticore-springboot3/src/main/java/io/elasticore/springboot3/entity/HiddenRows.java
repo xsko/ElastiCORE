@@ -94,9 +94,19 @@ public final class HiddenRows {
         if (named == null) return (K) HiddenKeys.of(holder, reference, field);
         if (!(named instanceof HibernateProxy)) return key.apply(named);
         Object whole = keyOf(named, k -> null);
-        return whole == null || BeanUtils.isSimpleValueType(whole.getClass())
-                ? (K) whole
-                : (K) PropertyAccessorFactory.forDirectFieldAccess(whole).getPropertyValue(field);
+        if (whole == null || BeanUtils.isSimpleValueType(whole.getClass()) || whole instanceof Enum<?>) {
+            return (K) whole;
+        }
+        // A key that is a relation: its identifier is the row's own instance, its key reached field by field.
+        Object value = whole;
+        for (String part : field.split(java.util.regex.Pattern.quote(String.valueOf(HiddenKeys.MARK)))) {
+            if (value == null) return null;
+            value = (value instanceof HibernateProxy
+                            ? PropertyAccessorFactory.forBeanPropertyAccess(value)
+                            : PropertyAccessorFactory.forDirectFieldAccess(value))
+                    .getPropertyValue(part);
+        }
+        return (K) value;
     }
 
     /** The field of the key of the row a reference names that finds none; null where the row is read. */

@@ -1045,6 +1045,51 @@ public class HiddenReferenceTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ddd", "hexagonal"})
+    @DisplayName(
+            "a relation whose key is an enumeration: the other aggregate's id is its plain field, and the value keeps it")
+    public void aRelationKeyToAnEnumeration(String architecture) throws Exception {
+        String model = String.join(
+                "\n",
+                "enumeration:",
+                "  Grade:",
+                "    meta: enum @db(code)",
+                "    fields:",
+                "      code: string(3) @code",
+                "    enum:",
+                "      GOLD: GLD",
+                "entity:",
+                "  Seat:",
+                "    meta: entity @root @expose(20)",
+                "    fields:",
+                "      grade: Grade @id",
+                "  Card:",
+                "    meta: entity @dto @jpa:SQLRestriction(\"gone = 0\")",
+                "    fields:",
+                "      seat: Seat @id @OneToOne",
+                "      gone: int",
+                "  Place:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      card: Card @ManyToOne",
+                "  Loan:",
+                "    meta: entity @root @expose(20)",
+                "    fields:",
+                "      loanId: long @id",
+                "      home: Place @embedded",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", model)) {
+            has(p.file("CardBase"), "@OneToOne", "private Seat seat;");
+            has(
+                    p.file("Place"),
+                    "private Grade card$seat$grade;",
+                    "@Column(name = \"card_seat_grade\"",
+                    "@Convert(converter = Grade.EntityConverter.class)");
+            assertTrue(p.log.contains("no answer shows Card.seat as it is"), p.log);
+        }
+    }
+
     /** The mapping of one field: the lines above it, or its element in orm.xml. */
     private static boolean isLazy(String mapped, String field) {
         java.util.regex.Matcher xml = java.util.regex.Pattern.compile(
