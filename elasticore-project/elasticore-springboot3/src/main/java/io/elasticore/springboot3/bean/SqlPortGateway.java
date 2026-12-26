@@ -843,7 +843,22 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
                 return timestamp.toLocalDateTime();
             } else if (targetType == java.time.Instant.class) {
                 return timestamp.toInstant();
+            } else if (targetType == java.time.LocalDate.class) {
+                // Oracle's DATE has a time of day.
+                return timestamp.toLocalDateTime().toLocalDate();
             }
+        }
+
+        // Hibernate 7 answers java.time where Hibernate 6 answers java.sql.
+        if (value instanceof java.time.LocalDateTime time) {
+            if (targetType == java.time.Instant.class) {
+                return time.atZone(java.time.ZoneId.systemDefault()).toInstant();
+            } else if (targetType == java.time.LocalDate.class) {
+                return time.toLocalDate();
+            }
+        }
+        if (value instanceof java.time.OffsetDateTime time && targetType == java.time.Instant.class) {
+            return time.toInstant();
         }
 
         // java.sql.Time -> LocalTime

@@ -131,6 +131,19 @@ class DbTransactionGatewayValueTest {
                 .containsExactly((Money) null);
     }
 
+    /** Oracle's DATE is a timestamp to its driver, and Hibernate 7 answers java.time itself. */
+    @Test
+    void aMomentIsADateOrAnInstant() {
+        java.time.LocalDateTime at = java.time.LocalDateTime.of(2026, 10, 3, 9, 30);
+        java.time.Instant instant = at.atZone(java.time.ZoneId.systemDefault()).toInstant();
+        java.sql.Timestamp timestamp = java.sql.Timestamp.valueOf(at);
+        assertThat(PortRows.values(java.util.Arrays.asList(timestamp, at, null), java.time.LocalDate.class))
+                .containsExactly(at.toLocalDate(), at.toLocalDate(), null);
+        assertThat(PortRows.values(
+                        List.of(timestamp, at, instant.atOffset(java.time.ZoneOffset.UTC)), java.time.Instant.class))
+                .containsExactly(instant, instant, instant);
+    }
+
     @Test
     void whatCountsAsOneValue() {
         assertThat(DbTransactionGateway.isSingleValue(long.class)).isTrue();

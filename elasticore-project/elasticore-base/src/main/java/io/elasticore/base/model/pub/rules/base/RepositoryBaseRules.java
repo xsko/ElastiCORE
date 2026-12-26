@@ -165,6 +165,13 @@ public class RepositoryBaseRules implements CodeRules {
             // the return type first and closes with a semicolon, Kotlin names
             // the function and puts the return type last.
             Syntax syntax = c.syntax();
+            if (namedParams && isSelect && !c.compatible() && syntax == Syntax.JAVA) {
+                String[] read = asRead(returnType(e, method), method);
+                if (read != null) {
+                    convertedLines(c, e, method, read);
+                    continue;
+                }
+            }
             c.varLine(
                             "methodList",
                             "%s",
@@ -191,6 +198,91 @@ public class RepositoryBaseRules implements CodeRules {
                             "", q.returnType(), q.name(), "")))
              .varLine("methodList", "");
         }
+    }
+
+    /** Value types a driver answers as others: what Spring Data turns one of into, it turns no list of into. */
+    private static final java.util.Set<String> CONVERTED = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "LocalDate",
+            "LocalTime",
+            "LocalDateTime",
+            "Instant",
+            "java.time.LocalDate",
+            "java.time.LocalTime",
+            "java.time.LocalDateTime",
+            "java.time.Instant",
+            "io.elasticore.springboot3.domain.Money",
+            "io.elasticore.springboot3.domain.Quantity",
+            "byte[]"));
+
+    /**
+     * What Spring Data is asked for in place of a result it cannot answer, and the value's class; null where it can. A
+     * native query's DATE is a java.sql.Date and its CLOB a locator: a list of LocalDate, or a long text, failed when
+     * the method was called.
+     */
+    private static String[] asRead(String returned, Method method) {
+        if (!method.isNative() || returned == null) return null;
+        String item = typeArgument(returned);
+        String type = (item == null ? returned : item).trim();
+        boolean text = method.isLongText() && "String".equals(type);
+        // One of the others is converted by Spring Data or Hibernate; of an Instant Hibernate 7 answers a
+        // LocalDateTime.
+        boolean instant = "Instant".equals(type) || "java.time.Instant".equals(type);
+        if (!text && !instant && (item == null || !CONVERTED.contains(type))) return null;
+        if (item == null) return new String[] {"Object", type};
+        String holder = returned.substring(0, returned.indexOf('<')).trim();
+        String simple = RuleText.simpleName(holder);
+        if ("Optional".equals(simple)) return new String[] {"Object", type};
+        if ("Page".equals(simple) || "Slice".equals(simple)) return new String[] {holder + "<Object>", type};
+        return java.util.Arrays.asList("List", "Set", "Collection").contains(simple)
+                ? new String[] {"java.util.List<Object>", type}
+                : null;
+    }
+
+    /** The query's method as it is read, and the declared one, which answers its values as the declared type. */
+    private void convertedLines(SourceCode c, EntitySpec e, Method method, String[] read) {
+        java.util.Set<String> taken = new java.util.HashSet<String>();
+        for (Method other : e.queryMethods()) taken.add(other.getName());
+        String values = method.getName() + "Values";
+        while (taken.contains(values)) values += "_";
+        String returned = returnType(e, method);
+        boolean pageable = takesPageable(c, e, method);
+        StringBuilder given = new StringBuilder();
+        if (method.getParams() != null) {
+            for (Field f : method.getParams().getItemList())
+                given.append(given.length() == 0 ? "" : ", ").append(f.getName());
+        }
+        if (pageable) given.append(given.length() == 0 ? "" : ", ").append("pageable");
+        String call = values + "(" + given + ")";
+        String type = read[1] + ".class";
+        String rows = "io.elasticore.springboot3.bean.PortRows";
+        String answer;
+        if ("Object".equals(read[0])) {
+            answer = rows + ".value(" + call + ", " + type + ")";
+            if (typeArgument(returned) != null) answer = "java.util.Optional.ofNullable(" + answer + ")";
+        } else if (!read[0].startsWith("java.util.List<"))
+            answer = call + ".map(value -> " + rows + ".value(value, " + type + "))";
+        else {
+            answer = rows + ".values(" + call + ", " + type + ")";
+            if ("Set"
+                    .equals(RuleText.simpleName(
+                            returned.substring(0, returned.indexOf('<')).trim())))
+                answer = "new java.util.LinkedHashSet<>(" + answer + ")";
+        }
+        Syntax syntax = c.syntax();
+        String signature =
+                syntax.methodSignature("", returned, method.getName(), parameters(syntax, method, false, pageable));
+        c.varLine(
+                        "methodList",
+                        "%s",
+                        syntax.statement(syntax.methodSignature(
+                                "", read[0], values, parameters(syntax, method, true, pageable))))
+                .varLine("methodList", "")
+                .varLine("methodList", "/** The values of %s as the type the model declares. */", values)
+                .varLine("methodList", "@org.springframework.transaction.annotation.Transactional(readOnly = true)")
+                .varLine("methodList", "default %s {", signature.trim())
+                .varLine("methodList", "    return %s;", answer)
+                .varLine("methodList", "}")
+                .varLine("methodList", "");
     }
 
     /**

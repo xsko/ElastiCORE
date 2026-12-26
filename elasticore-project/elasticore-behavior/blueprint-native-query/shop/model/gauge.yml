@@ -1,10 +1,10 @@
 entity:
   Gauge:
-    # The table and the column by name: the query below says them in each combination, with a naming dictionary or without.
+    # The table and the columns by name: the queries below say them in each combination, with a naming dictionary or without.
     meta: entity @root @editable @expose(20) @table(gauges) -- found by the application's own SQL
     fields:
       gaugeId: long @id @sequence
-      name:    string(50)!
+      name:    string(50)! @column(name)
       reading: int @column(reading)
 
 repository:
@@ -21,4 +21,71 @@ repository:
         params:
           most: int
         query: "SELECT * FROM gauges WHERE reading < :most ORDER BY reading FOR UPDATE SKIP LOCKED"
+        nativeQuery: true
+      # One value a row, of the types a driver answers as others: java.sql.Date, a locator, a number.
+      - id: dates
+        params:
+          name: string
+        return: List<date>
+        query: "SELECT CAST('2026-10-03' AS DATE) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: times
+        params:
+          name: string
+        return: List<time>
+        query: "SELECT CAST('09:30:00' AS TIME) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: moments
+        params:
+          name: string
+        return: List<datetime>
+        query: "SELECT CAST('2026-10-03 09:30:00' AS TIMESTAMP) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: instants
+        params:
+          name: string
+        return: List<timestamp>
+        query: "SELECT CAST('2026-10-03 09:30:00' AS TIMESTAMP) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: texts
+        params:
+          name: string
+        return: List<clob>
+        query: "SELECT CAST('a long text' AS CLOB) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: text
+        params:
+          name: string
+        return: clob
+        query: "SELECT CAST('a long text' AS CLOB) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: instant
+        params:
+          name: string
+        return: timestamp
+        query: "SELECT CAST('2026-10-03 09:30:00' AS TIMESTAMP) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: oneBytes
+        params:
+          name: string
+        return: blob
+        query: "SELECT CAST('a' AS BLOB) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: bytes
+        params:
+          name: string
+        return: List<blob>
+        query: "SELECT CAST('a' AS BLOB) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: amounts
+        params:
+          name: string
+        return: List<money>
+        query: "SELECT CAST(2.50 AS DECIMAL(9,2)) FROM gauges WHERE name = :name"
+        nativeQuery: true
+      - id: counts
+        params:
+          name: string
+        return: List<quantity>
+        query: "SELECT CAST(4 AS INT) FROM gauges WHERE name = :name"
         nativeQuery: true

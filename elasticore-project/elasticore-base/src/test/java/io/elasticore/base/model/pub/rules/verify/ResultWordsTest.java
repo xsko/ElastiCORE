@@ -67,6 +67,89 @@ class ResultWordsTest {
     }
 
     @Test
+    @DisplayName(
+            "a repository's native query reads what Spring Data makes no list of as it is, and answers the declared type")
+    void valuesADriverAnswersAsOthers() throws Exception {
+        String entity = "entity:\n  Item:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
+                + "      itemId: long @id @sequence\n      name: string(20)\nrepository:\n  Item:\n    methods:\n";
+        // The result declared, the one Spring Data is asked for, how the first is made of the second.
+        String[][] results = {
+            {
+                "List<date>",
+                "java.util.List<Object>",
+                "io.elasticore.springboot3.bean.PortRows.values(m0Values(p), java.time.LocalDate.class)"
+            },
+            {
+                "Page<datetime>",
+                "Page<Object>",
+                "m1Values(p, pageable).map(value -> io.elasticore.springboot3.bean.PortRows.value(value, java.time.LocalDateTime.class))"
+            },
+            {
+                "List<blob>",
+                "java.util.List<Object>",
+                "io.elasticore.springboot3.bean.PortRows.values(m2Values(p), byte[].class)"
+            },
+            {"text", "Object", "io.elasticore.springboot3.bean.PortRows.value(m3Values(p), String.class)"},
+            {
+                "List<text>",
+                "java.util.List<Object>",
+                "io.elasticore.springboot3.bean.PortRows.values(m4Values(p), String.class)"
+            },
+            {
+                "timestamp",
+                "Object",
+                "io.elasticore.springboot3.bean.PortRows.value(m5Values(p), java.time.Instant.class)"
+            },
+            // Written as Java has it.
+            {
+                "List<byte[]>",
+                "java.util.List<Object>",
+                "io.elasticore.springboot3.bean.PortRows.values(m6Values(p), byte[].class)"
+            },
+            {
+                "Optional<date>",
+                "Object",
+                "java.util.Optional.ofNullable(io.elasticore.springboot3.bean.PortRows.value(m7Values(p), java.time.LocalDate.class))"
+            },
+            // These Spring Data answers itself, and they stay as they were.
+            {"date", null, null},
+            {"List<string>", null, null},
+            {"List<int>", null, null},
+            // A class of the project's own.
+            {"List<com.acme.Money>", null, null},
+        };
+        StringBuilder model = new StringBuilder(entity);
+        for (int i = 0; i < results.length; i++) {
+            model.append("      - id: m").append(i).append("\n        params:\n          p: string\n        return: ");
+            model.append(results[i][0]).append("\n        nativeQuery: true\n");
+            model.append("        query: SELECT a FROM item WHERE name = :p\n");
+        }
+        // A name of the project's own is not taken.
+        model.append("      - id: m0Values\n        params:\n          p: string\n        return: List<string>\n")
+                .append("        nativeQuery: true\n        query: SELECT b FROM item WHERE name = :p\n");
+        // JPQL answers the types of the fields.
+        model.append("      - id: jpql\n        params:\n          p: string\n        return: List<date>\n")
+                .append("        query: SELECT e.name FROM Item e WHERE e.name = :p\n");
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", model.toString())) {
+            assertEquals(0, p.code, p.log);
+            String file = p.file("ItemRepository");
+            for (int i = 0; i < results.length; i++) {
+                String values = i == 0 ? "m0Values_" : "m" + i + "Values";
+                if (results[i][1] == null) {
+                    assertTrue(!file.contains(" " + values + "("), values + "\n" + file);
+                    continue;
+                }
+                assertTrue(
+                        file.contains(results[i][1] + " " + values + "(@Param(\"p\") String p"), values + "\n" + file);
+                assertTrue(
+                        file.contains("return " + results[i][2].replace("m0Values", "m0Values_") + ";"),
+                        values + "\n" + file);
+            }
+            assertTrue(file.contains("List<java.time.LocalDate> jpql(@Param"), file);
+        }
+    }
+
+    @Test
     @DisplayName("long, int and boolean alone are a repository's primitives, and a port's wrappers, as they were")
     void theNumbersAlone() throws Exception {
         String methods = "      %scount:\n        params:\n          p: string\n        return: long\n"

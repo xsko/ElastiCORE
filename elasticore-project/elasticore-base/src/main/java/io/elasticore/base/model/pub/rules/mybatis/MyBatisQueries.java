@@ -625,6 +625,17 @@ public final class MyBatisQueries {
                     break;
                 }
                 default:
+                    if (oneArray(q)) {
+                        c.varLine("declaredQueries", "default byte[] %s(%s) {", q.name, plainParams(q.params, null))
+                                .varLine("declaredQueries", "    List<byte[]> rows = %sRows(%s);", q.name, args)
+                                .varLine(
+                                        "declaredQueries",
+                                        "    return org.springframework.dao.support.DataAccessUtils.singleResult(rows);")
+                                .varLine("declaredQueries", "}")
+                                .varLine("declaredQueries", "")
+                                .varLine("declaredQueries", "List<byte[]> %sRows(%s);", q.name, params);
+                        break;
+                    }
                     c.varLine("declaredQueries", "%s %s(%s);", q.returnType, q.name, params);
             }
         }
@@ -663,6 +674,14 @@ public final class MyBatisQueries {
         StringBuilder sb = new StringBuilder();
         for (String imp : imports) sb.append("\nimport ").append(imp).append(';');
         c.var("queryImportList", sb.toString());
+    }
+
+    /**
+     * Whether the query answers bytes alone: MyBatis takes a mapper's method that answers an array for one of many
+     * rows, and puts each into an element of it.
+     */
+    private static boolean oneArray(Query q) {
+        return q.kind == Kind.NATIVE_VALUE && "byte[]".equals(q.returnType.trim());
     }
 
     private static String getter(FieldSpec f) {
@@ -1002,7 +1021,8 @@ public final class MyBatisQueries {
     // ---- the statements ----------------------------------------------------------
 
     /** The XML statements of the queries. */
-    static void statements(StringBuilder x, EntitySpec e, List<MyBatisMapperRules.Join> joins, List<Query> queries) {
+    static void statements(
+            StringBuilder x, EntitySpec e, List<MyBatisMapperRules.Join> joins, List<Query> queries, boolean java) {
         String table = MyBatisSql.table(e);
         String select = "SELECT <include refid=\"columns\"/> FROM <include refid=\"from\"/>";
         FieldSpec pk = e.pkField();
@@ -1051,7 +1071,12 @@ public final class MyBatisQueries {
                     statement(x, "select", q.name, "resultType=\"" + dtoType(e, q.item) + "\"", nativeSql(e, q));
                     break;
                 case NATIVE_VALUE:
-                    statement(x, "select", q.name, "resultType=\"" + valueType(e, q.item) + "\"", nativeSql(e, q));
+                    statement(
+                            x,
+                            "select",
+                            java && oneArray(q) ? q.name + "Rows" : q.name,
+                            "resultType=\"" + valueType(e, q.item) + "\"",
+                            nativeSql(e, q));
                     break;
                 case NATIVE_WRITE: {
                     String verb = q.sql.trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
@@ -1227,6 +1252,9 @@ public final class MyBatisQueries {
             case "boolean": case "Boolean": return "boolean";
             case "double": case "Double": return "double";
             case "String": return "string";
+            // MyBatis calls Byte[] byte[], and byte[] _byte[].
+            case "byte[]":
+                return "_byte[]";
             case "BigDecimal": return "java.math.BigDecimal";
             case "LocalDate": case "LocalDateTime": case "LocalTime": case "Instant": return "java.time." + t;
             default: {

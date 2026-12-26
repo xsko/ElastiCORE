@@ -36,6 +36,8 @@ public class Method implements ModelComponent {
 
     private boolean pageable;
 
+    /** Whether return: says a long text (text, clob, json), whose column a driver may answer as a locator. */
+    private boolean longText;
 
     public boolean isNeedQueryAnnotation() {
         if (queryInfo == null)

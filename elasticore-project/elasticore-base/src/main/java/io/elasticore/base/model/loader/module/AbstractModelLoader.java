@@ -865,8 +865,11 @@ public class AbstractModelLoader implements ConstantParam {
 
     }
 
-    /** A lower-case word that stands for a whole type: a class of the project's called Decimal is its own. */
-    private static final Pattern TYPE_WORD = Pattern.compile("(?<![\\w.])[a-z]+(?![\\w.])");
+    /**
+     * A lower-case word that stands for a whole type: a class of the project's called Decimal is its own, and byte[] is
+     * Java's.
+     */
+    private static final Pattern TYPE_WORD = Pattern.compile("(?<![\\w.])[a-z]++(?![\\w.]|\\s*\\[)");
 
     /** Words of the DSL that Java has too: alone they are its primitives, as long count() has always been. */
     private static final Set<String> PRIMITIVES =
@@ -919,6 +922,13 @@ public class AbstractModelLoader implements ConstantParam {
             m.appendReplacement(out, Matcher.quoteReplacement(java == null ? m.group() : java));
         }
         return m.appendTail(out).toString();
+    }
+
+    private static final Pattern LONG_TEXT = Pattern.compile("(?<![\\w.])(text|longtext|clob|html|json)(?![\\w.])");
+
+    /** Whether a declared result is a long text, alone or in a list: resultType writes it String, as a short one. */
+    static boolean isLongText(String declared) {
+        return declared != null && LONG_TEXT.matcher(declared).find();
     }
 
     /** A query of the DSL, and where it is written. */

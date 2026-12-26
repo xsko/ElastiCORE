@@ -1188,6 +1188,10 @@ repository:
         pageable: false       # true adds Pageable as the last parameter
 ```
 
+> **One value a row**: a native query answers a value in the DSL's words, alone or in a list: `return: List<date>`, `List<money>`, `text`. For a
+> `CLOB` column write `text` or `clob`: `string` reads a `VARCHAR`. Over JPA in Java the build writes the query as `<id>Values` and the method over it,
+> which makes the declared type of what the driver answers. In Kotlin over JPA a list of `date`, `time`, `datetime` or `text` of a `CLOB` fails when it is called: write JPQL.
+>
 > **Paging**: `pageable: true` adds the `Pageable`, with `nativeQuery: true` as well, and so does `return: Page<...>` or `Slice<...>` alone.
 > Over a native `Page` the build writes the `countQuery` too, also for a query with `WITH`, `UNION`, `DISTINCT` or a subquery. A native query
 > sorts by **column** (`Sort.by("on_hand")`), JPQL by property. Leave `LIMIT`, `OFFSET`, `FETCH` and `TOP` out of a paged query: the page writes its own
