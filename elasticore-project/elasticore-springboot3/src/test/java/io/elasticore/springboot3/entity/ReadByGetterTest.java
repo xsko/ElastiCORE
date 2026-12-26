@@ -10,6 +10,7 @@ import jakarta.persistence.EntityManagerFactory;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import org.hibernate.Hibernate;
 import org.hibernate.jpa.HibernatePersistenceProvider;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -55,7 +56,8 @@ class ReadByGetterTest {
         assertThat(stored(sale.saleId, GvSale::getBuyerId))
                 .isEqualTo(buyer.buyerId)
                 .isNotNull();
-        assertThat(stored(sale.saleId, s -> s.getBuyer().buyerId)).isEqualTo(buyer.buyerId);
+        Long storedBuyerId = stored(sale.saleId, s -> ((GvBuyer) Hibernate.unproxy(s.getBuyer())).buyerId);
+        assertThat(storedBuyerId).isEqualTo(buyer.buyerId);
     }
 
     private static <T> T stored(Long saleId, Function<GvSale, T> what) {
@@ -90,7 +92,7 @@ class ReadByGetterTest {
         sale.setBuyer(new GvBuyer());
         assertThatThrownBy(() -> tx.executeWithoutResult(s -> em.persist(sale)))
                 .hasRootCauseInstanceOf(Exception.class);
-        assertThat(sale.saleId == null || stored(sale.saleId, s -> 1) == null).isTrue();
+        assertThat(sale.saleId == null || stored(sale.saleId, s -> s) == null).isTrue();
     }
 
     @Test
@@ -110,7 +112,8 @@ class ReadByGetterTest {
         });
         assertThat(stored(sale.saleId, GvSale::getBuyerId)).isEqualTo(two.buyerId);
         tx.executeWithoutResult(s -> em.find(GvSale.class, sale.saleId).setBuyer(null));
-        assertThat(stored(sale.saleId, s -> String.valueOf(s.getBuyerId()))).isEqualTo("null");
+        String storedBuyerId = stored(sale.saleId, s -> String.valueOf(s.getBuyerId()));
+        assertThat(storedBuyerId).isEqualTo("null");
     }
 
     /** No getter, no way to read by it: said when the application starts. */
