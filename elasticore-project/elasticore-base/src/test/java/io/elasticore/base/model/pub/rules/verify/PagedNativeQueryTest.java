@@ -176,6 +176,23 @@ public class PagedNativeQueryTest {
     }
 
     @Test
+    @DisplayName("a column of an @abstract class above is one of the entity's own: answered twice, it is said as well")
+    public void twoColumnsFromTheClassAbove() throws Exception {
+        String inherited = ENTITY.replace(
+                "  Stock:\n    meta: entity @root @dto @expose(20)\n    fields:\n      stockId: long @id @sequence\n      onHand: int\n",
+                "  Counted:\n    meta: entity @abstract\n    fields:\n      onHand: int\n"
+                        + "  Stock:\n    meta: entity @root @dto @expose(20) @extend(Counted)\n    fields:\n      stockId: long @id @sequence\n");
+        String join = " FROM stock s JOIN stock o ON o.stock_id = s.stock_id WHERE s.on_hand < :n";
+        String model = inherited
+                + method("above", "List<Stock>", "SELECT s.*, o.on_hand" + join, true, false)
+                + method("aboveNamed", "List<Stock>", "SELECT s.*, o.on_hand AS other" + join, true, false);
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertTrue(p.log.contains("repository Stock.above: the SQL answers two columns called on_hand"), p.log);
+            assertFalse(p.log.contains("repository Stock.aboveNamed"), p.log);
+        }
+    }
+
+    @Test
     @DisplayName("a SELECT the SQL parser cannot read is paged as well, and counted without its lock")
     public void aSelectTheParserCannotRead() throws Exception {
         String locks = "SELECT * FROM stock WHERE on_hand < :n FOR UPDATE SKIP LOCKED";

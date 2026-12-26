@@ -42,6 +42,8 @@
   `PUT`, and the build says so. No model that built is refused. Migration guide, "Fields an entity takes over from an @abstract class".
 - New DSL warnings, on which a `-Pstrict` build that passed stops: the fields a `PUT` sets (above), a reference of `Base` in a value object over MyBatis, and in layered an `@abstract` class with `@snapshot` or `@compute`, which only
   `ddd` and `hexagonal` work out - said of an entity's own fields before.
+- The DSL warning on a native query that answers two columns of one name counts the columns of `Base` too: with one of those twice the build said nothing, and
+  the call failed (`NonUniqueDiscoveredSqlAliasException`).
 - What stays: the 2.x-compatible output and 2.x itself; a key over MyBatis and MongoDB, which is the entity's own (a DSL warning says so); a value object
   and a row of `Base`, which a search DTO over JPA goes on comparing as a whole, beside the row's key; an `@abstract(entity)` root, which has an API of
   its own; the column, under `referenceColumn: short` and `field` too. Where a DTO of the project's own names the key (`buyerBuyerId: long

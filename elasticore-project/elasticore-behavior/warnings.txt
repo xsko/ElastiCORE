@@ -6,13 +6,21 @@
 *: are not in
 
 # What the model is wrong in on purpose, or says for one combination alone.
+account.yml: Signer: MongoDB has no unique index for the login
 crew.yml: Hand.pin is not written from a DTO
 crew.yml: Hand.grade is not written from a DTO
+deed.yml: Terms.closedAt @stamp: Terms has no states:
+deed.yml: Terms declares @snapshot and @compute (ddd-derive), which the selected rules do not enforce
+deed.yml: Grant declares @snapshot and @compute (ddd-derive), which the selected rules do not enforce
+deed.yml: Statute: PUT sets note, rank, issuer of the @abstract class above
 dose.yml: enum Barrel.SMALL: field 'code' value '0.25' has 2 digits behind the point, and the field keeps 1
 dose.yml: enum Dose.DROP: field 'code' value '0.0125' has 4 digits behind the point, and the field keeps 2
 hierarchy.yml: Drill: @table(
 hierarchy.yml: Hammer: @table(
 hierarchy.yml: Breaker: @table(
+hood.yml: a value object is sent and stored whole, so a create and an update both read this field
+jetty.yml: Jetty.raft: mode: mybatis does not store
+jetty.yml: Jetty.boom: mode: mybatis does not store
 kinds.yml: Census.censusNo: a name ending in 'no'
 kinds.yml: Coin.mint is left out of Coin
 kinds.yml: Purse declares @snapshot and @compute (ddd-derive), which the selected rules do not enforce
@@ -33,6 +41,7 @@ shop.yml: LockerDTO.memo shows a value Locker.memo leaves out of the JSON
 shop.yml: Order.home is left out of Order
 shop.yml: OrderLine declares @snapshot and @compute (ddd-derive), which the selected rules do not enforce
 shop.yml: Ticket.member is left out
+voucher.yml: VoucherDTO.issuerNo @ref(issuer.issuerId) is the key the reference by id already holds
 
 # Every mark in every place (EveryMarkTest): of the views of a part of a value object read alone counts.
 veil.yml: a value object is sent and stored whole
