@@ -581,9 +581,11 @@ public class ServiceAccessRules implements CodeRules {
             io.elasticore.base.model.entity.Entity entity = entityNamed(parent);
             io.elasticore.base.model.MetaInfo meta = entity == null ? null : entity.getMetaInfo();
             if (meta == null) return;
-            if (meta.hasMetaAnnotation("access")) {
+            // A parent that says whose the row is means it to be kept, as one with @access does.
+            if (meta.hasMetaAnnotation("access", "owner")) {
                 io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
-                        "[%s] %s has no @access, and its parent %s's is not inherited: its service"
+                        "[%s] %s has no @access, and its parent %s's" + (meta.hasMetaAnnotation("access") ? "" : " @owner")
+                                + " is not inherited: its service"
                                 + " checks nobody who reads or changes a %s. Write @access on %s too (@access(*=public) where that is meant).",
                         e.domainClassName(), e.getName(), parent, e.getName(), e.getName()));
                 return;
@@ -595,9 +597,18 @@ public class ServiceAccessRules implements CodeRules {
     /** The rule that writes the service's checks. */
     public static final String SERVICE_RULE = "service-access";
 
+    /** @owner is what a level names: alone it asks nothing of a caller, and nothing in the service shows it. */
+    private static void warnOwnerAlone(EntitySpec e) {
+        if (e.metaText("access") != null || e.metaValue("owner") == null) return;
+        io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                "[%s] %s @owner names whose the row is; without @access nothing is checked: write @access(...)",
+                e.domainClassName(), e.getName()));
+    }
+
     @Rule(value = SERVICE_RULE, target = "service", order = 40)
     void access(EntitySpec e) {
         warnParentsAccess(e);
+        warnOwnerAlone(e);
         if (!guarded(e)) return;
         SourceCode c = ctx(e);
         boolean kt = c.syntax() == Syntax.KOTLIN;

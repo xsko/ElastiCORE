@@ -235,6 +235,7 @@ public class FileBasedModelLoader implements ModelLoader, ConstantParam {
         if(userDefinedDomainName!=null)
             domainName = userDefinedDomainName;
 
+        DslKeys.checkEnv(domainName, envFile, whole, configMap);
         ModelLoaderContext context = new ModelLoaderContext(domainName, configMap, nsMap, moduleRedirectMap, templateFileDirPath);
 
         return context;

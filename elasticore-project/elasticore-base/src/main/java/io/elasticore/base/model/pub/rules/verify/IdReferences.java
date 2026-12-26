@@ -133,6 +133,7 @@ final class IdReferences {
             boolean shortColumns,
             boolean fieldColumns,
             boolean keys) {
+        boolean jpa = RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) == RulesConfig.Persistence.JPA;
         boolean any = false;
         for (Entity entity : entities) {
             if (entity.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
@@ -193,6 +194,13 @@ final class IdReferences {
                 }
 
                 boolean required = f.hasAnnotation("notnull");
+                for (String word : new String[] {"nn", "required"}) {
+                    // Over JPA the relation's own column takes it, and so does the DTO @dtype names.
+                    if (required || jpa || !f.hasAnnotation(word) || f.hasAnnotation("dtype", "dtotype", "dto")) continue;
+                    io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", String.format(
+                            "[%s] %s.%s: @%s is not read on a relation held by its id (%s); write a ! after the type",
+                            model.getInternalDomainName(), name, f.getName(), word, idName));
+                }
                 StringBuilder line = new StringBuilder(type).append(required ? "!" : "");
                 line.append(" @db(").append(column).append(")");
                 line.append(" @idof(").append(f.getName()).append(")");

@@ -76,14 +76,14 @@ port:
       createUser:
         meta: method @post("/api/users")
         params:
-          body: UserRequest @body
+          body: UserRequest
         return: UserResponse
 
       updateUser:
         meta: method @HttpEndpoint(url="/api/users/{id}", method="PUT")
         params:
           id: long
-          body: UserRequest @body
+          body: UserRequest
         return: UserResponse
 ```
 
@@ -109,7 +109,7 @@ port:
       pay:
         meta: method @post("/pay")
         params:
-          body: PayRequest @body
+          body: PayRequest
         return: PayResponse
 ```
 
@@ -126,7 +126,7 @@ port:
   - `contentType`: Content-Type (default: `application/json`)
 
 #### Parameters
-- `@body` - sent as the request body
+- An object is sent as the request body (JSON), but of a GET. `@body` after it changes nothing
 - Path variable: if the URL has `{paramName}`, it is substituted automatically
   - In the path it is one segment, encoded as Spring's `@PathVariable` encodes it: `a/b` is sent as `a%2Fb`, `C#` as `C%23`. Pass
     the value as it is, not encoded by your own code. Some servers refuse `%2F` (Tomcat answers 400 unless it is set otherwise);
@@ -638,7 +638,6 @@ port:
 |------|--------|------|
 | `@datasource("name")` | (default data source) | The EntityManagerFactory to use |
 | `nativeQuery` | `true` | Native SQL (`true`) or JPQL (`false`) |
-| `pageable` | `false` | Enables paging |
 | `ref` | - | Refers to the SQL of another method |
 
 ### 3.3 Return types and how they run
@@ -646,7 +645,7 @@ port:
 | Return type | Execution method | Use |
 |----------|------------|------|
 | `List<DTO>` | `inqueryList` | The whole result list |
-| `Page<DTO>` | `inqueryPage` | Paged result (pageable required) |
+| `Page<DTO>` | `inqueryPage` | One page: the method takes a `Pageable`, or an input that has one (3.13) |
 | `DTO` (single object) | `inqueryFirst` | Single-row query |
 | `int` + update/delete/insert method name | `executeUpdate` | Run DML (returns the number of affected rows) |
 | `int` + update/delete/insert method name + `list<DTO>` parameter | `executeBatchUpdate` | Run batch DML (runs once per element, returns the total number of affected rows) |
@@ -866,7 +865,6 @@ findOrdersPaged:
   params:
     input: OrderSearchDTO
   return: Page<OrderDTO>
-  pageable: true
   ref: findOrders
 ```
 - Reuses the SQL of the method given in `ref`
@@ -876,14 +874,6 @@ findOrdersPaged:
 ### 3.9 Multiple data sources
 
 ```yaml
-# env.yml
-config:
-  datasource:
-    name: "order"
-```
-
-```yaml
-# port YAML
 port:
   OrderDbService:
     meta: dbms @datasource("order")
@@ -958,7 +948,6 @@ port:
         params:
           input: RentalSearchDTO
         return: Page<RentalDTO>
-        pageable: true
         query: |
           SELECT r.*, c.com_name
           FROM rentals r

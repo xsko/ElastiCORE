@@ -345,7 +345,7 @@ public class RepositoryBaseRules implements CodeRules {
         for (String why : all) {
             String said =
                     String.format("[%s] repository %s.%s: %s", e.domainClassName(), e.getName(), method.getName(), why);
-            if (WARNED_PAGES.add(said)) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", said);
+            if (SourceCode.firstInRun("page", said)) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", said);
         }
     }
 

@@ -17,7 +17,7 @@ entity:
       categoryId: long @id @sequence
       name: string(50)! @search(like)
       slug: string(30) @search(_%)
-      parent: Category @ManyToOne @search(eq)
+      parent: Category @ManyToOne
       retiredAt: datetime @deleted   # a delete keeps the row: products and child categories still name it
 
   # A key the service makes (@genid), not the database.
@@ -31,7 +31,7 @@ entity:
       label: string(20) @search
       origin: string(20) @updatable(false)
       rating: int @formula("(select 5)")
-      category: Category @ManyToOne @search(eq)
+      category: Category @ManyToOne
 
   Customer:
     meta: entity @expose(20) @access(*=public) -- customer
@@ -92,8 +92,8 @@ entity:
       status: OrderStatus! @search(eq)
       amount: long! @search(between)
       orderedAt: datetime @search(between)
-      customer: Customer! @ManyToOne @search(eq)
-      product: Product @ManyToOne @search(eq)
+      customer: Customer! @ManyToOne
+      product: Product @ManyToOne
       memo: string(200) @search(like) @searchFlag(hasMemo, isNotNull)
       deliveredAt: datetime @searchFlag(deliveredAtEmpty, isNull)
       version: long @jpa:Version

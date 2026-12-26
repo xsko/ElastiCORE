@@ -2,14 +2,14 @@ package io.elasticore.base.model.loader.module;
 
 import io.elasticore.base.Version;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,215 +33,271 @@ public final class AnnotationWords {
     private AnnotationWords() {}
 
     /**
-     * Every annotation name ElastiCORE reads on an entity, DTO or meta: line,
-     * lowercased as the loader stores it. A word added to a hasDsl / hasAnnotation /
-     * getMetaAnnotationValue (or any other reader) must be added here too;
-     * AnnotationWordsTest checks the main sources for it.
+     * Every annotation name ElastiCORE reads on a line of the DSL, lowercased as the loader stores it - names and
+     * aliases alike - with where it is read, an example for one that says nothing without a value, and the parameters
+     * it takes by name. WordPlaces says what a line has beyond that. A word added to a hasDsl / hasAnnotation /
+     * getMetaAnnotationValue (or any other reader) must be added here too; AnnotationWordsTest checks the main sources
+     * for it, and SilentWordsTest tries each word at its places.
+     *
+     * The places: E the meta line of an entity, F a field of it; D the meta line of a DTO, T a field of it and a
+     * parameter of a command; S the meta line of a search DTO, Q a field of it; N the meta line of an enumeration, C a
+     * field of it; P the meta line of a port, M that of a method, A a parameter of the method; * all of them. The
+     * parameters: none for "", any for "..." - a word that takes the developer's own names, or says itself which it takes.
+     *
+     * A word without a place is none of the DSL's. The third column says what to write instead, or "-": a mark the
+     * generator makes for itself. "0" there: the word takes no value.
+     *
+     * The fifth column, where there is one, names the stores and the language that do not read the word ("MongoDB F": a
+     * field's), and the sixth what to write there.
      */
-    static final Set<String> KNOWN = Collections.unmodifiableSet(new TreeSet<String>(Arrays.asList(
-            "abstract",
-            "access",
-            "aggregate",
-            "api",
-            "audited",
-            "auth",
-            "authorization",
-            "autogen",
-            "autoincrement",
-            "autorelation",
-            "autosearch",
-            "behavior",
-            "bidxdigits",
-            "bidxof",
-            "calcrequired",
-            "cascade",
-            "cascade_field",
-            "chkdelete",
-            "client",
-            "code",
-            "col",
-            "column",
-            "columndef",
-            "columndefinition",
-            "comment",
-            "compute",
-            "contenttype",
-            "count",
-            "createdby",
-            "createddate",
-            "datasource",
-            "db",
-            "def",
-            "default",
-            "deferred",
-            "delete",
-            "deleted",
-            "deletemapping",
-            "desc",
-            "description",
-            "disable",
-            "discrim",
-            "discriminator",
-            "dto",
-            "dtotype",
-            "dtype",
-            "dynamicinsert",
-            "dynamicupdate",
-            "editable",
-            "email",
-            "embeddable",
-            "embedded",
-            "encrypt",
-            "event",
-            "entity",
-            "example",
-            "expose",
-            "extend",
-            "factory",
-            "fetch",
-            "fetchjoin",
-            "filter",
-            "fk",
-            "fn",
-            "forceupdate",
-            "foreignkey",
-            "format",
-            "formula",
-            "function",
-            "future",
-            "futureorpresent",
-            "generated",
-            "genid",
-            "get",
-            "getmapping",
-            "grpc",
-            "html",
-            "httpendpoint",
-            "id",
-            "identity",
-            "idof",
-            "idref",
-            "idx",
-            "ignore",
-            "immutable",
-            "implements",
-            "includejson",
-            "includenull",
-            "index",
-            "invariant",
-            "jdbctype",
-            "join",
-            "joinby",
-            "joinfield",
-            "joinkey",
-            "json",
-            "jsondeserialize",
-            "jsonignore",
-            "jsoninclude",
-            "jsonproperty",
-            "jsonserialize",
-            "jsonview",
-            "kind",
-            "label",
-            "lastmodifiedby",
-            "lastmodifieddate",
-            "len",
-            "length",
-            "lob",
-            "login",
-            "longtext",
-            "manytomany",
-            "manytoone",
-            "mapped",
-            "mappedby",
-            "mapping",
-            "max",
-            "maxsize",
-            "maxval",
-            "maxvalue",
-            "min",
-            "minsize",
-            "minval",
-            "minvalue",
-            "name",
-            "nn",
-            "noinput",
-            "nooutput",
-            "notaudited",
-            "notblank",
-            "notnull",
-            "objectref",
-            "ondelete",
-            "onetomany",
-            "onetoone",
-            "orphanremoval",
-            "owner",
-            "pageable",
-            "password",
-            "past",
-            "pastorpresent",
-            "pattern",
-            "pk",
-            "plain",
-            "post",
-            "postmapping",
-            "prim",
-            "primitive",
-            "proto",
-            "protobug",
-            "put",
-            "putmapping",
-            "readlate",
-            "readonly",
-            "ref",
-            "reference",
-            "refresh",
-            "repository",
-            "required",
-            "restexclude",
-            "role",
-            "rolldown",
-            "rollup",
-            "rolluptarget",
-            "root",
-            "runtime",
-            "s",
-            "safe",
-            "schema",
-            "search",
-            "searchable",
-            "searchbypass",
-            "searchflag",
-            "searchresult",
-            "sensitive",
-            "sequence",
-            "server",
-            "service",
-            "signin",
-            "size",
-            "snapshot",
-            "sort",
-            "specification",
-            "sqlsource",
-            "srch",
-            "stamp",
-            "statefield",
-            "staticvalues",
-            "table",
-            "target",
-            "tbl",
-            "template",
-            "terms",
-            "text",
-            "transient",
-            "type",
-            "unique",
-            "updatable",
-            "url",
-            "version",
-            "view",
-            "writeonly",
-            "writeonlyshadow")));
+    private static final String[][] WORDS = {
+        {"abstract", "EDS", "", ""},
+        {"access", "EFOLDTSQ", "@access(admin)", "..."},
+        {"aggregate", "E", "", ""},
+        {"api", "", "", ""},
+        {"audited", "E", "0", "", "MongoDB"},
+        {"auth", "P", "@auth(\"token\")", ""},
+        {"authorization", "P", "@authorization(\"token\")", ""},
+        {"autogen", "", "-", ""},
+        {"autoincrement", "F", "0", "", "JPA", "@sequence"},
+        {"autorelation", "", "-", ""},
+        {"autosearch", "", "-", ""},
+        {"behavior", "EFOT", "0", ""},
+        {"bidxdigits", "", "-", ""},
+        {"bidxof", "", "-", ""},
+        {"body", "A", "", ""},
+        {"calcrequired", "", "", ""},
+        {"cascade", "OL", "", ""},
+        {"cascade_field", "", "-", ""},
+        {"chkdelete", "", "", ""},
+        {"client", "P", "", ""},
+        {"code", "C", "", ""},
+        {"col", "FOL", "@col(order_no)", "name, length, unique, nullable", "JPA L, MyBatis L"},
+        {"column", "FOL", "@column(order_no)", "name, length, unique, nullable", "JPA L, MyBatis L"},
+        {"columndef", "FOL", "@columnDef('jsonb')", "", "MyBatis, MongoDB"},
+        {"columndefinition", "", "@columnDef('jsonb')", ""},
+        {"comment", "*", "@comment(text)", ""},
+        {"compute", "FOLT", "@compute(price * quantity)", "..."},
+        {"contenttype", "MA", "@contentType(application/json)", ""},
+        {"count", "FOL", "@count(Comment.post)", "..."},
+        {"createdby", "FOL", "0", "", "JPA", "@jpa:org.springframework.data.annotation.CreatedBy"},
+        {"createddate", "FOL", "0", "", "JPA", "@jpa:org.springframework.data.annotation.CreatedDate"},
+        {"datasource", "P", "@datasource(\"order\")", ""},
+        {"db", "FON", "@db(code)", "name, length, unique, nullable", "MongoDB F, MongoDB O", "@column(name)"},
+        {"def", "", "@columnDef('jsonb')", ""},
+        {"default", "FOLT", "@default(0)", ""},
+        {"deferred", "", "-", ""},
+        {"delete", "M", "@delete(\"/path\")", ""},
+        {"deleted", "FOL", "0", ""},
+        {"deletemapping", "M", "@deleteMapping(\"/path\")", ""},
+        {"desc", "*", "@desc(text)", ""},
+        {"description", "*", "@description(text)", ""},
+        {"disable", "", "-", ""},
+        {"discrim", "", "@discriminator", ""},
+        {"discriminator", "FOL", "", "", "MongoDB"},
+        {"dto", "EFOLT", "", ""},
+        {"dtotype", "EFOLTQ", "@dtoType(OrderDTO)", ""},
+        {"dtype", "FOLTQ", "@dtype(OrderDTO)", ""},
+        {"dynamicinsert", "E", "0", "", "MyBatis, MongoDB"},
+        {"dynamicupdate", "E", "", ""},
+        {"editable", "EFOL", "0", ""},
+        {"email", "FT", "0", ""},
+        {"embeddable", "EDS", "0", ""},
+        {"embedded", "FOL", "", "prefix"},
+        {"encrypt", "FOL", "", "..."},
+        {"entity", "", "", ""},
+        {"event", "E", "@event(Paid)", "..."},
+        {"example", "FTQ", "@example(A1)", ""},
+        {"expose", "EDS", "", "..."},
+        {"extend", "EDS", "@extend(AuditEntity)", ""},
+        {"factory", "E", "@factory(place)", ""},
+        {"fetch", "OL", "@fetch(EAGER)", ""},
+        {"fetchjoin", "FOL", "0", ""},
+        {"filter", "FQ", "", ""},
+        {"fk", "FOL", "@fk(Board)", ""},
+        {"fn", "", "", ""},
+        {"forceupdate", "FT", "0", ""},
+        {"foreignkey", "FOL", "@foreignKey(Board)", ""},
+        {"format", "FTQ", "@format(yyyy-MM-dd)", ""},
+        {"formula", "FOL", "@formula(\"price * quantity\")", ""},
+        {"function", "", "", ""},
+        {"future", "FT", "0", ""},
+        {"futureorpresent", "FT", "0", ""},
+        {"generated", "", "@sequence", ""},
+        {"genid", "F", "", ""},
+        {"get", "M", "@get(\"/path\")", ""},
+        {"getmapping", "M", "@getMapping(\"/path\")", ""},
+        {"grpc", "D", "0", ""},
+        {"html", "FOL", "0", ""},
+        {"httpendpoint", "M", "@HttpEndpoint(url=\"/path\", method=\"POST\")", "url, method, contentType"},
+        {"id", "FOLT", "0", ""},
+        {"identity", "F", "0", ""},
+        {"idof", "", "-", ""},
+        {"idref", "", "-", ""},
+        {"idx", "", "@Index(name=\"ix\", columnList=\"a,b\")", ""},
+        {"ignore", "FOLT", "0", ""},
+        {"immutable", "E", "", "", "MyBatis, MongoDB"},
+        {"implements", "D", "@implements(com.acme.Marked)", ""},
+        {"includejson", "", "", ""},
+        {"includenull", "D", "0", ""},
+        {"index", "E", "@Index(name=\"ix\", columnList=\"a,b\")", "name, columnList, unique"},
+        {"invariant", "E", "@invariant(total > 0, 'message')", "..."},
+        {"jdbctype", "FOL", "@jdbcType('JSON')", "", "MyBatis, MongoDB"},
+        {"join", "FOL", "@join('bigint')", "", "MyBatis, MongoDB"},
+        {"joinby", "FOL", "@joinBy(customerId)", ""},
+        {"joinfield", "FOL", "@joinField(customerId)", ""},
+        {"joinkey", "", "-", ""},
+        {"json", "FLTN", "@json(user_name)", ""},
+        {"jsondeserialize", "", "@dto:com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = X.class)", ""},
+        {"jsonignore", "FOLT", "0", ""},
+        {"jsoninclude", "", "", ""},
+        {"jsonproperty", "FT", "@jsonProperty(user_name)", ""},
+        {"jsonserialize", "", "@dto:com.fasterxml.jackson.databind.annotation.JsonSerialize(using = X.class)", ""},
+        {"jsonview", "ED", "", ""},
+        {"kind", "", "", ""},
+        {"label", "*", "", "..."},
+        {"lastmodifiedby", "FOL", "0", "", "JPA", "@jpa:org.springframework.data.annotation.LastModifiedBy"},
+        {"lastmodifieddate", "FOL", "0", "", "JPA", "@jpa:org.springframework.data.annotation.LastModifiedDate"},
+        {"len", "FTQ", "@len(30)", "min, max"},
+        {"length", "FTQ", "@length(30)", "min, max"},
+        {"lob", "F", "0", ""},
+        {"login", "F", "0", ""},
+        {"longtext", "F", "0", ""},
+        {"manytomany", "FOLTQ", "", "mappedBy"},
+        {"manytoone", "FOTQ", "", ""},
+        {"mapped", "", "@OneToMany(mappedBy=\"order\")", ""},
+        {"mappedby", "", "@OneToMany(mappedBy=\"order\")", ""},
+        {"mapping", "", "@table(name)", ""},
+        {"max", "FOT", "@max(9)", ""},
+        {"maxsize", "FLTQ", "@maxsize(9)", ""},
+        {"maxval", "FOT", "@maxval(9)", ""},
+        {"maxvalue", "FOT", "@maxvalue(9)", ""},
+        {"min", "FOT", "@min(1)", ""},
+        {"minsize", "FLTQ", "@minsize(1)", ""},
+        {"minval", "FOT", "@minval(1)", ""},
+        {"minvalue", "FOT", "@minvalue(1)", ""},
+        {"name", "", "", ""},
+        {"native", "", "query: below the method", ""},
+        {"nn", "FOLTQ", "0", ""},
+        {"noinput", "FOLT", "0", ""},
+        {"nooutput", "FOLT", "0", ""},
+        {"notaudited", "FOL", "0", "", "MongoDB"},
+        {"notblank", "FOT", "0", ""},
+        {"notnull", "FOLTQ", "0", ""},
+        {"objectref", "O", "0", ""},
+        {"ondelete", "FOL", "@onDelete(cascade)", ""},
+        {"onetomany", "FOLTQ", "", "mappedBy"},
+        {"onetoone", "FOTQ", "", "mappedBy"},
+        {"orphanremoval", "", "@cascade", ""},
+        {"owner", "E", "@owner(customerId)", ""},
+        {"pageable", "E", "", ""},
+        {"password", "FOLT", "0", ""},
+        {"patch", "", "@HttpEndpoint(url=\"/path\", method=\"PATCH\")", ""},
+        {"past", "FT", "0", ""},
+        {"pastorpresent", "FT", "0", ""},
+        {"pattern", "FTQ", "@pattern('^[0-9]+$', 'message')", "regexp, message"},
+        {"pk", "FOLT", "0", ""},
+        {"plain", "FOL", "@plain(contentText)", ""},
+        {"post", "M", "@post(\"/path\")", ""},
+        {"postmapping", "M", "@postMapping(\"/path\")", ""},
+        {"prim", "FT", "0", "", "Kotlin"},
+        {"primitive", "FT", "0", "", "Kotlin"},
+        {"proto", "D", "0", ""},
+        {"protobug", "D", "0", ""},
+        {"put", "M", "@put(\"/path\")", ""},
+        {"putmapping", "M", "@putMapping(\"/path\")", ""},
+        {"query", "", "query: below the method", ""},
+        {"readlate", "", "-", ""},
+        {"readonly", "EFOLT", "0", ""},
+        {"ref", "FTQ", "@ref(customer.name)", ""},
+        {"reference", "", "@ref(customer.name)", ""},
+        {"refresh", "", "", ""},
+        {"repository", "E", "0", ""},
+        {"required", "FOLTQ", "0", ""},
+        {"restexclude", "E", "@restExclude(update)", ""},
+        {"role", "F", "0", ""},
+        {"rolldown", "", "", ""},
+        {"rollup", "E", "", "entity, target, discriminator, value, type", "MongoDB"},
+        {"rolluptarget", "", "-", ""},
+        {"root", "E", "0", ""},
+        {"runtime", "", "", ""},
+        {"s", "FQ", "", ""},
+        {"safe", "FOL", "", ""},
+        {"schema", "E", "@schema(sales)", ""},
+        {"search", "FOQ", "", "..."},
+        {"searchable", "FDSQ", "", "entity, pageSize, pageable"},
+        {"searchbypass", "FOLQ", "0", ""},
+        {"searchflag", "FOLQ", "", ""},
+        {"searchresult", "DE", "", "entity"},
+        {"sensitive", "FOL", "0", ""},
+        {"sequence", "FOL", "", ""},
+        {"server", "P", "0", ""},
+        {"service", "ED", "", "..."},
+        {"signin", "E", "", "..."},
+        {"size", "FTQ", "@size(max=30)", "min, max"},
+        {"snapshot", "FOLT", "@snapshot(product.price)", ""},
+        {"sort", "ES", "@sort(name+)", ""},
+        {"specification", "E", "", "..."},
+        {"sqlsource", "", "-", ""},
+        {"srch", "FQ", "", ""},
+        {"stamp", "FOLT", "@stamp(SHIPPED)", ""},
+        {"statefield", "", "-", ""},
+        {"staticvalues", "", "staticValues: below the entity", ""},
+        {"table", "E", "@table(orders)", ""},
+        {"target", "", "", ""},
+        {"tbl", "", "@table(name)", ""},
+        {"template", "DS", "@template(Order)", ""},
+        {"terms", "EF", "@terms(revenue)", ""},
+        {"text", "F", "0", ""},
+        {"timeout", "P", "@timeout(connect=3000, read=15000)", "connect, read, write, response"},
+        {"transient", "FOL", "0", ""},
+        {"type", "", "", ""},
+        {"unique", "FOL", "", ""},
+        {"updatable", "FO", "@updatable(false)", "", "MongoDB F"},
+        {"url", "P", "@url(\"https://api.example.com\")", ""},
+        {"version", "", "@jpa:Version", ""},
+        {"view", "FOLT", "@view(read)", ""},
+        {"writeonly", "FOLT", "0", ""},
+        {"writeonlyshadow", "", "-", ""}
+    };
+
+    /** The words of the table, by name. */
+    private static final Map<String, String[]> ROWS = rows();
+
+    private static Map<String, String[]> rows() {
+        Map<String, String[]> out = new TreeMap<String, String[]>();
+        for (String[] row : WORDS) out.put(row[0], row);
+        return Collections.unmodifiableMap(out);
+    }
+
+    /** Every name of the table. */
+    static final Set<String> KNOWN = ROWS.keySet();
+
+    /** The row of a word, null for one the table does not have. */
+    static String[] row(String word) {
+        return ROWS.get(word.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * What is said of a word where the fifth column leaves it out - "is not read over MongoDB" - with what to write
+     * there, when the sixth has it; null where it is read.
+     *
+     * @param place the letter of the place
+     * @param over  the store and the language of the run: JPA, MyBatis or MongoDB; Java or Kotlin
+     */
+    static String missingOver(String[] row, String place, Collection<String> over) {
+        if (row.length < 5) return null;
+        for (String each : row[4].split(", ")) {
+            int at = each.indexOf(' ');
+            if (at > 0 && !each.substring(at + 1).contains(place)) continue;
+            String left = at > 0 ? each.substring(0, at) : each;
+            if (!over.contains(left)) continue;
+            return "is not read " + ("Kotlin".equals(left) ? "in " : "over ") + left
+                    + ("L".equals(place) && at > 0 ? " on a collection of entities" : "")
+                    + (row.length > 5 ? "; write " + row[5] : "");
+        }
+        return null;
+    }
 
     /**
      * What to write instead of @relation(mappedBy=...), named in place of a guess.
@@ -464,9 +520,8 @@ public final class AnnotationWords {
     }
 
     /** A line without its "--" text. */
-    private static String beforeText(String line) {
-        int comment = line.indexOf(" --");
-        if (comment < 0 && line.startsWith("--")) comment = 0;
+    static String beforeText(String line) {
+        int comment = LineText.at(line);
         return comment >= 0 ? line.substring(0, comment) : line;
     }
 
@@ -487,7 +542,7 @@ public final class AnnotationWords {
      * domain's publisher.rules or in the build's rule properties. Its rules may
      * read any word, so none is checked.
      */
-    static boolean teamRules(Map<String, Object> config) {
+    public static boolean teamRules(Map<String, Object> config) {
         Object publisher = config == null ? null : config.get("publisher");
         Object rules = publisher instanceof Map ? ((Map<?, ?>) publisher).get("rules") : null;
         if (rules != null && CLASS_NAME.matcher(String.valueOf(rules)).find()) return true;
@@ -515,17 +570,19 @@ public final class AnnotationWords {
         for (String word : written(line)) {
             String key = word.toLowerCase(Locale.ROOT);
             if (KNOWN.contains(key) || (declared != null && declared.contains(key))) continue;
-            String close = "relation".equals(key) ? relationInstead(line) : suggestion(key);
-            out.add(String.format(
-                    "[%s] %s: @%s is not an annotation ElastiCORE reads%s"
-                            + " (this is ElastiCORE %s; a word of a newer release needs that release)",
-                    domain,
-                    where,
-                    word,
-                    close == null ? "; it is ignored" : " - did you mean @" + close + "?",
-                    Version.getVersion()));
+            out.add(String.format("[%s] %s: %s", domain, where, unknown(word, line)));
         }
         return out;
+    }
+
+    /** The sentence for a word the table does not have, on a line. */
+    static String unknown(String word, String line) {
+        String key = word.toLowerCase(Locale.ROOT);
+        String close = "relation".equals(key) ? relationInstead(line) : suggestion(key);
+        return String.format(
+                "@%s is not an annotation ElastiCORE reads%s"
+                        + " (this is ElastiCORE %s; a word of a newer release needs that release)",
+                word, close == null ? "; it is ignored" : " - did you mean @" + close + "?", Version.getVersion());
     }
 
     /**
@@ -542,6 +599,8 @@ public final class AnnotationWords {
         for (String known : KNOWN) {
             // Nor with a name of one or two letters (s, nn, db): a short word near it is no evidence.
             if (known.length() <= 2 || (w.length() >= 5 && known.length() < 5)) continue;
+            // Nor with one that is no word of the DSL.
+            if (row(known)[1].isEmpty()) continue;
             if (Math.abs(known.length() - w.length()) > limit) continue;
             int d = distance(w, known);
             if (d < best) {
@@ -556,7 +615,7 @@ public final class AnnotationWords {
     }
 
     /** The optimal string alignment distance: insertions, deletions, substitutions and adjacent swaps. */
-    static int distance(String a, String b) {
+    public static int distance(String a, String b) {
         int[][] d = new int[a.length() + 1][b.length() + 1];
         for (int i = 0; i <= a.length(); i++) d[i][0] = i;
         for (int j = 0; j <= b.length(); j++) d[0][j] = j;

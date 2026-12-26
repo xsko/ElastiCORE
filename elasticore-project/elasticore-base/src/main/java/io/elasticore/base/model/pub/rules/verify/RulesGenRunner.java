@@ -775,6 +775,7 @@ public final class RulesGenRunner {
         io.elasticore.base.model.loader.DslLocations.start(basePath);
         // The text after "--" is a description in the 3.0 code; the code 2.x generates reads it as 2.x does.
         LineText.description(!v2Asked);
+        io.elasticore.base.model.loader.module.WordPlaces.forget();
         BlueprintLoader loader;
         try {
             loader = (modulePaths != null && !modulePaths.trim().isEmpty())
@@ -1217,6 +1218,7 @@ public final class RulesGenRunner {
                     // of its own again, as a run without the upgrade would.
                     io.elasticore.base.model.loader.DslLocations.start(basePath);
                     LineText.description(true);
+                    io.elasticore.base.model.loader.module.WordPlaces.forget();
                     loader = (modulePaths != null && !modulePaths.trim().isEmpty())
                             ? BlueprintLoader.loadModules(modulePaths)
                             : BlueprintLoader.load(basePath + "/src/main/resources/blueprint");
@@ -1278,6 +1280,11 @@ public final class RulesGenRunner {
         } else if (physicalNames != null && !typescript) {
             io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] naming is ignored: it names the tables of the"
                     + " 3.0 code, and this build writes the code 2.x generates");
+        }
+        // Of the 3.0 code: a build that keeps the code 2.x generates reads the words of 2.x. The client's run says none
+        // of it again.
+        if ((v3 || kotlin) && !typescript) {
+            io.elasticore.base.model.loader.module.WordPlaces.check(kotlin, runner.domainsById(allModels));
         }
         runner.shapeReferences(allModels);
         if (runner.physicalNames != null) physicalNames.settle(allModels);
@@ -2495,15 +2502,58 @@ public final class RulesGenRunner {
     private static void warnReferenceColumnUnused(ECoreModel model) {
         String setting = String.valueOf(model.getConfig("referenceColumn")).trim();
         if (!"short".equalsIgnoreCase(setting) && !"field".equalsIgnoreCase(setting)) return;
-        // Only a JPA domain has join columns to name.
-        if (!java.util.Arrays.asList(
-                        String.valueOf(model.getConfig("mode", "jpa")).split("\\s*,\\s*"))
-                .contains("jpa")) return;
+        // A document has no column to name.
+        if (RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) == RulesConfig.Persistence.MONGO) return;
         io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
                 "[%s] referenceColumn: %s is read by architecture = 'ddd' and 'hexagonal' only - the selected rules"
-                        + " keep each @ManyToOne on JPA's default join column, the field and the key's column"
+                        + " keep each @ManyToOne on the default join column, the field and the key's column"
                         + " (customer_customer_id for customer: Customer), in the entity, the DDL and the Ossie export alike.",
                 model.getInternalDomainName(), setting));
+    }
+
+    /**
+     * The settings of env.yml the 2.x generator reads and the 3.0 code does not - each with a value that would change
+     * something there, so that one left at its default says nothing.
+     */
+    private java.util.List<String> unreadSettings(ECoreModel model) {
+        java.util.List<String> out = new ArrayList<String>();
+        String read = "[" + model.getInternalDomainName() + "] %s is read by the 2.x generator alone%s";
+        String instead = ": write @expose or @service on what is to be served";
+        if ("false".equals(String.valueOf(model.getConfig("defaultGeneration.api")).trim())) {
+            out.add(String.format(read, "defaultGeneration.api: false", instead));
+        }
+        if ("false".equals(String.valueOf(model.getConfig("defaultGeneration.service")).trim())) {
+            out.add(String.format(read, "defaultGeneration.service: false", instead));
+        }
+        Object templates = model.getConfigMap() == null ? null : model.getConfigMap().get("template");
+        if (templates instanceof java.util.Map && !((java.util.Map<?, ?>) templates).isEmpty()) {
+            out.add(String.format(
+                    read,
+                    "template: " + ((java.util.Map<?, ?>) templates).keySet(),
+                    ": the 3.0 code takes rule sets (publisher.rules)"));
+        }
+        if (!kotlin && "true".equals(String.valueOf(model.getConfig("testCode", "false")).trim())) {
+            out.add("[" + model.getInternalDomainName() + "] testCode: true writes no test for the 3.0 Java code; write"
+                    + " contract for the tests of the API");
+        }
+        if ("true".equals(String.valueOf(model.getConfig("outbox", "false")).trim()) && !composesDomainModel()) {
+            out.add("[" + model.getInternalDomainName() + "] outbox: true is read by architecture = 'ddd' and 'hexagonal' only");
+        }
+        return out;
+    }
+
+    /** The domains whose rules - by the architecture, or by a selection of their own - hold another root by its id. */
+    private java.util.Set<String> domainsById(List<ECoreModel> models) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        ECoreModel saved = currentModel;
+        for (ECoreModel model : models) {
+            currentModel = model;
+            if (model != null && shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) {
+                out.add(model.getInternalDomainName());
+            }
+        }
+        currentModel = saved;
+        return out;
     }
 
     private void shapeReferences(List<ECoreModel> models) {
@@ -2747,6 +2797,17 @@ public final class RulesGenRunner {
 
             generateDtos(domainDirName, model, specs);
             if (!typescript) warnUnenforced(model);
+            if (!typescript && (v3 || kotlin)) {
+                for (String unread : unreadSettings(model)) {
+                    io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", unread);
+                }
+            }
+            // A rule set of the domain model added to a layered bundle reads what it is for.
+            if (!typescript && (v3 || kotlin) && !composesDomainModel()) {
+                for (String unread : LayeredWords.unread(model, persistence() == RulesConfig.Persistence.JPA)) {
+                    io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", unread);
+                }
+            }
             if (!typescript) warnFlagsWithoutSearch(model, specs);
             // env.yml config: maxPageSize bounds the 3.0 code's search DTOs, a domain of no entity's too: a value that
             // is no number is said once - here, as a domain of no entity never gets past generateSupportTypes' early

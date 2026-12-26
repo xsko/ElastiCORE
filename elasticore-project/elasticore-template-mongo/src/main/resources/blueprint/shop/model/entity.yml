@@ -50,7 +50,7 @@ entity:
       amount: long! @search(between)
       total: decimal(12.2)
       orderedAt: datetime @search(between)
-      customer: Customer! @ManyToOne @search(eq)
+      customer: Customer! @ManyToOne
       product: Product @ManyToOne @searchFlag(noProduct, isNull)   # the reference stored in the document
       memo: string(200) @search(like)
       deliveredAt: datetime @searchFlag(deliveredAtEmpty, isNull)

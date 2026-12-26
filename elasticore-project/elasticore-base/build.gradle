@@ -197,4 +197,8 @@ test {
                     + ' it, set elasticoreUpgradeFromVersion in gradle.properties to it (RELEASING.md, step 7).')
         }
     }
+
+    // SilentWords generates every word of the DSL: in the six modes that differ most, in four (-PwordModes=4), or in
+    // all 18 (-PwordModes=all).
+    systemProperty 'elasticore.test.wordModes', rootProject.findProperty('wordModes') ?: '6'
 }

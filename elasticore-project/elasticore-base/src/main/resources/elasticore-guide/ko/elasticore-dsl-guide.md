@@ -72,6 +72,17 @@ DSL 이 잘못되면 생성기가 **한 문장으로** 무엇이 틀렸고 어�
 (`... names SHIPED, which OrderStatus does not have (it has PLACED, SHIPPED, CANCELLED)`). 사람이든 AI 든 그 문장을
 보고 바로 고칩니다.
 
+**콜론 앞의 이름도 아무도 읽지 않으면 알려 줍니다** (3.0 코드 `elcore3`, `elcoreValidate -Pstrict` 는 실패, 3.1.0-rc6 부터):
+섹션(`entitys:`), 선언이나 메서드의 키(`fields:` 를 `field:` 로), `env.yml` 의 설정(`maxPagesize:`). 하나마다 DSL 경고가 나오고,
+경고에는 파일과 줄, 가장 가까운 이름이 들어 있습니다.
+
+```
+src/main/resources/blueprint/shop/model/order.yml:4: [shop] Order: field: is no key of a declaration of entity: - did you mean fields:?; it is ignored
+```
+
+직접 지은 이름은 검사하지 않습니다: 엔티티, 필드, 명령, `annotations:` 아래의 이름, 그리고 앵커(`&name`)를 두려고 `x-` 나 점으로 시작하게 쓴
+섹션. 자체 규칙 세트를 더한 프로젝트는 어떤 설정이든 읽을 수 있으므로 설정도 검사하지 않습니다.
+
 - 파일 위치: `src/main/resources/blueprint/{domain}/`
 - 파일 확장자: `.yml`
 - 파일 구성: 모델 타입별 분리 권장 (entity.yml, dto.yml 등)
@@ -260,7 +271,6 @@ enumeration:
 | `@embeddable` | JPA Embeddable 타입 |
 | `@table(name)` | 테이블명 직접 지정 |
 | `@schema(name)` | DB 스키마 지정. `@Table(schema="name")` 생성. Since: 2.1.260409 |
-| `@java(fullClass)` | 생성될 Java 클래스 FQCN 지정 |
 | `@Index(name="idx", columnList="col1,col2")` | 테이블 인덱스 정의 |
 
 #### DDD 룰셋의 meta 어노테이션
@@ -289,7 +299,6 @@ YAML 이 다르게 읽기 때문입니다. 자세한 이유는 annotation guide 
 | `@id` | 기본키 |
 | `@sequence` | 자동 증가 시퀀스 |
 | `@genid` | 사용자 정의 ID 생성기 |
-| `@GeneratedValue` | JPA 자동 생성값 |
 | `@length(n)` | 문자열 최대 길이 |
 | `@default(value)` | 기본값 |
 | `@search(like\|eq\|between\|in)` | 검색 조건 (annotation-guide 참조). `@searchFlag(<이름>, isNull)` 은 예/아니오 검색 속성 `<이름>: Boolean` 을 더함 - `isNotNull`, `isTrue`, `isFalse`, `isEmpty`, `isNotEmpty` 도 (v3 번들, annotation-guide 3.4.2. `@search(isnull)` 은 폐기 예정). `words:a, b.c` (콜론 뒤 공백 없이) - 여러 필드를 찾는 검색창 하나 (annotation-guide 4.2.2) |
@@ -833,7 +842,7 @@ metrics:
   shippedOrders:   count(PurchaseOrder) where status = SHIPPED -- 배송된 주문 수
   customerCount:   count(Customer) where role = USER -- 고객 수 (관리자 제외)
   ordersPerCustomer: orderCount / customerCount -- 고객 1명당 주문 수 (두 엔티티)
-  liveOrders:      count(PurchaseOrder) where status in (PLACED, SHIPPED) -- 적은 상태의 주문 수: 나중에 추가된 상태는 적기 전까지 세지 않음
+  liveOrders:      count(PurchaseOrder) where status in (PLACED, SHIPPED) -- 적은 상태의 주문 수 (나중에 추가된 상태는 적기 전까지 세지 않음)
   otherOrders:     count(PurchaseOrder) where status not in (CANCELLED) -- 그 밖의 상태인 주문 수
   finishedOrders:  count(PurchaseOrder) where status = SHIPPED or status = CANCELLED -- 끝난 주문 수
   bigFinished:     count(PurchaseOrder) where (status = SHIPPED or status = CANCELLED) and total > 100 -- 100 을 넘는 끝난 주문 수
@@ -1275,12 +1284,14 @@ Transaction Port는 외부 시스템 연동을 위한 인터페이스 정의입�
 ```yaml
 port:
   ServiceName:
-    methodName:
-      "@": "@native @pageable"
-      param1: type
-      "->": ReturnType
-      "--": |
-        SQL or URL definition
+    meta: dbms                  # 또는 http @url("https://..."), proto
+    methods:
+      methodName:
+        params:
+          param1: type
+        return: ReturnType
+        query: |                # dbms. http 포트의 메서드는 meta: method @get("/path")
+          SELECT ...
 ```
 
 ### 포트 타입

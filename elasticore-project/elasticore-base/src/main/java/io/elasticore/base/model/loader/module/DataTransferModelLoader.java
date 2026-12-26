@@ -116,7 +116,7 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
         if(meta!=null) {
             String text = LineText.text(meta);
             meta = LineText.annotations(meta);
-            if( (meta.indexOf("@dto")>=0  || meta.indexOf("@pageable")>=0  || meta.indexOf("@searchable")>=0 )
+            if( (saysDto(meta)  || meta.indexOf("@pageable")>=0  || meta.indexOf("@searchable")>=0 )
                 && !meta.contains("@expose") && !meta.contains("@service") )
                 return;
 
@@ -131,7 +131,7 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
                     annotations.append("@service");
                 }
 
-                if (!meta.contains("@dto")) {
+                if (!saysDto(meta)) {
                     annotations.append(" @dto");
                 }
                 if (!meta.contains("@searchable")) {
@@ -168,6 +168,12 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
                 entityMap.put("meta", meta + text);
             }
         }
+    }
+
+    /** Whether a meta line has @dto - not a native annotation, @dto:com.acme.Marked, which took the entity's DTO away. */
+    private static boolean saysDto(String meta) {
+        String line = io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes() ? meta.replace("@dto:", "") : meta;
+        return line.contains("@dto");
     }
 
     /** The brackets of @expose(...), quotes and all: methods="a,b" has no bracket of its own. */

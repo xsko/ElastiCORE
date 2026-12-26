@@ -5,6 +5,14 @@ A section marked **Works in:** works only there; **Not in:** says what happens e
 
 A word after `@` on a field or `meta:` line that ElastiCORE does not read is a DSL warning in the 3.0 code (`elcore3`; `elcoreValidate -Pstrict` fails on it) that names the field and the annotation most likely meant (`[petstore] Category.description: @requird is not an annotation ElastiCORE reads - did you mean @required?`) - except a name with `:` or `.` (`@jpa:Version`, `@dto:...Mask(...)`), a name env.yml `annotations:` declares, and every word of a project that adds rule sets of its own (its own markers). An annotation whose `(` is not closed is a DSL warning too - its arguments are not read (`[shop] Product.name: @length( is not closed - its arguments are not read`); a bracket inside a quoted value (`@pattern("^(A|B)$")`) is not. Both start with the file and the line (`src/main/resources/blueprint/petstore/model.yml:12: [petstore] ...`), and the one for a word that is not read ends with the version that did not read it (`this is ElastiCORE 3.1.0; a word of a newer release needs that release`) (3.1).
 
+A word that is read, but not where it stands, is said as well (3.0 code, since 3.1.0-rc6), once for a declaration and a cause:
+- at another place: `[shop] Order.memo: @expose is read on the meta line of an entity ..., not on a value of an entity`;
+- without the value it needs, or with one it does not take: `@min says nothing without a value, as in @min(1)`, `@length does not take minimum=; it takes min, max`;
+- over a store or in an architecture that does not read it: `@columnDef is not read over MyBatis`, `@event is read by architecture = 'ddd' and 'hexagonal' only`;
+- a name for your own annotation nothing writes: `@env:stringaray names no annotation of env.yml`, `@acme:Marked is written nowhere`; and a word of 2.x: `@tbl is not read by the 3.0 code; write @table(name)`.
+
+A line of a DTO that repeats what the entity's field has is not said: the entity's does it. Nor is a word whose effect is there without it, as `@ManyToOne` on a relation.
+
 ## 1. Entity Meta Annotations
 
 Annotations used in the entity declaration (`meta:`). They can be combined.
@@ -340,7 +348,7 @@ GraphQL, the export and a port that sends the value have the same fields. A requ
 of no row is a 404 (`reference.Store.home.clerk`), and one that is not whole a 400. For more in the answer, put the reference
 on the entity that holds the value object. A key that no answer shows stops the build; one that is a relation itself is a DSL warning.
 
-### @table(name) / @tbl(name)
+### @table(name) (2.x also: @tbl(name))
 Sets the table name explicitly. If not set, the entity name is converted to snake_case.
 ```yaml
 UserProfile:
@@ -371,7 +379,7 @@ tableSchema: schema_a
 
 Priority: entity `@schema` > env.yml `tableSchema`
 
-### @Index(name, columnList, unique)  / @idx
+### @Index(name, columnList, unique) (2.x also: @idx)
 Defines a database index. Generates `@Table(indexes=...)`.
 ```yaml
 Message:
@@ -1175,6 +1183,8 @@ dropped too (`jpa-write-guard`). They still go out in the response. To also mark
 createdBy: string(20) @jpa:org.springframework.data.annotation.CreatedBy @readonly
 ```
 
+Over MyBatis and MongoDB `@createdDate`, `@createdBy`, `@lastModifiedDate` and `@lastModifiedBy` do the same. Over JPA they are not read: a DSL warning.
+
 ### 2.9 Others
 
 ```yaml
@@ -1206,6 +1216,24 @@ columns are: a BI or AI tool that writes its queries from the model is not offer
   (it has no column of its own - mark the fields of the other entity).
 - It only matters with the `ossie-export` rule set (rule guide "Apache Ossie semantic model export"); 2.x code
   (`output = 'v2'`) with `ossie-export` honours it the same way.
+
+### 2.10 Small words, and other spellings
+
+| Word | What it does | Read by |
+|---|---|---|
+| `customer: Customer @fetch(EAGER)` | the relation is loaded with its row (`fetch = FetchType.EAGER`); a collection too, in layered | JPA |
+| `customer: Customer @joinField(customerId)` | the same as `@joinBy(customerId)` (2.5) | JPA, MyBatis |
+| `body: string @lob` | a text without a longest length (`SqlTypes.LONG32VARCHAR`) | JPA, MyBatis |
+| `meta: entity @DynamicInsert` | an insert names only the columns that have a value (Hibernate) | JPA |
+| `meta: dto @template(Order) @implements(java.lang.Cloneable)` | the DTO's class implements the interface | every store |
+| `meta: dto @template(Order) @includeNull` | a field without a value goes out as `null`; without it, it is left out | every store |
+
+Other spellings, which do the same as the word: `@pk` (`@id`), `@minval` `@minvalue` (`@min`), `@maxval` `@maxvalue` (`@max`), `@longtext` (`@text`),
+`@prim` (`@primitive`), `@dtotype` (`@dtype`), `@ignore` (`@jsonIgnore`), `@comment` and `@description` (`@desc`); of a port `@authorization` (`@auth`),
+`@getMapping`, `@postMapping`, `@putMapping`, `@deleteMapping` (`@get`, `@post`, `@put`, `@delete`).
+
+A word is written once on a line: of a second one only the first is read, a DSL warning (3.0 code, since 3.1.0-rc6). `@Index`, `@invariant`, `@searchFlag` and
+`@label(en=...)` may be written again.
 
 ---
 
@@ -1477,6 +1505,7 @@ Calls:
 - **2.x:** the 2.x generator and the 2.x-compatible output (`output = 'v2'`) leave the flag out and say so with a DSL warning - generate with `elcore3` (v3).
 
 ### 3.5 List field + eq = Join generation
+> **Works in:** 2.x generator, 2.x-compatible output (output = 'v2') · **Not in:** v3, Kotlin (a DSL warning; search a member with `@search(words:drivers.name)`)
 
 When you apply `@search(eq)` to a `List<Entity>` type field:
 - The SearchDTO gets a `fieldNameItem` field (the list element type)
@@ -1527,7 +1556,7 @@ A part a value object inherits is reached as its own is (`@ref(home.auto)`). Sin
 ```yaml
 entity:
   RentCompany:
-    "@": "@expose @pageable @audited"
+    meta: entity @expose @pageable @audited
     fields:
       comId: string @id @search(eq)
       comName: string @search(like) @length(100)
@@ -1547,7 +1576,7 @@ Generated SearchDTO fields:
 - `registDateFrom: LocalDate`, `registDateTo: LocalDate` (between)
 - `closeDateFrom`, `closeDateTo: LocalDate` (`@expose` gives a date `between`, 3.3) and `closeDateEmpty: Boolean` (@searchFlag - `true` in business, `false` closed, omitted all. v3 bundles only)
 - `score: Integer` (>=)
-- `driversItem: RentDriver` (Join eq)
+- `driversItem: RentDriver` (Join eq; 2.x only, 3.5)
 - `sortCode: String`, `pageNumber: int`, `pageSize: int` (generated automatically)
 - When the request does not send `sortCode`, the order is set by `@sort` on the entity (or the search DTO) (below)
 - `sortCode` names only properties the search's response shows; any other is 400 `no-such-property` (4.2 "What a search may sort by", v3)
@@ -1717,10 +1746,10 @@ The search DTO does not have the field, so a request cannot send it. For a value
 
 ```yaml
 userName: string @json("user_name")            # @JsonProperty("user_name")
-amount: BigDecimal @jsonSerialize(using=com.example.MoneySerializer)   # not generated yet: no output writes @JsonSerialize
-optionalField: string @jsoninclude             # @JsonInclude
+amount: BigDecimal @dto:com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.example.MoneySerializer.class)
+optionalField: string @dto:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
 ```
-Aliases: `@json` = `@jsonproperty`, `@jsoninclude` = `@includejson`
+Also written `@jsonproperty`. A DTO leaves null out; `@includeNull` on its meta line shows it. `@jsonSerialize`, `@jsonDeserialize`, `@jsoninclude` and `@includejson` are read by no output of 3.0: a DSL warning.
 
 ### 4.5 Bean Validation
 
@@ -1922,9 +1951,9 @@ enumeration:
     fields:
       code: string(2)
       name: string(20)
-    values:
-      NOTICE: { code: "NT", name: "Notice" }
-      FREE: { code: "FR", name: "Free" }
+    enum:
+      NOTICE: NT, Notice
+      FREE: FR, Free
 ```
 
 ---
@@ -1944,7 +1973,7 @@ port:
       createUser:
         meta: method @post("/users")
 ```
-Supported methods: `@get`, `@post`, `@put`, `@delete`, `@patch`
+Supported methods: `@get`, `@post`, `@put`, `@delete`; PATCH is `@HttpEndpoint(url="/users/{userId}", method="PATCH")`
 
 ### DBMS Port
 ```yaml
@@ -1953,9 +1982,9 @@ port:
     meta: dbms @datasource("main")
     methods:
       findByStatus:
-        meta: method @query("SELECT b FROM Board b WHERE b.status = :status") @pageable
+        query: SELECT * FROM board WHERE status = :status
       deleteOld:
-        meta: method @native("DELETE FROM board WHERE created < :date")
+        query: DELETE FROM board WHERE created < :date
 ```
 
 ---
@@ -3251,7 +3280,7 @@ and `findById`, `countById`, `findAll` and the search have `AND t.discontinued_a
   (Hibernate 7) it works: orm.xml is then written in Hibernate's schema (`mapping-7.0`), with `<sql-delete>` and `<sql-restriction>`.
 - Taking a deleted row back (restore) is not generated. `UPDATE <table> SET <column> = NULL WHERE <key> = ?` in a declared query
   (`repository.yml`) does it.
-- A query you declare yourself (`repository.yml` `@query` or a derived finder, a dbms port, native SQL) is not changed: add `<column> IS NULL` there.
+- A query you declare yourself (`query:` in `repository.yml` or a derived finder, a dbms port, native SQL) is not changed: add `<column> IS NULL` there.
 - A unique column keeps the deleted row's value, so a new row cannot take it.
 - A composite key, a `@rollup` entity, a single-table hierarchy (`@discriminator`), `@deleted` on a subclass of an `@abstract(entity)` only and a `@deleted` inherited from a parent with a table
   of its own (other than an `@abstract(entity)` root) stop the build. Under JPA, an entity whose key the request gives needs a version (`@jpa:Version`) - otherwise the build stops.

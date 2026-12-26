@@ -1,0 +1,654 @@
+# The lines SilentWordsTest tries: a word of the DSL as it is written, at the places it is written at.
+#
+#   places | line | modes: where it changes nothing on purpose, and why
+#
+# What stands in braces is tried: the line with it, and the same line without it. @a|b(x) is two lines, one a name.
+# # is the number of the line, in the names of its own types and fields (WordForms has the models). A line with ! in
+# front changes the whole of its declaration, and has one of its own.
+#
+# A word that changes no code, or only what describes the model (semantic_model.yml, /schema/info), and that nothing
+# is said of, fails the test - unless the third column says that it is meant: "all: ...", "mybatis mongo: ...",
+# "jpa/layered: ...". "OPEN" there is a defect that is known and being fixed. A reason that is no longer true fails too.
+
+# ---- the value of a field -------------------------------------------------------------------------------------------
+FIELDS DTOS | string {@length|len|size(9)}
+FIELDS DTOS | string {@size(max=9)}
+FIELDS DTOS | string(30) {@length|size(min=2)}
+FIELDS DTOS | string(30) {@notnull|nn|required|notblank}
+FIELDS DTOS | int {@min|minval|minvalue(1)}
+FIELDS DTOS | int @min(1{, 'too small'})
+FIELDS DTOS | int {@max|maxval|maxvalue(9)}
+FIELDS DTOS | int @max(9{, 'too large'})
+FIELDS DTOS | money(10.2) {@min(1)}
+FIELDS DTOS | money(10.2) {@max(9)}
+FIELDS DTOS | string(30) {@pattern('^[a-z]+$')}
+FIELDS DTOS | string(30) @pattern('^[a-z]+$'{, 'letters'})
+FIELDS DTOS | string(30) {@pattern(regexp="^[a-z]+$")}
+FIELDS DTOS | string(30) @pattern(regexp="^[a-z]+$"{, message="letters"})
+FIELDS DTOS | date {@pattern|format(yyyyMMdd)}
+FIELDS DTOS | string(50) {@email}
+FIELDS DTOS | date {@past|future|pastorpresent|futureorpresent}
+FIELDS DTOS | string(30) {@default('abc')}
+FIELDS DTOS | int {@default(7)}
+FIELDS DTOS | boolean {@default(true)}
+FIELDS | datetime {@default(now)}
+DTOS | datetime {@default(now)}
+SEARCH_FIELD | string {@length|len|size(9)}
+SEARCH_FIELD | string(30) {@notnull|nn|required}
+SEARCH_FIELD | date {@pattern|format(yyyyMMdd)}
+SEARCH_FIELD | string(30) {@length|size(min=2)}
+SEARCH_FIELD | string(30) {@notblank}
+SEARCH_FIELD | int {@min|minval|minvalue(1)}
+SEARCH_FIELD | int {@max|maxval|maxvalue(9)}
+SEARCH_FIELD | string(30) {@pattern('^[a-z]+$')}
+SEARCH_FIELD | string(50) {@email}
+SEARCH_FIELD | date {@past|future|pastorpresent|futureorpresent}
+SEARCH_FIELD | string(30) {@default('abc')}
+
+# ---- the column ----------------------------------------------------------------------------------------------------
+FIELDS | string(30) {@updatable(false)}
+FIELDS | string(30) {@unique}
+FIELDS | string(30) {@column|col|db(ox_#)}
+FIELDS | string(30) {@column|col|db(name=ox_#)}
+FIELDS | string(30) @column|col|db(name=ox_#{, unique=true})
+FIELDS | string @column|col|db(name=ox_#{, length=9})
+FIELDS | string(30) @column|col|db(name=ox_#{, nullable=false})
+FIELDS | CommonKind {@column(ox_#)}
+FIELDS | CommonKind {@unique}
+FIELDS | money(10.2) {@column(ox_#)}
+FIELDS | string {@columnDef('varchar(77)')}
+FIELDS | string {@columnDefinition|def('varchar(77)')}
+FIELDS | string {@jdbcType('LONG32VARCHAR')}
+FIELDS | string {@text|longtext|lob} | mongo: a text of a document has no longest length
+FIELDS | string(30) {@transient}
+FIELDS | string(30) {@formula("1")}
+FIELDS | !long {@sequence}
+FIELDS | !string(30) {@genid}
+FIELDS | !string(30) {@discriminator|discrim}
+FIELDS | !boolean {@deleted}
+FIELDS | !timestamp {@deleted}
+FIELDS | !string(30) {@createdby|lastmodifiedby}
+FIELDS | !datetime {@createddate|lastmodifieddate}
+FIELDS | !long {@version}
+DTOS SEARCH_FIELD | string(30) {@updatable(false)}
+DTOS SEARCH_FIELD | string(30) {@unique}
+DTOS SEARCH_FIELD | string(30) {@column|col|db(ox_#)}
+DTOS SEARCH_FIELD | string {@columnDef('varchar(77)')}
+DTOS SEARCH_FIELD | string {@jdbcType('LONG32VARCHAR')}
+DTOS SEARCH_FIELD | string(30) {@transient}
+DTOS SEARCH_FIELD | string(30) {@formula("1")}
+DTOS SEARCH_FIELD | !timestamp {@deleted}
+
+# ---- what describes it ---------------------------------------------------------------------------------------------
+FIELDS DTOS SEARCH_FIELD | string {@comment|desc|description|label(Words)}
+FIELDS DTOS SEARCH_FIELD | string {@label(en=Words)}
+FIELDS DTOS SEARCH_FIELD | string {@example(A1)}
+FIELDS | string(30) {@terms(word)} | all: the business's words, for the semantic model
+FIELDS | string(30) {@sensitive} | all: leaves the column out of the semantic model
+FIELDS | string(30) {@fk|foreignkey(Common)} | all: what the column refers to: schema.yml and the check of the model have it
+FIELDS | string(30) {@fk(Common.idc)} | all: what the column refers to: schema.yml and the check of the model have it
+DTOS SEARCH_FIELD | string(30) {@terms(word)}
+DTOS SEARCH_FIELD | string(30) {@sensitive}
+DTOS SEARCH_FIELD | string(30) {@fk(Common)}
+FIELDS | string(30) {@kind(x)}
+FIELDS | string(30) {@function.get("getOther")}
+FIELDS | string(30) {@function.set("setOther")}
+
+# ---- who sees and writes it ----------------------------------------------------------------------------------------
+FIELDS DTOS SEARCH_FIELD | string(30) {@access(admin)}
+FIELDS DTOS SEARCH_FIELD | !string(100) {@password}
+FIELDS DTOS SEARCH_FIELD | string(30) {@readonly|noinput}
+FIELDS DTOS SEARCH_FIELD | string(30) {@writeonly|nooutput}
+FIELDS DTOS SEARCH_FIELD | string(30) {@encrypt}
+FIELDS DTOS SEARCH_FIELD | string(30) {@behavior}
+FIELD | string(30) {@editable} | layered: layered guards no field: any may be updated
+INHERITED VALUE VALUE_INHERITED MEMBER | string(30) {@editable} | all: only a root's own fields are guarded: the others are open without it
+DTOS SEARCH_FIELD | string(30) {@editable}
+FIELDS | string(30) {@forceupdate}
+DTOS SEARCH_FIELD | string(30) {@forceupdate}
+FIELDS DTOS SEARCH_FIELD | int {@primitive|prim}
+FIELDS DTOS SEARCH_FIELD | string(30) {@json|jsonproperty(other#)}
+FIELDS DTOS SEARCH_FIELD | string(30) {@jsonignore|ignore}
+FIELDS DTOS SEARCH_FIELD | string(30) {@jsoninclude|includejson(NON_EMPTY)}
+FIELDS DTOS SEARCH_FIELD | string(30) {@jsonserialize|jsondeserialize(using=com.x.Y)}
+FIELDS DTOS | string(30) {@view(r)} | all: nothing turns the views on: said of the DTO, once for all of its fields
+SEARCH_FIELD | string(30) {@view(r)}
+FIELDS DTOS SEARCH_FIELD | int {@dtype|dtotype|dto(Long)}
+FIELDS | text {@html}
+FIELDS | html {@safe(relaxed)}
+FIELD_ALONE | html {@plain(text#)}
+DTOS SEARCH_FIELD | text {@html}
+DTOS SEARCH_FIELD | html {@safe(relaxed)}
+VIEWED | string(30) {@view(r)}
+VIEWED | Q# {@view(r)}
+VIEWED | List<L#> @OneToMany(mappedBy="head#") {@view(r)}
+VIEWED | List<L#> @OneToMany(mappedBy="head#") @dtype(List<L#DTO>) {@view(r)}
+
+# ---- a name written through to the code, and one env.yml declares ---------------------------------------------------
+META | entity @root @expose(20) {@jpa:com.acme.Marked}
+META_ABSTRACT | entity @abstract {@jpa:com.acme.Marked}
+META_VALUE | entity @embeddable {@jpa:com.acme.Marked}
+META_MEMBER | entity {@jpa:com.acme.Marked}
+META_DTO | dto @template(P#) {@jpa:com.acme.Marked}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@jpa:com.acme.Marked}
+META_RESULT | dto @searchResult(entity=P#) {@jpa:com.acme.Marked}
+META_ENUM | enum {@jpa:com.acme.Marked}
+META_HTTP | http @url("http://a") {@jpa:com.acme.Marked}
+META_HTTP_METHOD | method @get("/a") {@jpa:com.acme.Marked}
+META_DBMS | dbms {@jpa:com.acme.Marked}
+META_DBMS_METHOD | method {@jpa:com.acme.Marked}
+META_PROTO | proto {@jpa:com.acme.Marked}
+META_PROTO_METHOD | method {@jpa:com.acme.Marked}
+META_REPOSITORY | repository {@jpa:com.acme.Marked}
+FIELDS DTOS SEARCH_FIELD | string(30) {@jpa:com.acme.Marked}
+KEY | long @id {@jpa:com.acme.Marked}
+TO_ONE | Q# {@jpa:com.acme.Marked}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@jpa:com.acme.Marked}
+ENUM_FIELD | string(1) {@jpa:com.acme.Marked}
+COMMAND_FIELD | string {@jpa:com.acme.Marked}
+PORT_PARAMETER | string {@jpa:com.acme.Marked}
+META | entity @root @expose(20) {@dto:com.acme.Marked}
+META_ABSTRACT | entity @abstract {@dto:com.acme.Marked}
+META_VALUE | entity @embeddable {@dto:com.acme.Marked}
+META_MEMBER | entity {@dto:com.acme.Marked}
+META_DTO | dto @template(P#) {@dto:com.acme.Marked}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@dto:com.acme.Marked}
+META_RESULT | dto @searchResult(entity=P#) {@dto:com.acme.Marked}
+META_ENUM | enum {@dto:com.acme.Marked}
+META_HTTP | http @url("http://a") {@dto:com.acme.Marked}
+META_HTTP_METHOD | method @get("/a") {@dto:com.acme.Marked}
+META_DBMS | dbms {@dto:com.acme.Marked}
+META_DBMS_METHOD | method {@dto:com.acme.Marked}
+META_PROTO | proto {@dto:com.acme.Marked}
+META_PROTO_METHOD | method {@dto:com.acme.Marked}
+META_REPOSITORY | repository {@dto:com.acme.Marked}
+FIELDS DTOS SEARCH_FIELD | string(30) {@dto:com.acme.Marked}
+KEY | long @id {@dto:com.acme.Marked}
+TO_ONE | Q# {@dto:com.acme.Marked}
+TO_ONE | Q# @dtype(Q#DTO) {@dto:com.acme.Marked}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") @dtype(List<L#DTO>) {@dto:com.acme.Marked}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@dto:com.acme.Marked}
+ENUM_FIELD | string(1) {@dto:com.acme.Marked}
+COMMAND_FIELD | string {@dto:com.acme.Marked}
+PORT_PARAMETER | string {@dto:com.acme.Marked}
+META | entity @root @expose(20) {@env:shout}
+META_ABSTRACT | entity @abstract {@env:shout}
+META_VALUE | entity @embeddable {@env:shout}
+META_MEMBER | entity {@env:shout}
+META_DTO | dto @template(P#) {@env:shout}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@env:shout}
+META_RESULT | dto @searchResult(entity=P#) {@env:shout}
+META_ENUM | enum {@env:shout}
+META_HTTP | http @url("http://a") {@env:shout}
+META_HTTP_METHOD | method @get("/a") {@env:shout}
+META_DBMS | dbms {@env:shout}
+META_DBMS_METHOD | method {@env:shout}
+META_PROTO | proto {@env:shout}
+META_PROTO_METHOD | method {@env:shout}
+META_REPOSITORY | repository {@env:shout}
+FIELDS DTOS SEARCH_FIELD | string(30) {@env:shout}
+KEY | long @id {@env:shout}
+TO_ONE | Q# {@env:shout}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@env:shout}
+ENUM_FIELD | string(1) {@env:shout}
+COMMAND_FIELD | string {@env:shout}
+PORT_PARAMETER | string {@env:shout}
+META | entity @root @expose(20) {@env:keep}
+META_ABSTRACT | entity @abstract {@env:keep}
+META_VALUE | entity @embeddable {@env:keep}
+META_MEMBER | entity {@env:keep}
+META_DTO | dto @template(P#) {@env:keep}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@env:keep}
+META_RESULT | dto @searchResult(entity=P#) {@env:keep}
+META_ENUM | enum {@env:keep}
+META_HTTP | http @url("http://a") {@env:keep}
+META_HTTP_METHOD | method @get("/a") {@env:keep}
+META_DBMS | dbms {@env:keep}
+META_DBMS_METHOD | method {@env:keep}
+META_PROTO | proto {@env:keep}
+META_PROTO_METHOD | method {@env:keep}
+META_REPOSITORY | repository {@env:keep}
+FIELDS DTOS SEARCH_FIELD | string(30) {@env:keep}
+KEY | long @id {@env:keep}
+TO_ONE | Q# {@env:keep}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@env:keep}
+ENUM_FIELD | string(1) {@env:keep}
+COMMAND_FIELD | string {@env:keep}
+PORT_PARAMETER | string {@env:keep}
+FIELDS | string(30) {@entity:com.acme.Marked}
+META | entity @root @expose(20) {@entity:com.acme.Marked}
+FIELDS DTOS SEARCH_FIELD | string(30) {@shout}
+FIELDS DTOS SEARCH_FIELD | string(30) {@env:shoot}
+FIELDS DTOS SEARCH_FIELD | string(30) {@acme:Marked}
+FIELDS DTOS SEARCH_FIELD | string(30) {@com.acme.Marked}
+FIELDS | string(30) {@embedded.prefix(ab)}
+META | entity @root @expose(20) {@acme:Marked}
+META | entity @root @expose(20) {@com.acme.Marked}
+META_DTO | dto @template(P#) {@acme:Marked}
+
+# ---- the search ----------------------------------------------------------------------------------------------------
+FIELDS SEARCH_FIELD | string(30) {@search|s|srch|filter|searchable(like)}
+FIELDS SEARCH_FIELD | int {@search(>)}
+FIELDS SEARCH_FIELD | string(30) {@searchFlag(no#, isNull)}
+FIELDS SEARCH_FIELD | boolean {@searchFlag(is#, isTrue)}
+FIELD INHERITED VALUE MEMBER SEARCH_FIELD | string(30) {@searchBypass}
+VALUE_INHERITED | string(30) {@searchBypass} | all: what a value inherits is no condition of its search without it
+DTOS | string(30) {@search(like)}
+DTOS | string(30) {@searchFlag(no#, isNull)}
+DTOS | string(30) {@searchBypass}
+SEARCHED | string(30) {@search|s|srch|filter|searchable}
+SEARCHED | string(30) {@search(eq)}
+SEARCHED | date {@search(between)}
+SEARCHED | CommonKind {@search(in)}
+SEARCHED | Q# {@search(eq)}
+SEARCH_LIST | List<L#> {@search(eq)}
+SEARCH_LIST | List<L#> {@search(in)}
+SEARCH_ONE | Q# {@search(eq)}
+SEARCHED | List<L#> @OneToMany(mappedBy="head#") {@search(eq)}
+SEARCHED | List<L#> @OneToMany(mappedBy="head#") {@search(in)}
+
+# ---- values worked out ---------------------------------------------------------------------------------------------
+FIELDS | !int {@compute(qty# * 2)}
+DTOS SEARCH_FIELD | int {@compute(qty# * 2)}
+FIELD_ALONE | money(10.2) {@snapshot(at#.priceq#)}
+FIELD_ALONE | long {@count(Q#.idq#)}
+FIELD_ALONE | string(30) {@login} | all: without a @password it names the row, for the semantic model
+REFERRED | string(30) {@ref|reference(at#.nameq#)}
+REFERRED | long @ref(at#.idq#) {@forceupdate}
+STATES | timestamp {@stamp(TWO)}
+AUDITED | string(30) {@notaudited}
+AUDITED | Q# {@notaudited}
+SIGN_IN | string(30) @access(admin) {@role}
+SIGN_IN | string(30) {@login}
+
+# ---- the key -------------------------------------------------------------------------------------------------------
+KEY | string(30) {@id|pk}
+KEY | long @id {@sequence}
+KEY | long @id {@sequence(SEQUENCE)}
+KEY | long @id {@autoincrement|identity|generated}
+KEY | string(36) @id {@genid}
+KEY | string @id {@genid}
+KEY | string @id {@genid(com.x.Ids.next)}
+KEY | string(30) @id {@column(ox_#)}
+KEY | string(30) @id {@default('a')}
+KEY | string(30) @id {@pattern('^[a-z]+$')}
+KEY | string(30) @id {@label(Words)}
+KEY | string(30) @id {@search(like)}
+KEY | string(30) @id {@searchBypass}
+KEY | string(30) @id {@columnDef('varchar(77)')}
+KEY | string(30) @id {@readonly}
+KEY | string(30) @id {@sensitive}
+KEY | string(30) @id {@length(min=2)}
+KEY | string(30) @id {@json(other#)}
+KEY | string(30) @id {@writeonly}
+KEY | string(30) @id {@encrypt}
+KEY | string(30) @id {@terms(word)} | all: the business's words, for the semantic model
+
+# ---- a relation ----------------------------------------------------------------------------------------------------
+TO_ONE | Q# {@column|col|db(ox_#)}
+TO_ONE | Q# {@column(name="ox_#")}
+TO_ONE | Q# @column(name="ox_#"{, unique=true})
+TO_ONE | Q# @column(name="ox_#"{, nullable=false})
+TO_ONE | Q# {@cascade(ALL)}
+TO_ONE | Q# @OneToOne {@cascade}
+TO_ONE | Q# @OneToOne {@cascade(ALL)}
+TO_ONE | Q# @dtype(Q#DTO) {@cascade(MERGE)}
+TO_ONE | Q# {@OneToOne}
+TO_ONE | Q# {@ManyToOne} | all: what a relation is without it
+TO_ONE | Q# @ManyToOne{(fetch=EAGER)}
+TO_ONE | Q# @ManyToOne{(optional=false)}
+TO_ONE | Q# @ManyToOne{(cascade=ALL)}
+TO_ONE | Q# @OneToOne{(cascade=ALL)}
+TO_ONE | Q# @OneToOne{(mappedBy="nameq#")}
+TO_ONE | Q# @OneToOne{(orphanRemoval=true)}
+TO_ONE | Q# {@fetch(EAGER)} | jpa/ddd jpa/hexagonal: another root is held by its id: nothing to load | mybatis mongo: nothing is loaded late: the mapper joins the row, a document holds its own
+TO_ONE | Q# @OneToOne @cascade(ALL) {@fetch(EAGER)} | jpa: what a @OneToOne is without it | mybatis mongo: nothing is loaded late: the mapper joins the row, a document holds its own
+TO_ONE | Q# @OneToOne @cascade(ALL) {@fetch(LAZY)} | mybatis mongo: nothing is loaded late: the mapper joins the row, a document holds its own
+TO_ONE | Q# {@fetchjoin} | mybatis mongo: nothing is loaded late: the mapper joins the row, a document holds its own
+TO_ONE | Q# {@notnull|nn|required}
+TO_ONE | Q# {@unique}
+TO_ONE | Q# {@updatable(false)}
+TO_ONE | Q# {@readonly|noinput}
+TO_ONE | Q# {@writeonly|nooutput}
+TO_ONE | Q# {@access(admin)}
+TO_ONE | Q# {@label(Words)}
+TO_ONE | Q# {@terms(word)}
+TO_ONE | Q# {@sensitive} | all: leaves the column out of the semantic model
+TO_ONE | Q# {@json(other#)}
+TO_ONE | Q# {@jsonignore}
+TO_ONE | Q# {@searchBypass} | all: a relation is no search condition without @search
+TO_ONE | Q# {@searchFlag(no#, isNull)}
+TO_ONE | Q# {@onDelete(cascade)}
+TO_ONE | Q# {@onDelete(restrict)}
+TO_ONE | Q# {@onDelete(setNull)}
+TO_ONE | Q# {@joinby|joinfield(name#)}
+TO_ONE | Q# {@join(name#)}
+TO_ONE | Q# {@dtype(Q#DTO)} | ddd hexagonal: the DTO made from a root carries the other root's DTO without it; one you declare does by it
+TO_ONE | Q# {@orphanRemoval}
+TO_ONE | Q# {@behavior}
+TO_ONE | Q# {@editable} | layered: layered guards no field: any may be updated
+TO_ONE | Q# {@objectref} | layered: layered holds every relation as an object
+TO_ONE | Q# {@forceupdate}
+TO_ONE | Q# {@encrypt}
+TO_MANY | List<L#> {@OneToMany(mappedBy="head#")} | mongo/layered: a collection lies in the document unless its entity has a service, with the word and without
+TO_MANY | List<L#> {@mappedby|mapped|mapping(head#)}
+TO_MANY | List<L#> {@ManyToMany}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@cascade} | ddd hexagonal: a root is saved with its members without it | mongo/layered: a row without a service lies in the document that holds it, with the word and without
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@cascade(ALL)} | ddd hexagonal: a root is saved with its members without it | mongo/layered: a row without a service lies in the document that holds it, with the word and without
+TO_MANY | List<L#> @OneToMany(mappedBy="head#"{, cascade=ALL})
+TO_MANY | List<L#> @OneToMany(mappedBy="head#"{, orphanRemoval=true})
+TO_MANY | List<L#> @OneToMany(mappedBy="head#"{, fetch=EAGER})
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@orphanRemoval}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@minsize(1)}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@maxsize(3)}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@label(Words)}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@terms(word)}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@dtype(List<L#DTO>)}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@editable} | layered: layered guards no field: any may be updated
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@behavior}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@readonly} | all: no DTO carries the rows
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@writeonly} | all: no DTO carries the rows
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@access(admin)}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@fetch(EAGER)} | mybatis mongo: nothing is loaded late: the mapper joins the row, a document holds its own
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@fetchjoin} | mybatis mongo: nothing is loaded late: the mapper joins the row, a document holds its own
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@json(other#)} | all: no DTO carries the rows
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@jsonignore} | all: no DTO carries the rows
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@notnull}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@sensitive}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@searchBypass} | all: no DTO carries the rows
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@searchFlag(no#, isEmpty)}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@forceupdate}
+TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@column(ox_#)}
+LIST | {@minsize(1)}
+LIST | @minsize(1{, 'one at least'})
+LIST | {@maxsize(3)}
+LIST | {@notnull}
+LIST | {@editable} | layered: layered guards no field: any may be updated
+LIST | {@readonly}
+LIST | {@writeonly}
+LIST | {@jsonignore}
+LIST | {@json(other#)}
+LIST | {@label(Words)}
+VALUE_FIELD | V# {@embedded} | all: what a value of an @embeddable type is without it
+VALUE_FIELD | V# {@embedded(ab)}
+VALUE_FIELD | V# @embedded {@label(Words)}
+VALUE_FIELD | V# @embedded {@notnull}
+VALUE_FIELD | V# @embedded {@readonly}
+VALUE_FIELD | V# @embedded {@writeonly}
+VALUE_FIELD | V# @embedded {@access(admin)}
+VALUE_FIELD | V# @embedded {@sensitive} | all: leaves the column out of the semantic model
+VALUE_FIELD | V# @embedded {@json(other#)}
+VALUE_FIELD | V# @embedded {@searchBypass}
+VALUE_FIELD | V# @embedded {@updatable(false)}
+
+# ---- an entity -----------------------------------------------------------------------------------------------------
+META | entity @root {@expose}
+META | entity @root @expose{(50)}
+META | entity @root @expose{(pageSize=50)}
+META | entity @root @expose{(maxPageSize=50)}
+META | entity @root @expose{(methods="read,search")}
+META | entity @root @expose{(methods="read,search,create,update,delete,export")}
+META | entity @root @expose{(schema=false)}
+META | entity @root {@service}
+META | entity @root @service{(50)}
+META | entity @root {@repository}
+META | entity @expose(20) {@root} | all: what an entity nobody holds is without it
+META | entity @root @expose(20) {@readonly}
+META | entity @root @expose(20) {@restExclude(update)}
+META | entity @root @expose(20) {@audited}
+META | entity @root @expose {@pageable(50)}
+META | entity @root @expose {@pageable(50)}
+META | entity {@abstract}
+META | entity @abstract{(entity)} @expose(20) @jpa:Inheritance(strategy = InheritanceType.TABLE_PER_CLASS)
+META | entity @root @expose(20) {@extend(T#)}
+META | entity {@embeddable}
+META | entity @root @expose(20) {@table|tbl(ot_#)}
+META | entity @root @expose(20) {@table(name=ot_#)}
+META | entity @root @expose(20) {@mapping(ot_#)}
+META | entity @root @expose(20) {@schema(ot_#)}
+META | entity @root @expose(20) {@Index|idx(name="i#", columnList="name#")}
+META | entity @root @expose(20) @Index(name="i#", columnList="name#"{, unique="true"})
+META | entity @root @expose(20) @Index(name="i#", columnList="name#") {@Index(name="j#", columnList="qty#")}
+META | entity @root @expose(20) @invariant(qty# >= 0) {@invariant(qty# <= 99)} | layered: the first is said not to be read in layered, which holds for the second
+META | entity @root @expose(20) @event(Paid) {@event(Sent)}
+META | entity @root @expose(20) @access(read=public) {@access(update=admin)}
+META | entity @root @expose(20) {@expose(30)}
+META | entity @root @expose(20) @table(ot_#) {@table(ou_#)}
+META | entity @root @service(20) {@searchResult}
+FIELD | string(30) @searchFlag(no#, isNull) {@searchFlag(yes#, isNotNull)}
+FIELD | string(30) @length(min=2) {@length(max=9)}
+FIELD | string(30) @pattern('^[a-z]+$') {@pattern('^.b.$')}
+FIELD | string(30) @jpa:com.x.A#(1) {@jpa:com.x.B#(2)}
+FIELD | string(30) @jpa:com.x.A#(1) {@jpa:com.x.A#(2)} | mybatis mongo: the first is said not to be written, which holds for the second
+FIELD | string(30) @search(eq) {@search(like)}
+FIELD | string(30) @label(Word) {@label(Other)}
+FIELD | string(30) @column(oa_#) {@column(ob_#)}
+FIELD | string(30) @default(a) {@default(b)}
+FIELD | string(30) @label(Word) {@label(en=Other)}
+DTO_FIELD | string(30) @pattern('^[a-z]+$') {@pattern('^.b.$')}
+META_DTO | dto @template(P#) {@template(P#)}
+META_HTTP_METHOD | method @get("/a") {@get("/b")}
+META | entity @root @expose(20) {@terms(word)} | all: the business's words, for the semantic model
+META | entity @root @expose(20) {@label|desc|description(Words)}
+META | entity @root @expose(20) {@label(en=Words)}
+META | entity @root @expose(20) {@comment(Words)} | all: a description, and @label or the text after -- is the one shown
+META | entity @root @expose(20) {@sort(name#-)}
+META | entity @root @expose(20) {@owner(name#)}
+META | entity @root @expose(20) @owner(name#) {@access(read=owner)}
+META | entity @root @expose(20) {@owner(name#)}
+META | entity @root @expose(20) {@access(read=public, *=admin)}
+META | entity @root @expose(20) {@event(Paid)}
+META | entity @root @expose(20) {@invariant(qty# >= 0)}
+META | entity @root @expose(20) @invariant(qty# >= 0{, 'never below'}) | layered: layered checks no @invariant, and says so of the line
+META | entity @root @expose(20) {@factory(make)}
+META | entity @root @expose(20) {@behavior} | all: a root is split for its behaviour without it; layered splits none
+META | entity @root @expose(20) {@editable} | layered: layered guards no field: any may be updated
+META | entity @root @expose(20) {@immutable}
+META | entity @root @expose(20) {@immutable(ov_#)}
+META | entity @root @expose(20) {@DynamicUpdate} | all: what an entity has without it
+META | entity @root @expose(20) {@DynamicUpdate(false)}
+META | entity @root @expose(20) {@DynamicInsert}
+META | entity @root @expose(20) {@implements(java.lang.Cloneable)}
+META | entity @root @expose(20) {@jsoninclude|includejson(NON_EMPTY)}
+META | entity @root @expose(20) {@includenull}
+META | entity @root @expose(20) {@discriminator|discrim(kind)}
+META | entity @root @expose(20) {@disable|deferred}
+META | entity @root @expose(20) {@searchBypass}
+META | entity @root @expose(20) {@specification(qty# > 1)}
+META | entity @root @expose(20) {@signin}
+META | entity @root {@dto}
+META | entity @root {@searchable}
+META | entity @root {@searchResult}
+META | entity @root @expose(20) {@searchResult}
+META | entity @root @expose(20) {@api}
+META | entity @root @expose(20) {@autogen}
+META | entity @expose(20) {@aggregate} | all: what an entity nobody holds is without it
+META | entity @root @expose(20) {@rollup}
+META | entity @root @expose(20) {@rolldown}
+META_MEMBER | entity {@aggregate(P#)} | all: whose member it is without it: one root holds it
+META_MEMBER | entity {@table(ot_#)}
+META_MEMBER | entity {@dto}
+META_VALUE | entity @embeddable {@dto}
+META_VALUE | entity @embeddable {@label(Words)} | all: a description, and nothing there shows one
+META_VALUE | entity @embeddable {@table(ot_#)}
+META_ABSTRACT | entity @abstract {@label(Words)} | all: a description, and nothing there shows one
+META_ABSTRACT | entity @abstract {@audited}
+META_ABSTRACT | entity @abstract {@table(ot_#)}
+META_ABSTRACT | entity @abstract {@owner(name#)}
+META_ABSTRACT | entity @abstract {@implements(java.lang.Cloneable)}
+META_VIEWED | entity @root @expose(20) {@jsonview}
+META_VIEWED | entity @root @expose(20) {@jsonview(auto)}
+META_VIEWED | entity @root @expose(20) {@jsonview(false)} | all: the views are off without it
+ROLLUP | entity @extend(T#) {@rollup}
+ROLLUP | entity @extend(T#) @rollup{(discriminator=XY)} | mongo: MongoDB reads no @rollup, and says so of the word
+ROLLUP | entity @extend(T#) @rollup{(value=XY)} | mongo: MongoDB reads no @rollup, and says so of the word
+ROLLUP | entity @extend(T#) @rollup{(type=XY)} | mongo: MongoDB reads no @rollup, and says so of the word
+ROLLUP | entity {@rollup(entity=T#)}
+ROLLUP | entity {@rollup(target=T#)}
+ROLLUP | entity @extend(T#) @rollup {@discriminator|discrim(XY)}
+
+# ---- a DTO ---------------------------------------------------------------------------------------------------------
+META_DTO | dto {@template(P#)}
+META_DTO | dto {@template(P#[name#])}
+META_DTO | dto @template(P#) {@label(Words)}
+META_DTO | dto @template(P#) {@label(en=Words)}
+META_DTO | dto @template(P#) {@desc(Words)} | all: a description, and nothing there shows one
+META_DTO | dto @template(P#) {@implements(java.lang.Cloneable)}
+META_DTO | dto @template(P#) {@jsoninclude|includejson(NON_EMPTY)}
+META_DTO | dto @template(P#) {@includenull}
+META_DTO | dto @template(P#) {@sort(name#-)}
+META_DTO | dto @template(P#) {@terms(word)}
+META_DTO | dto @template(P#) {@expose}
+META_DTO | dto @template(P#) {@access(read=public)}
+META_RESULT_VIEWED | dto @searchResult(entity=P#) {@jsonview}
+META_RESULT_VIEWED | dto @searchResult(entity=P#) {@jsonview(auto)}
+META_RESULT | dto {@searchResult(entity=P#)}
+META_RESULT | dto @searchResult(entity=P#) {@label(Words)} | all: a description, and nothing there shows one
+META_SEARCH | dto @searchable(entity=P#{, pageSize=50})
+META_SEARCH | dto @searchable(entity=P#{, pageable=true})
+META_SEARCH | dto @searchable(entity=P#) {@pageable(50)}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@sort(name#-)}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@label(Words)} | all: a description, and nothing there shows one
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@implements(java.lang.Cloneable)}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@jsoninclude(NON_EMPTY)}
+META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@jsonview(auto)}
+META_SEARCH | dto {@searchable(entity=P#)}
+PROTO_DTO | dto {@proto|protobug|grpc}
+
+# ---- an enumeration ------------------------------------------------------------------------------------------------
+META_ENUM | enum {@db(code)}
+META_ENUM | enum {@json(code)}
+META_ENUM | enum {@label(Words)}
+META_ENUM | enum {@label(en=Words)}
+META_ENUM | enum {@desc(Words)} | all: a description, and nothing there shows one
+META_ENUM | enum {@terms(word)}
+ENUM_FIELD | string(1) {@code}
+ENUM_FIELD | string(1) {@label} | all: which value is the label, for the semantic model
+ENUM_FIELD | string(1) @code {@length(3)}
+ENUM_FIELD | string(1) {@notnull}
+ENUM_FIELD | string(1) {@column(ox_#)}
+ENUM_FIELD | string(1) {@json(other#)}
+
+# ---- a port --------------------------------------------------------------------------------------------------------
+META_HTTP | http {@url("http://a")}
+META_HTTP | http @url("http://a") {@auth|authorization("t")}
+META_HTTP | http @url("http://a") {@timeout(connect=1)}
+META_HTTP | http @url("http://a") {@timeout(read=1)}
+META_HTTP | http @url("http://a") {@timeout(write=1)}
+META_HTTP | http @url("http://a") {@timeout(response=1)}
+META_HTTP | http @url("http://a") {@contentType("text/plain")}
+META_HTTP | http @url("http://a") {@label(Words)} | all: a description, and nothing there shows one
+META_HTTP_METHOD | method {@get|getmapping("/a")}
+META_HTTP_METHOD | method {@post|postmapping("/a")}
+META_HTTP_METHOD | method {@put|putmapping("/a")}
+META_HTTP_METHOD | method {@delete|deletemapping("/a")}
+META_HTTP_METHOD | method {@patch("/a")}
+META_HTTP_METHOD | method {@HttpEndpoint(url="/a", method="POST")}
+META_HTTP_METHOD | method {@HttpEndpoint(url="/a")}
+META_HTTP_METHOD | method @HttpEndpoint(url="/a", method="POST"{, contentType="text/plain"})
+META_HTTP_METHOD | method @post("/a") {@contentType("text/plain")}
+META_HTTP_METHOD | method @get("/a") {@auth("t")}
+META_HTTP_METHOD | method @get("/a") {@label(Words)}
+PORT_PARAMETER | string {@body}
+PORT_PARAMETER | OrderDTO {@body} | all: an object is sent as the body without it
+PORT_PARAMETER | string {@contentType(text/plain)}
+PORT_PARAMETER | string {@notnull}
+META_DBMS | dbms {@datasource("other")}
+META_DBMS | dbms {@label(Words)} | all: a description, and nothing there shows one
+META_DBMS_METHOD | method {@query("SELECT 1")}
+META_DBMS_METHOD | method {@native("SELECT 1")}
+META_DBMS_METHOD | method {@pageable}
+META_DBMS_METHOD | method {@label(Words)}
+META_PROTO | proto {@server}
+META_PROTO | proto {@client}
+META_PROTO_METHOD | method {@label(Words)}
+META_REPOSITORY | repository {@label(Words)} | all: a description, and nothing there shows one
+COMMAND_FIELD | string(30) {@notnull}
+COMMAND_FIELD | string {@length(9)}
+COMMAND_FIELD | string(30) {@pattern('^[a-z]+$')}
+COMMAND_FIELD | string(30) {@label(Words)}
+COMMAND_FIELD | string(30) {@default('abc')}
+COMMAND_FIELD | string(30) {@json(other#)}
+COMMAND_FIELD | string(30) {@writeonly}
+COMMAND_FIELD | string(30) {@readonly}
+COMMAND_FIELD | string(30) {@encrypt}
+COMMAND_FIELD | string(30) {@column(ox_#)}
+COMMAND_FIELD | string(30) {@unique}
+COMMAND_FIELD | string(30) {@access(admin)}
+COMMAND_FIELD | string(30) {@search(like)}
+
+# ---- the keys of a declaration, and the settings of env.yml --------------------------------------------------------
+DECLARED | {desc: Words}
+DECLARED_DTO | {desc: Words} | all: a description, and nothing there shows one
+DECLARED_ENUM | {desc: Words} | all: a description, and nothing there shows one
+DECLARED_PORT | {desc: Words} | all: a description, and nothing there shows one
+DECLARED_REPOSITORY | {desc: Words} | all: a description, and nothing there shows one
+METHOD_OF_REPOSITORY | {pageable: true} | mongo: MongoDB writes no query of the DSL, and says so of the repository
+METHOD_OF_REPOSITORY | {name: findByIdr#} | mongo: MongoDB writes no query of the DSL, and says so of the repository
+METHOD_OF_REPOSITORY | {query: SELECT p FROM P# p} | mongo: MongoDB writes no query of the DSL, and says so of the repository
+METHOD_OF_DBMS | {pageable: true} | all: a Page<...> is paged without it, by the Pageable it is given
+METHOD_OF_DBMS | {desc: Words} | all: a description, and nothing there shows one
+METHOD_OF_DBMS | {ref: other} | all: the runtime reads it from this file
+SETTING | {apiPath="/v9"}
+SETTING | {adminRole=BOSS}
+SETTING | {annotations.shout="@dto:Email"}
+SETTING | {archTest=true}
+SETTING | {context.uses=[other]}
+SETTING | {context.publishes=[P#]}
+SETTING | {ddl.separate=true} | mongo: documents have no DDL and no columns
+SETTING | {ddl.databases=[oracle]} | mongo: documents have no DDL and no columns
+SETTING | {ddl.comments=true} | mongo: documents have no DDL and no columns
+SETTING | {ddl.migration=true}
+SETTING | {defaultGeneration.api=false}
+SETTING | {defaultGeneration.service=false}
+SETTING | {enumInputByName=true}
+SETTING | {graphql.enable=true}
+SETTING | graphql.enable=true; {graphql.path=/g} | all: one file for the application: GraphQlSettings writes it
+SETTING | graphql.enable=true; {graphql.mutations=false}
+SETTING_PORT | {httpPort=spring}
+SETTING | {interface.pageable=com.x.Paged}
+SETTING | {interface.sortable=com.x.Sorted}
+SETTING_QUERY | {jpa.useQueryMethod=true} | jpa mongo: a query with an id: keeps its @Query: the setting is about one without
+SETTING | {jsonview=auto}
+SETTING | {labelLanguage=en}
+SETTING | {mapping=xml}
+SETTING | {maxPageSize=50}
+SETTING_NESTED | {nestedRows=public}
+SETTING | {outbox=true}
+SETTING | {publisher.suppress=[jpa-comment]} | mybatis mongo: the rule it names is JPA's
+SETTING | {referenceColumn=short} | mongo: documents have no DDL and no columns
+SETTING | {schemaInfo=model}
+SETTING | {springBoot=4} | all: the build's setting goes before the file's
+SETTING | {supportAI=true}
+SETTING | {table.autoJoin=true} | mybatis mongo: the mapper joins the row, a document holds its own
+SETTING | {table.prefix=zz_}
+SETTING | {tableSchema=zz}
+SETTING | {template.entity=custom/entity.tmpl}
+SETTING | {testCode="true"}
+SETTING | {testCode="contract"}
+SETTING | {namespace.control=com.x.#.c}
+SETTING | {namespace.domainRepository=com.x.#.dr} | layered: no file goes there: this architecture, or this model, has none of the kind
+SETTING | {namespace.domainService=com.x.#.ds} | all: no file goes there: this architecture, or this model, has none of the kind
+SETTING | {namespace.dto=com.x.#.d}
+SETTING | {namespace.entity=com.x.#.e}
+SETTING | {namespace.enumeration=com.x.#.k}
+SETTING | {namespace.event=com.x.#.v} | layered: no file goes there: this architecture, or this model, has none of the kind
+SETTING | {namespace.inboundPort=com.x.#.in} | layered ddd: no file goes there: this architecture, or this model, has none of the kind
+SETTING | {namespace.persistence=com.x.#.pe} | layered: no file goes there: this architecture, or this model, has none of the kind
+SETTING_PORT | {namespace.port=com.x.#.p}
+SETTING_PORT | {namespace.proto=com.x.#.o}
+SETTING | {namespace.queryPort=com.x.#.q} | layered: no file goes there: this architecture, or this model, has none of the kind
+SETTING | {namespace.repository=com.x.#.r}
+SETTING | {namespace.service=com.x.#.s}
+
+# ---- words no guide has: of 2.x, or a mark the generator makes for itself --------------------------------------------
+FIELD | string(30) {@calcrequired|chkdelete|fn|refresh|runtime|target|type|staticvalues}
+FIELD | !string(30) {@autorelation|autosearch|bidxdigits|bidxof|cascade_field|idof|idref|joinkey|readlate|statefield|writeonlyshadow(name#)}
+META | entity @root @expose(20) {@calcrequired|chkdelete|fn|refresh|runtime|target|staticvalues}
+META | entity @root @expose(20) {@rolluptarget|sqlsource(x)}
+
+# ---- the operations of @access, one at a time --------------------------------------------------------------------------
+META | entity @root @editable @expose(20) @access(read=user{, create=admin})
+META | entity @root @editable @expose(20) @access(read=user{, update=admin})
+META | entity @root @editable @expose(20) @access(read=user{, close=admin})
+META | entity @root @editable @expose(20) @access(read=user{, cancel=admin})

@@ -1,0 +1,24 @@
+# The names after '@' that the guides write and the DSL does not have, and the words of the DSL no guide names - each with
+# what it is. GuideWordsTest holds the guides against the words the code knows (AnnotationWords) with it, in both
+# languages: a word on paper alone, and one no reader can find, fail it. OPEN: to be corrected.
+#
+#   guide | what they are | names        a name the guides write, in this spelling: @Version is Java's, which names no @version
+#   code  | why           | names        a word of the DSL no guide names
+
+# ---- in the guides, and no word of the DSL ---------------------------------------------------------------------------
+guide | of Java, Spring, Jackson, Hibernate or Lombok, in what is generated or in code of your own | AfterDomainEventPublication AllArgsConstructor Async AttributeOverride AutoConfigurationPackage AutoConfigureMockMvc Autowired Bean Comment Component ComponentScan CompoundIndex ConditionalOnMissingBean ControllerAdvice Convert CreatedBy CreatedDate DateTimeFormat DecimalMax DecimalMin DiscriminatorValue Document DocumentReference DomainEvents EmbeddedId EnableJpaAuditing EnableScheduling EnableWebMvc EntityListeners EntityScan EventListener ExceptionHandler Field GeneratedValue GetMapping HttpExchange IdClass Import ImportHttpServices Indexed JdbcTypeCode JoinColumn JsonCreator JsonDeserialize JsonFormat JsonValue JvmStatic Lob MappedSuperclass Mapper MockBean MockitoBean Order PathVariable PostLoad PostMapping PostPersist PrePersist PreRemove PreUpdate Primary PutMapping Qualifier Query RequestBody RequestMapping RequestParam ResponseStatus RestControllerAdvice Scheduled SchemaMapping Setter SpringBootApplication SpringBootTest SQLDelete SQLRestriction Tool Transactional TransactionalEventListener Transient Valid Version
+guide | of jMolecules | AggregateRoot Identity ValueObject
+guide | of ElastiCORE's libraries, in Java | ElastiCore EnableElastiCore ExternalService ExternalSystem Mask MultipartContentType Rule
+guide | a prefix that stands before a name: @jpa:, @env: | env jpa
+guide | stands for any word, in a sentence or in a form | X annotations mark x
+guide | the word of a project's own rule set, in an example of one | acmeTopic internal masked secret topci topic ui
+guide | shown as one that is not read | relation requird
+
+# ---- words of the DSL no guide names ---------------------------------------------------------------------------------
+code | a mark the generator makes for itself | autogen autorelation autosearch bidxdigits bidxof cascade_field deferred disable idof idref rolluptarget sqlsource statefield writeonlyshadow
+code | read by nothing in the 3.0 code, which a DSL warning says | native patch query api calcrequired chkdelete columndefinition def fn function generated kind mapped mappedby mapping name orphanremoval refresh rolldown runtime staticvalues target type version
+code | of 2.x, not read by the 3.0 code; the warning names the word to write | discrim reference
+code | a misspelling of @proto, kept for a project that has it | protobug
+code | the key the database numbers, for which the guide shows @sequence alone | autoincrement identity
+code | the text of a @JoinColumn's columnDefinition, for which the guide shows @columnDef | join
+code | keeps the column over JPA and MongoDB, which a DSL warning says | transient

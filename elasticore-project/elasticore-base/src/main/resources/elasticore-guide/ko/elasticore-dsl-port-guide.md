@@ -76,14 +76,14 @@ port:
       createUser:
         meta: method @post("/api/users")
         params:
-          body: UserRequest @body
+          body: UserRequest
         return: UserResponse
 
       updateUser:
         meta: method @HttpEndpoint(url="/api/users/{id}", method="PUT")
         params:
           id: long
-          body: UserRequest @body
+          body: UserRequest
         return: UserResponse
 ```
 
@@ -109,7 +109,7 @@ port:
       pay:
         meta: method @post("/pay")
         params:
-          body: PayRequest @body
+          body: PayRequest
         return: PayResponse
 ```
 
@@ -126,7 +126,7 @@ port:
   - `contentType`: Content-Type (기본값: `application/json`)
 
 #### 파라미터
-- `@body` - 요청 본문으로 전송
+- 객체는 요청 본문(JSON)으로 보냅니다. GET 은 예외입니다. 뒤에 `@body` 를 적어도 달라지는 것은 없습니다
 - 경로 변수: URL에 `{paramName}`이 있으면 자동 치환
   - 경로에 쓰면 값 전체가 경로 한 칸이 됩니다. Spring 의 `@PathVariable` 과 똑같이 인코딩하므로 `a/b` 는 `a%2Fb`, `C#` 은 `C%23` 으로
     나갑니다. 호출하는 코드에서 미리 인코딩하지 말고 값을 그대로 넘기세요. `%2F` 를 거부하는 서버도 있습니다(Tomcat 은 따로
@@ -638,7 +638,6 @@ port:
 |------|--------|------|
 | `@datasource("name")` | (기본 데이터소스) | 사용할 EntityManagerFactory |
 | `nativeQuery` | `true` | Native SQL(`true`) 또는 JPQL(`false`) |
-| `pageable` | `false` | 페이징 처리 활성화 |
 | `ref` | - | 다른 메서드의 SQL 참조 |
 
 ### 3.3 반환 타입과 실행 방식
@@ -646,7 +645,7 @@ port:
 | 반환 타입 | 실행 메서드 | 용도 |
 |----------|------------|------|
 | `List<DTO>` | `inqueryList` | 전체 결과 목록 |
-| `Page<DTO>` | `inqueryPage` | 페이징 결과 (pageable 필수) |
+| `Page<DTO>` | `inqueryPage` | 한 페이지. 메서드가 `Pageable` 을 받거나, 입력 객체가 가지고 있어야 합니다 (3.13) |
 | `DTO` (단일 객체) | `inqueryFirst` | 단건 조회 |
 | `int` + update/delete/insert 메서드명 | `executeUpdate` | DML 실행 (영향 행 수 반환) |
 | `int` + update/delete/insert 메서드명 + `list<DTO>` 파라미터 | `executeBatchUpdate` | 배치 DML 실행 (요소별 반복 실행, 총 영향 행 수 반환) |
@@ -866,7 +865,6 @@ findOrdersPaged:
   params:
     input: OrderSearchDTO
   return: Page<OrderDTO>
-  pageable: true
   ref: findOrders
 ```
 - `ref`로 지정한 메서드의 SQL을 재사용
@@ -876,14 +874,6 @@ findOrdersPaged:
 ### 3.9 다중 데이터소스
 
 ```yaml
-# env.yml
-config:
-  datasource:
-    name: "order"
-```
-
-```yaml
-# port YAML
 port:
   OrderDbService:
     meta: dbms @datasource("order")
@@ -958,7 +948,6 @@ port:
         params:
           input: RentalSearchDTO
         return: Page<RentalDTO>
-        pageable: true
         query: |
           SELECT r.*, c.com_name
           FROM rentals r

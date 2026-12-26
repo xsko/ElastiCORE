@@ -35,6 +35,10 @@ elasticore:
 - `mode`: the code generation mode
 - `j2ee`: the Jakarta EE version (`17` or higher; javax is deprecated)
 
+A setting ElastiCORE does not read is a DSL warning (3.0 code; since 3.1.0-rc6), in `blueprint/env.yml` too:
+`src/main/resources/blueprint/shop/env.yml:9: [shop] config.maxPagesize is no setting ElastiCORE reads - did you mean maxPageSize:?; it is ignored`.
+Not in a project that adds rule sets of its own (section 7-1), which may read any.
+
 ---
 
 ## 1-1. Settings every domain shares: `blueprint/env.yml` (3.1)
@@ -730,7 +734,7 @@ config:
 **Scope prefixes of an annotation:**
 - `@entity:` - applied only when generating the Entity class
 - `@dto:` - applied only when generating the DTO class. `JsonProperty` and `JsonIgnore` of Jackson's work with the marks (3.1.0): the class has one annotation that says what all of them do. `points: int @readonly @dto:com.fasterxml.jackson.annotation.JsonProperty("points_now")` becomes `@JsonProperty(value="points_now", access=JsonProperty.Access.READ_ONLY)`; a field one hides and the other closes to requests is `@JsonIgnore`. `@json` comes before a native name.
-- no prefix - applied to all generated code
+- Each needs one of the two (or `@jpa:`, which is `@entity:`): without a prefix it is read as a word of the DSL - `genid(...)` - and any other is written nowhere, a DSL warning
 
 **Use in a model file:**
 ```yaml
@@ -864,6 +868,7 @@ For details, see section 4.6 of `elasticore-annotation-guide.md`.
 ## 6. Template and test code settings
 
 ### 6.1 Custom templates
+> **Works in:** 2.x generator · **Not in:** v3, Kotlin (a DSL warning; the 3.0 code takes rule sets, section 7-1)
 
 ```yaml
 config:
@@ -1836,27 +1841,18 @@ task elcore(type: JavaExec) {
 
 ## 9. Datasource setting
 
-```yaml
-config:
-  datasource:
-    name: "orderEntityManagerFactory"   # EntityManagerFactory bean name
-```
-
-- In a multi-datasource environment, it specifies the particular EntityManagerFactory the domain uses
-- Both the full name (`orderEntityManagerFactory`) and the short name without the suffix (`order`) work
-- When `DbTransactionGateway` maps the bean name, it removes the `EntityManagerFactory` suffix automatically, so it recognizes the short name too
+`env.yml` has no setting for it. In an application with several data sources, the `dbms` port names the one its SQL runs on, by the
+`EntityManagerFactory` bean (port guide, 3.9):
 
 ```yaml
-# Using the full name
-datasource:
-  name: "orderEntityManagerFactory"
-
-# Using the short name (works the same)
-datasource:
-  name: "order"
+port:
+  OrderDbService:
+    meta: dbms @datasource("order")      # the bean orderEntityManagerFactory; its full name works too
 ```
 
-In a single-datasource environment, if you do not set it, the default `primary` EntityManagerFactory is used.
+- `DbTransactionGateway` knows each bean by its name and by the name without the `EntityManagerFactory` suffix
+- Without `@datasource` a port uses the default (`primary`) `EntityManagerFactory`
+- `config: datasource: name:`, which this section showed before 3.1.0-rc6, was read by nothing; it is a DSL warning now. Take it out
 
 ---
 
@@ -2250,9 +2246,6 @@ elasticore:
       genid: "genid(io.example.util.IdGenerator.newId)"
       stringarray: "@entity:Convert(converter = io.example.util.StringArrayConverter.class)"
       audit: "@entity:EntityListeners(AuditingEntityListener.class)"
-
-    datasource:
-      name: "primaryEntityManagerFactory"
 
     resource:
       - "https://shared.example.com/common-models.yml"

@@ -509,6 +509,9 @@ member of the buyer too) stays an object, as with `@objectref`; so does one whos
 - A search's text of white space or control characters alone asks for nothing, in every store and language: the condition is left
   out, and an update by such a search is refused. Before, JPA took a control character, and MyBatis and MongoDB (Java) a no-break or an
   ideographic space, for a value. Each mapper, MyBatis XML and MongoDB repository with a searched text changes by that line.
+- A word, a key, a section or a setting that nothing reads where it stands is a DSL warning, and so is a name that names nothing (`methods:` of an
+  entity there is not, a `@searchable` field it does not have). `elcoreValidate -Pstrict` fails on it. Each did nothing before too, and the generated code
+  does not change: take it out, or write what the warning names (the annotation guide, at the start; `elasticore-dsl-guide.md`, chapter 1).
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

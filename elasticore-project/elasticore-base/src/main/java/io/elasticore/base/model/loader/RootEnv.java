@@ -324,7 +324,20 @@ public final class RootEnv {
             ConsoleLog.printWarn("[ElastiCORE] " + label + ": " + key + " is one per domain - ignored here;"
                     + " write it in each domain's env.yml");
         }
+        checkSettings(file, root);
         ConsoleLog.print("[ElastiCORE] " + line(label, root.count(), domains));
+    }
+
+    /** The settings of the file nothing reads, said once: every domain takes them. */
+    private static void checkSettings(File file, Root root) {
+        try {
+            Object whole = file.length() == 0 ? null : MAPPER.readValue(file, Object.class);
+            if (whole instanceof Map) {
+                DslKeys.checkEnv(null, file, (Map<?, ?>) whole, root.settings().get(CONFIG));
+            }
+        } catch (IOException e) {
+            // Only comments: read() above has taken it for an empty one.
+        }
     }
 
     /** "blueprint/env.yml: 6 settings inherited by 9 domains". */

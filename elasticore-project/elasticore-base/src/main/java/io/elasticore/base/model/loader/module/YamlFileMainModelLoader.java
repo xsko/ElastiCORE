@@ -18,11 +18,13 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.entity.TypeInfo;
 import io.elasticore.base.model.enums.EnumModel;
 import io.elasticore.base.model.enums.EnumModels;
+import io.elasticore.base.model.loader.DslKeys;
 import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.model.loader.DslShape;
 import io.elasticore.base.model.loader.FileSource;
 import io.elasticore.base.model.loader.MainModelLoader;
 import io.elasticore.base.model.loader.ModelLoaderContext;
+import io.elasticore.base.model.loader.RootEnv;
 import io.elasticore.base.model.loader.YamlProblem;
 import io.elasticore.base.model.port.Port;
 import io.elasticore.base.model.port.PortModels;
@@ -114,6 +116,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
             fileSources.set(i, shaped(context.getDomainId(), fileSources.get(i)));
         }
         DslLocations.loaded(context, fileSources);
+        WordPlaces.loaded(context, fileSources);
 
         io.elasticore.base.model.loader.ModelLoader<Entity> entityModelLoader = new EntityModelLoader();
         io.elasticore.base.model.loader.ModelLoader<EnumModel> enumerationModelLoader = new EnumerationModelLoader();
@@ -377,6 +380,12 @@ public class YamlFileMainModelLoader implements MainModelLoader {
             for (DslShape.Finding warning : shape.warnings()) {
                 ConsoleLog.storeLog(
                         "DSL_WARN", DslLocations.place(f, warning.keys()) + ": [" + domain + "] " + warning.text());
+            }
+            // The settings of env.yml are looked over where they are read (FileBasedModelLoader).
+            if (!RootEnv.FILE_NAME.equals(f.getName())) {
+                for (String unread : DslKeys.ofModel(domain, f, source.getInfoMap())) {
+                    ConsoleLog.storeLog("DSL_WARN", unread);
+                }
             }
         }
         if (shape.problems().isEmpty()) return source;

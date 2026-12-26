@@ -347,7 +347,8 @@ mutatedModules.each { path ->
                             'io.elasticore.base.model.pub.rules.verify.ListTable*']
             // As in the module's test task: they need a JVM whose machine language
             // is Korean (springboot3's koreanServerTest task runs them).
-            // The models made at random, the histories of the last release and the model of elasticore-behavior, generated
+            // Every word of the DSL (SilentWords, a minute a mode), the models made at random, the histories of the last
+            // release and the model of elasticore-behavior, generated
             // whole for each combination (KotlinWithoutAGenerationTest, all in elasticore-base), take seconds to
             // minutes each and run nearly every line: as the tests of a mutant they would make the result a matter
             // of time. Without them fewer tests can find a mutation, so the gate asks more of the others, not less.
@@ -359,7 +360,8 @@ mutatedModules.each { path ->
                 'io.elasticore.*EnumerationMembersTest',
                 'io.elasticore.*Random*Test',
                 'io.elasticore.*MigrationHistoriesTest',
-                'io.elasticore.*KotlinWithoutAGenerationTest'
+                'io.elasticore.*KotlinWithoutAGenerationTest',
+                'io.elasticore.*SilentWordsOver*Test'
             ]
             // Each thread is a test JVM of its own (-Xmx2g): four on CI's runner,
             // two on a workstation that runs other things (-PmutationThreads=).

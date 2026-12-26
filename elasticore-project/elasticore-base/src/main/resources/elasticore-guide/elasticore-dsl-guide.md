@@ -72,6 +72,17 @@ When the DSL is wrong, the generator says **in one sentence** what is wrong and 
 (`... names SHIPED, which OrderStatus does not have (it has PLACED, SHIPPED, CANCELLED)`). A person or an AI reads that sentence
 and fixes it right away.
 
+**A name in front of a colon that nothing reads is said too** (3.0 code, `elcore3`; `elcoreValidate -Pstrict` fails on it; since 3.1.0-rc6):
+a section (`entitys:`), a key of a declaration or of a method (`field:` for `fields:`) and a setting of `env.yml` (`maxPagesize:`). Each is a
+DSL warning with its file, its line and the name it is close to:
+
+```
+src/main/resources/blueprint/shop/model/order.yml:4: [shop] Order: field: is no key of a declaration of entity: - did you mean fields:?; it is ignored
+```
+
+Names of your own are not checked: an entity, a field, a command, what stands below `annotations:`, and a section that starts with `x-` or a dot, for
+the anchors (`&name`) of a file. Nor is a setting in a project that adds rule sets of its own, which may read any.
+
 - File location: `src/main/resources/blueprint/{domain}/`
 - File extension: `.yml`
 - File layout: splitting by model type is recommended (entity.yml, dto.yml and so on)
@@ -260,7 +271,6 @@ enumeration:
 | `@embeddable` | JPA Embeddable type |
 | `@table(name)` | Sets the table name directly |
 | `@schema(name)` | Sets the DB schema. Generates `@Table(schema="name")`. Since: 2.1.260409 |
-| `@java(fullClass)` | Sets the FQCN of the generated Java class |
 | `@Index(name="idx", columnList="col1,col2")` | Defines a table index |
 
 #### Meta annotations of the DDD rule sets
@@ -289,7 +299,6 @@ YAML read each of them differently. The annotation guide explains the reasons in
 | `@id` | Primary key |
 | `@sequence` | Auto-increment sequence |
 | `@genid` | Custom ID generator |
-| `@GeneratedValue` | JPA generated value |
 | `@length(n)` | Maximum string length |
 | `@default(value)` | Default value |
 | `@search(like\|eq\|between\|in)` | Search condition (see annotation-guide). `@searchFlag(<name>, isNull)` adds a yes-or-no search property `<name>: Boolean` - also `isNotNull`, `isTrue`, `isFalse`, `isEmpty`, `isNotEmpty` (v3 bundles, annotation-guide 3.4.2; `@search(isnull)` is deprecated). `words:a, b.c` (no space after the colon) - one search box over several fields (annotation-guide 4.2.2) |
@@ -833,7 +842,7 @@ metrics:
   shippedOrders:   count(PurchaseOrder) where status = SHIPPED -- Shipped order count
   customerCount:   count(Customer) where role = USER -- Customer count (administrators excluded)
   ordersPerCustomer: orderCount / customerCount -- Orders per customer (two entities)
-  liveOrders:      count(PurchaseOrder) where status in (PLACED, SHIPPED) -- Orders in a listed status: one added later is not counted until it is listed
+  liveOrders:      count(PurchaseOrder) where status in (PLACED, SHIPPED) -- Orders in a listed status (one added later is not counted until it is listed)
   otherOrders:     count(PurchaseOrder) where status not in (CANCELLED) -- Orders in any other status
   finishedOrders:  count(PurchaseOrder) where status = SHIPPED or status = CANCELLED -- Finished orders
   bigFinished:     count(PurchaseOrder) where (status = SHIPPED or status = CANCELLED) and total > 100 -- Finished orders over 100
@@ -1275,12 +1284,14 @@ A transaction port is an interface definition for integrating with an external s
 ```yaml
 port:
   ServiceName:
-    methodName:
-      "@": "@native @pageable"
-      param1: type
-      "->": ReturnType
-      "--": |
-        SQL or URL definition
+    meta: dbms                  # or http @url("https://..."), proto
+    methods:
+      methodName:
+        params:
+          param1: type
+        return: ReturnType
+        query: |                # dbms; a method of an http port has meta: method @get("/path")
+          SELECT ...
 ```
 
 ### Port types
