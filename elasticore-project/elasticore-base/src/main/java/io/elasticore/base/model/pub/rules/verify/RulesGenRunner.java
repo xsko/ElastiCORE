@@ -1149,8 +1149,10 @@ public final class RulesGenRunner {
         if (domainFilter != null) {
             // A package a generated domain uses too is not only theirs: its
             // classes this run did not map are stale, not someone else's.
+            // Those the other domain declares are its own there too.
             java.util.Set<String> others = new java.util.HashSet<String>();
             java.util.Set<String> generated = new java.util.HashSet<String>();
+            java.util.Set<String> types = new java.util.HashSet<String>();
             for (String key : loader.contexts().keySet()) {
                 boolean left = !domainFilter.contains(loader.domainDirNameOf(key));
                 for (ECoreModel m : loader.modelsOf(key)) {
@@ -1158,10 +1160,17 @@ public final class RulesGenRunner {
                         String pkg = m.getNamespace(ns);
                         if (pkg != null && !pkg.isEmpty()) (left ? others : generated).add(pkg);
                     }
+                    if (!left) continue;
+                    ModelComponentItems<Entity> all = m.getEntityModels().getItems();
+                    for (int i = 0; i < all.size(); i++) {
+                        types.add(m.getNamespace("entity") + "."
+                                + all.get(i).getIdentity().getName());
+                    }
                 }
             }
             others.removeAll(generated);
             runner.otherDomainPackages = others;
+            runner.otherDomainTypes = types;
         }
         // What was generated last, to merge the developer's edits against. One
         // that cannot be read stops the run - without it an edited file can
@@ -7412,6 +7421,9 @@ public final class RulesGenRunner {
      */
     private java.util.Set<String> otherDomainPackages;
 
+    /** The entities of those domains, by their full names: a package may be the generated domain's too. */
+    private java.util.Set<String> otherDomainTypes = java.util.Collections.emptySet();
+
     /** Whether the domain being generated keeps its JPA mapping in orm.xml. */
     private boolean xmlMapping() {
         return currentModel != null && !typescript && (v3 || kotlin)
@@ -8100,14 +8112,12 @@ public final class RulesGenRunner {
                 }
                 // The other domains' classes as last generated: the merge then
                 // sees no change to them, and the developer's edits stay.
-                String previous = null;
-                java.util.Set<String> kept = keptInOrm(m, cache.get(key), file);
-                if (kept != null) {
-                    previous = cache.get(key);
-                    if (previous == null && file.isFile() && ownOrmXml(file)) previous = readLf(file);
-                    // Named as the cache or the file had it: renamed as this run's text is.
-                    previous = renamed(key, previous);
-                }
+                String previous = cache.get(key);
+                if (previous == null && file.isFile() && ownOrmXml(file)) previous = readLf(file);
+                // Named as the cache or the file had it: renamed as this run's text is.
+                if (previous != null) previous = renamed(key, previous);
+                java.util.Set<String> kept = keptInOrm(m, previous);
+                if (kept == null) previous = null;
                 String merged = m.toXml(previous, kept);
                 // The sources it is taken from are rewritten already, and the other domains' part above.
                 if (runtimePackages != null) merged = runtimePackages.rewrite(merged);
@@ -8117,7 +8127,6 @@ public final class RulesGenRunner {
             }
             if (!comesAlong(file, null, was -> stillMapped(was, m), false)) continue;
             String xml = m.toXml();
-            java.util.Set<String> kept = keptInOrm(m, null, file);
             if (file.isFile()) {
                 String existing;
                 try {
@@ -8129,10 +8138,13 @@ public final class RulesGenRunner {
                     file = new File(en.getKey() + "/src/main/resources/META-INF/elasticore-orm.xml");
                     notes.add("META-INF/orm.xml is yours, so the mapping went to META-INF/elasticore-orm.xml:"
                             + " add spring.jpa.mapping-resources=META-INF/elasticore-orm.xml");
-                    if (kept != null && file.isFile() && ownOrmXml(file)) {
-                        xml = m.toXml(readLf(file), kept);
+                    if (file.isFile() && ownOrmXml(file)) {
+                        String previous = readLf(file);
+                        java.util.Set<String> kept = keptInOrm(m, previous);
+                        if (kept != null) xml = m.toXml(previous, kept);
                     }
                 } else {
+                    java.util.Set<String> kept = keptInOrm(m, existing);
                     if (kept != null) xml = m.toXml(existing, kept);
                     if (runtimePackages != null) xml = runtimePackages.rewrite(xml);
                     if (equalsIgnoringLineEndings(existing, xml)) {
@@ -8171,18 +8183,34 @@ public final class RulesGenRunner {
     }
 
     /**
-     * The packages whose classes an orm.xml keeps as it has them: the other domains' of a run of one (-Pdomain), and
-     * those of a module the run was not told about, whose entities are written into this one. Null: none.
+     * The classes an orm.xml keeps as it has them: the other domains' of a run of one (-Pdomain), and those of a module
+     * the run was not told about, whose entities are written into this one. Null: none, in a run of every domain.
      */
-    private java.util.Set<String> keptInOrm(OrmMapping m, String base, File file) {
-        if (otherDomainPackages != null) return otherDomainPackages;
-        String previous = base != null ? base : file.isFile() && ownOrmXml(file) ? readLf(file) : null;
+    private java.util.Set<String> keptInOrm(OrmMapping m, String previous) {
+        List<String> classes = OrmMapping.classesOf(previous);
         java.util.Set<String> packages = new java.util.HashSet<String>();
-        for (String cls : OrmMapping.classesOf(previous)) {
-            if (!m.maps(cls) && leftOut().declares(cls))
-                packages.add(cls.substring(0, Math.max(0, cls.lastIndexOf('.'))));
+        if (otherDomainPackages != null) packages.addAll(otherDomainPackages);
+        for (String cls : classes) {
+            if (!m.maps(cls) && leftOut().declares(cls)) packages.add(OrmMapping.packageOf(cls));
         }
-        return packages.isEmpty() ? null : packages;
+        java.util.Set<String> kept = new java.util.HashSet<String>();
+        for (String cls : classes) {
+            if (packages.contains(OrmMapping.packageOf(cls)) || isOfAnotherDomain(cls)) kept.add(cls);
+        }
+        return kept.isEmpty() && otherDomainPackages == null ? null : kept;
+    }
+
+    /** What is added to an entity's name for the other classes it is mapped with: its key, its generated half. */
+    private static final String[] CLASSES_OF_AN_ENTITY = {"", "Identity", "Base"};
+
+    /** Whether a class is of an entity that a domain this run leaves out declares. */
+    private boolean isOfAnotherDomain(String cls) {
+        for (String more : CLASSES_OF_AN_ENTITY) {
+            if (cls.endsWith(more) && otherDomainTypes.contains(cls.substring(0, cls.length() - more.length()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether a module's orm.xml is still written there, or maps no class this one takes over. */

@@ -753,26 +753,25 @@ final class OrmMapping {
      * The XML, keeping in place the classes of the previous one that belong to
      * the other domains. A run over one domain (-Pdomain) maps that domain's
      * classes only, while the module's other domains share the file: written
-     * from this mapping alone, theirs would be gone. A previous class is theirs
-     * when its package is one of theirs (otherPackages) and this run did not
-     * map it - so a class the generated domain no longer has, or has moved,
+     * from this mapping alone, theirs would be gone. Which are theirs the run
+     * says (kept) - a class the generated domain no longer has, or has moved,
      * leaves the file. A class new to this run goes after the last class of
      * its package, where a whole run puts it.
      */
-    String toXml(String previous, Set<String> otherPackages) {
+    String toXml(String previous, Set<String> kept) {
         // fqcn -> {kind, block}; a block of ours (this run's) is null and written fresh.
         Map<String, List<String[]>> byKind = new LinkedHashMap<String, List<String[]>>();
         for (String kind : new String[]{"mapped-superclass", "entity", "embeddable"}) {
             byKind.put(kind, new ArrayList<String[]>());
         }
-        if (previous != null && otherPackages != null) {
+        if (previous != null && kept != null) {
             Matcher m = CLASS_BLOCK.matcher(previous.replace("\r\n", "\n"));
             while (m.find()) {
                 String fqcn = m.group(2);
                 ClassMap cm = classes.get(fqcn);
                 if (cm != null) {
                     if (m.group(1).equals(cm.kind)) byKind.get(cm.kind).add(new String[]{fqcn, null});
-                } else if (otherPackages.contains(packageOf(fqcn))) {
+                } else if (kept.contains(fqcn)) {
                     byKind.get(m.group(1)).add(new String[]{fqcn, m.group()});
                 }
             }
