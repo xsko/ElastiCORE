@@ -3855,6 +3855,17 @@ public final class SpecFactory {
         return g.hasAnnotation("cascade") || orphans || !said.trim().isEmpty();
     }
 
+    /** A reference to another aggregate that its {@code @cascade} keeps an object: the entity asks for its row too. */
+    private static boolean cascadesToNoRow(Entity holder, Field f, ECoreModel model) {
+        io.elasticore.base.model.pub.rules.ValueReference reference =
+                CascadeToOne.unread(f) ? ValueReferences.ofRow(f, model) : null;
+        if (reference == null) return false;
+        String name = holder.getIdentity().getName();
+        // A member's way back is the root being saved.
+        return !CascadeToOne.member(name, reference.simpleType(), model)
+                && !reference.simpleType().equals(aggregateOf(name, model));
+    }
+
     static String property(Field f, String annotation, String name) {
         io.elasticore.base.model.core.Annotation a = f.getAnnotation(annotation);
         String value = a == null || a.getProperties() == null
@@ -3880,7 +3891,10 @@ public final class SpecFactory {
         for (String name : facts(model).namingFiltered) spec.knownNamingFiltered(name);
         Entity entity = model.getEntityModels().findByName(spec.getName());
         if (entity == null) return;
-        for (Field f : fieldsOf(entity)) spec.valueReferences(f.getName(), ValueReferences.of(f, model));
+        for (Field f : fieldsOf(entity)) {
+            spec.valueReferences(f.getName(), ValueReferences.of(f, model));
+            spec.rowReference(f.getName(), ValueReferences.ofRow(f, model));
+        }
     }
 
     /**
@@ -4181,9 +4195,11 @@ public final class SpecFactory {
                         ? (joined && overJpa(model))
                                 || (f.hasAnnotation("idref") && namesFiltered(f, model))
                                 || valueLetsStoredPass(f, model)
+                                || (namesFiltered(f, model) && cascadesToNoRow(candidate, f, model))
                         : joined
                                 || f.hasAnnotation("idof")
-                                || !ValueReferences.of(f, model).isEmpty()) {
+                                || !ValueReferences.of(f, model).isEmpty()
+                                || cascadesToNoRow(candidate, f, model)) {
                     referencing.add(candidate.getIdentity().getName());
                     break;
                 }

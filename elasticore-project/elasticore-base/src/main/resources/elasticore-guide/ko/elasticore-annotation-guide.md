@@ -916,7 +916,8 @@ address: Address @Embedded
 # mappedBy 는 관계 어노테이션에 직접 씁니다: 위의 @OneToMany(mappedBy="board"). schema.yml 은
 # 이를 @relation(mappedBy="board") 로 보여 주지만, @relation 은 DSL 이 읽는 어노테이션이 아닙니다.
 ```
-cascade 타입: `ALL`, `PERSIST`, `MERGE`, `REMOVE`
+cascade 타입: `ALL`, `PERSIST`, `MERGE`, `REMOVE`. 한 행을 가리키는 관계에서는 `@OneToOne` 에만 적용됩니다. `@ManyToOne` 에서는 아무것도 cascade 되지 않고 빌드가 경고합니다:
+요청에는 저장된 행의 키를 보내고, 키가 없으면 400(`reference-incomplete`)입니다. 같은 애그리거트의 멤버는 그 행과 함께 저장됩니다(ddd, hexagonal).
 
 `@OneToOne(mappedBy="...")` 는 1:1 관계에서 키를 갖지 않는 쪽을 표시합니다. `mappedBy` 는 키를 가진 상대 엔티티의 필드
 (`Customer` 의 `vipProfile: VipProfile @OneToOne`)를 가리키므로, 두 쪽을 합쳐 컬럼은 하나입니다: `vip_profile_profile_id`.

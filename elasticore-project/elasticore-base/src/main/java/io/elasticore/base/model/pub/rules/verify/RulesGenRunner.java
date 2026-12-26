@@ -2600,6 +2600,8 @@ public final class RulesGenRunner {
                 if (!typescript || serverIsClean()) InheritedRelations.apply(model, persistence());
                 if (!typescript) IdReferences.sayNotWritten(model);
                 if (!typescript) DefaultChecks.check(model);
+                if (!typescript)
+                    CascadeToOne.sayUnread(model, shapes(io.elasticore.base.model.pub.rules.ReferencesById.class));
                 if (!typescript) LanguageWords.checked(model, kotlin);
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);

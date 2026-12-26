@@ -310,7 +310,7 @@ YAML 이 다르게 읽기 때문입니다. 자세한 이유는 annotation guide 
 | `@readonly` / `@noinput` | 서버가 정하는 필드: 응답에는 나가고 요청으로는 받지 않음. v3 번들은 매퍼도 DTO -> 엔티티로 쓰지 않고 DTO 의 `@NotNull`·`@NotBlank` 를 뺌 (annotation-guide §2.2) |
 | `@ref(path)` | 연관 엔티티의 필드 참조. 경로는 엔티티 이름이 아니라 이 엔티티의 연관 필드로 시작함(`model.id`, `customer.name`). 3.0 코드는 `@ref(Customer.name)` 을 `customer` 로 읽고, 엔티티에 `modelId` 가 있으면 `modelId @ref(Model.id)` 를 그 컬럼 그대로 복사하며, 각각 경고로 알림. 2.x 코드는 그런 필드를 매퍼에서 뺌. 연관 없이 다른 엔티티의 키를 담는 컬럼은 `@fk(Model.id)` |
 | `@dtype(type)` | DTO 변환 타입 지정 |
-| `@cascade(ALL\|PERSIST\|MERGE\|REMOVE)` | 연관관계 cascade |
+| `@cascade(ALL\|PERSIST\|MERGE\|REMOVE)` | 연관관계 cascade. `@ManyToOne` 에는 적용되지 않음 |
 | `@OneToMany(mappedBy="field")` | 키를 가진 상대편 필드. schema.yml 은 이를 `@relation(mappedBy="field")` 로 보여 주지만 DSL 은 읽지 않음 |
 | `@fetchjoin` | JOIN FETCH 자동 적용 (N+1 방지) |
 | `@notaudited` | 감사 제외 |

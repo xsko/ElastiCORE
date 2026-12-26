@@ -13,8 +13,9 @@ import java.util.Map;
 /**
  * Finds the references in the value objects of an entity, whose rows have to be there when it is saved.
  *
- * <p>Not one that is written with the entity ({@code cascade}), nor one the other side writes ({@code mappedBy}). One
- * joined on a field of the value ({@code @joinBy}) is there by that field, over JPA. A store without an EntityManager finds a row of another aggregate of the same
+ * <p>Not one that is written with the entity ({@code cascade}, which a @ManyToOne does not read), nor one the other side
+ * writes ({@code mappedBy}). One joined on a field of the value ({@code @joinBy}) is there by that field, over JPA. A
+ * store without an EntityManager finds a row of another aggregate of the same
  * domain, by a key of one field, as it does for a reference of the entity itself ({@link IdReferences}).
  */
 final class ValueReferences {
@@ -35,6 +36,21 @@ final class ValueReferences {
         ValueReferences references = new ValueReferences(model);
         references.read(f, new ArrayList<ValueReference.Step>(), null);
         return references.found;
+    }
+
+    /** The entity's own reference to one row, held as an object and not written with the entity; or null. */
+    static ValueReference ofRow(Field f, ECoreModel model) {
+        if (f.getTypeInfo() == null
+                || f.getTypeInfo().isBaseType()
+                || f.getTypeInfo().isList()) return null;
+        if (f.isPrimaryKey()
+                || f.hasAnnotation("pk", "embedded", "transient", "joinby", "joinfield")
+                || writtenElsewhere(f)) return null;
+        Entity type = SpecFactory.globalEntity(f.getTypeInfo().getCoreItemType());
+        if (type == null || type.getMetaInfo().hasMetaAnnotation("embeddable")) return null;
+        ValueReferences references = new ValueReferences(model);
+        references.refer(f, type, new ArrayList<ValueReference.Step>(), null);
+        return references.found.isEmpty() ? null : references.found.get(0);
     }
 
     private void read(Field f, List<ValueReference.Step> way, Entity holder) {
@@ -83,7 +99,7 @@ final class ValueReferences {
     }
 
     private static boolean writtenElsewhere(Field f) {
-        if (SpecFactory.cascades(f)) return true;
+        if (SpecFactory.cascades(f) && !CascadeToOne.unread(f)) return true;
         for (String relation : new String[] {"onetomany", "manytomany", "onetoone"}) {
             if (!SpecFactory.property(f, relation, "mappedBy").trim().isEmpty()) return true;
         }

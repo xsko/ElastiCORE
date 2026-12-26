@@ -1080,7 +1080,7 @@ HTTP/1.1 409
 | `invariant.<Entity>.<field>.min` / `.max` / `.minsize` / `.maxsize` | 필드 범위 불변식 | 라벨로: `{0}` 필드, `{1}` 엔티티 |
 | `invariant.<Entity>.<조건>` | `@invariant(조건, '문장')` — 조건식으로 만든 이름 (`items.size > 0` -> `items-size-gt-0`) | 라벨로: `{0}` 조건이 처음 읽는 필드, `{1}` 엔티티 |
 | `reference.<Entity>.<relation>` | 요청이 id 로 가리킨 행이 없음 - 다른 애그리거트 참조(저장 전 확인), `@snapshot` 의 원본 (404); 값 객체 안이면 참조까지의 경로 `reference.Store.home.clerk` | 식별자 |
-| `reference-incomplete` | 키 필드가 여럿인 행을 가리키면서 그중 일부만 보냄 (400) | `{0}` 참조, `{1}` 빠진 필드 |
+| `reference-incomplete` | 행을 가리키면서 키를 보내지 않았거나 키 필드 중 일부만 보냄 (400) | `{0}` 참조, `{1}` 빠진 필드 |
 | `upstream` | 다른 시스템 호출 실패 (`PortCallException`, 502) | - |
 | `unreadable`, `method-not-allowed`, `unsupported-media-type`, `not-acceptable` | 컨트롤러 전의 거절 (`RequestShapeErrors`; 제목 `error.<code>.title`, 문장 `error.<code>`) | 405 `{0}` 메서드, 415 `{0}` 본문 형식, 406 `{0}` 낼 수 있는 형식 |
 | `error.no-such-path`, `error.missing-value` | 없는 경로(404 `not-found`)의 문장, 없는 파라미터의 필드 메시지 | `{0}` 경로 / - |

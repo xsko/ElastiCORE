@@ -1080,7 +1080,7 @@ With no `Accept-Language`, or a language with no translation, it is (the field b
 | `invariant.<Entity>.<field>.min` / `.max` / `.minsize` / `.maxsize` | Field range invariant | by their labels: `{0}` field, `{1}` entity |
 | `invariant.<Entity>.<condition>` | `@invariant(condition, 'sentence')` - a name made from the condition expression (`items.size > 0` -> `items-size-gt-0`) | by their labels: `{0}` the first field the condition reads, `{1}` entity |
 | `reference.<Entity>.<relation>` | The row the request pointed to by id does not exist - reference to another aggregate (checked before save), the source of a `@snapshot` (404); in a value object the way to it, `reference.Store.home.clerk` | identifier |
-| `reference-incomplete` | A reference to a row whose key has several fields came with some of them only (400) | `{0}` the reference, `{1}` the missing fields |
+| `reference-incomplete` | A reference to a row came without its key, or with some of its fields only (400) | `{0}` the reference, `{1}` the missing fields |
 | `upstream` | A call to another system failed (`PortCallException`, 502) | - |
 | `unreadable`, `method-not-allowed`, `unsupported-media-type`, `not-acceptable` | Refusal before the controller (`RequestShapeErrors`; title `error.<code>.title`, sentence `error.<code>`) | 405 `{0}` method, 415 `{0}` body format, 406 `{0}` formats it can give |
 | `error.no-such-path`, `error.missing-value` | The sentence for a path that does not exist (404 `not-found`), the field message for a missing parameter | `{0}` path / - |

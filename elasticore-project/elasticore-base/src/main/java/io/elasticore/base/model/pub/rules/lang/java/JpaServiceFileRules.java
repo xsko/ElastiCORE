@@ -6,8 +6,11 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.ValueReference;
 import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.ddd.DddReferenceRules;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
@@ -248,6 +251,41 @@ public class JpaServiceFileRules implements CodeRules {
         if (io.elasticore.base.model.pub.rules.base.MembersByKey.cascadesToAGivenKey(e)) {
             io.elasticore.base.model.pub.rules.ddd.DddCollectionRules.insertFirst(c);
         }
+    }
+
+    /**
+     * The layered code: a request that points at a row without the row's key is refused (400) before the save, which
+     * JPA refuses as an unsaved row (500). After beforeSave, where the application may save the row itself. The domain
+     * rules ask in the entity, and whether the row is there with it (requireReferences).
+     */
+    @Rule(value = "service-reference-keys", target = "service", order = 43)
+    void referencesHaveTheirKeys(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (c.compatible() || c.varValue("insertMembers") == null || c.hasRule("ddd-reference-exists-service")) return;
+        List<String> lines = new ArrayList<String>();
+        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+            List<ValueReference> held = new ArrayList<ValueReference>();
+            // One joined on a field of the value (@joinBy) has its key there, not in an object.
+            for (ValueReference reference : e.valueReferences(f.name())) if (!reference.joined()) held.add(reference);
+            // The entity's own only where the request carries the row: by its key field alone it has the key.
+            if (e.rowReference(f.name()) != null && carriesTheRow(e, f)) held.add(e.rowReference(f.name()));
+            for (ValueReference reference : held)
+                lines.addAll(DddReferenceRules.withItsKey(reference, "entity", c.syntax()));
+        }
+        if (lines.isEmpty()) return;
+        String indent = "\n        ";
+        for (String slot : new String[] {"insertMembers", "insertMembersUpdate", "insertMembersEach"}) {
+            StringBuilder said = new StringBuilder();
+            for (String line : lines) said.append(indent).append(line);
+            c.var(slot, said + c.varValue(slot));
+            indent += "    ";
+        }
+    }
+
+    /** Whether the DTO has the relation as an object, not its key field alone. */
+    private static boolean carriesTheRow(EntitySpec e, FieldSpec f) {
+        for (FieldSpec d : e.dtoFields()) if (d.name().equals(f.name())) return !d.isBaseType();
+        return false;
     }
 
     /**

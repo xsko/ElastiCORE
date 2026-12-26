@@ -916,7 +916,8 @@ address: Address @Embedded
 # mappedBy is written on the relation itself: @OneToMany(mappedBy="board") above. schema.yml
 # shows it as @relation(mappedBy="board"), but @relation is not an annotation the DSL reads.
 ```
-cascade types: `ALL`, `PERSIST`, `MERGE`, `REMOVE`
+cascade types: `ALL`, `PERSIST`, `MERGE`, `REMOVE`. To one row it counts on `@OneToOne` only. On `@ManyToOne` nothing is cascaded, and the build warns: a request sends
+the key of a stored row, and one without the key is a 400 (`reference-incomplete`). A member of the same aggregate is saved with its row (ddd, hexagonal).
 
 `@OneToOne(mappedBy="...")` marks the side of a one-to-one that does not hold the key. `mappedBy` names the field of the
 other entity that holds it (`vipProfile: VipProfile @OneToOne` on `Customer`), so the pair has one column: `vip_profile_profile_id`.

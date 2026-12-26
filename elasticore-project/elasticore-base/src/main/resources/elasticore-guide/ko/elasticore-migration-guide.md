@@ -433,6 +433,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   이름(MyBatis)을 저장했고, 그런 행을 읽으면 500 이 납니다. 새 코드는 코드를 저장하지만, 이미 있는 행을 고치지는 않습니다. `OPEN: OPN`, `SHUT: SHT` 라면
   `SELECT * FROM item WHERE status NOT IN ('OPN', 'SHT')` 로 찾고, `UPDATE item SET status = 'OPN' WHERE status IN ('0', 'OPEN')` 와 `... 'SHT' WHERE status IN ('1', 'SHUT')` 로 고칩니다. `boolean` 코드와
   순번과 겹치는 숫자(1, 2)는 행만 보고는 알 수 없습니다: JPA 에서는 코드와 상관없이 둘째 상수가 `true` 로 저장됐습니다.
+- `@ManyToOne` 필드의 `@cascade` 에는 DSL 경고가 나옵니다. 3.0 에서도 cascade 는 없었습니다. 참조에 키가 없는 요청은 500 이거나, 행을 잃고도 200 이었는데
+  이제 400(`reference-incomplete`)입니다. layered JPA 에서는 키 없이 객체로 보낸 참조가 모두 그렇습니다. 키를 보내거나 `@OneToOne` 으로 모델링하세요.
 - `@default` 가 있는 필드(3.0.261221 이후의 3.0 릴리스도 같음): 엔티티의 DTO 는 빈 채로 시작하고, 기본값은 행을 만들 때
   들어갑니다. 필드를 보내지 않은 수정은 저장된 값을 그대로 둡니다. 전에는 기본값으로 덮어썼으니, 일부 필드만 보내는 수정이 지나간
   행을 확인하세요. `new ItemDTO().getStock()` 은 `null` 이고, Kotlin 의 필수 필드는 `Int?` 로 선언됩니다: 새 DTO 에서

@@ -455,6 +455,19 @@ public final class EntitySpec {
         return namingFiltered.contains(entityName);
     }
 
+    private final java.util.Map<String, ValueReference> rowReferences = new java.util.HashMap<String, ValueReference>();
+
+    /** Registers the row that field refers to as an object, none of it written with the entity. */
+    public EntitySpec rowReference(String fieldName, ValueReference reference) {
+        if (reference != null) rowReferences.put(fieldName, reference);
+        return this;
+    }
+
+    /** The row that field refers to as an object, none of it written with the entity; null for any other field. */
+    public ValueReference rowReference(String fieldName) {
+        return rowReferences.get(fieldName);
+    }
+
     /**
      * A reference that says what becomes of it when the row it points to is deleted:
      * {@code post: Post @onDelete(cascade)} on Comment.

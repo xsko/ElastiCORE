@@ -164,8 +164,7 @@ public class ValueReferencesTest {
     @ValueSource(
             strings = {
                 "clerkNo: long, guide: Clerk @ManyToOne @joinBy(clerkNo)",
-                "guide: Clerk @ManyToOne @cascade",
-                "guide: Clerk @ManyToOne(cascade = CascadeType.PERSIST)",
+                "guide: Clerk @OneToOne @cascade",
                 "guide: Clerk @jpa:ManyToOne(cascade = jakarta.persistence.CascadeType.PERSIST)",
                 "guide: Clerk @ManyToOne @transient"
             })
@@ -177,6 +176,85 @@ public class ValueReferencesTest {
             assertEquals(
                     "[Store.first.clerk, Store.home.deputy, Store.home.stop.clerk, Store.stops.clerk]",
                     asked(p.file("Store")).toString());
+        }
+    }
+
+    private static final String UNREAD =
+            ": @cascade counts on @OneToOne only; on @ManyToOne nothing is cascaded: send the"
+                    + " key of a stored row, or model it @OneToOne.";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"@ManyToOne @cascade", "@ManyToOne(cascade = CascadeType.PERSIST)"})
+    @DisplayName("@cascade on a @ManyToOne is said to count for nothing, and the row is asked for")
+    public void aCascadeNothingReads(String relation) throws Exception {
+        // Its key alone is a field of the entity where the property says it, and is looked up by that one.
+        boolean anObject = relation.endsWith("@cascade");
+        String model = model("", "guide: Clerk " + relation)
+                .replace("      owner: Clerk @ManyToOne", "      owner: Clerk " + relation);
+        for (String architecture : new String[] {"ddd", "hexagonal"}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", model)) {
+                assertEquals(
+                        "[Store.first.clerk, Store.home.deputy, Store.home.guide, Store.home.stop.clerk, "
+                                + (anObject ? "Store.owner, " : "") + "Store.stops.clerk]",
+                        asked(p.file("Store")).toString());
+                assertTrue(p.log.contains("[crm] Place.guide" + UNREAD), p.log);
+                assertTrue(p.log.contains("[crm] Store.owner" + UNREAD), p.log);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("MyBatis: a row without a repository is not looked up, and its key is asked for")
+    public void aCascadeOverMyBatis() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Clerk:",
+                "    meta: entity @root @dto",
+                "    fields:",
+                "      clerkId: long @id @sequence",
+                "  Store:",
+                "    meta: entity @root @editable @dto @expose(20)",
+                "    fields:",
+                "      storeId: long @id @sequence",
+                "      owner: Clerk @ManyToOne @cascade",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "mybatis", "", model)) {
+            String store = flat(p.file("Store"));
+            assertTrue(
+                    store.contains(
+                            "ReferencedRows.requireKey(\"owner\", io.acme.crm.domain.model.Clerk.class, this.owner,"),
+                    store);
+            assertEquals("[]", asked(store).toString());
+        }
+    }
+
+    @Test
+    @DisplayName("a member of the aggregate goes with its row, and a @OneToOne with its own: nothing is said")
+    public void aCascadeThatCounts() throws Exception {
+        String model = model("", "guide: Clerk @OneToOne @cascade")
+                .replace(
+                        "      owner: Clerk @ManyToOne",
+                        "      owner: Clerk @OneToOne @cascade\n      first: Line @ManyToOne @cascade");
+        try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", "jpa", "", model)) {
+            assertFalse(p.log.contains("@cascade counts on"), p.log);
+        }
+    }
+
+    @Test
+    @DisplayName("layered: a reference sent as an object needs its key, asked for before each save")
+    public void layeredAsksForTheKey() throws Exception {
+        String model = model("", "guide: Clerk @ManyToOne @cascade")
+                .replace("      owner: Clerk @ManyToOne", "      owner: Clerk @ManyToOne @dtype(ClerkDTO)");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            String service = flat(p.file("StoreCoreService"));
+            String type = "io.acme.crm.domain.model.";
+            for (String line : new String[] {
+                "ReferencedRows.requireKey(\"owner\", " + type
+                        + "Clerk.class, entity.getOwner(), row -> row.getClerkId()," + " \"clerkId\");",
+                "ReferencedRows.requireKey(\"home.guide\", " + type + "Clerk.class, entity.getHome().getGuide(),"
+            }) assertTrue(service.split(Pattern.quote(line), -1).length > 2, line + "\n" + service);
+            assertFalse(service.contains("ReferencedRows.require("), service);
         }
     }
 

@@ -401,7 +401,8 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
      * a missing source with; the generated API answers both with 404.
      *
      * A reference in a value object is there as an object, with the key the request
-     * gave it: reference.&lt;Entity&gt;.home.cell.
+     * gave it: reference.&lt;Entity&gt;.home.cell. So is one to another aggregate that
+     * says @cascade, which a @ManyToOne does not read.
      *
      * <p>What the entity takes over from an @abstract class is checked here with its own, by its own name; that class
      * has no rows.
@@ -452,7 +453,10 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
         }
         for (FieldSpec f : e.rowFields()) {
             for (ValueReference reference : e.valueReferences(f.name()))
-                body.addAll(inAValue(e, reference, c.syntax()));
+                body.addAll(asAnObject(e, reference, c.syntax()));
+            ValueReference own = saysCascade(f) ? e.rowReference(f.name()) : null;
+            if (own == null || savedWithTheHolder(e, f)) continue;
+            body.addAll(foundByItsClass(e) ? asAnObject(e, own, c.syntax()) : withItsKey(own, e, c.syntax()));
         }
         for (FieldSpec f : e.rowFields()) {
             // The same members SpecFactory.registerReferencing counted: owned, or cascaded to.
@@ -500,8 +504,49 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
                 RuleText.quote(code), syntax.javaClassLiteral(type), read, RuleText.quote(path)));
     }
 
-    /** The lookup of the row a value object of the entity refers to, by the key of the object there (ReferencedRows). */
-    private static java.util.List<String> inAValue(EntitySpec e, ValueReference reference, Syntax syntax) {
+    private static boolean saysCascade(FieldSpec f) {
+        String said = f.dslProperty("manytoone", "cascade");
+        return f.hasDsl("cascade") || (said != null && !said.trim().isEmpty());
+    }
+
+    /** The EntityManager finds a row of any class; MyBatis and MongoDB one that has a repository, which not each has. */
+    private static boolean foundByItsClass(EntitySpec e) {
+        return !io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
+                && !io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e);
+    }
+
+    /** The key alone is asked for, of the object there: whether the row is there is the store's to say. */
+    public static java.util.List<String> withItsKey(ValueReference reference, String from, Syntax syntax) {
+        return reference.read(syntax, from, askedForItsKey(reference, syntax));
+    }
+
+    private static java.util.List<String> withItsKey(ValueReference reference, EntitySpec e, Syntax syntax) {
+        return reference.read(syntax, askedForItsKey(reference, syntax), e);
+    }
+
+    private static String askedForItsKey(ValueReference reference, Syntax syntax) {
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (String name : reference.keys()) names.add(RuleText.quote(name));
+        return syntax.statement(String.format(
+                "io.elasticore.springboot3.domain.ReferencedRows.requireKey(%s, %s, %%s, %s, %s)",
+                RuleText.quote(reference.path()),
+                syntax.javaClassLiteral(reference.type()),
+                syntax.lambdaSpaced("row", reference.keyOf(syntax, "row")),
+                String.join(", ", names)));
+    }
+
+    /**
+     * A member of the same aggregate goes with the row that holds it (DddCollectionRules), and a member's way back is
+     * the root being saved. A root that refers to its own kind refers to another row.
+     */
+    private static boolean savedWithTheHolder(EntitySpec e, FieldSpec f) {
+        String type = f.coreItemType();
+        if (type.equals(e.ownAggregate())) return !type.equals(e.getName());
+        return e.knowsAggregateOf(type) && e.sameAggregate(type);
+    }
+
+    /** The lookup of the row a reference held as an object names, by the key of the object there (ReferencedRows). */
+    private static java.util.List<String> asAnObject(EntitySpec e, ValueReference reference, Syntax syntax) {
         String code = missingCode(e, reference.path());
         recordMissing(e, reference.path(), reference.simpleType());
         if (reference.joined())

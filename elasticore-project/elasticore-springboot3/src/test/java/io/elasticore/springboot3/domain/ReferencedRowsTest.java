@@ -261,4 +261,17 @@ class ReferencedRowsTest {
                 InvariantViolationException.class,
                 () -> ReferencedRows.requireKey(lookup, "the store", code, Clerk.class, 7L, "work.clerkNo"));
     }
+
+    @Test
+    @DisplayName("the key alone is asked for where the store says whether the row is there")
+    void theKeyAlone() {
+        for (Object fine : new Object[] {null, new Clerk(99L), List.of(new Clerk(98L))})
+            ReferencedRows.requireKey("owner", Clerk.class, fine, one -> one.clerkId, "clerkId");
+        for (Object none : new Object[] {new Clerk(null), Arrays.asList(new Clerk(1L), new Clerk(""))}) {
+            BadRequestException no = assertThrows(
+                    BadRequestException.class,
+                    () -> ReferencedRows.requireKey("owner", Clerk.class, none, one -> one.clerkId, "clerkId"));
+            assertEquals("owner is named by all the fields of its key together; missing: clerkId", no.getMessage());
+        }
+    }
 }

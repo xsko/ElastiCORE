@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.beans.DirectFieldAccessor;
 
 /**
@@ -49,26 +50,57 @@ public final class ReferencedRows {
             for (Object row : rows) requireOrStored(lookup, entity, code, type, row, key, names);
             return;
         }
+        Object id = keyOf(wayIn(code), type, reference, key, names);
+        if (lookup.find(type, id) == null && !isStored(lookup, entity, wayIn(code), id, names)) {
+            String named = values(id, names).stream().map(String::valueOf).collect(Collectors.joining(", "));
+            throw new InvariantViolationException(code, type.getSimpleName() + " " + named + " does not exist", named);
+        }
+    }
+
+    /**
+     * Refuses a reference without its key, or with a part of it alone (400). Whether the row is there is the foreign key's
+     * to say.
+     *
+     * @param way to the reference within the entity, {@code home.cell}
+     * @param reference the row, or a list of them; what is not read from the database yet is a row there is
+     * @param key the row's key, as the store finds it
+     * @param names the fields of the key
+     */
+    public static <T> void requireKey(
+            String way, Class<T> type, Object reference, Function<? super T, ?> key, String... names) {
+        if (reference == null || Proxies.isUnread(reference)) return;
+        if (reference instanceof Collection<?> rows) {
+            for (Object row : rows) requireKey(way, type, row, key, names);
+            return;
+        }
+        keyOf(way, type, reference, key, names);
+    }
+
+    private static <T> Object keyOf(
+            String way, Class<T> type, Object reference, Function<? super T, ?> key, String... names) {
         Object held = Proxies.keyOf(reference);
         Object id = held != null ? held : key.apply(type.cast(reference));
-        List<String> values = new ArrayList<>();
+        List<Object> values = values(id, names);
         List<String> missing = new ArrayList<>();
-        for (String name : names) {
-            Object value = names.length == 1 || id == null ? id : new DirectFieldAccessor(id).getPropertyValue(name);
-            if (value == null || "".equals(value)) missing.add(name);
-            values.add(String.valueOf(value));
+        for (int i = 0; i < names.length; i++) {
+            if (values.get(i) == null || "".equals(values.get(i))) missing.add(names[i]);
         }
         if (!missing.isEmpty()) {
             throw new BadRequestException(
                     "reference-incomplete",
                     "{0} is named by all the fields of its key together; missing: {1}",
-                    wayIn(code),
+                    way,
                     String.join(", ", missing));
         }
-        if (lookup.find(type, id) == null && !isStored(lookup, entity, wayIn(code), id, names)) {
-            String named = String.join(", ", values);
-            throw new InvariantViolationException(code, type.getSimpleName() + " " + named + " does not exist", named);
+        return id;
+    }
+
+    private static List<Object> values(Object id, String... names) {
+        List<Object> values = new ArrayList<>();
+        for (String name : names) {
+            values.add(names.length == 1 || id == null ? id : new DirectFieldAccessor(id).getPropertyValue(name));
         }
+        return values;
     }
 
     /**

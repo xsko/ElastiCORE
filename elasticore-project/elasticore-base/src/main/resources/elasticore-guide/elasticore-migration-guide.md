@@ -433,6 +433,8 @@ member of the buyer too) stays an object, as with `@objectref`; so does one whos
   of the constant (0, 1, over JPA) or its name (over MyBatis), not its code, and a read of such a row answers 500. The new code writes the code; it does not repair the rows. For `OPEN: OPN`, `SHUT: SHT`:
   `SELECT * FROM item WHERE status NOT IN ('OPN', 'SHT')` finds them; `UPDATE item SET status = 'OPN' WHERE status IN ('0', 'OPEN')` and `... 'SHT' WHERE status IN ('1', 'SHUT')` repair them. A `boolean` code,
   and numbers that are places too (1, 2), do not show it: over JPA the second constant was stored as `true`, whatever its code.
+- `@cascade` on a `@ManyToOne` field is a DSL warning. Nothing was cascaded in 3.0 either: a request whose reference has no key was a 500, or a 200 that
+  lost the row, and is a 400 (`reference-incomplete`). In layered JPA so is any reference sent as an object without its key. Send the key, or model it `@OneToOne`.
 - A field with `@default` (also in the 3.0 releases after 3.0.261221): the DTO of an entity starts empty, and the default is
   given where a row is made. An update that leaves the field out keeps what is stored, where it wrote the default over it - look
   at the rows partial updates went over. `new ItemDTO().getStock()` is `null`, and in Kotlin a required one is declared `Int?`:
