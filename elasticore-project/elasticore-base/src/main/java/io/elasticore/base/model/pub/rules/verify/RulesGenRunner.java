@@ -2961,8 +2961,10 @@ public final class RulesGenRunner {
         EntitySpec entity = keysRead.get(domain + out.fileName());
         if (entity == null) return;
         for (io.elasticore.base.model.pub.rules.FieldSpec key : entity.servedKey()) {
-            // The key of a relation is in the DTO under the name it flattens to.
+            // The key of a relation is in the DTO under the name it flattens to. A key the server makes is not the
+            // DTO's to carry: the model's DTO may leave it to the server, as it did before this check.
             if (code.declaredFields().containsKey(key.name()) || key.isEntityRef()) continue;
+            if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.keyGenerated(key)) continue;
             io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                     "[%s] %s: the key of %s, %s, is not in it, and a create and an update read it there - declare it: %s: %s",
                     entity.domainClassName(),
