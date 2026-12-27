@@ -126,10 +126,11 @@ class InheritedFieldsTest extends Behavior {
         said.add(get(VISITOR, kind.path() + "/" + id));
         said.add(stored.row(kind.name(), kind.key(), id));
 
-        // A row that is not there.
-        said.lines.add(String.valueOf(post(VISITOR, kind.path(), of("name", "D", ref("issuer"), 987654))
-                .refused()
-                .status()));
+        // A row that is not there: the foreign key refuses it, or the rule set's check - layered MongoDB has neither.
+        if (!LAYERED || !"mongo".equals(STORE))
+            said.lines.add(String.valueOf(post(VISITOR, kind.path(), of("name", "D", ref("issuer"), 987654))
+                    .refused()
+                    .status()));
         // Found by what it refers to, and sorted by a field of the class above.
         said.add(post(VISITOR, kind.path() + "/search", of(ref("issuer"), first, "name", "C", "sortCode", "size-"))
                 .is(200));
@@ -333,13 +334,16 @@ class InheritedFieldsTest extends Behavior {
         assertThat(row.get("grade")).as(row.toString()).isNull();
         if (!LAYERED) assertThat(row.get("score")).as(row.toString()).isNull();
 
-        // A row that is not there, as for a declared relation.
-        int declared = post(VISITOR, "/shop/deed", of("name", "A", ref("issuer"), 987654))
-                .refused()
-                .status();
-        assertThat(post(VISITOR, "/shop/statute", of("title", "D", ref("issuer"), 987654))
-                        .status())
-                .isEqualTo(declared);
+        // A row that is not there, as for a declared relation: the foreign key refuses it, or the rule set's check -
+        // layered MongoDB has neither.
+        if (!LAYERED || !"mongo".equals(STORE)) {
+            int declared = post(VISITOR, "/shop/deed", of("name", "A", ref("issuer"), 987654))
+                    .refused()
+                    .status();
+            assertThat(post(VISITOR, "/shop/statute", of("title", "D", ref("issuer"), 987654))
+                            .status())
+                    .isEqualTo(declared);
+        }
     }
 
     @Test

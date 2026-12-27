@@ -116,8 +116,11 @@ class ReferenceInValueTest extends Behavior {
         isPlain(duty.path("stand").path("deputy"));
         isPlain(watch.path("stand").path("warden"));
         isPlain(watch.path("stand").path("deputy"));
-        assertThat(watch.path("helpers")).hasSize(1);
-        isPlain(watch.path("helpers").get(0));
+        // MongoDB has no @ManyToMany yet (env guide, "Not yet").
+        if (!"mongo".equals(STORE)) {
+            assertThat(watch.path("helpers")).hasSize(1);
+            isPlain(watch.path("helpers").get(0));
+        }
     }
 
     private void isPlain(JsonNode said) {
@@ -249,6 +252,7 @@ class ReferenceInValueTest extends Behavior {
     @DisplayName(
             "a value held twice has the list of each place apart, and a row sent back as read adds nothing to them")
     void aListForEachPlace() {
+        Assumptions.assumeFalse("mongo".equals(STORE), "MongoDB has no @ManyToMany yet (env guide, Not yet)");
         aWardenWithEveryMark();
         long other = post(ADMIN, "/shop/warden", of("name", "other")).is(200).id("wardenId");
         Map<String, Object> watch = of("label", "w", "helpers", list(of("wardenId", warden)));
