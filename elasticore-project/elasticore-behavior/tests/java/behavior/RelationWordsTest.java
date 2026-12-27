@@ -24,8 +24,15 @@ class RelationWordsTest extends Behavior {
         return word + "NutId";
     }
 
+    /** The stored field of a relation: layered MongoDB keeps the relation itself, elsewhere its key. */
     private static String column(String word) {
-        return "mongo".equals(STORE) ? key(word) : word + "_nut_id";
+        if (!"mongo".equals(STORE)) return word + "_nut_id";
+        return LAYERED ? word : key(word);
+    }
+
+    /** The name a stored value is read by in the document. */
+    private static String storedName(String word) {
+        return "mongo".equals(STORE) && LAYERED ? word : key(word);
     }
 
     private Map<String, Long> nuts(String title) {
@@ -53,7 +60,7 @@ class RelationWordsTest extends Behavior {
         for (String word : WORDS) {
             boolean shows = EveryMarkTest.asItIs(word);
             JsonNode id = row.path(key(word));
-            if (shows != id.isNumber() || (shows && id.asLong() != ((Number) stored.get(key(word))).longValue())) {
+            if (shows != id.isNumber() || (shows && id.asLong() != ((Number) stored.get(storedName(word))).longValue())) {
                 wrong.add(by + (shows ? " leaves out " : " shows ") + key(word) + ": " + id);
             }
             // The nested row is an answer's: some lists answer the key alone.
@@ -72,7 +79,8 @@ class RelationWordsTest extends Behavior {
         Map<String, Object> made = stored.row(table, id, row);
         for (String word : WORDS) {
             Object expected = EveryMarkTest.created(word) ? first.get(word) : null;
-            if (!same(made.get(key(word)), expected)) wrong.add("a create sets " + word + " to " + made.get(key(word)));
+            if (!same(made.get(storedName(word)), expected))
+                wrong.add("a create sets " + word + " to " + made.get(storedName(word)));
             // What the server sets, as code of the application would.
             if (expected == null) stored.set(table, id, row, column(word), first.get(word));
         }
@@ -105,9 +113,9 @@ class RelationWordsTest extends Behavior {
         Map<String, Object> after = stored.row(table, id, row);
         shown("an update", answer, after, wrong);
         for (String word : WORDS) {
-            Object expected = EveryMarkTest.updated(word) ? second.get(word) : now.get(key(word));
-            if (!same(after.get(key(word)), expected)) {
-                wrong.add("an update makes " + word + " " + after.get(key(word)) + " for " + expected);
+            Object expected = EveryMarkTest.updated(word) ? second.get(word) : now.get(storedName(word));
+            if (!same(after.get(storedName(word)), expected)) {
+                wrong.add("an update makes " + word + " " + after.get(storedName(word)) + " for " + expected);
             }
         }
         assertThat(wrong).isEmpty();
