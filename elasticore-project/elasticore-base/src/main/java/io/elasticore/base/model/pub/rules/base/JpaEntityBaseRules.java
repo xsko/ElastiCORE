@@ -826,6 +826,9 @@ public class JpaEntityBaseRules implements CodeRules {
         for (Field f : fields.getList()) {
             if (!f.isPrimaryKey()) continue;
             String named = f.getDbColumnName();
+            // A relation named by the naming dictionary: its column is the key name, which getDbColumnName leaves out.
+            if (named == null && f.getAnnotationValue(Field.PHYSICAL_KEY) != null)
+                named = f.getAnnotationValue(Field.PHYSICAL_KEY);
             java.util.List<String> further = named != null || depth > 5
                     ? java.util.Collections.<String>emptyList()
                     : keyColumns(e, f.getTypeInfo().getDefaultTypeName(), depth + 1);
