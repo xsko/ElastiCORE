@@ -60,7 +60,8 @@ class RelationWordsTest extends Behavior {
         for (String word : WORDS) {
             boolean shows = EveryMarkTest.asItIs(word);
             JsonNode id = row.path(key(word));
-            if (shows != id.isNumber() || (shows && id.asLong() != ((Number) stored.get(storedName(word))).longValue())) {
+            if (shows != id.isNumber()
+                    || (shows && id.asLong() != ((Number) stored.get(storedName(word))).longValue())) {
                 wrong.add(by + (shows ? " leaves out " : " shows ") + key(word) + ": " + id);
             }
             // The nested row is an answer's: some lists answer the key alone.

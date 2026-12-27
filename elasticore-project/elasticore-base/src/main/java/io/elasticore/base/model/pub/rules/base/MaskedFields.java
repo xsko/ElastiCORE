@@ -225,6 +225,26 @@ public final class MaskedFields {
         return said(masked, keepHeld(syntax, e, "entity", "dto", false), indent);
     }
 
+    /**
+     * An update never writes an @updatable(false) value field, as JPA's updatable=false column keeps it: the stored value
+     * goes back on the DTO before the mapping. MongoDB has no column of its own that says so.
+     */
+    public static String notUpdatableStatements(Syntax syntax, EntitySpec e, String indent) {
+        StringBuilder sb = new StringBuilder();
+        for (FieldSpec f : e.dtoFields()) {
+            if (!"false".equals(String.valueOf(f.dslValue("updatable")).trim())) continue;
+            FieldSpec stored = entityField(e, f.name());
+            if (stored == null || f.isEntityRef() || f.isList() || stored.isEntityRef() || stored.isList()) continue;
+            if (WriteGuardRules.serverSet(f) || WriteGuardRules.serverSet(stored)) continue;
+            String line = syntax == Syntax.KOTLIN
+                    ? String.format(
+                            "%s?.let { %s }", syntax.getter("entity", f.name()), syntax.setter("dto", f.name(), "it"))
+                    : syntax.statement(syntax.setter("dto", f.name(), syntax.getter("entity", f.name())));
+            sb.append('\n').append(indent).append(line);
+        }
+        return sb.toString();
+    }
+
     /** What an update of several rows calls the DTO of one of them: dto, or - with something to keep - a copy, own. */
     public static String eachDto(Syntax syntax, EntitySpec e) {
         return eachStatements(syntax, e, "").isEmpty() ? "dto" : "own";

@@ -128,7 +128,11 @@ public class MongoServiceFileRules implements CodeRules {
                             syntax.statement(syntax.setter("entity", pk.name(), genId))));
         }
         c.var("createIdReset", createId.toString());
-        c.var("maskKeep", io.elasticore.base.model.pub.rules.base.MaskedFields.keepStatements(syntax, e, "        "));
+        c.var(
+                "maskKeep",
+                io.elasticore.base.model.pub.rules.base.MaskedFields.keepStatements(syntax, e, "        ")
+                        + io.elasticore.base.model.pub.rules.base.MaskedFields.notUpdatableStatements(
+                                syntax, e, "        "));
         io.elasticore.base.model.pub.rules.lang.java.JpaServiceFileRules.eachVars(c, e);
 
         FieldSpec version = MyBatisSql.version(e);
