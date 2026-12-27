@@ -73,7 +73,10 @@ class InheritedFieldsTest extends Behavior {
 
         void add(Map<String, Object> row) {
             Map<String, Object> sorted = new TreeMap<>();
-            row.forEach((name, value) -> sorted.put(name.equals("issuerIssuerId") ? "issuerId" : name, value));
+            row.forEach((name, value) -> {
+                // What tells one kind of row from the other: its name and, in MongoDB, the class the document names.
+                if (!name.equals("_class")) sorted.put(name.equals("issuerIssuerId") ? "issuerId" : name, value);
+            });
             sorted.remove(kind.key());
             lines.add("stored " + sorted);
         }
