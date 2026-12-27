@@ -76,7 +76,8 @@ class ReferenceInValueTest extends Behavior {
     void theKeyInADtoOfTheValue() {
         valuesHoldValues();
         Assumptions.assumeTrue(
-                LAYERED, "the DTOs of ddd and hexagonal carry the value itself, and the reference in it");
+                LAYERED && !"mongo".equals(STORE),
+                "the DTO of a value is layered's over JPA: layered MongoDB carries the value object itself in its DTO");
         long first = post(ADMIN, "/shop/warden", of("name", "first")).is(200).id("wardenId");
         long second = post(ADMIN, "/shop/warden", of("name", "second")).is(200).id("wardenId");
 
