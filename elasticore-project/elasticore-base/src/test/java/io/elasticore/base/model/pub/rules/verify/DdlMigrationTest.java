@@ -1174,7 +1174,10 @@ public class DdlMigrationTest {
     }
 
     private String[] migrations(File project) {
-        return new File(project, "src/main/resources/db/migration/h2").list();
+        // By name: the directory's own order differs from one file system to the next.
+        String[] files = new File(project, "src/main/resources/db/migration/h2").list();
+        Arrays.sort(files);
+        return files;
     }
 
     private static String clubs(String name, String more) {
