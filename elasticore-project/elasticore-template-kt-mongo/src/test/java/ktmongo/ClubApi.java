@@ -78,7 +78,7 @@ public abstract class ClubApi {
         // The same email again: the unique index refuses it.
         HttpResponse<String> taken = send(lee, "POST", "/member", "{\"email\":\"" + kimMail + "\",\"secret\":\"x\"}", 409);
         // The kind of refusal, never the driver's text (E11000, the index and the value).
-        assertEquals("unique", json.readTree(taken.body()).get("code").asText(), taken.body());
+        assertEquals("already-exists", json.readTree(taken.body()).get("code").asText(), taken.body());
         assertFalse(taken.body().contains(kimMail), taken.body());
         assertFalse(taken.body().contains("E11000"), taken.body());
 

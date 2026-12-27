@@ -464,11 +464,13 @@ class ShopFlowTest {
     @Test
     void aTakenLoginIsAConflict() throws Exception {
         signUp("obiwan");
-        mvc.perform(json(post("/api/petstore/account/signup"), "{\"login\":\"obiwan\",\"password\":\"force-1234\","
-                        + "\"firstName\":\"F\",\"lastName\":\"L\",\"homeAddress\":{\"street1\":\"1 Main St\",\"city\":\"Mos Eisley\","
-                        + "\"zipcode\":\"12345\",\"countryCode\":\"US\"}}"))
+        mvc.perform(json(
+                        post("/api/petstore/account/signup"),
+                        "{\"login\":\"obiwan\",\"password\":\"force-1234\","
+                                + "\"firstName\":\"F\",\"lastName\":\"L\",\"homeAddress\":{\"street1\":\"1 Main St\",\"city\":\"Mos Eisley\","
+                                + "\"zipcode\":\"12345\",\"countryCode\":\"US\"}}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value("A unique value is already taken."));
+                .andExpect(jsonPath("$.detail").value("A Customer with this login exists already"));
     }
 
     @Test

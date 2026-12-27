@@ -579,7 +579,7 @@ abstract class ShopFlow {
         // DuplicateKeyException, which answers as JPA's integrity violation does.
         mvc.perform(json(post("/api/petstore/customer"), customer("obiwan")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("unique"))
+                .andExpect(jsonPath("$.code").value("already-exists"))
                 .andExpect(jsonPath("$.detail").value(not(containsString("INSERT"))));
     }
 
