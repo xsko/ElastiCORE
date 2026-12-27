@@ -109,7 +109,9 @@ class EveryMarkTest extends Behavior {
      * has no key, is another entry where it says another value, and MongoDB has no such column.
      */
     private static boolean updates(String field, Place place) {
-        boolean columns = membersAreRows() && !place.inAListOfValues();
+        // A field of the row itself: @updatable(false) keeps the stored value in every store (the mapper keeps it in
+        // MongoDB, where no column says so).
+        boolean columns = (membersAreRows() || place.path().length == 0) && !place.inAListOfValues();
         return says(
                         columns ? field : field.length() > 2 ? field.replace("fx", "") : field.replace("fx", "pl"),
                         place.whole())
