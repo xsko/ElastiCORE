@@ -252,7 +252,9 @@ open class ${className}(
         ${htmlClean}
         ${deriveBeforeSave}
         beforeSave(entity, dto)
-        return ${answerOpen}${mapperName}.toDTO(write(entity))${answerClose}
+        val written = write(entity)
+        // The answer shows the row the references now point at: the stored document is read again, as the next read does.
+        return ${answerOpen}${mapperName}.toDTO(${cmdRef}.findById(${pkDtoInfo}).orElse(written))${answerClose}
     }
 
     /**
