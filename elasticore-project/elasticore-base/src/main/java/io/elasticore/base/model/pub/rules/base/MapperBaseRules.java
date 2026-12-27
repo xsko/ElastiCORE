@@ -400,7 +400,11 @@ public class MapperBaseRules implements CodeRules {
 
     /** Of a relation joined on a field a request sets. A domain model's has no setter: its class reads it alone. */
     private static boolean readAgain(SourceCode code, EntitySpec e, String relation) {
-        return managedByJpa(e) && !code.hasRule("ddd-mapper-ref") && joinedOn(code, e, relation) != null;
+        if (!managedByJpa(e) || code.hasRule("ddd-mapper-ref") || joinedOn(code, e, relation) == null) return false;
+        // Kotlin: a reference another aggregate holds by its id is a property with a private setter (DddReferenceRules),
+        // where the entity does not take the field from a mapped superclass that keeps it open.
+        FieldSpec ref = entityField(e, relation);
+        return !(code.syntax() == Syntax.KOTLIN && !e.isMappedSuperclass() && ref != null && ref.dslValue("idref") != null);
     }
 
     /** What the DTO sends for a field at the end of a @ref, as that field takes it. The line asks hasValue() first. */
