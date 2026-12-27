@@ -122,7 +122,9 @@ jobs:
     name: Mutation testing of the change
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.full) && 300 || 90 }}
+    # Five hours on every run: a large change's sampled mutations take longer than ninety minutes (a pull request of
+    # 3.1.0-rc6's key-and-reference batch ran elasticore-base alone for 1 h 22 min).
+    timeout-minutes: 300
     permissions:
       contents: read
       # The nightly run looks up the commit of the last successful one.
