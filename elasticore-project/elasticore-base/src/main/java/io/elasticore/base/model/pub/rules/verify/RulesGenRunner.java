@@ -1846,7 +1846,8 @@ public final class RulesGenRunner {
 
     private void requireByKeys(List<ECoreModel> models) {
         for (ECoreModel model : models)
-            requiredByKeys.addAll(SpecFactory.requiredByTheirKeys(model, SpecFactory.optionalEmbeddables(models, model)));
+            requiredByKeys.addAll(
+                    SpecFactory.requiredByTheirKeys(model, SpecFactory.optionalEmbeddables(models, model)));
     }
 
     /** The keys that hold the number of a constant in the rows there are: the class on disk was generated before 3.1. */
@@ -3343,10 +3344,10 @@ public final class RulesGenRunner {
         String key = currentModel.getInternalDomainName() + "/" + type;
         if (ownMappings.containsKey(key)) return ownMappings.get(key);
         SourceCode made = null;
-        io.elasticore.base.ECoreModelContext ctx =
-                io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
         Entity row = ctx == null ? null : ctx.findModelComponent(type, Entity.class);
-        io.elasticore.base.ModelDomain domain = row == null ? null : ctx.getDomain(row.getIdentity().getDomainId());
+        io.elasticore.base.ModelDomain domain =
+                row == null ? null : ctx.getDomain(row.getIdentity().getDomainId());
         ECoreModel m = domain == null ? null : domain.getModel();
         if (row == null || m == null) {
             // Not among the domains the context holds: after the running domain, the models of the run.
@@ -3354,7 +3355,9 @@ public final class RulesGenRunner {
             models.add(currentModel);
             models.addAll(runModels);
             for (ECoreModel each : models) {
-                Entity found = each.getEntityModels() == null ? null : each.getEntityModels().findByName(type);
+                Entity found = each.getEntityModels() == null
+                        ? null
+                        : each.getEntityModels().findByName(type);
                 if (found != null) {
                     row = found;
                     m = each;

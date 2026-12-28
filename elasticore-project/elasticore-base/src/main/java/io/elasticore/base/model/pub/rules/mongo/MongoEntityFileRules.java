@@ -119,11 +119,7 @@ public class MongoEntityFileRules implements CodeRules {
                 }
                 c.field(f).ensure(field);
             }
-            if (f.unique()
-                    && f != pk
-                    && !document
-                    && !e.isMappedSuperclass()
-                    && !e.hasMeta("embeddable")) {
+            if (f.unique() && f != pk && !document && !e.isMappedSuperclass() && !e.hasMeta("embeddable")) {
                 SourceCode.dslWarnOnce(String.format(
                         "[%s] %s.%s: @unique is not read over MongoDB on a field of a member; where every document has"
                                 + " the value, @Index(columnList=..., unique=\"true\") on the document's entity does it",

@@ -69,9 +69,7 @@ public class OneWordManySpellingsTest {
     private final Map<String, String> places = DslWords.places();
 
     static List<Mode> modes() {
-        return SilentWords.all().stream()
-                .filter(m -> "java".equals(m.language))
-                .collect(Collectors.toList());
+        return SilentWords.all().stream().filter(m -> "java".equals(m.language)).collect(Collectors.toList());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -98,7 +96,8 @@ public class OneWordManySpellingsTest {
             for (String file : files) {
                 String one = first.get(file);
                 String two = other.get(file);
-                if (one == null || two == null) out.add("spelling " + i + " " + file + (one == null ? " new" : " gone"));
+                if (one == null || two == null)
+                    out.add("spelling " + i + " " + file + (one == null ? " new" : " gone"));
                 else if (!one.equals(two)) out.add("spelling " + i + " " + file + first(one, two));
             }
         }
@@ -127,11 +126,17 @@ public class OneWordManySpellingsTest {
         try {
             Path to = project.toPath().resolve("src/main/resources/blueprint");
             List<Path> models = new ArrayList<Path>();
-            if (whole) try (Stream<Path> all = Files.walk(BEHAVIOR)) {
-                models = all.filter(Files::isRegularFile).sorted().collect(Collectors.toList());
-            }
+            if (whole)
+                try (Stream<Path> all = Files.walk(BEHAVIOR)) {
+                    models = all.filter(Files::isRegularFile).sorted().collect(Collectors.toList());
+                }
             for (Path from : models) {
-                write(to.resolve(BEHAVIOR.relativize(from).toString()), text(from).replace("@mode@", mode.store), mode, spelling, written);
+                write(
+                        to.resolve(BEHAVIOR.relativize(from).toString()),
+                        text(from).replace("@mode@", mode.store),
+                        mode,
+                        spelling,
+                        written);
             }
             String env = text(BEHAVIOR.resolve("account/env.yml")).replace("@mode@", mode.store);
             write(to.resolve("spelled/env.yml"), env.replace("account", "spelled"), mode, spelling, written);
@@ -144,12 +149,7 @@ public class OneWordManySpellingsTest {
             }
             // MongoDB refuses a reference held by another field on an entity that generates its own search.
             if ("mongo".equals(mode.store)) own = own.replace(" @joinBy(guestNo)", "");
-            write(
-                    to.resolve("spelled/model/spelled.yml"),
-                    own,
-                    mode,
-                    spelling,
-                    written);
+            write(to.resolve("spelled/model/spelled.yml"), own, mode, spelling, written);
             ByteArrayOutputStream log = new ByteArrayOutputStream();
             List<String> failures = new ArrayList<String>();
             int code = WordProbes.generate(project, mode, null, log, failures);

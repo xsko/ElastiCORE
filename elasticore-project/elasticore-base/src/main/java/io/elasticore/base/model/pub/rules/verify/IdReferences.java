@@ -212,7 +212,8 @@ final class IdReferences {
                 if (f.hasAnnotation(EntityAnnotation.SEARCH) && !f.hasAnnotation(EntityAnnotation.AUTOSEARCH)) {
                     String search = f.getAnnotationValue(EntityAnnotation.SEARCH);
                     line.append(" @search");
-                    if (search != null && !search.trim().isEmpty()) line.append("(").append(search).append(")");
+                    if (search != null && !search.trim().isEmpty())
+                        line.append("(").append(search).append(")");
                 }
                 // "a review stays on its item": the identity is what is written, so it carries the relation's
                 // @updatable(false) - the column is not updated and the mapper writes it only on create.
