@@ -66,3 +66,74 @@ quay.yml: TightHitch.cleat: Cleat has no single key that is a value
 quay.yml: Barge.cleat: Cleat has no single key that is a value
 quay.yml: Barge.mustCleat: Cleat has no single key that is a value
 leaflet.yml: Pamphlet: PUT sets withheld of the @abstract class above
+
+# What the silent layer says of the behaviour model: a word a store or an architecture does not read.
+album.yml: Album.tags, years: @jpa:ElementCollection is written o
+album.yml: Leaf.clip: @embedded takes no prefix over MongoDB: a d
+charter.yml: Charter.resort: @OneToOne keeps no other document fr
+crate.yml: CrateLine.marks: @jpa:CollectionTable is written on a
+crew.yml: Crew: @invariant is read by architecture = 'ddd' and 'he
+crew.yml: Hand.grade: @access(admin) is checked by the entity's s
+deed.yml: Clause: @behavior (score) is read by architecture = 'dd
+deed.yml: Deed.guide: @OneToOne keeps no other document from the
+deed.yml: Papers.guide: @OneToOne keeps no other document from the
+dock.yml: Dock.crane: @OneToOne keeps no other document from the s
+dose.yml: enum Barrel.SMALL: field 'code' value '0.25' has 2 digits behind the point, and the field keeps 1. It is taken as decimal(8,2), which every code fits: write code: decimal(8,2)
+dose.yml: enum Dose.DROP: field 'code' value '0.0125' has 4 digits behind the point, and the field keeps 2. It is taken as decimal(9,4), which every code fits: write code: decimal(9,4)
+duty.yml: Duty.stand, watch, spare: @embedded takes no prefix ove
+duty.yml: Warden.medal, cabinet: @embedded takes no prefix over M
+duty.yml: Watch.stand: @embedded takes no prefix over MongoDB: a
+fair.yml: Fair.hall, kiosk: @embedded takes no prefix over MongoD
+fair.yml: Venue.yard: @embedded takes no prefix over MongoDB: a d
+harbor.yml: Harbor.office, licence: @OneToOne keeps no other docum
+hinge.yml: Clasp.ig, igro: @env:jsonhide is written on a fi
+hinge.yml: Clasp.rx, rxwo: @env:jsonshow is written on a fi
+hinge.yml: Clasp.wx, wxro: @env:jsontake is written on a fi
+hinge.yml: Hinge.ig, igro: @env:jsonhide is written on a fi
+hinge.yml: Hinge.rx, rxwo: @env:jsonshow is written on a fi
+hinge.yml: Hinge.wx, wxro: @env:jsontake is written on a fi
+hood.yml: Hood.rim, brim: @embedded takes no prefix over Mo
+hood.yml: Rim.igfx: @updatable is not read over MongoDB on
+hood.yml: Rim.rxfx: @updatable is not read over MongoDB on
+hood.yml: Rim.wxfx: @updatable is not read over MongoDB on
+kinds.yml: Coin.mint: @embedded takes no prefix over MongoDB: a d
+kinds.yml: Coin: @event is read by architecture = 'ddd' and 'hexa
+kinds.yml: Ingot: @s (alloy) is read by architecture = 'ddd' and
+kinds.yml: Purse: @s (favorite) is read by architecture = 'ddd' a
+leaflet.yml: Leaflet: @jpa:SQLRestriction is written on a JPA enti
+leaflet.yml: Withheld: @jpa:SQLRestriction is written on a JPA en
+parcel.yml: Parcel.site: @embedded takes no prefix over MongoDB:
+pendulum.yml: Dial.made: @embedded takes no prefix over MongoDB:
+pendulum.yml: Dial: @search (org) is read by architecture = 'ddd'
+pendulum.yml: Pendulum: @event is read by architecture = 'ddd' an
+pier.yml: Pier.permit, mooring, spare: @OneToOne keeps no other do
+pitch.yml: Tent: @s (pitch) is read by architecture = 'ddd' and '
+pupil.yml: Pupil.desk: @OneToOne keeps no other document from the
+pupil.yml: Pupil: @Index is written more than once, and only the
+route.yml: Halt.exit: @embedded takes no prefix over MongoDB: a d
+route.yml: Route.first, last: @embedded takes no prefix over Mong
+screen.yml: Case.pane: @embedded takes no prefix over MongoDB: a d
+screen.yml: Rack.bar: @embedded takes no prefix over MongoDB: a d
+screen.yml: Screen.box: @embedded takes no prefix over MongoDB: a
+shift.yml: Shift.coupon: @transient is stored in the document ove
+shift.yml: Shift.coupon: @transient keeps its column over JPA; wr
+shift.yml: Shift.day, night: @embedded takes no prefix over Mongo
+shift.yml: Turn.turnNo: @unique is not read in a value object ove
+ship.yml: Ship.cabin: @OneToOne keeps no other document from the s
+trip.yml: Trip.halt: @embedded takes no prefix over MongoDB: a doc
+trunk.yml: Box.turn: @embedded takes no prefix over MongoDB: a do
+trunk.yml: Trunk.box, care: @embedded takes no prefix over MongoD
+veil.yml: Pane.fx: @updatable is not read over MongoDB on a field
+veil.yml: Pane.jifx: @updatable is not read over MongoDB on a fie
+veil.yml: Pane.mkfx: @updatable is not read over MongoDB on a fie
+veil.yml: Pane.mlfx: @updatable is not read over MongoDB on a fie
+veil.yml: Pane.ntfx: @updatable is not read over MongoDB on a fie
+veil.yml: Pane.vwfx: @updatable is not read over MongoDB on a fie
+veil.yml: Pane.wofx: @updatable is not read over MongoDB on a fie
+veil.yml: Veil.pane, shade: @embedded takes no prefix over Mongo
+veil.yml: VeilLine.pane: @embedded takes no prefix over MongoDB:
+voyage.yml: Fare: @s (toll) is read by architecture = 'ddd' and '
+wharf.yml: Wharf.buoy: @embedded takes no prefix over MongoDB: a
+whole.yml: Lot.part: @embedded takes no prefix over MongoDB: a do
+whole.yml: Whole.wNook: @embedded takes no prefix over MongoDB: a
+whole.yml: Whole.wTags: @jpa:ElementCollection is written on a JP
