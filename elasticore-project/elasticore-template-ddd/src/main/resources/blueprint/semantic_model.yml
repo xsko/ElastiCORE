@@ -177,10 +177,6 @@ datasets:
         expression:
           sql: "invite_id"
         datatype: Integer
-      - name: code
-        expression:
-          sql: "code"
-        datatype: String
       - name: inviter
         expression:
           sql: "inviter"
@@ -217,7 +213,7 @@ datasets:
             data: {"lifecycle": true, "enumeration": "InviteStatus", "codes": {"SNT": "Sent", "ACC": "Accepted"}}
     nonportable_extensions:
       - vendor_name: ELASTICORE
-        data: {"entity": "Invite", "domain": "board", "states": {"status": {"initial": "SENT", "accept": "SENT -> ACCEPTED"}}}
+        data: {"entity": "Invite", "domain": "board", "states": {"status": {"initial": "SENT", "accept": "SENT -> ACCEPTED"}}, "omitted_columns": ["code"]}
   - name: InviteTopic
     source: brd_invite_topic
     primary_key: [topic_id]
@@ -235,13 +231,9 @@ datasets:
         expression:
           sql: "title"
         datatype: String
-      - name: weight
-        expression:
-          sql: "weight"
-        datatype: Integer
     nonportable_extensions:
       - vendor_name: ELASTICORE
-        data: {"entity": "InviteTopic", "domain": "board"}
+        data: {"entity": "InviteTopic", "domain": "board", "omitted_columns": ["weight"]}
   - name: Folder
     source: brd_folder
     primary_key: [folder_id]
