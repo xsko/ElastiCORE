@@ -7,7 +7,7 @@
 
 읽는 단어라도 그 자리에서는 읽지 않으면 알려 줍니다(3.0 코드, 3.1.0-rc6 부터). 선언 하나에서 원인마다 한 번입니다:
 - 다른 자리에 쓴 단어: `[shop] Order.memo: @expose is read on the meta line of an entity ..., not on a value of an entity`;
-- 필요한 값이 없거나, 받지 않는 값을 적은 단어: `@min says nothing without a value, as in @min(1)`, `@length does not take minimum=; it takes min, max`;
+- 필요한 값이 없거나, 받지 않는 값을 적은 단어: `@min needs a value, as in @min(1)`, `@length does not take minimum=; it takes min, max`;
 - 그 저장소나 아키텍처에서 읽지 않는 단어: `@columnDef is not read over MyBatis`, `@event is read by architecture = 'ddd' and 'hexagonal' only`;
 - 어디에도 쓰이지 않는 직접 만든 어노테이션 이름: `@env:stringaray names no annotation of env.yml`, `@acme:Marked is written nowhere`; 그리고 2.x 의 단어: `@tbl is not read by the 3.0 code; write @table(name)`.
 
@@ -1228,8 +1228,10 @@ Member:
 | `meta: dto @template(Order) @implements(java.lang.Cloneable)` | DTO 클래스가 그 인터페이스를 구현 | 모든 저장소 |
 | `meta: dto @template(Order) @includeNull` | 값이 없는 필드도 `null` 로 내보냄. 없으면 그 필드를 뺌 | 모든 저장소 |
 
-다르게 써도 같은 단어: `@pk` (`@id`), `@minval` `@minvalue` (`@min`), `@maxval` `@maxvalue` (`@max`), `@longtext` (`@text`),
-`@prim` (`@primitive`), `@dtotype` (`@dtype`), `@ignore` (`@jsonIgnore`), `@comment` 와 `@description` (`@desc`). 포트에서는 `@authorization` (`@auth`),
+다르게 써도 같은 단어 (3.0 코드에서는 그 단어를 읽는 모든 곳에서 같음, 3.1.0-rc6 부터): 필드에서는 `@pk` (`@id`), `@s` `@srch` `@filter`
+`@searchable` (`@search`), `@len` `@size` (`@length`), `@col` `@db` (`@column`, MongoDB 제외), `@foreignKey` (`@fk`), `@joinField` (`@joinBy`), `@nn` `@required` (`@notnull`),
+`@minval` `@minvalue` (`@min`), `@maxval` `@maxvalue` (`@max`), `@longtext` (`@text`), `@prim` (`@primitive`), `@dtoType` `@dto` (`@dtype`), `@noinput` (`@readonly`),
+`@nooutput` (`@writeonly`), `@ignore` (`@jsonIgnore`), `@jsonProperty` (`@json`), `@comment` `@description` (`@desc`). 포트에서는 `@authorization` (`@auth`),
 `@getMapping`, `@postMapping`, `@putMapping`, `@deleteMapping` (`@get`, `@post`, `@put`, `@delete`).
 
 한 줄에 같은 단어는 한 번만 씁니다. 두 번 쓰면 첫 번째만 읽고 DSL 경고가 나옵니다(3.0 코드, 3.1.0-rc6 부터). `@Index`, `@invariant`, `@searchFlag`,

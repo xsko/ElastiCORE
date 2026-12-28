@@ -34,7 +34,7 @@ public final class AnnotationWords {
 
     /**
      * Every annotation name ElastiCORE reads on a line of the DSL, lowercased as the loader stores it - names and
-     * aliases alike - with where it is read, an example for one that says nothing without a value, and the parameters
+     * aliases alike - with where it is read, an example for one that needs a value, and the parameters
      * it takes by name. WordPlaces says what a line has beyond that. A word added to a hasDsl / hasAnnotation /
      * getMetaAnnotationValue (or any other reader) must be added here too; AnnotationWordsTest checks the main sources
      * for it, and SilentWordsTest tries each word at its places.
@@ -113,7 +113,7 @@ public final class AnnotationWords {
         {"factory", "E", "@factory(place)", ""},
         {"fetch", "OL", "@fetch(EAGER)", ""},
         {"fetchjoin", "FOL", "0", ""},
-        {"filter", "FQ", "", ""},
+        {"filter", "FOQ", "", ""},
         {"fk", "FOL", "@fk(Board)", ""},
         {"fn", "", "", ""},
         {"forceupdate", "FT", "0", ""},
@@ -221,14 +221,14 @@ public final class AnnotationWords {
         {"rolluptarget", "", "-", ""},
         {"root", "E", "0", ""},
         {"runtime", "", "", ""},
-        {"s", "FQ", "", ""},
+        {"s", "FOQ", "", ""},
         {"safe", "FOL", "", ""},
         {"schema", "E", "@schema(sales)", ""},
         {"search", "FOQ", "", "..."},
-        {"searchable", "FDSQ", "", "entity, pageSize, pageable"},
+        {"searchable", "FODSQ", "", "entity, pageSize, pageable"},
         {"searchbypass", "FOLQ", "0", ""},
         {"searchflag", "FOLQ", "", ""},
-        {"searchresult", "DE", "", "entity"},
+        {"searchresult", "DES", "", "entity"},
         {"sensitive", "FOL", "0", ""},
         {"sequence", "FOL", "", ""},
         {"server", "P", "0", ""},
@@ -239,7 +239,7 @@ public final class AnnotationWords {
         {"sort", "ES", "@sort(name+)", ""},
         {"specification", "E", "", "..."},
         {"sqlsource", "", "-", ""},
-        {"srch", "FQ", "", ""},
+        {"srch", "FOQ", "", ""},
         {"stamp", "FOLT", "@stamp(SHIPPED)", ""},
         {"statefield", "", "-", ""},
         {"staticvalues", "", "staticValues: below the entity", ""},

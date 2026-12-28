@@ -814,7 +814,7 @@ public class AbstractModelLoader implements ConstantParam {
 
 
         Map<String, Annotation> annotationMap = loadAnnotationMap(fieldLine);
-
+        if (LineText.description()) firstSpelling(annotationMap);
 
         // Automatically adds the "search" annotation if the "dto" annotation is defined in the entity
         if(metaInfo!=null && metaInfo.hasMetaAnnotation(EntityAnnotation.META_DTO)) {
@@ -929,6 +929,35 @@ public class AbstractModelLoader implements ConstantParam {
     /** Whether a declared result is a long text, alone or in a list: resultType writes it String, as a short one. */
     static boolean isLongText(String declared) {
         return declared != null && LONG_TEXT.matcher(declared).find();
+    }
+
+    /**
+     * The words of a field with more than one spelling, the one the rules of the 3.0 code ask for first. Not
+     * {@code @nn} and {@code @required}: on a relation held by its id they would make its column NOT NULL, which the
+     * build says instead (IdReferences). Nor {@code @db}, which a document does not read as {@code @column}.
+     */
+    private static final String[][] SPELLINGS = {
+        {"id", "pk"},
+        {"search", "searchable", "s", "srch", "filter"},
+        {"dtype", "dtotype", "dto"},
+        {"joinby", "joinfield"},
+        {"readonly", "noinput"},
+        {"writeonly", "nooutput"}
+    };
+
+    /**
+     * Gives a field the first spelling of each word beside the one its line has: a rule that asks for {@code @id} alone
+     * finds a {@code @pk}. For the 3.0 code only - the code 2.x generates reads each spelling where 2.x did.
+     */
+    private static void firstSpelling(Map<String, Annotation> annotations) {
+        for (String[] word : SPELLINGS) {
+            for (String spelling : word) {
+                Annotation written = annotations.get(spelling);
+                if (written == null) continue;
+                annotations.putIfAbsent(word[0], written);
+                break;
+            }
+        }
     }
 
     /** A query of the DSL, and where it is written. */

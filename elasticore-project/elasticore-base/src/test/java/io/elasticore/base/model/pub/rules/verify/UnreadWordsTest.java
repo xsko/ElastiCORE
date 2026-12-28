@@ -80,7 +80,7 @@ public class UnreadWordsTest {
                                 + " entity",
                         ":6: [shop] Parcel.a, b: @expose is read on the meta line of an entity and the meta line of a DTO and"
                                 + " the meta line of a search DTO, not on a value of an entity",
-                        ":8: [shop] Parcel.c: @min says nothing without a value, as in @min(1)",
+                        ":8: [shop] Parcel.c: @min needs a value, as in @min(1)",
                         ":9: [shop] Parcel.d: @length does not take minimum=; it takes min, max",
                         ":10: [shop] Parcel.e: @kind is not read by the 3.0 code",
                         ":11: [shop] Parcel.f: @notnull takes no value; (true) is not read"),

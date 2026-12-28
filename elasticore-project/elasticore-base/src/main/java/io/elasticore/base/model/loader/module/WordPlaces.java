@@ -448,10 +448,13 @@ public final class WordPlaces {
             return empty ? null : String.format("@%s takes no value; (%s) is not read", word.name, word.arguments);
         }
         if (empty) {
-            // A bracket that is not closed has a line of its own.
-            return row[2].isEmpty() || AnnotationWords.unclosed(line.text).contains(word.name)
+            // A bracket that is not closed has a line of its own, and so has an @access that names no operation
+            // (GuardMarks).
+            return row[2].isEmpty()
+                            || AnnotationWords.unclosed(line.text).contains(word.name)
+                            || ("access".equals(row[0]) && "E".equals(line.place))
                     ? null
-                    : "@" + word.name + " says nothing without a value, as in " + row[2];
+                    : "@" + word.name + " needs a value, as in " + row[2];
         }
         return parameters(line, word, row);
     }
@@ -748,8 +751,13 @@ public final class WordPlaces {
                         : "formula".equals(row[0]) && "Q".equals(line.place));
     }
 
+    /** What a field of a DTO takes from its entity's, which a parameter of a command does not have. */
+    private static final List<String> NOT_OF_A_COMMAND =
+            Arrays.asList("behavior", "forceupdate", "id", "pk", "ref", "reference", "stamp");
+
     /** Whether a word is read at a place; a parameter of a command is a field of the command's DTO. */
     private static boolean isReadAt(String[] row, String place) {
+        if ("X".equals(place) && NOT_OF_A_COMMAND.contains(row[0])) return false;
         return row[1].equals("*") || row[1].contains("X".equals(place) ? "T" : place);
     }
 

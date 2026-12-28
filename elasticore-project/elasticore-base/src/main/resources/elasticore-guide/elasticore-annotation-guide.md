@@ -7,7 +7,7 @@ A word after `@` on a field or `meta:` line that ElastiCORE does not read is a D
 
 A word that is read, but not where it stands, is said as well (3.0 code, since 3.1.0-rc6), once for a declaration and a cause:
 - at another place: `[shop] Order.memo: @expose is read on the meta line of an entity ..., not on a value of an entity`;
-- without the value it needs, or with one it does not take: `@min says nothing without a value, as in @min(1)`, `@length does not take minimum=; it takes min, max`;
+- without the value it needs, or with one it does not take: `@min needs a value, as in @min(1)`, `@length does not take minimum=; it takes min, max`;
 - over a store or in an architecture that does not read it: `@columnDef is not read over MyBatis`, `@event is read by architecture = 'ddd' and 'hexagonal' only`;
 - a name for your own annotation nothing writes: `@env:stringaray names no annotation of env.yml`, `@acme:Marked is written nowhere`; and a word of 2.x: `@tbl is not read by the 3.0 code; write @table(name)`.
 
@@ -1228,8 +1228,10 @@ columns are: a BI or AI tool that writes its queries from the model is not offer
 | `meta: dto @template(Order) @implements(java.lang.Cloneable)` | the DTO's class implements the interface | every store |
 | `meta: dto @template(Order) @includeNull` | a field without a value goes out as `null`; without it, it is left out | every store |
 
-Other spellings, which do the same as the word: `@pk` (`@id`), `@minval` `@minvalue` (`@min`), `@maxval` `@maxvalue` (`@max`), `@longtext` (`@text`),
-`@prim` (`@primitive`), `@dtotype` (`@dtype`), `@ignore` (`@jsonIgnore`), `@comment` and `@description` (`@desc`); of a port `@authorization` (`@auth`),
+Other spellings, which do the same as the word (in the 3.0 code everywhere the word is read, since 3.1.0-rc6): of a field `@pk` (`@id`), `@s` `@srch` `@filter`
+`@searchable` (`@search`), `@len` `@size` (`@length`), `@col` `@db` (`@column`, not over MongoDB), `@foreignKey` (`@fk`), `@joinField` (`@joinBy`), `@nn` `@required` (`@notnull`),
+`@minval` `@minvalue` (`@min`), `@maxval` `@maxvalue` (`@max`), `@longtext` (`@text`), `@prim` (`@primitive`), `@dtoType` `@dto` (`@dtype`), `@noinput` (`@readonly`),
+`@nooutput` (`@writeonly`), `@ignore` (`@jsonIgnore`), `@jsonProperty` (`@json`), `@comment` `@description` (`@desc`); of a port `@authorization` (`@auth`),
 `@getMapping`, `@postMapping`, `@putMapping`, `@deleteMapping` (`@get`, `@post`, `@put`, `@delete`).
 
 A word is written once on a line: of a second one only the first is read, a DSL warning (3.0 code, since 3.1.0-rc6). `@Index`, `@invariant`, `@searchFlag` and

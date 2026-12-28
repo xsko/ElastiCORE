@@ -5,7 +5,7 @@
   a value, `@min` without a number, `@length(minimum=3)`, `@event` in layered, `@columnDef` over MyBatis, a name that `env.yml` does not have after
   `@env:`, `@tbl` and `@columnDefinition` of 2.x. The developer saw a build without a word and an application without the effect.
 - Now, in the 3.0 code, each is a DSL warning with the file and the line, and with what to write instead where there is something:
-  `src/main/resources/blueprint/shop/model/order.yml:7: [shop] Order.c: @min says nothing without a value, as in @min(1)`. A declaration gets one line
+  `src/main/resources/blueprint/shop/model/order.yml:7: [shop] Order.c: @min needs a value, as in @min(1)`. A declaration gets one line
   for a cause, with the fields it holds for: `Order.a, b: @expose is read on the meta line of an entity ..., not on a value of an entity`.
 - Said as well: a word written twice on a line, of which only the first is read (`@Index`, `@invariant`, `@searchFlag` and `@label(en=...)` may be
   written again); `@owner` without `@access`; `@body` on a parameter that goes into the address; and the settings

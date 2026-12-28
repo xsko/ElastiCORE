@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -940,6 +941,73 @@ final class WordForms {
             for (String name : parts[0].trim().split(" +")) {
                 for (Place place : places(name)) {
                     for (String form : named(parts[1].trim())) out.add(new Probe(place, form, silent, number));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A line of each place of the table, by its letter, with room for more words. */
+    private static final String[][] ROOM = {
+        {"E", "META", "entity @root @expose(20) {%}"},
+        {"F", "FIELD", "string(30) {%}"},
+        {"F", "SEARCHED", "string(30) {%}"},
+        {"O", "TO_ONE", "Q# {%}"},
+        {"O", "SEARCHED", "Q# {%}"},
+        {"L", "TO_MANY", "List<L#> @OneToMany(mappedBy=\"head#\") {%}"},
+        {"L", "SEARCHED", "List<L#> @OneToMany(mappedBy=\"head#\") {%}"},
+        {"D", "META_DTO", "dto @template(P#) {%}"},
+        {"T", "DTO_FIELD", "string(30) {%}"},
+        {"S", "META_SEARCH", "dto @searchable(entity=P#, pageSize=20) {%}"},
+        {"Q", "SEARCH_FIELD", "string(30) {%}"},
+        {"N", "META_ENUM", "enum {%}"},
+        {"C", "ENUM_FIELD", "string(20) {%}"},
+        {"P", "META_HTTP", "http @url(\"http://a\") {%}"},
+        {"M", "META_HTTP_METHOD", "method @get(\"/a\") {%}"},
+        {"A", "PORT_PARAMETER", "string {%}"},
+        {"R", "META_REPOSITORY", "repository {%}"},
+        {"X", "COMMAND_FIELD", "string(30) {%}"}
+    };
+
+    /** Not tried there: a @template on an entity stops the build, and an @aggregate takes a search DTO away. */
+    private static final List<String> NOT_TRIED = Arrays.asList("E template", "S aggregate");
+
+    private static final Pattern WHOLE = Pattern.compile("\\{(@([\\w|]+)(\\((?:[^()]|\\([^()]*\\))*\\))?)}");
+
+    /**
+     * The words at the places they are not read at, many to a line: none of them may change anything there, or the
+     * sentence that sends the developer to another place is untrue.
+     *
+     * @param places the letters of the places each word is read at
+     */
+    static List<Probe> elsewhere(Map<String, String> places) throws IOException {
+        // Every form a word has: @search(like) does nothing on a relation, and @search(eq) does.
+        Map<String, List<String>> forms = new TreeMap<String, List<String>>();
+        for (Probe p : read()) {
+            Matcher m = WHOLE.matcher(p.form);
+            if (!m.find()) continue;
+            List<String> known =
+                    forms.computeIfAbsent(m.group(2).toLowerCase(java.util.Locale.ROOT), k -> new ArrayList<String>());
+            if (!known.contains(m.group(1))) known.add(m.group(1));
+        }
+        List<Probe> out = new ArrayList<Probe>();
+        for (String[] room : ROOM) {
+            // Of a word written twice on a line the first is read: each form in a round of its own.
+            for (int round = 0; ; round++) {
+                List<String> words = new ArrayList<String>();
+                for (Map.Entry<String, String> e : places.entrySet()) {
+                    List<String> known = forms.get(e.getKey());
+                    // A parameter of a command is a field of a DTO.
+                    boolean read = e.getValue().contains("X".equals(room[0]) ? "T" : room[0]);
+                    if (known != null
+                            && round < known.size()
+                            && !read
+                            && !NOT_TRIED.contains(room[0] + " " + e.getKey())) words.add(known.get(round));
+                }
+                if (words.isEmpty()) break;
+                for (int i = 0; i < words.size(); i += 20) {
+                    String line = String.join(" ", words.subList(i, Math.min(i + 20, words.size())));
+                    out.add(new Probe(places(room[1]).get(0), room[2].replace("%", line)));
                 }
             }
         }

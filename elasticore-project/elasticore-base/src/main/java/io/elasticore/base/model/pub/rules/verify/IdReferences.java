@@ -7,6 +7,7 @@ import io.elasticore.base.model.dto.DataTransfer;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.BaseFieldType;
 import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.loader.module.AbstractModelLoader;
 import io.elasticore.base.model.pub.rules.RulesConfig;
@@ -207,8 +208,12 @@ final class IdReferences {
                 StringBuilder line = new StringBuilder(type).append(required ? "!" : "");
                 line.append(" @db(").append(column).append(")");
                 line.append(" @idof(").append(f.getName()).append(")");
-                String search = f.getAnnotationValue("search", "s", "srch", "filter");
-                if (f.hasAnnotation("search") && search != null) line.append(" @search(").append(search).append(")");
+                // Every spelling of @search, with a condition or without; not what the loader adds for an @dto entity.
+                if (f.hasAnnotation(EntityAnnotation.SEARCH) && !f.hasAnnotation(EntityAnnotation.AUTOSEARCH)) {
+                    String search = f.getAnnotationValue(EntityAnnotation.SEARCH);
+                    line.append(" @search");
+                    if (search != null && !search.trim().isEmpty()) line.append("(").append(search).append(")");
+                }
                 // "a review stays on its item": the identity is what is written, so it carries the relation's
                 // @updatable(false) - the column is not updated and the mapper writes it only on create.
                 if ("false".equalsIgnoreCase(String.valueOf(f.getAnnotationValue("updatable")).trim())) {

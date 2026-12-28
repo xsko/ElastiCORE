@@ -1,7 +1,9 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.elasticore.base.model.loader.module.DslWords;
 import io.elasticore.base.model.pub.rules.verify.WordProbes.Found;
 import io.elasticore.base.model.pub.rules.verify.WordProbes.Mode;
 import io.elasticore.base.model.pub.rules.verify.WordProbes.Probe;
@@ -107,6 +109,28 @@ abstract class SilentWords {
                 "",
                 String.join("\n", untrue),
                 mode + ": these change what is generated, and the build says that they are not read");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("modes")
+    @DisplayName("a word changes nothing at a place where the table does not have it")
+    void noWordIsReadWhereTheTableLeavesItOut(Mode mode) throws Exception {
+        List<Probe> lines = WordForms.elsewhere(DslWords.places());
+        assertTrue(lines.size() > 100, "the lines were made: " + lines.size());
+        WordProbes.Result result = WordProbes.run(mode, lines);
+        List<String> read = new ArrayList<String>();
+        for (Map.Entry<Probe, Found> e : result.found.entrySet()) {
+            String why = String.valueOf(result.why.get(e.getKey()));
+            // Of a line that stops the build nothing is known.
+            if (e.getValue() != Found.SAID || why.contains("REFUSED"))
+                read.add(e.getKey().place + ": " + e.getKey().form + " - " + e.getValue() + " " + why);
+        }
+        assertEquals(
+                "",
+                String.join("\n", read),
+                mode
+                        + ": one of the words changes what is generated, and the build says that it is not read there. Give it the"
+                        + " place in AnnotationWords");
     }
 
     /** The sentences that tell the developer to take the word away, or to write it elsewhere. */

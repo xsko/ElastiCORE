@@ -1,0 +1,118 @@
+# What the model of elasticore-behavior does not have: each word with more than one spelling, where a rule reads it.
+# OneWordManySpellingsTest writes the words in every spelling and generates the same files each time.
+entity:
+  SpCustomer:
+    meta: entity @root @editable @expose(20) @jsonview(auto)
+    fields:
+      custId:  string(20) @id @genid
+      name:    string! @length(30) @search(like)
+      nick:    string @length(12) @desc(What friends say)
+      email:   string(50) @notnull @search
+      age:     int @min(1) @max(99) @search(between)
+      grade:   string(10) @json(grade_name) @search(eq)
+      hidden:  string(10) @jsonignore
+      secret:  string(30) @writeonly
+      since:   date @readonly
+      points:  int! @primitive
+      place:   string(20) @column(sp_place)
+      ordered: int @count(SpOrder.customer)
+
+  SpOrder:
+    meta: entity @root @editable @expose(20) @jsonview(auto) @factory(place)
+    fields:
+      orderId:  long @id @sequence
+      custNo:   string(20) @search(eq)
+      customer: SpCustomer @ManyToOne @joinBy(custNo) @onDelete(cascade)
+      payer:    SpCustomer @ManyToOne @search(eq)
+      maker:    SpCustomer @ManyToOne @search @readonly
+      gift:     SpCustomer @ManyToOne @column(gift_ref) @writeonly
+      seen:     SpCustomer @ManyToOne @dtype(SpCustomerDTO)
+      title:    string(30) @notnull
+      boardNo:  long @fk(SpNote)
+      lines:    List<SpLine> @OneToMany(mappedBy="order") @dtype(List<SpLineDTO>) @cascade
+
+  SpLine:
+    meta: entity @aggregate(SpOrder) @dto
+    fields:
+      lineId:  long @id @sequence
+      order:   SpOrder @ManyToOne
+      picker:  SpCustomer @ManyToOne @search(eq)
+      packer:  SpCustomer @ManyToOne @joinBy(packNo)
+      packNo:  string(20)
+      amount:  int @min(1) @notnull
+
+  # Keyed by what the request gives, which the factory leaves to it.
+  SpNote:
+    meta: entity @root @expose(20) @factory(write) @jsonview(auto)
+    fields:
+      noteId: string(20)! @id @editable
+      text:   string(200)! @editable
+
+  # A required reference that nothing clears, and a counted one said by a field.
+  SpVisit:
+    meta: entity @root @editable @expose(20)
+    fields:
+      visitId: long @id @sequence
+      guestNo: string(20) @notnull
+      guest:   SpCustomer @ManyToOne @joinBy(guestNo) @onDelete(restrict)
+      note:    SpNote @ManyToOne @onDelete(setNull)
+
+dto:
+  SpOrderRowDTO:
+    meta: dto @template(SpOrder[orderId,title])
+    fields:
+      customerName: string @ref(customer.name) @json(customer_name)
+      title:        string @length(9) @notnull
+      count:        int @min(2) @max(8) @primitive
+      inner:        string(20) @writeonly
+      shown:        string(20) @readonly
+      left:         string(20) @jsonignore
+      told:         string(20) @desc(What is told)
+
+  SpOrderSrchDTO:
+    meta: dto @searchable(entity=SpOrder, pageSize=20)
+    fields:
+      title: string(30) @search(like) @length(10)
+      custNo: string(20) @search(eq) @notnull
+
+  SpAskIn:
+    meta: dto @proto
+    fields:
+      text: string
+  SpAskOut:
+    meta: dto @proto
+    fields:
+      text: string
+
+port:
+  SpAskService:
+    meta: proto @server @client
+    methods:
+      ask:
+        params:
+          input: SpAskIn
+        return: SpAskOut
+
+  SpNoticeApi:
+    meta: http @url("http://localhost") @auth("token")
+    methods:
+      one:
+        meta: method @get("/one") @desc(Reads one)
+        params:
+          key: string
+        return: string
+      add:
+        meta: method @post("/add")
+        params:
+          text: string
+        return: string
+      change:
+        meta: method @put("/change")
+        params:
+          text: string
+        return: string
+      drop:
+        meta: method @delete("/drop")
+        params:
+          key: string
+        return: string

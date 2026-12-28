@@ -240,7 +240,8 @@ SEARCHED | string(30) {@search|s|srch|filter|searchable}
 SEARCHED | string(30) {@search(eq)}
 SEARCHED | date {@search(between)}
 SEARCHED | CommonKind {@search(in)}
-SEARCHED | Q# {@search(eq)}
+SEARCHED | Q# {@search|s|srch|filter|searchable(eq)}
+SEARCHED | Q# {@search|s|srch|filter|searchable}
 SEARCH_LIST | List<L#> {@search(eq)}
 SEARCH_LIST | List<L#> {@search(in)}
 SEARCH_ONE | Q# {@search(eq)}
@@ -437,6 +438,7 @@ META | entity @root @expose(20) {@owner(name#)}
 META | entity @root @expose(20) @owner(name#) {@access(read=owner)}
 META | entity @root @expose(20) {@owner(name#)}
 META | entity @root @expose(20) {@access(read=public, *=admin)}
+META | entity @root @expose(20) {@access}
 META | entity @root @expose(20) {@event(Paid)}
 META | entity @root @expose(20) {@invariant(qty# >= 0)}
 META | entity @root @expose(20) @invariant(qty# >= 0{, 'never below'}) | layered: layered checks no @invariant, and says so of the line
@@ -576,6 +578,9 @@ COMMAND_FIELD | string(30) {@column(ox_#)}
 COMMAND_FIELD | string(30) {@unique}
 COMMAND_FIELD | string(30) {@access(admin)}
 COMMAND_FIELD | string(30) {@search(like)}
+COMMAND_FIELD | string(30) {@behavior|forceupdate|id|pk}
+COMMAND_FIELD | string(30) {@ref(at#.nameq#)}
+COMMAND_FIELD | string(30) {@stamp(TWO)}
 
 # ---- the keys of a declaration, and the settings of env.yml --------------------------------------------------------
 DECLARED | {desc: Words}

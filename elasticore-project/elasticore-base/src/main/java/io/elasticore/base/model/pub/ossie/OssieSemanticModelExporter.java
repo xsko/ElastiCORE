@@ -1051,7 +1051,7 @@ public final class OssieSemanticModelExporter {
         String type = stored != null ? stored.datatype : ossieType(f);
         if (type != null) b.append("        datatype: ").append(type).append('\n');
 
-        String label = f.getAnnotationValue("label", "desc");
+        String label = f.getAnnotationValue("label", "desc", "description");
         String description = path != null ? path + (label != null && !label.trim().isEmpty() ? " - " + label.trim() : "") : label;
         if (description != null && !description.trim().isEmpty()) {
             b.append("        description: ").append(yaml(description)).append('\n');

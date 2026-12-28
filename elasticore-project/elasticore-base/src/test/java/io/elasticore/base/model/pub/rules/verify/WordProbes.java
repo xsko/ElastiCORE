@@ -290,7 +290,7 @@ final class WordProbes {
     }
 
     /** What a run wrote, by the path in the project. */
-    private static Map<String, String> files(File project) throws IOException {
+    static Map<String, String> files(File project) throws IOException {
         Map<String, String> out = new TreeMap<String, String>();
         try (Stream<Path> all = Files.walk(project.toPath())) {
             for (Path p : (Iterable<Path>) all.filter(Files::isRegularFile)::iterator) {
@@ -574,7 +574,7 @@ final class WordProbes {
 
     // ---- the run --------------------------------------------------------------------------
 
-    private static int generate(
+    static int generate(
             File project, Mode mode, Map<String, String> captured, ByteArrayOutputStream log, List<String> failures)
             throws Exception {
         Field capture = RulesGenRunner.class.getDeclaredField("captured");
@@ -645,7 +645,7 @@ final class WordProbes {
         return f;
     }
 
-    private static void delete(File root) throws IOException {
+    static void delete(File root) throws IOException {
         List<Path> paths = new ArrayList<Path>();
         try (Stream<Path> all = Files.walk(root.toPath())) {
             all.forEach(paths::add);
