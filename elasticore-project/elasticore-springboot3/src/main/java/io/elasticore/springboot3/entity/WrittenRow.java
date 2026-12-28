@@ -56,9 +56,8 @@ public final class WrittenRow {
     private final SharedSessionContractImplementor session;
     /** Whether the row is written by now: else its digits are still to be stored as they are. */
     private final boolean flushed;
-    /** The rows seen, and of each the values the database works out. */
-    /** The paths to be asked for of each row: a value the database works out, or keeps in its own way. */
-    private final Map<Object, Set<String>> computed = new IdentityHashMap<>();
+    /** The rows seen, and of each the paths to be asked for: a value the database works out, or keeps in its own way. */
+    private final IdentityHashMap<Object, Set<String>> computed = new IdentityHashMap<>();
 
     private WrittenRow(EntityManager em, SharedSessionContractImplementor session, boolean flushed) {
         this.em = em;
@@ -149,10 +148,10 @@ public final class WrittenRow {
         } else if (value instanceof BigDecimal || value instanceof Money) {
             // No digits are said, or none after the point: the type the column has decides.
             BigDecimal number = value instanceof Money money ? money.toBigDecimal() : (BigDecimal) value;
-            if (scale == null || scale <= 0 && number.scale() != 0) asked.add(in + a.getAttributeName());
+            if (scale == null || (scale <= 0 && number.scale() != 0)) asked.add(in + a.getAttributeName());
         } else if (value instanceof LocalTime time) {
             // A TIME column keeps no fraction of a second, a time(6) one six digits.
-            if (time.getNano() != 0) asked.add(in + a.getAttributeName());
+            if (time.get(ChronoField.NANO_OF_SECOND) != 0) asked.add(in + a.getAttributeName());
         } else if (value instanceof Temporal time && time.isSupported(ChronoField.NANO_OF_SECOND)) {
             long unit = 1;
             int digits = session.getFactory().getJdbcServices().getDialect().getDefaultTimestampPrecision();
@@ -180,6 +179,7 @@ public final class WrittenRow {
     }
 
     /** The row that is the entity's to read alone, beside the field that holds its key: {@code card} beside cardId. */
+    @SuppressWarnings("ReferenceEquality") // the attribute itself
     private void reference(Owner owner, ToOneAttributeMapping a) {
         SelectableMapping column = single(a);
         Object named = owner.get(a);

@@ -1,4 +1,4 @@
-### Bug Fixes (JPA - what a create, an update and a command answer)
+### Bug Fixes (JPA, MongoDB - what a create, an update and a command answer)
 
 #### The answer of a write is what the next `GET` says
 - Why: over JPA a service answered the row as it had it in memory, before it was written. An update answered the old `version`, so a client that sent that answer back got a 409 for a row nobody
@@ -17,7 +17,7 @@
   method of a ddd service is gone from it.
 - Checked: a model with every mark, each answer beside the next `GET`, over HTTP on H2: JPA and MyBatis, Java and Kotlin, layered, ddd and hexagonal, Hibernate 6.6 and 7.2. The generated service tests of Kotlin
   run as they are. `elasticore-behavior` `AnswerOfAWriteTest`, `WriteAnswerTest`, `WrittenRowTest` (Hibernate 6.4.10, 6.6.53, 7.2.25).
-- Not run: MongoDB. Its layered service answers the document it has just written, the others read it back; only a time more precise than a millisecond can differ.
+- MongoDB, layered: a create and a command answered the document in memory, so a reference had the key it was given and none of the row's other fields, and a member a key no read shows. They read the stored document again, as an update did: one read more for each. Run by the same test, layered and hexagonal.
 
 #### An update that does not say which row it is for is a 400
 - `PUT` without the key answered 500 over JPA (`The given id must not be null`) and 404 `Invalid ItemDTO ID` over MyBatis and MongoDB. Now it is a 400 in every store and architecture, `PUT /batch`

@@ -42,7 +42,7 @@ class AnswerOfAWriteTest extends Behavior {
         if (LAYERED) change.put(goodsRef(), goods("two"));
         Answer read = asStored(put(VISITOR, FILING, change));
         assertThat(read.at("title").asText()).isEqualTo("changed");
-        assertThat(read.at("fixed").asText()).isEqualTo(keepsWhatIsFixed() ? "first" : "other");
+        assertThat(read.at("fixed").asText()).isEqualTo("first");
 
         // The answer is what the next update may start from: its version is the row's.
         read = asStored(put(
@@ -70,7 +70,9 @@ class AnswerOfAWriteTest extends Behavior {
             assertThat(refused.is(400).at("code").asText()).isEqualTo("key.required");
             assertThat(refused.at("detail").asText()).contains("filingId");
         }
-        assertThat(get(ADMIN, FILING + "/" + id).at("title").asText()).isEqualTo("stays");
+        // A batch over MongoDB is its documents one by one (env guide): the first is written before the second is
+        // refused.
+        assertThat(get(ADMIN, FILING + "/" + id).at("title").asText()).isEqualTo("mongo".equals(STORE) ? "x" : "stays");
     }
 
     @Test

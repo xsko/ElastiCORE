@@ -200,11 +200,6 @@ abstract class Behavior {
         return !(LAYERED && "jpa".equals(STORE));
     }
 
-    /** Whether {@code @updatable(false)} keeps a column from an update: a document of MongoDB is written whole. */
-    static boolean keepsWhatIsFixed() {
-        return !"mongo".equals(STORE);
-    }
-
     /**
      * One row held by a to-one relation is written with its root everywhere but in layered MyBatis, which refuses such a
      * model (env guide, "Not yet written"): blueprint-one-row is not in that combination.

@@ -130,7 +130,10 @@ public class ServiceTemplateSlotsTest {
                 MYBATIS,
                 MYBATIS_KT);
         // A document: its members are in it, and a deleted one is told apart by the service.
-        only(slots("deleteBody", "deleteNote", "liveFilter", "membersPrepare", "notThere", "pkName"), MONGO, MONGO_KT);
+        only(
+                slots("deleteBody", "deleteNote", "liveFilter", "membersPrepare", "notThere", "pkName", "pkWritten"),
+                MONGO,
+                MONGO_KT);
         // MongoDB writes in a transaction only where the domain has an outbox: the other stores always do.
         only(slots("transactional"), MONGO_PORTS, MONGO_PORTS_KT);
 

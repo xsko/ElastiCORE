@@ -85,6 +85,11 @@ public class MongoServiceFileRules implements CodeRules {
                 .var(
                         "pkDtoInfo",
                         kotlin ? syntax.notNull(syntax.getter("dto", pk.name())) : syntax.getter("dto", pk.name()))
+                .var(
+                        "pkWritten",
+                        kotlin
+                                ? syntax.notNull(syntax.getter("written", pk.name()))
+                                : syntax.getter("written", pk.name()))
                 .var("pkDtoInfo2", kotlin ? syntax.notNull(RuleText.keyName(e, pk)) : RuleText.keyName(e, pk))
                 .var("pkOfEach", syntax.getter("each", pk.name()))
                 .var("pkOfEntity", syntax.getter("entity", pk.name()));

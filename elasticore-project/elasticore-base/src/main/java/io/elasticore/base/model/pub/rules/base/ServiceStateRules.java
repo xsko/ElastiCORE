@@ -376,7 +376,9 @@ public class ServiceStateRules implements CodeRules {
                     // Kotlin's property may be null, the command's parameter is not.
                     store.mapper, store.repo, kt ? id : s.getter("entity", pk.name()));
         } else if (store.mongo) {
-            answer = String.format("%s.toDTO(write(entity))", store.mapper);
+            // The document as stored, with the row each reference points at, as the next read has it.
+            body.add(String.format("write(entity)%s", end));
+            answer = String.format("%s.toDTO(%s.findById(%s).orElse(entity))", store.mapper, store.repo, id);
         } else {
             answer = String.format(
                     "%s.toDTO(%s%s.save(entity)%s)",

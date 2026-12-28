@@ -1474,6 +1474,7 @@ public final class SourceCode {
                 return clean;
             }
 
+            @Override
             public boolean takenByTheModel(String fqcn) {
                 return templateSet != TemplateSet.COMPATIBLE && shadowing.contains(fqcn);
             }

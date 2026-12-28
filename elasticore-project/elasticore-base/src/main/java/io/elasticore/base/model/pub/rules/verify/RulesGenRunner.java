@@ -6424,7 +6424,7 @@ public final class RulesGenRunner {
     private Map<String, String> closedEntities() {
         if (closedEntities != null) return closedEntities;
         Map<String, Entity> entities = new java.util.LinkedHashMap<String, Entity>();
-        Map<Entity, String> names = new java.util.IdentityHashMap<Entity, String>();
+        java.util.IdentityHashMap<Entity, String> names = new java.util.IdentityHashMap<Entity, String>();
         final Map<String, ECoreModel> models = new java.util.HashMap<String, ECoreModel>();
         for (ECoreModel m : placeOf.keySet()) {
             if (m.getEntityModels() == null
