@@ -74,9 +74,9 @@ class GraphQlSchemaWriterTest {
                 .get("staff");
         assertThat(staff)
                 .contains("type Place {\n  city: String\n  clerk: PlaceClerk\n  helpers: [PlaceHelpers]\n}")
-                .contains("type PlaceClerk {\n  clerkId: Long\n  AName: String\n}")
+                .contains("type PlaceClerk {\n  clerkId: Long\n  aName: String\n}")
                 .contains("type PlaceHelpers {\n  clerkId: Long\n}")
-                .contains("input PlaceClerkInput {\n  clerkId: Long\n  AName: String\n}")
+                .contains("input PlaceClerkInput {\n  clerkId: Long\n  aName: String\n}")
                 // The entity's DTO keeps the name.
                 .contains("type Clerk {\n  clerkId: Long\n  phone: String\n}")
                 .doesNotContain("token", "boss");

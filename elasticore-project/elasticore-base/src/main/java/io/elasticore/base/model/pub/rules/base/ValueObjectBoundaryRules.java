@@ -82,7 +82,11 @@ public class ValueObjectBoundaryRules implements CodeRules {
             String named = access.shown || !access.set ? null : FieldAccess.nameOf(f);
             c.varLine("fieldList", "");
             if (c.syntax() == Syntax.KOTLIN) {
-                for (String rule : rules) c.varLine("fieldList", "@get:%s", rule.substring(1));
+                for (String rule : rules) {
+                    // One for an accessor is the getter's here, which has the field's.
+                    if (!rule.startsWith("@get:") && !rule.startsWith("@set:"))
+                        c.varLine("fieldList", "@get:%s", rule.substring(1));
+                }
                 if (named != null) c.varLine("fieldList", "@set:JsonProperty(%s)", named);
                 boolean set = f.required() && f.dslValue("default") != null;
                 // A var is overridden by the type the class above gives it (KotlinEntityFileRules).
@@ -120,6 +124,28 @@ public class ValueObjectBoundaryRules implements CodeRules {
                             "fieldList",
                             "    %s",
                             c.syntax().statement(c.syntax().setter("super", f.name(), f.name())))
+                    .varLine("fieldList", "}");
+        }
+    }
+
+    /**
+     * A value has no setter to which Lombok would copy what Jackson is told of a field, so where Jackson calls the getter's
+     * property otherwise than the field ({@link FieldAccess#ofItsAccessor}) the getter says it itself.
+     */
+    @Rule(value = "value-object-accessors", target = "entity", order = 95, phase = Rule.Phase.TAIL)
+    void accessors(EntitySpec e) {
+        SourceCode c = ctx(e);
+        if (!e.hasMeta("embeddable") || c.compatible() || c.syntax() == Syntax.KOTLIN) return;
+        for (FieldSpec f : e.ownFields()) {
+            if (FieldAccess.ofItsAccessor(f.name()) == null) continue;
+            c.varLine("fieldList", "");
+            for (String rule : rulesOf(e, f)) if (FieldAccess.isJacksons(rule)) c.varLine("fieldList", "%s", rule);
+            c.varLine(
+                            "fieldList",
+                            "public %s %s {",
+                            f.typeName(),
+                            c.syntax().getter("", f.name()).substring(1))
+                    .varLine("fieldList", "    return %s;", f.name())
                     .varLine("fieldList", "}");
         }
     }

@@ -6,7 +6,9 @@ import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.AnnoCode;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
+import io.elasticore.base.model.pub.rules.RulesConfig;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
 import io.elasticore.base.model.pub.rules.ddd.DddMapperRules;
 import io.elasticore.base.model.pub.rules.mongo.MongoDocs;
@@ -156,10 +158,32 @@ public final class FieldAccess {
     }
 
     /**
-     * The field's name in the JSON as the annotation has it, a literal or a constant: @json, or the one a native
-     * annotation gives; null where it is the field's own.
+     * The field's name in the JSON as the annotation has it, a literal or a constant: @json, the one a native
+     * annotation gives, or the one Jackson 2 makes of it ({@link #ofItsAccessor}); null where it is the field's own.
      */
     static String nameOf(FieldSpec f) {
+        String given = givenName(f);
+        if (given != null) return given;
+        String made = ofItsAccessor(f.name());
+        return made == null ? null : RuleText.quote(made);
+    }
+
+    /**
+     * The name Jackson 2 (Spring Boot 3) takes from the accessor where it is not the field's: getXCode and getURL are
+     * xcode and url. Field and accessor are one property to it where the field gives that name itself. Null where the two
+     * agree, as they always do for Jackson 3.
+     */
+    static String ofItsAccessor(String field) {
+        if (field.length() < 2 || RulesConfig.springBootMajor() >= 4) return null;
+        StringBuilder made = new StringBuilder(field);
+        made.setCharAt(0, Character.toUpperCase(field.charAt(0)));
+        for (int i = 0; i < made.length() && Character.isUpperCase(made.charAt(i)); i++) {
+            made.setCharAt(i, Character.toLowerCase(made.charAt(i)));
+        }
+        return made.toString().equals(field) ? null : made.toString();
+    }
+
+    private static String givenName(FieldSpec f) {
         String named = f.dslValueAny("jsonproperty", "json");
         if (named != null && !named.isEmpty()) return RuleText.quote(named);
         for (String line : nativeLines(f)) {
@@ -175,8 +199,13 @@ public final class FieldAccess {
      */
     void writeOn(SourceCode c, FieldSpec f) {
         // In no JSON, by no name.
+        // Said of the field and of its accessors alike. Lombok copies it to a setter; a Kotlin property is told of
+        // each, and
+        // a value object has its getter written out (ValueObjectBoundaryRules).
+        boolean accessors = c.syntax() == Syntax.KOTLIN && ofItsAccessor(f.name()) != null;
         if (!shown && !set) {
             c.field(f).ensure(AnnoCode.of(IGNORE));
+            if (accessors) onTheAccessors(c, f, IGNORE, "JsonIgnore");
             return;
         }
         Map<String, String> says = new LinkedHashMap<String, String>();
@@ -206,9 +235,13 @@ public final class FieldAccess {
                 inside.append(one.getKey()).append('=');
             inside.append(one.getValue());
         }
-        c.field(f)
-                .ensure(AnnoCode.raw(
-                        PROPERTY, inside.length() == 0 ? "@JsonProperty" : "@JsonProperty(" + inside + ")"));
+        String said = inside.length() == 0 ? "JsonProperty" : "JsonProperty(" + inside + ")";
+        c.field(f).ensure(AnnoCode.raw(PROPERTY, "@" + said));
+        if (accessors) onTheAccessors(c, f, PROPERTY, said);
+    }
+
+    private static void onTheAccessors(SourceCode c, FieldSpec f, String type, String said) {
+        c.field(f).add(AnnoCode.raw(type, "@get:" + said)).add(AnnoCode.raw(type, "@set:" + said));
     }
 
     /** The same of a field the domain writes, which no request sets whatever its marks say; in place of what is there. */

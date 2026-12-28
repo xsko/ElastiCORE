@@ -16,5 +16,8 @@ apply from: '../behavior.gradle'
 
 // The whole model is generated and compiled; what is asked is what the version of Hibernate decides.
 test {
-	filter { includeTestsMatching '*FetchedSortsTest' }
+	filter {
+		includeTestsMatching '*FetchedSortsTest'
+		includeTestsMatching '*CapitalNamesTest'
+	}
 }

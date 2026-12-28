@@ -330,19 +330,20 @@ public final class GraphQlSchemaWriter {
         // In the order the class declares its fields, the order a reader of the DTO knows.
         List<String> order = declaredOrder(raw);
         properties.sort(Comparator.comparingInt(pd -> {
-            int i = order.indexOf(pd.getName());
+            int i = order.indexOf(nameOf(raw, pd));
             return i < 0 ? Integer.MAX_VALUE : i;
         }));
         // What no request sets is not in an input - but a type of nothing else keeps it: an input has to have a field.
         boolean asked = input
                 && properties.stream()
                         .anyMatch(pd -> pd.getWriteMethod() != null
-                                && !hidden(field(raw, pd.getName()), pd.getWriteMethod(), pd.getReadMethod(), true)
-                                && !RequestView.readByNone(raw, pd.getName()));
+                                && !hidden(field(raw, nameOf(raw, pd)), pd.getWriteMethod(), pd.getReadMethod(), true)
+                                && !RequestView.readByNone(raw, nameOf(raw, pd)));
         for (PropertyDescriptor pd : properties) {
-            if (asked && RequestView.readByNone(raw, pd.getName())) continue;
+            String property = nameOf(raw, pd);
+            if (asked && RequestView.readByNone(raw, property)) continue;
             Method access = input ? pd.getWriteMethod() : pd.getReadMethod();
-            Field field = field(raw, pd.getName());
+            Field field = field(raw, property);
             // A value object with getters and no setters is sent as the REST API
             // reads it: into its fields (ElastiCoreGraphQlConfiguration turns
             // Spring for GraphQL's direct field access on).
@@ -360,17 +361,17 @@ public final class GraphQlSchemaWriter {
                     : input ? access.getGenericParameterTypes()[0] : access.getGenericReturnType();
             String taken = search && input ? takenBy(t) : null;
             if (taken != null) {
-                System.out.println("[elcoreGraphQl] " + raw.getSimpleName() + "." + pd.getName()
+                System.out.println("[elcoreGraphQl] " + raw.getSimpleName() + "." + property
                         + " is not in the GraphQL search input: its input type would clash with " + taken
                         + " - the REST search takes it");
                 continue;
             }
-            String at = raw.getSimpleName() + "." + pd.getName();
+            String at = raw.getSimpleName() + "." + property;
             List<String> included = included(field, access, pd.getReadMethod());
-            String ref = !input && MaskedParts.whole(GraphQlMasks.of(raw, pd.getName())) != null
+            String ref = !input && MaskedParts.whole(GraphQlMasks.of(raw, property)) != null
                     ? maskedRef(t)
-                    : included != null ? partOf(raw, pd.getName(), t, included, input, at) : ref(t, input, at);
-            if (ref != null) def.fields.put(pd.getName(), ref);
+                    : included != null ? partOf(raw, property, t, included, input, at) : ref(t, input, at);
+            if (ref != null) def.fields.put(property, ref);
         }
         if (def.fields.isEmpty()) {
             problems.add(where + ": " + raw.getName() + " has no property a GraphQL "
@@ -752,6 +753,17 @@ public final class GraphQlSchemaWriter {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return "";
         }
+    }
+
+    /**
+     * The name of the class's field where a bean calls the property otherwise: getXMasked is XMasked to a bean, and what
+     * the field xMasked says is said of it.
+     */
+    private static String nameOf(Class<?> type, PropertyDescriptor pd) {
+        String name = pd.getName();
+        if (field(type, name) != null) return name;
+        String own = name.substring(0, 1).toLowerCase(Locale.ROOT) + name.substring(1);
+        return field(type, own) == null ? name : own;
     }
 
     private static Field field(Class<?> type, String name) {

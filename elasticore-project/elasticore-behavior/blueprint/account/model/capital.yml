@@ -1,0 +1,24 @@
+entity:
+  Plaque:
+    meta: entity @embeddable @dto -- the same in a value object
+    fields:
+      yPlain:  string(20)
+      yMasked: string(20) @env:maskphone
+      yHidden: string(20) @jsonignore
+      yTaken:  string(20) @writeonly
+      yNamed:  string(20) @json(plaqueTel) @env:maskphone
+
+  Capital:
+    meta: entity @root @editable @expose(20) -- fields whose second letter is upper case, which Jackson 2 calls otherwise (CapitalNamesTest)
+    fields:
+      capitalId: long @id @sequence
+      name:    string(20)
+      xPlain:  string(20)
+      xMasked: string(20) @env:maskphone
+      URL:     string(20) @env:maskphone
+      xHidden: string(20) @jsonignore
+      xShown:  string(20) @readonly
+      xTaken:  string(20) @writeonly
+      xNamed:  string(20) @json(capitalTel) @env:maskphone
+      xGone:   string(20) @json(capitalGone) @jsonignore
+      plaque:  Plaque @embedded

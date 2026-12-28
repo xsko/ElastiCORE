@@ -36,7 +36,7 @@ behavior.gradle     what the combinations share
 words.yml           the naming dictionary of the four that say ext.naming
 warnings.txt        the DSL warnings the model is known to give: another one stops the build
 <store>-<language>-<architecture>/build.gradle     the combination: three words
-jpa-java-layered-boot4/     the same on Spring Boot 4: the whole model compiled, FetchedSortsTest run
+jpa-java-layered-boot4/     the same on Spring Boot 4: the whole model compiled, FetchedSortsTest and CapitalNamesTest run
 ```
 
 ```bash

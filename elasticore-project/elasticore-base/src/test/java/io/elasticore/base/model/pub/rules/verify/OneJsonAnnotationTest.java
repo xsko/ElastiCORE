@@ -1,6 +1,7 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -97,6 +98,68 @@ class OneJsonAnnotationTest {
                 assertEquals(
                         "@JsonProperty(value=\"k\", access=JsonProperty.Access.READ_ONLY)", json(p, "Place", "kept"));
             }
+        }
+    }
+
+    /** Jackson 2 calls such a field by its accessor: the field gives that name. */
+    @ParameterizedTest
+    @CsvSource({"layered,java,3", "hexagonal,java,3", "layered,kotlin,3", "layered,java,4", "layered,kotlin,4"})
+    void aFieldGivesTheNameOfItsAccessor(String architecture, String language, String boot) throws Exception {
+        String model = "entity:\n  Buyer:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
+                + "      buyerId: long @id @sequence\n      xPlain: string(9)\n      URL: string(9) @readonly\n"
+                + "      URLOf: string(9)\n      aB: string(9) @jsonignore\n      cD: string(9) @json(named)\n"
+                + "      x: string(9)\n      xy: string(9)\n";
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, "jpa", boot, "", model)) {
+            assertEquals(0, p.code, p.log);
+            boolean two = "3".equals(boot);
+            boolean accessors = two && "kotlin".equals(language);
+            String shown = "access=JsonProperty.Access.READ_ONLY";
+            assertEquals(told(two ? "JsonProperty(\"xplain\")" : "", accessors), json(p, "BuyerDTO", "xPlain"));
+            assertEquals(
+                    told("JsonProperty(" + (two ? "value=\"url\", " : "") + shown + ")", accessors),
+                    json(p, "BuyerDTO", "URL"));
+            assertEquals(told(two ? "JsonProperty(\"urlof\")" : "", accessors), json(p, "BuyerDTO", "URLOf"));
+            assertEquals(told("JsonIgnore", accessors), json(p, "BuyerDTO", "aB"));
+            assertEquals(told("JsonProperty(\"named\")", accessors), json(p, "BuyerDTO", "cD"));
+            assertEquals("", json(p, "BuyerDTO", "x") + json(p, "BuyerDTO", "xy"));
+        }
+    }
+
+    /** On the field, and on the getter and the setter where each is told. */
+    private static String told(String said, boolean accessors) {
+        if (said.isEmpty()) return "";
+        return "@" + said + (accessors ? " @get:" + said + " @set:" + said : "");
+    }
+
+    /** A value object has no setter for Lombok to copy the annotation to: its getter is written out with it. */
+    @ParameterizedTest
+    @CsvSource({"java,3", "java,4", "kotlin,3"})
+    void theGetterOfAValueSaysItToo(String language, String boot) throws Exception {
+        String model = "entity:\n  Frame:\n    meta: entity @abstract\n    fields:\n      zC: string(9) @writeonly\n"
+                + "  Buyer:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
+                + "      buyerId: long @id @sequence\n      place: Place @embedded\n"
+                + "  Place:\n    meta: entity @embeddable @dto @extend(Frame)\n    fields:\n"
+                + "      xC: string(9) @writeonly\n      yC: string(9) @jsonignore\n      plain: string(9) @writeonly\n";
+        try (GeneratedProject p = GeneratedProject.of("hexagonal", language, "jpa", boot, "", model)) {
+            assertEquals(0, p.code, p.log);
+            String place = p.file("Place");
+            String access = "access=JsonProperty.Access.WRITE_ONLY)";
+            assertFalse(place.contains("get:get:") || place.contains("get:set:"), place);
+            assertFalse(place.contains("String getPlain()"), place);
+            if ("kotlin".equals(language)) {
+                assertTrue(place.contains("@get:JsonProperty(value=\"xc\", " + access), place);
+                assertTrue(place.contains("@get:JsonIgnore"), place);
+                assertTrue(place.contains("@get:JsonProperty(value=\"zc\", " + access), place);
+                return;
+            }
+            boolean two = "3".equals(boot);
+            assertEquals(
+                    two,
+                    place.matches(
+                            "(?s).*@JsonProperty\\(value=\"xc\", access=JsonProperty.Access.WRITE_ONLY\\)\\s+public String getXC\\(\\) \\{\\s+return xC;.*"),
+                    place);
+            assertEquals(two, place.matches("(?s).*@JsonIgnore\\s+public String getYC\\(\\) \\{.*"), place);
+            assertTrue(place.contains("public String getZC()"), place);
         }
     }
 
