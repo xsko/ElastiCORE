@@ -18,8 +18,10 @@
 #### CI shares the build and the mutation gate out among jobs
 - Why: the build took 49 minutes in one job, and the mutation gate up to 2 hours 46 minutes.
 - After: the generator's tests run in three jobs (`-PtestShard=1/3`), the behaviour applications in four and the other
-  modules with the compatibility checks in one; the changed lines are mutated in five (`-PmutationShard=1/5`). The two
+  modules with the compatibility checks in one; the changed lines are mutated in eight (`-PmutationShard=1/8`). The two
   checks a pull request requires keep their names and gather the parts: the coverage of the change is measured over what
-  all the tests ran (`-PcoverageData`), and the share of detected mutations over all five results
+  all the tests ran (`-PcoverageData`), and the share of detected mutations over all eight results
   (`-PmutationResults`). A part that failed or did not run fails the check.
+- A mutation gets at most 120 seconds of the tests of its line, the quickest first (`-PmutationTestSeconds`), and counts
+  as survived when they do not detect it: the limit can fail the gate and never pass it. The nightly run has no limit.
 - Files: `.github/workflows/ci.yml`, `.github/scripts/`, `gradle/quality.gradle`, `elasticore-base/build.gradle`.

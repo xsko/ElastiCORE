@@ -118,17 +118,17 @@ jobs:
   # A line no test runs is the coverage step's, in 'build'.
   # The nightly run (schedule, or a dispatch with full) mutates every changed
   # line, with every mutation of each, since the last successful nightly run.
-  # Five jobs, each with a fifth of the lines (-PmutationShard); 'mutation' below reads their results and gives the
+  # Eight jobs, each with an eighth of the lines (-PmutationShard); 'mutation' below reads their results and gives the
   # verdict. In one job a large change took 2 h 46 min.
   mutation-share:
-    name: Mutations ${{ matrix.share }} of 5
+    name: Mutations ${{ matrix.share }} of 8
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        share: [1, 2, 3, 4, 5]
+        share: [1, 2, 3, 4, 5, 6, 7, 8]
     permissions:
       contents: read
       # The nightly run looks up the commit of the last successful one.
@@ -177,8 +177,9 @@ jobs:
           ORG_GRADLE_PROJECT_diffBase: ${{ steps.nightly.outputs.base || inputs.base }}
           ORG_GRADLE_PROJECT_mutationLines: ${{ steps.nightly.outputs.base && '0' || '' }}
           ORG_GRADLE_PROJECT_mutationsPerLine: ${{ steps.nightly.outputs.base && '0' || '' }}
+          ORG_GRADLE_PROJECT_mutationTestSeconds: ${{ steps.nightly.outputs.base && '0' || '' }}
           SHARE: ${{ matrix.share }}
-        run: ./gradlew diffMutation -PmutationShard="$SHARE/5" --console=plain
+        run: ./gradlew diffMutation -PmutationShard="$SHARE/8" --console=plain
 
       - name: What this share found
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

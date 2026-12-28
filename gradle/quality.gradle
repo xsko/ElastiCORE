@@ -335,10 +335,11 @@ mutatedModules.each { path ->
         apply plugin: 'info.solidsoft.pitest'
         tasks.named('pitest') {
             usesService(pitestSlot)
-            // One unit per class ran PR 388's 104 ServiceStateRules mutations in one minion, serially.
+            // One unit per class ran PR 388's 104 ServiceStateRules mutations in one minion, serially; units of 8 left
+            // one JVM working alone at the end of a large change.
             // PIT takes --mutationUnitSize; gradle-pitest-plugin 1.19 has no setting for it, and its
             // task replaces 'args' when it runs - an argument provider is kept.
-            int mutationUnitSize = (rootProject.findProperty('mutationUnitSize') ?: 8) as int
+            int mutationUnitSize = (rootProject.findProperty('mutationUnitSize') ?: 2) as int
             argumentProviders.add({ ["--mutationUnitSize=${mutationUnitSize}".toString()] } as CommandLineArgumentProvider)
         }
         dependencies {
@@ -382,6 +383,9 @@ mutatedModules.each { path ->
             timeoutConstInMillis = System.getenv('CI') ? 10000 : 20000
             // Without the guides in each generated project, as the module's test task.
             jvmArgs = ['-Xmx2g', '-Delasticore.guides.deploy=false']
+            // At most this many seconds of tests for a mutation, the quickest first (TestsWithinATimeFactory): one they do
+            // not detect counts as survived. 0 runs every test of the line, as the nightly run does.
+            pluginConfiguration = ['elasticoreTestSeconds': (gateSetting(rootProject, 'mutationTestSeconds') ?: '120').toString()]
             // PIT's own process holds which test runs which line. The JVM's default is a quarter of the machine.
             mainProcessJvmArgs = ['-Xmx5g']
             outputFormats = ['XML', 'HTML']

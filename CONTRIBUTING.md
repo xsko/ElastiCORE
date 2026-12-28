@@ -104,8 +104,11 @@ run's artifacts.
   the static analysis job only, and builds with `-x errorprone`.
 - A change of more than 300 library lines gets one mutation per changed line
   (`-PmutationsPerLine=0` for all of them); PIT's tests run on four JVMs on CI
-  and two on a workstation (`-PmutationThreads=`), at most 8 mutations to a
+  and two on a workstation (`-PmutationThreads=`), at most 2 mutations to a
   JVM's batch (`-PmutationUnitSize=`).
+- A mutation gets the quickest tests of its line, up to 120 seconds of them
+  (`-PmutationTestSeconds=`, 0 for all, as the nightly run has it); one they
+  do not detect counts as survived.
 - **A sample of a large change.** Above 400 changed library lines
   (`-PmutationLines=`, 0 for no limit) the gate mutates a fixed, evenly spread
   sample of about 400 of them, the same on every run of the change, and says so
