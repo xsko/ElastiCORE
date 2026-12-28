@@ -18,6 +18,7 @@
 
 ext {
     pitestVersion = '1.22.1'
+    pitestJunit5PluginVersion = '1.2.3'
     palantirJavaFormatVersion = '2.80.0'
 }
 
@@ -347,7 +348,7 @@ mutatedModules.each { path ->
         }
         pitest {
             pitestVersion = rootProject.pitestVersion
-            junit5PluginVersion = '1.2.3'
+            junit5PluginVersion = rootProject.pitestJunit5PluginVersion
             // Set from the change before the task runs (below); this matches nothing.
             targetClasses = ['io.elasticore.quality.none']
             // Every test of the module; PIT runs those that run a mutated line. The springboot modules have
@@ -382,7 +383,10 @@ mutatedModules.each { path ->
             timeoutFactor = new BigDecimal(System.getenv('CI') ? '1.5' : '2.0')
             timeoutConstInMillis = System.getenv('CI') ? 10000 : 20000
             // Without the guides in each generated project, as the module's test task.
-            jvmArgs = ['-Xmx2g', '-Delasticore.guides.deploy=false']
+            // The coverage run leaves the names of the tests of each class here for the JVMs that try mutations
+            // (KnownTestsFinder), which ran every one of those classes to learn them.
+            jvmArgs = ['-Xmx2g', '-Delasticore.guides.deploy=false',
+                       "-Delasticore.pit.tests=${file('build/pit-tests').absolutePath}".toString()]
             // At most this many seconds of tests for a mutation, the quickest first (TestsWithinATimeFactory): one they do
             // not detect counts as survived. 0 runs every test of the line, as the nightly run does.
             pluginConfiguration = ['elasticoreTestSeconds': (gateSetting(rootProject, 'mutationTestSeconds') ?: '120').toString()]

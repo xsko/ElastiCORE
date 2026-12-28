@@ -20,14 +20,18 @@ configurations {
 
 dependencies {
     compileOnly "org.pitest:pitest-entry:${pitestVersion}"
+    compileOnly "org.pitest:pitest-junit5-plugin:${pitestJunit5PluginVersion}"
+    compileOnly libs.junit.jupiter
+    compileOnly 'org.junit.platform:junit-platform-launcher'
     compileOnly "com.palantir.javaformat:palantir-java-format:${palantirJavaFormatVersion}"
 
     formatter "com.palantir.javaformat:palantir-java-format:${palantirJavaFormatVersion}"
 
     testImplementation "org.pitest:pitest-entry:${pitestVersion}"
+    testImplementation "org.pitest:pitest-junit5-plugin:${pitestJunit5PluginVersion}"
     testImplementation "com.palantir.javaformat:palantir-java-format:${palantirJavaFormatVersion}"
     testImplementation libs.junit.jupiter
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.junit.platform:junit-platform-launcher'
 
     // palantir-java-format and PIT bring Jackson 2.19.2 and Guava 33.4.8, whose published CVEs
     // are fixed in Jackson 2.21.7 and Guava 33.7.2; every configuration here takes those.
