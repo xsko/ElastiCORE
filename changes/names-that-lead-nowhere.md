@@ -25,3 +25,7 @@
 - Checked: `NamesOfNothingTest`, `UnresolvedNamesTest`.
 - Files: `IdReferences`, `RulesGenRunner`, `UnresolvedNames`, `DddDeriveRules`, `FileBasedModelLoader`,
   `MongoRepositoryRules`.
+
+#### A `@ref` of one part under a name of its own is said
+- Why: `asked: Spot @ref(place)` in a DTO without a field `place`, or `asked: string @ref(memo)`, was answered as null and not stored, in every store and architecture, and nothing said so.
+- After: a warning names the field to write (`call the field memo, as Purchase does`). A path that goes on (`@ref(customer.name)`) and the `@ref` of a search DTO are as they were.

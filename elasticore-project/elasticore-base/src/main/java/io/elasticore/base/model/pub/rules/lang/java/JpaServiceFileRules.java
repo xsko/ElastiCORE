@@ -307,7 +307,7 @@ public class JpaServiceFileRules implements CodeRules {
         SourceCode c = ctx(e);
         if (c.compatible() || c.varValue("insertMembers") == null || c.hasRule("ddd-reference-exists-service")) return;
         List<String> lines = new ArrayList<String>();
-        for (FieldSpec f : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec f : e.allFields()) {
             List<ValueReference> held = new ArrayList<ValueReference>();
             // One joined on a field of the value (@joinBy) has its key there, not in an object.
             for (ValueReference reference : e.valueReferences(f.name())) if (!reference.joined()) held.add(reference);

@@ -159,4 +159,38 @@ public class NamesOfNothingTest {
             assertFalse(p.file("Purchase").contains("Long source"), p.file("Purchase"));
         }
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        "layered, java, jpa",
+        "layered, java, mybatis",
+        "layered, java, mongodb",
+        "ddd, java, jpa",
+        "hexagonal, java, mybatis",
+        "layered, kotlin, jpa"
+    })
+    @DisplayName("a @ref of one part under a name of its own is said with the name to write; a dotted one is not")
+    public void aReferenceWithoutAPath(String architecture, String language, String mode) throws Exception {
+        String model = model("customer: Customer @ManyToOne", "memo: string(20)")
+                + String.join(
+                        "\n",
+                        "",
+                        "dto:",
+                        "  PurchaseDTO:",
+                        "    meta: dto @template(Purchase)",
+                        "    fields:",
+                        "      memo: --",
+                        "      asked: string(20) @ref(memo)",
+                        "      other: string(20) @ref(nothing)",
+                        "      whose: string(20) @ref(customer.name)",
+                        "");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", model)) {
+            String log = p.log.replaceAll("\\s+", " ");
+            assertTrue(log.contains("PurchaseDTO.asked @ref(memo) reads nothing and stores nothing"), p.log);
+            assertTrue(log.contains("call the field memo, as Purchase does"), p.log);
+            assertTrue(log.contains("PurchaseDTO.other @ref(nothing) reads nothing and stores nothing"), p.log);
+            assertTrue(log.contains("Purchase has no field nothing"), p.log);
+            assertFalse(log.contains("PurchaseDTO.whose"), p.log);
+        }
+    }
 }

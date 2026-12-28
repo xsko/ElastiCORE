@@ -110,6 +110,7 @@ public class MapperBaseRules implements CodeRules {
             // A path through no field of the entity has nothing to read through (issue 479): left
             // out, either way - or, in the 3.0 code, copied as the entity's column of the same name.
             sayRefStart(code, e, f, e.dtoClassName());
+            sayRefWithoutPath(code, e, f);
             boolean ownColumn = refIgnoredForOwnColumn(e, f, code.compatible());
             if (ref != null && ref.contains(".") && !ownColumn) {
                 String relation = refRelation(e, f, code.compatible());
@@ -1499,6 +1500,26 @@ public class MapperBaseRules implements CodeRules {
                 e.domainName(), dtoName, f.name(), ref, what, example));
     }
 
+    /**
+     * A @ref of one part, asked: Spot @ref(place), is no path: nothing is copied into the field or out of it, unless the
+     * entity has one of the field's name. A search DTO's condition is another thing (MapperSpecRules).
+     */
+    private static void sayRefWithoutPath(SourceCode code, EntitySpec e, FieldSpec f) {
+        String ref = f.dslValue("ref");
+        if (code.compatible() || ref == null || ref.indexOf('.') >= 0) return;
+        if (!e.knowsEntityFields() || entityField(e, f.name()) != null) return;
+        FieldSpec named = entityField(e, ref.trim());
+        String instead = named == null
+                ? String.format("%s has no field %s", e.getName(), ref.trim())
+                : String.format(
+                        "call the field %s, as %s does - @json gives it another name in the JSON",
+                        named.name(), e.getName());
+        SourceCode.dslWarnOnce(String.format(
+                "[%s] %s.%s @ref(%s) reads nothing and stores nothing: a @ref path goes on into a relation or a value"
+                        + " object, as in @ref(customer.name); %s",
+                e.domainName(), e.dtoClassName(), f.name(), ref, instead));
+    }
+
     // The entity's field of that name - the entity's own fields only, as 2.x looks it up - or null.
     static FieldSpec entityField(EntitySpec e, String name) {
         for (FieldSpec own : e.allFields()) {
@@ -1553,7 +1574,7 @@ public class MapperBaseRules implements CodeRules {
     private static boolean ofAnotherType(
             EntitySpec e, FieldSpec sent, String relField, String relType, String owningField) {
         FieldSpec held = null;
-        for (FieldSpec x : e.allFields().isEmpty() ? e.fields() : e.allFields()) {
+        for (FieldSpec x : e.allFields()) {
             if (x.name().equals(owningField)) held = x;
         }
         if (held == null || boxed(held.typeName()).equals(boxed(sent.typeName()))) return false;

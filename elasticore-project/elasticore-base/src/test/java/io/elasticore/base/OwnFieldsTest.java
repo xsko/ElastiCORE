@@ -117,7 +117,9 @@ class OwnFieldsTest {
         may("ValuePart.java", 2, MODEL + ": which class declares a part");
         may("LabelCatalog.java", 2, MODEL + ": a label has the key of the type that declares the field");
         may("naming/PhysicalNames.java", 1, MODEL);
+        may("verify/CascadeToOne.java", 2, MODEL + ": a word nothing reads is said where it is written");
         may("verify/ContextMap.java", 3, MODEL + ", and DTOs");
+        may("verify/DefaultChecks.java", 2, MODEL + ", and DTOs: a default is refused where it is written");
         may("verify/EncryptedMethods.java", 1, "the methods of a repository");
         may("verify/LanguageWords.java", 4, MODEL + ": a name is refused where it is declared");
         may("verify/ListTables.java", 3, MODEL);
@@ -125,7 +127,7 @@ class OwnFieldsTest {
                 "verify/GuardMarks.java",
                 3,
                 MODEL + ": the marks are the field's, which each entity that takes it over has");
-        may("verify/IdReferences.java", 4, MODEL);
+        may("verify/IdReferences.java", 5, MODEL);
         may("verify/IdReferences.java", 1, "what a DTO of the project's own names");
         may("verify/InheritedRelations.java", 2, "which ones the entity or the DTO has already");
         may("verify/NamedColumns.java", 1, MODEL);

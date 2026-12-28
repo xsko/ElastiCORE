@@ -704,6 +704,9 @@ public final class SourceCode {
         if (templateSet != TemplateSet.COMPATIBLE && templateSet.syntax() != Syntax.TYPESCRIPT) {
             rendered = withKeyEnums(rendered);
         }
+        if (templateSet != TemplateSet.COMPATIBLE && templateSet.syntax() == Syntax.JAVA) {
+            rendered = withNamesOfJava(rendered);
+        }
         // A controller narrowed by @expose(methods) / @readonly keeps no import only a
         // method it left out used (issue 172). The 3.0 code only, and only narrowed:
         // every other file is written as before.
@@ -727,6 +730,45 @@ public final class SourceCode {
     /** Comments and texts: a type named there needs no import. */
     private static final java.util.regex.Pattern NO_CODE =
             java.util.regex.Pattern.compile("/\\*(?s:.*?)\\*/|//[^\\n]*|\"(?:[^\"\\\\\\n]|\\\\.)*+\"");
+
+    /**
+     * A type of the model may be called as one of java.lang or java.util: Record, Currency, Package. A file that has the
+     * model's package and Java's by a wildcard each cannot tell the two, and an import of the one it means settles it: the
+     * model's, but for the repository helper, which names no type of the model.
+     */
+    private String withNamesOfJava(String rendered) {
+        if (!rendered.contains(".*;")) return rendered;
+        java.util.Set<String> types = new java.util.TreeSet<String>();
+        java.util.regex.Matcher word =
+                TYPE_NAME.matcher(NO_CODE.matcher(rendered).replaceAll(" "));
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        while (word.find()) {
+            String type = word.group();
+            if (!seen.add(type)) continue;
+            String javas = JavaNames.of(type);
+            if (javas == null) continue;
+            String pkg = io.elasticore.base.model.pub.rules.base.RuleText.componentPackage(type);
+            if (pkg == null || !rendered.contains("import " + pkg + ".*;")) continue;
+            if (java.util.regex.Pattern.compile("(?m)^import [\\w.]+\\." + type + ";")
+                    .matcher(rendered)
+                    .find()) continue;
+            types.add("repositoryHelper".equals(target) ? javas : pkg + "." + type);
+        }
+        return types.isEmpty() ? rendered : withImports(rendered, types);
+    }
+
+    /** A name on its own, not one a dot leads to. */
+    private static final java.util.regex.Pattern TYPE_NAME = java.util.regex.Pattern.compile("(?<![.\\w$])[A-Z]\\w*");
+
+    /** With an import of each, which a wildcard of its package does not stand for. */
+    private static String withImports(String rendered, java.util.Set<String> types) {
+        String eol = rendered.contains("\r\n") ? "\r\n" : "\n";
+        StringBuilder lines = new StringBuilder();
+        for (String type : types)
+            lines.append("import ").append(type).append(';').append(eol);
+        int at = rendered.indexOf("\nimport ") + 1;
+        return rendered.substring(0, at) + lines + rendered.substring(at);
+    }
 
     /**
      * A key of an enumeration is a parameter in the controller, the use case, the repository, the ports and their
