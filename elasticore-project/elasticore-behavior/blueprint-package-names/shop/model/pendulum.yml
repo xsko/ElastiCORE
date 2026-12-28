@@ -1,5 +1,5 @@
 enumeration:
-  GaugeState:
+  PendulumState:
     meta: enum @db(code) @json(code)
     fields:
       code: string(3) @code
@@ -11,14 +11,14 @@ enumeration:
 entity:
   # Names that are the first part of a package the generated code names in full: io.elasticore, java.util, lombok, org.hibernate,
   # and behavior.shop, the project's own.
-  Gauge:
+  Pendulum:
     meta: entity @root @expose(20) @event(Gauged(java), Halted)
     fields:
       io:       long @id @sequence
       java:     string(20)! @editable @search(like)
       lombok:   datetime @editable
       behavior: money(12.2) @editable @search(eq)
-      state:    GaugeState
+      state:    PendulumState
     states:
       state:
         initial: RUNNING
@@ -31,7 +31,7 @@ entity:
     fields:
       java: string(20) @id
       io:   date @search(between)
-      org:  Gauge @ManyToOne @search(eq)
+      org:  Pendulum @ManyToOne @search(eq)
       shop: decimal(5.2)! @default(1.5)
       made: DialPlace @embedded(made)
 

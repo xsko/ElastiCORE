@@ -19,7 +19,7 @@ class PackageNamesTest extends Behavior {
     }
 
     private Answer gauge(String java) {
-        return post(VISITOR, "/shop/gauge", of("java", java, "behavior", 7.25)).is(200);
+        return post(VISITOR, "/shop/pendulum", of("java", java, "behavior", 7.25)).is(200);
     }
 
     @Test
@@ -28,9 +28,9 @@ class PackageNamesTest extends Behavior {
         String mark = "G" + System.nanoTime() % 1_000_000;
         long first = gauge(mark + "a").id("io");
         long second = gauge(mark + "b").id("io");
-        String path = "/shop/gauge/" + first;
+        String path = "/shop/pendulum/" + first;
 
-        put(VISITOR, "/shop/gauge", of("io", first, "java", mark + "c", "lombok", "2026-12-26 10:00:00"))
+        put(VISITOR, "/shop/pendulum", of("io", first, "java", mark + "c", "lombok", "2026-12-26 10:00:00"))
                 .is(200);
         Answer read = get(VISITOR, path).is(200);
         assertThat(read.id("io")).isEqualTo(first);
@@ -40,7 +40,7 @@ class PackageNamesTest extends Behavior {
 
         // Neither order is the one the rows were made in: a sort nobody reads would not pass.
         for (String sort : new String[] {"java+", "io-"}) {
-            JsonNode found = post(VISITOR, "/shop/gauge/search", of("java", mark, "sortCode", sort))
+            JsonNode found = post(VISITOR, "/shop/pendulum/search", of("java", mark, "sortCode", sort))
                     .is(200)
                     .at("content");
             assertThat(found.findValuesAsText("io")).as(sort).containsExactly("" + second, "" + first);
