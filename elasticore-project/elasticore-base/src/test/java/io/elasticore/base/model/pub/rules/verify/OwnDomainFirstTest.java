@@ -820,7 +820,8 @@ public class OwnDomainFirstTest {
         Map<String, Integer> gathering = new TreeMap<String, Integer>();
         gathering.put("PortRequests.java", 1); // the ports that send a DTO
         gathering.put(
-                "SpecFactory.java", 2); // the rows other domains cascade to, the enumerations examples are made of
+                "SpecFactory.java",
+                3); // the rows other domains cascade to, the enumerations examples are made of, the entities below one
         assertEquals(gathering, walks);
     }
 
