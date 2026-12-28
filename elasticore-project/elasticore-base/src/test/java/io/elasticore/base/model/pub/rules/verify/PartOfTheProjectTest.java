@@ -8,9 +8,7 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.function.IntSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -98,22 +96,6 @@ public class PartOfTheProjectTest extends ModulesProject {
         return out;
     }
 
-    /**
-     * The domains of one package have one Q for each of them, and the last one stays: no file of both, but one of each
-     * under one name.
-     */
-    private static int withOneQ() {
-        return CheckedRun.runWithout(
-                CheckedRun.Rule.NO_FILE_TWICE,
-                "each domain writes the Q class of the package, and that of the first one is gone");
-    }
-
-    private static Map<String, String> withoutQ(Map<String, String> files) {
-        Map<String, String> out = new TreeMap<String, String>(files);
-        out.keySet().removeIf(f -> f.endsWith("/Q.java"));
-        return out;
-    }
-
     @Test
     public void aBuildOfOneDomainChangesNoFileOfBoth() throws Exception {
         for (String[] kind : new String[][] {
@@ -129,21 +111,19 @@ public class PartOfTheProjectTest extends ModulesProject {
                         File project = project(kind[0], kind[1], false, onePackage);
                         System.setProperty("elasticore.architecture", architecture);
                         System.setProperty("elasticore.merge", merge);
-                        boolean q = onePackage && kind[0].equals("jpa");
-                        IntSupplier both = q ? PartOfTheProjectTest::withOneQ : CheckedRun::run;
-                        run(both, project, 0, "core");
+                        run(project, 0, "core");
                         // The files both write are found from what a run of each says.
-                        run(both, project, 0, "core");
-                        Map<String, String> whole = withoutQ(snapshot(project));
+                        run(project, 0, "core");
+                        Map<String, String> whole = snapshot(project);
 
                         System.setProperty("elasticore.domain", "one");
                         String log = run(project, 0, "core");
                         Set<String> shared = written(log);
-                        assertSame(whole, withoutQ(snapshot(project)), what + log);
+                        assertSame(whole, snapshot(project), what + log);
                         System.setProperty("elasticore.domain", "two");
                         log = run(project, 0, "core");
                         shared.retainAll(written(log));
-                        assertSame(whole, withoutQ(snapshot(project)), what + log);
+                        assertSame(whole, snapshot(project), what + log);
                         System.clearProperty("elasticore.domain");
                         assertEquals(
                                 kind[1].contains("xml"), shared.stream().anyMatch(f -> f.endsWith(ORM)), what + shared);
@@ -159,23 +139,22 @@ public class PartOfTheProjectTest extends ModulesProject {
             for (boolean onePackage : new boolean[] {true, false}) {
                 File project = project("jpa", "    mapping: xml\n", true, onePackage);
                 System.setProperty("elasticore.merge", merge);
-                IntSupplier both = onePackage ? PartOfTheProjectTest::withOneQ : CheckedRun::run;
-                run(both, project, 0, "core", "app", "web");
-                run(both, project, 0, "core", "app", "web");
-                Map<String, String> whole = withoutQ(snapshot(project));
+                run(project, 0, "core", "app", "web");
+                run(project, 0, "core", "app", "web");
+                Map<String, String> whole = snapshot(project);
                 assertEquals(10, mapped(project), whole.get("web/" + ORM));
 
                 String what = "merge " + merge + " " + onePackage + "\n";
                 String log = run(project, 0, "core", "web");
-                assertSame(whole, withoutQ(snapshot(project)), what + log);
+                assertSame(whole, snapshot(project), what + log);
                 log = run(project, 0, "app", "web");
-                assertSame(whole, withoutQ(snapshot(project)), what + log);
+                assertSame(whole, snapshot(project), what + log);
                 // One domain, with the other module told and without.
                 System.setProperty("elasticore.domain", "one");
                 log = run(project, 0, "core", "app", "web");
-                assertSame(whole, withoutQ(snapshot(project)), what + log);
+                assertSame(whole, snapshot(project), what + log);
                 log = run(project, 0, "core", "web");
-                assertSame(whole, withoutQ(snapshot(project)), what + log);
+                assertSame(whole, snapshot(project), what + log);
                 System.clearProperty("elasticore.domain");
             }
         }
@@ -191,7 +170,7 @@ public class PartOfTheProjectTest extends ModulesProject {
         for (String merge : new String[] {"true", "false"}) {
             File project = project("jpa", "    mapping: xml\n", false, true);
             System.setProperty("elasticore.merge", merge);
-            run(PartOfTheProjectTest::withOneQ, project, 0, "core");
+            run(project, 0, "core");
             File orm = new File(project, "core/" + ORM);
             String other = "<entity class=\"io.acme.domain.model.Btwo\" access=\"FIELD\">\n";
             String text = read(orm).replace("\r\n", "\n");
