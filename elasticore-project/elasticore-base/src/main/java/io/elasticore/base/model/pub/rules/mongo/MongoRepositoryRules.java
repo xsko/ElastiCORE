@@ -417,6 +417,14 @@ public class MongoRepositoryRules implements CodeRules {
                 }
             }
         }
+        // guest @joinBy(guestNo): the key of the guest is the value guestNo of this document.
+        FieldSpec held = out == null && f != null && seg.length == 2 ? MyBatisSql.joinedBy(e, f) : null;
+        if (held != null && !MongoDocs.isTransient(e, held)) {
+            EntitySpec t = e.related(f.coreItemType());
+            if (t != null && t.pkField() != null && t.pkField().name().equals(seg[1])) {
+                out = new Condition(cond, held.name(), MongoDocs.converted(e, held), null);
+            }
+        }
         if (out == null && seg.length == 2 && unstoredReference(e, f, seg[1])) {
             if (!MyBatisSearchRules.isDerived(cond)) {
                 SourceCode.dslWarnOnce(String.format(
@@ -441,7 +449,7 @@ public class MongoRepositoryRules implements CodeRules {
     /**
      * Whether f is the inverse side of a single relation (mappedBy), which the document does not store at all - the
      * other document holds it - and key its target's id. A relation read through @joinBy is not this: its key is a
-     * value of the document, and a search through the relation still stops the build.
+     * value of the document, which the search asks for (resolve).
      */
     static boolean unstoredReference(EntitySpec e, FieldSpec f, String key) {
         if (f == null || f.isList() || !f.isEntityRef() || MongoDocs.mappedBy(f) == null) return false;

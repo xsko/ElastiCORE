@@ -1379,11 +1379,14 @@ public final class SourceCode {
         return types;
     }
 
-    /** Simple name -> the types claiming it. */
+    /** Simple name -> the types claiming it; an annotation written in full for a type of the model claims none. */
     private java.util.Map<String, java.util.Set<String>> bySimpleName() {
         java.util.Map<String, java.util.Set<String>> map =
                 new java.util.LinkedHashMap<String, java.util.Set<String>>();
+        java.util.Set<String> inFull =
+                templateSet == TemplateSet.COMPATIBLE ? new java.util.HashSet<String>() : shadowingAnnotations();
         for (String fqcn : referencedTypes()) {
+            if (inFull.contains(fqcn)) continue;
             String simple = fqcn.substring(fqcn.lastIndexOf('.') + 1);
             java.util.Set<String> owners = map.get(simple);
             if (owners == null) {
@@ -1428,6 +1431,10 @@ public final class SourceCode {
             public boolean simplifiesDeclaredTypes() {
                 return clean;
             }
+
+            public boolean takenByTheModel(String fqcn) {
+                return templateSet != TemplateSet.COMPATIBLE && shadowing.contains(fqcn);
+            }
         };
     }
 
@@ -1459,10 +1466,11 @@ public final class SourceCode {
      * the same package, and a wildcard import would lose to it. So these are
      * written in full and not imported.
      *
-     * Only annotations the name style writes count: a raw line keeps the
-     * simple name its rule wrote and so keeps its import - and so does every
-     * other use of a type that is also written as a raw line in this file,
-     * since the import serves both. The compatibility
+     * A raw line is written in full as well (@Size of a text beside a value
+     * object called Size), unless a rule asked for the import: then the simple
+     * name is in code this cannot see. In the compatibility mode a raw line
+     * keeps the simple name its rule wrote and so its import, and so does every
+     * other use of that type in the file. The compatibility
      * mode does for Comment alone what the 2.x publisher does, and its output
      * stays the 2.x output. A domain without such a name gets nothing here,
      * and its files do not change.
@@ -1481,8 +1489,13 @@ public final class SourceCode {
             a.collectRawTypes(raw);
         }
         boolean compatible = templateSet == TemplateSet.COMPATIBLE;
+        if (templateSet != TemplateSet.COMPATIBLE) {
+            for (String fqcn : raw) if (fqcn != null && !extraImports.contains(fqcn)) types.add(fqcn);
+        }
         for (String fqcn : types) {
-            if (fqcn == null || raw.contains(fqcn)) continue;
+            if (fqcn == null
+                    || (raw.contains(fqcn) && (templateSet == TemplateSet.COMPATIBLE || extraImports.contains(fqcn))))
+                continue;
             if (compatible && !HIBERNATE_COMMENT.equals(fqcn)) continue;
             int dot = fqcn.lastIndexOf('.');
             if (dot <= 0) continue;

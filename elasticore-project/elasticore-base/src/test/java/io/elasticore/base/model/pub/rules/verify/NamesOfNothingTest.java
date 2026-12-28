@@ -62,6 +62,38 @@ public class NamesOfNothingTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"layered, java, jpa", "layered, java, mybatis", "ddd, java, mongodb", "ddd, kotlin, jpa"})
+    @DisplayName("a relation joined on a relation, which holds no key, is said and written as one without the @joinBy")
+    public void joinedOnARelation(String architecture, String language, String mode) throws Exception {
+        String with = model("host: Customer @ManyToOne", "guest: Customer @ManyToOne @joinBy(host)");
+        try (GeneratedProject one = GeneratedProject.ok(architecture, language, mode, "", with);
+                GeneratedProject other =
+                        GeneratedProject.ok(architecture, language, mode, "", with.replace(" @joinBy(host)", ""))) {
+            assertTrue(
+                    one.log.contains(
+                            "[crm] Purchase.guest @joinBy(host): host is a relation or a list, and holds no key"),
+                    one.log);
+            assertEquals(other.file("CrmMapper"), one.file("CrmMapper"));
+            assertEquals(other.file("Purchase"), one.file("Purchase"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered, java", "ddd, java", "layered, kotlin"})
+    @DisplayName("MongoDB: the key of a relation joined on a value of the document is searched by that value")
+    public void searchedByTheJoinedValue(String architecture, String language) throws Exception {
+        String model = model("guestNo: long", "guest: Customer @ManyToOne @joinBy(guestNo)");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, "mongodb", "", model)) {
+            assertTrue(p.file("PurchaseSrchDTO").contains("guestCustomerId"), p.file("PurchaseSrchDTO"));
+            boolean found = false;
+            for (String line : p.file("PurchaseRepository").split("\n")) {
+                found |= line.contains("uestCustomerId") && line.contains("\"guestNo\"");
+            }
+            assertTrue(found, p.file("PurchaseRepository"));
+        }
+    }
+
     @Test
     @DisplayName("the identity of the relation beside it is a field in ddd, and none in layered")
     public void joinedOnTheIdentityOfAnother() throws Exception {

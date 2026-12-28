@@ -508,7 +508,9 @@ category: string @default('GENERAL')     # converted to double quotes
 isActive: boolean @default(true)
 processType: ProcessType @default(ProcessType.HANG)
 createdAt: datetime @default(now)        # LocalDateTime.now() - date, time and timestamp(Instant) also take now
+openedOn: "date @default(java.time.LocalDate.of(2026, 1, 31))"   # an expression of the language is written as it is
 ```
+A value the field cannot hold - a constant its enumeration does not have, a word where a number goes, `2026-01-31` for a date - stops the build at its line (3.1.0).
 
 **Given to a new row, never to an update** (3.0 code). The entity starts with the value, so a create that leaves the field out stores it,
 also where it is required (`stock: int! @default(0)` may be left out), and its answer shows it. The DTO starts empty: an update that

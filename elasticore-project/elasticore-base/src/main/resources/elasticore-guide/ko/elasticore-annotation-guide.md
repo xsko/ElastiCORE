@@ -508,7 +508,9 @@ category: string @default('GENERAL')     # 큰따옴표로 변환
 isActive: boolean @default(true)
 processType: ProcessType @default(ProcessType.HANG)
 createdAt: datetime @default(now)        # LocalDateTime.now() - date, time, timestamp(Instant) 도 now
+openedOn: "date @default(java.time.LocalDate.of(2026, 1, 31))"   # 언어의 식은 그대로 씁니다
 ```
+필드에 담을 수 없는 값(열거형에 없는 상수, 숫자 자리의 단어, 날짜에 적은 `2026-01-31`)을 적으면 그 줄을 알리고 빌드가 멈춥니다(3.1.0).
 
 **새 행에만 들어가고, 수정에는 들어가지 않습니다** (3.0 코드). 엔티티가 그 값으로 시작하므로, 필드를 보내지 않은 생성은 기본값을 저장하고
 응답에도 보여 줍니다. 필수 필드도 같습니다(`stock: int! @default(0)` 은 보내지 않아도 됩니다). DTO 는 빈 채로 시작하므로, 필드를 보내지 않은

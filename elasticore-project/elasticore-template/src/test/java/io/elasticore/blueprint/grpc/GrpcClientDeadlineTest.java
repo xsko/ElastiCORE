@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -140,6 +141,9 @@ class GrpcClientDeadlineTest {
     @TempDir
     Path workDir;
 
+    /** Counted down when a call has reached the server. */
+    private final CountDownLatch arrived = new CountDownLatch(1);
+
     private Server server;
     private URLClassLoader loader;
     private Class<?> clientClass;
@@ -151,7 +155,7 @@ class GrpcClientDeadlineTest {
     void startTheServerAndCompileTheClient() throws Exception {
         server = NettyServerBuilder.forAddress(new InetSocketAddress(HOST, 0))
                 .addService(ServerServiceDefinition.builder("SlowService")
-                        .addMethod(CALL, ServerCalls.asyncUnaryCall((request, answer) -> {}))
+                        .addMethod(CALL, ServerCalls.asyncUnaryCall((request, answer) -> arrived.countDown()))
                         .build())
                 .build()
                 .start();
@@ -215,6 +219,8 @@ class GrpcClientDeadlineTest {
         Object client = client(Map.of("grpc.slow.ip", HOST, "grpc.slow.port", server.getPort()));
 
         Future<Object> call = caller.submit(() -> call(client));
+        // On a busy machine the server went before the client had reached it, which then went on trying.
+        assertTrue(arrived.await(30, TimeUnit.SECONDS), "the call did not reach the server");
         assertThrows(TimeoutException.class, () -> call.get(3L * DEADLINE_MS, TimeUnit.MILLISECONDS));
 
         server.shutdownNow();

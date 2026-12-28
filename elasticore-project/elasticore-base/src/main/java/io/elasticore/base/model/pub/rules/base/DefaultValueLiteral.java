@@ -31,6 +31,34 @@ public final class DefaultValueLiteral {
         }
     }
 
+    /** Whether the enumeration has the constant; true for an expression, and for a type no model declares. */
+    private static boolean hasConstant(String typeName, String val) {
+        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        io.elasticore.base.model.enums.EnumModel found =
+                ctx == null ? null : ctx.findModelComponent(typeName, io.elasticore.base.model.enums.EnumModel.class);
+        if (found == null || val.indexOf('(') >= 0) return true;
+        String name = val.substring(val.lastIndexOf('.') + 1).trim();
+        for (io.elasticore.base.model.enums.EnumConstant each :
+                found.getEnumConstantItems().getItemList()) {
+            if (each.getIdentity().getName().equals(name)) return true;
+        }
+        return false;
+    }
+
+    private static boolean compatible(EntitySpec e) {
+        SourceCode code = Ctx.codeOf(e);
+        return code != null && code.compatible();
+    }
+
+    /** A text as a literal: a quote in it, and Kotlin's dollar, would end it or be read. 2.x wrote it as it is. */
+    private static String text(EntitySpec e, String val) {
+        if (compatible(e)) return RuleText.quote(val);
+        SourceCode code = Ctx.codeOf(e);
+        String out = val.replaceAll("(?<!\\\\)\"", "\\\\\"");
+        if (code != null && code.syntax() == Syntax.KOTLIN) out = out.replaceAll("(?<!\\\\)\\$", "\\\\\\$");
+        return RuleText.quote(out);
+    }
+
     /**
      * The DTO variant, ported from DtoSrcFilePublisher.getDefaultValueSetup:
      * temporal defaults are dropped - a DTO date stays null - and BigDecimal
@@ -41,6 +69,9 @@ public final class DefaultValueLiteral {
         if (val == null) return null;
 
         if (e.isKnownEnum(f.coreItemType()) || isGlobalEnum(f.coreItemType())) {
+            // Copied from another domain's entity, whose enumeration of the name is not the one this DTO has: that is
+            // said (WrittenDomains), and the constant is none of this one.
+            if (!compatible(e) && !hasConstant(f.coreItemType(), val)) return null;
             if (val.contains(".")) return val;
             return String.format("%s.%s", f.coreItemType(), val);
         }
@@ -99,9 +130,9 @@ public final class DefaultValueLiteral {
         if (f.isStringType()) {
             if (val.startsWith("\"") && val.endsWith("\"")) return val;
             if (val.startsWith("'") && val.endsWith("'")) {
-                return RuleText.quote(val.substring(1, val.length() - 1));
+                return text(e, val.substring(1, val.length() - 1));
             }
-            return RuleText.quote(val);
+            return text(e, val);
         }
         if (f.isMoney() || f.isQuantity()) return valueType(f, val);
         if (f.isBigDecimal()) {

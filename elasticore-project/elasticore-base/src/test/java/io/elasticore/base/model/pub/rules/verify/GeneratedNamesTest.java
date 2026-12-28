@@ -136,6 +136,23 @@ public class GeneratedNamesTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"layered, java, jpa", "ddd, java, mybatis", "layered, java, mongodb", "layered, kotlin, jpa"})
+    @DisplayName("a value object called Size beside the @Size of a text: the annotation is written in full")
+    public void aTypeCalledAsAnAnnotation(String architecture, String language, String mode) throws Exception {
+        String model = store("name: string(20)!", "size: Size @embedded")
+                + lines("  Size:", "    meta: entity @embeddable @dto", "    fields: { wide: int, text: string(9) }");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", model)) {
+            for (String name : new String[] {"Store", "Size", "StoreDTO", "SizeDTO", "StoreSrchDTO"}) {
+                String file = p.file(name);
+                if (file == null) continue;
+                assertFalse(file.contains("import jakarta.validation.constraints.Size"), file);
+                assertFalse(file.matches("(?s).*@(field:|get:)?Size\\(.*"), file);
+            }
+            has(p.file("StoreDTO"), "jakarta.validation.constraints.Size(");
+        }
+    }
+
     @Test
     @DisplayName("a field called as a package's first word: what the code names by its package is imported")
     public void packages() throws Exception {

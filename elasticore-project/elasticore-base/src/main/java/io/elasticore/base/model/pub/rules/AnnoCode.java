@@ -313,6 +313,11 @@ public final class AnnoCode {
          * in full and the compatibility mode has to match it.
          */
         boolean simplifiesDeclaredTypes();
+
+        /** Whether the model has a type of the annotation's simple name, so that even a written line spells it out. */
+        default boolean takenByTheModel(String fqcn) {
+            return false;
+        }
     }
 
     /** An attribute's value, rendered now that the naming style is known. */
@@ -399,6 +404,18 @@ public final class AnnoCode {
         }
     }
 
+    /** The written line: @Size(max=9) as @jakarta.validation.constraints.Size(max=9) where Size is a type of the model. */
+    private String namedInFull(NameStyle style) {
+        int dot = fqcn.lastIndexOf('.');
+        if (style == null || dot <= 0 || !style.takenByTheModel(fqcn)) return rawLine;
+        // Kotlin says where it goes before the name: @field:Size(max = 9).
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                        "^@(\\w+:)?" + java.util.regex.Pattern.quote(fqcn.substring(dot + 1)) + "\\b")
+                .matcher(rawLine);
+        if (!m.find()) return rawLine;
+        return "@" + (m.group(1) == null ? "" : m.group(1)) + fqcn + rawLine.substring(m.end());
+    }
+
     /** Whether this annotation is a line written out by its rule rather than built from attributes. */
     boolean isRaw() {
         return rawLine != null;
@@ -447,11 +464,12 @@ public final class AnnoCode {
 
     /**
      * Renders the annotation, writing type names the way the given style
-     * allows. A raw line was spelled out by its rule and is returned as is.
+     * allows. A raw line was spelled out by its rule and is returned as is,
+     * but for its own name where the model has a type called so.
      */
     public String render(NameStyle style) {
         if (rawLine != null) {
-            return rawLine;
+            return namedInFull(style);
         }
         if (valueList != null) {
             // An array as the single value is a vararg in Kotlin - @AttributeOverrides(AttributeOverride(...), ...);

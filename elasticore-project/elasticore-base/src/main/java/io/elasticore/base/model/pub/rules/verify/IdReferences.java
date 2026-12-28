@@ -125,9 +125,9 @@ final class IdReferences {
     public static final String MISSING_JOIN = "joinbymissing";
 
     /**
-     * Reads a relation whose @joinBy names no field as one without it, with a key column of its own: that is what its
-     * entity was, while the mapper set the field that is not there, and the code did not compile. The build says that the
-     * name is no field's (UnresolvedNames). Whether there was one.
+     * Reads a relation whose @joinBy names no field, or one that is a relation itself, as one without it, with a key
+     * column of its own: that is what its entity was, while the mapper set the field that is not there, and the code did
+     * not compile. The build says that the name leads nowhere (UnresolvedNames). Whether there was one.
      */
     static boolean withoutMissingJoins(ECoreModel model, List<ECoreModel> models) {
         boolean any = false;
@@ -139,8 +139,8 @@ final class IdReferences {
                 Field f = items.get(j);
                 String by = f.getAnnotationValue("joinby", "joinfield");
                 if (by == null || !by.trim().matches("[A-Za-z_$][\\w$]*")) continue;
-                boolean found = hasField(entity, by.trim());
-                for (Entity row : rowsWith(f, entity, models)) found |= hasField(row, by.trim());
+                boolean found = holdsAKey(entity, by.trim(), model);
+                for (Entity row : rowsWith(f, entity, models)) found |= holdsAKey(row, by.trim(), model);
                 if (found) continue;
                 f.getAnnotationMap().remove("joinby");
                 f.getAnnotationMap().remove("joinfield");
@@ -149,6 +149,14 @@ final class IdReferences {
             }
         }
         return any;
+    }
+
+    /** Whether the entity has a value of the name, which may hold a key. */
+    private static boolean holdsAKey(Entity entity, String name, ECoreModel model) {
+        Field field = (Field) entity.getAllFieldListMap().get(name);
+        return field != null
+                && (field.getTypeInfo() == null || !field.getTypeInfo().isList())
+                && target(field, model) == null;
     }
 
     /** Whether both hold the same kind of key: a long, an int or a string. */

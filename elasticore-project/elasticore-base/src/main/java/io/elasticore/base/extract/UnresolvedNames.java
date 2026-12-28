@@ -142,6 +142,14 @@ public final class UnresolvedNames {
             // One that names no field is read as if it were not there by now (IdReferences.withoutMissingJoins).
             String joinBy = f.getAnnotationValue("joinbymissing", "joinby", "joinfield");
             if (isName(joinBy)) field(domain, at + "@joinBy(" + joinBy + ")", entity, joinBy);
+            if (f.hasAnnotation("joinbymissing") && entity.getAllFieldListMap().containsKey(joinBy)) {
+                say(
+                        domain,
+                        at + "@joinBy(" + joinBy + "): " + joinBy
+                                + " is a relation or a list, and holds no key to join on"
+                                + " - name a value field that does; without one the relation has a key column of its"
+                                + " own");
+            }
             for (String word : new String[] {"fk", "foreignkey"}) {
                 String to = f.getAnnotationValue(word);
                 if (to == null || to.indexOf(':') >= 0) continue;

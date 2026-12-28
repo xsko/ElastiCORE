@@ -7,7 +7,12 @@
   layered, where no field holds that identity.
 - After: the warning stays, and the relation is read as one without the `@joinBy`, over JPA, MyBatis and MongoDB. In ddd
   and hexagonal it gets an identity field as any other reference does.
+- One that names a relation (`guest @joinBy(host)`) is said and read the same way: a relation holds no key to join on.
 - Existing projects: over JPA the table is what it was.
+
+#### MongoDB: a relation read through `@joinBy` no longer stops the build of an `@expose` entity
+- Why: the search DTO has the key of every relation, and the build said that `guest.custId` is not stored in the document.
+- After: the key is searched by the value of the document it is joined on (`guestNo`).
 
 #### `@snapshot(customerId.name)` is said instead of written
 - Why: `customerId` is the identity field of `customer` in ddd and hexagonal, and the code read a name of a number.
@@ -18,4 +23,5 @@
 - After: the build stops at its line in `env.yml` and names the part, a word of Java such as `new` included. A
   2.x-compatible build is not touched.
 - Checked: `NamesOfNothingTest`, `UnresolvedNamesTest`.
-- Files: `IdReferences`, `RulesGenRunner`, `UnresolvedNames`, `DddDeriveRules`, `FileBasedModelLoader`.
+- Files: `IdReferences`, `RulesGenRunner`, `UnresolvedNames`, `DddDeriveRules`, `FileBasedModelLoader`,
+  `MongoRepositoryRules`.

@@ -2599,6 +2599,7 @@ public final class RulesGenRunner {
                 // A client of a 2.x server describes what 2.x answers.
                 if (!typescript || serverIsClean()) InheritedRelations.apply(model, persistence());
                 if (!typescript) IdReferences.sayNotWritten(model);
+                if (!typescript) DefaultChecks.check(model);
                 if (!typescript) LanguageWords.checked(model, kotlin);
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);
