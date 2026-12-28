@@ -1826,6 +1826,19 @@ public final class EntitySpec {
         return classesWithRowsAbove.isEmpty() ? null : classesWithRowsAbove.get(0);
     }
 
+    private boolean ofNoEntity;
+
+    /** Says that the spec is a DTO's that shows no entity: a request or an answer of its own, or a command's parameters. */
+    public EntitySpec ofNoEntity(boolean none) {
+        this.ofNoEntity = none;
+        return this;
+    }
+
+    /** Whether the spec is that of a DTO that shows no entity. */
+    public boolean ofNoEntity() {
+        return ofNoEntity;
+    }
+
     /**
      * Whether the spec carries its entity's own field list (addAllField) - a DTO's spec does, beside the DTO's
      * fields it walks - so that allFields() is the entity's and not a fallback to the fields walked.

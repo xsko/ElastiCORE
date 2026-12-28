@@ -1558,7 +1558,7 @@ companyName: string @search(like) @ref(company.name)
 pinTel: string @search(eq) @ref(box.pin.tel)          # a value object inside a value object (JPA, MongoDB)
 # -> r.get("box").get("pin").get("tel")
 ```
-Where a list stands on the way (`sku: string @search(like) @ref(lines.sku)`; JPA alone, the other two stores stop the build), the condition asks with `EXISTS` whether a row of the list meets it: `Members.<String>any(r, q, c, "lines.sku", member -> c.like(member, ...))`. The entity comes once and is counted once, however many rows match; `!=` asks for a row that differs. Up to 3.1.0-rc5, and in Kotlin and 2.x, it comes once for each match.
+Where a list stands on the way (`sku: string @search(like) @ref(lines.sku)`; JPA alone, the other two stores stop the build), the condition asks with `EXISTS` whether a row of the list meets it: `Members.<Order, String>and(sp, "lines.sku", (c, member) -> c.like(member, ...))`. The entity comes once and is counted once, however many rows match; `!=` asks for a row that differs. Up to 3.1.0-rc5, and in Kotlin and 2.x, it comes once for each match. What a search asks of one list is asked of one row of it: `sku` and `minQty: int @search(>=) @ref(lines.qty)` find an order with a line that meets both.
 
 A part a value object inherits is reached as its own is (`@ref(home.auto)`). Since 3.1.0 the path may have more than two parts over JPA and MongoDB, and a bare `@search` compares the field the path ends at. What a constant of an enumeration says (`@ref(member.grade.label)`) is no column: search by the constant, `grade: Grade @search(eq) @ref(member.grade)`.
 

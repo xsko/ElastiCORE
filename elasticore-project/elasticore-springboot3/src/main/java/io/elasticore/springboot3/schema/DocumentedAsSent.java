@@ -47,9 +47,10 @@ public final class DocumentedAsSent implements ModelConverter {
         if (resolved == null || type.getType() == null) return resolved;
         JavaType java = Json.mapper().constructType(type.getType());
         Class<?> declared = java.getRawClass();
-        Schema<?> schema = resolved.get$ref() == null
-                ? resolved
-                : context.getDefinedModels().get(resolved.get$ref().substring(REFERENCE.length()));
+        String ref = resolved.get$ref();
+        // One to another document (@Schema(ref = "pet.yaml")) is the application's own.
+        if (ref != null && !ref.startsWith(REFERENCE)) return resolved;
+        Schema<?> schema = ref == null ? resolved : context.getDefinedModels().get(ref.substring(REFERENCE.length()));
         if (schema == null) return resolved;
         if (declared.isEnum()) codes(declared, schema);
         if (schema.getProperties() == null) return resolved;

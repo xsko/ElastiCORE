@@ -52,10 +52,10 @@ public class SearchThroughAListTest {
             "");
 
     private static final String ANY =
-            "sp = sp.and((r,q,c) -> io.elasticore.springboot3.mapper.Members.<%s>any(r, q, c, \"%s\", member -> %s));";
+            "sp = io.elasticore.springboot3.mapper.Members.<%s, %s>and(sp, \"%s\", (c, member) -> %s);";
 
     private static void has(String mapper, String type, String path, String condition) {
-        String line = String.format(ANY, type, path, condition);
+        String line = String.format(ANY, path.startsWith("buyer.") ? "Deal" : "Buyer", type, path, condition);
         assertTrue(mapper.contains(line), line + "\n" + mapper);
     }
 
@@ -65,9 +65,8 @@ public class SearchThroughAListTest {
     public void everyCondition(String architecture) throws Exception {
         try (GeneratedProject p = GeneratedProject.ok(architecture, "java", "jpa", "", MODEL)) {
             String mapper = p.file("CrmMapper");
-            String members = "sp = sp.and((r,q,c) -> io.elasticore.springboot3.mapper.Members.";
-            assertTrue(mapper.contains(members + "equal(r, q, c, \"visits.place\", place));"), mapper);
-            assertTrue(mapper.contains(members + "in(r, q, c, \"visits.place\", places));"), mapper);
+            has(mapper, "String", "visits.place", "c.equal(member,place)");
+            has(mapper, "Object", "visits.place", "member.in(places)");
             has(
                     mapper,
                     "String",

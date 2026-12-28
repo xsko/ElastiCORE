@@ -252,10 +252,10 @@ public final class FieldAccess {
         // The mapper goes by the entity's field: a DTO that declares it again takes no mark away.
         FieldSpec own = MapperBaseRules.entityField(e, f.name());
         // @formula is a word of the entity's field: on one the DTO alone has, it is said to do nothing.
-        if (own != null && e.knowsEntityFields() && own.hasDslAny("formula")) return false;
+        if (own != null && !e.ofNoEntity() && own.hasDslAny("formula")) return false;
         if (setByTheApplication(e, f) || (own != null && setByTheApplication(e, own))) return false;
         String ref = f.dslValue("ref");
-        if (ref != null && ref.indexOf('.') >= 0 && e.knowsEntityFields()) return throughARelation(view, e, f, own);
+        if (ref != null && ref.indexOf('.') >= 0 && !e.ofNoEntity()) return throughARelation(view, e, f, own);
         // A path without a relation names nothing the mapper copies.
         if (ref != null && own == null && e.knowsEntityFields()) return false;
         return !WriteGuardRules.setByTheServer(e, f) && (f.isBaseType() || ofItsOwn(e, f, own));

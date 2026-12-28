@@ -6,6 +6,7 @@ import jakarta.persistence.FlushModeType;
 import jakarta.persistence.Query;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalTime;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
@@ -17,6 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.hibernate.collection.spi.CollectionSemantics;
@@ -55,7 +57,8 @@ public final class WrittenRow {
     /** Whether the row is written by now: else its digits are still to be stored as they are. */
     private final boolean flushed;
     /** The rows seen, and of each the values the database works out. */
-    private final Map<Object, List<AttributeMapping>> computed = new IdentityHashMap<>();
+    /** The paths to be asked for of each row: a value the database works out, or keeps in its own way. */
+    private final Map<Object, Set<String>> computed = new IdentityHashMap<>();
 
     private WrittenRow(EntityManager em, SharedSessionContractImplementor session, boolean flushed) {
         this.em = em;
@@ -116,24 +119,24 @@ public final class WrittenRow {
     private void settle(Object row) {
         EntityEntry entry = session.getPersistenceContext().getEntry(row);
         if (entry == null || computed.containsKey(row)) return;
-        computed.put(row, new ArrayList<>());
+        computed.put(row, new LinkedHashSet<>());
         EntityPersister type = entry.getPersister();
         Owner owner = new Owner(type, row, entry.getLoadedState(), null);
         type.forEachAttributeMapping((AttributeMapping a) -> {
             if (a.isPluralAttributeMapping()) members(owner, a);
             else if (a instanceof ToOneAttributeMapping toOne) reference(owner, toOne);
-            else if (a.isEmbeddedAttributeMapping()) value(owner, a);
-            else column(owner, a, computed.get(row));
+            else if (a.isEmbeddedAttributeMapping()) value(owner, a, "", computed.get(row));
+            else column(owner, a, "", computed.get(row));
         });
     }
 
     /** A number has the digits of its column, a time those the database keeps. */
-    private void column(Owner owner, AttributeMapping a, List<AttributeMapping> asked) {
+    private void column(Owner owner, AttributeMapping a, String in, Set<String> asked) {
         SelectableMapping column = single(a);
         if (column == null) return;
         if (column.isFormula()) {
             // Not a column the database generates: Hibernate reads one again itself (@Generated).
-            if (asked != null) asked.add(a);
+            if (in.isEmpty()) asked.add(a.getAttributeName());
             return;
         }
         Object value = owner.get(a);
@@ -143,6 +146,13 @@ public final class WrittenRow {
             owner.set(a, number.setScale(scale, RoundingMode.HALF_UP));
         } else if (value instanceof Money money && scale != null && scale > 0) {
             if (money.toBigDecimal().scale() != scale) owner.set(a, money.rounded(scale));
+        } else if (value instanceof BigDecimal || value instanceof Money) {
+            // No digits are said, or none after the point: the type the column has decides.
+            BigDecimal number = value instanceof Money money ? money.toBigDecimal() : (BigDecimal) value;
+            if (scale == null || scale <= 0 && number.scale() != 0) asked.add(in + a.getAttributeName());
+        } else if (value instanceof LocalTime time) {
+            // A TIME column keeps no fraction of a second, a time(6) one six digits.
+            if (time.getNano() != 0) asked.add(in + a.getAttributeName());
         } else if (value instanceof Temporal time && time.isSupported(ChronoField.NANO_OF_SECOND)) {
             long unit = 1;
             int digits = session.getFactory().getJdbcServices().getDialect().getDefaultTimestampPrecision();
@@ -154,15 +164,16 @@ public final class WrittenRow {
     }
 
     /** The same of the parts of a value object; one with none is read as null. */
-    private void value(Owner owner, AttributeMapping a) {
+    private void value(Owner owner, AttributeMapping a, String in, Set<String> asked) {
         Object value = owner.get(a);
         if (!flushed || value == null) return;
         Owner parts =
                 new Owner(a.asEmbeddedAttributeMapping().getEmbeddableTypeDescriptor(), value, null, owner.noted(a));
         boolean[] empty = {true};
         parts.type.forEachAttributeMapping((AttributeMapping part) -> {
-            if (part.isEmbeddedAttributeMapping()) value(parts, part);
-            else if (!part.isPluralAttributeMapping()) column(parts, part, null);
+            String path = in + a.getAttributeName() + ".";
+            if (part.isEmbeddedAttributeMapping()) value(parts, part, path, asked);
+            else if (!part.isPluralAttributeMapping()) column(parts, part, path, asked);
             empty[0] &= parts.get(part) == null;
         });
         if (empty[0]) owner.set(a, null);
@@ -237,17 +248,35 @@ public final class WrittenRow {
                         .add(row);
         });
         byType.forEach((type, rows) -> {
-            List<AttributeMapping> asked = computed.get(rows.get(0));
+            Set<String> asked = new LinkedHashSet<>();
+            for (Object row : rows) asked.addAll(computed.get(row));
             StringBuilder select = new StringBuilder("select r");
-            for (AttributeMapping a : asked) select.append(", r.").append(a.getAttributeName());
+            for (String path : asked) select.append(", r.").append(path);
             Query query = em.createQuery(select + " from " + type.getEntityName() + " r where r in (:rows)")
                     .setParameter("rows", rows)
                     .setFlushMode(FlushModeType.COMMIT);
             for (Object found : query.getResultList()) {
                 Object[] values = (Object[]) found;
                 Owner owner = new Owner(type, values[0], entryOf(values[0]).getLoadedState(), null);
-                for (int i = 0; i < asked.size(); i++) owner.set(asked.get(i), values[i + 1]);
+                int i = 1;
+                for (String path : asked) put(owner, path, values[i++]);
             }
+        });
+    }
+
+    private static void put(Owner owner, String path, Object value) {
+        int dot = path.indexOf('.');
+        String name = dot < 0 ? path : path.substring(0, dot);
+        owner.type.forEachAttributeMapping((AttributeMapping a) -> {
+            if (!a.getAttributeName().equals(name)) return;
+            if (dot < 0) {
+                owner.set(a, value);
+                return;
+            }
+            Object held = owner.get(a);
+            if (held == null) return;
+            ManagedMappingType type = a.asEmbeddedAttributeMapping().getEmbeddableTypeDescriptor();
+            put(new Owner(type, held, null, owner.noted(a)), path.substring(dot + 1), value);
         });
     }
 

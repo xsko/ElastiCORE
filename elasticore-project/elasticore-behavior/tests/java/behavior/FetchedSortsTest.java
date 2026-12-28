@@ -144,6 +144,9 @@ class FetchedSortsTest extends Behavior {
 
         assertThat(found("title", "tied", "knot", "x", "sortCode", "reelId+")).containsExactly(one, two);
         assertThat(found("title", "tied", "knot", "z")).isEmpty();
+        // Two conditions on one list are asked of one row of it: no knot is x and y.
+        assertThat(found("title", "tied", "knot", "x", "knotLike", "x")).contains(one);
+        assertThat(found("title", "tied", "knot", "x", "knotLike", "y")).isEmpty();
         Object[][] both = {{"knotLike", "%"}, {"knotIn", list("x", "y", "z")}};
         for (Object[] asked : both) {
             for (int page = 0; page < 2; page++) {

@@ -389,8 +389,6 @@ public class MapperSpecRules implements CodeRules {
                             I3,
                             sx.lambdaReturn(String.format("criteriaBuilder.equal(%s, %s)", joined, joinItemNm)))
                     .line(BLOCK, "%s%s", I3, sx.samBlockClose());
-        } else if (path instanceof Through) {
-            and(c, e.getName(), MEMBERS + "equal(r, q, c, %s, %s)", ((Through) path).quoted(), fieldNm);
         } else {
             and(c, e.getName(), "c.equal(%s,%s)", path, nn(c, fieldNm));
         }
@@ -398,7 +396,7 @@ public class MapperSpecRules implements CodeRules {
 
     private static final String MEMBERS = "io.elasticore.springboot3.mapper.Members.";
 
-    /** A field of the members of a list, which the condition reads as {@code member} within Members.any. */
+    /** A field of the members of a list, which the condition reads as {@code member} within Members.and. */
     private static final class Through {
         static final String MEMBER = "member";
 
@@ -414,8 +412,11 @@ public class MapperSpecRules implements CodeRules {
             return RuleText.quote(path);
         }
 
-        String ask(String predicate) {
-            return String.format("%s<%s>any(r, q, c, %s, %s -> %s)", MEMBERS, type, quoted(), MEMBER, predicate);
+        /** The search with the condition more: what it asks of one list is asked of one member. */
+        String ask(String entityName, String predicate) {
+            return String.format(
+                    "sp = %s<%s, %s>and(sp, %s, (c, %s) -> %s)",
+                    MEMBERS, entityName, type, quoted(), MEMBER, predicate);
         }
 
         @Override
@@ -530,8 +531,7 @@ public class MapperSpecRules implements CodeRules {
                             syntax.lambdaReturn(String.format("join.%s(%s)", syntax.escapeName("in"), fieldNm)))
                     .line(BLOCK, "%s%s", I3, syntax.samBlockClose());
         } else if (at(c, e, entityFieldNm, childField, "Any") instanceof Through) {
-            String through = RuleText.quote(entityFieldNm + "." + childField);
-            and(c, e.getName(), MEMBERS + "in(r, q, c, %s, %s)", through, fieldNm);
+            and(c, e.getName(), "%s.in(%s)", at(c, e, entityFieldNm, childField, "Any"), fieldNm);
         } else if (!childField.isEmpty()) {
             c.line(BLOCK, "%s%s", I3, syntax.statement(String.format("sp = sp.and(%s)",
                     syntax.sam(spec, "r,q,c", String.format("%s.%s(%s)",
@@ -695,7 +695,8 @@ public class MapperSpecRules implements CodeRules {
      */
     private static String and(Syntax syntax, String entityName, String predicate, Object... args) {
         String said = String.format(predicate, args);
-        if (args.length > 0 && args[0] instanceof Through) said = ((Through) args[0]).ask(said);
+        if (args.length > 0 && args[0] instanceof Through)
+            return syntax.statement(((Through) args[0]).ask(entityName, said));
         return syntax.statement(String.format(
                 "sp = sp.and(%s)", syntax.sam(String.format("Specification<%s>", entityName), "r,q,c", said)));
     }

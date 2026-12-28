@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 
@@ -93,42 +94,78 @@ class MembersTest {
     @Test
     @DisplayName("a row with two members that match comes once, and counts once")
     void once() {
-        assertThat(found((r, q, c) -> Members.equal(r, q, c, "posts.title", "tips")))
+        assertThat(found((Condition) (r, q, c) -> Members.equal(r, q, c, "posts.title", "tips")))
                 .containsExactly(1L);
-        assertThat(found((r, q, c) -> Members.equal(r, q, c, "posts.title", "news")))
+        assertThat(found((Condition) (r, q, c) -> Members.equal(r, q, c, "posts.title", "news")))
                 .containsExactly(1L, 2L);
-        assertThat(found((r, q, c) -> Members.in(r, q, c, "posts.title", List.of("tips", "news"))))
+        assertThat(found((Condition) (r, q, c) -> Members.in(r, q, c, "posts.title", List.of("tips", "news"))))
                 .containsExactly(1L, 2L);
-        assertThat(found((r, q, c) -> Members.equal(r, q, c, "posts.title", "none")))
+        assertThat(found((Condition) (r, q, c) -> Members.equal(r, q, c, "posts.title", "none")))
                 .isEmpty();
     }
 
     @Test
     @DisplayName("a field further on is read through each part of the path")
     void furtherOn() {
-        assertThat(found((r, q, c) -> Members.equal(r, q, c, "posts.author.nickname", "Kim")))
+        assertThat(found((Condition) (r, q, c) -> Members.equal(r, q, c, "posts.author.nickname", "Kim")))
                 .containsExactly(1L);
     }
 
     @Test
     @DisplayName("any condition is asked the same way, and a list further on too")
     void anyCondition() {
-        assertThat(found((r, q, c) -> Members.<String>any(r, q, c, "posts.title", m -> c.like(m, "%s%"))))
+        assertThat(found(Members.<WordsMember, String>and(ALL, "posts.title", (c, m) -> c.like(m, "%s%"))))
                 .containsExactly(1L, 2L);
-        assertThat(found((r, q, c) -> Members.<Long>any(r, q, c, "posts.id", m -> c.greaterThan(m, 3L))))
+        assertThat(found(Members.<WordsMember, Long>and(ALL, "posts.id", (c, m) -> c.greaterThan(m, 3L))))
                 .containsExactly(2L);
-        assertThat(found((r, q, c) -> Members.<Object>any(r, q, c, "posts.body", c::isNull)))
+        assertThat(found(Members.<WordsMember, Object>and(ALL, "posts.body", (c, m) -> c.isNull(m))))
                 .containsExactly(1L, 2L);
-        assertThat(found((r, q, c) -> Members.in(r, q, c, "mentor.posts.title", List.of("tips", "news"))))
+        assertThat(found((Condition) (r, q, c) -> Members.in(r, q, c, "mentor.posts.title", List.of("tips", "news"))))
                 .containsExactly(2L);
+    }
+
+    /** Kim wrote tips (1, 2) and news (3), Lee news (4). */
+    @Test
+    @DisplayName("what a search asks of one list is asked of one member, as the join of it did")
+    void ofOneMember() {
+        Specification<WordsMember> tips =
+                Members.<WordsMember, String>and(ALL, "posts.title", (c, m) -> c.equal(m, "tips"));
+        // A condition on the row itself in between changes nothing.
+        Specification<WordsMember> named = tips.and((r, q, c) -> c.isNotNull(r.get("nickname")));
+        assertThat(found(Members.<WordsMember, Long>and(named, "posts.id", (c, m) -> c.greaterThan(m, 1L))))
+                .containsExactly(1L);
+        assertThat(found(Members.<WordsMember, Long>and(named, "posts.id", (c, m) -> c.greaterThan(m, 2L))))
+                .isEmpty();
+        assertThat(found((Condition) (r, q, c) -> c.and(
+                        c.equal(r.get("posts").get("title"), "tips"),
+                        c.greaterThan(r.get("posts").<Long>get("id"), 2L))))
+                .isEmpty();
+        // A range with a post of Kim's before it and one after it has none of them in it.
+        Specification<WordsMember> from =
+                Members.<WordsMember, String>and(ALL, "posts.title", (c, m) -> c.greaterThan(m, "news"));
+        assertThat(found(Members.<WordsMember, String>and(from, "posts.title", (c, m) -> c.lessThan(m, "tips"))))
+                .isEmpty();
+        // Another list is met by its own member, and so is another search.
+        assertThat(found(Members.<WordsMember, Long>and(tips, "mentor.posts.id", (c, m) -> c.equal(m, 3L))))
+                .isEmpty();
+        assertThat(found(tips.or(Members.<WordsMember, Long>and(ALL, "posts.id", (c, m) -> c.equal(m, 4L)))))
+                .containsExactly(1L, 2L);
+        assertThat(found(Specification.<WordsMember>not(tips))).containsExactly(2L);
+    }
+
+    private static final Specification<WordsMember> ALL = (r, q, c) -> c.conjunction();
+
+    @SuppressWarnings("unchecked")
+    private static List<Long> found(Specification<WordsMember> search) {
+        return found((Condition) (r, q, c) -> search.toPredicate((Root<WordsMember>) r, q, c));
     }
 
     @Test
     @DisplayName("a to-one relation is joined, and so is a list where there is no query to ask within")
     void joined() {
-        assertThat(found((r, q, c) -> Members.equal(r, q, c, "mentor.nickname", "Kim")))
+        assertThat(found((Condition) (r, q, c) -> Members.equal(r, q, c, "mentor.nickname", "Kim")))
                 .containsExactly(2L);
-        assertThat(found((r, q, c) -> Members.equal(r, null, c, "posts.id", 4L)))
+        assertThat(found((Condition) (r, q, c) -> Members.equal(r, null, c, "posts.id", 4L)))
                 .containsExactly(2L);
     }
 }

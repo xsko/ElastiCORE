@@ -1101,6 +1101,7 @@ public final class SpecFactory {
         EntitySpec spec = new EntitySpec(entityName == null ? dto.getIdentity().getName() : entityName);
         spec.configSource(configOf(model));
         spec.valueObjectsInDto(valueObjectsInDto);
+        spec.ofNoEntity(entityName == null);
 
         // A DTO stands for an entity, so it stands inside whatever aggregate
         // that entity does. Without this a rule reading the boundary off a DTO

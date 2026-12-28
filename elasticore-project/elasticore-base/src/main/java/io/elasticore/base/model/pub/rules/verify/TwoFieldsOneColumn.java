@@ -74,14 +74,19 @@ final class TwoFieldsOneColumn {
     private static boolean saysItsColumnItself(FieldSpec f) {
         return f.hasDsl("discriminator")
                 || f.hasDsl("deleted")
-                || f.hasDsl("jpa:column")
-                || f.hasDsl("jpa:joincolumn")
-                || f.hasDsl("jpa:joincolumns")
-                || f.hasDsl("jpa:mapsid")
-                || f.hasDsl("jpa:attributeoverride")
-                || f.hasDsl("jpa:attributeoverrides")
-                || f.hasDsl("jpa:associationoverride")
-                || f.hasDsl("jpa:associationoverrides");
+                || says(f, "column")
+                || says(f, "joincolumn")
+                || says(f, "joincolumns")
+                || says(f, "mapsid")
+                || says(f, "attributeoverride")
+                || says(f, "attributeoverrides")
+                || says(f, "associationoverride")
+                || says(f, "associationoverrides");
+    }
+
+    /** By its short name, or as {@code @jpa:jakarta.persistence.JoinColumn}. */
+    private static boolean says(FieldSpec f, String annotation) {
+        return f.hasDsl("jpa:" + annotation) || f.hasDsl("jpa:jakarta.persistence." + annotation);
     }
 
     private static void one(EntitySpec e, Map<String, FieldSpec> writes, String column, FieldSpec f, boolean mybatis) {

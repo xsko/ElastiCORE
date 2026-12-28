@@ -18,6 +18,7 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.List;
 import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.SQLRestriction;
@@ -40,6 +41,14 @@ public class WrDeed {
     public Money price;
 
     public Instant heldAt;
+
+    @Column(columnDefinition = "time")
+    public LocalTime opensAt;
+
+    @Column(precision = 10, scale = 0)
+    public BigDecimal whole;
+
+    public BigDecimal plain;
 
     @Embedded
     public Home home;
@@ -83,6 +92,9 @@ public class WrDeed {
 
         @Column(name = "home_fee", precision = 8, scale = 1)
         public BigDecimal fee;
+
+        @Column(name = "home_till", columnDefinition = "time")
+        public LocalTime till;
     }
 
     @Entity(name = "WrGoods")

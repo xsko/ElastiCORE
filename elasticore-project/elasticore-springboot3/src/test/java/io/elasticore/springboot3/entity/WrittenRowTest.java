@@ -11,6 +11,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -83,8 +84,12 @@ class WrittenRowTest {
         deed.rate = new BigDecimal("1.0005");
         deed.price = Money.of("2");
         deed.heldAt = Instant.parse("2026-12-25T10:00:00.123456789Z");
+        deed.opensAt = LocalTime.of(9, 0, 1, 700_000_000);
+        deed.whole = new BigDecimal("2.5");
+        deed.plain = new BigDecimal("4");
         deed.goodsId = 1L;
         deed.home = new WrDeed.Home();
+        deed.home.till = LocalTime.of(18, 0, 1, 700_000_000);
         deed.home.city = "c";
         deed.home.fee = new BigDecimal("1.25");
         return deed;
@@ -94,7 +99,10 @@ class WrittenRowTest {
     private static String said(WrDeed d) {
         StringBuilder out = new StringBuilder()
                 .append(List.of(d.id, d.gone, d.rate, d.price, d.heldAt, d.version, d.computed))
-                .append(d.home == null ? null : d.home.city + d.home.fee)
+                .append(d.opensAt)
+                .append(d.whole)
+                .append(d.plain)
+                .append(d.home == null ? null : d.home.city + d.home.fee + d.home.till)
                 .append(d.goodsId)
                 .append(d.goods == null ? null : d.goods.getName())
                 .append(d.seal == null ? null : d.seal.weight);
@@ -132,6 +140,7 @@ class WrittenRowTest {
             deed.goodsId = 2L;
             deed.home.city = null;
             deed.home.fee = null;
+            deed.home.till = null;
             answered[0] = said(WrittenRow.of(em, this, deed));
             return null;
         });

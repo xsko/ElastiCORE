@@ -48,7 +48,11 @@ public class DefaultChecksTest {
                 "int           | 3000000000  | it is no int",
                 "long          | 1x          | it is no long",
                 "double        | much        | it is no number",
+                "int           | few*2       | it is no int",
+                "int           | 1,000       | it is no int",
+                "long          | (24*60)     | it is no long",
                 "decimal(9.2)  | Phase.ON    | it is no number",
+                "decimal(9.2)  | null        | it is no number",
                 "money(9.2)    | free        | it is no number",
                 "date          | 2026-01-31  | write now, or an expression: @default(java.time.LocalDate.of(2026, 1, 31))",
                 "datetime      | tomorrow    | write now, or an expression: @default(java.time.LocalDateTime.of(",
@@ -73,6 +77,14 @@ public class DefaultChecksTest {
             assertNotEquals(0, p.code, p.log);
             assertTrue(p.log.contains("[crm] TaskNote.many @default(few): it is no int"), p.log);
         }
+        // A date or a time was never written into one: it built, and builds.
+        model = model("name: string(20)")
+                + "dto:\n  TaskNote:\n    meta: dto\n    fields:\n      many: int @default(3)\n"
+                + "      day: date @default(2026-01-31)\n      at: time @default(09:00)\n";
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertTrue(p.log.contains("[crm] TaskNote.day @default(2026-01-31) is not read"), p.log);
+            assertTrue(p.log.contains("[crm] TaskNote.at @default(09:00) is not read"), p.log);
+        }
     }
 
     @ParameterizedTest
@@ -86,6 +98,15 @@ public class DefaultChecksTest {
                 "least: int @default(-3)",
                 "most: int @default(Integer.MAX_VALUE)",
                 "far: long @default(3000000000)",
+                "farthest: long @default(Long.MAX_VALUE)",
+                "minutes: int @default(60*24)",
+                "bits: int @default(-(1 << 4))",
+                "seconds: long @default(24*60*60)",
+                "none: int @default(null)",
+                "never: date @default(null)",
+                "much: double @default(1_000.5)",
+                "more: double @default(1e3)",
+                "count: quantity @default(1_000)",
                 "rate: double @default(1.5)",
                 "price: money(9.2) @default(0.50)",
                 "day: \"date @default(java.time.LocalDate.of(2026, 1, 31))\"",
@@ -100,6 +121,12 @@ public class DefaultChecksTest {
                 "= -3",
                 "= Integer.MAX_VALUE",
                 "= 3000000000L",
+                "= Long.MAX_VALUE",
+                "= 60*24",
+                "= 24*60*60L",
+                "= 1_000.5",
+                "= 1e3",
+                "Quantity.of(1_000)",
                 "= 1.5",
                 "Money.of(\"0.50\")",
                 "= java.time.LocalDate.of(2026, 1, 31)",

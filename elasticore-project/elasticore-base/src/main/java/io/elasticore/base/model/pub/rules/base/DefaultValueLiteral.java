@@ -147,15 +147,25 @@ public final class DefaultValueLiteral {
             return code != null && code.compatible() ? val : made(e, "java.math.BigInteger", val.trim());
         }
         if ("LONG".equals(base) || "P_LONG".equals(base)) {
-            return val.toUpperCase(Locale.ROOT).endsWith("L") ? val : String.format("%sL", val);
+            return takenAsItIs(e, val) || val.toUpperCase(Locale.ROOT).endsWith("L") ? val : String.format("%sL", val);
         }
         if ("FLOAT".equals(base) || "P_FLOAT".equals(base)) {
-            return val.toUpperCase(Locale.ROOT).endsWith("F") ? val : String.format("%sF", val);
+            return takenAsItIs(e, val) || val.toUpperCase(Locale.ROOT).endsWith("F") ? val : String.format("%sF", val);
         }
         if ("DOUBLE".equals(base) || "P_DOUBLE".equals(base)) {
-            boolean needsPoint = !val.toUpperCase(Locale.ROOT).endsWith("D") && !val.contains(".");
+            boolean needsPoint =
+                    !takenAsItIs(e, val) && !val.toUpperCase(Locale.ROOT).endsWith("D") && !val.contains(".");
             return needsPoint ? String.format("%s.0", val) : val;
         }
         return val;
+    }
+
+    /**
+     * A value that ends in no number, which takes no suffix: {@code Long.MAX_VALUE}, a call; nor does {@code 1e3} take a
+     * point. 2.x wrote one after them all.
+     */
+    private static boolean takenAsItIs(EntitySpec e, String val) {
+        return !compatible(e)
+                && (!val.matches("(?:.*[^\\w$.])?[0-9][\\w.]*") || val.matches("[-+]?[0-9.]+[eE][-+]?[0-9]+"));
     }
 }
