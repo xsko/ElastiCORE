@@ -58,8 +58,13 @@ public class KeyDtoImportsTest {
         "layered, mongo, ''"
     })
     void aKeyTheDtoLeavesOut(String architecture, String mode, String other) throws Exception {
+        // One the server makes is read as well: a create asks whether it is taken, an update finds its row by it.
+        for (String key : new String[] {"@id", "@id @sequence"}) leavesOut(architecture, mode, other, key);
+    }
+
+    private static void leavesOut(String architecture, String mode, String other, String key) throws Exception {
         String model = "entity:\n  Sale:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
-                + "      saleId: long @id\n      name: string(9)\n"
+                + "      saleId: long " + key + "\n      name: string(9)\n"
                 + "dto:\n  SaleDTO:\n    meta: dto @template(Sale)\n    fields:\n      saleId: --\n"
                 + (other.isEmpty() ? "" : "      " + other + "\n");
         try (GeneratedProject p = GeneratedProject.of(architecture, "java", mode, "3", "", model)) {

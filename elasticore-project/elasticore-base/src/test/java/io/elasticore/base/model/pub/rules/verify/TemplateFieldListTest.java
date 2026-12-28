@@ -518,6 +518,34 @@ public class TemplateFieldListTest {
         }
     }
 
+    /** A third domain makes a DTO of each: each reads the domain it writes, and the build says nothing else. */
+    @Test
+    public void twoTemplatesReadTwoDomains() throws Exception {
+        File project = Files.createTempDirectory("elcore-list-both").toFile();
+        projects.add(project);
+        domain(project, "oycrm", "io.acme.oycrm", shared("inCrm"));
+        domain(project, "oydesk", "io.acme.oydesk", shared("nickname"));
+        domain(
+                project,
+                "oyview",
+                "io.acme.oyview",
+                String.join(
+                        "\n",
+                        "dto:",
+                        "  OyCrmViewDTO:",
+                        "    meta: dto @template(oycrm:OyShared)",
+                        "  OyDeskViewDTO:",
+                        "    meta: dto @template(oydesk:OyShared[nickname])",
+                        ""));
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        assertEquals(0, run(project, "layered", "elasticore.rules.v3", captured));
+        String log = new String(captured.toByteArray(), StandardCharsets.UTF_8);
+        assertTrue(found(project, "OyCrmViewDTO.java").contains(" inCrm;"));
+        assertFalse(found(project, "OyCrmViewDTO.java").contains(" nickname;"));
+        assertTrue(found(project, "OyDeskViewDTO.java").contains(" nickname;"));
+        assertFalse(log.contains("neither is read"), log);
+    }
+
     @Test
     public void theTypescriptClientTakesTheSameFields() throws Exception {
         File project = project(DESK);

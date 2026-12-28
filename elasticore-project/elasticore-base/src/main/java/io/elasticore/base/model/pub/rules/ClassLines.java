@@ -262,6 +262,26 @@ public final class ClassLines {
         return out;
     }
 
+    /**
+     * Whether unreadWithoutJpa has a sentence for the annotation of that name, on the meta line of an entity: the word
+     * itself is not said again (WordPlaces). An @abstract class has none of its own; what it hands down is said of each
+     * entity that extends it.
+     *
+     * @param name     Where, or org.hibernate.annotations.Where
+     * @param frame    whether it stands on an @abstract class without a table
+     * @param extended whether an entity extends that class
+     */
+    public static boolean saidWithoutJpa(String name, boolean frame, boolean extended) {
+        String word = name.substring(name.lastIndexOf('.') + 1);
+        if (frame && !(extended && HANDED_DOWN.contains(word))) return false;
+        return FILTERS.contains(word)
+                || STATEMENTS.contains(word)
+                || word.equals("SQLDelete")
+                || word.equals("SoftDelete")
+                || word.equals("Immutable")
+                || word.equals("OptimisticLocking");
+    }
+
     /** What else changes a statement, of the lines moved or not. */
     private static final Set<String> STATEMENTS =
             names("SQLInsert SQLUpdate SQLSelect Loader Subselect View SecondaryTable"

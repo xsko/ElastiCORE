@@ -176,11 +176,20 @@ public class JpaServiceFileRules implements CodeRules {
 
     /** What a row keeps of an update by a search, and what the loop calls the DTO it writes. */
     public static void eachVars(SourceCode c, EntitySpec e) {
+        eachVars(c, e, false);
+    }
+
+    /**
+     * What a row keeps of an update by a search.
+     *
+     * @param once whether the DTO is what keeps an {@code @updatable(false)} field, as over MongoDB, and no column
+     */
+    public static void eachVars(SourceCode c, EntitySpec e, boolean once) {
         c.var(
                         "maskEach",
                         io.elasticore.base.model.pub.rules.base.MaskedFields.eachStatements(
-                                c.syntax(), e, "            "))
-                .var("eachDto", io.elasticore.base.model.pub.rules.base.MaskedFields.eachDto(c.syntax(), e));
+                                c.syntax(), e, "            ", once))
+                .var("eachDto", io.elasticore.base.model.pub.rules.base.MaskedFields.eachDto(c.syntax(), e, once));
     }
 
     /**

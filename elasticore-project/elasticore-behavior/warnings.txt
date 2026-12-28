@@ -101,8 +101,6 @@ kinds.yml: Coin: @event is read by architecture = 'ddd' and 'hexagonal' only
 kinds.yml: Ingot: @s (alloy) is read by architecture = 'ddd' and 'hexagonal' only
 kinds.yml: Purse: @s (favorite) is read by architecture = 'ddd' and 'hexagonal' only
 kinds.yml: Sample.active: @primitive is not read in Kotlin
-leaflet.yml: Leaflet: @jpa:SQLRestriction is written on a JPA entity alone, not over MyBatis
-leaflet.yml: Withheld: @jpa:SQLRestriction is written on a JPA entity alone, not over MyBatis
 parcel.yml: Parcel.site: @embedded takes no prefix over MongoDB: a document nests the value
 pendulum.yml: Dial.made: @embedded takes no prefix over MongoDB: a document nests the value
 pendulum.yml: Dial: @search (org) is read by architecture = 'ddd' and 'hexagonal' only

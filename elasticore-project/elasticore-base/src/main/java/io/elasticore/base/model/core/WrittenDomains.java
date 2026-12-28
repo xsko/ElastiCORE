@@ -98,11 +98,19 @@ public final class WrittenDomains {
         }
     }
 
-    /** The domains written before a name that declare it. */
+    /**
+     * The domains written before a name that declare it. A @template reads the domain it writes, whatever the others
+     * write (BaseECoreModelContext.namedFrom): where two are written, those of the templates are no contradiction.
+     */
     private static Set<String> declaring(String name, List<Use> uses, Map<String, ModelDomain> domains) {
-        Set<String> out = new TreeSet<String>();
-        for (Use use : uses) if (use.domain != null && declares(domains.get(use.domain), name)) out.add(use.domain);
-        return out;
+        Set<String> all = new TreeSet<String>();
+        Set<String> types = new TreeSet<String>();
+        for (Use use : uses) {
+            if (use.domain == null || !declares(domains.get(use.domain), name)) continue;
+            all.add(use.domain);
+            if (!use.template) types.add(use.domain);
+        }
+        return all.size() > 1 ? types : all;
     }
 
     private static boolean declares(ModelDomain domain, String name) {
@@ -147,7 +155,7 @@ public final class WrittenDomains {
             if (written.size() > 1) {
                 List<String> at = new ArrayList<String>();
                 for (Use use : uses)
-                    if (use.domain != null && written.contains(use.domain))
+                    if (use.domain != null && !use.template && written.contains(use.domain))
                         at.add(use.at + " (" + use.domain + ":" + name + ")");
                 out.add("[" + domain + "] " + uses.get(0).at + ": the code of a domain has one " + name
                         + ", and two are written: " + String.join(", ", at) + "; neither is read, and " + name

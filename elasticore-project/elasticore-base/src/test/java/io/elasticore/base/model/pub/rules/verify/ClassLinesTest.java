@@ -337,6 +337,11 @@ public class ClassLinesTest {
             }) {
                 assertTrue(p.log.contains(said), said + "\n" + p.log);
             }
+            // Each once: the word is not said again as one the store does not read.
+            for (String word :
+                    new String[] {"SQLRestriction", "SQLDelete", "Immutable", "OptimisticLocking", "Filter"}) {
+                assertFalse(p.log.contains("@jpa:" + word + " is written on a JPA entity alone"), word + "\n" + p.log);
+            }
             // @jpa:Cache changes no statement and has no advice of its own: the word unread over the store is all.
             assertFalse(
                     p.log.contains("@jpa:Cache(usage = CacheConcurrencyStrategy.READ_ONLY): it is Hibernate's"), p.log);

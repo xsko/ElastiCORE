@@ -371,6 +371,8 @@ mutatedModules.each { path ->
             timeoutFactor = new BigDecimal(System.getenv('CI') ? '1.5' : '2.0')
             timeoutConstInMillis = System.getenv('CI') ? 10000 : 20000
             jvmArgs = ['-Xmx2g']
+            // PIT's own process holds which test runs which line. The JVM's default is a quarter of the machine.
+            mainProcessJvmArgs = ['-Xmx5g']
             outputFormats = ['XML', 'HTML']
             timestampedReports = false
             failWhenNoMutations = false
@@ -398,11 +400,18 @@ def mutationTargets = { ->
         if (!kept) {
             return
         }
-        // The file's package, not its class: a file may hold more than one
-        // top-level class. CHANGEDLINES keeps the mutations of its lines only.
+        // The top-level classes of the file - it may hold more than one - with what is nested in them, not the
+        // file's package: PIT keeps which test runs which line of every class named here, and for the packages of
+        // a change of 60 files that was more than its heap. CHANGEDLINES keeps the mutations of its lines only.
         int slash = c.path.lastIndexOf('/')
-        String pkg = slash < 0 ? '' : c.path.substring(0, slash).replace('/', '.')
-        classes[c.source.mutatedBy] << (pkg ? pkg + '.*' : '*')
+        String pkg = slash < 0 ? '' : c.path.substring(0, slash).replace('/', '.') + '.'
+        def declared = (rootProject.file(c.file).getText('UTF-8') =~
+                /(?m)^(?:(?:public|final|abstract|strictfp)\s+)*(?:class|interface|enum|@interface)\s+(\w+)/).collect { it[1] }
+        if (declared) {
+            declared.each { classes[c.source.mutatedBy].addAll([pkg + it, pkg + it + '$*']) }
+        } else {
+            classes[c.source.mutatedBy] << pkg + '*'
+        }
         kept.each { keys[c.source.mutatedBy] << "${c.path}:${it}".toString() }
     }
     [classes: classes, keys: keys, all: all, limit: limit, sampled: k > 1]

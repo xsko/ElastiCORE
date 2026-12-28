@@ -175,6 +175,9 @@ test {
     // Two test JVMs on CI, each with whole classes (the tests set System properties,
     // so never two in one JVM); one on a workstation, which is short of memory.
     maxParallelForks = System.getenv('CI') ? 2 : 1
+    // Gradle's default is 512 MB. SilentWords generates every word of the DSL in one test, and ran out of it: the JVM
+    // ended there, "0 failed", and every class after it was not run.
+    maxHeapSize = '1536m'
 
     // Empty where it cannot be downloaded: the tests that need it are skipped and say so, and fail on CI.
     def released = releasedGenerator.incoming.artifactView { lenient = true }.files

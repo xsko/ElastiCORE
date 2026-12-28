@@ -3048,7 +3048,7 @@ public final class RulesGenRunner {
                         : v3 ? "jpa-dto-file-v3" : "jpa-dto-file");
     }
 
-    /** The entities whose service reads the key of a create or an update from their DTO, by the name of that DTO. */
+    /** The entities whose service reads the key of a create or an update from their DTO, by domain and file of that DTO. */
     private final Map<String, EntitySpec> keysRead = new java.util.HashMap<String, EntitySpec>();
 
     /**
@@ -3057,11 +3057,13 @@ public final class RulesGenRunner {
      */
     private void refuseWithoutKey(EntitySpec spec, String target, ArtifactTarget out, SourceCode code) {
         if (code.compatible() || typescript || currentModel == null) return;
+        // Two modules may each have a domain of the same name, and two domains one package.
         String domain = currentModel.getInternalDomainName() + ":";
         if ("service".equals(target)) {
             if (!code.isMethodExcluded("save")
                     || !code.isMethodExcluded("update")
-                    || !code.isMethodExcluded("batchUpdate")) keysRead.put(domain + spec.dtoClassName(), spec);
+                    || !code.isMethodExcluded("batchUpdate"))
+                keysRead.put(domain + fileOf(target(currentModel.getNamespace("dto"), spec.dtoClassName())), spec);
             return;
         }
         // What a DTO takes from another one is declared there.
@@ -3069,13 +3071,12 @@ public final class RulesGenRunner {
                 || code.declaredFields().isEmpty()
                 || spec.hasMeta("extend")
                 || spec.parentName() != null) return;
-        EntitySpec entity = keysRead.get(domain + out.fileName());
-        if (entity == null) return;
+        EntitySpec entity = keysRead.get(domain + fileOf(out));
+        if (entity == null || madeFromAnotherModel()) return;
         for (io.elasticore.base.model.pub.rules.FieldSpec key : entity.servedKey()) {
-            // The key of a relation is in the DTO under the name it flattens to. A key the server makes is not the
-            // DTO's to carry: the model's DTO may leave it to the server, as it did before this check.
+            // The key of a relation is in the DTO under the name it flattens to. One the server makes is read as well:
+            // an update finds its row by it.
             if (code.declaredFields().containsKey(key.name()) || key.isEntityRef()) continue;
-            if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.keyGenerated(key)) continue;
             io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                     "[%s] %s: the key of %s, %s, is not in it, and a create and an update read it there - declare it: %s: %s",
                     entity.domainClassName(),
@@ -3085,6 +3086,16 @@ public final class RulesGenRunner {
                     key.name(),
                     key.raw().getTypeInfo().getInitTypeInfo().trim()));
         }
+    }
+
+    /**
+     * Whether another domain of the run has the name of this one: its DTOs are made from that one's model, and what they
+     * lack is no word of theirs. The build says so of the two env.yml.
+     */
+    private boolean madeFromAnotherModel() {
+        io.elasticore.base.ModelDomain named = io.elasticore.base.model.core.BaseECoreModelContext.getContext()
+                .getDomain(currentModel.getInternalDomainName());
+        return named != null && !same(named.getModel(), currentModel);
     }
 
     /** Whether the entity has a key, its own or one of a class above. */

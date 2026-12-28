@@ -230,34 +230,42 @@ public final class MaskedFields {
      * goes back on the DTO before the mapping. MongoDB has no column of its own that says so.
      */
     public static String notUpdatableStatements(Syntax syntax, EntitySpec e, String indent) {
+        return notUpdatable(syntax, e, "dto", indent);
+    }
+
+    private static String notUpdatable(Syntax syntax, EntitySpec e, String dto, String indent) {
         StringBuilder sb = new StringBuilder();
         for (FieldSpec f : e.dtoFields()) {
             if (!"false".equals(String.valueOf(f.dslValue("updatable")).trim())) continue;
             FieldSpec stored = entityField(e, f.name());
             if (stored == null || f.isEntityRef() || f.isList() || stored.isEntityRef() || stored.isList()) continue;
             if (WriteGuardRules.serverSet(f) || WriteGuardRules.serverSet(stored)) continue;
-            String line = syntax == Syntax.KOTLIN
-                    ? String.format(
-                            "%s?.let { %s }", syntax.getter("entity", f.name()), syntax.setter("dto", f.name(), "it"))
-                    : syntax.statement(syntax.setter("dto", f.name(), syntax.getter("entity", f.name())));
-            sb.append('\n').append(indent).append(line);
+            // Also where the row has none: what a request says of it is not written either.
+            sb.append('\n')
+                    .append(indent)
+                    .append(syntax.statement(syntax.setter(dto, f.name(), syntax.getter("entity", f.name()))));
         }
         return sb.toString();
     }
 
-    /** What an update of several rows calls the DTO of one of them: dto, or - with something to keep - a copy, own. */
-    public static String eachDto(Syntax syntax, EntitySpec e) {
-        return eachStatements(syntax, e, "").isEmpty() ? "dto" : "own";
+    /**
+     * What an update of several rows calls the DTO of one of them: dto, or - with something to keep - a copy, own.
+     *
+     * @param once whether the DTO is what keeps an @updatable(false) field (MongoDB), and no column
+     */
+    public static String eachDto(Syntax syntax, EntitySpec e, boolean once) {
+        return eachStatements(syntax, e, "", once).isEmpty() ? "dto" : "own";
     }
 
     /**
      * The same for a row of an update that changes several by a search: each has a copy of the DTO, since what one row
      * keeps is no other's.
      */
-    public static String eachStatements(Syntax syntax, EntitySpec e, String indent) {
+    public static String eachStatements(Syntax syntax, EntitySpec e, String indent, boolean once) {
         List<String> masked = new ArrayList<String>();
         for (Masked m : of(e)) masked.add(keep(syntax, m, "own"));
-        String kept = said(masked, keepHeld(syntax, e, "entity", "own", true), indent);
+        String kept = said(masked, keepHeld(syntax, e, "entity", "own", true), indent)
+                + (once ? notUpdatable(syntax, e, "own", indent) : "");
         if (kept.isEmpty()) return kept;
         return "\n" + indent + syntax.localVar(e.dtoClassName(), "own", MASKED_PARTS + ".copyOf(dto)") + kept;
     }

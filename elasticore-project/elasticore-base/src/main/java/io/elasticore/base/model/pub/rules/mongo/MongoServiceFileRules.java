@@ -133,7 +133,7 @@ public class MongoServiceFileRules implements CodeRules {
                 io.elasticore.base.model.pub.rules.base.MaskedFields.keepStatements(syntax, e, "        ")
                         + io.elasticore.base.model.pub.rules.base.MaskedFields.notUpdatableStatements(
                                 syntax, e, "        "));
-        io.elasticore.base.model.pub.rules.lang.java.JpaServiceFileRules.eachVars(c, e);
+        io.elasticore.base.model.pub.rules.lang.java.JpaServiceFileRules.eachVars(c, e, true);
 
         FieldSpec version = MyBatisSql.version(e);
         if (version == null) {

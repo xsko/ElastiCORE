@@ -6,6 +6,7 @@ import io.elasticore.base.model.loader.DslKeys;
 import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.model.loader.FileSource;
 import io.elasticore.base.model.loader.ModelLoaderContext;
+import io.elasticore.base.model.pub.rules.ClassLines;
 import io.elasticore.base.util.ConsoleLog;
 import java.io.File;
 import java.util.ArrayList;
@@ -65,6 +66,9 @@ public final class WordPlaces {
         /** Whether it is a field of a value object, or of a parent only value objects have. */
         private boolean inValue;
 
+        /** Whether an entity extends the declaration it stands in. */
+        private boolean extended;
+
         /** Whether a declared DTO copies this relation with its words, as what @dtype names: it is a field of a DTO too. */
         private boolean carried;
 
@@ -120,6 +124,9 @@ public final class WordPlaces {
 
     /** The names of the value objects, and of the parents no entity has. */
     private static final Set<String> VALUES = new HashSet<String>();
+
+    /** The names of the @abstract parents an entity has. */
+    private static final Set<String> EXTENDED = new HashSet<String>();
 
     /** The names of the entities with a service or a repository of their own. */
     private static final Set<String> SERVED = new HashSet<String>();
@@ -182,6 +189,7 @@ public final class WordPlaces {
         VALUES.clear();
         SERVED.clear();
         TEMPLATES.clear();
+        EXTENDED.clear();
         for (Source s : SOURCES) {
             for (String section : new String[] {ConstantParam.KEYNAME_DTO, ConstantParam.KEYNAME_ENTITY}) {
                 for (Map.Entry<?, ?> e : entries(s.content.get(section))) models.put(name(e), body(e.getValue()));
@@ -200,6 +208,7 @@ public final class WordPlaces {
             if (kind == null || kind.trim().equalsIgnoreCase("entity")) parentsOf(entity, models, ofEntities);
         }
         VALUES.removeAll(ofEntities);
+        EXTENDED.addAll(ofEntities);
         for (Source s : SOURCES) {
             for (Map.Entry<?, ?> e : entries(s.content.get(ConstantParam.KEYNAME_DTO))) {
                 String from =
@@ -236,6 +245,7 @@ public final class WordPlaces {
             List<Line> lines = lines(body, "E", "F");
             for (Line line : lines) {
                 line.inValue = VALUES.contains(name(e));
+                line.extended = EXTENDED.contains(name(e));
                 line.carried = "OL".contains(line.place)
                         && TEMPLATES.contains(name(e))
                         && has(line, "dtype", "dtotype", "dto");
@@ -718,9 +728,17 @@ public final class WordPlaces {
             boolean kept = "JPA".equals(s.store)
                     || name.matches(
                             "(?:.*\\.)?(CreatedBy|CreatedDate|LastModifiedBy|LastModifiedDate|Version)(?:\\(.*)?");
-            return kept ? null : "is written on a JPA entity alone, not over " + s.store;
+            return kept || saidOfTheClass(line, name) ? null : "is written on a JPA entity alone, not over " + s.store;
         }
         return "is written nowhere - " + prefixes(name);
+    }
+
+    /** A filter, @SQLDelete and the like: the build says of the entity what does not hold, and what to write instead. */
+    private static boolean saidOfTheClass(Line line, String name) {
+        if (!"E".equals(line.place) || line.inValue || has(line, "embeddable")) return false;
+        String kind = argumentsOf(line.text, "abstract");
+        boolean frame = kind != null && !kind.trim().equalsIgnoreCase("entity");
+        return ClassLines.saidWithoutJpa(name, frame, line.extended);
     }
 
     private static String dotted(Word word) {

@@ -148,6 +148,29 @@ class OverriddenServiceTest extends Behavior {
     }
 
     @Test
+    @DisplayName(
+            "an update, of one row or by a search, keeps what @updatable(false) says - also where the row has no value")
+    void whatIsNotUpdatedIsKeptByEveryUpdate() {
+        valuesHoldValues(); // the model of Warden (blueprint-value-reference)
+        String name = "kept " + System.nanoTime();
+        long with = post(ADMIN, "/shop/warden", of("name", name, "fx", "first"))
+                .is(200)
+                .id("wardenId");
+        long without = post(ADMIN, "/shop/warden", of("name", name)).is(200).id("wardenId");
+
+        assertThat(asSystem("Warden", "updateBySpecification", of("fx", "second", "pl", "p2"), of("name", name)))
+                .isEqualTo(2);
+        for (long id : new long[] {with, without})
+            assertThat(stored.row("warden", "wardenId", id)).containsEntry("pl", "p2");
+        assertThat(stored.row("warden", "wardenId", with)).containsEntry("fx", "first");
+        assertThat(stored.row("warden", "wardenId", without).get("fx")).isNull();
+
+        put(ADMIN, "/shop/warden", of("wardenId", without, "name", name, "fx", "third"))
+                .is(200);
+        assertThat(stored.row("warden", "wardenId", without).get("fx")).isNull();
+    }
+
+    @Test
     @DisplayName("an update by a search that asks for nothing is refused: the application's condition is not the request's")
     void theConditionAloneIsNoUpdateOfEverything() {
         long id = talk("not everything", false);

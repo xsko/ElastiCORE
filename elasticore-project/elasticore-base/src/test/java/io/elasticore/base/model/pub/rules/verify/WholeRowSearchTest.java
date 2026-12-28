@@ -87,11 +87,11 @@ public class WholeRowSearchTest {
         assertFalse(has(p, "Buyer", "buyer"), at + "\n" + p.file("SaleSrchDTO"));
         assertFalse(has(p, "Spot", "home"), at + "\n" + p.file("SaleSrchDTO"));
         assertTrue(has(p, "String", "name"), at + "\n" + p.file("SaleSrchDTO"));
-        // Nobody wrote anything to change, so no search of a whole row or value is refused or given advice. (A word a
-        // store does not read, as @embedded(prefix) over MongoDB, is the loader's own warning and another matter.)
-        assertFalse(p.log.contains("searches the row and the rows it joins"), p.log);
-        assertFalse(p.log.contains("is not stored in the"), p.log);
-        assertFalse(p.log.contains("@search(eq) @ref("), p.log);
+        // Nobody wrote anything to change, so nothing is said - but of the prefix, which a document does not take.
+        String log = p.log.replace("Sale.home: @embedded takes no prefix over MongoDB", "")
+                .replace("Base.home: @embedded takes no prefix over MongoDB", "");
+        assertFalse(log.contains("Sale.buyer"), p.log);
+        assertFalse(log.contains("Sale.home"), p.log);
     }
 
     @ParameterizedTest
