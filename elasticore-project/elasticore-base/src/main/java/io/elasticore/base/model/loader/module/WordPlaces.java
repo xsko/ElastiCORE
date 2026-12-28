@@ -355,7 +355,10 @@ public final class WordPlaces {
                     add(said, String.format("@%s is read on %s, not on %s", word.name, where(row), at(line)), line);
                 } else if (!modelHas(models, dto, line.name, word.name, 0)) {
                     Map<String, List<Line>> words = away.get(where(row));
-                    if (words == null) away.put(where(row), words = new LinkedHashMap<String, List<Line>>());
+                    if (words == null) {
+                        words = new LinkedHashMap<String, List<Line>>();
+                        away.put(where(row), words);
+                    }
                     add(words, "@" + word.name, line);
                 }
             }
@@ -424,7 +427,7 @@ public final class WordPlaces {
     private static String sentence(Source s, Line line, Word word, String[] row) {
         int colon = word.name.indexOf(':');
         if (colon >= 0) return prefixed(s, line, word, word.name.substring(0, colon), word.name.substring(colon + 1));
-        if (word.name.indexOf('.') >= 0) return dotted(word, row);
+        if (word.name.indexOf('.') >= 0) return dotted(word);
         if (row == null) {
             if (s.annotations.containsKey(word.name)) {
                 return String.format(
@@ -668,7 +671,7 @@ public final class WordPlaces {
                         : String.join(", ", taken));
     }
 
-    /** @jpa:, @entity: and @dto: write a name through to the code, @env: takes one of env.yml. */
+    /** {@code @jpa:}, {@code @entity:} and {@code @dto:} write a name through to the code, {@code @env:} takes one of env.yml. */
     private static String prefixed(Source s, Line line, Word word, String prefix, String name) {
         if ("env".equals(prefix)) {
             String declared = s.annotations.get(name);
@@ -720,7 +723,7 @@ public final class WordPlaces {
         return "is written nowhere - " + prefixes(name);
     }
 
-    private static String dotted(Word word, String[] row) {
+    private static String dotted(Word word) {
         int dot = word.name.indexOf('.');
         String[] head = AnnotationWords.row(word.name.substring(0, dot));
         if (head != null) {
@@ -819,7 +822,10 @@ public final class WordPlaces {
 
     private static void add(Map<String, List<Line>> to, String key, Line line) {
         List<Line> of = to.get(key);
-        if (of == null) to.put(key, of = new ArrayList<Line>());
+        if (of == null) {
+            of = new ArrayList<Line>();
+            to.put(key, of);
+        }
         if (!of.contains(line)) of.add(line);
     }
 

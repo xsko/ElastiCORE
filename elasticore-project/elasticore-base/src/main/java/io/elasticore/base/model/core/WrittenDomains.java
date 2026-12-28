@@ -300,7 +300,10 @@ public final class WrittenDomains {
         Matcher m = NAMED.matcher(written);
         while (m.find()) {
             List<Use> uses = out.get(m.group(2));
-            if (uses == null) out.put(m.group(2), uses = new ArrayList<Use>());
+            if (uses == null) {
+                uses = new ArrayList<Use>();
+                out.put(m.group(2), uses);
+            }
             uses.add(new Use(at, m.group(1), stored));
         }
     }

@@ -602,7 +602,7 @@ public class ServiceAccessRules implements CodeRules {
     /** The rule that writes the service's checks. */
     public static final String SERVICE_RULE = "service-access";
 
-    /** @owner is what a level names: alone it asks nothing of a caller, and nothing in the service shows it. */
+    /** {@code @owner} is what a level names: alone it asks nothing of a caller, and nothing in the service shows it. */
     private static void warnOwnerAlone(EntitySpec e) {
         if (e.metaText("access") != null || e.metaValue("owner") == null) return;
         io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(

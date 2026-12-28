@@ -141,7 +141,7 @@ public final class UnresolvedNames {
             for (String word : new String[] {"fk", "foreignkey"}) {
                 String to = f.getAnnotationValue(word);
                 if (to == null || to.indexOf(':') >= 0) continue;
-                String[] parts = to.trim().split("\\.");
+                String[] parts = to.trim().split("\\.", -1);
                 String quoted = at + "@" + word + "(" + to.trim() + ")";
                 Entity other = entities.get(parts[0]);
                 if (other == null) entityNamed(domain, quoted, parts[0], "");
@@ -156,7 +156,7 @@ public final class UnresolvedNames {
     private void path(String domain, String at, Entity entity, Field f, String word, String[] names) {
         String path = f.getAnnotationValue(names);
         if (path == null || path.indexOf('.') < 0) return;
-        String[] parts = path.trim().split("\\.");
+        String[] parts = path.trim().split("\\.", -1);
         Entity here = entity;
         for (int i = 0; i < parts.length; i++) {
             Field step = (Field) here.getAllFieldListMap().get(parts[i]);

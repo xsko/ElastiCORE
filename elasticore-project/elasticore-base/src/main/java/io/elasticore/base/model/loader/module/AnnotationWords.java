@@ -287,7 +287,7 @@ public final class AnnotationWords {
      */
     static String missingOver(String[] row, String place, Collection<String> over) {
         if (row.length < 5) return null;
-        for (String each : row[4].split(", ")) {
+        for (String each : row[4].split(", ", -1)) {
             int at = each.indexOf(' ');
             if (at > 0 && !each.substring(at + 1).contains(place)) continue;
             String left = at > 0 ? each.substring(0, at) : each;

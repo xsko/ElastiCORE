@@ -41,7 +41,10 @@ final class LayeredWords {
                     if (!isToOne(model, field) || !isSearched(field)) continue;
                     String written = writtenSearch(field);
                     List<String> names = searched.get(written);
-                    if (names == null) searched.put(written, names = new ArrayList<String>());
+                    if (names == null) {
+                        names = new ArrayList<String>();
+                        searched.put(written, names);
+                    }
                     names.add(field.getName());
                 }
                 for (Map.Entry<String, List<String>> each : searched.entrySet()) {
