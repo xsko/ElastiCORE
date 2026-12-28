@@ -3243,13 +3243,26 @@ public final class RulesGenRunner {
         String key = currentModel.getInternalDomainName() + "/" + type;
         if (ownMappings.containsKey(key)) return ownMappings.get(key);
         SourceCode made = null;
-        List<ECoreModel> models = new ArrayList<ECoreModel>();
-        models.add(currentModel);
-        models.addAll(runModels);
-        for (ECoreModel m : models) {
-            Entity row =
-                    m.getEntityModels() == null ? null : m.getEntityModels().findByName(type);
-            if (row == null) continue;
+        io.elasticore.base.ECoreModelContext ctx =
+                io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        Entity row = ctx == null ? null : ctx.findModelComponent(type, Entity.class);
+        io.elasticore.base.ModelDomain domain = row == null ? null : ctx.getDomain(row.getIdentity().getDomainId());
+        ECoreModel m = domain == null ? null : domain.getModel();
+        if (row == null || m == null) {
+            // Not among the domains the context holds: after the running domain, the models of the run.
+            List<ECoreModel> models = new ArrayList<ECoreModel>();
+            models.add(currentModel);
+            models.addAll(runModels);
+            for (ECoreModel each : models) {
+                Entity found = each.getEntityModels() == null ? null : each.getEntityModels().findByName(type);
+                if (found != null) {
+                    row = found;
+                    m = each;
+                    break;
+                }
+            }
+        }
+        if (row != null && m != null) {
             // Not SpecFactory.fromDto, which writes the relations into a DTO whose own turn to be written has not come.
             EntitySpec spec = SpecFactory.fromEntity(row, m, m.getInternalDomainName());
             io.elasticore.base.model.dto.DataTransfer dto = m.getDataTransferModels() == null
@@ -3265,7 +3278,6 @@ public final class RulesGenRunner {
                     ? new RuleEngine().run(spec, "mapper")
                     : sectionEngine("jpa-mapper", kotlin ? "jpa-mapper-assemble-kt" : "jpa-mapper-assemble")
                             .run(spec, "mapper");
-            break;
         }
         ownMappings.put(key, made);
         return made;

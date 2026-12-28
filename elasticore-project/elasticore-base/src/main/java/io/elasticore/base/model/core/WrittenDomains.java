@@ -141,7 +141,8 @@ public final class WrittenDomains {
             if (written.size() > 1) {
                 List<String> at = new ArrayList<String>();
                 for (Use use : uses)
-                    if (written.contains(use.domain)) at.add(use.at + " (" + use.domain + ":" + name + ")");
+                    if (use.domain != null && written.contains(use.domain))
+                        at.add(use.at + " (" + use.domain + ":" + name + ")");
                 out.add("[" + domain + "] " + uses.get(0).at + ": the code of a domain has one " + name
                         + ", and two are written: " + String.join(", ", at) + "; neither is read, and " + name
                         + " is the one of " + now);
