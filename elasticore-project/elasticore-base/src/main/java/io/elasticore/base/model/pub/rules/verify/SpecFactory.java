@@ -2586,6 +2586,14 @@ public final class SpecFactory {
         }
     }
 
+    /** Whether the DTO by that type's name is one of another domain's type of the name: the type has none itself. */
+    private static boolean dtoOfAnother(String type) {
+        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        return ctx != null
+                && ctx.findModelComponent(type + "DTO", io.elasticore.base.model.dto.DataTransfer.class) != null
+                && io.elasticore.base.model.core.BaseECoreModelContext.dtoOf(type) == null;
+    }
+
     /**
      * A relation marked @writeonly is sent and never answered, one marked @readonly answered and never taken, one
      * marked @jsonignore neither: not the row, and not its key. The fields written into the DTO for it carry what its
@@ -2707,7 +2715,12 @@ public final class SpecFactory {
         try {
             io.elasticore.base.ECoreModelContext ctx =
                     io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-            return ctx == null || ctx.findModelComponent(typeName) != null;
+            if (ctx == null) return true;
+            // The DTO of a relation (resolveDeferredFields), by the name of its type.
+            if (f.hasAnnotation(io.elasticore.base.model.dto.DataTransferAnnotation.META_AUTO_RELATION)
+                    && typeName.endsWith("DTO")
+                    && dtoOfAnother(typeName.substring(0, typeName.length() - "DTO".length()))) return false;
+            return ctx.findModelComponent(typeName) != null;
         } catch (Throwable t) {
             return true;
         }
@@ -3234,9 +3247,9 @@ public final class SpecFactory {
 
     /** A plain @abstract: a frame with no table, whose columns are in the table of what extends it. */
     static boolean isFrame(Entity entity) {
+        if (!entity.getMetaInfo().hasMetaAnnotation("abstract")) return false;
         String kind = entity.getMetaInfo().getMetaAnnotationValue("abstract");
-        return entity.getMetaInfo().hasMetaAnnotation("abstract")
-                && !(kind != null && "entity".equalsIgnoreCase(kind.trim()));
+        return !(kind != null && "entity".equalsIgnoreCase(kind.trim()));
     }
 
     /** The entity's own fields and those of the frames above it (@extend), whose columns its table holds. */
@@ -4480,9 +4493,7 @@ public final class SpecFactory {
     private static Field embeddedAsDto(Field f, io.elasticore.base.model.dto.DataTransfer dto, String entityName) {
         String type = f.getTypeInfo().getDefaultTypeName();
         String dtoType = type + "DTO";
-        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-        boolean hasDto =
-                ctx != null && ctx.findModelComponent(dtoType, io.elasticore.base.model.dto.DataTransfer.class) != null;
+        boolean hasDto = io.elasticore.base.model.core.BaseECoreModelContext.dtoOf(type) != null;
         boolean searchResult = dto.getMetaInfo()
                 .hasMetaAnnotation(io.elasticore.base.model.dto.DataTransferAnnotation.META_SEARCH_RESULT);
         if (embeddedDtos == EmbeddedDtos.BOTH_WAYS) {

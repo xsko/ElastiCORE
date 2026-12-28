@@ -365,8 +365,7 @@ public final class MaskedFields {
         if (heldAsDto(f)
                 || SpecFactory.valueObjectsInDto()
                 || SpecFactory.embeddedDtos() != SpecFactory.EmbeddedDtos.BOTH_WAYS) return type;
-        ECoreModelContext context = JsonViews.loaded();
-        return context == null || context.findModelComponent(type + "DTO", DataTransfer.class) == null
+        return JsonViews.loaded() == null || io.elasticore.base.model.core.BaseECoreModelContext.dtoOf(type) == null
                 ? null
                 : type + "DTO";
     }
@@ -641,11 +640,9 @@ public final class MaskedFields {
         if (io.elasticore.base.model.pub.rules.verify.SpecFactory.valueObjectsInDto()
                 || io.elasticore.base.model.pub.rules.verify.SpecFactory.embeddedDtos()
                         != io.elasticore.base.model.pub.rules.verify.SpecFactory.EmbeddedDtos.BOTH_WAYS) return false;
-        io.elasticore.base.ECoreModelContext ctx = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-        return ctx != null
-                && ctx.findModelComponent(
-                                value.getIdentity().getName() + "DTO", io.elasticore.base.model.dto.DataTransfer.class)
-                        != null;
+        return io.elasticore.base.model.core.BaseECoreModelContext.dtoOf(
+                        value.getIdentity().getName())
+                != null;
     }
 
     /** The @embeddable of that name in any loaded domain, or null. */

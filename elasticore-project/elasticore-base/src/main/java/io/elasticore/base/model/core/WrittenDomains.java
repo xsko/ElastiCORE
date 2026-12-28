@@ -1,11 +1,13 @@
 package io.elasticore.base.model.core;
 
 import io.elasticore.base.ModelDomain;
+import io.elasticore.base.model.DataModelComponent;
 import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.MetaInfo;
 import io.elasticore.base.model.ModelComponentItems;
 import io.elasticore.base.model.dto.DataTransfer;
 import io.elasticore.base.model.dto.DataTransferAnnotation;
+import io.elasticore.base.model.dto.TemplateList;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
@@ -125,6 +127,7 @@ public final class WrittenDomains {
             Set<String> declaredTwice,
             List<String> loaded) {
         List<String> out = new ArrayList<String>();
+        copied(out, domain, own, declaredTwice);
         for (Map.Entry<String, List<Use>> e : usesOf(own).entrySet()) {
             String name = e.getKey();
             List<Use> uses = e.getValue();
@@ -135,7 +138,7 @@ public final class WrittenDomains {
             for (Use use : uses) {
                 if (use.domain == null || use.domain.equals(domain)) continue;
                 // A @template that names a domain reads that domain's model, also where this one has a type of the
-                // name: a DTO copies its fields and writes no type of it.
+                // name.
                 if (use.template && declares(domains.get(use.domain), name)) continue;
                 String of = "[" + domain + "] " + use.at + ": " + use.domain + ":" + name + " - ";
                 if (!declares(domains.get(use.domain), name)) {
@@ -177,6 +180,43 @@ public final class WrittenDomains {
                     + " takes the other one and ends this warning");
         }
         return out;
+    }
+
+    /**
+     * The fields a DTO copies from a model of another domain, whose type both domains declare: the DTO's class has this
+     * domain's, and the values are the other's.
+     */
+    private static void copied(List<String> out, String domain, ECoreModel own, Set<String> declaredTwice) {
+        if (own.getDataTransferModels() == null) return;
+        ModelComponentItems<DataTransfer> dtos = own.getDataTransferModels().getItems();
+        for (int i = 0; i < dtos.size(); i++) {
+            DataTransfer dto = dtos.get(i);
+            TemplateList list = TemplateList.of(dto.getMetaInfo());
+            String names = list.names();
+            for (String each : names == null ? new String[0] : names.split(",", -1)) {
+                DataModelComponent model = BaseECoreModelContext.namedFrom(domain, each.trim());
+                String from = model == null ? domain : model.getIdentity().getDomainId();
+                if (domain.equals(from)) continue;
+                List<String> only = list.fieldsOf(each);
+                for (Object one : model.getAllFieldListMap().getList()) {
+                    Field f = (Field) one;
+                    if (f.getTypeInfo() == null || (only != null && !only.contains(f.getName()))) continue;
+                    // One the DTO declares itself, or takes out (--), is not copied.
+                    if (dto.getItems().findByName(f.getName()) != null) continue;
+                    String type = f.getTypeInfo().getCoreItemType();
+                    if (!declaredTwice.contains(type)) continue;
+                    String here = BaseECoreModelContext.homeOf(own, type);
+                    DataModelComponent theirs = BaseECoreModelContext.findFrom(from, type);
+                    if (here == null
+                            || theirs == null
+                            || here.equals(theirs.getIdentity().getDomainId())) continue;
+                    out.add("[" + domain + "] " + dto.getIdentity().getName() + "." + f.getName() + ": copied from "
+                            + from + ":" + model.getIdentity().getName() + ", whose " + type + " is the one of "
+                            + theirs.getIdentity().getDomainId() + ", and " + type + " is the one of " + here
+                            + " here - rename one of the two, or take the field out (" + f.getName() + ": --)");
+                }
+            }
+        }
     }
 
     /**

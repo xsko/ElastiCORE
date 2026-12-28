@@ -73,7 +73,6 @@ album.yml: Leaf.clip: @embedded takes no prefix over MongoDB: a document nests t
 charter.yml: Charter.resort: @OneToOne keeps no other document from the same row over MongoDB; where every document has one, @Index(columnList=..., unique="true") on its id does
 crate.yml: CrateLine.marks: @jpa:CollectionTable is written on a JPA entity alone, not over MongoDB
 crew.yml: Crew: @invariant is read by architecture = 'ddd' and 'hexagonal' only
-crew.yml: Hand.grade: @access(admin) is checked by the entity's service, and Hand has none (@expose, @service)
 deed.yml: Clause: @behavior (score) is read by architecture = 'ddd' and 'hexagonal' only
 deed.yml: Deed.guide: @OneToOne keeps no other document from the same row over MongoDB; @unique beside it does
 deed.yml: Deed.guide: @OneToOne keeps no other document from the same row over MongoDB; where every document has one, @Index(columnList=..., unique="true") on its id does
@@ -109,7 +108,6 @@ pier.yml: Pier.permit, mooring, spare: @OneToOne keeps no other document from th
 pitch.yml: Tent: @s (pitch) is read by architecture = 'ddd' and 'hexagonal' only
 pupil.yml: Pupil.desk: @OneToOne keeps no other document from the same row over MongoDB; @unique beside it does
 pupil.yml: Pupil.desk: @OneToOne keeps no other document from the same row over MongoDB; where every document has one, @Index(columnList=..., unique="true") on its id does
-pupil.yml: Pupil: @Index is written more than once, and only the first is read
 route.yml: Halt.exit: @embedded takes no prefix over MongoDB: a document nests the value
 route.yml: Route.first, last: @embedded takes no prefix over MongoDB: a document nests the value
 screen.yml: Case.pane: @embedded takes no prefix over MongoDB: a document nests the value

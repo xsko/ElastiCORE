@@ -156,6 +156,7 @@ public final class DslKeys {
      */
     @SuppressWarnings("unchecked")
     public static void checkEnv(String domain, File file, Map<?, ?> content, Object config) {
+        if (Boolean.getBoolean("elasticore.rules.v2")) return;
         if (!BaseFieldType.ruleEngineTypes()) return;
         String section = content.get("env") == null ? "elasticore" : "env";
         if (!(content.get(section) instanceof Map) || !(config == null || config instanceof Map)) return;
@@ -175,6 +176,7 @@ public final class DslKeys {
      * @param content what YAML read of it
      */
     public static List<String> ofModel(String domain, File file, Map<?, ?> content) {
+        if (Boolean.getBoolean("elasticore.rules.v2")) return new ArrayList<String>();
         List<String> out = new ArrayList<String>();
         for (Map.Entry<?, ?> section : content.entrySet()) {
             String name = String.valueOf(section.getKey()).trim();

@@ -27,7 +27,8 @@
   it says which is meant for the whole domain that writes it, and the DTOs of the type follow. The build warns where it cannot be read: the
   domain has no such type or does not exist, the domain that writes it has a type of its own of that name, or two are written in one domain -
   then neither is read. A `@template` that writes the domain (`@template(crm:Order[note])`) copies that domain's model, also where the
-  domain has a type of the name: a DTO copies its fields and writes no type, and the list it carries is checked against the model copied.
+  domain has a type of the name, and the list it carries is checked against the model copied. A copied field whose own type both domains declare
+  has this domain's type in the DTO; the build warns of it.
   No DSL word is new.
 - The example of a field in the API description is made of the type the name has in its domain, not of another domain's enumeration.
 - Two domains that also share the package write the same files, `Customer.java` and what is generated with it, and one domain's text of each is left -
@@ -46,7 +47,7 @@
 - **When upgrading, without a warning:** the column of an enumeration may change its length where the type stays the same. 3.1.0-rc5 took the length from
   the last domain loaded that declares the name, also where the values were of another one's. The column now has the length its own type declares:
   the migration makes a shorter column longer, and a longer one waits for review.
-- The 2.x generator loads and writes one domain after the other, and is not changed.
+- The 2.x generator loads and writes one domain after the other, and is not changed; nor is the 2.x-compatible code (`output = 'v2'`).
 - Checked: `OwnDomainFirstTest` holds the code of a domain beside one with the same names against the code it has alone, file by file, in the 18 modes
   and with the other before it and after it by name; whole runs on disk compare the DDL, `schema.yml`, the semantic model and the naming
   dictionary the same way; applications of one of the two domains over JPA, layered, ddd and hexagonal, called over HTTP. `OneFileTest` holds the files the warning names against

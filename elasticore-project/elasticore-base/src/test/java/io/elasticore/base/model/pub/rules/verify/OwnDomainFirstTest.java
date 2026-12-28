@@ -818,6 +818,7 @@ public class OwnDomainFirstTest {
             }
         }
         Map<String, Integer> gathering = new TreeMap<String, Integer>();
+        gathering.put("LayeredWords.java", 1); // the entities that extend one
         gathering.put("PortRequests.java", 1); // the ports that send a DTO
         gathering.put(
                 "SpecFactory.java",
@@ -826,6 +827,116 @@ public class OwnDomainFirstTest {
     }
 
     // ---- the runs -----------------------------------------------------------------------------
+
+    /** A type without a DTO has none, though another domain has a type and a DTO of these names. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("javaModes")
+    public void theDtoOfAnotherDomainsTypeIsNotItsOwn(String mode) throws Exception {
+        String pet = lines(
+                "entity:",
+                "  Address:",
+                "    meta: entity @embeddable",
+                "    fields: { street: string(50) }",
+                "  Line:",
+                "    meta: entity",
+                "    fields: { lineId: long @id @sequence, name: string(20) }",
+                "  Purchase:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields: { purchaseId: long @id @sequence, home: Address @embedded, last: Line @ManyToOne }");
+        String xyz = lines(
+                "entity:",
+                "  Address:",
+                "    meta: entity @embeddable @dto",
+                "    fields: { city: string(50) }",
+                "  Line:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields: { no: long @id @sequence, title: string(20) }",
+                "  Shop:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields: { shopId: long @id @sequence, home: Address @embedded }");
+        Map<String, String> alone = of("pet", generate(mode, "pet", pet));
+        same(mode, alone, of("pet", generate(mode, "pet", pet, "xyz", xyz)));
+        same(mode + ", the other first", alone, of("pet", generate(mode, "pet", pet, "abc", xyz)));
+    }
+
+    /** What is said of names and words is of the domain that writes them: each alone says nothing, so both do not. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"jpa/java/layered", "jpa/java/hexagonal", "mybatis/java/layered", "mongo/java/ddd"})
+    public void theNamesOfADomainAreLookedUpFromIt(String mode) throws Exception {
+        String pet = lines(
+                "entity:",
+                "  Address:",
+                "    meta: entity @embeddable",
+                "    fields: { street: string(50)! }",
+                "  Customer:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields:",
+                "      customerId: long @id @sequence",
+                "      login: string(20)! @search(eq)",
+                "      code: string(20)",
+                "      home: Address @embedded",
+                "  Purchase:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields:",
+                "      purchaseId: long @id @sequence",
+                "      buyer: Customer @ManyToOne",
+                "      bill: string(9) @fk(Customer.code)",
+                "      state: Status @json(st) @search(eq) @unique",
+                "dto:",
+                "  CustomerFindDTO:",
+                "    meta: dto @searchable(entity=Customer, pageSize=20)",
+                "    fields: { login: string @search(like) }",
+                "enumeration:",
+                "  Status:",
+                "    meta: enum",
+                "    fields: { code: string(1) }",
+                "    enum: { ON: A }");
+        String xyz = lines(
+                "entity:",
+                "  Customer:",
+                "    meta: entity @embeddable",
+                "    fields: { street: string(20) }",
+                "  Address:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields: { addressId: long @id @sequence, name: string(50)! @search(like) }",
+                "  Purchase:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields: { no: long @id @sequence, client: string(20), addr: Customer @embedded }",
+                "  Status:",
+                "    meta: entity @root @expose(20) @access(*=public)",
+                "    fields: { id: long @id @sequence, name: string(20) }");
+        generate(mode, "pet", pet);
+        assertNothingUnread(mode + " pet");
+        generate(mode, "xyz", xyz);
+        assertNothingUnread(mode + " xyz");
+        generate(mode, "pet", pet, "xyz", xyz);
+        assertNothingUnread(mode + " both");
+        generate(mode, "pet", pet, "abc", xyz);
+        assertNothingUnread(mode + " both, the other first");
+    }
+
+    private void assertNothingUnread(String at) {
+        for (String said :
+                new String[] {"has no field", "is an entity of", "is read on", "is not read", "belongs to the"})
+            assertFalse(log.contains(said), at + ", " + said + ":\n" + log);
+    }
+
+    /** A field copied from a model of another domain, whose type both declare, has this domain's: that is said. */
+    @Test
+    public void aCopiedFieldOfATypeBothDeclareIsSaid() throws Exception {
+        String grade = "enumeration:\n  Grade:\n    meta: enum\n    fields: { code: string(3) }\n    enum: { %s: A }\n";
+        String crm = "entity:\n  Lead:\n    meta: entity @root @expose(20) @access(*=public)\n"
+                + "    fields: { leadId: long @id @sequence, name: string(9), grade: Grade }\n"
+                + String.format(grade, "GOLD");
+        String shop = "dto:\n  LeadCard:\n    meta: dto @template(crm:Lead%s)\n" + String.format(grade, "IRON");
+        String said =
+                "[shop] LeadCard.grade: copied from crm:Lead, whose Grade is the one of crm, and Grade is the one of"
+                        + " shop here - rename one of the two, or take the field out (grade: --)";
+        generate("jpa/java/layered", "crm", crm, "shop", String.format(shop, ""));
+        assertTrue(log.contains(said), log);
+        generate("jpa/java/layered", "crm", crm, "shop", String.format(shop, "[name]"));
+        assertFalse(log.contains("copied from"), log);
+    }
 
     private static String lines(String... lines) {
         return String.join("\n", lines) + "\n";

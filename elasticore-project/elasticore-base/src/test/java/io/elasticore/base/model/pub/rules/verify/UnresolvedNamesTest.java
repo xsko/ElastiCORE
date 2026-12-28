@@ -1,6 +1,8 @@
 package io.elasticore.base.model.pub.rules.verify;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import java.io.ByteArrayOutputStream;
@@ -93,6 +95,34 @@ public class UnresolvedNamesTest {
     public void namesThatNameSomethingAreNot() throws Exception {
         domain("shop", model(false));
         assertEquals("", said());
+    }
+
+    /** ddd and hexagonal hold another root by its id, and a search DTO asks for it by that name; layered does not. */
+    @Test
+    public void theIdAReferenceIsHeldByIsAField() throws Exception {
+        String[] model = {
+            "entity:",
+            "  Customer:",
+            "    meta: entity @root @expose(20)",
+            "    fields: { customerId: long @id @sequence, name: string(20) }",
+            "  Order:",
+            "    meta: entity @root @expose(20) @table(orders)",
+            "    fields: { orderId: long @id @sequence, customer: Customer @ManyToOne }",
+            "dto:",
+            "  OrderSrchDTO:",
+            "    meta: dto @searchable(entity=Order, pageSize=20)",
+            "    fields: { customerId: long @search(eq), customerName: string @search(eq) }"
+        };
+        domain("shop", model);
+        String none = ":11: [shop] OrderSrchDTO.%s @search: Order has no field %1$s";
+        for (String architecture : new String[] {"ddd", "hexagonal"}) {
+            System.setProperty("elasticore.architecture", architecture);
+            String said = said();
+            assertFalse(said.contains("customerId @search"), architecture + ": " + said);
+            assertTrue(said.contains(String.format(none, "customerName")), architecture + ": " + said);
+        }
+        System.setProperty("elasticore.architecture", "layered");
+        assertTrue(said().contains(String.format(none, "customerId")), said());
     }
 
     private static String[] model(boolean wrong) {

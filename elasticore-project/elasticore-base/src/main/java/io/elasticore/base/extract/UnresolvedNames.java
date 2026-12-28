@@ -7,6 +7,7 @@ import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.MetaInfo;
 import io.elasticore.base.model.ModelComponentItems;
 import io.elasticore.base.model.core.Annotation;
+import io.elasticore.base.model.core.BaseECoreModelContext;
 import io.elasticore.base.model.dto.DataTransfer;
 import io.elasticore.base.model.dto.DataTransferAnnotation;
 import io.elasticore.base.model.dto.TemplateList;
@@ -33,16 +34,18 @@ import java.util.Set;
  */
 public final class UnresolvedNames {
 
-    /** The entities, the DTOs and the enumerations of all domains, each with its domain. */
-    private final Map<String, String> domains = new LinkedHashMap<String, String>();
+    /** The names of the entities of all domains, each with a domain that has it, and those of the DTOs. */
+    private final Map<String, String> entities = new LinkedHashMap<String, String>();
 
-    private final Map<String, Entity> entities = new LinkedHashMap<String, Entity>();
-    private final Map<String, DataTransfer> dtos = new LinkedHashMap<String, DataTransfer>();
+    private final Set<String> dtos = new LinkedHashSet<String>();
     private final List<String> said = new ArrayList<String>();
 
     private UnresolvedNames() {}
 
-    /** The warnings, each naming the declaration it is about. */
+    /**
+     * The warnings, each naming the declaration it is about. Asked once the references are shaped: ddd and hexagonal hold
+     * another root by its id, and customerId is a field there.
+     */
     public static List<String> of(List<ECoreModelContext> contexts) {
         UnresolvedNames names = new UnresolvedNames();
         Map<String, ECoreModel> models = new LinkedHashMap<String, ECoreModel>();
@@ -61,25 +64,25 @@ public final class UnresolvedNames {
     private void register(String domain, ECoreModel model) {
         for (Entity e : listed(
                 model.getEntityModels() == null ? null : model.getEntityModels().getItems())) {
-            entities.put(e.getIdentity().getName(), e);
-            domains.put(e.getIdentity().getName(), domain);
+            entities.put(e.getIdentity().getName(), domain);
         }
         for (DataTransfer d : listed(
                 model.getDataTransferModels() == null
                         ? null
                         : model.getDataTransferModels().getItems())) {
-            dtos.put(d.getIdentity().getName(), d);
-            domains.put(d.getIdentity().getName(), domain);
+            dtos.add(d.getIdentity().getName());
         }
-        for (EnumModel e : listed(
-                model.getEnumModels() == null ? null : model.getEnumModels().getItems())) {
-            domains.put(e.getIdentity().getName(), domain);
-        }
+    }
+
+    /** The entity a domain means by a name: its own, else another's; null where that is none. */
+    private static Entity entity(String domain, String name) {
+        DataModelComponent found = name == null ? null : BaseECoreModelContext.findFrom(domain, name.trim());
+        return found instanceof Entity ? (Entity) found : null;
     }
 
     private void look(String domain, ECoreModel model) {
         if (model.getRepositoryModels() != null) {
-            for (Repository r : listed(model.getRepositoryModels().getItems())) repository(domain, r);
+            for (Repository r : listed(model.getRepositoryModels().getItems())) repository(domain, model, r);
         }
         for (Entity e : listed(
                 model.getEntityModels() == null ? null : model.getEntityModels().getItems())) {
@@ -103,16 +106,16 @@ public final class UnresolvedNames {
     // ---- each kind ----------------------------------------------------------------------
 
     /** Queries are an entity's, of its own domain: a repository is written where its entity is. */
-    private void repository(String domain, Repository repository) {
+    private void repository(String domain, ECoreModel model, Repository repository) {
         if (repository.getItems() == null || repository.getItems().size() == 0) return;
         String name = repository.getIdentity().getName();
-        if (entities.containsKey(name) && domain.equals(domains.get(name))) return;
+        if (model.getEntityModels() != null && model.getEntityModels().findByName(name) != null) return;
         if (entities.containsKey(name)) {
             say(
                     domain,
-                    "repository " + name + ": " + name + " is an entity of " + domains.get(name)
+                    "repository " + name + ": " + name + " is an entity of " + entities.get(name)
                             + " - declare its queries there; these are written nowhere");
-        } else if (dtos.containsKey(name)) {
+        } else if (dtos.contains(name)) {
             say(domain, name + ": methods: are read on an entity, not on a DTO; they are written nowhere");
         } else {
             say(
@@ -131,7 +134,7 @@ public final class UnresolvedNames {
         for (Field f : listed(entity.getItems())) {
             String at = name + "." + f.getName() + " ";
             if (f.hasAnnotation("disable")) continue;
-            Entity target = target(f);
+            Entity target = target(domain, f);
             String mappedBy = property(f, "onetomany", "mappedBy");
             if (target != null && isName(mappedBy)) {
                 field(domain, at + "@OneToMany(mappedBy=\"" + mappedBy + "\")", target, mappedBy);
@@ -143,7 +146,7 @@ public final class UnresolvedNames {
                 if (to == null || to.indexOf(':') >= 0) continue;
                 String[] parts = to.trim().split("\\.", -1);
                 String quoted = at + "@" + word + "(" + to.trim() + ")";
-                Entity other = entities.get(parts[0]);
+                Entity other = entity(domain, parts[0]);
                 if (other == null) entityNamed(domain, quoted, parts[0], "");
                 else if (parts.length == 2) field(domain, quoted, other, parts[1]);
             }
@@ -164,19 +167,19 @@ public final class UnresolvedNames {
                 if (i > 0) field(domain, at + "@" + word + "(" + path.trim() + ")", here, parts[i]);
                 return;
             }
-            Entity next = target(step);
+            Entity next = target(here.getIdentity().getDomainId(), step);
             if (next == null) return;
             here = next;
         }
     }
 
     /** The entity a field is, or holds a list of; null for a value. */
-    private Entity target(Field f) {
+    private static Entity target(String domain, Field f) {
         if (f.getTypeInfo() == null) return null;
         String type = f.getTypeInfo().isList()
                 ? f.getTypeInfo().getTypeParameterName()
                 : f.getTypeInfo().getBaseTypeName();
-        return entities.get(type);
+        return entity(domain, type);
     }
 
     private void dto(String domain, DataTransfer dto) {
@@ -188,9 +191,9 @@ public final class UnresolvedNames {
             String made = meta.getMetaAnnotationValue("template");
             for (String each : made == null ? new String[0] : made.split(",")) {
                 String model = each.trim();
-                if (!isName(model) || entities.containsKey(model) || dtos.containsKey(model)) continue;
+                if (!isName(model) || entities.containsKey(model) || dtos.contains(model)) continue;
                 Set<String> known = new LinkedHashSet<String>(entities.keySet());
-                known.addAll(dtos.keySet());
+                known.addAll(dtos);
                 say(
                         domain,
                         name + " @template(" + model + "): no domain has a model " + model + meant(model, known)
@@ -202,7 +205,7 @@ public final class UnresolvedNames {
                 name + " @searchResult(",
                 meta.getMetaAnnotationValue(DataTransferAnnotation.META_SEARCH_RESULT_NAME));
         String searched = meta.getMetaAnnotationValue(DataTransferAnnotation.META_SEARCHABLE_NAME);
-        Entity of = searched == null ? null : entities.get(searched.trim());
+        Entity of = searched == null ? null : entity(domain, searched);
         for (Field f : of == null ? new ArrayList<Field>() : listed(dto.getItems())) {
             String condition = f.getAnnotationValue("search");
             boolean looked = f.hasAnnotation("search") && !f.hasAnnotation(EntityAnnotation.REFERENCE);

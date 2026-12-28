@@ -801,9 +801,6 @@ public final class RulesGenRunner {
             List<io.elasticore.base.ECoreModelContext> all =
                     new ArrayList<>(loader.contexts().values());
             io.elasticore.base.extract.ModelExtractor.validateGlobalTypeReferences(all);
-            for (String unresolved : io.elasticore.base.extract.UnresolvedNames.of(all)) {
-                io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", unresolved);
-            }
         } catch (io.elasticore.base.model.loader.NotReadException e) {
             return nothingWritten(e);
         }
@@ -1290,6 +1287,12 @@ public final class RulesGenRunner {
             io.elasticore.base.model.loader.module.WordPlaces.check(kotlin, runner.domainsById(allModels));
         }
         runner.shapeReferences(allModels);
+        if ((v3 || kotlin) && !typescript) {
+            for (String unresolved : io.elasticore.base.extract.UnresolvedNames.of(new ArrayList<
+                    io.elasticore.base.ECoreModelContext>(loader.contexts().values()))) {
+                io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", unresolved);
+            }
+        }
         if (runner.physicalNames != null) physicalNames.settle(allModels);
         if (!typescript) runner.requireByKeys(allModels);
         io.elasticore.base.extract.ModelExtractor.validateListedNames(
@@ -9859,22 +9862,64 @@ public final class RulesGenRunner {
         return sources;
     }
 
-    private static void sourcesUnder(File root, Map<File, String> sources) {
+    /** A source as it was read, and the time and size it had: read again only where one of them is another. */
+    private static final class ReadSource {
+        final String text;
+        final java.nio.file.attribute.FileTime changed;
+        final long size;
+
+        ReadSource(String text, java.nio.file.attribute.FileTime changed, long size) {
+            this.text = text;
+            this.changed = changed;
+            this.size = size;
+        }
+    }
+
+    /** The sources read so far. The contract tests of each domain ask for all of them. */
+    private final Map<File, ReadSource> readSources = new java.util.HashMap<File, ReadSource>();
+
+    /** A file changed this short a time ago may change once more without its time telling: it is not kept. */
+    private static final long MAY_CHANGE_UNSEEN_MILLIS = 100;
+
+    /** Adds the sources under a canonical directory. */
+    private void sourcesUnder(File root, Map<File, String> sources) {
         if (!root.isDirectory()) return;
-        try (java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(root.toPath())) {
-            java.util.Iterator<java.nio.file.Path> it = walk.iterator();
-            while (it.hasNext()) {
-                File f = it.next().toFile();
-                String n = f.getName();
-                if (!f.isFile() || !(n.endsWith(".java") || n.endsWith(".kt"))) continue;
-                File c = canonical(f);
-                if (sources.containsKey(c)) continue;
-                String text = readLf(f);
-                if (text != null) sources.put(c, text);
-            }
-        } catch (IOException | java.io.UncheckedIOException e) {
+        try {
+            java.nio.file.Files.walkFileTree(root.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(
+                        java.nio.file.Path path, java.nio.file.attribute.BasicFileAttributes attributes) {
+                    File f = path.toFile();
+                    String n = f.getName();
+                    if (n.endsWith(".java") || n.endsWith(".kt")) source(f, attributes, sources);
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
             // what could be read is used; a source missed only lets a file go
         }
+    }
+
+    private void source(File f, java.nio.file.attribute.BasicFileAttributes attributes, Map<File, String> sources) {
+        // Below a canonical directory only a link has another name.
+        if (!attributes.isRegularFile()) {
+            if (!f.isFile()) return;
+            File c = canonical(f);
+            String text = sources.containsKey(c) ? null : readLf(f);
+            if (text != null) sources.put(c, text);
+            return;
+        }
+        if (sources.containsKey(f)) return;
+        ReadSource read = readSources.get(f);
+        if (read == null || read.size != attributes.size() || !read.changed.equals(attributes.lastModifiedTime())) {
+            long now = System.currentTimeMillis();
+            String text = readLf(f);
+            if (text == null) return;
+            read = new ReadSource(text, attributes.lastModifiedTime(), attributes.size());
+            if (now - read.changed.toMillis() > MAY_CHANGE_UNSEEN_MILLIS) readSources.put(f, read);
+            else readSources.remove(f);
+        }
+        sources.put(f, read.text);
     }
 
     /**

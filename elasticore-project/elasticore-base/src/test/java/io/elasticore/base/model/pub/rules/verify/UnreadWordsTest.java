@@ -120,8 +120,9 @@ public class UnreadWordsTest {
                         ":9: [shop] Parcel.d: @expose is read on the meta line of an entity and the meta line of a DTO and"
                                 + " the meta line of a search DTO, not on a value of an entity"),
                 said(model));
+        // A document has both indexes as well.
         store = "mongo";
-        assertEquals(4, said(model).split("\n").length, said(model));
+        assertEquals(3, said(model).split("\n").length, said(model));
     }
 
     /** What a word does where its main use is missing: neither is said not to be read. */
@@ -226,6 +227,32 @@ public class UnreadWordsTest {
                         "    enum: { AIR: Air, SEA: Sea }"));
         // The loader took "@dto:" for "@dto", and made none: the build did not compile.
         assertTrue(Files.exists(dir.resolve("src/main/java/io/acme/shop/application/dto/ParcelDTO.java")));
+    }
+
+    /** Every store makes an index of each line. */
+    @Test
+    public void anIndexIsReadEachTime() throws Exception {
+        String[] model = {
+            "entity:",
+            "  Parcel:",
+            "    meta: entity @expose(20) @Index(name=\"a\", columnList=\"code\") @Index(name=\"b\", columnList=\"name\")",
+            "    fields: { parcelId: long @id @sequence, code: string(9), name: string(9) }"
+        };
+        for (String each : new String[] {"jpa", "mybatis", "mongo"}) {
+            store = each;
+            assertEquals("", said(model), each);
+        }
+    }
+
+    /** The service of what extends a class checks its fields; one that nothing serves is said. */
+    @Test
+    public void whoChecksAnAdministratorsField() throws Exception {
+        String machine =
+                "  Machine:\n    meta: entity\n    fields: { mid: long @id @sequence, cost: long @access(admin) }";
+        String tractor =
+                "  Tractor:\n    meta: entity @extend(Machine) @expose(20) @access(*=public)\n    fields: { pull: int }";
+        assertTrue(said("entity:", machine).contains("Machine has none"), "alone");
+        assertEquals("", said("entity:", machine, tractor));
     }
 
     /** Over MyBatis and MongoDB there is no JPA to import: the Kotlin entity did not compile. */

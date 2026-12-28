@@ -138,9 +138,25 @@ public class BaseECoreModelContext implements ECoreModelContext {
     }
 
     /**
+     * The DTO a type has by its name, AddressDTO of Address, for the domain at work; null for none. Where another domain
+     * has an Address of its own, its AddressDTO is of that one, and none of this Address.
+     */
+    public static DataTransfer dtoOf(String type) {
+        if (context == null || type == null) return null;
+        DataTransfer dto = context.findModelComponent(type + "DTO", DataTransfer.class);
+        if (dto == null || !allLoaded || !DECLARED_TWICE.contains(type)) return dto;
+        DataModelComponent meant = context.findModelComponent(type);
+        ModelDomain home = STATIC_DOMAIN_MAP.get(dto.getIdentity().getDomainId());
+        DataModelComponent its =
+                home == null || home.getModel() == null ? null : home.getModel().findModelByName(type);
+        return its == null || its.equals(meant) ? dto : null;
+    }
+
+    /**
      * A name that writes its domain - a @template's oycrm:OyShared: that domain's model of the name, also where this
-     * domain has a type of the name too. A DTO copies the fields of the model named and writes no type of it, and the
-     * list it carries is checked against the same model (ForcedRefCheck.modelNamed). Any other name is findFrom's.
+     * domain has a type of the name too. A DTO copies the fields of the model named, and the list it carries is checked
+     * against the same model (ForcedRefCheck.modelNamed). A type those fields have is the one the DTO's own domain means
+     * by its name (WrittenDomains says where that is another one). Any other name is findFrom's.
      */
     public static DataModelComponent namedFrom(String domainId, String name) {
         int colon = name.indexOf(':');
@@ -261,7 +277,7 @@ public class BaseECoreModelContext implements ECoreModelContext {
 
     /** The model asked first: the one worked on, for the context the run asks; a context of one domain asks that. */
     private ECoreModel first() {
-        if (worked != null && equals(context)) return worked;
+        if (worked != null && allLoaded && equals(context)) return worked;
         ModelDomain own = getDomain();
         return own == null ? null : own.getModel();
     }

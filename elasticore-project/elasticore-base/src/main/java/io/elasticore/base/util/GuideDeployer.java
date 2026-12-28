@@ -59,6 +59,12 @@ public final class GuideDeployer {
     /** The system property naming the guides' language: {@code en} (default) or {@code ko}. */
     public static final String LANGUAGE_PROPERTY = "elasticore.guides";
 
+    /**
+     * {@code false} leaves the guides out. For ElastiCORE's own tests, which generate thousands of projects: the guides
+     * are two megabytes in each, many times what is generated. No setting of a project.
+     */
+    static final String DEPLOY_PROPERTY = "elasticore.guides.deploy";
+
     /** The languages the guides are written in, the default first. */
     private static final String[] LANGUAGES = {"en", "ko"};
 
@@ -119,7 +125,7 @@ public final class GuideDeployer {
      *                          the classpath copy is the only one there is
      */
     public static void deployTo(String blueprintRootPath, String developmentRoot) {
-        if (blueprintRootPath == null) return;
+        if (blueprintRootPath == null || "false".equals(System.getProperty(DEPLOY_PROPERTY))) return;
 
         String language = language(blueprintRootPath);
         ConsoleLog.printInfo("Copying guide files (" + language + ") to blueprint root: " + blueprintRootPath);

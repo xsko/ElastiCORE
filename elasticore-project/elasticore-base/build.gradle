@@ -174,10 +174,83 @@ test {
     inputs.file(rootProject.file('gradle.properties')).withPropertyName('versionSource')
     // Two test JVMs on CI, each with whole classes (the tests set System properties,
     // so never two in one JVM); one on a workstation, which is short of memory.
-    maxParallelForks = System.getenv('CI') ? 2 : 1
+    // -PtestForks=n: more of them, where there is the memory (1.5 GB each) and a core for each.
+    maxParallelForks = (project.findProperty('testForks') ?: (System.getenv('CI') ? 2 : 1)) as int
     // Gradle's default is 512 MB. SilentWords generates every word of the DSL in one test, and ran out of it: the JVM
     // ended there, "0 failed", and every class after it was not run.
     maxHeapSize = '1536m'
+
+    // -PtestShard=2/3: the second of three jobs' share of the test classes. The slow ones (seconds, measured on
+    // 2026-12-28) are shared out by their time, the others by their number; a class no list knows is in the first share.
+    if (project.findProperty('testShard')) {
+        def (int share, int shares) = project.findProperty('testShard').toString().split('/').collect { it as int }
+        def slow = [
+            DeclaredBesideInheritedTest: 350,
+            SilentWordsOverJpaTest: 257,
+            OneWordManySpellingsTest: 247,
+            OwnDomainFirstTest: 237,
+            KotlinWithoutAGenerationTest: 227,
+            DdlMigrationTest: 154,
+            ContractTestsTest: 153,
+            SilentWordsOverMyBatisTest: 121,
+            UnclosedAnnotationWarningTest: 116,
+            EncryptFieldTest: 104,
+            HiddenReferenceTest: 89,
+            LeftOutModulesTest: 87,
+            MembersByKeyTest: 85,
+            KeyKindsTest: 80,
+            PartOfTheProjectTest: 79,
+            FieldKindsTest: 78,
+            EnumCodeTypesTest: 68,
+            SilentWordsOverMongoTest: 68,
+            SearchDtoFieldOrderTest: 67,
+            EnumerationMembersTest: 66,
+            MigrationSquashTest: 64,
+            InheritedReferenceTest: 63,
+            ValueListTablesTest: 58,
+            PageSizeBoundTest: 56,
+            GuardedRowsInADtoTest: 50,
+            MovedDomainTest: 46,
+            JsonViewsTest: 45,
+            OneGetterTest: 45,
+            SchemaInfoGenerationTest: 43,
+            MaskedValueObjectTest: 42,
+            HiddenPackagesTest: 41,
+            GeneratedMergeTest: 41,
+            OneClassOfTwoValuesTest: 40,
+            RandomColumnsTest: 40,
+            SampleErdTest: 35,
+            GuardMarksTest: 32,
+            GuardedRelationTest: 32,
+            MyBatisGenerationTest: 31,
+            InheritedKeyServiceTest: 31,
+            SharedQueryClassTest: 30,
+            TemplateFieldListTest: 29,
+            OssieExportTest: 27,
+            SearchFlagGenerationTest: 26,
+            OtherDomainTypesTest: 24,
+            PhysicalNamesTest: 23,
+            SignInAndReferencesTest: 22,
+            EmbeddedDtoFieldTest: 22,
+            ModelNotReadTest: 21,
+            MongoGenerationTest: 21,
+            LayeredLifecycleTest: 20,
+            ClassLinesTest: 20
+        ]
+        def load = (1..shares).collectEntries { [it, 0d] }
+        def shareOf = [:]
+        def names = fileTree('src/test/java').matching { include '**/*Test.java' }.files*.name*.replace('.java', '')
+        names.sort { a, b -> (slow[b] ?: 2) <=> (slow[a] ?: 2) ?: a <=> b }.each { name ->
+            def least = load.min { it.value }.key
+            shareOf[name] = least
+            load[least] += slow[name] ?: 2
+        }
+        inputs.property('testShard', project.findProperty('testShard'))
+        include { element ->
+            element.directory || (shareOf[element.name.replaceAll(/(\$.*)?\.class$/, '')] ?: 1) == share
+        }
+        doFirst { logger.lifecycle("[testShard] ${share}/${shares}: ${shareOf.count { it.value == share }} of ${names.size()} classes") }
+    }
 
     // Empty where it cannot be downloaded: the tests that need it are skipped and say so, and fail on CI.
     def released = releasedGenerator.incoming.artifactView { lenient = true }.files
@@ -200,6 +273,10 @@ test {
                     + ' it, set elasticoreUpgradeFromVersion in gradle.properties to it (RELEASING.md, step 7).')
         }
     }
+
+    // The guides are two megabytes in each of the thousands of projects the tests generate: GuideDeployerTest, GuideIndexTest and
+    // QuietRunTest alone ask for them.
+    systemProperty 'elasticore.guides.deploy', 'false'
 
     // SilentWords generates every word of the DSL: in the six modes that differ most, in four (-PwordModes=4), or in
     // all 18 (-PwordModes=all).

@@ -3,6 +3,7 @@ package io.elasticore.base.model.pub.rules.verify;
 import io.elasticore.base.model.MetaInfo;
 import io.elasticore.base.model.ModelComponentItems;
 import io.elasticore.base.model.ECoreModel;
+import io.elasticore.base.model.core.BaseECoreModelContext;
 import io.elasticore.base.model.dto.DataTransfer;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
@@ -60,9 +61,11 @@ final class LayeredWords {
                                     && field.hasAnnotation(EntityAnnotation.CASCADE)
                                     && !field.hasAnnotation(EntityAnnotation.ONE_TO_ONE)));
             String name = entity.getIdentity().getName();
-            // MyBatis and MongoDB say it of a row that has no service, or refuse it.
-            boolean served = entity.getMetaInfo().hasMetaAnnotation("expose", "service")
-                    || entity.getMetaInfo().hasMetaAnnotation("abstract");
+            // MyBatis and MongoDB say it of a row that has no service, or refuse it. A field of a parent is checked by
+            // the service of what extends it; of a value object and of a member others say who may write it.
+            boolean served =
+                    entity.getMetaInfo().hasMetaAnnotation("expose", "service", "abstract", "embeddable", "aggregate")
+                            || isExtended(model, name);
             List<String> guarded = served || !jpa
                     ? new ArrayList<String>()
                     : named(entity.getItems(), field -> "admin"
@@ -103,6 +106,23 @@ final class LayeredWords {
             if (!words.isEmpty()) out.add(said(model, dto.getIdentity().getName(), words));
         }
         return out;
+    }
+
+    /** Whether another entity, of this domain or one that has none of the name itself, extends it. */
+    private static boolean isExtended(ECoreModel model, String name) {
+        Entity entity = model.getEntityModels().findByName(name);
+        for (String domain : BaseECoreModelContext.getContext().getAllDomainNames()) {
+            ECoreModel each =
+                    BaseECoreModelContext.getContext().getDomain(domain).getModel();
+            ModelComponentItems<Entity> all = each == null || each.getEntityModels() == null
+                    ? null
+                    : each.getEntityModels().getItems();
+            for (int i = 0; all != null && i < all.size(); i++) {
+                String parent = all.get(i).getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_EXTEND);
+                if (parent != null && entity.equals(BaseECoreModelContext.findFrom(domain, parent.trim()))) return true;
+            }
+        }
+        return false;
     }
 
     private static String said(ECoreModel model, String name, List<String> words) {

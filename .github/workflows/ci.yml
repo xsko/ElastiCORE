@@ -118,13 +118,17 @@ jobs:
   # A line no test runs is the coverage step's, in 'build'.
   # The nightly run (schedule, or a dispatch with full) mutates every changed
   # line, with every mutation of each, since the last successful nightly run.
-  mutation:
-    name: Mutation testing of the change
+  # Five jobs, each with a fifth of the lines (-PmutationShard); 'mutation' below reads their results and gives the
+  # verdict. In one job a large change took 2 h 46 min.
+  mutation-share:
+    name: Mutations ${{ matrix.share }} of 5
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    # Five hours on every run: a large change's sampled mutations take longer than ninety minutes (a pull request of
-    # 3.1.0-rc6's key-and-reference batch ran elasticore-base alone for 1 h 22 min).
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4, 5]
     permissions:
       contents: read
       # The nightly run looks up the commit of the last successful one.
@@ -173,26 +177,43 @@ jobs:
           ORG_GRADLE_PROJECT_diffBase: ${{ steps.nightly.outputs.base || inputs.base }}
           ORG_GRADLE_PROJECT_mutationLines: ${{ steps.nightly.outputs.base && '0' || '' }}
           ORG_GRADLE_PROJECT_mutationsPerLine: ${{ steps.nightly.outputs.base && '0' || '' }}
-        run: ./gradlew diffMutation --console=plain
+          SHARE: ${{ matrix.share }}
+        run: ./gradlew diffMutation -PmutationShard="$SHARE/5" --console=plain
+
+      - name: What this share found
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-share-${{ matrix.share }}
+          path: build/quality/mutation/
+          if-no-files-found: error
 
       - name: Mutation report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report
+          name: mutation-report-${{ matrix.share }}
           path: '**/build/reports/pitest/'
           if-no-files-found: ignore
 
-  build:
-    name: Build, test and compatibility checks
-    if: github.event_name != 'schedule' && !inputs.full
+  mutation:
+    name: Mutation testing of the change
+    needs: mutation-share
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
+      - name: Every share ran
+        env:
+          RESULT: ${{ needs.mutation-share.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=Mutation testing::A share of the mutations did not run to its end ($RESULT) - see 'Mutations n of 5'"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The base branch, for the coverage of the change
           fetch-depth: 0
 
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -202,20 +223,144 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
-      # build = every module's tests (the samples are generated and compiled), the
-      # Gradle plugin's tests through elasticore-base:check, and the sources and
-      # javadoc jars a release publishes.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-share-*
+          path: mutation-results
+
+      - name: Tests detect the mutations of the changed library lines
+        run: ./gradlew diffMutation -PmutationResults=mutation-results --console=plain
+
+  # The build is shared out among jobs that run side by side - one job took 48 to 70 minutes: the generator's own
+  # tests, the behaviour applications, and every other module with the compatibility checks. 'build' below has the name
+  # the ruleset asks for: it is green when all of them are, and measures the coverage of the change over their tests.
+  base-tests:
+    name: The generator's tests ${{ matrix.share }} of 3
+    if: github.event_name != 'schedule' && !inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: A third of elasticore-base's test classes
+        env:
+          SHARE: ${{ matrix.share }}
+        run: |
+          set -o pipefail
+          ./gradlew :elasticore-project:elasticore-base:test -PtestShard="$SHARE/3" -PtestForks=4 --continue --console=plain 2>&1 | tee build.log
+
+      # Reading a job log takes a signed-in GitHub account, so the failing tests and
+      # Gradle's own explanation are put in the run summary as annotations.
+      - name: Failure summary
+        if: failure()
+        run: bash .github/scripts/failure-summary.sh build.log
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-base-${{ matrix.share }}
+          path: '**/build/reports/tests/'
+
+      # What the tests ran, for the coverage of the change ('build' below).
+      - name: Coverage data
+        run: bash .github/scripts/coverage-data.sh coverage-data base-${{ matrix.share }}
+
+      - name: Keep the coverage data
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-data-base-${{ matrix.share }}
+          path: coverage-data/
+          if-no-files-found: error
+
+  behavior:
+    name: Behaviour applications (${{ matrix.apps }})
+    if: github.event_name != 'schedule' && !inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        apps: [jpa-java, jpa-kotlin, mybatis, mongo]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      # elasticore-behavior/README.md: one model and one set of requests, over every store, language and architecture.
+      - name: Generate, compile and call the applications
+        env:
+          APPS: ${{ matrix.apps }}
+        run: |
+          set -o pipefail
+          tasks=$(cd elasticore-project/elasticore-behavior && for app in "$APPS"-*; do printf ':elasticore-project:elasticore-behavior:%s:build ' "$app"; done)
+          ./gradlew $tasks --parallel --continue --console=plain 2>&1 | tee build.log
+
+      # Reading a job log takes a signed-in GitHub account, so the failing tests and
+      # Gradle's own explanation are put in the run summary as annotations.
+      - name: Failure summary
+        if: failure()
+        run: bash .github/scripts/failure-summary.sh build.log
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-behavior-${{ matrix.apps }}
+          path: '**/build/reports/tests/'
+
+  modules:
+    name: Other modules and compatibility checks
+    if: github.event_name != 'schedule' && !inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      # build = every other module's tests (the samples are generated and compiled), the Gradle plugin's tests through
+      # elasticore-base:check, and the sources and javadoc jars a release publishes.
       # --parallel here only: the runner has four cores and 16 GB, while a
       # workstation keeps the serial default (no org.gradle.parallel in
       # gradle.properties). On a pull request Error Prone is left to the static
       # job, which compiles the same three libraries with it and fails on an
       # ERROR; a push, which has no static job, keeps it in 'build'.
-      - name: Build and test every module
+      - name: Build and test every other module
         env:
           SKIP_ERRORPRONE: ${{ github.event_name == 'pull_request' && '-x errorprone' || '' }}
         run: |
           set -o pipefail
-          ./gradlew build --parallel $SKIP_ERRORPRONE --continue --console=plain 2>&1 | tee build.log
+          behavior=$(cd elasticore-project/elasticore-behavior && for app in jpa-* mybatis-* mongo-*; do printf -- '-x :elasticore-project:elasticore-behavior:%s:build ' "$app"; done)
+          ./gradlew build -x :elasticore-project:elasticore-base:test $behavior \
+            --parallel $SKIP_ERRORPRONE --continue --console=plain 2>&1 | tee build.log
 
       # The two checks after this one compare the rule engine with the 2.x
       # generator of the same build, so a change that moves both alike - a model
@@ -270,12 +415,74 @@ jobs:
       - name: Compatibility - every 2.x generated file
         run: ./gradlew :elasticore-project:elasticore-template:elcoreTreeCheck --console=plain
 
-      # From the test runs of 'build' - the libraries' own and the samples', which
+      # Reading a job log takes a signed-in GitHub account, so the failing tests and
+      # Gradle's own explanation are put in the run summary as annotations.
+      - name: Failure summary
+        if: failure()
+        run: bash .github/scripts/failure-summary.sh build.log
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-modules
+          path: '**/build/reports/tests/'
+
+      # What the tests ran, for the coverage of the change ('build' below).
+      - name: Coverage data
+        run: bash .github/scripts/coverage-data.sh coverage-data modules
+
+      - name: Keep the coverage data
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-data-modules
+          path: coverage-data/
+          if-no-files-found: error
+
+  build:
+    name: Build, test and compatibility checks
+    needs: [base-tests, behavior, modules]
+    if: always() && github.event_name != 'schedule' && !inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Every part of the build is green
+        env:
+          BASE_TESTS: ${{ needs.base-tests.result }}
+          BEHAVIOR: ${{ needs.behavior.result }}
+          MODULES: ${{ needs.modules.result }}
+        run: |
+          echo "generator's tests: $BASE_TESTS, behaviour applications: $BEHAVIOR, other modules: $MODULES"
+          if [ "$BASE_TESTS $BEHAVIOR $MODULES" != 'success success success' ]; then
+            echo "::error title=Build::generator's tests $BASE_TESTS, behaviour applications $BEHAVIOR, other modules $MODULES - see those jobs"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The base branch, for the coverage of the change
+          fetch-depth: 0
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name != 'push'
+        with:
+          pattern: coverage-data-*
+          path: coverage-data
+
+      # From the test runs of the jobs above - the libraries' own and the samples', which
       # run the runtime libraries as an application does. Uncovered changed lines
       # are annotated on the pull request; below 80% the step fails.
       - name: Coverage - tests run the library lines the change adds or edits
         if: github.event_name != 'push'
-        run: ./gradlew diffCoverage --console=plain
+        run: ./gradlew diffCoverage -PcoverageData=coverage-data --console=plain
 
       - name: Coverage report
         if: always() && github.event_name != 'push'
@@ -284,27 +491,6 @@ jobs:
           name: coverage-report
           path: 'elasticore-project/*/build/reports/jacoco/test/html/'
           if-no-files-found: ignore
-
-      # Reading a job log takes a signed-in GitHub account, so the failing tests and
-      # Gradle's own explanation are put in the run summary as annotations.
-      - name: Failure summary
-        if: failure()
-        run: |
-          [ -f build.log ] || exit 0
-          sed 's/%/%25/g' build.log \
-            | awk '/ FAILED$/ {if (n > 0) print buf; buf = $0; n = 4; next}
-                   n > 0     {buf = buf "%0A" $0; if (--n == 0) print buf}
-                   END       {if (n > 0) print buf}' \
-            | head -9 | while IFS= read -r failure; do echo "::error title=Failed::${failure}"; done
-          wrong=$(sed -n '/What went wrong:/,/^\* Try:/p' build.log | head -40 | sed 's/%/%25/g' | awk 'BEGIN {ORS = "%0A"} {print}')
-          if [ -n "$wrong" ]; then echo "::error title=What went wrong::${wrong}"; fi
-
-      - name: Test reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-reports
-          path: '**/build/reports/tests/'
 
   # The generated code and DDL on the databases they are written for, each on
   # Oracle, PostgreSQL and SQL Server in a schema (a user, a database) of its
@@ -390,13 +576,7 @@ jobs:
 
       - name: Failure summary
         if: failure()
-        run: |
-          [ -f build.log ] || exit 0
-          sed 's/%/%25/g' build.log \
-            | awk '/ FAILED$/ {if (n > 0) print buf; buf = $0; n = 4; next}
-                   n > 0     {buf = buf "%0A" $0; if (--n == 0) print buf}
-                   END       {if (n > 0) print buf}' \
-            | head -9 | while IFS= read -r failure; do echo "::error title=Failed::${failure}"; done
+        run: bash .github/scripts/failure-summary.sh build.log
 
       - name: Test reports
         if: failure()

@@ -107,9 +107,26 @@ final class HiddenPackages {
 
     /** Whether the code has a variable, a parameter or a property of this name. */
     private static boolean declares(String code, String name, boolean kotlin) {
+        if (!kotlin && !maybeDeclares(code, name)) return false;
         String declared = kotlin
                 ? "\\b(?:val|var)\\s+" + name + "\\b|[(,]\\s*" + name + "\\s*:"
                 : "[\\w>\\]](?<!\\breturn)\\s+" + name + "\\s*[=;,)]";
         return Pattern.compile(declared).matcher(code).find();
+    }
+
+    /** What the pattern for Java asks of the characters around the name, without a search of the whole file for each. */
+    private static boolean maybeDeclares(String code, String name) {
+        for (int at = code.indexOf(name); at >= 0; at = code.indexOf(name, at + 1)) {
+            if (at == 0 || !isSpace(code.charAt(at - 1))) continue;
+            int next = at + name.length();
+            while (next < code.length() && isSpace(code.charAt(next))) next++;
+            if (next < code.length() && "=;,)".indexOf(code.charAt(next)) >= 0) return true;
+        }
+        return false;
+    }
+
+    /** As the \\s of a pattern. */
+    private static boolean isSpace(char c) {
+        return c == ' ' || (c >= '\t' && c <= '\r');
     }
 }

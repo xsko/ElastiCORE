@@ -1,5 +1,7 @@
 package io.elasticore.base.util;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,6 +25,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class GuideIndexTest {
 
     private static final Pattern ROW = Pattern.compile("^(elasticore-[a-z-]+\\.md):(\\d+)-(\\d+)  (.*)$");
+
+    private String deploy;
+
+    /** The build leaves the guides out of the projects of the other tests. */
+    @BeforeEach
+    public void copyTheGuides() {
+        deploy = System.getProperty(GuideDeployer.DEPLOY_PROPERTY);
+        System.clearProperty(GuideDeployer.DEPLOY_PROPERTY);
+    }
+
+    @AfterEach
+    public void asItWas() {
+        if (deploy != null) System.setProperty(GuideDeployer.DEPLOY_PROPERTY, deploy);
+    }
 
     @Test
     @DisplayName("a section runs to the next heading of its level; a heading in a fence is an example")

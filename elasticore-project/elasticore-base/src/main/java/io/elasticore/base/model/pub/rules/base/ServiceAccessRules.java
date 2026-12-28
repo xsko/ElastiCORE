@@ -573,14 +573,14 @@ public class ServiceAccessRules implements CodeRules {
      * An entity's meta line is its own: a child does not take the parent's {@code @access} over. One served
      * without its own, under a parent that has one, is open to anyone - said, as nothing in the child shows it.
      */
-    private static void warnParentsAccess(EntitySpec e) {
-        if (e.metaText("access") != null || e.parentName() == null) return;
+    private static boolean warnParentsAccess(EntitySpec e) {
+        if (e.metaText("access") != null || e.parentName() == null) return false;
         java.util.Set<String> seen = new java.util.HashSet<String>();
         String parent = e.parentName().trim();
         while (parent != null && seen.add(parent)) {
             io.elasticore.base.model.entity.Entity entity = entityNamed(parent);
             io.elasticore.base.model.MetaInfo meta = entity == null ? null : entity.getMetaInfo();
-            if (meta == null) return;
+            if (meta == null) return false;
             // A parent that says whose the row is means it to be kept, as one with @access does.
             if (meta.hasMetaAnnotation("access", "owner")) {
                 io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
@@ -593,10 +593,11 @@ public class ServiceAccessRules implements CodeRules {
                         parent,
                         e.getName(),
                         e.getName()));
-                return;
+                return true;
             }
             parent = trim(meta.getMetaAnnotationValue("extend"));
         }
+        return false;
     }
 
     /** The rule that writes the service's checks. */
@@ -612,8 +613,8 @@ public class ServiceAccessRules implements CodeRules {
 
     @Rule(value = SERVICE_RULE, target = "service", order = 40)
     void access(EntitySpec e) {
-        warnParentsAccess(e);
-        warnOwnerAlone(e);
+        // The first says to write @access as well.
+        if (!warnParentsAccess(e)) warnOwnerAlone(e);
         if (!guarded(e)) return;
         SourceCode c = ctx(e);
         boolean kt = c.syntax() == Syntax.KOTLIN;

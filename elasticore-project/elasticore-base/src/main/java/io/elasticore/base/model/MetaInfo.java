@@ -46,9 +46,9 @@ public class MetaInfo {
     public String getInfoAnnotationValue(String... names) {
         for(String name: names) {
             // searchable.entity ->  @Searchable(entity=Customer)
-            String[] nmItems = name.split("\\.");
+            String[] nmItems = name.indexOf('.') < 0 ? null : name.split("\\.");
             String propertyName = null;
-            if(nmItems.length==2){
+            if (nmItems != null && nmItems.length == 2) {
                 name = nmItems[0];
                 propertyName = nmItems[1];
             }
@@ -113,9 +113,9 @@ public class MetaInfo {
     public String getMetaAnnotationValue(String... names) {
         for(String name: names) {
             // searchable.entity ->  @Searchable(entity=Customer)
-            String[] nmItems = name.split("\\.");
+            String[] nmItems = name.indexOf('.') < 0 ? null : name.split("\\.");
             String propertyName = null;
-            if(nmItems.length==2){
+            if (nmItems != null && nmItems.length == 2) {
                 name = nmItems[0];
                 propertyName = nmItems[1];
             }

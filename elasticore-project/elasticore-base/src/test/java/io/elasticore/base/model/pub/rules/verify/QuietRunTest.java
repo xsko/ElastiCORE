@@ -49,6 +49,8 @@ public class QuietRunTest {
         properties.put("elasticore.language", "java");
         properties.put("elasticore.rules.v3", "true");
         properties.put(BuildSettings.QUIET, "true");
+        // The build leaves the guides out of the projects of the other tests.
+        properties.put("elasticore.guides.deploy", "true");
     }
 
     @Test
@@ -172,6 +174,7 @@ public class QuietRunTest {
             "elasticore.rules.v3",
             "elasticore.modules",
             "elasticore.validate",
+            "elasticore.guides.deploy",
             BuildSettings.QUIET
         };
         Map<String, String> saved = new TreeMap<String, String>();

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -143,7 +144,26 @@ public final class WordPlaces {
     /** Whether the domain's rules are layered's, which hold a relation where those of ddd and hexagonal hold its id. */
     private static boolean layered = true;
 
+    /** The domains that declare each name, and the one whose lines are looked at. */
+    private static final Map<String, TreeSet<String>> DECLARED = new HashMap<String, TreeSet<String>>();
+
+    private static String at = "";
+
     private WordPlaces() {}
+
+    /**
+     * What a domain means by a name, as domain:name: the domain written before it, its own, else the first by name that
+     * has it. The sets above hold their names so.
+     */
+    private static String meant(String domain, String written) {
+        String name = written.substring(written.indexOf(':') + 1).trim();
+        TreeSet<String> having = DECLARED.get(name);
+        String said = written.indexOf(':') < 0
+                ? domain
+                : written.substring(0, written.indexOf(':')).trim();
+        if (having == null || having.contains(said)) return said + ":" + name;
+        return (having.contains(domain) ? domain : having.first()) + ":" + name;
+    }
 
     /** A run of the rule engine starts: the files of an earlier one are forgotten. */
     public static synchronized void forget() {
@@ -190,15 +210,31 @@ public final class WordPlaces {
         SERVED.clear();
         TEMPLATES.clear();
         EXTENDED.clear();
+        DECLARED.clear();
         for (Source s : SOURCES) {
+            for (String section : new String[] {
+                ConstantParam.KEYNAME_DTO, ConstantParam.KEYNAME_ENTITY, ConstantParam.KEYNAME_ENUMERATION
+            }) {
+                for (Map.Entry<?, ?> e : entries(s.content.get(section))) {
+                    TreeSet<String> having = DECLARED.get(name(e));
+                    if (having == null) {
+                        having = new TreeSet<String>();
+                        DECLARED.put(name(e), having);
+                    }
+                    having.add(s.domain);
+                }
+            }
+        }
+        for (Source s : SOURCES) {
+            String in = s.domain + ":";
             for (String section : new String[] {ConstantParam.KEYNAME_DTO, ConstantParam.KEYNAME_ENTITY}) {
-                for (Map.Entry<?, ?> e : entries(s.content.get(section))) models.put(name(e), body(e.getValue()));
+                for (Map.Entry<?, ?> e : entries(s.content.get(section))) models.put(in + name(e), body(e.getValue()));
             }
             for (Map.Entry<?, ?> e : entries(s.content.get(ConstantParam.KEYNAME_ENTITY))) {
                 String meta = String.valueOf(body(e.getValue()).get(ConstantParam.PROPERTY_META));
-                if (has(meta, "expose", "service", "repository")) SERVED.add(name(e));
-                if (argumentsOf(meta, "embeddable") == null) ENTITIES.add(name(e));
-                else VALUES.add(name(e));
+                if (has(meta, "expose", "service", "repository")) SERVED.add(in + name(e));
+                if (argumentsOf(meta, "embeddable") == null) ENTITIES.add(in + name(e));
+                else VALUES.add(in + name(e));
             }
         }
         for (String value : new ArrayList<String>(VALUES)) parentsOf(value, models, VALUES);
@@ -215,13 +251,14 @@ public final class WordPlaces {
                         argumentsOf(String.valueOf(body(e.getValue()).get(ConstantParam.PROPERTY_META)), "template");
                 if (from == null) continue;
                 for (String part : from.replaceAll("\\[[^\\]]*\\]", "").split(",", -1)) {
-                    String name = part.substring(part.indexOf(':') + 1).trim();
+                    String name = meant(s.domain, part);
                     if (TEMPLATES.add(name)) parentsOf(name, models, TEMPLATES);
                 }
             }
         }
         for (Source s : SOURCES) {
             layered = !byId.contains(s.domain);
+            at = s.domain;
             for (String warning : warnings(s, models)) ConsoleLog.storeLog("DSL_WARN", warning);
         }
         SOURCES.clear();
@@ -232,8 +269,13 @@ public final class WordPlaces {
     }
 
     private static void parentsOf(String name, Map<String, Map<?, ?>> models, Set<String> into) {
-        String parent = argumentsOf(metaOf(name, models), "extend");
-        while (parent != null && into.add(parent.trim())) parent = argumentsOf(metaOf(parent.trim(), models), "extend");
+        String here = name;
+        while (true) {
+            String parent = argumentsOf(metaOf(here, models), "extend");
+            if (parent == null) return;
+            here = meant(here.substring(0, here.indexOf(':')), parent);
+            if (!into.add(here)) return;
+        }
     }
 
     // ---- the lines ----------------------------------------------------------------------
@@ -244,10 +286,10 @@ public final class WordPlaces {
             Map<?, ?> body = body(e.getValue());
             List<Line> lines = lines(body, "E", "F");
             for (Line line : lines) {
-                line.inValue = VALUES.contains(name(e));
-                line.extended = EXTENDED.contains(name(e));
+                line.inValue = VALUES.contains(s.domain + ":" + name(e));
+                line.extended = EXTENDED.contains(s.domain + ":" + name(e));
                 line.carried = "OL".contains(line.place)
-                        && TEMPLATES.contains(name(e))
+                        && TEMPLATES.contains(s.domain + ":" + name(e))
                         && has(line, "dtype", "dtotype", "dto");
             }
             for (Map.Entry<?, ?> c : entries(body.get(EntityModelLoader.PROPERTY_COMMANDS))) {
@@ -321,7 +363,7 @@ public final class WordPlaces {
     /** The letter of an entity's field: F a value, O an entity, L a collection of entities. */
     private static String kind(Object line) {
         Matcher m = TYPE.matcher(String.valueOf(line));
-        if (!m.find() || !ENTITIES.contains(m.group(2))) return "F";
+        if (!m.find() || !ENTITIES.contains(meant(at, m.group(2)))) return "F";
         return m.group(1) == null ? "O" : "L";
     }
 
@@ -350,7 +392,7 @@ public final class WordPlaces {
                 times.put(once, before == null ? 1 : before + 1);
                 if (before != null) {
                     // Said when the second is met: what a third would add is the same.
-                    if (before == 1 && firstIsRead(s, line, word, row) && !readEachTime(s, line, once)) {
+                    if (before == 1 && firstIsRead(s, line, word, row) && !readEachTime(line, once)) {
                         add(said, "@" + word.name + " is written more than once, and only the first is read", line);
                     }
                     continue;
@@ -363,7 +405,7 @@ public final class WordPlaces {
                 if (row == null || row[1].isEmpty() || isReadAt(row, line)) continue;
                 if (dto == null || !FIELDS.contains(line.place)) {
                     add(said, String.format("@%s is read on %s, not on %s", word.name, where(row), at(line)), line);
-                } else if (!modelHas(models, dto, line.name, word.name, 0)) {
+                } else if (!modelHas(models, s.domain, dto, line.name, word.name, 0)) {
                     Map<String, List<Line>> words = away.get(where(row));
                     if (words == null) {
                         words = new LinkedHashMap<String, List<Line>>();
@@ -412,7 +454,7 @@ public final class WordPlaces {
     }
 
     /** The words that may be written again, and those of which their own readers say it: @access, a length, @specification. */
-    private static boolean readEachTime(Source s, Line line, String word) {
+    private static boolean readEachTime(Line line, String word) {
         switch (word) {
             case "invariant":
             case "searchflag":
@@ -421,10 +463,9 @@ public final class WordPlaces {
             case "length":
             case "len":
             case "size":
-                return true;
             case "index":
             case "idx":
-                return !"MongoDB".equals(s.store);
+                return true;
             case "label":
                 // One label, and a translation in each of the others.
                 return line.text.matches("(?is).*@label\\s*\\([^)]*=.*");
@@ -527,7 +568,7 @@ public final class WordPlaces {
                     return "is not read over MyBatis in layered: the service of an entity writes its own row alone";
                 // A row without a service lies in the document that holds it, and is saved with it.
                 Matcher row = TYPE.matcher(line.text);
-                return row.find() && SERVED.contains(row.group(2))
+                return row.find() && SERVED.contains(meant(at, row.group(2)))
                         ? "is not read over MongoDB in layered on a row with a service of its own, which saves it"
                         : null;
             case "discriminator":
@@ -796,18 +837,20 @@ public final class WordPlaces {
     }
 
     /** Whether the field of this name of one of the models a DTO is made from, or of their parents, has the word. */
-    private static boolean modelHas(Map<String, Map<?, ?>> models, String meta, String field, String word, int depth) {
+    private static boolean modelHas(
+            Map<String, Map<?, ?>> models, String domain, String meta, String field, String word, int depth) {
         for (String made : new String[] {"template", "searchable", "searchresult", "extend"}) {
             String arguments = argumentsOf(meta, made);
             if (arguments == null || depth > 9) continue;
             for (String part : arguments.replaceAll("\\[[^\\]]*\\]", "").split(",", -1)) {
                 String of = part.replaceFirst("^\\s*entity\\s*=", "").trim();
-                Map<?, ?> model = models.get(of.substring(of.indexOf(':') + 1).trim());
+                String key = meant(domain, of);
+                Map<?, ?> model = models.get(key);
                 if (model == null) continue;
                 Object line = body(model.get(ConstantParam.PROPERTY_FIELDS)).get(field);
                 for (Word w : words(String.valueOf(line))) if (w.name.equalsIgnoreCase(word)) return true;
                 String its = String.valueOf(model.get(ConstantParam.PROPERTY_META));
-                if (modelHas(models, its, field, word, depth + 1)) return true;
+                if (modelHas(models, key.substring(0, key.indexOf(':')), its, field, word, depth + 1)) return true;
             }
         }
         return false;

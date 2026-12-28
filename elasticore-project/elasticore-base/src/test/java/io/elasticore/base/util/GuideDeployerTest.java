@@ -38,14 +38,19 @@ public class GuideDeployerTest {
     private static final FileTime LONG_AGO = FileTime.fromMillis(978307200000L);
 
     private String before;
+    private String deploy;
 
     @BeforeEach
     public void remember() {
         before = System.getProperty(GuideDeployer.LANGUAGE_PROPERTY);
+        // The build leaves the guides out of the projects of the other tests.
+        deploy = System.getProperty(GuideDeployer.DEPLOY_PROPERTY);
+        System.clearProperty(GuideDeployer.DEPLOY_PROPERTY);
     }
 
     @AfterEach
     public void restore() {
+        if (deploy != null) System.setProperty(GuideDeployer.DEPLOY_PROPERTY, deploy);
         if (before == null) System.clearProperty(GuideDeployer.LANGUAGE_PROPERTY);
         else System.setProperty(GuideDeployer.LANGUAGE_PROPERTY, before);
     }
