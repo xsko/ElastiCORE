@@ -1,7 +1,7 @@
 entity:
-  Parcel:
+  Cargo:
     meta: entity @root @editable @expose(20) -- refers to a row of the other domain
     fields:
-      parcelId: long @id @sequence
+      cargoId: long @id @sequence
       name:     string(30)!
-      wharf:    Wharf @ManyToOne
+      kedge:    Kedge @ManyToOne

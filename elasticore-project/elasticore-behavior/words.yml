@@ -37,6 +37,7 @@ words:
   buoy: BUOY
   c: C
   cabin: CBN
+  cargo: CRGO
   card: CARD
   card number: CARD_NO
   care: CARE
@@ -115,6 +116,7 @@ words:
   java: JAVA
   jetty: JTTY
   keeper: KPR
+  kedge: KDGE
   kind: KIND
   kit: KIT
   label: LBL

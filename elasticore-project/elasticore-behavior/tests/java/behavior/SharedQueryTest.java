@@ -26,28 +26,28 @@ class SharedQueryTest extends Behavior {
     @BeforeEach
     void twoDomainsHaveOneQuery() {
         // The model is in JPA's Java combinations alone: where it is, there is a Q.
-        Assumptions.assumeTrue(context.containsBean("parcelRepository"), "the model is not in this combination");
+        Assumptions.assumeTrue(context.containsBean("cargoRepository"), "the model is not in this combination");
     }
 
     @Test
     @DisplayName("Q finds the rows of one domain, and those of the other by the row they refer to")
     void oneQueryOverBothDomains() {
         long north =
-                post(VISITOR, "/harbour/wharf", of("name", "north")).is(200).id("wharfId");
+                post(VISITOR, "/harbour/kedge", of("name", "north")).is(200).id("kedgeId");
         long south =
-                post(VISITOR, "/harbour/wharf", of("name", "south")).is(200).id("wharfId");
-        post(VISITOR, "/freight/parcel", of("name", "p1", "wharfWharfId", north))
+                post(VISITOR, "/harbour/kedge", of("name", "south")).is(200).id("kedgeId");
+        post(VISITOR, "/freight/cargo", of("name", "p1", "kedgeKedgeId", north))
                 .is(200);
-        post(VISITOR, "/freight/parcel", of("name", "p2", "wharfWharfId", south))
+        post(VISITOR, "/freight/cargo", of("name", "p2", "kedgeKedgeId", south))
                 .is(200);
 
-        assertThat(found("wharfRepository", condition(entity("Wharf"), "name", "south")))
+        assertThat(found("kedgeRepository", condition(entity("Kedge"), "name", "south")))
                 .containsExactly("south");
-        Object at = ReflectionTestUtils.invokeMethod(entity("Parcel"), "wharf");
-        assertThat(found("parcelRepository", condition(at, "name", "south"))).containsExactly("p2");
+        Object at = ReflectionTestUtils.invokeMethod(entity("Cargo"), "kedge");
+        assertThat(found("cargoRepository", condition(at, "name", "south"))).containsExactly("p2");
     }
 
-    /** Q.Wharf, Q.Parcel: the one Q there is of the two. */
+    /** Q.Kedge, Q.Cargo: the one Q there is of the two. */
     private static Object entity(String name) {
         Class<?> q = ClassUtils.resolveClassName("behavior.wharf.Q", null);
         return ReflectionTestUtils.getField(q, name);
