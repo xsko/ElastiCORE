@@ -10,6 +10,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @DisplayName("a search that fetches relations: every sort it offers, and a condition on a list")
 class FetchedSortsTest extends Behavior {
@@ -21,8 +24,8 @@ class FetchedSortsTest extends Behavior {
     }
 
     private long reel(String title, long home, long seen, Object... hues) {
-        Object knots = list(of("text", "x"), of("text", "y"));
-        return post(
+        Object knots = list(of("text", "x1"), of("text", "y1"));
+        long id = post(
                         VISITOR,
                         REEL,
                         of(
@@ -42,7 +45,24 @@ class FetchedSortsTest extends Behavior {
                                 knots))
                 .is(200)
                 .id("reelId");
+        if (!membersWritten()) for (String text : new String[] {"x1", "y1"}) knot(text, id);
+        return id;
     }
+
+    /** A row of the list, where the root does not write them. The tests are compiled without JPA too: called by name. */
+    private void knot(String text, long reel) {
+        Object em = ReflectionTestUtils.invokeMethod(context.getBean("entityManagerFactory"), "createEntityManager");
+        Object tx = ReflectionTestUtils.invokeMethod(em, "getTransaction");
+        ReflectionTestUtils.invokeMethod(tx, "begin");
+        String hql = "insert into Knot (text, reel) select '" + text + "', r from Reel r where r.reelId = " + reel;
+        ReflectionTestUtils.invokeMethod(
+                (Object) ReflectionTestUtils.invokeMethod(em, "createMutationQuery", hql), "executeUpdate");
+        ReflectionTestUtils.invokeMethod(tx, "commit");
+        ReflectionTestUtils.invokeMethod(em, "close");
+    }
+
+    @Autowired
+    private ApplicationContext context;
 
     private List<Long> found(Object... search) {
         List<Long> out = new ArrayList<>();
@@ -138,16 +158,16 @@ class FetchedSortsTest extends Behavior {
     void aFieldOfARowInAList() {
         relationsAreFetched();
         long spool = spool("k");
-        // Each with the knots x and y.
+        // Each with the knots x1 and y1.
         long one = reel("tied 1", spool, spool);
         long two = reel("tied 2", spool, spool);
 
-        assertThat(found("title", "tied", "knot", "x", "sortCode", "reelId+")).containsExactly(one, two);
+        assertThat(found("title", "tied", "knot", "x1", "sortCode", "reelId+")).containsExactly(one, two);
         assertThat(found("title", "tied", "knot", "z")).isEmpty();
-        // Two conditions on one list are asked of one row of it: no knot is x and y.
-        assertThat(found("title", "tied", "knot", "x", "knotLike", "x")).contains(one);
-        assertThat(found("title", "tied", "knot", "x", "knotLike", "y")).isEmpty();
-        Object[][] both = {{"knotLike", "%"}, {"knotIn", list("x", "y", "z")}};
+        // Two conditions on one list are asked of one row of it: no knot is x1 and y1.
+        assertThat(found("title", "tied", "knot", "x1", "knotLike", "x")).contains(one);
+        assertThat(found("title", "tied", "knot", "x1", "knotLike", "y")).isEmpty();
+        Object[][] both = {{"knotLike", "1"}, {"knotIn", list("x1", "y1", "z")}};
         for (Object[] asked : both) {
             for (int page = 0; page < 2; page++) {
                 Answer answer = post(

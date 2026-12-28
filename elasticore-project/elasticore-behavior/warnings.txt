@@ -92,6 +92,7 @@ hinge.yml: Hinge.ig, igro: @env:jsonhide is written on a field of a DTO, not on 
 hinge.yml: Hinge.rx, rxwo: @env:jsonshow is written on a field of a DTO, not on a relation to one entity
 hinge.yml: Hinge.wx, wxro: @env:jsontake is written on a field of a DTO, not on a relation to one entity
 hood.yml: Hood.rim, brim: @embedded takes no prefix over MongoDB: a document nests the value
+filing.yml: FilingPart.fixed: @updatable is not read over MongoDB on a field of a value object or a member; write it on a field of the document's entity
 hood.yml: Rim.igfx: @updatable is not read over MongoDB on a field of a value object or a member; write it on a field of the document's entity
 hood.yml: Rim.rxfx: @updatable is not read over MongoDB on a field of a value object or a member; write it on a field of the document's entity
 hood.yml: Rim.wxfx: @updatable is not read over MongoDB on a field of a value object or a member; write it on a field of the document's entity
