@@ -421,7 +421,9 @@ public abstract class AbstractDataModel<T extends AbstractReplaceableModel<T>> e
                         io.elasticore.base.model.dto.TemplateList.of(getMetaInfo());
 
                 for (String templateNm : templateNmArray) {
-                    DataModelComponent model = findModelFromAllDomain(templateNm);
+                    DataModelComponent model = namedTemplate(templateNm, lists)
+                            ? BaseECoreModelContext.namedFrom(getIdentity().getDomainId(), templateNm.trim())
+                            : findModelFromAllDomain(templateNm);
                     if (model != null) loadFieldInfo(model, fieldListMap, lists.fieldsOf(templateNm));
                 }
 
@@ -451,4 +453,20 @@ public abstract class AbstractDataModel<T extends AbstractReplaceableModel<T>> e
         return fieldListMap;
     }
 
+    /**
+     * Whether a name of the list is a @template that writes its domain (oycrm:OyShared): the DTO copies the model of
+     * that domain, also where this one has a type of the name - the list it carries is checked against the same
+     * model (ForcedRefCheck.modelNamed). Where every domain is loaded before any is written (the 3.0 code) only.
+     */
+    private boolean namedTemplate(String templateNm, io.elasticore.base.model.dto.TemplateList lists) {
+        if (!BaseECoreModelContext.isAllLoaded()) return false;
+        String name = templateNm.trim();
+        if (name.indexOf(':') <= 0) return false;
+        String written = lists.names();
+        if (written == null) return false;
+        for (String each : written.split(",", -1)) {
+            if (each.trim().equals(name)) return true;
+        }
+        return false;
+    }
 }

@@ -138,6 +138,21 @@ public class BaseECoreModelContext implements ECoreModelContext {
     }
 
     /**
+     * A name that writes its domain - a @template's oycrm:OyShared: that domain's model of the name, also where this
+     * domain has a type of the name too. A DTO copies the fields of the model named and writes no type of it, and the
+     * list it carries is checked against the same model (ForcedRefCheck.modelNamed). Any other name is findFrom's.
+     */
+    public static DataModelComponent namedFrom(String domainId, String name) {
+        int colon = name.indexOf(':');
+        if (colon <= 0) return findFrom(domainId, name);
+        ModelDomain named = STATIC_DOMAIN_MAP.get(name.substring(0, colon).trim());
+        DataModelComponent found = named == null || named.getModel() == null
+                ? null
+                : named.getModel().findModelByName(name.substring(colon + 1).trim());
+        return found != null ? found : findFrom(domainId, name);
+    }
+
+    /**
      * Whether a domain means this type of another one by its name: it has none of that name itself, and of the others that
      * have one it takes the first, for everything it asks of the type. The one place that says which of two is meant.
      */

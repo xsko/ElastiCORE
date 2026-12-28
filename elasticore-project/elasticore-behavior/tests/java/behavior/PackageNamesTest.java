@@ -19,7 +19,8 @@ class PackageNamesTest extends Behavior {
     }
 
     private Answer gauge(String java) {
-        return post(VISITOR, "/shop/pendulum", of("java", java, "behavior", 7.25)).is(200);
+        return post(VISITOR, "/shop/pendulum", of("java", java, "behavior", 7.25))
+                .is(200);
     }
 
     @Test

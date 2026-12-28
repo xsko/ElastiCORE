@@ -4918,14 +4918,14 @@ public final class RulesGenRunner {
         for (String name : contributingRules()) {
             for (io.elasticore.base.model.pub.rules.CodeRules rs :
                     RuleCatalog.standard().rulesOf(name)) {
-                if (!(rs instanceof io.elasticore.base.model.pub.rules.ddd.DddDomainEventRules)) continue;
+                if (!(rs instanceof io.elasticore.base.model.pub.rules.EventClasses)) continue;
                 if (!asked.add(rs.getClass())) continue;
                 for (EntitySpec e : specs) {
                     for (String event : e.events()) {
                         out.add(new Named(
                                 e.eventPackage() + "." + e.eventClassName(event),
                                 e.getName() + " " + event,
-                                ((io.elasticore.base.model.pub.rules.ddd.DddDomainEventRules) rs).carried(e, event),
+                                ((io.elasticore.base.model.pub.rules.EventClasses) rs).carried(e, event),
                                 e.getName() + ": @event(" + event + ")"));
                     }
                 }
@@ -7709,7 +7709,7 @@ public final class RulesGenRunner {
                 if (same(classOf.get(entityFile(m, e)), m)) left = m;
                 String text = at(m, () -> entityOnDisk(m, entityClassName(e)));
                 boolean its = text != null;
-                for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+                for (io.elasticore.base.model.pub.rules.FieldSpec f : e.ownFields()) {
                     its = its
                             && java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(f.name()) + "\\b")
                                     .matcher(text)
@@ -7767,7 +7767,7 @@ public final class RulesGenRunner {
     /** The method of Q that would go on into the entity: ticket, of Member.ticket; null where there is none. */
     private static String navigation(List<EntitySpec> specs, ContextMap.Reference r) {
         for (EntitySpec e : specs) {
-            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.fields()) {
+            for (io.elasticore.base.model.pub.rules.FieldSpec f : e.ownFields()) {
                 if (!r.where().equals(e.getName() + "." + f.name()) || f.isList()) continue;
                 return io.elasticore.base.model.pub.rules.base.QBaseRules.foreignQueryPackage(r.type(), false) == null
                         ? null

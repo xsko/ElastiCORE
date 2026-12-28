@@ -302,7 +302,7 @@ public final class TemplateList {
                 ? field.getTypeInfo().getCoreItemType()
                 : field.getTypeInfo().getDefaultTypeName();
         DataModelComponent target =
-                ForcedRefCheck.modelNamed(contexts, type, model.getIdentity().getDomainId());
+                ForcedRefCheck.typeNamed(contexts, type, model.getIdentity().getDomainId());
         if (!(target instanceof Entity)) return null;
         if (target.getMetaInfo().hasMetaAnnotation(EntityAnnotation.META_EMBEDDABLE)) {
             if (valueObjects && !many) return null;

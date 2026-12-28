@@ -26,7 +26,9 @@
   there and dropped, since a type name is unique across domains; it is still dropped where one domain declares the name. Where more than one does,
   it says which is meant for the whole domain that writes it, and the DTOs of the type follow. The build warns where it cannot be read: the
   domain has no such type or does not exist, the domain that writes it has a type of its own of that name, or two are written in one domain -
-  then neither is read. No DSL word is new.
+  then neither is read. A `@template` that writes the domain (`@template(crm:Order[note])`) copies that domain's model, also where the
+  domain has a type of the name: a DTO copies its fields and writes no type, and the list it carries is checked against the model copied.
+  No DSL word is new.
 - The example of a field in the API description is made of the type the name has in its domain, not of another domain's enumeration.
 - Two domains that also share the package write the same files, `Customer.java` and what is generated with it, and one domain's text of each is left -
   as in 3.0.261221 and 3.1.0-rc5. The warning said nothing of it; now it says that in place of the above, once for each type, with both places and every

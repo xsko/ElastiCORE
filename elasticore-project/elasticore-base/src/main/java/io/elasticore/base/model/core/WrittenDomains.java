@@ -41,11 +41,14 @@ public final class WrittenDomains {
         final String domain;
         /** Whether a table has what is stored by it: a field of an entity, or its parent. */
         final boolean stored;
+        /** Whether a @template names it: the DTO copies that domain's model (BaseECoreModelContext.namedFrom). */
+        final boolean template;
 
-        Use(String at, String domain, boolean stored) {
+        Use(String at, String domain, boolean stored, boolean template) {
             this.at = at;
             this.domain = domain;
             this.stored = stored;
+            this.template = template;
         }
     }
 
@@ -123,6 +126,9 @@ public final class WrittenDomains {
             boolean has = own.findModelByName(name) != null;
             for (Use use : uses) {
                 if (use.domain == null || use.domain.equals(domain)) continue;
+                // A @template that names a domain reads that domain's model, also where this one has a type of the
+                // name: a DTO copies its fields and writes no type of it.
+                if (use.template && declares(domains.get(use.domain), name)) continue;
                 String of = "[" + domain + "] " + use.at + ": " + use.domain + ":" + name + " - ";
                 if (!declares(domains.get(use.domain), name)) {
                     out.add(of
@@ -255,11 +261,11 @@ public final class WrittenDomains {
     private static void methods(Map<String, List<Use>> out, String at, ModelComponentItems<Method> methods) {
         for (int i = 0; methods != null && i < methods.size(); i++) {
             Method m = methods.get(i);
-            type(out, at + "." + m.getName(), m.returnType, false);
+            type(out, at + "." + m.getName(), m.returnType, false, false);
             for (int j = 0; m.params != null && j < m.params.getItemList().size(); j++) {
                 Field f = m.params.getItemList().get(j);
                 if (f.getTypeInfo() != null)
-                    type(out, at + "." + m.getName(), f.getTypeInfo().getWritten(), false);
+                    type(out, at + "." + m.getName(), f.getTypeInfo().getWritten(), false, false);
             }
         }
     }
@@ -284,7 +290,8 @@ public final class WrittenDomains {
                     out,
                     of + "." + f.getName(),
                     f.getTypeInfo().getWritten(),
-                    stored && !f.hasAnnotation("transient") && !f.getTypeInfo().isList());
+                    stored && !f.hasAnnotation("transient") && !f.getTypeInfo().isList(),
+                    false);
         }
     }
 
@@ -292,10 +299,11 @@ public final class WrittenDomains {
     private static void named(
             Map<String, List<Use>> out, String at, MetaInfo meta, boolean stored, String... annotation) {
         String value = meta == null ? null : meta.getMetaAnnotationValue(annotation);
-        if (value != null) type(out, at, value.replaceAll("\\[[^\\]]*\\]", " "), stored);
+        boolean template = annotation.length > 0 && DataTransferAnnotation.META_TEMPLATE.equals(annotation[0]);
+        if (value != null) type(out, at, value.replaceAll("\\[[^\\]]*\\]", " "), stored, template);
     }
 
-    private static void type(Map<String, List<Use>> out, String at, String written, boolean stored) {
+    private static void type(Map<String, List<Use>> out, String at, String written, boolean stored, boolean template) {
         if (written == null) return;
         Matcher m = NAMED.matcher(written);
         while (m.find()) {
@@ -304,7 +312,7 @@ public final class WrittenDomains {
                 uses = new ArrayList<Use>();
                 out.put(m.group(2), uses);
             }
-            uses.add(new Use(at, m.group(1), stored));
+            uses.add(new Use(at, m.group(1), stored, template));
         }
     }
 }

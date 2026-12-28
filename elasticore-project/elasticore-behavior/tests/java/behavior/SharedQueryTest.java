@@ -36,10 +36,8 @@ class SharedQueryTest extends Behavior {
                 post(VISITOR, "/harbour/kedge", of("name", "north")).is(200).id("kedgeId");
         long south =
                 post(VISITOR, "/harbour/kedge", of("name", "south")).is(200).id("kedgeId");
-        post(VISITOR, "/freight/cargo", of("name", "p1", "kedgeKedgeId", north))
-                .is(200);
-        post(VISITOR, "/freight/cargo", of("name", "p2", "kedgeKedgeId", south))
-                .is(200);
+        post(VISITOR, "/freight/cargo", of("name", "p1", "kedgeKedgeId", north)).is(200);
+        post(VISITOR, "/freight/cargo", of("name", "p2", "kedgeKedgeId", south)).is(200);
 
         assertThat(found("kedgeRepository", condition(entity("Kedge"), "name", "south")))
                 .containsExactly("south");

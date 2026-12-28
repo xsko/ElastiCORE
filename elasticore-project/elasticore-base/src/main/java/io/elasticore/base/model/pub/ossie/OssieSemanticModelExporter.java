@@ -831,7 +831,8 @@ public final class OssieSemanticModelExporter {
     /** The mark that leaves the field out, for a sentence, or null for a field that is exported. */
     private static String leftOutBy(Field f) {
         if (!leftOut(f)) return null;
-        for (String mark : new String[] {"password", "writeonly", "nooutput"}) {
+        // An alias first: the loader adds @writeonly beside @nooutput, and the word written is said.
+        for (String mark : new String[] {"password", "nooutput", "writeonly"}) {
             if (f.hasAnnotation(mark)) return "@" + mark;
         }
         // An @encrypt field, or the index of one.

@@ -30,8 +30,7 @@ elasticore:
   `shop-order` 와 `shopOrder` 는 Java 에서 같은 이름입니다(`ShopOrderMapper`). 패키지가 따로면 둘 다 써도 됩니다. 패키지가 같으면
   도메인 이름을 딴 클래스를 두 도메인이 모두 쓸 때 빌드가 두 줄의 위치를 알려 줍니다(3.1.0). 서비스가 자기 도메인의 `ShopOrderMapper` 나
   `ShopOrderRepositoryHelper` 에만 있던 메서드를 부르면 컴파일되지 않으므로 빌드가 멈춥니다. 그 밖의 클래스(`ShopOrderApiErrors`, 아웃박스)는
-  DSL 경고입니다. 대소문자만 다른 이름(`shop`, `SHOP`)도
-  DSL 경고입니다. Windows 와 macOS 에서는 한 파일이고 Linux 에서는 두 파일입니다.
+  DSL 경고입니다. 대소문자만 다른 이름(`shop`, `SHOP`)도 DSL 경고입니다. Windows 와 macOS 에서는 한 파일이고 Linux 에서는 두 파일입니다.
 - `framework`: 대상 프레임워크 (`springboot3`)
 - `mode`: 코드 생성 모드
 - `j2ee`: Jakarta EE 버전 (`17` 이상, javax는 deprecated)

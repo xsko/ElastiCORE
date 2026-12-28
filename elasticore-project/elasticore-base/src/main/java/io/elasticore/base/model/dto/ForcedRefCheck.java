@@ -95,7 +95,7 @@ public final class ForcedRefCheck {
             if (model == null) continue;
             Field field = (Field) model.getAllFieldListMap().get(name);
             if (field == null) continue;
-            DataModelComponent target = modelNamed(
+            DataModelComponent target = typeNamed(
                     contexts,
                     field.getTypeInfo().getBaseTypeName(),
                     model.getIdentity().getDomainId());
@@ -117,11 +117,28 @@ public final class ForcedRefCheck {
     }
 
     /**
-     * A model by its name from the domains this run loaded: in the domain a
-     * name says (crm:Order), or else in this one first, as a model looks up
-     * its own; then in any other.
+     * A model a template names, from the domains this run loaded: the domain written before the name (crm:Order) says
+     * which, also where this one has a type of the name - the DTO copies its fields, and the list it carries is checked
+     * against the model copied (AbstractDataModel). Any other name is found in this domain first, then in another.
+     *
+     * <p>Where every domain is loaded before any is written (the 3.0 code), the generator's own lookups answer
+     * (BaseECoreModelContext.namedFrom, findFrom); the 2.x generator's loop below is unchanged.
      */
     static DataModelComponent modelNamed(List<ECoreModelContext> contexts, String name, String home) {
+        if (io.elasticore.base.model.core.BaseECoreModelContext.isAllLoaded())
+            return io.elasticore.base.model.core.BaseECoreModelContext.namedFrom(home, name);
+        return namedAmong(contexts, name, home);
+    }
+
+    /** A type a field names: this domain's own where it has one, as the generator writes it (findFrom). */
+    static DataModelComponent typeNamed(List<ECoreModelContext> contexts, String name, String home) {
+        if (io.elasticore.base.model.core.BaseECoreModelContext.isAllLoaded())
+            return io.elasticore.base.model.core.BaseECoreModelContext.findFrom(home, name);
+        return namedAmong(contexts, name, home);
+    }
+
+    /** The 2.x lookup: the domain a name says (crm:Order), or this one first, then any other. */
+    private static DataModelComponent namedAmong(List<ECoreModelContext> contexts, String name, String home) {
         String domain = name.indexOf(':') > 0 ? name.substring(0, name.indexOf(':')) : null;
         String model = name.substring(name.indexOf(':') + 1);
         DataModelComponent elsewhere = null;

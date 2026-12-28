@@ -101,6 +101,16 @@ class OwnFieldsTest {
                 4,
                 "the ciphers of a class file, the client's value object, a DTO's catalogue entry, whether it has a key");
         may("verify/RulesGenRunner.java", 1, MODEL + ": a word no selected rule reads is said where it is written");
+        may(
+                "verify/RulesGenRunner.java",
+                3,
+                MODEL + ": whether the model has two policies or two events of one name, the fields it declares");
+        may(
+                "verify/RulesGenRunner.java",
+                2,
+                CLASS_FILE
+                        + ": whether the class on disk is that one, and the method of Q that names one of its fields");
+        may("verify/LayeredWords.java", 7, MODEL + ": the words a declaration is written with");
         may("verify/SpecFactory.java", 4, DTO);
         may("verify/SpecFactory.java", 1, "the repositories of other domains a class file's relations name");
 
@@ -162,6 +172,7 @@ class OwnFieldsTest {
         enumerations.put("base/FieldDoc.java", 2);
         enumerations.put("lang/kotlin/KotlinEnumRules.java", 4);
         enumerations.put("verify/ContractTestSource.java", 2);
+        enumerations.put("verify/LanguageWords.java", 1);
         enumerations.put("verify/RulesGenRunner.java", 1);
         assertEquals(lines(enumerations), lines(found), "say ownFields(), rowFields() or allFields()");
     }

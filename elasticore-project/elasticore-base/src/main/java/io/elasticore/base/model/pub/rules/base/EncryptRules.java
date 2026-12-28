@@ -80,6 +80,9 @@ public class EncryptRules implements CodeRules {
 
     private static final String[] SEARCH = {"search", "s", "srch", "filter", "searchable"};
 
+    /** The same words as a field is written with them: an alias before the canonical @search the loader adds beside it. */
+    private static final String[] SEARCH_WORDS = {"s", "srch", "filter", "searchable", "search"};
+
     /** A bean's name a class can be named after. */
     private static final Pattern BEAN = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]*");
 
@@ -179,7 +182,7 @@ public class EncryptRules implements CodeRules {
      */
     public static String searchMark(Field f) {
         if (f.hasAnnotation(io.elasticore.base.model.entity.EntityAnnotation.AUTOSEARCH)) return null;
-        for (String s : SEARCH) {
+        for (String s : SEARCH_WORDS) {
             if (!f.hasAnnotation(s)) continue;
             String value = f.getAnnotationValue(s);
             return "@" + s + (value == null || value.trim().isEmpty() ? "" : "(" + value.trim() + ")");

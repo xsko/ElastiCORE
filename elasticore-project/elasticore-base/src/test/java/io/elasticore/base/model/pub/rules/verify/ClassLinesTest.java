@@ -337,7 +337,13 @@ public class ClassLinesTest {
             }) {
                 assertTrue(p.log.contains(said), said + "\n" + p.log);
             }
-            assertFalse(p.log.contains("@jpa:Cache"), p.log);
+            // @jpa:Cache changes no statement and has no advice of its own: the word unread over the store is all.
+            assertFalse(
+                    p.log.contains("@jpa:Cache(usage = CacheConcurrencyStrategy.READ_ONLY): it is Hibernate's"), p.log);
+            assertTrue(
+                    p.log.contains("Card: @jpa:Cache is written on a JPA entity alone, not over "
+                            + (myBatis ? "MyBatis" : "MongoDB")),
+                    p.log);
             for (String type : new String[] {"Card", "Kept"}) {
                 assertFalse(
                         p.file(type).contains("import org.hibernate")

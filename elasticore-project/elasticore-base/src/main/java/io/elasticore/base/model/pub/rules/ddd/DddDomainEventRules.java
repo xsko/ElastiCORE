@@ -4,6 +4,7 @@ import io.elasticore.base.model.pub.rules.ArtifactContributor;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.ContributedArtifact;
 import io.elasticore.base.model.pub.rules.EntitySpec;
+import io.elasticore.base.model.pub.rules.EventClasses;
 import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
@@ -47,7 +48,7 @@ import static io.elasticore.base.model.pub.rules.Ctx.ctx;
  * Java only: the plumbing is written as class-body lines, which is the same
  * mechanism {@link DddCollectionRules} explains it has no Kotlin form of yet.
  */
-public class DddDomainEventRules implements CodeRules, ArtifactContributor {
+public class DddDomainEventRules implements CodeRules, ArtifactContributor, EventClasses {
 
     private static final String JPA = "jakarta.persistence.%s";
     private static final String SPRING = "org.springframework.data.domain.%s";
@@ -466,6 +467,7 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor {
     }
 
     /** The types an event's constructor takes: the aggregate's key, then what the declaration has it carry. */
+    @Override
     public String carried(EntitySpec e, String event) {
         List<String> types = new ArrayList<String>();
         for (FieldSpec f : e.pkFields()) types.add(f.typeName());

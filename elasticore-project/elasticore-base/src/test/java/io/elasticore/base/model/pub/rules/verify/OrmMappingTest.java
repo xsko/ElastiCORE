@@ -383,12 +383,13 @@ public class OrmMappingTest {
                 "<entity class=\"com.acme.billing.Invoice\" access=\"FIELD\">\n").replace("\n", "\r\n");
         assertTrue(previous.contains("Invoice\" access=\"FIELD\">\r\n    </entity>"), previous);
 
-        // shop alone: Coupon gone from the DSL, Item now an embeddable, Gift new.
+        // shop alone: Coupon gone from the DSL, Item now an embeddable, Gift new; billing's Invoice kept, as the run
+        // says.
         OrmMapping shop = new OrmMapping();
         shop.extract(entity("com.acme.shop", "Order", "Entity"), "com.acme.shop", "Order", false);
         shop.extract(entity("com.acme.shop", "Item", "Embeddable"), "com.acme.shop", "Item", false);
         shop.extract(entity("com.acme.shop", "Gift", "Entity"), "com.acme.shop", "Gift", false);
-        String xml = shop.toXml(previous, java.util.Collections.singleton("com.acme.billing"));
+        String xml = shop.toXml(previous, java.util.Collections.singleton("com.acme.billing.Invoice"));
 
         assertTrue(xml.contains("<entity class=\"com.acme.billing.Invoice\" access=\"FIELD\">\n    </entity>"), xml);
         assertFalse(xml.contains("Coupon"), "a class the domain no longer has leaves: " + xml);
