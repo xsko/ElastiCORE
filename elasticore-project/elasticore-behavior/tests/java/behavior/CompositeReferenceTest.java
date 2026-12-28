@@ -24,7 +24,10 @@ class CompositeReferenceTest extends Behavior {
     }
 
     private void pointsAt(long tent, int aisle, int place) {
-        Answer read = get(VISITOR, "/shop/tent/" + tent).is(200);
+        pointsAt(get(VISITOR, "/shop/tent/" + tent).is(200), aisle, place);
+    }
+
+    private void pointsAt(Answer read, int aisle, int place) {
         assertThat(read.at("pitchAisle").asInt()).as(read.text()).isEqualTo(aisle);
         assertThat(read.at("pitchPlace").asInt()).as(read.text()).isEqualTo(place);
         assertThat(read.at("pitch").at("/label").asText()).as(read.text()).isEqualTo("s" + place);
@@ -41,8 +44,12 @@ class CompositeReferenceTest extends Behavior {
         pointsAt(id, 31, 1);
 
         // What a form does: the answer sent back, one value changed.
-        put(VISITOR, "/shop/tent", sentBack(get(VISITOR, "/shop/tent/" + id).is(200), "pitchPlace", 2))
+        Answer changed = put(
+                        VISITOR,
+                        "/shop/tent",
+                        sentBack(get(VISITOR, "/shop/tent/" + id).is(200), "pitchPlace", 2))
                 .is(200);
+        pointsAt(changed, 31, 2);
         pointsAt(id, 31, 2);
         put(VISITOR, "/shop/tent", of("tentId", id, "colour", "blue")).is(200);
         pointsAt(id, 31, 2);
