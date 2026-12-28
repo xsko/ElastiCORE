@@ -86,6 +86,48 @@ public class ElastiCorePluginTest {
         assertTrue(reported.contains("elasticore.springBoot=4"), reported);
     }
 
+    /** What org.jetbrains.kotlin.plugin.allopen registers: its getter is internal to Kotlin, so its name has a suffix. */
+    private static final String ALL_OPEN = String.join(
+            "\n",
+            "class AllOpen {",
+            "    private final List<String> names = []",
+            "    void annotation(String name) { names << name }",
+            "    List<String> getMyAnnotations$kotlin_allopen_common() { names }",
+            "}",
+            "extensions.create('allOpen', AllOpen)",
+            "allOpen { annotation 'org.springframework.stereotype.Component' }",
+            "");
+
+    @Test
+    @DisplayName("the generator is told whose Kotlin classes the build opens itself, and that it opens none")
+    public void theAllOpenPluginIsSeen() throws IOException {
+        writeSettings("single");
+        writeBuild("plugins { id 'io.elasticore' }", ALL_OPEN, REPORTER);
+        String component = "elasticore.kotlin.allOpen=org.springframework.stereotype.Component";
+        assertTrue(reportOf(run("reportElcore")).contains(component));
+
+        writeBuild("plugins { id 'io.elasticore' }", ALL_OPEN, "extensions.add('kotlin', 'another')", REPORTER);
+        assertTrue(reportOf(run("reportElcore")).contains(component));
+
+        writeBuild("plugins { id 'io.elasticore' }", "extensions.add('kotlin', 'without the plugin')", REPORTER);
+        assertTrue(reportOf(run("reportElcore")).contains("elasticore.kotlin.allOpen=none"));
+
+        writeBuild("plugins { id 'io.elasticore' }", REPORTER);
+        assertTrue(!reportOf(run("reportElcore")).contains("elasticore.kotlin.allOpen"));
+
+        // What cannot be read is not said to open none.
+        writeBuild("plugins { id 'io.elasticore' }", "extensions.add('allOpen', 'of another make')", REPORTER);
+        assertTrue(!reportOf(run("reportElcore")).contains("elasticore.kotlin.allOpen"));
+
+        writeBuild(
+                "plugins { id 'io.elasticore' }",
+                ALL_OPEN,
+                "allOpen { annotation 'jakarta.persistence.Entity' }",
+                REPORTER);
+        String reported = reportOf(run("reportElcore"));
+        assertTrue(reported.contains(component + ",jakarta.persistence.Entity"), reported);
+    }
+
     @Test
     @DisplayName("the two words are passed as written, not resolved here")
     public void theDeclarationIsPassedThrough() throws IOException {

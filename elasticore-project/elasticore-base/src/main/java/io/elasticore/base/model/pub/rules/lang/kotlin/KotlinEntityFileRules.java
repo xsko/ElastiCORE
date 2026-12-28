@@ -72,21 +72,24 @@ public class KotlinEntityFileRules implements CodeRules {
          .varLines("fieldList", RuleText.linesOf(RuleText.stripTrailing(c.renderFieldBlock())));
     }
 
+    /** The members of a JPA entity are open (KotlinOpen): the last word on the body, after every rule that adds to it. */
+    @Rule(value = "kt-entity-open", order = 1000, phase = Rule.Phase.TAIL)
+    void openMembers(EntitySpec e) {
+        if (!KotlinOpen.applies(e)) return;
+        ctx(e).rewriteVarLines("fieldList", KotlinOpen.opensProperties(e) ? KotlinOpen::member : KotlinOpen::function);
+    }
+
     /**
-     * The class is not declared open: a JPA entity is opened by the all-open
-     * compiler plugin, which a Kotlin JPA project applies anyway because the
-     * same requirement holds for every entity it writes. A DTO has no such
-     * plugin and so declares itself open - see KotlinDtoFileRules. So does a
-     * value object another one extends: a MyBatis project applies no plugin,
-     * and a MongoDB one opens its documents alone. There an entity with no
-     * collection of its own is no document, and says it where one extends it.
+     * A JPA entity is open for Hibernate's proxies, whether or not the build has the all-open plugin. So is a value
+     * object another one extends: a MyBatis project applies no plugin, and a MongoDB one opens its documents alone.
+     * There an entity with no collection of its own is no document, and says it where one extends it.
      */
     private String classDeclaration(EntitySpec e) {
         return KotlinClass.declaration(
                 e.getName(),
                 e.hasMeta("abstract")
                         ? "abstract"
-                        : e.isExtendedValue() || MongoDocs.extendedAndNoDocument(e) ? "open" : "",
+                        : e.isExtendedValue() || MongoDocs.extendedAndNoDocument(e) ? "open" : KotlinOpen.modifier(e),
                 e.parentName(),
                 "java.io.Serializable");
     }

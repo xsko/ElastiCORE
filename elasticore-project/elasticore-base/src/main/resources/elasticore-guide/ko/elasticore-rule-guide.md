@@ -142,23 +142,60 @@ Kotlin 판은 시그니처의 널 허용까지 서비스와 맞춥니다 (`save(
 | `ddd-repository-port` / `-adapter` | O | O | - | 브라우저에는 리포지터리가 없음 |
 | `hex-usecase` | O | O | - | 두 언어의 스켈레톤이 모두 있음 |
 
-> **Kotlin 에서 setter 를 봉인하는 법.** `private set` 만 쓰면 컴파일이
-> 거부합니다 — *"Private setters are not allowed for open properties"*. 엔티티
-> 프로퍼티가 `open` 인 것은 all-open 플러그인 때문이고, 그게 없으면 Hibernate 가
-> 프록시를 못 만듭니다. 한동안 이건 **ORM 의 요구와 캡슐화가 서로를 배제하는**
-> 것으로 기록돼 있었습니다.
->
-> 배제하지 않습니다. 플러그인은 **기본값이 final 인 것을 열 뿐, 명시적 `final` 은
-> 그대로 둡니다.** 그래서 생성물은 이렇습니다:
+> **Kotlin 엔티티의 `open` (JPA).** 생성된 엔티티는 클래스, 프로퍼티, 함수에 `open` 을 직접 씁니다(3.1.0-rc6 부터).
+> 그래서 빌드에 all-open 플러그인이 없어도 됩니다. Hibernate 는 지연 참조를 엔티티 아래에 만든 클래스로 읽습니다.
+> final getter 가 하나라도 있는 클래스에는 그것을 만들지 않고, 시작할 때 로그에 `HHH000305` 를 남긴 뒤
+> 그 클래스를 가리키는 참조를 하나하나 바로 읽습니다.
 >
 > ```kotlin
-> final var items: MutableList<OrderItem>? = null
->     private set
+> open var items: MutableList<OrderItem>? = null
+>     get() = io.elasticore.springboot3.entity.MemberList.view(field)
+>     protected set
 > ```
 >
-> 프로퍼티는 봉인되고 클래스는 열린 채로 남습니다 — 양쪽이 실제로 필요로 하던
-> 것이 각각 그것이었습니다. Hibernate 는 프로퍼티가 아니라 필드에 쓰므로 영향이
-> 없습니다.
+> open 프로퍼티에는 `private set` 을 쓸 수 없어서 setter 가 protected 이고, 베이스 아래의 여러분 클래스는 그 값을 대입할 수
+> 있습니다. 그때 지켜야 할 것:
+> - 참조(`card`)는 읽는 용도이고, 저장되는 것은 키(`cardId`)입니다. 키에 쓰세요. `card` 에 대입한 값은 저장되지 않고,
+>   `cardId` 를 바꾼 뒤에도 `card` 는 행을 다시 읽을 때까지 예전 행입니다.
+> - 목록은 `addOrderItem`, `removeOrderItem`, `replaceItems` 로 바꿉니다. 멤버에 루트를 넣는 일까지 합니다. 목록에 대입하지 마세요.
+>   저장된 루트에서는 저장이 실패하고(`A collection with orphan deletion was no longer referenced by the owning entity
+>   instance`), 새 루트에서는 멤버가 루트 없이 저장됩니다.
+>
+> **엔티티 클래스에 직접 쓴 코드.** 빌드는 전체를 직접 생성한 클래스만 엽니다. 직접 쓴 코드가 그 클래스나 상위 클래스에 있으면
+> 베이스까지 3.1.0-rc5 가 생성한 그대로 둡니다. 그 클래스를 가리키는 참조는 바로 읽으므로 문장이 더 나가고 결과는 같습니다.
+> 그런 클래스는 빌드마다 알림 하나에 모두 나오고, `-Pstrict` 는 이 알림을 세지 않습니다. 처음 쓸 때 읽게 하려면 `open class Card` 로 바꾸고, 직접 쓴 멤버 앞에도 `open` 을
+> 씁니다. 그때부터 빌드는 직접 쓴 코드를 검사하지 않습니다. 먼저 아래를 찾아보세요. 프록시 뒤에서 결과가 달라지는 코드입니다.
+>
+> | 직접 쓴 코드 | 예 | 결과 |
+> |---|---|---|
+> | 값을 저장하고 `open` 이 아닌 프로퍼티 | `@PostLoad` 가 채우는 `var mood = "none"` | 참조가 자기 값을 따로 가집니다: `"none"` |
+> | 다른 객체의 private 멤버를 읽기 | `fun same(o: Card) = o.mark == mark` | `o` 가 참조이면 `mark` 가 비어 있습니다 |
+> | 멤버를 쓰는 `init` 이나 초깃값 | `open var face = mood.take(2)` | 그 카드를 참조하는 행을 읽을 때마다 `NullPointerException` |
+> | private 멤버를 읽거나 클래스를 묻는 기본 인자 | `fun told(by: String = mark) = by` | 참조에서 계산됩니다 |
+> | 위와 같은 코드가 있는 직접 만든 상위 클래스나 인터페이스 | `fun kind(k: String = javaClass.name) = k` | 클래스 안에 있을 때와 같습니다 |
+> | 클래스 비교. 엔티티를 받는 바깥 함수도 같습니다 | `javaClass != other?.javaClass` | `row == card` 도 `card == card` 도 false 입니다. `other is Card` 로 묻고 키를 비교하세요 |
+> | `this` 를 비교하거나 밖으로 내보내기 | `fun self() = this` | `this` 는 행입니다: `card.self() === card` 는 false. 위와 같은 `equals` 가 있으면 둘은 같습니다 |
+> | `open` 이 아닌 함수에서 묻는 `isInitialized` | `fun ready() = ::mood.isInitialized` | 참조에게 묻습니다: `false` |
+> | `open` 이 아닌 함수에서 부르는 `AbstractAggregateRoot` 의 `andEventsFrom` | `fun take(o: Card) { andEventsFrom(o) }` | 이벤트가 참조에 담기고, 행에는 없습니다 |
+> | 엔티티를 상속하는 직접 만든 클래스 | `card is GoldCard` | `false`. 프로젝트에서 그 클래스를 찾으면 빌드가 엔티티를 전과 같이 둡니다 |
+>
+> - `open` 은 3.1.0-rc6 이후의 빌드가 그 클래스를 알림에 적은 뒤에 쓴 것만 셉니다. 전부터 `open` 이던 클래스는 `open` 을 지우고
+>   한 번 빌드한 뒤 다시 쓰세요.
+> - `elasticore.merge=false` 이면 `open` 을 읽지 않고, 직접 쓴 코드가 있는 클래스는 열지 않습니다.
+> - 빌드가 전체를 생성한 클래스는 `open` 이고, 나중에 코드를 써도 그대로입니다. 그때는 두 번째 알림에 나옵니다. 위 표가 적용됩니다.
+> - all-open 플러그인이 `jakarta.persistence.Entity` 를 열면 멤버에는 `open` 이 필요 없고 클래스에는 필요합니다. 그런 빌드에서는
+>   직접 쓴 코드가 있는 클래스 위의 `@abstract` 엔티티도 전과 같이 남습니다. 플러그인이 전에도 전체를 열던 클래스(layered, 그리고 ddd 에서
+>   참조나 목록이 없는 클래스)는 그때도 지금도 프록시가 있어서 알림에 나오지 않습니다. 위 표의 결과는 그런 클래스에 전부터 해당했습니다.
+> - 행이 있는 엔티티를 다른 엔티티가 상속하면, 직접 쓴 코드가 없어도 프로퍼티는 전과 같이 남습니다. 프록시에는 `pay is CardPay` 가
+>   false 이기 때문입니다.
+>
+> 생성된 엔티티에는 `equals`, `hashCode`, `toString` 이 없습니다. 같은 객체일 때만 같고, 한 트랜잭션 안에서는 참조와 그 키로 찾은
+> 행이 같은 객체입니다. 트랜잭션이 끝나면 다릅니다. 참조를 출력하면(`"$card"`) 행을 읽습니다. 트랜잭션 안에서는 문장이 하나
+> 더 나가고, 끝난 뒤에는 `LazyInitializationException` 이 납니다. 키(`card.cardId`)는 읽지 않고도 있습니다. `equals` 가 있는 키 클래스,
+> 값 객체, 이벤트는 값만 담고 엔티티를 담지 않습니다.
+>
+> MyBatis 와 MongoDB 의 엔티티는 전과 같고(`final var ... private set`), `mode: mongo` 에서는 빌드가
+> 도큐먼트를 엽니다.
 
 여기서 X 인 항목은 조용히 빠지지 않습니다. 언어 전용 규칙은 자기가 쓰는 언어를
 말하고(`requireSyntax`), 다른 언어에서 선택되면 그 자리에서 멈춥니다.

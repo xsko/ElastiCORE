@@ -164,16 +164,13 @@ class KotlinAggregateRulesTest {
     /**
      * The list is the root's, and the root is the only thing that can swap it.
      *
-     * This was the last gap between the two languages, and it looked like a
-     * language constraint: "private set" is refused on an open property, and
-     * a JPA entity's properties are open because the all-open plugin opens
-     * them. The two turned out not to be exclusive - the plugin leaves an
-     * explicit "final" alone - so the property is sealed and the class stays
-     * open, which is what each side actually needed.
+     * "private set" is refused on an open property, and a JPA entity's
+     * properties are open for Hibernate's proxies: the setter is protected,
+     * so nothing but the root and the class below it reaches it.
      *
      * Asserted through reflection because the compiler is the thing being
-     * checked: if the setter comes back it becomes public and this fails,
-     * which is the only way a generated modifier can be held down.
+     * checked: if the setter becomes public this fails, which is the only
+     * way a generated modifier can be held down.
      */
     @Test
     @DisplayName("the members list cannot be replaced from outside the root")

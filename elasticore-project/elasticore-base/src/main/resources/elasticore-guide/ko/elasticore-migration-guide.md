@@ -520,6 +520,26 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   서비스(여러 행을 저장하는 가져오기 등)는 응답을 만들려고 flush 하지 않으므로, 전처럼 이전 버전과 보낸 자릿수를 답합니다.
 - 행의 키가 없는 `PUT` 은 모든 저장소에서 400 입니다(`code: key.required`). 전에는 JPA 에서 500, MyBatis 와 MongoDB 에서 404 였습니다. `PUT /batch` 의
   행들 가운데 `null` 이 있어도 400 입니다(`code: row.required`).
+- JPA 의 Kotlin: 엔티티가 클래스, 프로퍼티, 함수에 `open` 을 직접 씁니다. 전에는 all-open 플러그인에 맡겼습니다. 참조와 멤버 목록은
+  `final var ... private set` 대신 protected setter 를 가진 open 프로퍼티입니다. Hibernate 는 final getter 가 있는 클래스의 프록시를
+  만들지 않고 그 행을 가리키는 참조를 바로 읽었습니다. ddd 와 hexagonal 에서는 다른 엔티티를 참조하는 엔티티가 모두 그랬고,
+  all-open 플러그인이 없는 빌드에서는 모든 엔티티가 그랬습니다. 이제 Java 처럼 지연 참조입니다. 20 행 한 페이지에 최대 62 개이던
+  문장이 22 개로, 응답에 참조한 행의 값이 없으면 2 개로 줄어듭니다.
+  - 직접 쓴 코드가 그 클래스나 상위 클래스에 있으면 베이스까지 그대로 남아 전처럼 동작합니다. 그런 클래스는 빌드마다 알림 하나에
+    모두 나오고, `-Pstrict` 는 이 알림을 세지 않습니다. 그 클래스를 가리키는 참조는 계속 바로 읽습니다. 바꾸려면 규칙 가이드의 "엔티티 클래스에 직접 쓴 코드" 에서 프록시 뒤에서
+    결과가 달라지는 코드를 확인한 뒤 `open class Card` 로 바꾸고, 직접 쓴 멤버 앞에도 `open` 을 쓰세요.
+  - 트랜잭션이 끝난 뒤 그런 참조를 읽는 직접 쓴 코드는 우연히 값을 얻고 있었고, 이제 `LazyInitializationException` 을 만납니다. 찾으려면
+    올리기 **전에** 애플리케이션을 한 번 시작하세요. 로그의 `HHH000305: Could not create proxy factory for:<클래스>` 마다 참조가 지연으로
+    바뀌는 엔티티가 하나씩 있습니다(all-open 플러그인이 없는 빌드에서는 모든 엔티티가 바뀌고, 로그에는 아무것도 없습니다).
+    그 타입의 프로퍼티를 `@Transactional` 메서드 밖에서 읽는 곳을 보세요: 커밋 뒤의 리스너와
+    `@Async` 리스너, 스케줄러, `NOT_SUPPORTED` 메서드, 그리고 `spring.jpa.open-in-view: false` 이면 직접 쓴 컨트롤러입니다.
+    트랜잭션 안에서 읽거나 직접 쓴 쿼리의 `join fetch` 로 함께 읽으세요. 생성된 코드는 거기서 읽지 않습니다.
+  - 그 밖의 직접 쓴 코드에서 열린 엔티티의 참조는 Hibernate 가 만든 클래스입니다.
+    `card::class` 와 `card.javaClass` 를 찾아 `card is Card` 로 바꾸세요. 이것은 참입니다. 다른 엔티티가 상속하는, 행이 있는 엔티티의
+    참조는 계속 행 자체이고(`pay is CardPay`), 전처럼 바로 읽습니다.
+  - 참조를 출력하는 로그(`"$card"`), 그리고 프로퍼티를 읽는 직접 쓴 `equals`, `hashCode`, `toString` 은 행을 읽습니다. 문장이 하나 더
+    나가고, 트랜잭션이 끝난 뒤에는 `LazyInitializationException` 이 납니다. 키(`card.cardId`)는 읽지 않고도 있습니다. 직접 쓴 컨트롤러가
+    엔티티를 JSON 으로 답하면 프록시도 함께 나갑니다. DTO 로 답하세요.
 - 검색의 페이지 거절(#469): 0 보다 작은 페이지 번호, 1 보다 작거나 검색의 상한보다 큰 페이지 크기는 `bad-request` 대신
   `code: page.number-min`, `page.size-min`, `page.size-max` 로 답합니다. 상태(400), 제목, 영어 `detail` 은
   그대로입니다. 거기서 `bad-request` 로 분기하던 클라이언트는 새 코드를 봐야 합니다.

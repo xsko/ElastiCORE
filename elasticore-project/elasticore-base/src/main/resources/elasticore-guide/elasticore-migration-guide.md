@@ -520,6 +520,26 @@ member of the buyer too) stays an object, as with `@objectref`; so does one whos
   yours (an import that saves many rows) does not flush for its answer, which then has the old version and the digits you gave, as before.
 - `PUT` without the row's key is a 400 (`code: key.required`) in every store. It was a 500 over JPA and a 404 over MyBatis and MongoDB. A `null` among the
   rows of `PUT /batch` is a 400 too (`code: row.required`).
+- Kotlin over JPA: the entities say `open` - class, properties, functions - where they relied on the all-open plugin, and a reference
+  or member list is an open property with a protected setter instead of `final var ... private set`. Hibernate made no proxy of a class
+  with a final getter and read each reference to its rows at once: under ddd and hexagonal of every entity that refers to
+  another, and in a build without the all-open plugin of every entity. Those references are lazy now, as in Java: a page of 20 rows
+  took up to 62 statements and takes 22, or 2 where the answer has no part of the row referred to.
+  - A class with code of yours in it, or in a class it extends, stays as it was, with its base, and works as before. A note in each build names these
+    classes, and `-Pstrict` does not count it. A reference to one is still read at once; to change that, read "Your own code in an entity class" in the rule guide,
+    which lists what answers otherwise behind a proxy, and write `open class Card`, and `open` before the members you wrote in it.
+  - Code of yours that reads such a reference after its transaction got the row by accident and meets a `LazyInitializationException` now. To find
+    it, start the application once **before** you upgrade: each `HHH000305: Could not create proxy factory for:<class>` in the log names an
+    entity whose references become lazy (in a build without the all-open plugin it is every entity, and nothing is logged). Then
+    look where your own code reads a property of that type outside a `@Transactional` method:
+    after-commit and `@Async` listeners, schedulers, a `NOT_SUPPORTED` method, and with `spring.jpa.open-in-view: false` your controllers.
+    Read it inside the transaction, or by a query of your own with a `join fetch`. The generated code reads none there.
+  - In your other code a reference to an opened entity is of the class Hibernate makes: look for
+    `card::class` and `card.javaClass`, and ask `card is Card`, which holds. An entity with rows that others extend stays the row itself
+    (`pay is CardPay`), and a reference to it is read at once as before.
+  - A log line that prints a reference (`"$card"`), and an `equals`, `hashCode` or `toString` of yours that reads a property, reads the row: a statement
+    more, and after the transaction a `LazyInitializationException`. The key (`card.cardId`) is there without. An entity your own controller
+    answers as JSON takes the proxy with it: answer a DTO.
 - A search's page refusals (#469): a page number below 0, and a page size below 1 or above the search's maximum, answer
   `code: page.number-min`, `page.size-min` or `page.size-max` instead of `bad-request`; the status (400), the title and the
   English `detail` are unchanged. A client that keyed on `bad-request` there needs the new codes.

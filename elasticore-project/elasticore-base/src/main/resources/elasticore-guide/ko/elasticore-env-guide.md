@@ -923,9 +923,9 @@ config:
   (`@Audited`) 등은 클래스에 남기고 경고합니다.
 - **남는 의존**(메타데이터 수준): Spring Data 의 감사 어노테이션(`@CreatedDate` 등)과 도메인 이벤트 발행
   (`@DomainEvents`), enum 의 JSON 코드 변환(Jackson). 도메인 패키지에 `jakarta.persistence`, `org.hibernate` 는 없습니다.
-- **Kotlin**: 클래스를 열어 주는 all-open/no-arg 플러그인은 `@Entity` 를 보고 동작하므로, 이 모드에서는 도메인
-  클래스에 대신 붙는 `@io.elasticore.springboot3.entity.PersistentModel` 을 등록해야 합니다 (안 하면 클래스가
-  final 이 되어 지연 로딩 프록시가 동작하지 않습니다).
+- **Kotlin**: all-open/no-arg 플러그인은 `@Entity` 를 보고 동작하므로, 이 모드에서는 도메인 클래스에 대신 붙는
+  `@io.elasticore.springboot3.entity.PersistentModel` 을 적습니다. 생성된 클래스는 `open` 을 직접 쓰므로(3.1.0-rc6 부터),
+  두 플러그인은 그 안에 직접 더한 프로퍼티와 생성자에 필요합니다.
   ```groovy
   allOpen { annotation 'io.elasticore.springboot3.entity.PersistentModel' }
   noArg   { annotation 'io.elasticore.springboot3.entity.PersistentModel' }

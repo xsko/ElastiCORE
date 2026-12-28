@@ -80,9 +80,16 @@ final class GeneratedCache {
      */
     static final String MAPPINGS = ".runtime-packages";
 
+    /**
+     * The entry that names the Kotlin entities the build has left without the word open, by their full names (ClosedEntities):
+     * where one of them says it later, the developer wrote it. Absent where there is none.
+     */
+    static final String CLOSED = ".kotlin-closed";
+
     private final File file;
     private final TreeMap<String, String> entries;
     private final TreeMap<String, String> mappings;
+    private final java.util.TreeSet<String> closed = new java.util.TreeSet<String>();
     private final boolean existed;
     private boolean changed;
 
@@ -113,7 +120,21 @@ final class GeneratedCache {
                     mappings.put(line.substring(0, tab), line.substring(tab + 1).trim());
             }
         }
+        String names = entries.remove(CLOSED);
+        if (names != null) for (String name : names.split("\n", -1)) if (!name.isEmpty()) closed.add(name);
         this.entries = entries;
+    }
+
+    /** The Kotlin entities an earlier build left without the word open. */
+    Set<String> closed() {
+        return Collections.unmodifiableSet(closed);
+    }
+
+    void closed(Set<String> names) {
+        if (closed.equals(names)) return;
+        closed.clear();
+        closed.addAll(names);
+        changed = true;
     }
 
     /**
@@ -365,6 +386,7 @@ final class GeneratedCache {
             }
         }
         if (said.length() > 0) all.put(MAPPINGS, said.toString());
+        if (!closed.isEmpty()) all.put(CLOSED, String.join("\n", closed) + "\n");
         byte[] bytes = zip(all);
         Files.write(tmp.toPath(), bytes);
         try {

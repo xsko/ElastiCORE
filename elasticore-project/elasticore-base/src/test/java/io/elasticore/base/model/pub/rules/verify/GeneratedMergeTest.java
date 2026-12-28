@@ -2,7 +2,10 @@ package io.elasticore.base.model.pub.rules.verify;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import io.elasticore.base.util.HashUtils;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -34,10 +37,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class GeneratedMergeTest {
 
-    private static final String[] KEYS = {"elasticore.base.path", "elasticore.rules.force", "elasticore.merge",
-            "elasticore.ddl.databases", "elasticore.ddl.migration", "elasticore.rules.v2", "elasticore.rules.v3",
-            "elasticore.rules.ts", "elasticore.rules.tsWithBuild", "elasticore.domain", "elasticore.ddl.only",
-            "elasticore.publisher.rules.add", "elasticore.architecture"};
+    private static final String[] KEYS = {
+        "elasticore.base.path",
+        "elasticore.rules.force",
+        "elasticore.merge",
+        "elasticore.ddl.databases",
+        "elasticore.ddl.migration",
+        "elasticore.rules.v2",
+        "elasticore.rules.v3",
+        "elasticore.rules.ts",
+        "elasticore.rules.tsWithBuild",
+        "elasticore.domain",
+        "elasticore.ddl.only",
+        "elasticore.publisher.rules.add",
+        "elasticore.architecture",
+        "elasticore.language",
+        "elasticore.kotlin.allOpen",
+        "elasticore.validate",
+        "elasticore.validate.strict"
+    };
 
     private static final String ORDER = String.join("\n",
             "  PurchaseOrder:",
@@ -509,6 +527,517 @@ public class GeneratedMergeTest {
         assertTrue(merged.contains("public boolean vip()"), merged);
         assertFalse(log.contains("add them by hand"), log);
         assertTrue(read(java(project, "CustomerBase.java")).contains("@AggregateRoot"), log);
+    }
+
+    /** A Kotlin entity as an earlier version wrote it: open was the all-open plugin's to say, a reference's getter final. */
+    private static String closed(String text) {
+        return text.replace("\r\n", "\n")
+                .replaceAll("(?m)^open class", "class")
+                .replaceAll("(?m)^    open (var|fun) ", "    $1 ")
+                .replaceAll(
+                        "    var (customer|giver): Customer\\? = null\n        protected set",
+                        "    final var $1: Customer? = null\n        private set");
+    }
+
+    /** The files of these entities as an earlier version wrote them; each file's text by the class in it. */
+    private Map<String, String> earlier(File project, String... entities) throws Exception {
+        File sources = new File(project, "src/main/kotlin");
+        Map<String, String> out = new java.util.HashMap<>();
+        for (String entity : entities) {
+            for (String name : new String[] {entity, entity + "Base"}) {
+                Path file = under(sources, name + ".kt");
+                if (file == null) continue;
+                String text = closed(read(file));
+                assertFalse(text.contains("open "), text);
+                out.put(name, text);
+            }
+        }
+        asWritten(project, out);
+        return out;
+    }
+
+    /** Puts these files into the project as the ones an earlier version wrote last. */
+    private void asWritten(File project, Map<String, String> texts) throws Exception {
+        GeneratedCache cache = GeneratedCache.load(project);
+        cache.closed(java.util.Collections.<String>emptySet());
+        for (Map.Entry<String, String> each : texts.entrySet()) {
+            write(project, each.getKey(), each.getValue());
+            Path file = under(new File(project, "src/main/kotlin"), each.getKey() + ".kt");
+            cache.put(keyOf(project, file), each.getValue());
+        }
+        cache.save();
+    }
+
+    private static final String LEFT =
+            "[elcore3] Kotlin entities with code of yours in them, or in a class they extend,"
+                    + " are left as they were, without open: ";
+
+    private static final String NOW = "[elcore3] Kotlin entities that are open and now hold code of yours: ";
+
+    private void assertKotlin(File project, String name, String text) throws Exception {
+        assertEquals(
+                text,
+                read(under(new File(project, "src/main/kotlin"), name + ".kt")).replace("\r\n", "\n"),
+                name);
+    }
+
+    private void write(File project, String name, String text) throws Exception {
+        Files.write(under(new File(project, "src/main/kotlin"), name + ".kt"), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Of a project of an earlier version a class with code of the developer's stays as it was, base and references too,
+     * whatever the code does and whoever opens classes in the build. One warning names them. They are opened by the
+     * developer's word, written after that.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "jakarta.persistence.Entity", ""})
+    public void aKotlinEntityWithCodeOfTheDevelopersStaysAsItWas(String allOpen) throws Exception {
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        if (!allOpen.isEmpty()) System.setProperty("elasticore.kotlin.allOpen", allOpen);
+        File project = project(CUSTOMER + ORDER, "jpa", "");
+        run(project, 0);
+        File sources = new File(project, "src/main/kotlin");
+        String open = read(under(sources, "PurchaseOrderBase.kt")).replace("\r\n", "\n");
+        String customer = read(under(sources, "Customer.kt")).replace("\r\n", "\n");
+        assertTrue(customer.contains("\nopen class Customer : CustomerBase() {"), customer);
+        Map<String, String> before = earlier(project, "Customer", "PurchaseOrder");
+        String half = before.get("PurchaseOrderBase");
+        assertTrue(half.contains("    final var customer: Customer? = null\n        private set\n"), half);
+        String mine = add(before.get("PurchaseOrder"), "    fun label() = \"<$orderNo>\"\n");
+        write(project, "PurchaseOrder", mine);
+        // In another layout there is still nothing of theirs in it.
+        write(
+                project,
+                "Customer",
+                before.get("Customer")
+                        .replace("class Customer : CustomerBase() {", "class Customer :\n    CustomerBase() {"));
+        for (int build = 0; build < 2; build++) {
+            String log = run(project, 0);
+            assertTrue(log.contains(LEFT + "PurchaseOrder. A reference to one is loaded at once"), log);
+            assertTrue(
+                    log.contains("elasticore-rule-guide.md says how to open one, and what to look for before."), log);
+            assertFalse(log.contains("take the word off") || log.contains(NOW), log);
+            assertKotlin(project, "PurchaseOrder", mine);
+            assertKotlin(project, "PurchaseOrderBase", half);
+            assertTrue(read(under(sources, "Customer.kt")).contains("open class Customer :"));
+            assertEquals(build == 1, log.contains("0 written"), log);
+        }
+
+        // Asked for, by their word.
+        String word = mine.replace("\nclass PurchaseOrder", "\nopen class PurchaseOrder");
+        for (String text : new String[] {word, add(word, "    var note: String? = null\n")}) {
+            write(project, "PurchaseOrder", text);
+            String log = run(project, 0);
+            assertFalse(log.contains(LEFT) || log.contains(NOW), log);
+            assertKotlin(project, "PurchaseOrder", text);
+            assertKotlin(project, "PurchaseOrderBase", open);
+        }
+        // And taken back.
+        write(project, "PurchaseOrder", mine);
+        assertTrue(run(project, 0).contains(LEFT + "PurchaseOrder. "));
+        assertKotlin(project, "PurchaseOrder", mine);
+        assertKotlin(project, "PurchaseOrderBase", half);
+
+        // Its code gone, it is the build's to open.
+        write(project, "PurchaseOrder", before.get("PurchaseOrder"));
+        assertFalse(run(project, 0).contains(LEFT));
+        assertKotlin(project, "PurchaseOrderBase", open);
+        assertTrue(read(under(sources, "PurchaseOrder.kt"))
+                .contains("\nopen class PurchaseOrder : PurchaseOrderBase() {"));
+        // Written into a class that says open, code changes nothing of it: it is the word that counts. That is said.
+        write(project, "PurchaseOrder", word);
+        String said = run(project, 0);
+        assertTrue(!said.contains(LEFT) && said.contains(NOW + "PurchaseOrder. "), said);
+        assertKotlin(project, "PurchaseOrderBase", open);
+        // With the merge base lost, the other half still says that the build has opened it.
+        Files.delete(new File(project, ".elasticore/generated-base.zip").toPath());
+        assertFalse(run(project, 0).contains(LEFT));
+        assertKotlin(project, "PurchaseOrder", word);
+        assertKotlin(project, "PurchaseOrderBase", open);
+    }
+
+    private static final String CARD = String.join(
+            "\n",
+            "entity:",
+            "  Card:",
+            "    meta: entity @root @repository",
+            "    fields:",
+            "      cardId: long @id @sequence",
+            "      title: string(20)",
+            "");
+
+    /** Two domains that each have a Card, dgshop's and billing's. */
+    private File cards(String more) throws Exception {
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        System.setProperty("elasticore.kotlin.allOpen", "none");
+        File project = project(CARD, "jpa", "");
+        billing(project, "jpa", "");
+        Files.write(
+                new File(project, "src/main/resources/blueprint/billing/model/model.yml").toPath(),
+                (CARD + more).getBytes(StandardCharsets.UTF_8));
+        run(project, 0);
+        return project;
+    }
+
+    private static Path card(File project, String domain, String type) {
+        return new File(project, "src/main/kotlin/io/acme/" + domain + "/entity/" + type + ".kt").toPath();
+    }
+
+    /** Two domains with an entity of one name, whichever holds the code: that one is left, and the other is opened. */
+    @ParameterizedTest
+    @ValueSource(strings = {"dgshop", "billing"})
+    public void whichOfTwoEntitiesOfOneNameHoldsTheCode(String theirs) throws Exception {
+        String other = theirs.equals("dgshop") ? "billing" : "dgshop";
+        File project = cards("");
+        GeneratedCache cache = GeneratedCache.load(project);
+        for (String domain : new String[] {theirs, other}) {
+            for (String type : new String[] {"Card", "CardBase"}) {
+                Path file = card(project, domain, type);
+                String text = closed(read(file));
+                Files.write(file, text.getBytes(StandardCharsets.UTF_8));
+                cache.put(keyOf(project, file), text);
+            }
+        }
+        cache.closed(java.util.Collections.<String>emptySet());
+        cache.save();
+        String half = read(card(project, theirs, "CardBase"));
+        String mine = add(read(card(project, theirs, "Card")), "    fun label() = \"<$title>\"\n");
+        Files.write(card(project, theirs, "Card"), mine.getBytes(StandardCharsets.UTF_8));
+
+        String full = "io.acme." + theirs + ".entity.Card";
+        for (int build = 0; build < 2; build++) {
+            String log = run(project, 0);
+            assertTrue(log.contains(LEFT + full + ". A reference to one"), log);
+            assertEquals(mine, read(card(project, theirs, "Card")).replace("\r\n", "\n"));
+            assertEquals(half, read(card(project, theirs, "CardBase")).replace("\r\n", "\n"));
+            String opened = read(card(project, other, "Card"));
+            assertTrue(opened.contains("\nopen class Card "), opened);
+            opened = read(card(project, other, "CardBase"));
+            assertTrue(opened.contains("    open var title"), opened);
+            assertEquals(build == 1, log.contains("0 written"), log);
+        }
+        assertEquals(
+                java.util.Collections.singleton(full),
+                GeneratedCache.load(project).closed());
+    }
+
+    /** One that another extends has no proxy; one of the same name elsewhere, which nothing extends, has. */
+    @Test
+    public void whichOfTwoEntitiesOfOneNameIsExtended() throws Exception {
+        File project = cards("  Fine:\n    meta: entity @repository @extend(Card)\n    fields:\n      sum: long\n");
+        String shop = read(card(project, "dgshop", "CardBase"));
+        assertTrue(shop.contains("    open var title"), shop);
+        String billing = read(card(project, "billing", "CardBase"));
+        assertTrue(billing.contains("    var title"), billing);
+    }
+
+    /** What passed the validation with -Pstrict passes it with such a class: the note is printed, and is no warning. */
+    @Test
+    public void theNoteIsNotCountedByStrict() throws Exception {
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        File project = project(CUSTOMER + ORDER, "jpa", "");
+        run(project, 0);
+        Map<String, String> before = earlier(project, "Customer", "PurchaseOrder");
+        write(project, "PurchaseOrder", add(before.get("PurchaseOrder"), "    fun label() = \"<$orderNo>\"\n"));
+        run(project, 0);
+        System.setProperty("elasticore.validate", "true");
+        System.setProperty("elasticore.validate.strict", "true");
+        String log = run(project, 0);
+        assertTrue(log.contains("\n  " + LEFT + "PurchaseOrder. "), log);
+        assertEquals(1, log.split(java.util.regex.Pattern.quote(LEFT), -1).length - 1, "once a build: " + log);
+        assertFalse(log.contains("DSL validation warnings"), log);
+        String report = read(new File(project, "build/elasticore/validate.md").toPath());
+        assertTrue(report.contains("**Passed.**") && report.contains("DSL warnings: 0"), report);
+        assertTrue(report.contains("- " + LEFT + "PurchaseOrder. "), report);
+    }
+
+    /** The developer's open of an earlier version, when it made no proxy, asks for none now: only one written after a build. */
+    @Test
+    public void anOpenOfBeforeIsNotTheAnswer() throws Exception {
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        System.setProperty("elasticore.kotlin.allOpen", "none");
+        File project = project(CUSTOMER + ORDER, "jpa", "");
+        run(project, 0);
+        Map<String, String> before = earlier(project, "Customer", "PurchaseOrder");
+        String mine = add(before.get("PurchaseOrder"), "    fun label() = \"<$orderNo>\"\n");
+        String word = mine.replace("\nclass PurchaseOrder", "\nopen class PurchaseOrder");
+        String already = "PurchaseOrder says open from before the build did: to have that count, take the word off,"
+                + " build once and write it again.";
+        write(project, "PurchaseOrder", word);
+        for (int build = 0; build < 2; build++) {
+            String log = run(project, 0);
+            assertTrue(log.contains(LEFT + "PurchaseOrder. ") && log.contains(already), log);
+            assertKotlin(project, "PurchaseOrder", word);
+            assertKotlin(project, "PurchaseOrderBase", before.get("PurchaseOrderBase"));
+        }
+        // Without the merge base the build cannot tell either.
+        Files.delete(new File(project, ".elasticore/generated-base.zip").toPath());
+        assertTrue(run(project, 0).contains(already));
+        assertKotlin(project, "PurchaseOrderBase", before.get("PurchaseOrderBase"));
+
+        write(project, "PurchaseOrder", mine);
+        assertFalse(run(project, 0).contains(already));
+        write(project, "PurchaseOrder", word);
+        assertFalse(run(project, 0).contains(LEFT));
+        String half = read(under(new File(project, "src/main/kotlin"), "PurchaseOrderBase.kt"));
+        assertTrue(half.contains("    open var orderNo"), half);
+    }
+
+    /**
+     * Where the all-open plugin opens a class whole and nothing generated in it is final, Hibernate made its proxy
+     * before and makes it now: there is nothing to write, and it is not named.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"layered", "ddd"})
+    public void aClassThatThePluginOpensWholeIsNotNamed(String architecture) throws Exception {
+        System.setProperty("elasticore.architecture", architecture);
+        System.setProperty("elasticore.language", "kotlin");
+        System.setProperty("elasticore.kotlin.allOpen", "none");
+        File project = project(CUSTOMER + ORDER, "jpa", "");
+        run(project, 0);
+        Map<String, String> before = earlier(project, "Customer", "PurchaseOrder");
+        String half = "ddd".equals(architecture) ? "Base" : "";
+        for (String name : new String[] {"Customer", "PurchaseOrder"}) {
+            write(project, name, add(before.get(name), CODE));
+        }
+        assertTrue(run(project, 0).contains(LEFT + "Customer, PurchaseOrder. "));
+        System.setProperty("elasticore.kotlin.allOpen", "jakarta.persistence.Entity");
+        assertEquals(!half.isEmpty(), run(project, 0).contains(LEFT + "Customer, PurchaseOrder. "));
+        System.setProperty(
+                "elasticore.kotlin.allOpen", "jakarta.persistence.Entity,jakarta.persistence.MappedSuperclass");
+        String log = run(project, 0);
+        // The reference of the split one is final.
+        assertEquals(!half.isEmpty(), log.contains(LEFT + "PurchaseOrder. "), log);
+        assertEquals(!half.isEmpty(), log.contains(LEFT), log);
+        for (String name : new String[] {"Customer", "PurchaseOrder"}) {
+            assertKotlin(project, name, add(before.get(name), CODE));
+            if (!half.isEmpty()) assertKotlin(project, name + half, before.get(name + half));
+        }
+        if (!half.isEmpty()) return;
+        // Nor is one below a class of the developer's that is called as a generated half would be.
+        String theirs = before.get("Customer").replace("class Customer :", "class Customer : CustomerBase(),")
+                + "\nopen class CustomerBase\n";
+        assertTrue(theirs.contains("CustomerBase(),"), theirs);
+        write(project, "Customer", theirs);
+        assertFalse(run(project, 0).contains(LEFT));
+        assertKotlin(project, "Customer", theirs);
+        System.setProperty("elasticore.kotlin.allOpen", "none");
+        assertTrue(run(project, 0).contains(LEFT + "Customer, PurchaseOrder. "));
+        assertKotlin(project, "Customer", theirs);
+    }
+
+    /** A class that the model names in full above an entity is the developer's: what it extends has code of theirs. */
+    @ParameterizedTest
+    @ValueSource(strings = {"layered", "ddd"})
+    public void whatExtendsAClassOfTheDevelopersIsLeft(String architecture) throws Exception {
+        System.setProperty("elasticore.architecture", architecture);
+        System.setProperty("elasticore.language", "kotlin");
+        System.setProperty("elasticore.kotlin.allOpen", "none");
+        String card = CUSTOMER.replace("@expose(20)", "@expose(20) @extend(com.acme.kit.Kept)");
+        assertTrue(card.contains("@extend(com.acme.kit.Kept)"), card);
+        File project = project(card + ORDER, "jpa", "");
+        String half = "ddd".equals(architecture) ? "Base" : "";
+        for (int build = 0; build < 2; build++) {
+            String log = run(project, 0);
+            assertTrue(log.contains(LEFT + "Customer. "), log);
+            String written = read(under(new File(project, "src/main/kotlin"), "Customer" + half + ".kt"));
+            assertTrue(written.contains("Kept()") && !written.contains("open "), written);
+        }
+        Path file = under(new File(project, "src/main/kotlin"), "Customer.kt");
+        write(
+                project,
+                "Customer",
+                read(file).replace("\r\n", "\n").replace("\nclass Customer", "\nopen class Customer"));
+        assertFalse(run(project, 0).contains(LEFT));
+        String opened = read(under(new File(project, "src/main/kotlin"), "Customer" + half + ".kt"));
+        assertTrue(opened.contains("    open var "), opened);
+    }
+
+    /** Without the merge there is no telling whose the word is: a class with code of the developer's stays as it was. */
+    @Test
+    public void withoutTheMergeTheWordIsNotRead() throws Exception {
+        System.setProperty("elasticore.architecture", "ddd");
+        System.setProperty("elasticore.language", "kotlin");
+        System.setProperty("elasticore.kotlin.allOpen", "none");
+        System.setProperty("elasticore.merge", "false");
+        File project = project(CUSTOMER + ORDER, "jpa", "");
+        run(project, 0);
+        File sources = new File(project, "src/main/kotlin");
+        Map<String, String> before = new java.util.HashMap<>();
+        for (String name : new String[] {"Customer", "CustomerBase", "PurchaseOrder", "PurchaseOrderBase"}) {
+            String text = read(under(sources, name + ".kt")).replace("\r\n", "\n");
+            boolean stamped = text.startsWith("//ecd:");
+            text = closed(stamped ? text.substring(text.indexOf('\n') + 1) : text);
+            before.put(name, stamped ? HashUtils.makeEcdCode(text) + text : text);
+            write(project, name, before.get(name));
+        }
+        String mine = add(before.get("PurchaseOrder"), "    fun label() = \"<$orderNo>\"\n");
+        for (String text : new String[] {mine, mine.replace("\nclass PurchaseOrder", "\nopen class PurchaseOrder")}) {
+            write(project, "PurchaseOrder", text);
+            String log = run(project, 0);
+            assertTrue(log.contains(LEFT + "PurchaseOrder. "), log);
+            assertFalse(log.contains("take the word off"), "the build would not read it: " + log);
+            assertKotlin(project, "PurchaseOrder", text);
+            assertKotlin(project, "PurchaseOrderBase", before.get("PurchaseOrderBase"));
+            assertTrue(read(under(sources, "CustomerBase.kt")).contains("    open var "));
+        }
+    }
+
+    private static final String FAMILY = String.join(
+            "\n",
+            "entity:",
+            "  Audited:",
+            "    meta: entity @abstract",
+            "    fields:",
+            "      keeper: Pay @ManyToOne",
+            "      memo: string(20)",
+            "  Pay:",
+            "    meta: entity @root @expose(20) @jpa:Inheritance(strategy = InheritanceType.JOINED)",
+            "    fields:",
+            "      payId: long @id @sequence",
+            "  CardPay:",
+            "    meta: entity @extend(Pay)",
+            "    fields:",
+            "      approval: string(20)",
+            "  Card:",
+            "    meta: entity @root @expose(20) @extend(Audited)",
+            "    fields:",
+            "      cardId: long @id @sequence",
+            "      name: string(20)",
+            "  Tag:",
+            "    meta: entity @root @expose(20) @extend(Audited)",
+            "    fields:",
+            "      tagId: long @id @sequence",
+            "      word: string(20)",
+            "");
+
+    private static final String CODE = "    private var hits = 0\n    fun hit() = ++hits\n";
+
+    /**
+     * What the developer's class extends keeps the proxy from it where the build opens the class: the abstract entity
+     * above it stays as it was then. Without the all-open plugin the class itself is final.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"layered", "ddd"})
+    public void anAbstractEntityFollowsThoseBelowIt(String architecture) throws Exception {
+        System.setProperty("elasticore.architecture", architecture);
+        System.setProperty("elasticore.language", "kotlin");
+        File project = project(FAMILY, "jpa", "");
+        run(project, 0);
+        File sources = new File(project, "src/main/kotlin");
+        String half = "ddd".equals(architecture) ? "Base" : "";
+        String open = read(under(sources, "Audited.kt")).replace("\r\n", "\n");
+        assertTrue(open.contains("    open var memo: String? = null\n"), open);
+        String tag = read(under(sources, "Tag" + half + ".kt")).replace("\r\n", "\n");
+        String card = read(under(sources, "Card.kt")).replace("\r\n", "\n");
+        assertTrue(card.contains("\nopen class Card "), card);
+        String cardHalf = read(under(sources, "Card" + half + ".kt")).replace("\r\n", "\n");
+        Map<String, String> before = earlier(project, "Audited", "Card", "Tag");
+        for (String allOpen : new String[] {"none", "jakarta.persistence.Entity", null}) {
+            asWritten(project, before);
+            if (allOpen == null) System.clearProperty("elasticore.kotlin.allOpen");
+            else System.setProperty("elasticore.kotlin.allOpen", allOpen);
+            write(project, "Card", add(before.get("Card"), CODE));
+            String log = run(project, 0);
+            assertTrue(log.contains(LEFT + "Card. "), log);
+            assertKotlin(project, "Card", add(before.get("Card"), CODE));
+            assertKotlin(
+                    project, "Card" + half, half.isEmpty() ? add(before.get("Card"), CODE) : before.get("CardBase"));
+            assertKotlin(project, "Tag" + half, tag);
+            assertKotlin(project, "Audited", "none".equals(allOpen) ? open : before.get("Audited"));
+
+            // The word of one opens it as well.
+            write(project, "Card", add(before.get("Card"), CODE).replace("\nclass Card", "\nopen class Card"));
+            assertFalse(run(project, 0).contains(LEFT));
+            assertKotlin(project, "Audited", open);
+
+            // Code in the abstract entity is in all of them.
+            asWritten(project, before);
+            write(project, "Audited", add(before.get("Audited"), CODE));
+            log = run(project, 0);
+            assertTrue(log.contains(LEFT + "Card, Tag. "), log);
+            for (String name : new String[] {"Card", "Tag", "Card" + half, "Tag" + half}) {
+                assertKotlin(project, name, before.get(name));
+            }
+            assertKotlin(project, "Audited", add(before.get("Audited"), CODE));
+            write(project, "Card", before.get("Card").replace("\nclass Card", "\nopen class Card"));
+            assertTrue(run(project, 0).contains(LEFT + "Tag. "));
+            assertTrue(cardHalf.contains("    open var name"), cardHalf);
+            assertKotlin(project, "Card" + half, cardHalf);
+            assertKotlin(project, "Audited", add("none".equals(allOpen) ? open : before.get("Audited"), CODE));
+            write(project, "Audited", before.get("Audited"));
+            write(project, "Card", before.get("Card"));
+            assertFalse(run(project, 0).contains(LEFT));
+        }
+    }
+
+    /**
+     * An entity that others extend, in the model or by hand, is open for them and its properties are as they were: of a
+     * proxy "is CardPay" is false. It is nothing the developer can open, so it is not named.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"layered", "ddd"})
+    public void whatOthersExtendHasNoProxy(String architecture) throws Exception {
+        System.setProperty("elasticore.architecture", architecture);
+        System.setProperty("elasticore.language", "kotlin");
+        System.setProperty("elasticore.kotlin.allOpen", "jakarta.persistence.Entity");
+        File project = project(FAMILY, "jpa", "");
+        run(project, 0);
+        File sources = new File(project, "src/main/kotlin");
+        String half = "ddd".equals(architecture) ? "Base" : "";
+        String pay = read(under(sources, "Pay.kt")).replace("\r\n", "\n");
+        assertTrue(pay.contains("\nopen class Pay "), pay);
+        assertTrue(read(under(sources, "Pay" + half + ".kt")).contains("\n    var payId: Long? = null"));
+
+        // With code of theirs in it, which the class below inherits.
+        Map<String, String> before = earlier(project, "Pay", "CardPay");
+        write(project, "Pay", add(before.get("Pay"), CODE));
+        String log = run(project, 0);
+        assertFalse(log.contains(LEFT), log);
+        assertKotlin(project, "Pay", add(before.get("Pay"), CODE));
+        assertKotlin(project, "CardPay" + half, before.get("CardPay" + half));
+        // Where the build does not open it, it has to say so to be extended.
+        System.setProperty("elasticore.kotlin.allOpen", "none");
+        run(project, 0);
+        String written = read(under(sources, "Pay.kt")).replace("\r\n", "\n");
+        assertTrue(written.contains("\nopen class Pay "), written);
+        assertTrue(read(under(sources, "Pay" + half + ".kt")).contains("\n    var payId: Long? = null"));
+
+        // By a class of the developer's, in Kotlin and in Java.
+        Path tag = under(sources, "Tag.kt");
+        String pkg = declaredPackage(read(tag));
+        assertTrue(read(under(sources, "Tag" + half + ".kt")).contains("    open var word"));
+        String[] below = {
+            "Gold.kt|package a.b\n\nimport " + pkg + ".Tag\n\nclass Gold(\n    val since: Int = 0,\n) :\n    Tag()\n",
+            "Gold.java|package a.b;\n\nimport " + pkg + ".*;\n\npublic class Gold\n        extends Tag {}\n",
+        };
+        for (String each : below) {
+            int bar = each.indexOf('|');
+            Path file = tag.resolveSibling(each.substring(0, bar));
+            Files.write(file, each.substring(bar + 1).getBytes(StandardCharsets.UTF_8));
+            log = run(project, 0);
+            assertFalse(log.contains(LEFT), log);
+            assertTrue(read(tag).replace("\r\n", "\n").contains("\nopen class Tag "), read(tag));
+            assertTrue(read(under(sources, "Tag" + half + ".kt")).contains("    var word"), each);
+            Files.delete(file);
+            run(project, 0);
+            assertTrue(read(under(sources, "Tag" + half + ".kt")).contains("    open var word"), each);
+        }
+    }
+
+    private static String declaredPackage(String text) {
+        return RulesGenRunner.declaredPackage(text);
+    }
+
+    private static String add(String text, String member) {
+        String t = text.replace("\r\n", "\n");
+        int close = t.lastIndexOf('}');
+        return t.substring(0, close) + member + t.substring(close);
     }
 
     @Test

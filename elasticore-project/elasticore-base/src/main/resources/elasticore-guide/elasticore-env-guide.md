@@ -923,9 +923,9 @@ config:
   (`@Audited`) and the like stay on the class, with a warning.
 - **Remaining dependencies** (metadata level): the auditing annotations of Spring Data (`@CreatedDate` and so on), publishing of domain events
   (`@DomainEvents`), and the JSON code conversion of an enum (Jackson). The domain package has no `jakarta.persistence` or `org.hibernate`.
-- **Kotlin**: the all-open/no-arg plugins that open classes work by looking at `@Entity`, so in this mode you must register the
-  `@io.elasticore.springboot3.entity.PersistentModel` that is put on domain classes instead (otherwise the classes become
-  final and lazy loading proxies do not work).
+- **Kotlin**: the all-open/no-arg plugins work by looking at `@Entity`, so in this mode they name the
+  `@io.elasticore.springboot3.entity.PersistentModel` that is put on domain classes instead. The generated classes say `open`
+  themselves (from 3.1.0-rc6); the plugins are for properties and constructors of your own in them.
   ```groovy
   allOpen { annotation 'io.elasticore.springboot3.entity.PersistentModel' }
   noArg   { annotation 'io.elasticore.springboot3.entity.PersistentModel' }

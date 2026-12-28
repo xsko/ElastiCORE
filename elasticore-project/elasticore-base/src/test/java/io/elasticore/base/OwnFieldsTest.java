@@ -118,6 +118,8 @@ class OwnFieldsTest {
         may("LabelCatalog.java", 2, MODEL + ": a label has the key of the type that declares the field");
         may("naming/PhysicalNames.java", 1, MODEL);
         may("verify/CascadeToOne.java", 2, MODEL + ": a word nothing reads is said where it is written");
+        may("verify/ClosedEntities.java", 3, "whether the class declares a stored property itself: " + CLASS_FILE);
+        may("verify/CollectionTypes.java", 6, MODEL + ", and DTOs: a type is refused where it is written");
         may("verify/ContextMap.java", 3, MODEL + ", and DTOs");
         may("verify/DefaultChecks.java", 2, MODEL + ", and DTOs: a default is refused where it is written");
         may("verify/EncryptedMethods.java", 1, "the methods of a repository");

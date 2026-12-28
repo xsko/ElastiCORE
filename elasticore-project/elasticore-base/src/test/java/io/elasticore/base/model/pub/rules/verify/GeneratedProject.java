@@ -269,7 +269,7 @@ final class GeneratedProject implements AutoCloseable {
             if (l.startsWith("@")) {
                 if (!l.startsWith("@Schema(")) found.add(l);
             } else if (l.matches("(private .* |var )" + field + "( = .*)?[;:].*")
-                    || l.matches("var " + field + ":.*")) {
+                    || l.matches("(open )?var " + field + ":.*")) {
                 return found;
             } else if (!l.startsWith("/*") && !l.startsWith("*")) {
                 found.clear();

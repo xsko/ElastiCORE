@@ -64,7 +64,8 @@ public class ValueObjectFieldsTest {
 
     /** What a class writes over a field, from the end of the field before it. */
     private static String above(String source, String field) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^\\s*(private \\S+ |var )" + field + "\\b.*$")
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                        "(?m)^\\s*(private \\S+ |(?:open )?var )" + field + "\\b.*$")
                 .matcher(source);
         assertTrue(m.find(), field + "\n" + source);
         int from = Math.max(source.lastIndexOf("private ", m.start()), source.lastIndexOf("var ", m.start()));

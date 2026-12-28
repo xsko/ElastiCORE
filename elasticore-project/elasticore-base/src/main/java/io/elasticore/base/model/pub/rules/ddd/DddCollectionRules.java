@@ -7,6 +7,7 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
+import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinOpen;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -70,18 +71,9 @@ public class DddCollectionRules implements CodeRules {
                 // change it either.
                 //
                 // And "final var ... private set", which is how this language
-                // withholds a setter. The first attempt was "private set"
-                // alone and the compiler refused it: "Private setters are not
-                // allowed for open properties". A JPA entity's properties are
-                // open because the all-open plugin opens them, which is what
-                // lets Hibernate proxy the class - so the ORM's requirement
-                // and the encapsulation looked mutually exclusive.
-                //
-                // They are not: the plugin opens what would otherwise be
-                // final by default and leaves an explicit "final" alone. The
-                // property is sealed and the class stays open, which is what
-                // each of the two actually needed. Hibernate writes the field
-                // rather than the property, so nothing it does is affected.
+                // withholds a setter: a private one is refused on an open
+                // property. Over JPA the property is open, for Hibernate's
+                // proxies (KotlinOpen), and the setter protected.
                 // And read as a view: the getter hands out a list that refuses
                 // add and remove, so a member cannot be put in past the methods
                 // that also give it its owner. Kotlin cannot reach the backing
@@ -89,10 +81,11 @@ public class DddCollectionRules implements CodeRules {
                 // real list through MemberList.backing() instead; Hibernate
                 // reads and writes the field directly and never sees the view.
                 c.field(f)
-                 .type(String.format("MutableList<%s>", f.coreItemType()))
-                 .modifier("final var")
-                 .accessor("    get() = io.elasticore.springboot3.entity.MemberList.view(field)\n    private set")
-                 .comment("Members of this aggregate. Changed one at a time, through this root.");
+                        .type(String.format("MutableList<%s>", f.coreItemType()))
+                        .modifier(KotlinOpen.opensReferences(e) ? "var" : "final var")
+                        .accessor("    get() = io.elasticore.springboot3.entity.MemberList.view(field)")
+                        .accessor(KotlinOpen.opensReferences(e) ? "    protected set" : "    private set")
+                        .comment("Members of this aggregate. Changed one at a time, through this root.");
                 continue;
             }
             if (c.syntax() != Syntax.JAVA) {

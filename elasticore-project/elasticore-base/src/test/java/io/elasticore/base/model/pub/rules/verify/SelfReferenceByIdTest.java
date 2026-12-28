@@ -229,7 +229,7 @@ public class SelfReferenceByIdTest {
         // Read-only on the same column, and written through the id.
         assertTrue(
                 entity.contains("@JoinColumn(name = \"parent_comment_id\" , insertable = false, updatable = false)\n"
-                        + "    final var parent: SfComment? = null"),
+                        + "    open var parent: SfComment? = null"),
                 entity);
         String mapper = found(kotlin, "ForumMapper.kt");
         assertTrue(

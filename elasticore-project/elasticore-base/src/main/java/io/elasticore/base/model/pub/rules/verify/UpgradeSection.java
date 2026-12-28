@@ -464,7 +464,7 @@ final class UpgradeSection {
         for (Map.Entry<String, List<String[]>> en : byEntity.entrySet()) {
             String core = Pattern.quote(en.getKey() + "CoreService");
             Pattern extendsCore = Pattern.compile(
-                    "(?:\\bextends\\s+(?:[\\w.]+\\.)?" + core + "\\b)|(?::\\s*(?:[\\w.]+\\.)?" + core + "\\s*\\()");
+                    "(?:\\bextends\\s+(?:[\\w.]+\\.)?" + core + "\\b)|(?:[:,]\\s*(?:[\\w.]+\\.)?" + core + "\\s*\\()");
             for (Map.Entry<String, String> src : new TreeMap<String, String>(sources).entrySet()) {
                 String text = src.getValue();
                 if (text == null || !extendsCore.matcher(text).find()) continue;

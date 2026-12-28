@@ -59,6 +59,14 @@ public final class BuildSettings {
     /** Where the generator writes why a check failed (RulesGenRunner.PROP_FAILURE_FILE). */
     public static final String FAILURE_FILE = "elasticore.failure.file";
 
+    /**
+     * The annotations whose classes the Kotlin compiler opens (the all-open plugin), KOTLIN_NONE_OPEN where it opens none;
+     * not set where the build does not know: of no concern but to the entities that stay as they were (ClosedEntities).
+     */
+    public static final String KOTLIN_ALL_OPEN = "elasticore.kotlin.allOpen";
+
+    public static final String KOTLIN_NONE_OPEN = "none";
+
     /** Set where the build is quiet (gradle -q, mvn -q): the generator then says warnings and errors only. */
     public static final String QUIET = "elasticore.quiet";
 
@@ -75,6 +83,12 @@ public final class BuildSettings {
     public String language;
     public String output;
     public String springBoot;
+    /**
+     * The annotations the all-open plugin is given: {@code allOpen { annotation(...) }}, or its pluginOptions. Empty
+     * where it is given none, null where that is not known, and in a build without Kotlin.
+     */
+    public List<String> kotlinAllOpen;
+
     public List<String> modules;
     public List<String> rules;
     public List<String> suppress;
@@ -263,6 +277,8 @@ public final class BuildSettings {
         // without the check for a project 2.x generated (RulesGenRunner).
         if (output != null) out.put(keepsTwoX() ? "elasticore.rules.v2" : "elasticore.rules.v3", "true");
         put(out, "elasticore.springBoot", springBoot);
+        if (kotlinAllOpen != null)
+            put(out, KOTLIN_ALL_OPEN, kotlinAllOpen.isEmpty() ? KOTLIN_NONE_OPEN : String.join(",", kotlinAllOpen));
         put(out, "elasticore.publisher.suppress", suppress);
         put(out, "elasticore.publisher.rules.add", rules);
         put(out, "elasticore.ossie.name", ossieName);

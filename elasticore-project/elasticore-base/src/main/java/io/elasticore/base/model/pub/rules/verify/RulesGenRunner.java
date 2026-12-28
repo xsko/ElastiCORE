@@ -18,6 +18,8 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.ControllerBaseRules;
 import io.elasticore.base.model.pub.rules.base.EncryptRules;
 import io.elasticore.base.model.pub.rules.base.JsonViews;
+import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinOpen;
+import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinOwnCode;
 import io.elasticore.base.plugin.BuildSettings;
 import io.elasticore.base.util.BuildDir;
 import io.elasticore.base.util.FileOrder;
@@ -5968,6 +5970,8 @@ public final class RulesGenRunner {
         if ((v3 || kotlin) && !typescript) {
             LanguageWords.methodsOf(spec, kotlin, this::shapes);
         }
+        if (kotlin && !typescript)
+            spec.config(KotlinOpen.CONFIG, closedEntities().get(fullName(entity, model)));
         if ((v3 || kotlin) && !typescript && spec.isAbstractEntity()) checkAbstractEntity(spec, name);
         if ((v3 || kotlin) && !typescript) sayClassLinesNotRead(spec, entity);
         // An @table that starts with the prefix gets it twice, as 2.x named it - right for a 2.x
@@ -6413,6 +6417,126 @@ public final class RulesGenRunner {
         spec.config(io.elasticore.base.model.pub.rules.BehaviorOverrides.CONFIG, String.join(",", names));
     }
 
+    /** How far each of the Kotlin entities is opened, by the full name of its class (KotlinOpen.CONFIG). */
+    private Map<String, String> closedEntities;
+
+    /** Those that stay as they were for what the developer has written (ClosedEntities), named in one note. */
+    private Map<String, String> closedEntities() {
+        if (closedEntities != null) return closedEntities;
+        Map<String, Entity> entities = new java.util.LinkedHashMap<String, Entity>();
+        Map<Entity, String> names = new java.util.IdentityHashMap<Entity, String>();
+        final Map<String, ECoreModel> models = new java.util.HashMap<String, ECoreModel>();
+        for (ECoreModel m : placeOf.keySet()) {
+            if (m.getEntityModels() == null
+                    || RulesConfig.persistenceOfMode(m.getConfig("mode", "jpa")) != RulesConfig.Persistence.JPA)
+                continue;
+            for (int i = 0; i < m.getEntityModels().getItems().size(); i++) {
+                Entity e = m.getEntityModels().getItems().get(i);
+                if (e.getMetaInfo().hasMetaAnnotation("embeddable")) continue;
+                String name = fullName(e, m);
+                entities.put(name, e);
+                models.put(name, m);
+                names.put(e, name);
+            }
+        }
+        Map<String, String> parents = new java.util.HashMap<String, String>();
+        java.util.Set<String> belowTheirs = new java.util.HashSet<String>();
+        for (Map.Entry<String, Entity> en : entities.entrySet()) {
+            String parent = SpecFactory.parentOf(en.getValue(), models.get(en.getKey()));
+            if (parent == null) continue;
+            if (parent.indexOf('.') > 0) belowTheirs.add(en.getKey());
+            else parents.put(en.getKey(), names.get(entityNamed(parent, models.get(en.getKey()))));
+        }
+        ClosedEntities.Files files = new ClosedEntities.Files() {
+            @Override
+            public String onDisk(String entity, String type) {
+                File file = along().onDisk(entityFile(type, models.get(entity)));
+                return file.isFile() ? readLf(file) : null;
+            }
+
+            @Override
+            public String written(String entity, String type) {
+                String key = cacheKey(canonical(entityFile(type, models.get(entity))));
+                return cache == null || key == null ? null : cache.get(key);
+            }
+
+            @Override
+            public boolean untouched(String entity, String type) {
+                HashUtils.Response st = readStatus(along().onDisk(entityFile(type, models.get(entity))));
+                return st != null && st.getStatus() == HashUtils.NO_MODIFIED;
+            }
+        };
+        java.util.Set<String> asked = new java.util.TreeSet<String>(
+                cache == null ? java.util.Collections.<String>emptySet() : cache.closed());
+        ClosedEntities closed = new ClosedEntities(
+                entities, parents, belowTheirs, extendedByHand(models), openedByBuild(), asked, files);
+        if (cache != null) cache.closed(asked);
+        for (String said : closed.notes(cache != null)) notes.add("[elcore3] " + said);
+        closedEntities = closed.config();
+        return closedEntities;
+    }
+
+    private static String fullName(Entity e, ECoreModel model) {
+        return model.getNamespace("entity") + "." + e.getIdentity().getName();
+    }
+
+    /** The entity a name of the model's stands for: its own or, where it has none, the first domain's that has one. */
+    private static Entity entityNamed(String name, ECoreModel model) {
+        Entity own = model.getEntityModels().getItems().findByName(name);
+        io.elasticore.base.ECoreModelContext all = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        if (own != null || all == null) return own;
+        for (String domain : all.getAllDomainNames()) {
+            io.elasticore.base.model.DataModelComponent found =
+                    all.getDomain(domain).getModel().findModelByName(name);
+            if (found != null) return found instanceof Entity ? (Entity) found : null;
+        }
+        return null;
+    }
+
+    private File entityFile(String type, ECoreModel model) {
+        ArtifactTarget out = target(model.getNamespace("entity"), type);
+        return new File(rootOf(out, model) + "/" + out.relativePath());
+    }
+
+    /** The entities that a class of the project's own extends, one that no model names. */
+    private java.util.Set<String> extendedByHand(Map<String, ECoreModel> models) {
+        // The entity's class and its generated half, by their full names.
+        Map<String, String> entityOf = new java.util.HashMap<String, String>();
+        java.util.Set<File> its = new java.util.HashSet<File>();
+        for (Map.Entry<String, ECoreModel> en : models.entrySet()) {
+            for (String full : new String[] {en.getKey(), en.getKey() + "Base"}) {
+                entityOf.put(full, en.getKey());
+                its.add(canonical(entityFile(full.substring(full.lastIndexOf('.') + 1), en.getValue())));
+            }
+        }
+        java.util.Set<String> out = new java.util.TreeSet<String>();
+        for (Map.Entry<File, String> en : projectSources().entrySet()) {
+            String path = en.getKey().getPath().replace('\\', '/');
+            if (its.contains(en.getKey()) || !path.contains("/src/main/")) continue;
+            for (String full : KotlinOwnCode.extendedIn(en.getValue(), path.endsWith(".kt"), entityOf.keySet()))
+                out.add(entityOf.get(full));
+        }
+        return out;
+    }
+
+    /** The annotations whose classes the build opens (the all-open plugin), by their simple names; null where it does not say. */
+    private static java.util.Set<String> openedByBuild() {
+        String said = System.getProperty(BuildSettings.KOTLIN_ALL_OPEN);
+        if (said == null) return null;
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        for (String name : said.split(",", -1)) {
+            if (!name.trim().isEmpty() && !name.trim().equals(BuildSettings.KOTLIN_NONE_OPEN))
+                out.add(name.trim().substring(name.trim().lastIndexOf('.') + 1));
+        }
+        return out;
+    }
+
+    /** The module folder a file of the model's domain is in, whichever domain is written now. */
+    private String rootOf(ArtifactTarget out, ECoreModel model) {
+        String[] place = placeOf.get(model);
+        return place == null || moduleNamed(out) != null ? rootFor(out) : place[1];
+    }
+
     /**
      * The class an entity's regenerated file is written as: its own name, or
      * its base when ddd-behavior splits it and the concrete class - the one
@@ -6653,7 +6777,7 @@ public final class RulesGenRunner {
      */
     private void warnIfBaseNotExtended(ArtifactTarget out, File file, String wouldWrite) {
         String base = out.fileName() + "Base";
-        if (!wouldWrite.contains("extends " + base) && !wouldWrite.contains(": " + base + "()")) return;
+        if (!extendsBase(wouldWrite, out.fileName(), kotlin)) return;
         String existing;
         try {
             existing = new String(java.nio.file.Files.readAllBytes(file.toPath()),
@@ -6661,7 +6785,7 @@ public final class RulesGenRunner {
         } catch (java.io.IOException e) {
             return;
         }
-        if (existing.contains("extends " + base) || existing.contains(": " + base + "()")) return;
+        if (extendsBase(existing, out.fileName(), kotlin)) return;
         String message = String.format(
                 "[elcore3] %s does not extend %s, which is regenerated from the DSL - so a change"
                         + " to the DSL does not reach it. Make it extend %s (Kotlin: ': %s()'), or delete the file to"
@@ -6669,6 +6793,13 @@ public final class RulesGenRunner {
                 out.relativePath(), base, base, base);
         io.elasticore.base.util.ConsoleLog.printWarn(message);
         notes.add(message);
+    }
+
+    /** Whether the class in the file extends its generated base; in a file that is not understood, whether it seems to. */
+    static boolean extendsBase(String source, String cls, boolean kotlin) {
+        ClassHead head = ClassHead.of(source, cls, kotlin);
+        if (head != null) return head.isBelow(cls + "Base");
+        return source.contains("extends " + cls + "Base") || source.contains(": " + cls + "Base(");
     }
 
     private void warnIfClassAnnotationsDrifted(ArtifactTarget out, File file, String wouldWrite) {
@@ -6687,9 +6818,7 @@ public final class RulesGenRunner {
         // here, but the file is the developer's split half and is kept - so
         // the entity's fields stop following the DSL until they decide.
         String base = cls + "Base";
-        boolean ownedSplit = existing.contains("extends " + base) || existing.contains(": " + base + "()");
-        boolean splitNow = wouldWrite.contains("extends " + base) || wouldWrite.contains(": " + base + "()");
-        if (ownedSplit && !splitNow) {
+        if (extendsBase(existing, cls, kotlin) && !extendsBase(wouldWrite, cls, kotlin)) {
             String message = String.format("[elcore3] %s extends %s, but the DSL no longer splits the entity"
                     + " (@editable added, @behavior removed, or the rule set changed)."
                     + " The entity is not regenerated while this file is yours: move its methods elsewhere and delete it"
@@ -6698,8 +6827,20 @@ public final class RulesGenRunner {
             notes.add(message);
             return;
         }
-        java.util.List<String> would = classAnnotationsOf(wouldWrite, cls);
-        java.util.List<String> have = classAnnotationsOf(existing, cls);
+        ClassHead now = ClassHead.of(wouldWrite, cls, kotlin);
+        ClassHead yours = ClassHead.of(existing, cls, kotlin);
+        if (yours == null) {
+            String message = String.format(
+                    "[elcore3] %s: no class %s is read in this file, so its annotations are not"
+                            + " compared with the DSL, which now says:%n    %s",
+                    out.relativePath(), cls, String.join(System.lineSeparator() + "    ", annotationsOf(now)));
+            System.out.println(message);
+            notes.add(message);
+            failIfSoftDeleteMissing(out, existing, wouldWrite);
+            return;
+        }
+        java.util.List<String> would = annotationsOf(now);
+        java.util.List<String> have = annotationsOf(yours);
         // Only the table's annotations are kept in line. One a rule set adds
         // besides - a project's own, like a DDD role marker - is said once
         // missing and never written into the developer's file: comparing it
@@ -6729,13 +6870,13 @@ public final class RulesGenRunner {
         // reordering is not a difference worth rewriting their file for.
         // Compared as sorted lists rather than sets: a repeated line is a
         // difference - an annotation written twice does not compile.
-        java.util.List<String> want = new java.util.ArrayList<String>(expected);
-        java.util.List<String> got = new java.util.ArrayList<String>(managedOnly(have, deletes));
+        java.util.List<String> want = said(now, deletes);
+        java.util.List<String> got = said(yours, deletes);
         java.util.Collections.sort(want);
         java.util.Collections.sort(got);
         if (want.equals(got)) return;
 
-        String synced = withClassAnnotations(existing, wouldWrite, cls, expected);
+        String synced = withClassAnnotations(existing, wouldWrite, cls, expected, kotlin);
         if (synced != null && xmlMapping()) synced = OrmMapping.withoutUnusedPersistenceImports(synced, kotlin);
         // The file keeps the stamp it had. It holds the developer's code, and
         // a stamp taken of it would make the next run read it as the
@@ -6765,10 +6906,12 @@ public final class RulesGenRunner {
     private void failIfSoftDeleteMissing(ArtifactTarget out, String existing, String wouldWrite) {
         if (existing == null || !wouldWrite.contains("SQLDelete(")) return;
         String cls = out.fileName();
-        for (String h : classAnnotationsOf(existing, cls)) {
+        ClassHead yours = ClassHead.of(existing, cls, kotlin);
+        if (yours == null && existing.contains("SQLDelete(")) return;
+        for (String h : annotationsOf(yours)) {
             if (h.contains("SQLDelete(")) return;
         }
-        for (String w : classAnnotationsOf(wouldWrite, cls)) {
+        for (String w : annotationsOf(ClassHead.of(wouldWrite, cls, kotlin))) {
             if (!w.contains("SQLDelete(") || isDslLine(w)) continue;
             io.elasticore.base.model.pub.rules.ModelCheck.fail(String.format(
                     "[elcore3] %s: the class has no %s, which @deleted needs - a delete would remove the row."
@@ -6837,41 +6980,51 @@ public final class RulesGenRunner {
     /**
      * The owned file with the managed class annotations replaced by the ones
      * the DSL now states, the developer's own kept after them, and any import
-     * the new ones need added. Null when the block cannot be read safely - an
-     * annotation spread over several lines - and a warning is given instead.
+     * the new ones need added. Null when the class cannot be read safely -
+     * and a warning is given instead.
      */
-    static String withClassAnnotations(String existing, String wouldWrite, String cls, java.util.List<String> expected) {
-        String[] lines = existing.split("\\r?\\n", -1);
-        int classLine = -1;
+    static String withClassAnnotations(
+            String existing, String wouldWrite, String cls, java.util.List<String> expected, boolean kotlin) {
+        String source = existing.replace("\r\n", "\n");
+        // The ecd line is the writer's to put back, not the content's.
+        if (source.startsWith("//ecd:")) source = source.substring(source.indexOf('\n') + 1);
+        ClassHead head = ClassHead.of(source, cls, kotlin);
+        if (head == null) return null;
+        StringBuilder text = new StringBuilder(source);
+        for (int i = head.annotations.size() - 1; i >= 0; i--) {
+            ClassHead.Annotation a = head.annotations.get(i);
+            // One of a DSL line is not among the expected, and would be taken off and not written again.
+            if (!managed(a.text, String.join("\n", expected).contains("@SQLDelete("))) continue;
+            if (a.grouped) return null;
+            int from = a.at;
+            int to = a.to;
+            while (to < text.length() && " \t".indexOf(text.charAt(to)) >= 0) to++;
+            if (to < text.length() && text.charAt(to) == '\n') {
+                // The rest of its line, or the line whole.
+                while (from > 0 && " \t".indexOf(text.charAt(from - 1)) >= 0) from--;
+                if (from == 0 || text.charAt(from - 1) == '\n') to++;
+            }
+            text.delete(from, to);
+        }
+        StringBuilder above = new StringBuilder();
+        for (String a : expected) above.append(a).append('\n');
+        text.insert(source.lastIndexOf('\n', head.at) + 1, above);
+        return withImports(text.toString(), wouldWrite, expected);
+    }
+
+    /** The file with the imports of the generated one that the annotations written into it name and it does not have. */
+    private static String withImports(String source, String wouldWrite, java.util.List<String> expected) {
+        String[] lines = source.split("\n", -1);
+        java.util.Set<String> have = new java.util.HashSet<String>();
+        int first = -1;
         for (int i = 0; i < lines.length; i++) {
-            String t = lines[i].trim();
-            if (t.contains("class " + cls + " ") || t.contains("class " + cls + ":")) { classLine = i; break; }
+            if (!lines[i].trim().startsWith("import ")) continue;
+            have.add(lines[i].trim());
+            if (first < 0) first = i;
         }
-        if (classLine < 0) return null;
-        // The block above the class: everything up to a blank line, a
-        // statement, or the end of a comment. Each line of it has to be one
-        // whole annotation; a continuation line means an annotation spread
-        // over several, which is left for the developer.
-        int first = classLine;
-        while (first > 0) {
-            String t = lines[first - 1].trim();
-            if (t.isEmpty() || t.endsWith(";") || t.endsWith("*/") || t.startsWith("//") || t.startsWith("*")) break;
-            first--;
-        }
-        java.util.List<String> kept = new java.util.ArrayList<String>();
-        for (int i = first; i < classLine; i++) {
-            String t = lines[i].trim();
-            int open = t.length() - t.replace("(", "").length();
-            int close = t.length() - t.replace(")", "").length();
-            if (!t.startsWith("@") || open != close) return null;
-            if (!managed(t, String.join("\n", expected).contains("@SQLDelete("))) kept.add(lines[i]);
-        }
-        StringBuilder sb = new StringBuilder();
-        java.util.Set<String> haveImports = new java.util.HashSet<String>();
-        for (String l : lines) if (l.trim().startsWith("import ")) haveImports.add(l.trim());
-        java.util.List<String> missing = new java.util.ArrayList<String>();
+        StringBuilder missing = new StringBuilder();
         for (String l : wouldWrite.split("\\r?\\n")) {
-            if (!l.trim().startsWith("import ") || haveImports.contains(l.trim())) continue;
+            if (!l.trim().startsWith("import ") || have.contains(l.trim())) continue;
             // Only what the annotations written here name: the file would
             // otherwise gain imports for things it does not use.
             String imported = l.trim().replaceAll(";$", "");
@@ -6880,54 +7033,36 @@ public final class RulesGenRunner {
             for (String e : expected) {
                 if (e.contains("@" + simple) || e.contains(simple + "(") || e.contains(simple + ".")) used = true;
             }
-            if (used) missing.add(l.trim());
+            if (used) missing.append(l.trim()).append('\n');
         }
         // New imports join the existing ones - before the first - or, where
         // there are none, follow the package line.
-        int firstImport = -1;
+        StringBuilder out = new StringBuilder();
         for (int i = 0; i < lines.length; i++) {
-            if (lines[i].trim().startsWith("import ")) { firstImport = i; break; }
-        }
-        boolean importsAdded = missing.isEmpty();
-        for (int i = 0; i < lines.length; i++) {
-            // The ecd line is the writer's to put back, not the content's.
-            if (i == 0 && lines[i].startsWith("//ecd:")) continue;
-            if (!importsAdded && i == firstImport) {
-                for (String m : missing) sb.append(m).append('\n');
-                importsAdded = true;
-            }
-            if (i == first) {
-                for (String a : expected) sb.append(a).append('\n');
-                for (String k : kept) sb.append(k).append('\n');
-            }
-            if (i >= first && i < classLine) continue;
-            sb.append(lines[i]);
-            if (i < lines.length - 1) sb.append('\n');
-            if (!importsAdded && firstImport < 0 && lines[i].trim().startsWith("package ")) {
-                sb.append('\n');
-                for (String m : missing) sb.append(m).append('\n');
-                importsAdded = true;
+            if (i == first) out.append(missing);
+            out.append(lines[i]);
+            if (i < lines.length - 1) out.append('\n');
+            if (first < 0 && missing.length() > 0 && lines[i].trim().startsWith("package ")) {
+                out.append('\n').append(missing);
+                missing.setLength(0);
             }
         }
-        return sb.toString();
+        return out.toString();
     }
 
-    /** The annotation lines directly above a class declaration, trimmed. */
-    static java.util.List<String> classAnnotationsOf(String source, String className) {
-        java.util.List<String> found = new java.util.ArrayList<String>();
-        for (String line : source.split("\\r?\\n")) {
-            String t = line.trim();
-            if (t.startsWith("@")) {
-                found.add(t);
-            } else if (t.contains("class " + className + " ") || t.contains("class " + className + ":")) {
-                return found;
-            } else if (!t.isEmpty() && !found.isEmpty() && !t.startsWith("//")) {
-                found.clear();
-            } else if (t.startsWith("/*") || t.startsWith("*")) {
-                found.clear();
-            }
-        }
-        return java.util.Collections.emptyList();
+    /** The annotations of a class as they are written; none of one that was not read. */
+    private static java.util.List<String> annotationsOf(ClassHead head) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        if (head != null) for (ClassHead.Annotation a : head.annotations) out.add(a.text);
+        return out;
+    }
+
+    /** What those of them say that the generator keeps in line, however they are written. */
+    private static java.util.List<String> said(ClassHead head, boolean writesDelete) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        if (head == null) return out;
+        for (ClassHead.Annotation a : head.annotations) if (managed(a.text, writesDelete)) out.add(a.says);
+        return out;
     }
 
     /**
@@ -7289,12 +7424,8 @@ public final class RulesGenRunner {
     }
 
     private void warnIfConstructorDrifted(ArtifactTarget out, File file, String wouldWrite) {
-        java.util.List<String> expected = new java.util.ArrayList<String>();
-        for (String line : wouldWrite.split("\\r?\\n")) {
-            String args = superArguments(line);
-            if (args != null) expected.add(args);
-        }
-        if (expected.isEmpty()) return;
+        ClassHead now = ClassHead.of(wouldWrite, out.fileName(), kotlin);
+        if (now == null || now.handed.isEmpty()) return;
 
         String existing;
         try {
@@ -7303,31 +7434,24 @@ public final class RulesGenRunner {
         } catch (java.io.IOException e) {
             return;
         }
-        java.util.Set<String> have = new java.util.HashSet<String>();
-        for (String line : existing.split("\\r?\\n")) {
-            String args = superArguments(line);
-            if (args != null) have.add(args);
-        }
+        ClassHead yours = ClassHead.of(existing, out.fileName(), kotlin);
         // A file that calls no core-service constructor at all is not one this can judge.
-        if (have.isEmpty()) return;
+        if (yours == null || yours.handed.isEmpty()) return;
 
-        boolean drifted = false;
-        for (String args : expected) {
-            if (!have.contains(args)) drifted = true;
-        }
-        if (drifted && untouchedApartFromWiring(existing, wouldWrite, out.fileName())) {
+        boolean drifted = !yours.handed.containsAll(now.handed);
+        if (drifted && untouchedApartFromWiring(existing, wouldWrite, out.fileName(), kotlin)) {
             // Nothing in it is the developer's yet - the first run that wrote
             // it failed or ran in another mode - so the file is simply written
             // again, still generate-once, rather than left for a hand fix.
             if (rewriteOwned(file, wouldWrite)) {
                 String msg = out.relativePath() + ": constructor was out of date and the file was never edited"
-                        + " - written again with (" + expected.get(0) + ")";
+                        + " - written again with (" + now.handed.get(0) + ")";
                 System.out.println("[elcore3] " + msg);
             }
             return;
         }
-        for (String args : expected) {
-            if (have.contains(args)) continue;
+        for (String args : now.handed) {
+            if (yours.handed.contains(args)) continue;
             String msg = out.relativePath() + ": constructor out of date with its core service - "
                     + "the generator now calls it with (" + args + "); update this file by hand "
                     + "(it is yours, so it is not rewritten). See the rule guide, repository ports.";
@@ -7341,9 +7465,9 @@ public final class RulesGenRunner {
      * generator would write now, its constructor wiring and imports aside:
      * the code lines outside the constructor are the same.
      */
-    static boolean untouchedApartFromWiring(String existing, String wouldWrite, String className) {
-        java.util.List<String> mine = codeOutsideConstructor(existing, className);
-        return mine != null && mine.equals(codeOutsideConstructor(wouldWrite, className));
+    static boolean untouchedApartFromWiring(String existing, String wouldWrite, String className, boolean kotlin) {
+        String mine = outsideWiring(existing, className, kotlin);
+        return mine != null && mine.equals(outsideWiring(wouldWrite, className, kotlin));
     }
 
     /**
@@ -7356,68 +7480,27 @@ public final class RulesGenRunner {
             java.util.Arrays.asList("helper", "repository", "query", "entityManager"));
 
     /**
-     * The file's lines with only the constructor's wiring taken out - its
-     * signature and its super(...) call, or Kotlin's constructor header -
-     * and null when that wiring names anything but the generator's own
-     * parameters. Everything else, comments and the constructor's own body
+     * The file with only the constructor's wiring taken out - what it takes
+     * and what it hands to that of the core service - and null when that
+     * wiring names anything but the generator's own parameters. Everything
+     * else but the imports, comments and what else the class extends
      * included, has to match for the file to count as untouched.
      */
-    private static java.util.List<String> codeOutsideConstructor(String source, String className) {
-        java.util.List<String> out = new java.util.ArrayList<String>();
-        String[] lines = source.split("\\r?\\n");
-        boolean inKotlinHeader = false;
-        StringBuilder header = new StringBuilder();
-        for (String line : lines) {
+    private static String outsideWiring(String source, String className, boolean kotlin) {
+        ClassHead head = ClassHead.of(source, className, kotlin);
+        if (head == null || !WIRING_PARAMETERS.containsAll(head.parameters)) return null;
+        StringBuilder text = new StringBuilder(source);
+        for (int i = head.wiring.size() - 1; i >= 0; i--) {
+            int[] place = head.wiring.get(i);
+            text.delete(place[0], place[1]);
+        }
+        StringBuilder out = new StringBuilder();
+        for (String line : text.toString().split("\\r?\\n", -1)) {
             String t = line.trim();
-            if (t.startsWith("//ecd:")) continue;
-            if (inKotlinHeader) {
-                header.append(t).append(' ');
-                if (t.startsWith(")")) {
-                    inKotlinHeader = false;
-                    if (!onlyWiring(header.toString())) return null;
-                }
-                continue;
-            }
-            if (t.startsWith("public " + className + "(")) {
-                if (!onlyWiring(t)) return null;
-                continue;
-            }
-            if (t.startsWith("super(")) continue;
-            if (t.contains("class " + className + "(")) {
-                header.setLength(0);
-                header.append(t).append(' ');
-                inKotlinHeader = !t.contains(") :") && !t.endsWith(") {");
-                if (!inKotlinHeader && !onlyWiring(t)) return null;
-                continue;
-            }
-            if (t.isEmpty() || t.startsWith("import ")) continue;
-            out.add(t.replaceAll("\\s+", " "));
+            if (t.startsWith("//ecd:") || t.isEmpty() || t.startsWith("import ")) continue;
+            out.append(t.replaceAll("\\s+", " ")).append('\n');
         }
-        return out;
-    }
-
-    /** Whether a constructor's parameter list names only the generator's wiring. */
-    private static boolean onlyWiring(String signature) {
-        int open = signature.indexOf('(');
-        int close = signature.indexOf(')', open + 1);
-        if (open < 0) return false;
-        String params = close < 0 ? signature.substring(open + 1) : signature.substring(open + 1, close);
-        for (String p : params.split(",")) {
-            String t = p.trim();
-            if (t.isEmpty()) continue;
-            // Java "Type name", Kotlin "name: Type" (maybe "private val name: Type")
-            String name;
-            int colon = t.indexOf(':');
-            if (colon >= 0) {
-                String[] words = t.substring(0, colon).trim().split("\\s+");
-                name = words[words.length - 1];
-            } else {
-                String[] words = t.split("\\s+");
-                name = words[words.length - 1];
-            }
-            if (!WIRING_PARAMETERS.contains(name)) return false;
-        }
-        return true;
+        return out.toString();
     }
 
     /**
@@ -7487,31 +7570,6 @@ public final class RulesGenRunner {
                 try { w.close(); } catch (IOException ignore) { }
             }
         }
-    }
-
-    /**
-     * The arguments a line hands to the core service's constructor - Java's
-     * super(...) or Kotlin's ") : XCoreService(...)" - with the spacing and
-     * whatever follows (an implements list, a brace) taken away, so a
-     * reformatted or extended line still compares by what it passes.
-     */
-    static String superArguments(String line) {
-        String t = line.trim();
-        int start;
-        if (t.startsWith("super(")) {
-            start = "super(".length();
-        } else if (t.startsWith(") : ") && t.contains("CoreService(")) {
-            start = t.indexOf("CoreService(") + "CoreService(".length();
-        } else {
-            return null;
-        }
-        int depth = 1;
-        for (int i = start; i < t.length(); i++) {
-            char ch = t.charAt(i);
-            if (ch == '(') depth++;
-            else if (ch == ')' && --depth == 0) return t.substring(start, i).replaceAll("\\s+", "");
-        }
-        return null;
     }
 
     // ---- mapping: xml ------------------------------------------------------
@@ -9702,7 +9760,8 @@ public final class RulesGenRunner {
 
     /** An advice that handles exceptions by extending Spring MVC's base class, Java or Kotlin. */
     private static final java.util.regex.Pattern EXCEPTION_HANDLER_BASE =
-            java.util.regex.Pattern.compile("(?:\\bextends|:)\\s*(?:[\\w.]+\\.)?ResponseEntityExceptionHandler\\b");
+            java.util.regex.Pattern.compile("(?:\\bextends|:)\\s*(?:[\\w.]+\\.)?ResponseEntityExceptionHandler\\b"
+                    + "|,\\s*(?:[\\w.]+\\.)?ResponseEntityExceptionHandler\\s*\\(");
 
     private static final java.util.regex.Pattern QUOTED_NAME = java.util.regex.Pattern.compile("\"([\\w.]+)\"");
     private static final java.util.regex.Pattern CLASS_NAME =
@@ -9838,7 +9897,7 @@ public final class RulesGenRunner {
         }
         java.util.regex.Matcher m = ORDER.matcher(head);
         String order = null;
-        while (m.find()) order = m.group(1).replace(" ", "");
+        while (m.find()) order = m.group(1).replaceAll("\\s", "");
         if (order == null) return LAST;
         if (order.endsWith("LOWEST_PRECEDENCE")
                 || order.endsWith(String.valueOf(Integer.MAX_VALUE))
@@ -10027,7 +10086,7 @@ public final class RulesGenRunner {
         if (!sibling.isFile()) return false;
         try {
             String s = new String(java.nio.file.Files.readAllBytes(sibling.toPath()), StandardCharsets.UTF_8);
-            return s.contains("extends " + cls) || s.contains(": " + cls + "(");
+            return extendsBase(s, cls.substring(0, cls.length() - 4), name.endsWith(".kt"));
         } catch (IOException e) {
             return true;
         }
@@ -10503,7 +10562,16 @@ public final class RulesGenRunner {
         asOnDisk = renamed(key, asOnDisk);
         // Renamed on disk by this run: the file is written, and the run says so.
         boolean renamedHere = !disk.equals(asRead) || (asOnDisk != null && !asOnDisk.equals(asOnDiskRead));
-        boolean rewrite = stamped || renamedHere || !at.equals(file);
+        // The same for the word open of a Kotlin entity (KotlinOpen), which every member of one takes, or gives back.
+        boolean opened = false;
+        if ("kt".equals(out.extension())) {
+            String yours = KotlinOpen.asGenerated(disk, base, generated, out.fileName());
+            opened = !yours.equals(disk);
+            if (asOnDisk != null) asOnDisk = KotlinOpen.asGenerated(asOnDisk, base, generated, out.fileName());
+            base = KotlinOpen.asGenerated(base, base, generated, out.fileName());
+            disk = yours;
+        }
+        boolean rewrite = stamped || renamedHere || opened || !at.equals(file);
         mergedKeys.add(key);
         if (disk.equals(base)) {
             // Nor did the DSL change it: the file as it was, its blocks where they stand.
@@ -10526,7 +10594,7 @@ public final class RulesGenRunner {
             notes.add("[elcore3] " + key + " still has conflict marks (<<<<<<< yours) - resolve them first");
             return true;
         }
-        if (disk.equals(generated) || base.equals(generated)) {
+        if (disk.equals(generated) || (base.equals(generated) && !opened)) {
             if (rewrite && !writeLf(label, file, asOnDisk != null ? asOnDisk : disk)) return true;
             cache.put(key, generated);
             if (renamedHere) {

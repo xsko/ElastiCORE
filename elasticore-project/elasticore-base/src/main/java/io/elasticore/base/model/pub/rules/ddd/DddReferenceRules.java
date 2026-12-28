@@ -9,6 +9,7 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.Syntax;
 import io.elasticore.base.model.pub.rules.ValueReference;
 import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinOpen;
 
 import static io.elasticore.base.model.pub.rules.Ctx.ctx;
 
@@ -212,7 +213,9 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     /** No setter: nothing writes the object, only its id. */
     private void readOnly(SourceCode c, EntitySpec e, FieldSpec f) {
         if (c.syntax() == Syntax.KOTLIN) {
-            c.field(f).modifier("final var").accessor("    private set");
+            // Of a class with a final getter Hibernate makes no proxy, and an open property has no private setter.
+            boolean open = KotlinOpen.opensReferences(c.getEntity());
+            c.field(f).modifier(open ? "var" : "final var").accessor(open ? "    protected set" : "    private set");
         } else if (c.syntax() == Syntax.JAVA) {
             c.addImport("lombok.AccessLevel");
             c.field(f).ensure(withheldSetter(e));

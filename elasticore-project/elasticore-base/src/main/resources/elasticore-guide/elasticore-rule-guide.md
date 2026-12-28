@@ -142,23 +142,60 @@ In that language nullability is part of the signature, so if they do not match i
 | `ddd-repository-port` / `-adapter` | O | O | - | The browser has no repository |
 | `hex-usecase` | O | O | - | Skeletons exist for both languages |
 
-> **How to seal a setter in Kotlin.** With `private set` alone the compiler
-> refuses - *"Private setters are not allowed for open properties"*. Entity
-> properties are `open` because of the all-open plugin, and without it Hibernate cannot create
-> a proxy. For a while this was recorded as **the ORM's requirement and encapsulation excluding
-> each other**.
->
-> They do not exclude each other. The plugin **only opens what is final by default; an explicit `final`
-> is left alone.** So the generated code looks like this:
+> **`open` in Kotlin entities (JPA).** An entity's class, its properties and its functions say `open` in the generated code
+> (from 3.1.0-rc6), so the build needs no all-open plugin for them. Hibernate reads a lazy reference through a class it makes
+> below the entity's. Of a class with one final getter it makes none, says `HHH000305` in the log at the start, and reads
+> each reference to it at once, a statement for each.
 >
 > ```kotlin
-> final var items: MutableList<OrderItem>? = null
->     private set
+> open var items: MutableList<OrderItem>? = null
+>     get() = io.elasticore.springboot3.entity.MemberList.view(field)
+>     protected set
 > ```
 >
-> The property is sealed and the class stays open - each side really needed
-> exactly that. Hibernate writes to the field, not the property, so it is
-> not affected.
+> An open property takes no `private set`, so the setters are protected and your class below the base can assign what they
+> guard. What it has to keep true:
+> - A reference (`card`) is there to read, and its key (`cardId`) is what is stored. Write the key. An assigned `card` is not
+>   stored, and after a new `cardId` the property `card` is the old row until the row is read again.
+> - A list changes by `addOrderItem`, `removeOrderItem` and `replaceItems`, which also give a member its root. Do not assign it:
+>   on a stored root the save fails (`A collection with orphan deletion was no longer referenced by the owning entity
+>   instance`), and on a new one the members are stored without their root.
+>
+> **Your own code in an entity class.** The build opens what it writes whole. A class with code of yours in it, or in a class it extends,
+> stays as 3.1.0-rc5 wrote it, with its base: a reference to it is read at once, which is more statements and the same answers. A
+> note names them in each build; `-Pstrict` does not count it. To have a reference to one read on first use, write `open class Card`, and `open` before the
+> members you wrote in it. The build does not check your code then, so look for these first, which answer otherwise behind a proxy:
+>
+> | Your code | An example | What becomes of it |
+> |---|---|---|
+> | A property that keeps a value and is not `open` | `var mood = "none"`, set by a `@PostLoad` | The reference has one of its own: `"none"` |
+> | A private member read of another object | `fun same(o: Card) = o.mark == mark` | `o` may be a reference, whose `mark` is empty |
+> | An `init` or a first value that names a member | `open var face = mood.take(2)` | A `NullPointerException`, wherever a row that refers to the card is read |
+> | A default value that reads a private member or asks the class | `fun told(by: String = mark) = by` | It is worked out on the reference |
+> | A superclass or an interface of yours with one of these | `fun kind(k: String = javaClass.name) = k` | As in the class itself |
+> | A comparison of classes, also in a function outside that is handed the entity | `javaClass != other?.javaClass` | `row == card` is false, and so is `card == card`. Ask `other is Card` and compare the key |
+> | `this`, compared or given out | `fun self() = this` | It is the row: `card.self() === card` is false. An `equals` as above makes the two equal |
+> | `isInitialized`, asked in a function that is not `open` | `fun ready() = ::mood.isInitialized` | It asks the reference: `false` |
+> | `andEventsFrom` of `AbstractAggregateRoot`, in a function that is not `open` | `fun take(o: Card) { andEventsFrom(o) }` | The reference keeps the events, and its row has none |
+> | A class of yours that extends the entity | `card is GoldCard` | `false`; the build keeps the entity as it was where it finds the class in the project |
+>
+> - The word counts once a build from 3.1.0-rc6 on has named the class. Of a class that said `open` before, take it off, build once and
+>   write it again.
+> - With `elasticore.merge=false` the word is not read, and no class with code of yours is opened.
+> - A class the build wrote whole says `open`, and keeps it when you write in it later. A second note names it then: the table holds for it.
+> - Where the all-open plugin opens `jakarta.persistence.Entity` the members need no word, the class does. There an `@abstract`
+>   entity above a class of yours stays as it was too. A class that the plugin opened whole before (in layered, and in ddd one without
+>   a reference or a list) had its proxy then, has it now, and is not named: what the table says was true of it already.
+> - An entity with rows that others extend keeps its properties as they were, with code of yours or without: `pay is CardPay` is false
+>   of a proxy.
+>
+> The generated entities have no `equals`, `hashCode` or `toString`: two are equal where they are one object, and in one transaction a
+> reference and the row found by its key are one. After it they are not. Printing a reference (`"$card"`) reads its row: a
+> statement in the transaction, a `LazyInitializationException` after it. Its key (`card.cardId`) is there without. The keys, value
+> objects and events that do have `equals` hold values and no entity.
+>
+> Over MyBatis and MongoDB the entities are as they were (`final var ... private set`), and with `mode: mongo` the build opens the
+> documents.
 
 An item marked X here is not silently dropped. A language-specific rule names the language it uses
 (`requireSyntax`), and if it is selected for another language it stops on the spot.

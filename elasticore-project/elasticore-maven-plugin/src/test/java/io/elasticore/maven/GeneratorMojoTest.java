@@ -20,8 +20,10 @@ import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
 import org.apache.maven.model.Profile;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -263,6 +265,53 @@ class GeneratorMojoTest {
     private static void hold(MavenProject project) {
         project.getModel().getBuild().addPlugin(plugin("io.elasticore", "elasticore-maven-plugin", "1"));
         project.getModel().getBuild().flushPluginMap();
+    }
+
+    @Test
+    @DisplayName("the generator is told whose classes kotlin-maven-plugin opens, in any project that has it")
+    void theAllOpenPlugin() throws Exception {
+        MavenProject project = project("kotlin", null);
+        project.getModel().setBuild(new Build());
+        assertNull(ElasticoreMojo.kotlinAllOpen(List.of(project)));
+
+        Plugin kotlin = plugin("org.jetbrains.kotlin", "kotlin-maven-plugin", "1.9.24");
+        project.getModel().getBuild().addPlugin(kotlin);
+        project.getModel().getBuild().flushPluginMap();
+        assertEquals(List.of(), ElasticoreMojo.kotlinAllOpen(List.of(project)));
+        kotlin.setConfiguration(
+                options("no-arg:annotation=jakarta.persistence.Entity", "all-open:annotation=a.Service"));
+        assertEquals(List.of("a.Service"), ElasticoreMojo.kotlinAllOpen(List.of(project)));
+        kotlin.setConfiguration(
+                options("all-open:annotation=a.Service", "all-open:annotation=jakarta.persistence.Entity"));
+        assertEquals(
+                List.of("a.Service", "jakarta.persistence.Entity"), ElasticoreMojo.kotlinAllOpen(List.of(project)));
+
+        kotlin.setConfiguration(null);
+        PluginExecution execution = new PluginExecution();
+        execution.setConfiguration(options("all-open:annotation=com.acme.runtime.entity.PersistentModel"));
+        kotlin.addExecution(execution);
+        List<String> persistent = List.of("com.acme.runtime.entity.PersistentModel");
+        assertEquals(persistent, ElasticoreMojo.kotlinAllOpen(List.of(project)));
+
+        // One that another project does not open is opened all the same.
+        MavenProject other = project("kotlin", null);
+        other.getModel().setBuild(new Build());
+        assertEquals(persistent, ElasticoreMojo.kotlinAllOpen(List.of(project, other)));
+        other.getModel().getBuild().addPlugin(plugin("org.jetbrains.kotlin", "kotlin-maven-plugin", "1.9.24"));
+        other.getModel().getBuild().flushPluginMap();
+        assertEquals(persistent, ElasticoreMojo.kotlinAllOpen(List.of(project, other)));
+    }
+
+    private static Xpp3Dom options(String... options) {
+        Xpp3Dom configuration = new Xpp3Dom("configuration");
+        Xpp3Dom all = new Xpp3Dom("pluginOptions");
+        configuration.addChild(all);
+        for (String each : options) {
+            Xpp3Dom option = new Xpp3Dom("option");
+            option.setValue(each);
+            all.addChild(option);
+        }
+        return configuration;
     }
 
     private static Plugin plugin(String group, String artifact, String version) {

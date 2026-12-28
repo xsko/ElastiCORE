@@ -84,9 +84,11 @@ final class PagedSearches {
         List<String> receivers = new ArrayList<String>();
         if (!variables.isEmpty()) receivers.add("\\b(?:" + String.join("|", variables) + ")\\s*(?:\\.|::)\\s*");
         // The service itself and the class that extends it call it on themselves, or override it. In Kotlin the
-        // superclass is the one constructed: ": ShelfCoreService(helper)", not a property of that type.
+        // superclass is the one constructed: ": ShelfCoreService(helper)", not a property of that type,
+        // and may stand after an interface.
         if (itself
-                || Pattern.compile("\\bextends\\s+" + coreService + "\\b|:\\s*" + coreService + "\\s*\\(")
+                || Pattern.compile("(?:\\bextends\\s+(?:[\\w.]+\\.)?" + coreService + "\\b)|(?:[:,]\\s*(?:[\\w.]+\\.)?"
+                                + coreService + "\\s*\\()")
                         .matcher(code)
                         .find()) {
             receivers.add(ON_ITSELF);

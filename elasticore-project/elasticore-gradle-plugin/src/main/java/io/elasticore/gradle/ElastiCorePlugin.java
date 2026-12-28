@@ -368,6 +368,7 @@ public class ElastiCorePlugin implements Plugin<Project> {
     private void ruleEngineArguments(JavaExec task, Project project, ElastiCoreExtension extension) {
         BuildSettings settings = settings(extension);
         settings.springBoot = springBootOf(project, extension);
+        settings.kotlinAllOpen = kotlinAllOpen(project);
         settings.ruleEngineProperties(project.getProjectDir(), modulesOf(project, extension), commandLine(project))
                 .forEach(task::systemProperty);
         // The dictionary is an input as the blueprint's files are: a continuous build writes the names again when a
@@ -384,6 +385,7 @@ public class ElastiCorePlugin implements Plugin<Project> {
     private void arguments(JavaExec task, Project project, ElastiCoreExtension extension) {
         BuildSettings settings = settings(extension);
         settings.springBoot = springBootOf(project, extension);
+        settings.kotlinAllOpen = kotlinAllOpen(project);
         settings.generatorProperties(project.getProjectDir(), modulesOf(project, extension), commandLine(project))
                 .forEach(task::systemProperty);
     }
@@ -723,6 +725,37 @@ public class ElastiCorePlugin implements Plugin<Project> {
                 return java.util.Collections.emptyList();
             })));
         }
+    }
+
+    /**
+     * The annotations whose classes the Kotlin compiler opens in a Kotlin project of the build, whichever holds the
+     * entities: {@code allOpen { annotation(...) }} of the all-open plugin. The plugin is the build's own, so its
+     * extension is asked by name. Null where it is not known - a project not read yet, an extension made another way -
+     * and where no project has Kotlin.
+     */
+    static java.util.List<String> kotlinAllOpen(Project project) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        boolean kotlin = false;
+        for (Project p : project.getRootProject().getAllprojects()) {
+            if (!p.equals(project) && !p.getState().getExecuted()) return null;
+            Object allOpen = p.getExtensions().findByName("allOpen");
+            kotlin |= allOpen != null || p.getExtensions().findByName("kotlin") != null;
+            if (allOpen == null) continue;
+            boolean read = false;
+            for (java.lang.reflect.Method m : allOpen.getClass().getMethods()) {
+                if (!m.getName().startsWith("getMyAnnotations") || m.getParameterCount() != 0) continue;
+                try {
+                    if (m.invoke(allOpen) instanceof Iterable<?> each) {
+                        each.forEach(n -> out.add(String.valueOf(n)));
+                        read = true;
+                    }
+                } catch (ReflectiveOperationException e) {
+                    project.getLogger().debug("[elasticore] allOpen of {} was not read", p.getPath(), e);
+                }
+            }
+            if (!read) return null;
+        }
+        return kotlin ? new java.util.ArrayList<>(out) : null;
     }
 
     /**

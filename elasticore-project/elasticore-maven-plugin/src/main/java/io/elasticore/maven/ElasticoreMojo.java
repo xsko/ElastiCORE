@@ -79,6 +79,7 @@ abstract class ElasticoreMojo extends AbstractMojo {
         settings.language = language;
         settings.output = output;
         settings.springBoot = springBoot != null ? springBoot : springBootOf(projects());
+        settings.kotlinAllOpen = kotlinAllOpen(projects());
         settings.modules = modules;
         settings.rules = rules;
         settings.suppress = suppress;
@@ -152,6 +153,28 @@ abstract class ElasticoreMojo extends AbstractMojo {
         all.addAll(session.getAllProjects());
         return all;
     }
+
+    /**
+     * The annotations whose classes kotlin-maven-plugin opens in a project that has it, whichever holds the entities:
+     * all-open:annotation=... among its pluginOptions. Null where no project has it.
+     */
+    static List<String> kotlinAllOpen(List<MavenProject> projects) {
+        java.util.Set<String> out = null;
+        for (MavenProject each : projects) {
+            org.apache.maven.model.Plugin kotlin = each.getPlugin("org.jetbrains.kotlin:kotlin-maven-plugin");
+            if (kotlin == null) continue;
+            StringBuilder options = new StringBuilder(String.valueOf(kotlin.getConfiguration()));
+            for (org.apache.maven.model.PluginExecution execution : kotlin.getExecutions())
+                options.append('\n').append(execution.getConfiguration());
+            if (out == null) out = new java.util.LinkedHashSet<>();
+            for (String option : options.toString().split("[<>\\n]", -1)) {
+                if (option.trim().startsWith(ALL_OPEN)) out.add(option.trim().substring(ALL_OPEN.length()));
+            }
+        }
+        return out == null ? null : new ArrayList<>(out);
+    }
+
+    private static final String ALL_OPEN = "all-open:annotation=";
 
     /**
      * The Spring Boot version the generated code is compiled against: the one the projects manage - by

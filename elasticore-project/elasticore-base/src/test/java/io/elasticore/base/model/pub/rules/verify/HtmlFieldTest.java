@@ -225,7 +225,7 @@ public class HtmlFieldTest {
         assertTrue(
                 entity.contains(String.join(
                         "\n",
-                        "    fun cleanContent(clean: (String) -> String?, plain: (String) -> String?) {",
+                        "    open fun cleanContent(clean: (String) -> String?, plain: (String) -> String?) {",
                         "        val html = this.content?.let(clean)",
                         "        this.content = html",
                         "        this.contentText = html?.let(plain)",
@@ -233,7 +233,7 @@ public class HtmlFieldTest {
                 entity);
         assertTrue(entity.contains("fun cleanSummary(clean: (String) -> String?) {"), entity);
         assertTrue(
-                entity.contains("    fun cleanHtml() {\n"
+                entity.contains("    open fun cleanHtml() {\n"
                         + "        this.cleanContent({ io.elasticore.springboot3.html.Html.clean(it, org.jsoup.safety.Safelist.basic()) },"
                         + " { io.elasticore.springboot3.html.Html.plain(it) })\n"
                         + "        this.cleanSummary { io.elasticore.springboot3.html.Html.clean(it, org.jsoup.safety.Safelist.relaxed()) }\n"

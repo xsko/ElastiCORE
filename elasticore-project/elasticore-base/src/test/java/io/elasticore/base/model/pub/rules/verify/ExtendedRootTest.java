@@ -113,7 +113,9 @@ public class ExtendedRootTest {
                     assertFalse(
                             written.contains("to.lift = ") || written.contains("to.note = "), mode + "\n" + written);
                 }
-                has(p.file("AloneBase"), "    fun creation(): Creation = Creation()", mode);
+                // What a JPA entity has is open for the proxy of a lazy reference.
+                String open = "jpa".equals(mode) ? "    open fun " : "    fun ";
+                has(p.file("AloneBase"), open + "creation(): Creation = Creation()", mode);
                 has(p.file("AloneBase"), "    inner class Creation internal constructor() {", mode);
             }
         }

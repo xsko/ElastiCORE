@@ -1,7 +1,5 @@
 package io.elasticore.base.model.pub.rules.verify;
 
-import com.github.javaparser.ParserConfiguration;
-import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.ImportDeclaration;
 import com.github.javaparser.ast.body.BodyDeclaration;
@@ -11,6 +9,7 @@ import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AnnotationExpr;
+import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinSource;
 import io.elasticore.base.model.pub.rules.schema.Column;
 import io.elasticore.base.model.pub.rules.schema.ColumnType;
 import io.elasticore.base.model.pub.rules.schema.EnumKeyCodes;
@@ -46,8 +45,9 @@ import java.util.regex.Pattern;
  * Validation says (@Size, @NotNull), as Hibernate applies it to its DDL.
  * Envers' audit tables (@Audited) and its revision table are written too.
  *
- * <p>Java is read with JavaParser; Kotlin line by line, for the forms the
- * generator writes. What cannot be mapped is said in {@link #warnings()}.
+ * <p>Java is read with JavaParser (JavaSource) and Kotlin by its declarations
+ * (KotlinSource), however the developer writes a class. What cannot be mapped
+ * is said in {@link #warnings()}.
  */
 public final class JpaSchemaReader {
 
@@ -143,6 +143,9 @@ public final class JpaSchemaReader {
         String pkg;
         Map<String, String> imports = new HashMap<String, String>();
         String superName;
+        /** The others a Kotlin class names, where the superclass is not told from an interface: its constructor is not called there. */
+        List<String> mayExtend = new ArrayList<String>();
+
         String kind;
         boolean isAbstract;
         boolean kotlin;
@@ -193,9 +196,6 @@ public final class JpaSchemaReader {
 
     /** Reads every .java and .kt under the given source roots. */
     public JpaSchemaReader read(List<File> roots) {
-        // Whatever Java there is, unchecked: with JAVA_17 the parser takes sealed and permits for words no field may be
-        // called by, and the table of an entity that has one was missing.
-        StaticJavaParser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.RAW);
         this.roots.addAll(roots);
         for (File root : roots) {
             if (root == null || !root.isDirectory()) continue;
@@ -446,7 +446,7 @@ public final class JpaSchemaReader {
     }
 
     private void readJava(String text, File file) {
-        CompilationUnit cu = StaticJavaParser.parse(text);
+        CompilationUnit cu = JavaSource.parse(text);
         String pkg = cu.getPackageDeclaration().map(p -> p.getNameAsString()).orElse("");
         Map<String, String> imports = new HashMap<String, String>();
         for (ImportDeclaration i : cu.getImports()) {
@@ -512,8 +512,102 @@ public final class JpaSchemaReader {
     private static final Pattern KT_CONVERTER =
             Pattern.compile("AttributeConverter<\\s*([\\w.?]+)\\s*,\\s*([\\w.?]+)\\s*>");
 
-    /** Kotlin as the generator writes it: annotations on the lines above a {@code var name: Type}. */
+    /**
+     * Kotlin by its declarations: the generator's, a class whose head or body the developer has written, or one that is
+     * all theirs. A file with a form the reader does not know is read by its lines, as the generator writes them.
+     */
     private void readKotlin(String text, File file) {
+        List<JClass> read = new ArrayList<JClass>();
+        try {
+            KotlinSource source = KotlinSource.of(text);
+            for (KotlinSource.Declared d : source.types()) {
+                readKotlinType(source, d, source.packageName() + "." + d.name, read);
+            }
+        } catch (KotlinSource.NotUnderstood e) {
+            readKotlinLines(text);
+            return;
+        }
+        for (JClass c : read) classes.put(c.fqcn, c);
+    }
+
+    private void readKotlinType(KotlinSource source, KotlinSource.Declared d, String fqcn, List<JClass> read) {
+        JClass c = new JClass();
+        c.simple = d.name;
+        c.pkg = source.packageName();
+        c.fqcn = fqcn;
+        c.imports = source.imports();
+        c.isAbstract = d.modifiers.contains("abstract") || d.modifiers.contains("sealed");
+        if (d.modifiers.contains("enum")) {
+            enums.put(c.simple, fqcn);
+            enums.put(fqcn, fqcn);
+        }
+        annotations(d.written, c.annos, c);
+        kind(c);
+        for (KotlinSource.Supertype s : d.supertypes) {
+            if (s.called) c.superName = s.name;
+            else c.mayExtend.add(s.name);
+            if (("." + s.name).endsWith(".AttributeConverter")) {
+                List<String> types = arguments(s.typeArguments);
+                if (types.size() == 2) {
+                    c.converted = types.get(0).replace("?", "");
+                    c.converterColumn = types.get(1).replace("?", "");
+                }
+            }
+        }
+        if (c.superName != null) c.mayExtend.clear();
+        if (d.kind.equals("class")) for (KotlinSource.Member p : d.parameters) kotlinField(p, c);
+        for (KotlinSource.Member m : source.members(d)) {
+            KotlinSource.Declared nested = source.typeOf(m);
+            if (nested != null) readKotlinType(source, nested, fqcn + "." + nested.name, read);
+            else if (d.kind.equals("class") && m.kind.equals("property")) kotlinField(m, c);
+        }
+        read.add(c);
+    }
+
+    /** A property that keeps a value is a column, unless it is Kotlin's own @Transient. */
+    private void kotlinField(KotlinSource.Member p, JClass c) {
+        if (!p.state || p.delegated) return;
+        JField f = new JField();
+        f.name = p.name;
+        f.type = p.type.replace("?", "").trim();
+        // A Kotlin value type that cannot be null is a JVM primitive, which Hibernate makes NOT NULL.
+        f.primitive = !p.type.endsWith("?") && KT_PRIMITIVES.contains(f.type);
+        annotations(p.written, f.annos, c);
+        for (OrmMapping.Anno a : f.annos) if (a.simple.equals("Transient") && a.fqcn == null) return;
+        if (!f.type.isEmpty()) {
+            c.fields.add(f);
+        } else if (c.kind != null && !f.has("Transient")) {
+            warnings.add(
+                    c.simple + "." + f.name + ": its type is not written, and its value does not say it here - left"
+                            + " out; write it: " + f.name + ": Type");
+        }
+    }
+
+    /** Those said of the class, of the property or of its field, and not of the constructor's parameter alone. */
+    private static void annotations(List<KotlinSource.Annotation> written, List<OrmMapping.Anno> into, JClass c) {
+        for (KotlinSource.Annotation a : written) {
+            if (!a.target.equals("param")) OrmMapping.parseAnnotations(a.text, into, c.imports, c.pkg);
+        }
+    }
+
+    /** The type arguments, {@code Color, Map<String, Int>}, one by one. */
+    private static List<String> arguments(String types) {
+        List<String> out = new ArrayList<String>();
+        int depth = 0;
+        int from = 0;
+        for (int i = 0; i <= types.length(); i++) {
+            char ch = i < types.length() ? types.charAt(i) : ',';
+            if (ch == '<') depth++;
+            if (ch == '>') depth--;
+            if (ch != ',' || depth > 0) continue;
+            if (i > from) out.add(types.substring(from, i).trim());
+            from = i + 1;
+        }
+        return out;
+    }
+
+    /** Kotlin as the generator writes it: annotations on the lines above a {@code var name: Type}. */
+    private void readKotlinLines(String text) {
         String[] lines = text.replace("\r\n", "\n").split("\n");
         String pkg = "";
         Map<String, String> imports = new HashMap<String, String>();
@@ -1306,7 +1400,8 @@ public final class JpaSchemaReader {
         // A converter of its own file not yet read (one named in full, an orm.xml's).
         if (c == null && Character.isLowerCase(s.charAt(0))) c = readClassFile(s);
         // The converter of an @encrypt policy, a subclass of the runtime's (EncryptRules.policySource).
-        if (c != null && c.converterColumn == null && "EncryptConverter".equals(c.superName)) return "String";
+        if (c != null && c.converterColumn == null && ("." + c.superName).endsWith(".EncryptConverter"))
+            return "String";
         return c == null ? null : c.converterColumn;
     }
 
@@ -1858,8 +1953,12 @@ public final class JpaSchemaReader {
     }
 
     private JClass superOf(JClass c) {
-        if (c.superName == null) return null;
-        return resolve(c, c.superName);
+        if (c.superName != null) return resolve(c, c.superName);
+        for (String each : c.mayExtend) {
+            JClass found = resolve(c, each);
+            if (found != null && found.kind != null) return found;
+        }
+        return null;
     }
 
     private JClass inheritanceRoot(JClass c) {
