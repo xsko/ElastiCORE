@@ -1,0 +1,130 @@
+package io.elasticore.base.model.pub.rules.verify;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * A name of the model that leads nowhere is said, and the code is written so that it compiles: the mapper called
+ * setOther_cust_no() for a @joinBy of no field, and derive() read the name of a Long.
+ */
+public class NamesOfNothingTest {
+
+    private static String model(String... fields) {
+        return String.join(
+                        "\n",
+                        "entity:",
+                        "  Customer:",
+                        "    meta: entity @root @editable @expose(20)",
+                        "    fields:",
+                        "      customerId: long @id @sequence",
+                        "      name: string(20)",
+                        "  Purchase:",
+                        "    meta: entity @root @editable @expose(20)",
+                        "    fields:",
+                        "      purchaseId: long @id @sequence")
+                + "\n      " + String.join("\n      ", fields) + "\n";
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "layered, java, jpa",
+        "layered, java, mybatis",
+        "layered, java, mongodb",
+        "ddd, java, jpa",
+        "hexagonal, java, mybatis",
+        "layered, kotlin, jpa",
+        "ddd, kotlin, jpa"
+    })
+    @DisplayName("a relation joined on a field that is not there is written as one without the @joinBy, and said")
+    public void joinedOnNothing(String architecture, String language, String mode) throws Exception {
+        String said = "[crm] Purchase.other @joinBy(other_cust_no): Purchase has no field other_cust_no";
+        String without;
+        try (GeneratedProject p = GeneratedProject.ok(
+                architecture, language, mode, "", model("other: Customer @ManyToOne", "memo: string(20)"))) {
+            without = p.file("CrmMapper") + p.file("Purchase") + p.file("PurchaseDTO");
+            assertFalse(p.log.contains(said), p.log);
+        }
+        try (GeneratedProject p = GeneratedProject.ok(
+                architecture,
+                language,
+                mode,
+                "",
+                model("other: Customer @ManyToOne @joinBy(other_cust_no)", "memo: string(20)"))) {
+            assertTrue(p.log.contains(said), p.log);
+            assertEquals(without, p.file("CrmMapper") + p.file("Purchase") + p.file("PurchaseDTO"));
+        }
+    }
+
+    @Test
+    @DisplayName("the identity of the relation beside it is a field in ddd, and none in layered")
+    public void joinedOnTheIdentityOfAnother() throws Exception {
+        String model = model("customer: Customer @ManyToOne", "partner: Customer @ManyToOne @joinBy(customerId)");
+        String said = "[crm] Purchase.partner @joinBy(customerId): Purchase has no field customerId - did you mean"
+                + " customer?";
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertTrue(p.log.contains(said), p.log);
+            assertFalse(
+                    p.file("CrmMapper").contains("from.getPartnerCustomerId(), to::setCustomerId"),
+                    p.file("CrmMapper"));
+        }
+        try (GeneratedProject p = GeneratedProject.ok("ddd", "java", "jpa", "", model)) {
+            assertFalse(p.log.contains(said), p.log);
+            assertEquals(
+                    2,
+                    p.file("Purchase").split("customer_customer_id\" , insertable = false", -1).length - 1,
+                    p.file("Purchase"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "java, io.acme.shop-order.dto, shop-order",
+        "java, io.acme.new.dto, new",
+        "java, io.acme..dto, ''",
+        "kotlin, io.acme.2nd.dto, 2nd"
+    })
+    @DisplayName("a namespace that is no package stops the build at its line")
+    public void noPackage(String language, String name, String part) throws Exception {
+        String config = "  namespace:\n    dto: " + name + "\n";
+        try (GeneratedProject p =
+                GeneratedProject.of("layered", language, "jpa", "3", config, model("memo: string(20)"))) {
+            assertNotEquals(0, p.code, p.log);
+            assertTrue(p.log.contains("dto: " + name + " - '" + part + "' cannot be part of a package's name"), p.log);
+            assertTrue(p.log.contains("env.yml:"), p.log);
+        }
+    }
+
+    @Test
+    @DisplayName("Kotlin writes a word of the language in backticks, so a package may have it")
+    public void aWordOfKotlin() throws Exception {
+        String config = "  namespace:\n    dto: io.acme.new.dto\n";
+        try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", "jpa", config, model("memo: string(20)"))) {
+            assertTrue(p.file("PurchaseDTO").contains("package io.acme.new.dto"), p.file("PurchaseDTO"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ddd, java, jpa", "hexagonal, java, mybatis", "ddd, java, mongodb", "ddd, kotlin, jpa"})
+    @DisplayName("@snapshot of the identity's field is said with the relation to write, and derives nothing")
+    public void takenFromAnIdentity(String architecture, String language, String mode) throws Exception {
+        try (GeneratedProject p = GeneratedProject.ok(
+                architecture,
+                language,
+                mode,
+                "",
+                model("customer: Customer @ManyToOne", "who: string(20) @snapshot(customerId.name)"))) {
+            assertTrue(
+                    p.log.contains("Purchase.who: @snapshot(customerId.name): customerId is a value, not a relation of"
+                            + " Purchase - write @snapshot(customer.name)"),
+                    p.log);
+            assertFalse(p.file("Purchase").contains("Long source"), p.file("Purchase"));
+        }
+    }
+}

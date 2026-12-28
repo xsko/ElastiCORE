@@ -161,6 +161,16 @@ public class DddDeriveRules implements CodeRules {
             warn(e, f, "@snapshot(" + ref + "): " + relation + " is not a single relation of " + e.getName());
             return;
         }
+        // customerId.name: the identity is a value, and the row it names is read through its relation.
+        if (rel.raw().getTypeInfo().isBaseType()) {
+            String of = rel.dslValue("idof");
+            warn(
+                    e,
+                    f,
+                    "@snapshot(" + ref + "): " + relation + " is a value, not a relation of " + e.getName()
+                            + (of == null ? "" : " - write @snapshot(" + of + "." + source + ")"));
+            return;
+        }
         String type = rel.typeName();
         FieldSpec id = null;
         for (FieldSpec other : e.allFields()) {

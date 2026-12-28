@@ -2588,7 +2588,10 @@ public final class RulesGenRunner {
                 SpecFactory.prepareTransient(model);
                 if (!typescript) SpecFactory.prepareValueLists(model);
                 if (shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) IdReferences.apply(model, models);
-                else if (!typescript) warnReferenceColumnUnused(model);
+                else {
+                    IdReferences.withoutMissingJoins(model, models);
+                    if (!typescript) warnReferenceColumnUnused(model);
+                }
             }
             for (ECoreModel model : models) {
                 if (model == null || model.getEntityModels() == null) continue;

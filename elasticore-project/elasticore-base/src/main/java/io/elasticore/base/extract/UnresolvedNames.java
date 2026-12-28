@@ -139,7 +139,8 @@ public final class UnresolvedNames {
             if (target != null && isName(mappedBy)) {
                 field(domain, at + "@OneToMany(mappedBy=\"" + mappedBy + "\")", target, mappedBy);
             }
-            String joinBy = f.getAnnotationValue(EntityAnnotation.JOIN_BY);
+            // One that names no field is read as if it were not there by now (IdReferences.withoutMissingJoins).
+            String joinBy = f.getAnnotationValue("joinbymissing", "joinby", "joinfield");
             if (isName(joinBy)) field(domain, at + "@joinBy(" + joinBy + ")", entity, joinBy);
             for (String word : new String[] {"fk", "foreignkey"}) {
                 String to = f.getAnnotationValue(word);

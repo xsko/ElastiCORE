@@ -1,0 +1,21 @@
+### Fixed (3.0 code - names of the model that lead nowhere)
+
+#### A relation joined on a field that is not there compiles, and is the same over every store
+- Why: `other: Customer @ManyToOne @joinBy(other_cust_no)` without a field `other_cust_no` was warned of. Over JPA the
+  entity got a relation with a key column of its own while the mapper called `setOther_cust_no()`, so the code did not
+  compile; over MyBatis and MongoDB the build stopped. The same for `partner @joinBy(customerId)` beside `customer` in
+  layered, where no field holds that identity.
+- After: the warning stays, and the relation is read as one without the `@joinBy`, over JPA, MyBatis and MongoDB. In ddd
+  and hexagonal it gets an identity field as any other reference does.
+- Existing projects: over JPA the table is what it was.
+
+#### `@snapshot(customerId.name)` is said instead of written
+- Why: `customerId` is the identity field of `customer` in ddd and hexagonal, and the code read a name of a number.
+- After: a warning names the path to write, `@snapshot(customer.name)`, and the field is left as it is.
+
+#### A namespace that is no package stops the build
+- Why: `base: com.acme.shop-order` was written into every file, and none of them compiled.
+- After: the build stops at its line in `env.yml` and names the part, a word of Java such as `new` included. A
+  2.x-compatible build is not touched.
+- Checked: `NamesOfNothingTest`, `UnresolvedNamesTest`.
+- Files: `IdReferences`, `RulesGenRunner`, `UnresolvedNames`, `DddDeriveRules`, `FileBasedModelLoader`.

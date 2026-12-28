@@ -83,6 +83,9 @@ final class IdReferences {
         boolean more = true;
         while (more) more = apply(model, models, entities, parser, shortColumns, fieldColumns, true);
         apply(model, models, entities, parser, shortColumns, fieldColumns, false);
+        // One joined on a field that is not there, nor among the identities by now, is a reference as any other.
+        if (withoutMissingJoins(model, models))
+            apply(model, models, entities, parser, shortColumns, fieldColumns, false);
         // Over MongoDB the field of @joinBy is a value the document has, and is asked for nowhere.
         if (RulesConfig.persistenceOfMode(model.getConfig("mode", "jpa")) == RulesConfig.Persistence.MONGO) return;
         for (Entity entity : entities) {
@@ -116,6 +119,36 @@ final class IdReferences {
             if (pk == null || !sameType(pk, held)) continue;
             f.getAnnotationMap().put("joinkey", Annotation.create("joinkey", by.trim()));
         }
+    }
+
+    /** What stands in the place of the @joinBy of a relation that names no field: what it said, for the warning. */
+    public static final String MISSING_JOIN = "joinbymissing";
+
+    /**
+     * Reads a relation whose @joinBy names no field as one without it, with a key column of its own: that is what its
+     * entity was, while the mapper set the field that is not there, and the code did not compile. The build says that the
+     * name is no field's (UnresolvedNames). Whether there was one.
+     */
+    static boolean withoutMissingJoins(ECoreModel model, List<ECoreModel> models) {
+        boolean any = false;
+        ModelComponentItems<Entity> all = model.getEntityModels().getItems();
+        for (int i = 0; i < all.size(); i++) {
+            Entity entity = all.get(i);
+            ModelComponentItems<Field> items = entity.getItems();
+            for (int j = 0; items != null && j < items.size(); j++) {
+                Field f = items.get(j);
+                String by = f.getAnnotationValue("joinby", "joinfield");
+                if (by == null || !by.trim().matches("[A-Za-z_$][\\w$]*")) continue;
+                boolean found = hasField(entity, by.trim());
+                for (Entity row : rowsWith(f, entity, models)) found |= hasField(row, by.trim());
+                if (found) continue;
+                f.getAnnotationMap().remove("joinby");
+                f.getAnnotationMap().remove("joinfield");
+                f.getAnnotationMap().put(MISSING_JOIN, Annotation.create(MISSING_JOIN, by.trim()));
+                any = true;
+            }
+        }
+        return any;
     }
 
     /** Whether both hold the same kind of key: a long, an int or a string. */
