@@ -7490,13 +7490,15 @@ public final class RulesGenRunner {
         ECoreModel savedModel = currentModel;
         Map<String, String> savedModules = packageModuleMap;
         String savedRoot = domainRoot;
-        currentModel = model;
         packageModuleMap = model.getNamespaceModuleRedirectMap();
         domainRoot = placeOf.containsKey(model) ? placeOf.get(model)[1] : domainRoot;
         try {
-            return question.get();
+            return io.elasticore.base.model.core.BaseECoreModelContext.workingOn(model, () -> {
+                workOn(model);
+                return question.get();
+            });
         } finally {
-            currentModel = savedModel;
+            workOn(savedModel);
             packageModuleMap = savedModules;
             domainRoot = savedRoot;
         }

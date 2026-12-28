@@ -164,7 +164,7 @@ public class SharedQueryClassTest extends ModulesProject {
                     "lamp",
                     customer("lamp", "Lamp").replace("  Customer:", "  Shade:").replace("customerId", "shadeId"));
             for (String domain : new String[] {null, of[0], "lamp", of[1], "lamp", null}) {
-                if (domain == null) run(SharedQueryClassTest::twoCustomers, project, 0, "core", "app");
+                if (domain == null) run(project, 0, "core", "app");
                 else only(project, domain);
                 String entity = read(find(project, "app", "Customer.java"));
                 String q = q(project, "app", "java");
@@ -177,12 +177,6 @@ public class SharedQueryClassTest extends ModulesProject {
                 assertTrue(names(q, "Customer") && names(q, "Cage") && names(q, "Desk") && names(q, "Lamp"), q);
             }
         }
-    }
-
-    private static int twoCustomers() {
-        return CheckedRun.runWithout(
-                CheckedRun.Rule.NO_FILE_TWICE,
-                "two domains have an entity of one name in one package: one class is left");
     }
 
     private static String customer(String field, String other) {
