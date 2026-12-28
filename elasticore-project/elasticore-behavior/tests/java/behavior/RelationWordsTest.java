@@ -96,7 +96,10 @@ class RelationWordsTest extends Behavior {
                         .get(0),
                 now,
                 wrong);
-        String file = post(VISITOR, path + "/export", of("name", run)).is(200).text();
+        String file = post(VISITOR, path + "/export", of("search", of("name", run)))
+                .is(200)
+                .text();
+        if (!file.contains(run)) wrong.add("the export has not the row");
         for (String word : WORDS) {
             if (!EveryMarkTest.asItIs(word) && file.contains(run + "a-" + word + "-"))
                 wrong.add("the export has " + word);

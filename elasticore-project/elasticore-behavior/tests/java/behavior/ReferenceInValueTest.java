@@ -144,11 +144,12 @@ class ReferenceInValueTest extends Behavior {
                 .get(0);
         isPlain(found, found.path("watch"));
 
-        String file =
-                post(VISITOR, "/shop/duty/export", of("name", name)).is(200).text();
+        String file = post(VISITOR, "/shop/duty/export", of("search", of("name", name)))
+                .is(200)
+                .text();
         assertThat(file)
-                .contains("k-pl", "k-ro")
-                .doesNotContain("pbkdf2", "RANK-1", "1234", "HINT-1", "SHELF-1", "LOCK-1");
+                .contains("k-pl", "k-ro", name)
+                .doesNotContain("pbkdf2", "RANK-1", "-1234", "HINT-1", "SHELF-1", "LOCK-1");
         for (String field : EveryMarkTest.FIELDS) {
             if (!EveryMarkTest.asItIs(field)) assertThat(file).doesNotContain("k-" + field);
         }
