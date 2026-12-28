@@ -8,3 +8,10 @@
 - **When upgrading**: a create of an entity whose relation is `@behavior` no longer takes the reference from the request. Take the word off where it should.
 - Checked: `ReferenceMarksTest`; `elasticore-behavior` `InheritedFieldsTest` changes the issuer of a grant.
 - Files: `IdReferences`; annotation and migration guides (en, ko).
+
+#### `@nn` and `@required` on a reference held by its id are its key's, over JPA
+- Why: `desk: Desk @nn` is held as `deskId`, whose field said nothing of it: a create without the desk reached the database and was refused there.
+- After: they say what `desk: Desk!` does. The column is `NOT NULL`, as it was, and a create without a `deskId` is a 400. Over MyBatis and MongoDB
+  the build goes on saying to write the `!`.
+- Checked: `TwoFieldsOneColumnTest`, `UnreadWordsTest`.
+- Files: `IdReferences`, `TwoFieldsOneColumn`.

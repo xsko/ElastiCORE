@@ -622,7 +622,8 @@ public class KeyKindsTest {
             assertTrue(key.contains("constructor(billId: Long?, grade: Level?, seq: Int?)"), key);
             String line = p.file("Line");
             assertTrue(
-                    line.matches("(?s).*@Id\\s+@Column\\(name = \"bill_bill_id\"\\)\\s+var billId: Long\\?.*"), line);
+                    line.matches("(?s).*@Id\\s+@Column\\(name = \"bill_bill_id\"\\)\\s+open var billId: Long\\?.*"),
+                    line);
             assertFalse(
                     line.matches("(?s).*@Id\\s+@ManyToOne[^\\n]*\\s+@JoinColumn\\(name = \"bill_bill_id\".*"), line);
             assertFalse(key.contains("@Column") || key.contains("@ManyToOne"), key);

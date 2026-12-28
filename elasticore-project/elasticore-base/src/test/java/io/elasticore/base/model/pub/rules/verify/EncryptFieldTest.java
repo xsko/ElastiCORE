@@ -1296,7 +1296,7 @@ public class EncryptFieldTest {
                 "  EnContact:",
                 "    meta: entity @embeddable @dto",
                 "    fields:",
-                "      phone: string(20) @encrypt",
+                "      phone: string(20) @encrypt @column(home_phone)",
                 "      city:  string(30)",
                 "");
         for (String mode : new String[] {"jpa", "mybatis"}) {

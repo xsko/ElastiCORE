@@ -49,7 +49,7 @@ class InheritedReferenceTest {
         }
         try (GeneratedProject p = GeneratedProject.ok("hexagonal", "kotlin", "jpa", "", BUYER)) {
             String base = p.file("Base");
-            assertTrue(base.contains("    var buyer: Buyer? = null\n        @Deprecated("), base);
+            assertTrue(base.contains("    open var buyer: Buyer? = null\n        @Deprecated("), base);
             assertTrue(base.contains("            field = value\n            buyerId = value?.buyerId\n"), base);
         }
     }

@@ -284,10 +284,10 @@ public class ValueObjectRulesTest {
         String model = "entity:\n  Slot:\n    meta: entity @embeddable\n    fields:\n      startsAt: datetime\n"
                 + "      onDay: date\n      stamped: timestamp\n"
                 + "  Store:\n    meta: entity @root @editable @expose(20)\n    fields:\n      storeId: long @id @sequence\n"
-                + "      startsAt: datetime\n      slot: Slot @Embedded\n";
+                + "      openedAt: datetime\n      slot: Slot @Embedded\n";
         for (String mode : new String[] {"jpa", "mybatis", "mongo"}) {
             try (GeneratedProject p = GeneratedProject.ok("hexagonal", "java", mode, "", model)) {
-                List<String> row = p.annotations("StoreDTO", "startsAt");
+                List<String> row = p.annotations("StoreDTO", "openedAt");
                 List<String> part = p.annotations("Slot", "startsAt");
                 String format = "@JsonFormat(pattern = \"yyyy-MM-dd HH:mm:ss\")";
                 assertTrue(row.contains(format), row.toString());

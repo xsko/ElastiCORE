@@ -129,6 +129,38 @@ class TwoFieldsOneColumnTest {
     }
 
     @Test
+    @DisplayName("a value object that has the column of a field beside it is not told to join by it")
+    void aValueObjectBeside() throws Exception {
+        String yaml = "entity:\n  Slot:\n    meta: entity @embeddable @dto\n    fields: { noted: string(20) }\n"
+                + "  Loan:\n    meta: entity @root @dto\n    fields:\n      loanId: long @id\n      noted: string(20)\n"
+                + "      slot: Slot @embedded\n";
+        try (Said s = new Said("layered", "java", "jpa", yaml)) {
+            assertNotEquals(0, s.code);
+            String line = s.line("does not start on two fields that write one column");
+            assertTrue(line.contains("Loan.slot is stored in the column noted"), s.project.said());
+            assertTrue(line.contains("name another column with @column"), line);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"!", "' @nn'", "' @required'"})
+    @DisplayName("a reference held by its id: each word that requires it makes the column of the key NOT NULL")
+    void aRequiredReference(String required) throws Exception {
+        String yaml = "entity:\n  Card:\n    meta: entity @root @dto\n    fields: { cardNo: long @id }\n"
+                + "  Loan:\n    meta: entity @root @dto\n    fields:\n      loanId: long @id\n"
+                + "      card: Card" + required + "\n      other: Card\n";
+        for (String arch : new String[] {"ddd", "hexagonal"}) {
+            try (Said s = new Said(arch, "java", "jpa", yaml)) {
+                assertEquals(0, s.code, s.project.said());
+                String ddl = s.project.text("src/main/resources/db/schema-h2.sql");
+                assertTrue(ddl.contains("card_card_no BIGINT NOT NULL"), ddl);
+                assertFalse(ddl.contains("other_card_no BIGINT NOT NULL"), ddl);
+                assertTrue(s.line("holds the key of").isEmpty(), s.project.said());
+            }
+        }
+    }
+
+    @Test
     @DisplayName(
             "a column whose NOT NULL came from the relation keeps it through the upgrade: its loss waits for review")
     void notNullIsNotLostUnasked() throws Exception {

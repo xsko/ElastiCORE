@@ -113,7 +113,7 @@ public class EnumKeyUpgradeTest {
             String text = cache.get(path);
             if (!text.contains("EnumKeyType") || text.contains("class SlotIdentity")) continue;
             String before = text.replaceAll(
-                    "@Convert\\(disableConversion = true\\)(\\s+)@org\\.hibernate\\.annotations\\.Type\\([^\\n]*EnumKeyType(?:\\.class|::class)\\)((?:\\s+@[^\\n]*)*\\s+(?:private (\\w+) |var \\w+: (\\w+)))",
+                    "@Convert\\(disableConversion = true\\)(\\s+)@org\\.hibernate\\.annotations\\.Type\\([^\\n]*EnumKeyType(?:\\.class|::class)\\)((?:\\s+@[^\\n]*)*\\s+(?:private (\\w+) |open var \\w+: (\\w+)))",
                     "@Convert(converter = $3$4.EntityConverter)$2");
             before = before.replace(
                     ".EntityConverter)", path.endsWith(".kt") ? ".EntityConverter::class)" : ".EntityConverter.class)");

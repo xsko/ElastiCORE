@@ -41,7 +41,7 @@ class HiddenPackagesTest {
                         + "  Copy:\n    meta: entity @root @editable @expose(20)\n    fields:\n      copyId: long @id @sequence\n      NAME: Shelf @ManyToOne @s(eq)\n"
                         + "  Desk:\n    meta: entity @root @expose(20)\n    fields:\n      deskId: long @id @sequence\n      NAME: Phase @s(in)\n"
                         + "    states:\n      NAME:\n        initial: LENT\n        back: LENT -> BACK\n"
-                        + "  Size:\n    meta: entity @embeddable\n    fields:\n      NAME: int\n      high: int\n"
+                        + "  Size:\n    meta: entity @embeddable\n    fields:\n      NAME: int @column(size_no)\n      high: int\n"
                         + "dto:\n  NoteDTO:\n    meta: dto\n    fields:\n      NAME: string(20)! @notblank\n"
                         + "enumeration:\n  Phase:\n    meta: enum @db(code) @json(code)\n    fields:\n      code: string(3) @code\n      NAME: string(9)\n"
                         + "    enum:\n      LENT: LNT,a\n      BACK: BCK,b\n")

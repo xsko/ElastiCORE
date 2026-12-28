@@ -235,11 +235,12 @@ final class IdReferences {
                     }
                 }
 
-                boolean required = f.hasAnnotation("notnull");
+                // Over JPA @nn and @required say it as ! does: the relation is read-only beside its key, whose column
+                // it is.
+                boolean required = f.hasAnnotation("notnull") || (jpa && f.hasAnnotation("nn", "required"));
                 for (String word : new String[] {"nn", "required"}) {
-                    // Over JPA the relation's own column takes it, and so does the DTO @dtype names.
-                    if (required || jpa || !f.hasAnnotation(word) || f.hasAnnotation("dtype", "dtotype", "dto"))
-                        continue;
+                    // The DTO @dtype names takes it.
+                    if (required || !f.hasAnnotation(word) || f.hasAnnotation("dtype", "dtotype", "dto")) continue;
                     io.elasticore.base.util.ConsoleLog.storeLog(
                             "DSL_WARN",
                             String.format(

@@ -6445,7 +6445,7 @@ public final class RulesGenRunner {
             String parent = SpecFactory.parentOf(en.getValue(), models.get(en.getKey()));
             if (parent == null) continue;
             if (parent.indexOf('.') > 0) belowTheirs.add(en.getKey());
-            else parents.put(en.getKey(), names.get(entityNamed(parent, models.get(en.getKey()))));
+            else parents.put(en.getKey(), names.get(entityNamed(parent, en.getValue())));
         }
         ClosedEntities.Files files = new ClosedEntities.Files() {
             @Override
@@ -6480,17 +6480,12 @@ public final class RulesGenRunner {
         return model.getNamespace("entity") + "." + e.getIdentity().getName();
     }
 
-    /** The entity a name of the model's stands for: its own or, where it has none, the first domain's that has one. */
-    private static Entity entityNamed(String name, ECoreModel model) {
-        Entity own = model.getEntityModels().getItems().findByName(name);
-        io.elasticore.base.ECoreModelContext all = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
-        if (own != null || all == null) return own;
-        for (String domain : all.getAllDomainNames()) {
-            io.elasticore.base.model.DataModelComponent found =
-                    all.getDomain(domain).getModel().findModelByName(name);
-            if (found != null) return found instanceof Entity ? (Entity) found : null;
-        }
-        return null;
+    /** The entity a name stands for in the domain of this one; null where it is no entity's. */
+    private static Entity entityNamed(String name, Entity from) {
+        io.elasticore.base.model.DataModelComponent found =
+                io.elasticore.base.model.core.BaseECoreModelContext.findFrom(
+                        from.getIdentity().getDomainId(), name);
+        return found instanceof Entity ? (Entity) found : null;
     }
 
     private File entityFile(String type, ECoreModel model) {

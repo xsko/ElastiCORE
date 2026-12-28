@@ -34,6 +34,9 @@ import java.util.Set;
  */
 public final class UnresolvedNames {
 
+    /** What IdReferences leaves of a @joinBy that names no field: not a word of the DSL. */
+    private static final String MISSING_JOIN = "joinbymissing";
+
     /** The names of the entities of all domains, each with a domain that has it, and those of the DTOs. */
     private final Map<String, String> entities = new LinkedHashMap<String, String>();
 
@@ -140,9 +143,9 @@ public final class UnresolvedNames {
                 field(domain, at + "@OneToMany(mappedBy=\"" + mappedBy + "\")", target, mappedBy);
             }
             // One that names no field is read as if it were not there by now (IdReferences.withoutMissingJoins).
-            String joinBy = f.getAnnotationValue("joinbymissing", "joinby", "joinfield");
+            String joinBy = f.getAnnotationValue(MISSING_JOIN, "joinby", "joinfield");
             if (isName(joinBy)) field(domain, at + "@joinBy(" + joinBy + ")", entity, joinBy);
-            if (f.hasAnnotation("joinbymissing") && entity.getAllFieldListMap().containsKey(joinBy)) {
+            if (f.hasAnnotation(MISSING_JOIN) && entity.getAllFieldListMap().containsKey(joinBy)) {
                 say(
                         domain,
                         at + "@joinBy(" + joinBy + "): " + joinBy

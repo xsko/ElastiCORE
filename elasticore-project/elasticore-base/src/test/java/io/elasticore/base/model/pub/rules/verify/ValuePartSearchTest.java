@@ -116,11 +116,10 @@ public class ValuePartSearchTest {
             has(mapper, "c.like(" + tel + ",bareTel)", "bareTel");
             has(mapper, "c.between(r.get(\"box\").get(\"pin\").get(\"lat\"),latFrom,latTo)", "lat");
             has(mapper, tel + ".in(tels)", "tels");
-            has(mapper, "root.join(\"box\");", "oneTel");
-            has(mapper, "criteriaBuilder.equal(join.get(\"pin\").get(\"tel\"), oneTelItem)", "oneTel");
+            has(mapper, "Members.equal(r, q, c, \"box.pin.tel\", oneTelItem)", "oneTel");
             has(mapper, "c.isNull(" + tel + ")", "noTel");
             has(mapper, "c.isTrue(r.get(\"box\").get(\"pin\").get(\"live\"))", "onlyLive");
-            assertFalse(mapper.contains("\"box.pin"), mapper);
+            assertFalse(mapper.contains("get(\"box.pin"), mapper);
             assertFalse(mapper.contains("setSpec(sp, \"home\""), mapper);
         }
     }

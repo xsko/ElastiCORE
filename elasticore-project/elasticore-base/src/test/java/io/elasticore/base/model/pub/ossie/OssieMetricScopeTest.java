@@ -355,6 +355,11 @@ public class OssieMetricScopeTest {
         return export("layered", mode, false, domains);
     }
 
+    /** As exportOf, over that store. */
+    static String[] exportIn(String architecture, String mode, String... domains) throws Exception {
+        return export(architecture, mode, false, domains);
+    }
+
     /** As exportOver, of the code 2.x generates (output = 'v2'). */
     static String[] exportOfTwoX(String mode, String... domains) throws Exception {
         return export("layered", mode, true, domains);

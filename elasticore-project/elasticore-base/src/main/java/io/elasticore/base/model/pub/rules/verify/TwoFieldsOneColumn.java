@@ -28,7 +28,9 @@ final class TwoFieldsOneColumn {
             if (!kotlin) writers(e, mybatis);
             for (FieldSpec f : MyBatisSql.fields(e)) {
                 FieldSpec by = MyBatisSql.joinedBy(e, f);
-                if (by != null) contradiction(e, f, by);
+                // The key a reference is held by is not a line of the model's (IdReferences), and says what the
+                // relation does.
+                if (by != null && !by.hasDsl("idof")) contradiction(e, f, by);
             }
         }
     }
@@ -89,10 +91,15 @@ final class TwoFieldsOneColumn {
             return;
         }
         if (first == f) return;
+        // Where the names come from a dictionary, it has said so of the two already (PhysicalNames.settle).
+        String named = String.format(
+                "[%s] %s.%s and %s.%s are both the column ",
+                e.domainName(), e.getName(), first.name(), e.getName(), f.name());
+        for (String said : ModelCheck.failures()) if (said.contains(named)) return;
         String text = String.format(
                 "[%s] %s.%s is stored in the column %s, and so is %s%s: ",
                 e.domainName(), e.getName(), f.name(), column, first.name(), place(e, first));
-        String todo = f.isEntityRef() && MyBatisSql.isValue(e, first)
+        String todo = MyBatisSql.isToOne(e, f) && MyBatisSql.isValue(e, first)
                 ? " - @joinBy(" + first.name() + ") reads the relation through " + first.name()
                 : " - name another column with @column, or leave one of the two out";
         if (mybatis) {

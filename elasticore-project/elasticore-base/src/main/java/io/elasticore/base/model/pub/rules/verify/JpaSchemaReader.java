@@ -535,6 +535,7 @@ public final class JpaSchemaReader {
         c.simple = d.name;
         c.pkg = source.packageName();
         c.fqcn = fqcn;
+        c.kotlin = true;
         c.imports = source.imports();
         c.isAbstract = d.modifiers.contains("abstract") || d.modifiers.contains("sealed");
         if (d.modifiers.contains("enum")) {

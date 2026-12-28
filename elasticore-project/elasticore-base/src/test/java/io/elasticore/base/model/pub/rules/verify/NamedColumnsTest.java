@@ -365,7 +365,7 @@ public class NamedColumnsTest {
     public void otherTypes() throws Exception {
         String model = ENUMS + "entity:\n  Note:\n    meta: entity @expose(20)\n    fields:\n"
                 + "      noteId: long @id @sequence\n"
-                + "      extra: Map<String,Object> @columnDef('jsonb') @column(EXTRA_J)\n"
+                + "      extra: org.acme.Payload @columnDef('jsonb') @column(EXTRA_J)\n"
                 + "      roles: List<UserRole> @column(ROLES_CD)\n"
                 + "      roleAlone: UserRole @column(role_alone)\n";
         try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {

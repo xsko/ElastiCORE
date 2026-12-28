@@ -319,7 +319,10 @@ public class StateStampTest {
     public void anUnsplitRootIsSaidAndStaysWritable() throws Exception {
         assertTrue(log.contains("StNote.sentAt @stamp: written only for a root with a behaviour class"), log);
         String note = java("application/dto/StNoteDTO.java");
-        assertFalse(note.contains("READ_ONLY"), note);
+        // The state is the lifecycle's; the time of it is the request's.
+        String sentAt = note.substring(note.indexOf("private StStatus status;"));
+        assertTrue(sentAt.contains(" sentAt;"), note);
+        assertFalse(sentAt.contains("READ_ONLY"), note);
     }
 
     /** What cannot be written on a split root fails the model check, each with its reason. */

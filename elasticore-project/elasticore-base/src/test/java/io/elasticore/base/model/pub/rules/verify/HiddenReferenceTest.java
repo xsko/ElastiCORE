@@ -156,7 +156,7 @@ public class HiddenReferenceTest {
                     p.file("CrmMapper"),
                     "{ e -> " + ROWS + "ifShown(e, { r -> toDTO(r,c) }) }",
                     "to.cardName = " + ROWS + "ifShown(from.card, { r -> r?.name })");
-            required(p.file("Memo"), "final var other: Card?", "var otherCardId: Long?");
+            required(p.file("Memo"), "open var other: Card?", "var otherCardId: Long?");
         }
     }
 
@@ -220,18 +220,18 @@ public class HiddenReferenceTest {
             String visit = p.file("Visit").replaceAll("\\n\\s*", "|");
             has(
                     visit,
-                    "|@ManyToOne(fetch = FetchType.EAGER)|" + (java ? "private Card card;" : "var card: Card?"),
+                    "|@ManyToOne(fetch = FetchType.EAGER)|" + (java ? "private Card card;" : "open var card: Card?"),
                     "|@Column(name = \"card_card_id\", insertable = false, updatable = false)|"
                             + (java
                                     ? "@Getter(AccessLevel.NONE)|@Setter(AccessLevel.NONE)|private Long card$cardId;"
                                     : "private var `card$cardId`: Long? = null"),
                     // NOT NULL is the key's to say, and a name the naming strategy changes is said on both.
                     "|@ManyToOne|@JoinColumn(name = \"mainCard_card_id\")|"
-                            + (java ? "private Card mainCard;" : "var mainCard: Card?"),
+                            + (java ? "private Card mainCard;" : "open var mainCard: Card?"),
                     "|@Column(name = \"mainCard_card_id\", nullable = false, insertable = false, updatable = false)|",
                     "|@JoinColumn(name = \"other_card\")|",
                     "|@Column(name = \"other_card\", nullable = false, insertable = false, updatable = false)|",
-                    "|@OneToOne|" + (java ? "private Card once;" : "var once: Card?"),
+                    "|@OneToOne|" + (java ? "private Card once;" : "open var once: Card?"),
                     java ? "private Long once$cardId;" : "private var `once$cardId`: Long? = null",
                     // A key of several fields is said field by field.
                     (java ? "@" : "") + "JoinColumn(name = \"homeSeat_hall\", referencedColumnName = \"hall\")",
@@ -241,15 +241,15 @@ public class HiddenReferenceTest {
                     java ? "private Integer homeSeat$no;" : "private var `homeSeat$no`: Int? = null",
                     // Another field has the key of this one, and the reference does not take the row away.
                     "|@ManyToOne|@JoinColumn(name = \"card_no\", insertable = false, updatable = false)|"
-                            + (java ? "private Card joined;" : "var joined: Card?"),
+                            + (java ? "private Card joined;" : "open var joined: Card?"),
                     "|@Column(name = \"level_grade\", nullable = false, length = 3, insertable = false, updatable = false)|"
                             + "@Convert(converter = Grade.EntityConverter" + (java ? ".class" : "::class") + ")|",
                     // To an entity without a filter everything is as it was.
-                    "|@ManyToOne|@JoinColumn(nullable = false)|" + (java ? "private Pen pen;" : "var pen: Pen?"));
+                    "|@ManyToOne|@JoinColumn(nullable = false)|" + (java ? "private Pen pen;" : "open var pen: Pen?"));
             // A lazy one too: a search may fetch it with the row.
             has(
                     visit,
-                    "|@ManyToOne(fetch = FetchType.LAZY)|" + (java ? "private Card slow;" : "var slow: Card?"),
+                    "|@ManyToOne(fetch = FetchType.LAZY)|" + (java ? "private Card slow;" : "open var slow: Card?"),
                     "|@Column(name = \"slow_card_id\", insertable = false, updatable = false)|",
                     java ? "private Long slow$cardId;" : "private var `slow$cardId`: Long? = null");
             for (String none : new String[] {"joined$", "pen$", "cardNo$"}) assertFalse(visit.contains(none), visit);
@@ -455,7 +455,7 @@ public class HiddenReferenceTest {
             }
             // Without a prefix the class says it, but for what an optional value takes over from the class above.
             String visit = p.file("Visit");
-            String plain = visit.substring(0, visit.indexOf(java ? "private Place place;" : "var place: Place"));
+            String plain = visit.substring(0, visit.indexOf(java ? "private Place place;" : "open var place: Place"));
             has(plain, "\"watcher" + mark + "cardId\"", "\"watcher_card_id\"");
             assertFalse(plain.contains("\"keeper"), plain);
 

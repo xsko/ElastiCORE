@@ -249,7 +249,7 @@ public class RequiredReferenceDtoTest {
         assertTrue(comment.contains("    post?: PostDTO;\n"), comment);
         assertTrue(comment.contains("    postPostId: number;\n"), comment);
         // The client's check no longer asks for the nested object.
-        assertTrue(comment.contains("    post: { label: \"parent post\" },\n"), comment);
+        assertTrue(comment.contains("    post: { label: \"parent post\", readOnly: true },\n"), comment);
         assertFalse(comment.contains("errors.post ="), comment);
     }
 

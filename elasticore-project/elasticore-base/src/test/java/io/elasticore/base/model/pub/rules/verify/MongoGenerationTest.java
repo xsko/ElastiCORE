@@ -474,7 +474,7 @@ public class MongoGenerationTest {
      * it still stops the build, as before - only the inverse side of a one-to-one is left out.
      */
     @Test
-    public void aJoinByRelationsFlattenedIdStillStopsTheBuild() throws Exception {
+    public void aJoinByRelationIsSearchedByTheFieldThatHoldsItsKey() throws Exception {
         File joined = project(
                 String.join(
                         "\n",
@@ -492,8 +492,12 @@ public class MongoGenerationTest {
                         "      name: string(20)",
                         ""),
                 "mongo");
-        String log = run(joined, 1);
-        assertTrue(log.contains("guest.guestId is not stored in the Visit document"), log);
+        run(joined, 0);
+        String repository = read(joined, "VisitRepository.java");
+        assertTrue(
+                repository.contains(
+                        "if (s.getGuestGuestId() != null) and.add(Criteria.where(\"guestId\").is(s.getGuestGuestId()));"),
+                repository);
     }
 
     private static String inverseOneToOne(String cardSearch) {

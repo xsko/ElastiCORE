@@ -49,7 +49,7 @@ public class ValueObjectColumnsTest {
 
     /** The annotations of a field, as one text: a list of them takes several lines. */
     private static String above(String source, String field) {
-        Matcher m = Pattern.compile("(?m)^\\s*(private \\S+ |var )" + field + "\\b.*$")
+        Matcher m = Pattern.compile("(?m)^\\s*(private \\S+ |open var )" + field + "\\b.*$")
                 .matcher(source);
         assertTrue(m.find(), field + "\n" + source);
         int from = Math.max(source.lastIndexOf("private ", m.start()), source.lastIndexOf("var ", m.start()));

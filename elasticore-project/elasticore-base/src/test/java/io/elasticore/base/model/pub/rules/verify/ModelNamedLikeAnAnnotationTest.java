@@ -210,7 +210,12 @@ public class ModelNamedLikeAnAnnotationTest {
                 "-Delasticore.springBoot=4.0.8");
         int checked = assertImportedWhereUsed(project, "Setter", "lombok.Setter")
                 + assertImportedWhereUsed(project, "JoinColumn", "jakarta.persistence.JoinColumn");
-        assertTrue(checked > 0, "no generated file writes @Setter or @JoinColumn by its simple name\n" + tree(project));
+        // Beside a type of its name an annotation is written in full, and needs no import.
+        assertTrue(
+                checked > 0
+                        || (anyFileContains(project, "@lombok.Setter")
+                                && anyFileContains(project, "@jakarta.persistence.JoinColumn(")),
+                "no generated file writes @Setter or @JoinColumn\n" + tree(project));
     }
 
     @Test

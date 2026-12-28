@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.exportIn;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.exportOf;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.extension;
 import static io.elasticore.base.model.pub.ossie.OssieMetricScopeTest.list;
@@ -88,8 +89,10 @@ public class OssieLeftOutColumnsTest {
     @DisplayName(
             "the column is not written back as the join's field: @joinBy, another case, a value's part, two references")
     public void aLeftOutColumnDoesNotComeBackAsAField(String architecture) throws Exception {
-        String[] out = exportOf(
+        // Two fields that write one column are refused over JPA, and said over MyBatis.
+        String[] out = exportIn(
                 architecture,
+                "mybatis",
                 "shop",
                 OWNER
                         + String.join(
