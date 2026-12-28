@@ -3,6 +3,8 @@
 #### The OpenAPI document, GET /schema/info, the TypeScript client and the semantic model say what the application does
 - Why: each had a rule of its own for what a request may set and what an answer shows, so they said different things of the same field: `@snapshot` was read-only to a form and taken by a layered service, a `@notblank` field was
   asked for by one document and not by the next, a version was a field to fill in, a `@password` was read-only nowhere and shown nowhere without a word.
+- A value of a related row (`productName: string(20) @ref(product.name)`) stays read-only in `GET /schema/info` and in the TypeScript client, so a screen has no
+  input for it. The OpenAPI document says read-only of it only where nothing sent for it is stored: layered JPA writes it with an update.
 - Now all four ask the same two questions, and the answers are what the generated mapper and services do (`FieldAccess`): may the request of a create or of an update set the field, and may an answer show it.
 - **GET /schema/info** (`schemaInfo: model`): `writeOnly: true` and `version: true` where it is so. `required` is what a create must carry: `@notblank` too, and not a field with a `@default`. A field in no request and in no
   answer (`@jsonignore`) is not listed, also without `schemaInfo`.

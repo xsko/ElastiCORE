@@ -269,6 +269,23 @@ public final class FieldAccess {
         return (f.version() || (own != null && own.version())) && of(f, null).set && JsonViews.in(JsonViews.UPDATE, f);
     }
 
+    /** Whether the DTO's field is a value of the row a relation points at, and not the key that names that row. */
+    public static boolean ofARelatedRow(FieldSpec f) {
+        EntitySpec e = f.entity();
+        String ref = f.dslValue("ref");
+        if (e == null || ref == null || ref.indexOf('.') < 0) return false;
+        String name = MapperBaseRules.refRelation(e, f, false);
+        FieldSpec relation = name == null ? null : MapperBaseRules.entityField(e, name);
+        if (relation == null || relation.isBaseType() || MapperBaseRules.embeddable(e, relation.coreItemType()))
+            return false;
+        for (FieldSpec key : MembersByKey.keyOf(e, relation.coreItemType())) {
+            if (MapperBaseRules.readsTheKey(ref, key.name())) return false;
+        }
+        String key = e.pkFieldOf(relation.coreItemType());
+        return !MapperBaseRules.readsTheKey(
+                ref, key == null ? MapperBaseRules.globalPkOf(relation.coreItemType()) : key);
+    }
+
     /** What the persistence layer, the lifecycle and the domain model write: a request's value for it is not taken. */
     private static boolean setByTheApplication(EntitySpec e, FieldSpec f) {
         if (f.systemManaged() || WriteGuardRules.serverSet(f) || ServiceStateRules.lifecycleField(e, f)) return true;

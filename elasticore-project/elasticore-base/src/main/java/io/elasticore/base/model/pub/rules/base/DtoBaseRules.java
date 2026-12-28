@@ -242,7 +242,7 @@ public class DtoBaseRules implements CodeRules {
         String access = "";
         if (!ctx(e).compatible()) {
             // What the generated code takes from a request, and not the marks alone (FieldAccess).
-            readOnly = FieldFacts.readOnly(f) && !MembersByKey.namesTheMember(ctx(e), e, f);
+            readOnly = !FieldFacts.taken(f) && !FieldFacts.version(f) && !MembersByKey.namesTheMember(ctx(e), e, f);
             if (FieldFacts.nowhere(f)) access = ", hidden = true";
             if (FieldFacts.version(f)) desc += VERSION;
         }

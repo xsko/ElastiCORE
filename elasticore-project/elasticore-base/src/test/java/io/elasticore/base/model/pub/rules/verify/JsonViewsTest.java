@@ -355,7 +355,7 @@ public class JsonViewsTest {
                 assertTrue(dto.contains(declared), declared + "\n" + dto);
             for (String fact : new String[] {
                 "name: { label: \"name\", required: true",
-                "pin: { label: \"pin\", required: true",
+                "pin: { label: \"pin\", writeOnly: true, required: true",
                 "grade: { label: \"grade\", maxLength",
                 "score: { label: \"score\", readOnly: true }"
             }) assertTrue(dto.contains(fact), fact + "\n" + dto);

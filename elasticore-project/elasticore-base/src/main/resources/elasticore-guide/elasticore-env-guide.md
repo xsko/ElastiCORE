@@ -1361,7 +1361,7 @@ config:
 | `required` | A create must carry it (`!`, `@notblank`). Not a field with a `@default`, and not one a create does not read (`@view`) |
 | `maxLength`, `minLength` | A text's length (`string(30)`, `@length(min=2)`), only where there is one |
 | `min`, `max` | A number's bounds (`@min(0.01)`, `@max(999)`), only where there is one |
-| `readOnly` | No request writes it (`@readonly`, `@ref(...)`, a lifecycle's state, `@compute` in ddd and hexagonal ...). A read-only field says no `required`, lengths or bounds |
+| `readOnly` | No request writes it (`@readonly`, `@ref(...)`, a lifecycle's state, `@compute` in ddd and hexagonal ...). A read-only field says no `required`, lengths or bounds. A value of a related row (`@ref(product.name)`) is always read-only here: it is that row's own to change. The OpenAPI document says it of such a field where the application stores nothing sent for it (all but layered JPA) |
 | `writeOnly`, `version` | Only where it is so, and then `true` (from 3.1.0-rc6). `writeOnly`: a request writes the field and no answer shows it (`@writeonly`, `@password`, a `@view` without `read`). `version`: the `@jpa:Version` an update sends back as it was read. A field in no request and in no answer (`@jsonignore`) is not listed |
 | `html` | Markup the server cleans (`@html`) |
 | `options` | An enum's values: `value` (as the JSON sends it), `name` (the constant), `label` (in the request's language), `labels` (`label_ko` ... columns) |

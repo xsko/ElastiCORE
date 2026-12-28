@@ -1361,7 +1361,7 @@ config:
 | `required` | 생성 요청에 반드시 있어야 함(`!`, `@notblank`). `@default` 가 있는 필드와 생성이 읽지 않는 필드(`@view`)는 아님 |
 | `maxLength`, `minLength` | 문자열 길이(`string(30)`, `@length(min=2)`), 있을 때만 |
 | `min`, `max` | 숫자의 한계(`@min(0.01)`, `@max(999)`), 있을 때만 |
-| `readOnly` | 어떤 요청도 쓰지 않음(`@readonly`, `@ref(...)`, 생명주기의 상태, ddd 와 hexagonal 의 `@compute` ...). 읽기 전용 필드에는 `required`·길이·한계가 없음 |
+| `readOnly` | 어떤 요청도 쓰지 않음(`@readonly`, `@ref(...)`, 생명주기의 상태, ddd 와 hexagonal 의 `@compute` ...). 읽기 전용 필드에는 `required`·길이·한계가 없음. 관련 행의 값(`@ref(product.name)`)은 그 행에서 고치는 값이라 여기서는 항상 읽기 전용. OpenAPI 문서는 보낸 값을 저장하지 않는 경우(layered JPA 외 전부)에만 읽기 전용으로 적음 |
 | `writeOnly`, `version` | 해당할 때만 `true` 로 나옴(3.1.0-rc6 부터). `writeOnly`: 요청은 쓰지만 응답에는 나오지 않는 필드(`@writeonly`, `@password`, `read` 가 없는 `@view`). `version`: 수정이 읽은 그대로 돌려보내는 `@jpa:Version`. 요청에도 응답에도 없는 필드(`@jsonignore`)는 목록에 없음 |
 | `html` | 서버가 정리하는 마크업(`@html`) |
 | `options` | enum 의 값: `value`(JSON 이 보내는 값), `name`(상수), `label`(요청 언어), `labels`(`label_ko` ... 컬럼) |

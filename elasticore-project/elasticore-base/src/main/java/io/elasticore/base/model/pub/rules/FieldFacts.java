@@ -49,8 +49,17 @@ public final class FieldFacts {
 
     // ---- what a request may write -----------------------------------------------
 
-    /** What a request may write, a create or an update: FieldAccess.setBy, which every document asks. */
+    /**
+     * What a screen asks for, in a create or an update: what a request may set (FieldAccess.setBy), but for a value of a
+     * related row an answer shows (productName @ref(product.name)). It is that row's own to change; layered JPA alone
+     * takes it with an update of this one, and the OpenAPI document says so ({@link #taken}).
+     */
     public static boolean writable(FieldSpec f) {
+        return taken(f) && !(FieldAccess.ofARelatedRow(f) && FieldAccess.shown(f));
+    }
+
+    /** Whether the application takes what a request sends for the field, in a create or an update. */
+    public static boolean taken(FieldSpec f) {
         return FieldAccess.setBy(JsonViews.CREATE, f) || FieldAccess.setBy(JsonViews.UPDATE, f);
     }
 
