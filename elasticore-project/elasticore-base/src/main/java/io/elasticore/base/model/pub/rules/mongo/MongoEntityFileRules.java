@@ -119,11 +119,22 @@ public class MongoEntityFileRules implements CodeRules {
                 }
                 c.field(f).ensure(field);
             }
-            if (f.unique() && f != pk && !document) {
+            if (f.unique()
+                    && f != pk
+                    && !document
+                    && !e.isMappedSuperclass()
+                    && !e.hasMeta("embeddable")) {
                 SourceCode.dslWarnOnce(String.format(
-                        "[%s] %s.%s: @unique is not read over MongoDB on a field that is not the document's own: a member's, a"
-                                + " value's or an inherited one; where every document has the value, @Index(columnList=...,"
-                                + " unique=\"true\") on the document's entity does it",
+                        "[%s] %s.%s: @unique is not read over MongoDB on a field of a member; where every document has"
+                                + " the value, @Index(columnList=..., unique=\"true\") on the document's entity does it",
+                        e.domainClassName(), e.getName(), f.name()));
+            }
+            if ("false".equals(String.valueOf(f.dslValue("updatable")).trim())
+                    && !document
+                    && !e.isMappedSuperclass()) {
+                SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s: @updatable is not read over MongoDB on a field of a value object or a member;"
+                                + " write it on a field of the document's entity",
                         e.domainClassName(), e.getName(), f.name()));
             }
             if (f.unique() && f != pk && document) {

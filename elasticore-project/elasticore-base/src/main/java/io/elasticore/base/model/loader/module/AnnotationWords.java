@@ -253,7 +253,7 @@ public final class AnnotationWords {
         {"transient", "FOL", "0", ""},
         {"type", "", "", ""},
         {"unique", "FOL", "", ""},
-        {"updatable", "FO", "@updatable(false)", "", "MongoDB F"},
+        {"updatable", "FO", "@updatable(false)", ""},
         {"url", "P", "@url(\"https://api.example.com\")", ""},
         {"version", "", "@jpa:Version", ""},
         {"view", "FOLT", "@view(read)", ""},

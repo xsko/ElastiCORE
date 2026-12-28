@@ -583,9 +583,6 @@ public final class WordPlaces {
                 return "is not read on a relation; "
                         + (mongo ? UNIQUE_IN_EVERY : "write @Index(columnList=..., unique=\"true\") on its column");
             case "updatable":
-                if ("O".equals(line.place) && layered && !"MyBatis".equals(s.store)) {
-                    return "is not read on a relation in layered";
-                }
                 return "F".equals(line.place) && has(line, "embedded") && !"MyBatis".equals(s.store)
                         ? "is not read on a value object; write it on the fields of the value"
                         : null;
