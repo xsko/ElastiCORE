@@ -21,4 +21,3 @@ code | of 2.x, not read by the 3.0 code; the warning names the word to write | d
 code | a misspelling of @proto, kept for a project that has it | protobug
 code | the key the database numbers, for which the guide shows @sequence alone | autoincrement identity
 code | the text of a @JoinColumn's columnDefinition, for which the guide shows @columnDef | join
-code | keeps the column over JPA and MongoDB, which a DSL warning says | transient
