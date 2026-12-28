@@ -225,6 +225,7 @@ words:
   sp: SP
   spare: SPR
   speed: SPD
+  spool: SPOL
   stall: STL
   start: STRT
   state: STT

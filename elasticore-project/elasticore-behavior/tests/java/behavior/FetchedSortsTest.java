@@ -16,8 +16,8 @@ class FetchedSortsTest extends Behavior {
 
     private static final String REEL = "/shop/reel";
 
-    private long rack(String name) {
-        return post(VISITOR, "/shop/rack", of("name", name)).is(200).id("rackId");
+    private long spool(String name) {
+        return post(VISITOR, "/shop/spool", of("name", name)).is(200).id("spoolId");
     }
 
     private long reel(String title, long home, long seen, Object... hues) {
@@ -28,13 +28,13 @@ class FetchedSortsTest extends Behavior {
                         of(
                                 "title",
                                 title,
-                                "homeRackId",
+                                "homeSpoolId",
                                 home,
-                                "seenRackId",
+                                "seenSpoolId",
                                 seen,
-                                "idleRackId",
+                                "idleSpoolId",
                                 seen,
-                                "mustRackId",
+                                "mustSpoolId",
                                 home,
                                 "hues",
                                 list(hues),
@@ -56,9 +56,9 @@ class FetchedSortsTest extends Behavior {
     @DisplayName("each term the API offers sorts, each row once, and the pages hold what the whole has")
     void everyOfferedTerm() {
         relationsAreFetched();
-        long a = rack("a");
-        long b = rack("b");
-        long c = rack("c");
+        long a = spool("a");
+        long b = spool("b");
+        long c = spool("c");
         long one = reel("sorted 1", c, a, "RED");
         long two = reel("sorted 2", a, b, "RED");
         long three = reel("sorted 3", b, c, "RED");
@@ -73,12 +73,12 @@ class FetchedSortsTest extends Behavior {
         assertThat(offered.find()).as(refused).isTrue();
         List<String> terms = Arrays.asList(offered.group(1).split(", "));
         assertThat(terms)
-                .contains("reelId", "title", "home.name", "home.rackId", "seen.name", "seen.rackId", "idle.name")
-                .contains("idle.rackId", "must.name", "must.rackId");
+                .contains("reelId", "title", "home.name", "home.spoolId", "seen.name", "seen.spoolId", "idle.name")
+                .contains("idle.spoolId", "must.name", "must.spoolId");
         for (String term : terms) {
             List<Long> up = found("title", "sorted", "sortCode", term + "+");
             List<Long> down = found("title", "sorted", "sortCode", term + "-");
-            // The keys of the racks were made in the order of their names.
+            // The keys of the spools were made in the order of their names.
             boolean home = term.startsWith("home") || term.startsWith("must");
             assertThat(up).as(term).containsExactly(box(home ? byHome : bySeen));
             assertThat(down).as(term).containsExactly(up.get(2), up.get(1), up.get(0));
@@ -94,10 +94,10 @@ class FetchedSortsTest extends Behavior {
     @DisplayName("rows that are equal in the sort come in the order of their keys, none on two pages, by default too")
     void rowsThatAreEqual() {
         relationsAreFetched();
-        long rack = rack("e");
+        long spool = spool("e");
         List<Long> rows = new ArrayList<>();
-        for (int i = 0; i < 5; i++) rows.add(reel("equal", rack, rack));
-        for (String term : new String[] {"", "title-", "home.rackId-", "idle.name+", "must.name-,seen.name+"}) {
+        for (int i = 0; i < 5; i++) rows.add(reel("equal", spool, spool));
+        for (String term : new String[] {"", "title-", "home.spoolId-", "idle.name+", "must.name-,seen.name+"}) {
             List<Long> paged = new ArrayList<>();
             for (int page = 0; page < 3; page++) {
                 paged.addAll(found("title", "equal", "sortCode", term, "pageSize", 2, "pageNumber", page));
@@ -110,8 +110,8 @@ class FetchedSortsTest extends Behavior {
     @DisplayName("a condition of the application's own that joins a list gives a row once, whichever sort and page")
     void aConditionOfItsOwn() {
         relationsAreFetched();
-        long a = rack("a");
-        long b = rack("b");
+        long a = spool("a");
+        long b = spool("b");
         long one = reel("own 1", b, a, "RED", "BLU");
         long two = reel("own 2", a, b, "RED", "BLU");
         reel("own 3", a, a);
@@ -137,9 +137,9 @@ class FetchedSortsTest extends Behavior {
     @DisplayName("a row with two of the values asked for comes once, and is counted once")
     void aListIsAsked() {
         relationsAreFetched();
-        long rack = rack("d");
-        long both = reel("asked 1", rack, rack, "RED", "BLU");
-        long blue = reel("asked 2", rack, rack, "BLU");
+        long spool = spool("d");
+        long both = reel("asked 1", spool, spool, "RED", "BLU");
+        long blue = reel("asked 2", spool, spool, "BLU");
 
         Answer first = post(
                         VISITOR,

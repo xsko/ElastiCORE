@@ -9,10 +9,10 @@ enumeration:
       BLUE: BLU,Blue
 
 entity:
-  Rack:
+  Spool:
     meta: entity @root @editable @expose(20)
     fields:
-      rackId: long @id @sequence
+      spoolId: long @id @sequence
       name:   string(20)
 
   Reel:
@@ -20,10 +20,10 @@ entity:
     fields:
       reelId: long @id @sequence
       title:  string(20)
-      home:   Rack @ManyToOne @fetchjoin
-      seen:   Rack @ManyToOne
-      idle:   Rack @ManyToOne @fetch(LAZY)
-      must:   Rack! @ManyToOne
+      home:   Spool @ManyToOne @fetchjoin
+      seen:   Spool @ManyToOne
+      idle:   Spool @ManyToOne @fetch(LAZY)
+      must:   Spool! @ManyToOne
       knots:  List<Knot> @OneToMany(mappedBy="reel") @fetchjoin @dtype(List<KnotDTO>)
       hues:   List<Hue>
 
@@ -38,13 +38,13 @@ dto:
   ReelDTO:
     meta: dto @template(Reel)
     fields:
-      homeRackId: long @ref(home.rackId)
+      homeSpoolId: long @ref(home.spoolId)
       homeName:   string @ref(home.name)
-      seenRackId: long @ref(seen.rackId)
+      seenSpoolId: long @ref(seen.spoolId)
       seenName:   string @ref(seen.name)
-      idleRackId: long @ref(idle.rackId)
+      idleSpoolId: long @ref(idle.spoolId)
       idleName:   string @ref(idle.name)
-      mustRackId: long @ref(must.rackId)
+      mustSpoolId: long @ref(must.spoolId)
       mustName:   string @ref(must.name)
 
   ReelSrchDTO:
