@@ -203,7 +203,17 @@ public class LayeredLifecycleTest {
                                         : "helper.getDevice().findById(entity.getDeviceId()).orElse(entity)));")),
                         what + "\n" + service);
             } else if ("mongo".equals(mode[0])) {
-                assertTrue(service.contains("return PetMapper.toDTO(write(entity))" + end), what + "\n" + service);
+                // The document as stored, as the next read has it: of a command, and of a create by the key it was
+                // given.
+                String repo = kt ? "helper.device" : "helper.getDevice()";
+                assertTrue(
+                        service.contains("write(entity)" + end + "\nreturn PetMapper.toDTO(" + repo
+                                + ".findById(deviceId).orElse(entity))" + end),
+                        what + "\n" + service);
+                assertTrue(
+                        service.contains("return PetMapper.toDTO(" + repo + ".findById("
+                                + (kt ? "written.deviceId!!" : "written.getDeviceId()") + ").orElse(written))" + end),
+                        what + "\n" + service);
             } else {
                 assertTrue(
                         service.contains(
@@ -732,7 +742,8 @@ public class LayeredLifecycleTest {
                         "entity.setStatus(DeviceStatus.APPROVED);",
                         "entity.setApprovedAt(java.time.Instant.now());",
                         "onApprove(entity);",
-                        "return PetMapper.toDTO(write(entity));",
+                        "write(entity);",
+                        "return PetMapper.toDTO(helper.getDevice().findById(deviceId).orElse(entity));",
                         "}")),
                 service);
         assertTrue(
@@ -829,7 +840,8 @@ public class LayeredLifecycleTest {
                         "entity.status = DeviceStatus.APPROVED",
                         "entity.approvedAt = java.time.Instant.now()",
                         "onApprove(entity)",
-                        "return PetMapper.toDTO(write(entity))",
+                        "write(entity)",
+                        "return PetMapper.toDTO(helper.device.findById(deviceId).orElse(entity))",
                         "}")),
                 service);
     }
