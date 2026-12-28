@@ -102,7 +102,8 @@ FIELDS DTOS SEARCH_FIELD | string(30) {@writeonly|nooutput}
 FIELDS DTOS SEARCH_FIELD | string(30) {@encrypt}
 FIELDS DTOS SEARCH_FIELD | string(30) {@behavior}
 FIELD | string(30) {@editable} | layered: layered guards no field: any may be updated
-INHERITED VALUE VALUE_INHERITED MEMBER | string(30) {@editable} | all: only a root's own fields are guarded: the others are open without it
+INHERITED | string(30) {@editable} | layered: layered guards no field: any may be updated
+VALUE VALUE_INHERITED MEMBER | string(30) {@editable} | all: only a root's own fields are guarded: the others are open without it
 DTOS SEARCH_FIELD | string(30) {@editable}
 FIELDS | string(30) {@forceupdate}
 DTOS SEARCH_FIELD | string(30) {@forceupdate}

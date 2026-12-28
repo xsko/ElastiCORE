@@ -103,7 +103,11 @@ public class OneWordManySpellingsTest {
             }
         }
         for (String[] each : SPELLINGS) {
-            for (String word : each) assertTrue(written.contains(word), "the model has a @" + word);
+            for (String word : each) {
+                // A document does not read the @db of 2.x's tables, which the build says.
+                if ("mongo".equals(mode.store) && "db".equals(word)) continue;
+                assertTrue(written.contains(word), "the model has a @" + word);
+            }
         }
         return out;
     }

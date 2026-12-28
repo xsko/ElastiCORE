@@ -8,7 +8,9 @@ import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The words the domain-model rules read and layered does not: what a root promises (@invariant, @factory, @event), what
@@ -32,7 +34,19 @@ final class LayeredWords {
             add(words, "@behavior", named(entity.getItems(), field -> field.hasAnnotation("behavior")));
             // The search DTO an entity gets leaves its relations out; one the model declares takes them.
             if (!searchDeclared(model, entity.getIdentity().getName())) {
-                add(words, "@search", named(entity.getItems(), field -> isToOne(model, field) && isSearched(field)));
+                Map<String, List<String>> searched = new LinkedHashMap<String, List<String>>();
+                ModelComponentItems<Field> fields = entity.getItems();
+                for (int j = 0; fields != null && j < fields.size(); j++) {
+                    Field field = fields.get(j);
+                    if (!isToOne(model, field) || !isSearched(field)) continue;
+                    String written = writtenSearch(field);
+                    List<String> names = searched.get(written);
+                    if (names == null) searched.put(written, names = new ArrayList<String>());
+                    names.add(field.getName());
+                }
+                for (Map.Entry<String, List<String>> each : searched.entrySet()) {
+                    add(words, each.getKey(), each.getValue());
+                }
             }
             add(
                     words,
@@ -113,6 +127,14 @@ final class LayeredWords {
     private static boolean isSearched(Field field) {
         // The loader gives each field of an entity with @dto a @searchable of its own (autosearch).
         return field.hasAnnotation(EntityAnnotation.SEARCH) && !field.hasAnnotation(EntityAnnotation.AUTOSEARCH);
+    }
+
+    /** The spelling of @search the field is written with: the canonical one the loader adds is left out. */
+    private static String writtenSearch(Field field) {
+        for (String word : EntityAnnotation.SEARCH) {
+            if (!"search".equals(word) && field.hasAnnotation(word)) return "@" + word;
+        }
+        return "@search";
     }
 
     private static boolean searchDeclared(ECoreModel model, String entity) {
