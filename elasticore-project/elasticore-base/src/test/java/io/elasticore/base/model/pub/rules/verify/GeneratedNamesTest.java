@@ -187,8 +187,8 @@ public class GeneratedNamesTest {
         try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", called("Page"))) {
             has(p.log, said);
         }
-        try (GeneratedProject p =
-                GeneratedProject.ok(architecture, "java", mode, "", called("Page").replace(" @expose(20)", ""))) {
+        try (GeneratedProject p = GeneratedProject.ok(
+                architecture, "java", mode, "", called("Page").replace(" @expose(20)", ""))) {
             assertFalse(p.log.contains("uses another type"), p.log);
         }
         try (GeneratedProject p = GeneratedProject.of(architecture, "java", mode, "3", "", called("Return"))) {

@@ -68,7 +68,11 @@ public class SearchThroughAListTest {
             String members = "sp = sp.and((r,q,c) -> io.elasticore.springboot3.mapper.Members.";
             assertTrue(mapper.contains(members + "equal(r, q, c, \"visits.place\", place));"), mapper);
             assertTrue(mapper.contains(members + "in(r, q, c, \"visits.place\", places));"), mapper);
-            has(mapper, "String", "visits.place", "c.like(c.lower(member),\"%\" +likeText(trim(placeLike).toLowerCase(java.util.Locale.ROOT))+ \"%\",'!')");
+            has(
+                    mapper,
+                    "String",
+                    "visits.place",
+                    "c.like(c.lower(member),\"%\" +likeText(trim(placeLike).toLowerCase(java.util.Locale.ROOT))+ \"%\",'!')");
             has(mapper, "String", "visits.place", "c.like(member,placeAny)");
             has(mapper, "String", "visits.place", "c.equal(member,placeAny)");
             has(mapper, "Integer", "visits.count", "c.lessThanOrEqualTo(member,most)");

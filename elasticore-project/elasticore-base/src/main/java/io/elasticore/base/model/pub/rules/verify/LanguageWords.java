@@ -215,7 +215,9 @@ final class LanguageWords {
                     noName
                             ? "[%s] %s: '%s' cannot be part of a package's name - write letters, digits and _ between the dots"
                             : "[%s] %s: %s is a word of Java, and no part of a package can be called that - give it another name",
-                    model == null ? "" : model.getInternalDomainName(), at, part));
+                    model == null ? "" : model.getInternalDomainName(),
+                    at,
+                    part));
         }
     }
 

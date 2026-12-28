@@ -446,8 +446,9 @@ public class MapperSpecRules implements CodeRules {
         String[] parts = child.split("\\.", -1);
         for (int i = 0; i < parts.length - 1; i++) {
             Entity held = JsonViews.loaded() == null ? null : JsonViews.loaded().findModelComponent(type, Entity.class);
-            Object next =
-                    held == null || held.getAllFieldListMap() == null ? null : held.getAllFieldListMap().get(parts[i]);
+            Object next = held == null || held.getAllFieldListMap() == null
+                    ? null
+                    : held.getAllFieldListMap().get(parts[i]);
             if (!(next instanceof Field) || ((Field) next).getTypeInfo() == null) return false;
             if (((Field) next).getTypeInfo().isList()) return true;
             type = ((Field) next).getTypeInfo().getCoreItemType();
@@ -570,8 +571,8 @@ public class MapperSpecRules implements CodeRules {
      * An emptiness check reads the three-state xEmpty property: absent
      * searches by nothing, true finds an empty column, false a set one.
      */
-    private void emitNullCheck(SourceCode c, EntitySpec e, String entityFieldNm,
-                               String childField, String fieldNm, String type) {
+    private void emitNullCheck(
+            SourceCode c, EntitySpec e, String entityFieldNm, String childField, String fieldNm, String type) {
         String entityName = e.getName();
         String nm = String.format("%sEmpty", fieldNm);
         Syntax syntax = c.syntax();
@@ -695,9 +696,8 @@ public class MapperSpecRules implements CodeRules {
     private static String and(Syntax syntax, String entityName, String predicate, Object... args) {
         String said = String.format(predicate, args);
         if (args.length > 0 && args[0] instanceof Through) said = ((Through) args[0]).ask(said);
-        return syntax.statement(String.format("sp = sp.and(%s)",
-                syntax.sam(String.format("Specification<%s>", entityName),
-                        "r,q,c", said)));
+        return syntax.statement(String.format(
+                "sp = sp.and(%s)", syntax.sam(String.format("Specification<%s>", entityName), "r,q,c", said)));
     }
 
     /**
