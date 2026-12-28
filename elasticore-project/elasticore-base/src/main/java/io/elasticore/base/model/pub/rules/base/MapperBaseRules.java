@@ -615,6 +615,8 @@ public class MapperBaseRules implements CodeRules {
         if (code.compatible()
                 || !"false".equals(f.dslValue("updatable"))
                 || e.isEmbeddableType(e.getName())
+                // Not read on a value object: its columns are written as its parts say (WordPlaces).
+                || e.isEmbeddableType(f.coreItemType())
                 || io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e)
                 || io.elasticore.base.model.pub.rules.mongo.MongoDocs.applies(e)) return null;
         return "(em == null || !em.contains(to))";

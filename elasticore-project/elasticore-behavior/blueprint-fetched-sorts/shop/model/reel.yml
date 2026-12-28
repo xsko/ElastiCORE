@@ -52,4 +52,7 @@ dto:
     fields:
       title: string(20) @search(like)
       hues:  List<Hue> @search(in)
+      knot:     string(20) @search(eq) @ref(knots.text) -- a field of the rows in a list
+      knotLike: string(20) @search(like) @ref(knots.text)
+      knotIn:   List<String> @search(in) @ref(knots.text)
       hued:  boolean -- asked by ReelService (overrides/)

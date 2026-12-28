@@ -134,6 +134,46 @@ class FetchedSortsTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a search by a field of the rows in a list: each row once whatever it matches, with its whole list")
+    void aFieldOfARowInAList() {
+        relationsAreFetched();
+        long spool = spool("k");
+        // Each with the knots x and y.
+        long one = reel("tied 1", spool, spool);
+        long two = reel("tied 2", spool, spool);
+
+        assertThat(found("title", "tied", "knot", "x", "sortCode", "reelId+")).containsExactly(one, two);
+        assertThat(found("title", "tied", "knot", "z")).isEmpty();
+        Object[][] both = {{"knotLike", "%"}, {"knotIn", list("x", "y", "z")}};
+        for (Object[] asked : both) {
+            for (int page = 0; page < 2; page++) {
+                Answer answer = post(
+                                VISITOR,
+                                REEL + "/search",
+                                of(
+                                        "title",
+                                        "tied",
+                                        asked[0],
+                                        asked[1],
+                                        "sortCode",
+                                        "reelId+",
+                                        "pageSize",
+                                        1,
+                                        "pageNumber",
+                                        page))
+                        .is(200);
+                assertThat(answer.at("totalElements").asLong())
+                        .as("" + asked[0])
+                        .isEqualTo(2);
+                assertThat(answer.at("content")).as("" + asked[0]).hasSize(1);
+                JsonNode row = answer.at("content").path(0);
+                assertThat(row.path("reelId").asLong()).as("" + asked[0]).isEqualTo(page == 0 ? one : two);
+                assertThat(row.path("knots")).as("" + asked[0]).hasSize(2);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("a row with two of the values asked for comes once, and is counted once")
     void aListIsAsked() {
         relationsAreFetched();
