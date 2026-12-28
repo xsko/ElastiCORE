@@ -104,6 +104,13 @@ class MembersTest {
     }
 
     @Test
+    @DisplayName("a field further on is read through each part of the path")
+    void furtherOn() {
+        assertThat(found((r, q, c) -> Members.equal(r, q, c, "posts.author.nickname", "Kim")))
+                .containsExactly(1L);
+    }
+
+    @Test
     @DisplayName("a to-one relation is joined, and so is a list where there is no query to ask within")
     void joined() {
         assertThat(found((r, q, c) -> Members.equal(r, q, c, "mentor.nickname", "Kim")))

@@ -351,9 +351,7 @@ public class MapperSpecRules implements CodeRules {
             // code - is that column's equality; only a collection is joined.
             and(c, e.getName(), "c.equal(%s,%s)", path(c.syntax(), entityFieldNm, "", "Any"), nn(c, joinItemNm));
         } else if (joinSingle && askedByMembers(c)) {
-            String member = childField.isEmpty()
-                    ? ""
-                    : "." + childField.substring(childField.indexOf('"') + 1, childField.lastIndexOf('"'));
+            String member = childField.isEmpty() ? "" : "." + childField;
             and(c, e.getName(), MEMBERS + "equal(r, q, c, %s, %s)", RuleText.quote(entityFieldNm + member), joinItemNm);
         } else if (joinSingle) {
             Syntax sx = c.syntax();

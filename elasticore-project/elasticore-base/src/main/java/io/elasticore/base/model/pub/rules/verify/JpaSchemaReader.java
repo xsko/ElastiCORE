@@ -1002,14 +1002,14 @@ public final class JpaSchemaReader {
                 // Rows of several tables: no one table for a foreign key to point at.
                 String fkTable = inOtherTablesToo(target) ? null : tableName(target);
                 out.add(new Mapped(
-                        col,
-                        f.has("Id"),
-                        fkTable,
-                        k.column.name,
-                        physical(f.name),
-                        audited,
-                        relation,
-                        f.has("OneToOne"))
+                                col,
+                                f.has("Id"),
+                                fkTable,
+                                k.column.name,
+                                physical(f.name),
+                                audited,
+                                relation,
+                                f.has("OneToOne"))
                         .onlyRead(jc != null && "false".equals(String.valueOf(jc.arg("insertable")))));
             }
             return out;

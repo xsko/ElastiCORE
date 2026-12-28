@@ -48,7 +48,9 @@ public final class Members {
     }
 
     private static Path<?> member(From<?, ?> from, String[] parts) {
-        From<?, ?> joined = from.join(parts[0]);
-        return parts.length == 1 ? joined : joined.get(parts[1]);
+        Path<?> at = from.join(parts[0]);
+        if (parts.length == 1) return at;
+        for (String part : parts[1].split("\\.")) at = at.get(part);
+        return at;
     }
 }
