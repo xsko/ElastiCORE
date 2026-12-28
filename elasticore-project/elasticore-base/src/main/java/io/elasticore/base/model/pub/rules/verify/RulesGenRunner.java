@@ -2558,12 +2558,12 @@ public final class RulesGenRunner {
         java.util.Set<String> out = new java.util.HashSet<String>();
         ECoreModel saved = currentModel;
         for (ECoreModel model : models) {
-            currentModel = model;
+            workOn(model);
             if (model != null && shapes(io.elasticore.base.model.pub.rules.ReferencesById.class)) {
                 out.add(model.getInternalDomainName());
             }
         }
-        currentModel = saved;
+        workOn(saved);
         return out;
     }
 
