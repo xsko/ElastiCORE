@@ -339,8 +339,12 @@ mutatedModules.each { path ->
             junit5PluginVersion = '1.2.3'
             // Set from the change before the task runs (below); this matches nothing.
             targetClasses = ['io.elasticore.quality.none']
-            // Every test of the module; PIT runs those that run a mutated line.
-            targetTests = ['io.elasticore.*']
+            // Every test of the module; PIT runs those that run a mutated line. The springboot modules have
+            // elasticore-base's test classes on their classpath (CheckedRun); its tests are not theirs to run.
+            targetTests = path == ':elasticore-project:elasticore-base'
+                    ? ['io.elasticore.*']
+                    : ['io.elasticore.springboot3.*', 'io.elasticore.springboot.*',
+                            'io.elasticore.base.model.pub.rules.verify.ListTable*']
             // As in the module's test task: they need a JVM whose machine language
             // is Korean (springboot3's koreanServerTest task runs them).
             // The models made at random, the histories of the last release and the model of elasticore-behavior, generated
