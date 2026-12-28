@@ -1299,6 +1299,10 @@ A search request has names of its own for the order and the page: `sortCode`, `s
 `pageable`. An entity's field called so is not searched by that name (a DSL warning; with a `@search` the build stops, 3.1.0): declare it in the search DTO under
 another, `sheetSize: int @ref(pageSize) @search(eq)`.
 
+A range has two properties, `boughtAt @search(between)` those called `boughtAtFrom` and `boughtAtTo`. A field called so in the same search DTO stops the build
+(3.1.0; before, the class did not compile), and an entity's field that would be carried in is left out with a DSL warning. Leave it out, or give its condition
+another name: `since: datetime @ref(boughtAt) @search(>=)`.
+
 In an `@expose` entity, a field without `@search` gets a type-based automatic assignment:
 - **String** -> `auto` (at runtime, like if the value contains `%`, otherwise eq)
 - **String that no answer shows in full** -> `eq`: masked (`@Mask`), `@jsonignore`, a `@view` without the read view (with jsonview on), or taken out of the DTO

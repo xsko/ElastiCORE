@@ -1299,6 +1299,10 @@ customName: string @search(like,comName)   # comName 필드에 like 검색
 `pageable`. 엔티티 필드의 이름이 이와 같으면 그 이름으로는 검색하지 않습니다(DSL 경고. `@search` 를 적었으면 빌드가 멈춤, 3.1.0). 검색 DTO 에
 다른 이름으로 선언하세요: `sheetSize: int @ref(pageSize) @search(eq)`.
 
+범위 검색은 속성을 두 개 만듭니다. `boughtAt @search(between)` 이면 `boughtAtFrom` 과 `boughtAtTo` 입니다. 같은 검색 DTO 에 이 이름의 필드를 적으면 빌드가 멈추고
+(3.1.0. 이전에는 클래스가 컴파일되지 않았음), 엔티티에서 자동으로 들어올 필드이면 DSL 경고와 함께 검색에서 빠집니다. 그 필드를 빼거나, 조건에 다른 이름을
+주세요: `since: datetime @ref(boughtAt) @search(>=)`.
+
 `@expose` 엔티티에서 개별 필드에 `@search` 미지정시 타입 기반 자동 할당:
 - **String** -> `auto` (런타임에 값에 `%` 포함시 like, 아니면 eq)
 - **어느 응답도 온전히 보여 주지 않는 String** -> `eq`: 가려서 쓰는 값(`@Mask`), `@jsonignore`, 읽기 뷰가 없는 `@view`(jsonview 를 켰을 때), DTO 에서 뺀 필드

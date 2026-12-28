@@ -315,6 +315,13 @@ public class AbstractModelLoader implements ConstantParam {
     private static final java.util.Set<String> CONDITIONS = java.util.Collections.unmodifiableSet(
             new java.util.HashSet<String>(java.util.Arrays.asList("count", "invariant", "specification")));
 
+    /** The annotations whose first word is the condition of a search. */
+    private static final java.util.Set<String> SEARCHES = java.util.Collections.unmodifiableSet(
+            new java.util.HashSet<String>(java.util.Arrays.asList("search", "searchable", "s", "srch", "filter")));
+
+    /** A search condition written with an '=', and a name for its property after a comma. */
+    private static final Pattern NAMED_COMPARISON = Pattern.compile("\\s*(?:[<>!]?=|__=)\\s*,[^=]*");
+
     /**
      * Whether an '=' outside quotes assigns (key=value) rather than compares:
      * one that is part of ==, &gt;=, &lt;= or != does not.
@@ -392,6 +399,12 @@ public class AbstractModelLoader implements ConstantParam {
         } else if (CONDITIONS.contains(annotationName) && !hasAssignment(parameters)) {
             // A condition annotation whose only '=' are comparisons (==, >=, <=)
             // is one value: @count(Comment.post, status == PUBLISHED).
+            singleValue = parameters;
+        } else if (LineText.description()
+                && NAMED_COMPARISON.matcher(parameters).matches()
+                && SEARCHES.contains(annotationName)) {
+            // @search(>=, since): a comparison and the name of its property. Read as key=value, the comparison
+            // was lost and the field searched by equality. The 3.0 code.
             singleValue = parameters;
         }else if(isOneQuotedValue(parameters)) {
             // One quoted string is one value, whatever it contains: an SQL

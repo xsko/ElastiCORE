@@ -187,6 +187,93 @@ public class GeneratedNamesTest {
         }
     }
 
+    private static String found(String... fields) {
+        return store("name: string(20)", "memo: string(20)", "note: string(20)", "boughtAt: datetime")
+                + lines(
+                        "dto:",
+                        "  StoreFindDTO:",
+                        "    meta: dto @searchable(entity=Store, pageSize=20)",
+                        "    fields:")
+                + "      " + String.join("\n      ", fields) + "\n";
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered, java, jpa", "ddd, java, mybatis", "layered, java, mongodb", "hexagonal, kotlin, jpa"})
+    @DisplayName("a search DTO's field called as an end of a range beside it stops the build, with both named")
+    public void theEndOfARange(String architecture, String language, String mode) throws Exception {
+        String twice = found("boughtAt: date @search(between)", "boughtAtFrom: date @search(>=)");
+        try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", "", twice)) {
+            assertNotEquals(0, p.code, p.log);
+            has(
+                    p.log,
+                    "[crm] StoreFindDTO.boughtAtFrom: the search of boughtAt has the property boughtAtFrom already"
+                            + " (boughtAtFrom and boughtAtTo), and a request could not tell the two apart - leave this"
+                            + " one out, or give it a name of its own: @search(eq, boughtAtFromValue)");
+        }
+        // Another name for one of them, and two boxes that look for words in the same field, are two properties each.
+        String apart = found(
+                "boughtAt: date @search(between)",
+                "from: date @ref(boughtAt) @search(>=, since)",
+                "one: \"string @search(words: memo, name)\"",
+                "two: \"string @search(words: note, name)\"");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", apart)) {
+            has(p.file("StoreFindDTO"), "boughtAtFrom", "boughtAtTo", "since", "one", "two");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"java", "kotlin"})
+    @DisplayName("a comparison written with an = keeps its meaning beside a name of its own")
+    public void aNamedComparison(String language) throws Exception {
+        String model = store("name: string(20)", "stock: int")
+                + lines(
+                        "dto:",
+                        "  StoreFindDTO:",
+                        "    meta: dto @searchable(entity=Store, pageSize=20)",
+                        "    fields:",
+                        "      a: int @ref(stock) @search(>=, atLeast)",
+                        "      b: int @ref(stock) @search(<=,atMost)",
+                        "      c: int @ref(stock) @search(!=, otherThan)",
+                        "      d: int @ref(stock) @search(=, same)",
+                        "      e: string @ref(name) @search(__=, start)");
+        try (GeneratedProject p = GeneratedProject.ok("layered", language, "jpa", "", model)) {
+            assertFalse(p.log.contains("is not a search condition"), p.log);
+            String mapper = p.file("CrmMapper").replace(" ", "");
+            String get = "java".equals(language) ? "r.get(\"stock\")," : "\"stock\"),";
+            for (String each : Arrays.asList(
+                    "greaterThanOrEqualTo:atLeast", "lessThanOrEqualTo:atMost", "notEqual:otherThan", "equal:same")) {
+                String[] said = each.split(":");
+                assertTrue(
+                        Arrays.stream(mapper.split("\n"))
+                                .anyMatch(l -> l.contains("c." + said[0]) && l.contains(get) && l.contains(said[1])),
+                        each + "\n" + mapper);
+            }
+            has(p.file("StoreFindDTO"), "atLeast", "atMost", "otherThan", "same", "start");
+        }
+    }
+
+    @Test
+    @DisplayName("a name two conditions of a search DTO give stops the build")
+    public void oneNameOfTwoConditions() throws Exception {
+        String twice = found("name: string @search(like, q)", "note: string @ref(name) @search(eq, q)");
+        try (GeneratedProject p = GeneratedProject.of("layered", "java", "jpa", "3", "", twice)) {
+            assertNotEquals(0, p.code, p.log);
+            has(p.log, "[crm] StoreFindDTO.note: the search of name has the property q already (q)");
+        }
+    }
+
+    @Test
+    @DisplayName("an entity's field called as an end of a range it is searched by is left out of the search, and said")
+    public void theEndOfARangeCarriedIn() throws Exception {
+        String model = store("valid: date", "validTo: string(8)", "name: string(20)");
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            has(p.log, "[crm] StoreSrchDTO.validTo: the search of valid has the property validTo already");
+            String search = p.file("StoreSrchDTO");
+            assertEquals(1, search.split("validTo;", -1).length - 1, search);
+            has(p.file("StoreDTO"), "private String validTo;");
+        }
+    }
+
     @Test
     @DisplayName("an entity's field called as the search request's own is not searched, with what to write instead")
     public void theSearchRequestsOwnNames() throws Exception {
