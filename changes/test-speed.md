@@ -24,7 +24,4 @@
   (`-PmutationResults`). A part that failed or did not run fails the check.
 - A mutation gets at most 120 seconds of the tests of its line, the quickest first (`-PmutationTestSeconds`), and counts
   as survived when they do not detect it: the limit can fail the gate and never pass it. The nightly run has no limit.
-- PIT's JUnit 5 plugin learns the tests of a class by running them, and each JVM that tries mutations did so for every
-  class with a test of them before it tried the first. The coverage run leaves their names for those JVMs
-  (`KnownTestsFinder`, `elasticore-quality-tools`). Which test runs, and what it is asked, is the same.
 - Files: `.github/workflows/ci.yml`, `.github/scripts/`, `gradle/quality.gradle`, `elasticore-base/build.gradle`.
