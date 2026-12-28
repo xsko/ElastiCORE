@@ -30,7 +30,11 @@ public final class SchemaWriter {
         }
         StringBuilder keys = new StringBuilder();
         for (Table t : schema.tables()) {
-            for (Table.ForeignKey fk : t.foreignKeys()) keys.append(db.addForeignKey(t.name, fk)).append(";\n");
+            for (Table.ForeignKey fk : t.foreignKeys()) {
+                if (db.takes(t, fk, schema))
+                    keys.append(db.addForeignKey(t.name, fk)).append(";\n");
+                else keys.append("-- ").append(notTaken(t, fk, db)).append("\n");
+            }
         }
         if (keys.length() > 0) sb.append("\n").append(keys);
         StringBuilder indexes = new StringBuilder();
@@ -39,6 +43,12 @@ public final class SchemaWriter {
         }
         if (indexes.length() > 0) sb.append("\n").append(indexes);
         return sb.toString().trim();
+    }
+
+    private static String notTaken(Table t, Table.ForeignKey fk, Database db) {
+        return String.format(
+                "no foreign key %s: %s makes none from %s (%s) to %s (%s), whose types differ",
+                fk.name, db.title, t.name, String.join(", ", fk.columns), fk.table, String.join(", ", fk.referenced));
     }
 
     /** The schemas the tables name (acct.ledger), in order. */

@@ -8,6 +8,7 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisSql;
 import io.elasticore.base.model.pub.rules.mybatis.MyBatisTables;
 import io.elasticore.base.model.pub.rules.schema.Column;
+import io.elasticore.base.model.pub.rules.schema.Database;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,9 +132,21 @@ final class TwoFieldsOneColumn {
             return;
         }
         if (!held.sameStorage(keyed)) {
+            java.util.List<String> without = new java.util.ArrayList<String>();
+            for (Database db : Database.values()) if (!db.takes(held, keyed, 0)) without.add(db.title);
             SourceCode.dslWarnOnce(String.format(
-                    "%sand %s.%s is not of its type: %s here, %s there. The column is as %s says; write %s: %s, as the key",
-                    of, target.getName(), key.name(), said(by), said(key), by.name(), by.name(), said(key)));
+                    "%sand %s.%s is not of its type: %s here, %s there. The column is as %s says; write %s: %s, as the key%s",
+                    of,
+                    target.getName(),
+                    key.name(),
+                    said(by),
+                    said(key),
+                    by.name(),
+                    by.name(),
+                    said(key),
+                    without.isEmpty()
+                            ? ""
+                            : " - the DDL has no foreign key between the two for " + String.join(", ", without)));
         }
         if (relation.required() && !by.required() && by != e.pkField()) {
             SourceCode.dslWarnOnce(String.format(

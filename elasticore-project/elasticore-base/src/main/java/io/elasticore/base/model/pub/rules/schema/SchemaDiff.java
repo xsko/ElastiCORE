@@ -159,7 +159,7 @@ public final class SchemaDiff {
         }
         Set<Database> none = java.util.EnumSet.noneOf(Database.class);
         for (Table t : added) {
-            for (Table.ForeignKey fk : t.foreignKeys()) out.add(addForeignKey(t, fk, none, before));
+            for (Table.ForeignKey fk : t.foreignKeys()) out.add(addForeignKey(t, fk, none, before, after));
             for (Table.Index i : t.indexes()) out.add(createIndex(t, i, none, before));
         }
 
@@ -172,10 +172,13 @@ public final class SchemaDiff {
             if (old == null) continue;
             // What goes, first: SQL Server alters no column an index or a key is still on.
             for (Table.ForeignKey fk : old.foreignKeys()) {
-                if (!t.foreignKeys().contains(fk) && canBeThere(fk, before)) {
-                    Change c = byName("drop foreign key " + fk.name, takenOverOn(before, fk.name), before);
-                    for (Database db : Database.values()) c.sql(db, db.dropConstraint(t.name, fk.name));
-                    out.add(c);
+                if (t.foreignKeys().contains(fk)) {
+                    // It stays in the model, and the types its columns have now are not one to a database that had it.
+                    Change c = dropForeignKey(old, fk, before, after);
+                    if (c != null)
+                        out.add(widens(fk, old, t, before, after) ? c : waiting(c, "with the change of its column"));
+                } else if (canBeThere(fk, before)) {
+                    out.add(dropForeignKey(old, fk, before, null));
                 }
             }
             for (Table.Index i : old.indexes()) {
@@ -199,6 +202,7 @@ public final class SchemaDiff {
             }
             columns(
                     before,
+                    after,
                     old,
                     t,
                     out,
@@ -210,8 +214,22 @@ public final class SchemaDiff {
                         t.name, String.join(", ", t.primaryKey()), String.join(", ", old.primaryKey())), false));
             }
             for (Table.ForeignKey fk : t.foreignKeys()) {
-                if (old.foreignKeys().contains(fk)) continue;
-                Change c = addForeignKey(t, fk, takenOverOn(before, fk.name), before);
+                if (old.foreignKeys().contains(fk)) {
+                    // A database that refused it for the types of its columns takes it now.
+                    Change taken = null;
+                    for (Database db : Database.values()) {
+                        if (db.takes(old, fk, before) || !db.takes(t, fk, after)) continue;
+                        if (taken == null)
+                            taken = new Change(
+                                    "foreign key " + fk.name + " - rows that point at nothing make it fail: look first",
+                                    false);
+                        taken.sql(db, db.addForeignKey(t.name, fk));
+                        taken.only(db);
+                    }
+                    if (taken != null) out.add(taken);
+                    continue;
+                }
+                Change c = addForeignKey(t, fk, takenOverOn(before, fk.name), before, after);
                 // The rows are there and the table they are to point at is not filled: an entity called otherwise.
                 boolean empty = before.table(fk.table) == null && after.table(fk.table) != null;
                 for (String column : fk.columns) empty &= old.column(column) != null;
@@ -312,7 +330,7 @@ public final class SchemaDiff {
      * versions the state's tables and the model's are for.
      */
     private static void columns(
-            Schema state, Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
+            Schema state, Schema after, Table old, Table t, List<Change> out, Set<String> takenOver, int was, int now) {
         for (Column c : t.columns()) {
             Column o = old.column(c.name);
             if (o == null) {
@@ -356,7 +374,8 @@ public final class SchemaDiff {
                 if (!around.isEmpty()) ch.reviewOn(Database.SQLSERVER);
                 // The type alone: a NOT NULL the change also brings is its own step (below), and a review one.
                 Column typed = c.nullable(o.nullable);
-                for (Database db : Database.values()) alterAround(ch, db, old, t, c, db.alterType(t.name, typed, now));
+                for (Database db : Database.values())
+                    alterAround(ch, db, state, after, old, t, c, db.alterType(t.name, typed, now));
                 out.add(ch);
             } else if (!Database.ORACLE.type(o, was).equals(Database.ORACLE.type(c, now))) {
                 out.add(oracleRetyped(old, t, o, was, now));
@@ -369,7 +388,8 @@ public final class SchemaDiff {
                                         + " through it is. Mark the field required (!) and the column stays NOT NULL",
                                 t.name, c.name),
                         false);
-                for (Database db : Database.values()) alterAround(ch, db, old, t, c, db.alterNullable(t.name, c));
+                for (Database db : Database.values())
+                    alterAround(ch, db, state, after, old, t, c, db.alterNullable(t.name, c));
                 out.add(ch);
             } else if (o.nullable != c.nullable && !keyColumn) {
                 Change ch = new Change(
@@ -381,7 +401,8 @@ public final class SchemaDiff {
                                 around),
                         c.nullable);
                 if (!around.isEmpty()) ch.reviewOn(Database.SQLSERVER);
-                for (Database db : Database.values()) alterAround(ch, db, old, t, c, db.alterNullable(t.name, c));
+                for (Database db : Database.values())
+                    alterAround(ch, db, state, after, old, t, c, db.alterNullable(t.name, c));
                 out.add(ch);
             }
             if (o.identity != c.identity) {
@@ -582,9 +603,7 @@ public final class SchemaDiff {
             if (keys.contains(fk)) {
                 made.foreignKey(fk);
             } else if (canBeThere(fk, state)) {
-                Change c = byName("drop foreign key " + fk.name, takenOverOn(state, fk.name), state);
-                for (Database db : Database.values()) c.sql(db, db.dropConstraint(t.name, fk.name));
-                out.add(c);
+                out.add(dropForeignKey(t, fk, state, null));
             }
         }
         return made;
@@ -819,7 +838,8 @@ public final class SchemaDiff {
      * column an index is on, so the indexes the column is in - the ones that
      * stay - are dropped first and made again after.
      */
-    private static void alterAround(Change ch, Database db, Table old, Table t, Column c, String alter) {
+    private static void alterAround(
+            Change ch, Database db, Schema before, Schema after, Table old, Table t, Column c, String alter) {
         List<Table.Index> around = new ArrayList<Table.Index>();
         List<Table.ForeignKey> keys = new ArrayList<Table.ForeignKey>();
         if (db == Database.SQLSERVER) {
@@ -827,7 +847,11 @@ public final class SchemaDiff {
                 if (i.columns.contains(c.name) && t.indexes().contains(i)) around.add(i);
             }
             for (Table.ForeignKey fk : old.foreignKeys()) {
-                if (fk.columns.contains(c.name) && t.foreignKeys().contains(fk)) keys.add(fk);
+                if (!fk.columns.contains(c.name) || !t.foreignKeys().contains(fk)) continue;
+                if (!db.takes(old, fk, before) || !db.takes(t, fk, after)) continue;
+                keys.add(fk);
+                // The key it points at has another type now too, which is changed by hand: it is made again after that.
+                if (retyped(before.table(fk.table), after.table(fk.table), fk.referenced)) ch.reviewOn(db);
             }
         }
         for (Table.ForeignKey fk : keys) ch.sql(db, db.dropConstraint(t.name, fk.name));
@@ -902,16 +926,63 @@ public final class SchemaDiff {
     }
 
     /** {@code again}: where it is by a name taken over that this change drops first, so it waits with the drop. */
-    private static Change addForeignKey(Table t, Table.ForeignKey fk, Set<Database> again, Schema before) {
+    private static Change addForeignKey(
+            Table t, Table.ForeignKey fk, Set<Database> again, Schema before, Schema after) {
         Change c = byName("foreign key " + fk.name, again, before);
-        for (Database db : Database.values()) c.sql(db, db.addForeignKey(t.name, fk));
+        Set<Database> on = java.util.EnumSet.noneOf(Database.class);
+        for (Database db : Database.values()) if (db.takes(t, fk, after)) on.add(db);
+        for (Database db : on) c.sql(db, db.addForeignKey(t.name, fk));
+        return onlyOn(c, on);
+    }
+
+    /**
+     * The drop of a key, on the databases that made it; {@code after}: only on those of them that take it no more, and null
+     * where there is none.
+     */
+    private static Change dropForeignKey(Table t, Table.ForeignKey fk, Schema before, Schema after) {
+        Set<Database> on = java.util.EnumSet.noneOf(Database.class);
+        for (Database db : Database.values()) {
+            if (db.takes(t, fk, before) && (after == null || !db.takes(after.table(t.name), fk, after))) on.add(db);
+        }
+        if (on.isEmpty()) return null;
+        Change c = byName("drop foreign key " + fk.name, takenOverOn(before, fk.name), before);
+        for (Database db : on) c.sql(db, db.dropConstraint(t.name, fk.name));
+        return onlyOn(c, on);
+    }
+
+    private static Change onlyOn(Change c, Set<Database> on) {
+        if (on.size() < Database.values().length) for (Database db : on) c.only(db);
         return c;
+    }
+
+    /** Whether one of the columns is of another type than it was. */
+    private static boolean retyped(Table old, Table t, List<String> columns) {
+        if (old == null || t == null) return false;
+        for (String name : columns) {
+            Column was = old.column(name);
+            Column now = t.column(name);
+            if (was != null && now != null && storageDiffers(was, now)) return true;
+        }
+        return false;
+    }
+
+    /** Whether what made the types of a key differ runs as written: its own column got longer, and the other stayed. */
+    private static boolean widens(Table.ForeignKey fk, Table old, Table t, Schema before, Schema after) {
+        if (retyped(before.table(fk.table), after.table(fk.table), fk.referenced)) return false;
+        for (String name : fk.columns) {
+            Column was = old.column(name);
+            Column now = t.column(name);
+            if (was == null || now == null) continue;
+            if (t.primaryKey().contains(name) || !widens(was, now)) return false;
+        }
+        return true;
     }
 
     /** The same change, for review. */
     private static Change waiting(Change c, String why) {
         Change out = new Change(c.description + " - " + why, false);
         for (Database db : Database.values()) for (String s : c.sql(db)) out.sql(db, s);
+        out.only.addAll(c.only);
         return out;
     }
 

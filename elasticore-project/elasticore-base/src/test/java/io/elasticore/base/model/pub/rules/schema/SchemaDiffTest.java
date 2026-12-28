@@ -799,4 +799,99 @@ public class SchemaDiffTest {
         // A new table has it from the start.
         for (SchemaDiff.Change c : SchemaDiff.between(new Schema(), after)) assertTrue(c.safe, c.description);
     }
+
+    private static Schema loans(ColumnType type, int held, int key) {
+        Schema s = new Schema();
+        Table card = new Table("card", "Shop.Card");
+        card.column(Column.of("card_no", ColumnType.TEXT).length(key).nullable(false));
+        card.primaryKey("card_no");
+        s.table(card);
+        Table loan = new Table("loan", "Shop.Loan");
+        loan.column(Column.of("loan_id", ColumnType.BIGINT).nullable(false));
+        loan.column(Column.of("noted", type).length(held));
+        loan.primaryKey("loan_id");
+        loan.foreignKey(new Table.ForeignKey(
+                "fk_loan_card", Collections.singletonList("noted"), "card", Collections.singletonList("card_no")));
+        s.table(loan);
+        return s;
+    }
+
+    private static String migration(Schema before, Schema after, Database db) {
+        List<SchemaDiff.Change> changes = SchemaDiff.on(SchemaDiff.between(before, after), db);
+        return changes.isEmpty() ? "" : SchemaDiff.render(changes, db, 0, "x");
+    }
+
+    private static final String ADD =
+            "ALTER TABLE loan ADD CONSTRAINT fk_loan_card FOREIGN KEY (noted) REFERENCES card (card_no);";
+    private static final String DROP = "ALTER TABLE loan DROP CONSTRAINT fk_loan_card;";
+    private static final String WIDER = "ALTER TABLE loan ALTER COLUMN noted NVARCHAR(20) NULL;";
+
+    /** SQL Server has a foreign key only between columns of one type and length, the others between those of one kind. */
+    @Test
+    public void aForeignKeyIsWrittenOnlyForADatabaseThatTakesIt() {
+        Schema none = new Schema();
+        Schema other = loans(ColumnType.TEXT, 20, 12);
+        assertFalse(migration(none, other, Database.SQLSERVER).contains("fk_loan_card"));
+        Schema number = loans(ColumnType.BIGINT, 0, 12);
+        for (Database db : Database.values()) {
+            assertTrue(migration(none, loans(ColumnType.TEXT, 12, 12), db).contains("\n" + ADD), db.id);
+            assertEquals(db != Database.SQLSERVER, migration(none, other, db).contains("\n" + ADD), db.id);
+            assertEquals(db == Database.H2, migration(none, number, db).contains("\n" + ADD), db.id);
+        }
+        Column whole = Column.of("a", ColumnType.INTEGER), big = Column.of("b", ColumnType.BIGINT);
+        assertTrue(Database.POSTGRESQL.takes(whole, big, 0));
+        assertTrue(Database.ORACLE.takes(whole, big, 0));
+        assertFalse(Database.SQLSERVER.takes(whole, big, 0));
+        assertTrue(Database.POSTGRESQL.takes(Column.of("a", ColumnType.LONG_TEXT), Column.of("b", ColumnType.TEXT), 0));
+        assertFalse(Database.POSTGRESQL.takes(Column.of("a", ColumnType.UUID), Column.of("b", ColumnType.TEXT), 0));
+    }
+
+    /** The column gets longer than the key: the foreign key goes before it, and is not made again. */
+    @Test
+    public void aForeignKeySqlServerTakesNoMoreIsDropped() {
+        Schema before = loans(ColumnType.TEXT, 12, 12), after = loans(ColumnType.TEXT, 20, 12);
+        String sql = migration(before, after, Database.SQLSERVER);
+        assertTrue(sql.contains("\n" + DROP), sql);
+        assertTrue(sql.indexOf(DROP) < sql.indexOf("\n" + WIDER), sql);
+        assertFalse(sql.contains(ADD), sql);
+        assertFalse(migration(before, after, Database.POSTGRESQL).contains("fk_loan_card"));
+
+        // It gets shorter: what narrows waits, and the foreign key with it.
+        String narrower = migration(before, loans(ColumnType.TEXT, 8, 12), Database.SQLSERVER);
+        assertTrue(narrower.contains("\n-- " + DROP), narrower);
+        assertFalse(narrower.contains("\n" + DROP), narrower);
+
+        // Out of the model, it is dropped where it was made.
+        Schema gone = loans(ColumnType.TEXT, 20, 12);
+        Schema without = new Schema();
+        without.table(gone.table("card"));
+        Table loan = new Table("loan", "Shop.Loan");
+        for (Column c : gone.table("loan").columns()) loan.column(c);
+        loan.primaryKey("loan_id");
+        without.table(loan);
+        assertEquals("", migration(gone, without, Database.SQLSERVER));
+        assertTrue(migration(gone, without, Database.ORACLE).contains("\n" + DROP));
+    }
+
+    /** The column gets the length of the key: the rows were never checked, so the foreign key waits. */
+    @Test
+    public void aForeignKeySqlServerTakesNowWaitsForReview() {
+        Schema before = loans(ColumnType.TEXT, 12, 20), after = loans(ColumnType.TEXT, 20, 20);
+        String sql = migration(before, after, Database.SQLSERVER);
+        assertTrue(sql.contains("\n" + WIDER), sql);
+        assertFalse(sql.contains(DROP), sql);
+        assertTrue(sql.contains("rows that point at nothing make it fail: look first\n-- " + ADD), sql);
+        assertFalse(migration(before, after, Database.H2).contains("fk_loan_card"));
+    }
+
+    /** The key gets longer, by hand, and what refers to it with it: SQL Server makes no foreign key in between. */
+    @Test
+    public void aLongerKeyTakesItsReferencesAlongOnSqlServer() {
+        Schema before = loans(ColumnType.TEXT, 12, 12), after = loans(ColumnType.TEXT, 20, 20);
+        String sql = migration(before, after, Database.SQLSERVER);
+        assertTrue(sql.contains("\n-- " + DROP + "\n-- " + WIDER + "\n-- " + ADD), sql);
+        assertFalse(sql.contains("\n" + WIDER), sql);
+        assertTrue(migration(before, after, Database.POSTGRESQL)
+                .contains("\nALTER TABLE loan ALTER COLUMN noted TYPE VARCHAR(20);"));
+    }
 }

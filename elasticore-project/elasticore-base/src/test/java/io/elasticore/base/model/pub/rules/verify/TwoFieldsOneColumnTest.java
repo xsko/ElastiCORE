@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,6 +54,7 @@ class TwoFieldsOneColumnTest {
             assertTrue(line.contains("model.yml:10: [shop] Loan.noted"), line);
             assertTrue(line.contains("model.yml:11)"), line);
             assertTrue(line.contains("write noted: string(12)"), line);
+            assertTrue(line.endsWith("no foreign key between the two for SQL Server 2016 or later"), line);
         }
     }
 
@@ -160,23 +160,21 @@ class TwoFieldsOneColumnTest {
         }
     }
 
-    @Test
-    @DisplayName(
-            "a column whose NOT NULL came from the relation keeps it through the upgrade: its loss waits for review")
-    void notNullIsNotLostUnasked() throws Exception {
-        ReleasedGenerator.get();
-        String required = REF.replace("Card ", "Card! ");
-        try (BuiltProject project = new BuiltProject("layered", "java", "jpa")) {
-            project.set("elasticore.ddl.databases", "h2").set("elasticore.ddl.migration", "flyway");
-            project.domain("shop", "", model("long", " @dto", required, "noted: long"));
-            project.set("elasticore.ddl.now", "20260101000000").build(ReleasedGenerator.get());
-            project.set("elasticore.ddl.now", "20260102000000").build(CheckedRun::run);
-            String second = "";
-            for (Map.Entry<String, String> f :
-                    project.texts("src/main/resources/db/migration").entrySet())
-                if (f.getKey().contains("V20260102")) second = f.getValue();
-            assertTrue(second.contains("-- ALTER TABLE loan ALTER COLUMN noted DROP NOT NULL"), second);
-            assertFalse(second.matches("(?s).*\\nALTER.*"), second);
+    @ParameterizedTest
+    @CsvSource({"jpa,20", "jpa,8", "mybatis,20"})
+    @DisplayName("SQL Server's schema says that it has no foreign key between two lengths, and the others have it")
+    void noForeignKeyOnSqlServer(String mode, int length) throws Exception {
+        try (BuiltProject project = new BuiltProject("layered", "java", mode)) {
+            project.set("elasticore.ddl.databases", "h2,postgresql,oracle,sqlserver")
+                    .domain("shop", "", model("string(12)", " @dto", "noted: string(" + length + ")", REF))
+                    .build(CheckedRun::run);
+            for (String db : new String[] {"h2", "postgresql", "oracle"}) {
+                String ddl = project.text("src/main/resources/db/schema-" + db + ".sql");
+                assertTrue(ddl.contains("FOREIGN KEY (noted) REFERENCES card (card_no);"), ddl);
+            }
+            String ddl = project.text("src/main/resources/db/schema-sqlserver.sql");
+            assertFalse(ddl.contains("FOREIGN KEY"), ddl);
+            assertTrue(ddl.contains("makes none from loan (noted) to card (card_no), whose types differ\n"), ddl);
         }
     }
 }

@@ -216,6 +216,37 @@ public enum Database {
                 + ") REFERENCES " + target + " (" + String.join(", ", fk.referenced) + ")";
     }
 
+    /** Whether this database makes the key of the table; one it refuses fails the script it stands in. */
+    public boolean takes(Table t, Table.ForeignKey fk, Schema schema) {
+        Table to = schema.table(fk.table);
+        if (to == null) return true;
+        for (int i = 0; i < fk.columns.size() && i < fk.referenced.size(); i++) {
+            Column own = t.column(fk.columns.get(i));
+            Column key = to.column(fk.referenced.get(i));
+            if (own != null && key != null && !takes(own, key, schema.oracleVersion())) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether a foreign key goes from the one column to the other: on SQL Server the two are of one type and one length, on
+     * PostgreSQL and Oracle of one kind. H2 converts.
+     */
+    public boolean takes(Column own, Column key, int oracleVersion) {
+        String a = type(own, oracleVersion);
+        String b = type(key, oracleVersion);
+        if (this == H2 || a.equals(b)) return true;
+        return this != SQLSERVER && kind(a).equals(kind(b));
+    }
+
+    /** VARCHAR2(30 CHAR) and VARCHAR2(8 CHAR) are of one kind; so are PostgreSQL's whole numbers and its NUMERIC. */
+    private String kind(String type) {
+        String kind = type.replaceAll("\\(.*?\\)", "").trim();
+        if (this != POSTGRESQL) return kind;
+        if (kind.equals("SMALLINT") || kind.equals("INTEGER") || kind.equals("BIGINT")) return "NUMERIC";
+        return kind.equals("TEXT") ? "VARCHAR" : kind;
+    }
+
     public String dropConstraint(String table, String name) {
         return "ALTER TABLE " + table + " DROP CONSTRAINT " + name;
     }

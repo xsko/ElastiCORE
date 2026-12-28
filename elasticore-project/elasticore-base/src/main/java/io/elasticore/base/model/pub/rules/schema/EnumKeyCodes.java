@@ -142,18 +142,18 @@ public final class EnumKeyCodes {
         if (updates.isEmpty()) return updates;
         List<String> out = new ArrayList<String>();
         for (Table t : schema.tables())
-            for (Table.ForeignKey fk : keysOf(t)) out.add(db.dropConstraint(t.name, fk.name));
+            for (Table.ForeignKey fk : keysOf(t, db)) out.add(db.dropConstraint(t.name, fk.name));
         out.addAll(updates);
-        for (Table t : schema.tables()) for (Table.ForeignKey fk : keysOf(t)) out.add(db.addForeignKey(t.name, fk));
+        for (Table t : schema.tables()) for (Table.ForeignKey fk : keysOf(t, db)) out.add(db.addForeignKey(t.name, fk));
         return out;
     }
 
-    /** The foreign keys of a table that are on such a column. */
-    private List<Table.ForeignKey> keysOf(Table t) {
+    /** The foreign keys of a table that are on such a column, and that the database has. */
+    private List<Table.ForeignKey> keysOf(Table t, Database db) {
         List<Table.ForeignKey> out = new ArrayList<Table.ForeignKey>();
         for (Held h : held) {
             if (h.table != t) continue;
-            for (Table.ForeignKey fk : t.foreignKeys()) if (h.any(fk.columns)) out.add(fk);
+            for (Table.ForeignKey fk : t.foreignKeys()) if (h.any(fk.columns) && db.takes(t, fk, schema)) out.add(fk);
         }
         return out;
     }
@@ -182,7 +182,7 @@ public final class EnumKeyCodes {
     public List<String> numbersReplaced(Database db, int oracleVersion) {
         List<String> out = new ArrayList<String>();
         for (Table t : schema.tables()) {
-            for (Table.ForeignKey fk : keysOf(t)) {
+            for (Table.ForeignKey fk : keysOf(t, db)) {
                 if (db == Database.H2) out.add(dropByColumn(t.name, fk.columns.get(0)));
             }
         }
@@ -232,7 +232,7 @@ public final class EnumKeyCodes {
                 out.add("ALTER TABLE " + t.name + " ADD PRIMARY KEY (" + String.join(", ", t.primaryKey()) + ")");
             for (Table.Index i : t.indexes()) if (h.any(i.columns)) out.add(db.createIndex(t, i));
         }
-        for (Table t : schema.tables()) for (Table.ForeignKey fk : keysOf(t)) out.add(db.addForeignKey(t.name, fk));
+        for (Table t : schema.tables()) for (Table.ForeignKey fk : keysOf(t, db)) out.add(db.addForeignKey(t.name, fk));
         return out;
     }
 

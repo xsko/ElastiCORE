@@ -17,6 +17,11 @@
     statement. Write `noted: long!` to keep it in the model too.
 - A DSL warning names both lines, and the type to write, where the field is not of the related key's type or length, and
   where the relation is required and the field is not.
+- A foreign key a database does not make is left out of its DDL, which says so in its place: SQL Server makes one only between
+  columns of one type and length, PostgreSQL and Oracle between those of one kind. The script stopped there before. Where the
+  types become one, the foreign key waits for review: its rows were never checked.
+- SQL Server: a key that gets longer is changed by hand, and the columns that refer to it wait with it. The migration changed them
+  at once and stopped at the foreign key it makes again.
 - H2: a migration that drops an index on the column of a foreign key that stays failed ("Index belongs to
   constraint"). It now drops the key first and makes it again after the index.
 
@@ -40,8 +45,8 @@
     JPA `layered`, `ddd` and `hexagonal`, with `@jpa:SQLRestriction` and with `mapping: xml`; MyBatis `layered` and
     `hexagonal`. Seven pairs that both write the column are refused over JPA in both orders.
   - `RandomColumnsTest` (six seeds): 30 of 30, and 5 of 30 without the change. `RandomHistoriesTest`: 18 of 18.
-- Not run: SQL Server, PostgreSQL and Oracle. Whether SQL Server takes the foreign key between columns of two lengths is
-  asked by `KeyOfAnotherLengthOnSqlServerTest` in CI. Kotlin was not run on the finished change.
-- Files: `Table`, `Column`, `SchemaDiff`, `JpaSchemaReader`, `MyBatisTables`, `TwoFieldsOneColumn`, `MapperBaseRules`,
+- Which foreign keys PostgreSQL, Oracle and SQL Server make is asked of the databases themselves in CI (`ForeignKeyTypesTest`).
+  Kotlin was not run on the finished change.
+- Files: `Table`, `Column`, `Database`, `SchemaWriter`, `EnumKeyCodes`, `SchemaDiff`, `JpaSchemaReader`, `MyBatisTables`, `TwoFieldsOneColumn`, `MapperBaseRules`,
   `RulesGenRunner`, `DslLocations`; tests `TwoFieldsOneColumnTest`, `ColumnOfTwoFieldsTest`, `RandomColumnsTest`, `RandomHistoriesTest`,
   `ColumnModel`, `MigrationHistory`, `TestDatabase`.

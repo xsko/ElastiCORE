@@ -1,13 +1,17 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
@@ -231,5 +235,29 @@ class MigrationHistoriesTest {
             });
         }
         return tests.stream();
+    }
+
+    @Test
+    @DisplayName(
+            "a column whose NOT NULL came from the relation keeps it through the upgrade: its loss waits for review")
+    void notNullIsNotLostUnasked() throws Exception {
+        ReleasedGenerator.get();
+        try (BuiltProject project = new BuiltProject("layered", "java", "jpa")) {
+            project.set("elasticore.ddl.databases", "h2").set("elasticore.ddl.migration", "flyway");
+            project.domain(
+                    "shop",
+                    "",
+                    "entity:\n  Card:\n    meta: entity @root @dto\n    fields:\n      cardNo: long @id\n"
+                            + "  Loan:\n    meta: entity @root @dto\n    fields:\n      loanId: long @id\n"
+                            + "      card: Card! @ManyToOne @joinBy(noted)\n      noted: long\n");
+            project.set("elasticore.ddl.now", "20260101000000").build(ReleasedGenerator.get());
+            project.set("elasticore.ddl.now", "20260102000000").build(CheckedRun::run);
+            String second = "";
+            for (Map.Entry<String, String> f :
+                    project.texts("src/main/resources/db/migration").entrySet())
+                if (f.getKey().contains("V20260102")) second = f.getValue();
+            assertTrue(second.contains("-- ALTER TABLE loan ALTER COLUMN noted DROP NOT NULL"), second);
+            assertFalse(second.matches("(?s).*\\nALTER.*"), second);
+        }
     }
 }
