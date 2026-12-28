@@ -453,7 +453,7 @@ public class OwnDomainFirstTest {
         String mode = "jpa/java/layered";
         String now =
                 "[mmm] Visit.grade: Grade is the one of pet since 3.1.0-rc6, and 3.1.0-rc5 took the one of xyz here"
-                        + " and in Visit.second: what is stored for Visit.grade, Visit.second was written with that one."
+                        + " and in Visit.second: what is stored there was written with that one."
                         + " The column was 3 long: the migration makes it 3 with xyz:Grade, 255 with pet:Grade."
                         + " To keep it, write xyz:Grade; pet:Grade takes the other one and ends this warning";
         generate(mode, "mmm", asks, "pet", ONE, "xyz", TWO);

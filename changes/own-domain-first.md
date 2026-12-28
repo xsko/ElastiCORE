@@ -38,14 +38,20 @@
 - **When upgrading:** a project without that warning generates what it did. One with it gets the code of its own model in each domain: read the
   difference of the first build before you commit it. A domain that has no type of the name may take another domain's than it did in 3.1.0-rc5, and
   what its columns hold was written with that one. The build says it for each such type, until the domain is written before it: `[mmm] Visit.grade:
-  Grade is the one of pet since 3.1.0-rc6, and 3.1.0-rc5 took the one of xyz here: what is stored for Visit.grade was written with that one. The
+  Grade is the one of pet since 3.1.0-rc6, and 3.1.0-rc5 took the one of xyz here: what is stored there was written with that one. The
   column was 9 long: the migration makes it 9 with xyz:Grade, 5 with pet:Grade. To keep it, write xyz:Grade; ...`. A migration only ever makes a
   column longer by itself; a shorter one waits for review, as a comment.
+- **When upgrading, without a warning:** the column of an enumeration may change its length where the type stays the same. 3.1.0-rc5 took the length from
+  the last domain loaded that declares the name, also where the values were of another one's. The column now has the length its own type declares:
+  the migration makes a shorter column longer, and a longer one waits for review.
 - The 2.x generator loads and writes one domain after the other, and is not changed.
 - Checked: `OwnDomainFirstTest` holds the code of a domain beside one with the same names against the code it has alone, file by file, in the 18 modes
   and with the other before it and after it by name; whole runs on disk compare the DDL, `schema.yml`, the semantic model and the naming
   dictionary the same way; applications of one of the two domains over JPA, layered, ddd and hexagonal, called over HTTP. `OneFileTest` holds the files the warning names against
   those the run wrote twice, by its own log: in six modes, a TypeScript client, two modules, three domains, and a run of one domain (`-Pdomain`).
-- Files: `BaseECoreModelContext`, `BlueprintLoader`, `AbstractDataModel`, `Entity`, `SpecFactory`, `RulesGenRunner`, `PhysicalNames`, `NamedColumns`,
+- Checked for the domain before a type, Java alone: the code of a domain that writes `xyz:` against the code it has where only `xyz` declares the name, file
+  by file, for a parent, an enumeration, a value object and a relation, over JPA, MyBatis and MongoDB, layered, ddd and hexagonal; which type 3.1.0-rc5
+  took, by generating with it; and the migration PostgreSQL gets on the way from it. Not run: that migration on a database.
+- Files: `WrittenDomains` (new), `TypeInfo`, `BaseECoreModelContext`, `BlueprintLoader`, `AbstractDataModel`, `Entity`, `SpecFactory`, `RulesGenRunner`, `PhysicalNames`, `NamedColumns`,
   `EnumKeys`, `EncryptedMethods`, `ContextMap`, `ContractTestSource`, `MapperBaseRules`, `PortRequests`, `JpaSchemaReader`, `DdlRun`, `SqlQueryInfo`, `ModelExtractor`,
   `ECoreModel`, `OneFile`; the annotation guide, the DSL guide.

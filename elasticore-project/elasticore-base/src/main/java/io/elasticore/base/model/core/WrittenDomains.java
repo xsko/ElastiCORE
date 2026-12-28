@@ -148,18 +148,15 @@ public final class WrittenDomains {
             }
             String before = BaseECoreModelContext.tookBefore(name);
             if (before == null || before.equals(now)) continue;
-            List<String> stored = new ArrayList<String>();
-            List<String> all = new ArrayList<String>();
-            for (Use use : uses) {
-                all.add(use.at);
-                if (use.stored) stored.add(use.at);
-            }
-            out.add("[" + domain + "] " + uses.get(0).at + ": " + name + " is the one of " + now
+            // The places whose columns hold what was written with it; where there are none, the others.
+            List<String> places = new ArrayList<String>();
+            for (Use use : uses) if (use.stored) places.add(use.at);
+            boolean stored = !places.isEmpty();
+            if (!stored) for (Use use : uses) places.add(use.at);
+            out.add("[" + domain + "] " + places.get(0) + ": " + name + " is the one of " + now
                     + " since 3.1.0-rc6, and 3.1.0-rc5 took the one of " + before + " here"
-                    + (all.size() > 1 ? " and in " + String.join(", ", all.subList(1, all.size())) : "")
-                    + (stored.isEmpty()
-                            ? ""
-                            : ": what is stored for " + String.join(", ", stored) + " was written with that one")
+                    + (places.size() > 1 ? " and in " + String.join(", ", places.subList(1, places.size())) : "")
+                    + (stored ? ": what is stored there was written with that one" : "")
                     + "." + columns(name, uses, now, before, own, domains, loaded)
                     + " To keep it, write " + before + ":" + name + "; " + now + ":" + name
                     + " takes the other one and ends this warning");
@@ -223,7 +220,7 @@ public final class WrittenDomains {
                 Entity e = items.get(i);
                 String at = e.getIdentity().getName();
                 named(out, at, e.getMetaInfo(), true, EntityAnnotation.META_EXTEND);
-                fields(out, at, e.getItems(), true);
+                fields(out, at, e.getItems(), true, null);
             }
         }
         if (model.getDataTransferModels() != null) {
@@ -236,7 +233,7 @@ public final class WrittenDomains {
                 named(out, at, d.getMetaInfo(), false, DataTransferAnnotation.META_TEMPLATE);
                 named(out, at, d.getMetaInfo(), false, DataTransferAnnotation.META_SEARCHABLE_NAME);
                 named(out, at, d.getMetaInfo(), false, DataTransferAnnotation.META_SEARCH_RESULT_NAME);
-                fields(out, at, d.getItems(), false);
+                fields(out, at, d.getItems(), false, entityOf(at, model));
             }
         }
         if (model.getRepositoryModels() != null) {
@@ -266,11 +263,22 @@ public final class WrittenDomains {
         }
     }
 
+    /** The entity a DTO is called after, whose fields one the loader makes repeats: Order for OrderSrchDTO. */
+    private static Entity entityOf(String dto, ECoreModel model) {
+        if (!dto.endsWith("DTO") || model.getEntityModels() == null) return null;
+        String name = dto.substring(0, dto.length() - (dto.endsWith("SrchDTO") ? 7 : 3));
+        return model.getEntityModels().findByName(name);
+    }
+
     private static void fields(
-            Map<String, List<Use>> out, String of, ModelComponentItems<Field> fields, boolean stored) {
+            Map<String, List<Use>> out, String of, ModelComponentItems<Field> fields, boolean stored, Entity repeated) {
         for (int i = 0; fields != null && i < fields.size(); i++) {
             Field f = fields.get(i);
             if (f.getTypeInfo() == null || f.hasAnnotation("disable")) continue;
+            Field same = repeated == null ? null : repeated.getItems().findByName(f.getName());
+            if (same != null
+                    && same.getTypeInfo() != null
+                    && f.getTypeInfo().getWritten().equals(same.getTypeInfo().getWritten())) continue;
             type(
                     out,
                     of + "." + f.getName(),
