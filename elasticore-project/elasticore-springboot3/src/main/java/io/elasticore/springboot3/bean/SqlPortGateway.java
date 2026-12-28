@@ -570,6 +570,7 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         int chk2 = query.indexOf("/* if");
 
         if(chk1>0) {
+            NamelessArguments.refuse(input, query, REPLACED);
             try {
                 query = replaceQueryParameters(query, input);
             }catch (Exception e) {
@@ -625,9 +626,17 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         return line.indexOf("/*") >= 0 && line.indexOf("if-end") > 0;
     }
 
+    private static final Pattern REPLACED = Pattern.compile("\\$\\{(\\w+)}");
+    private static final Pattern NAME = Pattern.compile("^(\\w+)$");
+    private static final Pattern INPUT = Pattern.compile("\\binput\\.(\\w+)");
+
     /** Whether a line or block is kept: a name with a value, or a JEXL expression that holds. */
     private boolean conditionMet(String condition, Object input) {
-        if (!isValidJavaIdentifier(condition)) return evaluateCondition(condition, input);
+        if (!isValidJavaIdentifier(condition)) {
+            NamelessArguments.refuse(input, condition, INPUT);
+            return evaluateCondition(condition, input);
+        }
+        NamelessArguments.refuse(input, condition, NAME);
         if (input instanceof Map) {
             Map<?, ?> map = (Map<?, ?>) input;
             return map.containsKey(condition) && map.get(condition) != null;
@@ -921,6 +930,7 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     protected Map<String, Object> parameters(String sql, Object input) {
         Map<String, Object> values = new LinkedHashMap<>();
         Pattern pattern = Pattern.compile("(?<!:):(\\w+)");
+        NamelessArguments.refuse(input, sql, pattern);
         Matcher matcher = pattern.matcher(sql);
         while (matcher.find()) {
             String paramName = matcher.group(1);

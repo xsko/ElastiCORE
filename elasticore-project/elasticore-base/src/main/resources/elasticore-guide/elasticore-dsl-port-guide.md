@@ -660,6 +660,7 @@ A method that returns one value converts the first column of the result row to t
 `null`. If the parameter is one value (`long`, `string`, date, enum), it is bound to `:name` in the SQL by that name, and if it is one DTO, it is
 bound by its getters (From 3.0.261027-rc2 - before that, a single `long` parameter, `long` and `decimal` returns, and a `string` return did not work). To bind
 by name, the parameter names must be kept in the compiled class (`-parameters`) - the Gradle and Maven plugins of Spring Boot turn it on.
+Without it a call whose SQL asks for a name fails with a message that says so (3.1.0; before that the value was null, and the query found nothing).
 You can also use these words in a list, such as `List<decimal>`, `List<string>` or `List<date>`. An enumeration is bound by its `@db` code, alone, in a list and as a property of the DTO; without `@db` by its place over JPA and its name over MyBatis.
 
 **DML method name rule**: if the method name contains `update`, `delete` or `insert`, it runs with `executeUpdate`.

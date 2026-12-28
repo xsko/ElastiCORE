@@ -275,7 +275,10 @@ public class DbmsServiceProxyFactory {
             }
             if(!isSelfObj)
             {
-                Map<String, Object> paramMap = new HashMap<>();
+                boolean named = true;
+                for (Parameter parameter : parameters) named &= parameter.isNamePresent();
+                Map<String, Object> paramMap =
+                        named ? new HashMap<>() : new io.elasticore.springboot3.bean.NamelessArguments(method);
 
                 for (int i = 0; i < parameters.length; i++) {
                     paramMap.put(parameters[i].getName(), args[i]);

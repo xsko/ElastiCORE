@@ -661,6 +661,7 @@ port:
 묶입니다 (3.0.261027-rc2 부터 - 그 전에는 `long` 파라미터 하나, `long`·`decimal` 반환, `string` 반환이 동작하지 않았습니다). 이름으로
 묶으려면 컴파일된 클래스에 파라미터 이름이 남아 있어야 합니다(`-parameters`) - Spring Boot 의 Gradle·Maven 플러그인이 켭니다.
 `List<decimal>`, `List<string>`, `List<date>` 처럼 목록에도 이 타입들을 쓸 수 있습니다. enum 은 하나일 때, 목록일 때, DTO 의 속성일 때 모두 `@db` 코드로 묶입니다. `@db` 가 없으면 JPA 는 순번, MyBatis 는 상수 이름으로 묶입니다.
+옵션 없이 컴파일한 클래스에서 SQL 이 이름을 찾으면 그 사실을 알리는 메시지와 함께 호출이 실패합니다(3.1.0. 그 전에는 값이 null 로 묶여 조회 결과가 비었습니다).
 
 **DML 메서드명 규칙**: 메서드명에 `update`, `delete`, `insert`가 포함되면 `executeUpdate`로 실행됩니다.
 
