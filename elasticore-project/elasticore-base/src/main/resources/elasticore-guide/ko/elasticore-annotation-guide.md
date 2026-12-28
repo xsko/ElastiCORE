@@ -1544,8 +1544,8 @@ sp.and((r,q,c) -> r.get("status").in(status));
 
 **List<Entity> 필드:**
 ```java
-Join<Entity, ItemType> join = root.join("items");
-return join.in(items);
+sp.and((r,q,c) -> io.elasticore.springboot3.mapper.Members.in(r, q, c, "items", items));
+// Kotlin, 2.x: Join<Entity, ItemType> join = root.join("items"), 일치하는 수만큼 행이 나옴
 ```
 
 ### 3.7 @ref와 검색 조건 조합
@@ -1558,6 +1558,8 @@ companyName: string @search(like) @ref(company.name)
 pinTel: string @search(eq) @ref(box.pin.tel)          # 값 객체 안의 값 객체 (JPA, MongoDB)
 # -> r.get("box").get("pin").get("tel")
 ```
+경로 중간에 목록이 있으면(`sku: string @search(like) @ref(lines.sku)`. JPA 만 되고, 다른 두 저장소에서는 빌드가 멈춥니다) 조건에 맞는 행이 목록에 있는지 `EXISTS` 로 묻습니다: `Members.<String>any(r, q, c, "lines.sku", member -> c.like(member, ...))`. 몇 행이 맞든 엔티티는 한 번만 나오고 한 번만 셉니다. `!=` 는 값이 다른 행이 하나라도 있는지 묻습니다. 3.1.0-rc5 까지, 그리고 Kotlin 과 2.x 에서는 맞는 행의 수만큼 나옵니다.
+
 값 객체가 물려받은 필드도 자기 필드처럼 적습니다(`@ref(home.auto)`). 3.1.0 부터 JPA 와 MongoDB 에서는 경로가 두 마디보다 길어도 되고, 조건 없는 `@search` 는 경로 끝의 필드와 비교합니다. enum 상수에 딸린 값(`@ref(member.grade.label)`)은 컬럼이 아닙니다: 상수로 검색하세요, `grade: Grade @search(eq) @ref(member.grade)`.
 
 ### 3.8 실용 예시

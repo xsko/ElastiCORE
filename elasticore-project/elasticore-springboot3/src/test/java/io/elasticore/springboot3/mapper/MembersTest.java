@@ -111,6 +111,19 @@ class MembersTest {
     }
 
     @Test
+    @DisplayName("any condition is asked the same way, and a list further on too")
+    void anyCondition() {
+        assertThat(found((r, q, c) -> Members.<String>any(r, q, c, "posts.title", m -> c.like(m, "%s%"))))
+                .containsExactly(1L, 2L);
+        assertThat(found((r, q, c) -> Members.<Long>any(r, q, c, "posts.id", m -> c.greaterThan(m, 3L))))
+                .containsExactly(2L);
+        assertThat(found((r, q, c) -> Members.<Object>any(r, q, c, "posts.body", c::isNull)))
+                .containsExactly(1L, 2L);
+        assertThat(found((r, q, c) -> Members.in(r, q, c, "mentor.posts.title", List.of("tips", "news"))))
+                .containsExactly(2L);
+    }
+
+    @Test
     @DisplayName("a to-one relation is joined, and so is a list where there is no query to ask within")
     void joined() {
         assertThat(found((r, q, c) -> Members.equal(r, q, c, "mentor.nickname", "Kim")))

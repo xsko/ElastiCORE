@@ -100,6 +100,10 @@ the anchors (`&name`) of a file. Nor is a setting in a project that adds rule se
   Linux says it as well. The same for a DTO `OrderDto` beside the `OrderDTO` that `Order` is generated with.
   Two domains with an `Order` each in one package are said once, with every file they both write (a TypeScript client has one folder for all):
   `.../shop/a.yml:12: [shop] entity Order here and [crm] entity Order in .../crm/a.yml:2 are written as one file, com.acme.domain.model.Order, and only one of them is left; the same goes for OrderService, OrderDTO; rename one - elcoreValidate does not pass with both`
+- **A type may be called as one of Java's** (`Currency`, `Record`, `Locale`, `Module`; the 3.0 Java code, since 3.1.0): the code
+  imports yours. The names the code uses itself give a DSL warning for an entity with a repository (`Page`, `List`, `Function`,
+  `Sort`, `Optional`), and one that is a word of Java with a small first letter stops the build (`Return`, `Case`, `Package`):
+  the code calls the repository by it. Name the entity otherwise and keep its table: `ReturnOrder` with `@table(returns)`.
 - **So are two fields of one generated class that differ in case only** (`itemNo`, `itemno`; the 3.0 code): the Java class has one
   getter for the two, so a value is lost or the code does not compile. The constants of an enum may differ in case only.
 - Build command: `./gradlew build` or `./gradlew elcore`

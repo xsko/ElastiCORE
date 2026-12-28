@@ -6730,6 +6730,10 @@ public final class RulesGenRunner {
      */
     private void repositoryWritten(EntitySpec spec) {
         if (persistence() != RulesConfig.Persistence.MONGO) LanguageWords.queriesOf(spec, kotlin);
+        if (!kotlin) {
+            LanguageWords.repositoryOf(
+                    spec, persistence(), shapes(io.elasticore.base.model.pub.rules.ReferencesById.class));
+        }
         // A key of several fields the other two stores refuse themselves.
         if (persistence() != RulesConfig.Persistence.JPA && spec.servedKey().size() != 1) return;
         String word = spec.hasMeta("expose") ? "expose" : spec.hasMeta("service") ? "service" : "repository";

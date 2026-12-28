@@ -1,7 +1,5 @@
 package io.elasticore.base.model.loader;
 
-import io.elasticore.base.model.loader.module.LineText;
-import javax.lang.model.SourceVersion;
 import io.elasticore.base.ModelLoader;
 import io.elasticore.base.model.ConstantParam;
 import io.elasticore.base.model.ECoreModel;
@@ -230,17 +228,6 @@ public class FileBasedModelLoader implements ModelLoader, ConstantParam {
                 cleanNsMap.put(key, value);
             }
             nsMap = cleanNsMap;
-            for (Map.Entry<String, String> e : nsMap.entrySet()) {
-                String wrong = noPackage(e.getValue());
-                if (wrong == null) continue;
-                throw new NotReadException(
-                        envFile,
-                        e.getKey() + ": " + e.getValue() + " - " + wrong + " cannot be part of a package's name; write "
-                                + "letters, digits and _ between the dots, and no word of the language",
-                        section,
-                        "namespace",
-                        e.getKey());
-            }
             nsMap = withBaseLayout(nsMap);
         }
 
@@ -252,23 +239,6 @@ public class FileBasedModelLoader implements ModelLoader, ConstantParam {
         ModelLoaderContext context = new ModelLoaderContext(domainName, configMap, nsMap, moduleRedirectMap, templateFileDirPath);
 
         return context;
-    }
-
-    /** The part of a package's name that no code could be written in (shop-order), or null. The 3.0 code. */
-    private static String noPackage(String name) {
-        if (name == null || !LineText.description()) return null;
-        String text = name.trim();
-        // java://com.acme.shop: what is before it is no part of the package.
-        int at = text.indexOf("://");
-        if (at >= 0) text = text.substring(at + 3);
-        if (text.isEmpty()) return null;
-        boolean kotlin = "kotlin".equalsIgnoreCase(System.getProperty("elasticore.language"));
-        for (String part : text.split("\\.", -1)) {
-            // Kotlin writes a word of its own in backticks.
-            if (!SourceVersion.isIdentifier(part) || (!kotlin && SourceVersion.isKeyword(part)))
-                return "'" + part + "'";
-        }
-        return null;
     }
 
     /** What an env.yml holds; null when it is empty, or only comments. */

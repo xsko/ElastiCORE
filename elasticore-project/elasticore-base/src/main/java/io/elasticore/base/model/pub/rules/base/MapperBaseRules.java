@@ -1593,7 +1593,7 @@ public class MapperBaseRules implements CodeRules {
         return true;
     }
 
-    private static String boxed(String type) {
+    static String boxed(String type) {
         String simple = RuleText.simpleName(type);
         switch (simple) {
             case "int":

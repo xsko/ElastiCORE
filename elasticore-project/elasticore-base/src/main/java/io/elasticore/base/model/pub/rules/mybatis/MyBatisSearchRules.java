@@ -98,6 +98,7 @@ public class MyBatisSearchRules implements CodeRules {
             if (condition.isEmpty()) condition = "auto";
         }
         condition = SearchDtoBaseRules.effectiveCondition(c, f, condition);
+        io.elasticore.base.model.pub.rules.base.MapperSpecRules.sayCondition(c, e, f, condition);
 
         String path = f.name();
         String ref = f.dslValue("ref");

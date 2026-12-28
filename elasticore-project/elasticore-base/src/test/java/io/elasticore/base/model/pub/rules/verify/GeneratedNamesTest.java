@@ -153,6 +153,64 @@ public class GeneratedNamesTest {
         }
     }
 
+    private static String called(String entity) {
+        return lines(
+                "entity:",
+                "  " + entity + ":",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields: { theId: long @id @sequence, name: string(20) @search(like) }",
+                "  Holder:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields: { holderId: long @id @sequence, one: " + entity + " @ManyToOne }");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered, jpa", "ddd, jpa", "layered, mybatis", "ddd, mongodb"})
+    @DisplayName("an entity called as a type of Java's is imported where the package of the model is by its wildcard")
+    public void aTypeOfJava(String architecture, String mode) throws Exception {
+        for (String name : new String[] {"Record", "Currency"}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", called(name))) {
+                has(p.file("CrmMapper"), "import io.acme.crm.domain.model." + name + ";");
+                assertFalse(p.log.contains("uses another type"), p.log);
+            }
+        }
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", called("Store"))) {
+            assertFalse(p.file("CrmMapper").contains("import io.acme.crm.domain.model.Store;"), p.file("CrmMapper"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered, jpa", "ddd, jpa", "layered, mybatis", "ddd, mongodb"})
+    @DisplayName("one called as a type the code uses itself is said, one called as a word of Java stops the build")
+    public void aTypeTheCodeUses(String architecture, String mode) throws Exception {
+        String said = ":2: [crm] Page: the generated code uses another type Page itself";
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "java", mode, "", called("Page"))) {
+            has(p.log, said);
+        }
+        try (GeneratedProject p =
+                GeneratedProject.ok(architecture, "java", mode, "", called("Page").replace(" @expose(20)", ""))) {
+            assertFalse(p.log.contains("uses another type"), p.log);
+        }
+        try (GeneratedProject p = GeneratedProject.of(architecture, "java", mode, "3", "", called("Return"))) {
+            has(
+                    String.join("\n", p.failures),
+                    ":2: [crm] Return: the generated code calls its repository return, which is a word of Java");
+        }
+        GeneratedProject.ok(architecture, "java", mode, "", called("Return").replace(" @expose(20)", ""))
+                .close();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered, java, jpa", "layered, java, mybatis", "ddd, java, mongodb", "layered, kotlin, jpa"})
+    @DisplayName("a word of @search that is no condition is said in every store")
+    public void noCondition(String architecture, String language, String mode) throws Exception {
+        String model = store("name: string(20) @search(likes)", "note: string(20) @search(like)");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", model)) {
+            has(p.log, "Store.name @search(likes) is not a search condition, so it searches by equality");
+            assertFalse(p.log.contains("Store.note"), p.log);
+        }
+    }
+
     @Test
     @DisplayName("a field called as a package's first word: what the code names by its package is imported")
     public void packages() throws Exception {

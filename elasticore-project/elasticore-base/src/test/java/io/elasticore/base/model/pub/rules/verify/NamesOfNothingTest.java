@@ -117,20 +117,22 @@ public class NamesOfNothingTest {
 
     @ParameterizedTest
     @CsvSource({
-        "java, io.acme.shop-order.dto, shop-order",
-        "java, io.acme.new.dto, new",
-        "java, io.acme..dto, ''",
-        "kotlin, io.acme.2nd.dto, 2nd"
+        "java, io.acme.shop-order.dto, 'shop-order' cannot be part of a package's name",
+        "java, io.acme.new.dto, new is a word of Java",
+        "java, io.acme..dto, '' cannot be part of a package's name",
+        "kotlin, io.acme.2nd.dto, '2nd' cannot be part of a package's name"
     })
-    @DisplayName("a namespace that is no package stops the build at its line")
-    public void noPackage(String language, String name, String part) throws Exception {
+    @DisplayName("a namespace that is no package stops the build, one nothing is written to does not")
+    public void noPackage(String language, String name, String said) throws Exception {
         String config = "  namespace:\n    dto: " + name + "\n";
         try (GeneratedProject p =
                 GeneratedProject.of("layered", language, "jpa", "3", config, model("memo: string(20)"))) {
             assertNotEquals(0, p.code, p.log);
-            assertTrue(p.log.contains("dto: " + name + " - '" + part + "' cannot be part of a package's name"), p.log);
-            assertTrue(p.log.contains("env.yml:"), p.log);
+            String failures = String.join("\n", p.failures);
+            assertTrue(failures.contains("[crm] namespace.dto (" + name + "): " + said), failures);
         }
+        GeneratedProject.ok("layered", language, "jpa", config.replace("dto:", "port:"), model("memo: string(20)"))
+                .close();
     }
 
     @Test

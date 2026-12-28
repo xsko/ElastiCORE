@@ -1,5 +1,7 @@
 package io.elasticore.base.model.pub.rules.base;
 
+import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
@@ -60,7 +62,15 @@ public class MapperSpecRules implements CodeRules {
     private static String local(EntitySpec e, String property) {
         if (ctx(e).compatible()) return property;
         java.util.Set<String> taken = new java.util.HashSet<String>(OWN);
-        for (FieldSpec f : e.ownFields()) if (f.isList()) taken.addAll(OWN_JOINED);
+        for (FieldSpec f : e.ownFields()) {
+            if (f.isList()) taken.addAll(OWN_JOINED);
+            String ref = f.dslValue("ref");
+            if (ref != null && ref.indexOf('.') > 0) {
+                int dot = ref.indexOf('.');
+                if (askedByMembers(ctx(e)) && throughAList(e, ref.substring(0, dot), ref.substring(dot + 1)))
+                    taken.add(Through.MEMBER);
+            }
+        }
         return RuleText.local(e, property, taken);
     }
 
@@ -108,18 +118,7 @@ public class MapperSpecRules implements CodeRules {
             }
         }
         condition = SearchDtoBaseRules.effectiveCondition(c, f, condition);
-        if (!c.compatible() && "%".equals(condition)) {
-            // A lone % reads as a leading one: the value ends the column.
-            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
-                    "[%s] %s.%s @search(%%) searches by the end of the value (like '%%' + value) - say %%_ for"
-                            + " that, _%% for the start or %%_%% for any part.",
-                    e.domainClassName(), e.getName(), f.name()));
-        } else if (!c.compatible() && !knownCondition(condition)) {
-            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
-                    "[%s] %s.%s @search(%s) is not a search condition, so it searches by equality - say eq, like,"
-                            + " %%_%%, %%__%%, __=, _%%, %%_, >, >=, <, <=, != (or gt, gte/ge, lt, lte/le, ne/neq), in, between or isnull.",
-                    e.domainClassName(), e.getName(), f.name(), condition));
-        }
+        sayCondition(c, e, f, condition);
 
         String capFieldNm = capitalize(fieldNm);
         String entityFieldNm = fieldNm;
@@ -159,7 +158,7 @@ public class MapperSpecRules implements CodeRules {
         // Clean output only, as the search DTO declares it: the 2.x
         // publisher reads isnull as an equality.
         if (SearchDtoBaseRules.isNullCheck(condition) && !c.compatible()) {
-            emitNullCheck(c, e.getName(), entityFieldNm, childField, fieldNm, type);
+            emitNullCheck(c, e, entityFieldNm, childField, fieldNm, type);
             return;
         }
 
@@ -184,7 +183,7 @@ public class MapperSpecRules implements CodeRules {
 
         boolean isAuto = "auto".equals(condition);
         if (isAuto && !childField.isEmpty() && !c.compatible() && f.isStringType()) {
-            emitAuto(c, e.getName(), entityFieldNm, childField, fieldNm, type);
+            emitAuto(c, e, entityFieldNm, childField, fieldNm, type);
         } else if (isAuto) {
             c.line(BLOCK, "%s%s", I2, c.syntax().statement(String.format(
                     "sp=setSpec(sp, %s, %s)", RuleText.quote(entityFieldNm),
@@ -288,12 +287,29 @@ public class MapperSpecRules implements CodeRules {
 
     // ------------------------------------------------------------------
 
+    /** Says of a condition that is none, or reads another way than it looks, what the search does; in every store. */
+    public static void sayCondition(SourceCode c, EntitySpec e, FieldSpec f, String condition) {
+        if (c.compatible()) return;
+        if ("%".equals(condition)) {
+            // A lone % reads as a leading one: the value ends the column.
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s.%s @search(%%) searches by the end of the value (like '%%' + value) - say %%_ for"
+                            + " that, _%% for the start or %%_%% for any part.",
+                    e.domainClassName(), e.getName(), f.name()));
+        } else if (!knownCondition(condition)) {
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s.%s @search(%s) is not a search condition, so it searches by equality - say eq, like,"
+                            + " %%_%%, %%__%%, __=, _%%, %%_, >, >=, <, <=, != (or gt, gte/ge, lt, lte/le, ne/neq), in, between or isnull.",
+                    e.domainClassName(), e.getName(), f.name(), condition));
+        }
+    }
+
     private void emitCondition(SourceCode c, EntitySpec e, FieldSpec f, String condition,
                                String entityFieldNm, String childField, String fieldNm,
                                String type, boolean isListEntityField,
                                boolean joinSingle, String joinItemNm) {
 
-        String path = path(c.syntax(), entityFieldNm, childField, type);
+        Object path = at(c, e, entityFieldNm, childField, type);
 
         if (">=".equals(condition)) {
             and(c, e.getName(), "c.greaterThanOrEqualTo(%s,%s)", path, nn(c, fieldNm));
@@ -345,7 +361,7 @@ public class MapperSpecRules implements CodeRules {
         } else if ("in".equals(condition)) {
             emitIn(c, e, f, entityFieldNm, childField, fieldNm, isListEntityField);
         } else if ("between".equals(condition) || "~".equals(condition)) {
-            emitBetween(c, e.getName(), entityFieldNm, childField, fieldNm, type);
+            emitBetween(c, e, entityFieldNm, childField, fieldNm, type);
         } else if (joinSingle && !isListEntityField && childField.isEmpty() && f.dslValue("ref") == null) {
             // One value searched against one column of the entity - an enum, a
             // code - is that column's equality; only a collection is joined.
@@ -373,12 +389,71 @@ public class MapperSpecRules implements CodeRules {
                             I3,
                             sx.lambdaReturn(String.format("criteriaBuilder.equal(%s, %s)", joined, joinItemNm)))
                     .line(BLOCK, "%s%s", I3, sx.samBlockClose());
+        } else if (path instanceof Through) {
+            and(c, e.getName(), MEMBERS + "equal(r, q, c, %s, %s)", ((Through) path).quoted(), fieldNm);
         } else {
             and(c, e.getName(), "c.equal(%s,%s)", path, nn(c, fieldNm));
         }
     }
 
     private static final String MEMBERS = "io.elasticore.springboot3.mapper.Members.";
+
+    /** A field of the members of a list, which the condition reads as {@code member} within Members.any. */
+    private static final class Through {
+        static final String MEMBER = "member";
+
+        private final String path;
+        private final String type;
+
+        Through(String path, String type) {
+            this.path = path;
+            this.type = type;
+        }
+
+        String quoted() {
+            return RuleText.quote(path);
+        }
+
+        String ask(String predicate) {
+            return String.format("%s<%s>any(r, q, c, %s, %s -> %s)", MEMBERS, type, quoted(), MEMBER, predicate);
+        }
+
+        @Override
+        public String toString() {
+            return MEMBER;
+        }
+    }
+
+    /** What a condition reads: the path from the row, or the member of a list on the way. */
+    private static Object at(SourceCode c, EntitySpec e, String entityFieldNm, String childField, String type) {
+        if (!childField.isEmpty() && askedByMembers(c) && throughAList(e, entityFieldNm, childField)) {
+            return new Through(entityFieldNm + "." + childField, boxed(type));
+        }
+        return path(c.syntax(), entityFieldNm, childField, type);
+    }
+
+    private static String boxed(String type) {
+        String object = type.matches("\\w+") ? MapperBaseRules.boxed(type) : type;
+        return "Any".equals(object) ? "Object" : "Collection<*>".equals(object) ? "java.util.Collection<?>" : object;
+    }
+
+    /** Whether a list stands on the way of {@code @ref(field.child)}: a get through it gives the row once for each member. */
+    private static boolean throughAList(EntitySpec e, String field, String child) {
+        FieldSpec first = entityField(e, field);
+        if (first == null) return false;
+        if (first.isList()) return true;
+        String type = first.coreItemType();
+        String[] parts = child.split("\\.", -1);
+        for (int i = 0; i < parts.length - 1; i++) {
+            Entity held = JsonViews.loaded() == null ? null : JsonViews.loaded().findModelComponent(type, Entity.class);
+            Object next =
+                    held == null || held.getAllFieldListMap() == null ? null : held.getAllFieldListMap().get(parts[i]);
+            if (!(next instanceof Field) || ((Field) next).getTypeInfo() == null) return false;
+            if (((Field) next).getTypeInfo().isList()) return true;
+            type = ((Field) next).getTypeInfo().getCoreItemType();
+        }
+        return false;
+    }
 
     /**
      * A condition on a list of the entity's is asked with EXISTS, by the runtime's Members: a join gives a row once for each
@@ -453,6 +528,9 @@ public class MapperSpecRules implements CodeRules {
                             I3,
                             syntax.lambdaReturn(String.format("join.%s(%s)", syntax.escapeName("in"), fieldNm)))
                     .line(BLOCK, "%s%s", I3, syntax.samBlockClose());
+        } else if (at(c, e, entityFieldNm, childField, "Any") instanceof Through) {
+            String through = RuleText.quote(entityFieldNm + "." + childField);
+            and(c, e.getName(), MEMBERS + "in(r, q, c, %s, %s)", through, fieldNm);
         } else if (!childField.isEmpty()) {
             c.line(BLOCK, "%s%s", I3, syntax.statement(String.format("sp = sp.and(%s)",
                     syntax.sam(spec, "r,q,c", String.format("%s.%s(%s)",
@@ -473,9 +551,10 @@ public class MapperSpecRules implements CodeRules {
      * the value object itself, which Hibernate refuses on every request.
      */
     private void emitAuto(
-            SourceCode c, String entityName, String entityFieldNm, String childField, String fieldNm, String type) {
+            SourceCode c, EntitySpec e, String entityFieldNm, String childField, String fieldNm, String type) {
         Syntax syntax = c.syntax();
-        String path = path(syntax, entityFieldNm, childField, type);
+        String entityName = e.getName();
+        Object path = at(c, e, entityFieldNm, childField, type);
         String value = nn(syntax, fieldNm);
         c.line(BLOCK, "%s%s", I2, syntax.localVar(type, fieldNm, syntax.getter("searchDTO", fieldNm)))
                 .line(BLOCK, "%sif(hasValue(%s)){", I2, fieldNm)
@@ -491,11 +570,12 @@ public class MapperSpecRules implements CodeRules {
      * An emptiness check reads the three-state xEmpty property: absent
      * searches by nothing, true finds an empty column, false a set one.
      */
-    private void emitNullCheck(SourceCode c, String entityName, String entityFieldNm,
+    private void emitNullCheck(SourceCode c, EntitySpec e, String entityFieldNm,
                                String childField, String fieldNm, String type) {
+        String entityName = e.getName();
         String nm = String.format("%sEmpty", fieldNm);
         Syntax syntax = c.syntax();
-        String path = path(syntax, entityFieldNm, childField, type);
+        Object path = at(c, e, entityFieldNm, childField, type);
 
         c.line(BLOCK, "%s%s", I2, syntax.localVar("Boolean", nm, syntax.getter("searchDTO", nm)))
          .line(BLOCK, "%sif(hasValue(%s)){", I2, nm)
@@ -522,7 +602,7 @@ public class MapperSpecRules implements CodeRules {
             String[] at = SearchFlags.entityPath(e, flag.field);
             String child = at[1] == null ? "" : at[1];
             String type = flag.asksTruth() ? "Boolean" : flag.asksEmpty() ? "Collection<*>" : flag.field.typeName();
-            String path = path(syntax, at[0], child, type);
+            Object path = at(c, e, at[0], child, type);
             String nm = flag.property;
             c.line(BLOCK, "%s%s", I2, syntax.localVar("Boolean", nm, syntax.getter("searchDTO", nm)))
                     .line(BLOCK, "%sif(hasValue(%s)){", I2, nm)
@@ -541,7 +621,8 @@ public class MapperSpecRules implements CodeRules {
      * the day after it as well, so only its output has it.
      */
     private void emitBetween(
-            SourceCode c, String entityName, String entityFieldNm, String childField, String fieldNm, String type) {
+            SourceCode c, EntitySpec e, String entityFieldNm, String childField, String fieldNm, String type) {
+        String entityName = e.getName();
         String fromNm = String.format("%sFrom", fieldNm);
         String toNm = String.format("%sTo", fieldNm);
         boolean isLocalDate = "java.time.LocalDate".equals(type);
@@ -550,7 +631,7 @@ public class MapperSpecRules implements CodeRules {
         c.line(BLOCK, "%s%s", I2, syntax.localVar(type, fromNm, syntax.getter("searchDTO", fromNm)))
          .line(BLOCK, "%s%s", I2, syntax.localVar(type, toNm, syntax.getter("searchDTO", toNm)))
          .line(BLOCK, "%sif(hasValue(%s) && hasValue(%s)){", I2, fromNm, toNm);
-        String path = path(syntax, entityFieldNm, childField, type);
+        Object path = at(c, e, entityFieldNm, childField, type);
 
         if (isLocalDate) {
             c.line(
@@ -612,9 +693,11 @@ public class MapperSpecRules implements CodeRules {
      * where it can name it, so the interface is named.
      */
     private static String and(Syntax syntax, String entityName, String predicate, Object... args) {
+        String said = String.format(predicate, args);
+        if (args.length > 0 && args[0] instanceof Through) said = ((Through) args[0]).ask(said);
         return syntax.statement(String.format("sp = sp.and(%s)",
                 syntax.sam(String.format("Specification<%s>", entityName),
-                        "r,q,c", String.format(predicate, args))));
+                        "r,q,c", said)));
     }
 
     /**

@@ -137,12 +137,17 @@ public final class Words {
         for (int i = 0; i < parts.length - 1 && at != null; i++) {
             Attribute<?, ?> a = at.getAttribute(parts[i]);
             if (a.isCollection()) return true;
-            Type<?> next = a instanceof PluralAttribute
-                    ? ((PluralAttribute<?, ?, ?>) a).getElementType()
-                    : ((SingularAttribute<?, ?>) a).getType();
-            at = next instanceof ManagedType ? (ManagedType<?>) next : null;
+            at = typeOf(a);
         }
         return false;
+    }
+
+    /** The entity or the value an attribute holds, one or a list of them; null for a plain value. */
+    static ManagedType<?> typeOf(Attribute<?, ?> a) {
+        Type<?> held = a instanceof PluralAttribute
+                ? ((PluralAttribute<?, ?, ?>) a).getElementType()
+                : ((SingularAttribute<?, ?>) a).getType();
+        return held instanceof ManagedType ? (ManagedType<?>) held : null;
     }
 
     /** The word matched as written: its own %, _ and the escape character ! escaped with !. */

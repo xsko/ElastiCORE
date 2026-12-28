@@ -100,6 +100,11 @@ src/main/resources/blueprint/shop/model/order.yml:4: [shop] Order: field: is no 
   `Order` 엔티티에서 생성되는 `OrderDTO` 가 있는데 DTO `OrderDto` 를 선언한 경우도 같습니다.
   두 도메인이 한 패키지에 `Order` 를 하나씩 두면, 함께 쓰는 파일을 모두 적어 한 번 경고합니다 (TypeScript 클라이언트는 폴더가 하나입니다):
   `.../shop/a.yml:12: [shop] entity Order here and [crm] entity Order in .../crm/a.yml:2 are written as one file, com.acme.domain.model.Order, and only one of them is left; the same goes for OrderService, OrderDTO; rename one - elcoreValidate does not pass with both`
+- **타입 이름이 Java 의 타입 이름과 같아도 됩니다**(`Currency`, `Record`, `Locale`, `Module`. 3.0 Java 코드, 3.1.0 부터). 생성된
+  코드가 모델의 타입을 import 합니다. 생성된 코드가 직접 쓰는 이름은 리포지토리가 있는 엔티티에서 DSL 경고가 나옵니다(`Page`, `List`,
+  `Function`, `Sort`, `Optional`). 첫 글자를 소문자로 바꾸면 Java 의 예약어가 되는 이름은 빌드가 멈춥니다(`Return`, `Case`,
+  `Package`): 코드가 리포지토리를 그 이름으로 부르기 때문입니다. 엔티티 이름을 바꾸고 테이블은 그대로 두세요: `ReturnOrder` 와
+  `@table(returns)`.
 - **생성된 한 클래스에 대소문자만 다른 두 필드가 있어도 경고합니다**(`itemNo`, `itemno`, 3.0 코드). Java 클래스에 getter 가 하나만
   생겨서 값 하나를 잃거나 컴파일이 되지 않습니다. enum 의 상수는 대소문자만 달라도 됩니다.
 - 빌드 명령: `./gradlew build` 또는 `./gradlew elcore`

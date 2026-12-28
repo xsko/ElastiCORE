@@ -17,6 +17,8 @@ import io.elasticore.base.model.pub.rules.FieldSpec;
 import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.QuerySpec;
 import io.elasticore.base.model.pub.rules.RulesConfig;
+import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.base.RuleText;
 import io.elasticore.base.model.pub.rules.base.ServiceStateRules;
 import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
 import io.elasticore.base.model.pub.rules.ddd.DddCommandRules;
@@ -28,6 +30,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.lang.model.SourceVersion;
 
 /**
  * A name of the model that is a word of the language the code is written in - default, class, package in Java, object, in,
@@ -192,9 +195,13 @@ final class LanguageWords {
      */
     static void packageOf(ECoreModel model, ArtifactTarget file) {
         String name = file.packageName();
-        if (name == null || !("java".equals(file.scheme()) || "proto".equals(file.scheme()))) return;
+        if (name == null || name.isEmpty()) return;
+        boolean words = "java".equals(file.scheme()) || "proto".equals(file.scheme());
+        if (!words && !"kotlin".equals(file.scheme())) return;
         for (String part : name.split("\\.", -1)) {
-            if (!JAVA.contains(part)) continue;
+            // shop-order, 2nd, or nothing between two dots.
+            boolean noName = !SourceVersion.isIdentifier(part);
+            if (!noName && !(words && JAVA.contains(part))) continue;
             String at = "package " + name;
             if (model != null) {
                 for (java.util.Map.Entry<String, String> n :
@@ -205,7 +212,9 @@ final class LanguageWords {
                 }
             }
             ModelCheck.fail(String.format(
-                    "[%s] %s: %s is a word of Java, and no part of a package can be called that - give it another name",
+                    noName
+                            ? "[%s] %s: '%s' cannot be part of a package's name - write letters, digits and _ between the dots"
+                            : "[%s] %s: %s is a word of Java, and no part of a package can be called that - give it another name",
                     model == null ? "" : model.getInternalDomainName(), at, part));
         }
     }
@@ -239,6 +248,58 @@ final class LanguageWords {
         for (String factory : DddFactoryRules.declaredFactories(e)) {
             words.name(e.getName() + " @factory(" + e.metaValue("factory") + ")", factory, "no method", "");
         }
+    }
+
+    /** The types each Java class of an entity with a repository may use itself, whatever the store. */
+    private static final Set<String> USED = new HashSet<String>(Arrays.asList(
+            "Collectors",
+            "Consumer",
+            "Function",
+            "Integer",
+            "List",
+            "Object",
+            "Objects",
+            "Optional",
+            "Override",
+            "Page",
+            "Pageable",
+            "Schema",
+            "Sort",
+            "String",
+            "Transactional"));
+
+    private static final Set<String> USED_OVER_JPA =
+            new HashSet<String>(Arrays.asList("Join", "Predicate", "Query", "Specification"));
+
+    private static final Set<String> USED_OVER_MYBATIS =
+            new HashSet<String>(Arrays.asList("Collections", "Map", "Mapper"));
+
+    private static final Set<String> USED_OVER_MONGO =
+            new HashSet<String>(Arrays.asList("Collections", "Map", "Query"));
+
+    /**
+     * The name of an entity whose repository is about to be written, in Java: the code calls the repository by it with a
+     * small first letter, and names the entity beside the types it uses itself. Any other name of the JDK is the
+     * entity's (SourceCode.withNamesOfJava).
+     */
+    static void repositoryOf(EntitySpec e, RulesConfig.Persistence store, boolean ddd) {
+        String name = e.getName();
+        String called = RuleText.uncapital(name);
+        if (JAVA.contains(called)) {
+            ModelCheck.fail(String.format(
+                    "[%s] %s: the generated code calls its repository %s, which is a word of Java - give the entity another"
+                            + " name; @table(<name>) keeps its table",
+                    e.domainName(), name, called));
+            return;
+        }
+        Set<String> more = store == RulesConfig.Persistence.JPA
+                ? USED_OVER_JPA
+                : store == RulesConfig.Persistence.MONGO ? USED_OVER_MONGO : USED_OVER_MYBATIS;
+        if (!USED.contains(name) && !more.contains(name) && !(ddd && "Repository".equals(name))) return;
+        SourceCode.dslWarnOnce(String.format(
+                "[%s] %s: the generated code uses another type %s itself, and does not compile where it needs both - give"
+                        + " the entity another name; @table(<name>) keeps its table",
+                e.domainName(), name, name));
     }
 
     /** The queries of repository: as the entity's repository is written with them. */

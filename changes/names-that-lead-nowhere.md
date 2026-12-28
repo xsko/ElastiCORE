@@ -20,10 +20,10 @@
 
 #### A namespace that is no package stops the build
 - Why: `base: com.acme.shop-order` was written into every file, and none of them compiled.
-- After: the build stops at its line in `env.yml` and names the part, a word of Java such as `new` included. A
-  2.x-compatible build is not touched.
+- After: the build stops where a file is about to be written to it, and names the key in `env.yml` and the part. A
+  namespace nothing is written to may be called anything, as before. A 2.x-compatible build is not touched.
 - Checked: `NamesOfNothingTest`, `UnresolvedNamesTest`.
-- Files: `IdReferences`, `RulesGenRunner`, `UnresolvedNames`, `DddDeriveRules`, `FileBasedModelLoader`,
+- Files: `IdReferences`, `RulesGenRunner`, `UnresolvedNames`, `DddDeriveRules`, `LanguageWords`,
   `MongoRepositoryRules`.
 
 #### A `@ref` of one part under a name of its own is said
