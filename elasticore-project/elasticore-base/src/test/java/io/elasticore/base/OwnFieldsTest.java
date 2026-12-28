@@ -92,6 +92,7 @@ class OwnFieldsTest {
         may("base/ValueLists.java", 1, "what a class file says of the rest is said on the class");
         may("base/ValueObjectBoundaryRules.java", 1, CLASS_FILE + ": Kotlin's open properties");
         may("base/ValueObjectBoundaryRules.java", 1, VALUE);
+        may("base/ValueObjectBoundaryRules.java", 1, CLASS_FILE + ": the getters of its own parts");
         may("ddd/DddStateRules.java", 1, STAMP);
         may("ddd/DddValueObjectRules.java", 7, VALUE);
         may("ddd/lang/DddKotlinValueObjectRules.java", 1, VALUE);
