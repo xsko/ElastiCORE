@@ -110,7 +110,7 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
                                         "    outbox: true\n    httpPort: spring\n    archTest: true\n  namespace:\n"));
             }
             System.setProperty("elasticore.springBoot", "4");
-            String log = run(() -> RulesGenRunner.run(new String[0]), project, 1, "core", "app");
+            String log = run(CheckedRun::run, project, 1, "core", "app");
             String said = String.join("\n", said(log));
             List<String> twice = twice(log);
             assertTrue(twice.contains("ShopOrderMapper") && twice.contains("ShopOrderHttpServices"), log);
@@ -140,7 +140,7 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
         for (String[] of : cases) {
             File project = domains("jpa", "", of[0], one, of[1], two);
             boolean stops = of[2] != null && !of[2].endsWith("ApiErrors");
-            String log = run(() -> RulesGenRunner.run(new String[0]), project, stops ? 1 : 0, "core", "app");
+            String log = run(CheckedRun::run, project, stops ? 1 : 0, "core", "app");
             List<String> said = said(log);
             assertEquals(of[2] == null ? 0 : 1, said.size(), log);
             if (of[2] == null) continue;
@@ -169,7 +169,7 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
             System.setProperty("elasticore.architecture", out[1]);
             for (String[] of : new String[][] {{alone, other}, {called, plain}, {plain, called}, {called, stamped}}) {
                 File project = domains(out[0], "", "shop-order/one", of[0], "shopOrder/one", of[1]);
-                String log = run(() -> RulesGenRunner.run(new String[0]), project, 0, "core", "app");
+                String log = run(CheckedRun::run, project, 0, "core", "app");
                 List<String> said = said(log);
                 List<String> twice = twice(log);
                 assertEquals(twice.isEmpty() ? 0 : 1, said.size(), twice + log);
@@ -213,7 +213,7 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
                 put(project, "app/" + BLUEPRINT + "d" + i + "/env.yml", env);
                 put(project, "app/" + BLUEPRINT + "d" + i + "/model/model.yml", of[i + 1]);
             }
-            String log = run(() -> RulesGenRunner.run(new String[0]), project, 0, "core", "app");
+            String log = run(CheckedRun::run, project, 0, "core", "app");
             assertEquals(1, said(log).size(), log);
             String said = said(log).get(0);
             assertTrue(said.contains(of[4]), said);
@@ -239,7 +239,7 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
                             "shop/one",
                             entity("Member", "", " @encrypt(policy=" + of[1] + ")"));
                     boolean stops = of[0].equals("kms-pii");
-                    String log = run(() -> RulesGenRunner.run(new String[0]), project, stops ? 1 : 0, "core", "app");
+                    String log = run(CheckedRun::run, project, stops ? 1 : 0, "core", "app");
                     List<String> said = said(log);
                     assertEquals(stops ? 1 : 0, said.size(), log);
                     if (!stops) continue;
@@ -271,7 +271,7 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
                     domains("jpa", "", "crm/one", carries, "shop/one", line),
                     domains("mongo", "", "yard/one", carries, "shop/one", line));
             for (File project : projects) {
-                String log = run(() -> RulesGenRunner.run(new String[0]), project, code, "core", "app");
+                String log = run(CheckedRun::run, project, code, "core", "app");
                 List<String> said = said(log);
                 assertEquals(1, said.size(), log);
                 assertTrue(
@@ -285,11 +285,11 @@ public class OneClassOfTwoValuesTest extends ModulesProject {
         }
         // Packages of their own, and the layered code, which writes no event.
         File apart = domains("jpa", "", "crm/crm", carrying, "shop/shop", line);
-        String log = run(() -> RulesGenRunner.run(new String[0]), apart, 0, "core", "app");
+        String log = run(CheckedRun::run, apart, 0, "core", "app");
         assertFalse(log.contains(ONE_FILE), log);
         System.setProperty("elasticore.architecture", "layered");
         File layered = domains("jpa", "", "crm/one", carrying, "shop/one", line);
-        log = run(() -> RulesGenRunner.run(new String[0]), layered, 0, "core", "app");
+        log = run(CheckedRun::run, layered, 0, "core", "app");
         assertFalse(log.contains(ONE_FILE), log);
     }
 }

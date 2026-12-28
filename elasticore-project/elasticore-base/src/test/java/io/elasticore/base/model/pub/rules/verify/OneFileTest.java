@@ -363,10 +363,7 @@ public class OneFileTest {
         int code;
         try {
             System.setOut(new PrintStream(said, true, "UTF-8"));
-            code = mode.startsWith("jpa")
-                    ? CheckedRun.runWithout(
-                            CheckedRun.Rule.NO_FILE_TWICE, "Q.java, which each domain of a package writes")
-                    : CheckedRun.run();
+            code = CheckedRun.run();
         } finally {
             System.setOut(out);
         }
