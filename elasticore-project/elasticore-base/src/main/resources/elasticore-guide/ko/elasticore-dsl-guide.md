@@ -104,6 +104,9 @@ src/main/resources/blueprint/shop/model/order.yml:4: [shop] Order: field: is no 
   코드가 모델의 타입을 import 합니다. 생성된 코드가 직접 쓰는 이름은 리포지토리가 있는 엔티티에서 DSL 경고가 나옵니다(`Page`, `List`,
   `Function`, `Sort`, `Optional`). 첫 글자를 소문자로 바꾸면 Java 의 예약어가 되는 이름은 빌드가 멈춥니다(`Return`, `Case`,
   `Package`): 코드가 리포지토리를 그 이름으로 부르기 때문입니다. 엔티티 이름을 바꾸고 테이블은 그대로 두세요: `ReturnOrder` 와 `@table(returns)`.
+  Kotlin 에서도 3.1.0 부터 같은 경고가 나옵니다. Kotlin 코드가 쓰는 이름(`Unit`, `Number`, `Any`, `Collection`, `Boolean`)은 경고하고, Kotlin 의
+  예약어(`When`, `Object`, `Val`)는 빌드가 멈춥니다. 모든 Kotlin 파일에 있는 타입(`Unit`, `Number`, `String`)은 리포지토리가 없는 엔티티에서도
+  경고하고, `Boolean`, `Long`, `Map` 등은 enum 에서도 경고합니다.
 - **생성된 한 클래스에 대소문자만 다른 두 필드가 있어도 경고합니다**(`itemNo`, `itemno`, 3.0 코드). Java 클래스에 getter 가 하나만
   생겨서 값 하나를 잃거나 컴파일이 되지 않습니다. enum 의 상수는 대소문자만 달라도 됩니다.
 - 빌드 명령: `./gradlew build` 또는 `./gradlew elcore`
@@ -1520,7 +1523,7 @@ entity:
 
 생성되는 코드의 언어가 쓰는 단어는 필드, enum 상수, 명령, 메서드, 매개변수, 클래스의 이름이 될 수 없습니다. Java 는 `long`, `default`, `return` 등, Kotlin 은 `object`, `in`, `when` 등입니다. 3.1.0 부터 여기서 빌드를 멈춥니다
 (그전에는 생성된 코드가 컴파일되지 않았습니다): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.
-다른 이름은 모두 쓸 수 있고, 그 이름으로 생성되는 코드가 없는 경우(서비스가 없는 엔티티의 상태 이동, 클래스가 없는 namespace)도 쓸 수 있습니다. Kotlin enum 에는 `name` 과 `ordinal` 이 이미 있어서(Spring Boot 4 는 `entries` 도) 이 이름의 상수에서도 빌드를 멈춥니다. Java 에서는 같은 enum 의 필드와 이름이 같은 상수, enum 에 이미 있는 이름인 `declaringClass` 필드에서 빌드를 멈춥니다. 생성된 메서드가 이미 쓰는 이름이면 (키 이름이 `e`, `row`, `found` 등일 때) 매개변수 이름만 `e_` 가 됩니다. 경로, JSON, 컬럼은 `e` 그대로입니다.
+다른 이름은 모두 쓸 수 있고, 그 이름으로 생성되는 코드가 없는 경우(서비스가 없는 엔티티의 상태 이동, 클래스가 없는 namespace)도 쓸 수 있습니다. Kotlin enum 에는 `name` 과 `ordinal` 이 이미 있어서(Spring Boot 4 는 `entries` 도) 이 이름의 상수에서도 빌드를 멈춥니다. 클래스 안에 이미 있는 이름(`Companion`, `EntityConverter`, `CustomSerializer`)의 상수나 필드, 같은 enum 의 필드와 이름이 같은 상수에서도 멈춥니다. 클래스가 쓰는 타입과 이름이 같은 상수(`String`, `List`, `Map`)는 Kotlin 2 에서는 컴파일되고 1.9 에서는 안 되며, `entries` 는 그 반대입니다. Spring Boot 3 에서는 둘 다 DSL 경고를 냅니다. Java 에서는 같은 enum 의 필드와 이름이 같은 상수, enum 에 이미 있는 이름인 `declaringClass` 필드에서 빌드를 멈춥니다. 생성된 메서드가 이미 쓰는 이름이면 (키 이름이 `e`, `row`, `found` 등일 때) 매개변수 이름만 `e_` 가 됩니다. 경로, JSON, 컬럼은 `e` 그대로입니다.
 
 ### 10.4 @audited와 연관관계 (Relationships with Audited Entities)
 

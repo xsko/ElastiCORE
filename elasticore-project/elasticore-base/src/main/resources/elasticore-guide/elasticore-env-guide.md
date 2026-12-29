@@ -1490,8 +1490,6 @@ With a row filter on `Card` (`@jpa:SQLRestriction`), Hibernate reads `loan.card`
 - Under ddd and hexagonal the API holds a value object as it is. The answer has `"keeper": null` for a hidden card, without its key, and an update that sends the value without a keeper keeps the key.
   So a client cannot take a hidden card away by sending `null`, since it cannot tell it from none. It can name another card. A shown card is taken away by `null` as before.
   In your own code `place.withStreet("...")` keeps the key. A value you make with the constructor has none, and is stored without the card.
-- Kotlin: not yet in a value object under ddd and hexagonal. An update that changes any part of the value stores `null` for a hidden card, and a row with a required reference (`keeper: Card!`) cannot be read: 404 or 500, and a search page
-  with such a row fails. Put the reference on the entity that holds the value. The build warns with the line of the model: `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for the key of a hidden one`.
 - `card$cardId` is not part of any API, table, client or query class. In JPQL say `l.card.cardId`, which knows the key of a hidden card too.
 
 ## 7. apiPath setting

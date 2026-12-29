@@ -9,7 +9,7 @@
   `minQty: int @search(>=) @ref(lines.qty)` find an order with a line that is both, and a `between` one with a line in the
   range.
 - Existing projects: only a mapper with such a search changes, and it answers each row once. A condition through a
-  reference to one row, or a value object, is as it was. Kotlin and the 2.x-compatible output still join. MyBatis and
+  reference to one row, or a value object, is as it was. The 2.x-compatible output still joins. MyBatis and
   MongoDB stop the build for such a path, as before.
 - Checked: `FetchedSortsTest` (over HTTP, with pages), `MembersTest` (the rows and the count, on Hibernate and H2), `SearchThroughAListTest`; the mapper of nine such
   conditions compiled, `layered` and `hexagonal`.

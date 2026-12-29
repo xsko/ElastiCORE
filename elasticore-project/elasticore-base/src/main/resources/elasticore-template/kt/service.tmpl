@@ -86,7 +86,7 @@ open class ${className}(
         val specification = within(
                 ${accessSpecOpen}${mapperName}.toSpec(searchDTO)${accessSpecClose}, searchCondition(searchDTO))${fetchSpec}
         val pageable = searchDTO.getPageable()
-        return ${qryRef}.findAll(specification, pageable)
+        return io.elasticore.springboot3.mapper.SearchPage.of(specification, pageable) { asked, page -> ${qryRef}.findAll(asked, page) }
                 .map { row -> shownInList(row, ${mapperName}.${toSearchListMappingName}(row)!!) }
     }
 

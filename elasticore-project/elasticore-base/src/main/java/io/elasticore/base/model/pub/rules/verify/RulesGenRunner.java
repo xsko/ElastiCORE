@@ -126,7 +126,6 @@ public final class RulesGenRunner {
         SpecFactory.valueListsInDto(false);
         SpecFactory.sortsShownOnly(false);
         SpecFactory.rootsSplitByDefault(false);
-        SpecFactory.kotlinValues(false);
         SpecFactory.lifecyclesInService(false);
         SpecFactory.commandOnlyRoots(false);
         SpecFactory.referenceRequiredByKey(false);
@@ -2605,6 +2604,10 @@ public final class RulesGenRunner {
                 if (!typescript)
                     CascadeToOne.sayUnread(model, shapes(io.elasticore.base.model.pub.rules.ReferencesById.class));
                 if (!typescript) LanguageWords.checked(model, kotlin);
+                if (kotlin && !typescript) {
+                    LanguageWords.typesOfKotlin(
+                            model, persistence(), shapes(io.elasticore.base.model.pub.rules.ReferencesById.class));
+                }
                 if (!typescript) CollectionTypes.checked(model, models, kotlin);
                 SpecFactory.prepareCounts(model);
                 SpecFactory.prepareHtml(model);
@@ -2779,7 +2782,6 @@ public final class RulesGenRunner {
             // is selected.
             boolean splitByDefault = shaped && shapes(io.elasticore.base.model.pub.rules.EntityClassNamer.class);
             SpecFactory.rootsSplitByDefault(splitByDefault);
-            SpecFactory.kotlinValues(kotlin);
             // A layered run writes a lifecycle in the CoreService (issue 320); a DDD one in the behaviour class.
             // Only a plain layered bundle: a selection that adds a domain-model rule set (ddd-*, hex-*) to
             // it generates what it did before (the owner's decision on issue 320).
@@ -2825,7 +2827,7 @@ public final class RulesGenRunner {
                 for (int i = 0; i < entities.size(); i++)
                     related.add(entitySpec(entities.get(i), domainDirName, model, allModels));
                 for (EntitySpec spec : related) relateMyBatis(spec, related);
-                TwoFieldsOneColumn.check(related, persistence() == RulesConfig.Persistence.MYBATIS, kotlin);
+                TwoFieldsOneColumn.check(related, persistence() == RulesConfig.Persistence.MYBATIS);
             }
 
             generateDtos(domainDirName, model, specs);
@@ -5303,7 +5305,8 @@ public final class RulesGenRunner {
                             persistencePackage() + "." + name + "Converter");
                 }
             }
-            if (v3 && !kotlin && !typescript) LanguageWords.enumeration(currentModel, spec, rendered);
+            if (kotlin && !typescript) LanguageWords.enumerationOfKotlin(currentModel, spec, rendered);
+            else if (v3 && !typescript) LanguageWords.enumeration(currentModel, spec, rendered);
             write(label, out, rendered);
             Map<String, String> fields = new java.util.LinkedHashMap<String, String>();
             for (io.elasticore.base.model.pub.rules.FieldSpec f : spec.fields()) fields.put(f.name(), f.name());
@@ -6725,10 +6728,8 @@ public final class RulesGenRunner {
      */
     private void repositoryWritten(EntitySpec spec) {
         if (persistence() != RulesConfig.Persistence.MONGO) LanguageWords.queriesOf(spec, kotlin);
-        if (!kotlin) {
-            LanguageWords.repositoryOf(
-                    spec, persistence(), shapes(io.elasticore.base.model.pub.rules.ReferencesById.class));
-        }
+        LanguageWords.repositoryOf(
+                spec, persistence(), shapes(io.elasticore.base.model.pub.rules.ReferencesById.class), kotlin);
         // A key of several fields the other two stores refuse themselves.
         if (persistence() != RulesConfig.Persistence.JPA && spec.servedKey().size() != 1) return;
         String word = spec.hasMeta("expose") ? "expose" : spec.hasMeta("service") ? "service" : "repository";
@@ -10986,7 +10987,7 @@ public final class RulesGenRunner {
         // 2.x always terminates the file with a newline; templates do not
         // necessarily end with one.
         String content = rendered.endsWith("\n") ? rendered : rendered + "\n";
-        if (v3 && !kotlin && !typescript) content = HiddenPackages.shown(content);
+        if (v3 && !kotlin && !typescript) content = HiddenPackages.shown(content, file.getName());
         content = style.apply(content);
         // mapping: xml - the domain class says nothing of JPA; orm.xml does.
         if (xmlMapping() && inDomainModel(out) && ("java".equals(out.scheme()) || "kotlin".equals(out.scheme()))) {

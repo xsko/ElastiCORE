@@ -151,7 +151,7 @@ final class MongoKotlinRepository {
                 .append("}\n\n");
 
         body.append(i2)
-                .append("/** The order of a sort, from SORT_FIELDS only; null when unsorted. */\n")
+                .append("/** The order of a sort, from SORT_FIELDS only, and the key last; null when unsorted. */\n")
                 .append(i2)
                 .append("@JvmStatic\n")
                 .append(i2)
@@ -183,7 +183,11 @@ final class MongoKotlinRepository {
                 .append(i3)
                 .append("}\n")
                 .append(i3)
-                .append("return Sort.by(orders)\n")
+                .append("val asked = Sort.by(orders)\n")
+                .append(i3)
+                .append("return if (asked.getOrderFor("
+                        + RuleText.quote(e.pkField().name()) + ") != null) asked else asked.and(Sort.by("
+                        + RuleText.quote(e.pkField().name()) + "))\n")
                 .append(i2)
                 .append("}\n\n");
 

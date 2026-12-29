@@ -62,6 +62,26 @@ public class ClassLinesTest {
             "    meta: entity @extend(Pay) @dto @jpa:SQLRestriction(\"till is not null\")",
             "    fields:",
             "      till: string(20)",
+            // A parent that has the key of its entities, and one that tells them apart.
+            "  Keyed:",
+            "    meta: entity @abstract @jpa:SQLRestriction(\"cut = 0\")",
+            "    fields:",
+            "      keyedId: long @id @sequence",
+            "      cut: int",
+            "  Slip:",
+            "    meta: entity @root @dto @expose(20) @extend(Keyed)",
+            "    fields:",
+            "      text: string(9)",
+            "  Told:",
+            "    meta: entity @abstract @jpa:Where(clause = \"lost = 0\")",
+            "    fields:",
+            "      toldId: long @id @sequence",
+            "      kind: string(10) @discriminator",
+            "      lost: int",
+            "  Stub:",
+            "    meta: entity @root @dto @expose(20) @extend(Told)",
+            "    fields:",
+            "      stubText: string(9)",
             "");
 
     /** What stands above the class, a line each. */
@@ -132,6 +152,12 @@ public class ClassLinesTest {
         has(p, "Both", "@Where(clause = \"shut = 0\")");
         hasNo(p, "Both", "@SQLRestriction");
         has(p, "Pay", "@SQLRestriction(\"voided = 0\")");
+        has(p, "Slip", "@SQLRestriction(\"cut = 0\")");
+        // An entity's own, or the one of the table it stands in with the others.
+        assertTrue(
+                above(p.file("Stub"), "Stub").contains("@Where(clause = \"lost = 0\")")
+                        || above(p.file("Told"), "Told").contains("@Where(clause = \"lost = 0\")"),
+                p.file("Stub") + p.file("Told"));
         // Hibernate 7 does not start with a filter on an entity that extends another, and 6 reads none.
         hasNo(p, "Cash", "@SQLRestriction");
 
@@ -326,7 +352,8 @@ public class ClassLinesTest {
             for (String said : new String[] {
                 "[Crm] Card @jpa:SQLRestriction(\"gone = 0\"" + at + "the rows it hides are read. "
                         + (myBatis
-                                ? "Write it in <sql id=\"from\"> of CardRepository.xml: (SELECT * FROM cards WHERE gone = 0) t."
+                                ? "Write it in <sql id=\"from\"> of CardRepository.xml: (SELECT * FROM cards WHERE gone = 0) t, and in the"
+                                        + " join of each other mapper that reads cards with a row that refers to it."
                                 : "Narrow the searches (searchCondition, elasticore-dev-guide.md)."),
                 "[Crm] Card @jpa:SQLDelete(sql = \"update cards\"" + at
                         + "a delete removes the row. @deleted on a time",

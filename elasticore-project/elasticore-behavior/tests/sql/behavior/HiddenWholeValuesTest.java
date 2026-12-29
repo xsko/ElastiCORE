@@ -21,7 +21,6 @@ class HiddenWholeValuesTest extends Behavior {
     void aBookcaseWhoseGuidesAreHidden() {
         Assumptions.assumeTrue(
                 "jpa".equals(STORE) && !LAYERED, "the API holds the value itself under ddd and hexagonal");
-        Assumptions.assumeTrue("java".equals(System.getProperty("behavior.language")), "not in Kotlin yet");
         guide = pamphlet("a guide");
         other = pamphlet("another");
         var shelf = of("aisle", "A", "guide", of("pamphletId", guide), "other", of("pamphletId", other));
@@ -135,6 +134,16 @@ class HiddenWholeValuesTest extends Behavior {
     @Test
     @DisplayName("a request names another row, or takes a shown one away: that one is written, the others stay")
     void anotherRow() {
+        long unseen = pamphlet("one more");
+        stored.set("pamphlets", "pamphletId", unseen, "withheld", 1);
+        List<Long> before = keys();
+        put(
+                        VISITOR,
+                        "/shop/bookcase",
+                        of("bookcaseId", bookcase, "shelf", of("aisle", "B", "guide", of("pamphletId", unseen))))
+                .is(404);
+        assertThat(keys()).isEqualTo(before);
+
         long next = pamphlet("the next");
         var sent = of("aisle", "B", "guide", of("pamphletId", next));
         put(VISITOR, "/shop/bookcase", of("bookcaseId", bookcase, "shelf", sent))

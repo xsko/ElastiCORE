@@ -12,20 +12,20 @@ blueprint-nested-values/  a value object inside a value object, one that refers 
                     refuses: not in its combinations
 blueprint-value-lists/    a list of an enumeration, which MyBatis refuses: not in its combinations
 blueprint-value-reference/  a value object with @dto that refers to a row: not over MyBatis, and in Java layered alone
-blueprint-value-unstored/   a value object that takes from an @abstract class what MyBatis has no column for: over MyBatis in Java
+blueprint-value-unstored/   a value object that takes from an @abstract class what MyBatis has no column for: over MyBatis
 blueprint-hierarchies/    entities that extend one another, each with rows, which is JPA's: in its combinations alone
 blueprint-many-searches/  a domain with more searched fields than one class can hold the conditions of, and one at the limit: JPA alone
-blueprint-fetched-sorts/  relations a search fetches, and sorts by others: JPA in Java
+blueprint-fetched-sorts/  relations a search fetches, and sorts by others: JPA
 blueprint-native-query/  a query in SQL, which MongoDB does not run: not in its combinations
 blueprint-hidden-rows/  a row filter in SQL, an entity's own and its parent's: not in MongoDB's combinations
 blueprint-hidden-values/  a value object that refers to a row such a filter hides: layered JPA
-blueprint-hidden-whole-values/  the same where the API holds the value itself: ddd and hexagonal over JPA, in Java
+blueprint-hidden-whole-values/  the same where the API holds the value itself: ddd and hexagonal over JPA
 blueprint-native-page/  a page of what SQL finds, which MyBatis refuses too: in JPA's combinations only
 blueprint-inheritance/  an entity that extends one with rows of its own, and a relation in a composite key: JPA alone
-blueprint-package-names/  fields called as the first part of a package (io, java, org), which the Kotlin code cannot have yet: Java alone
+blueprint-package-names/  fields called as the first part of a package (io, java, org)
 blueprint-reference-key/  a key that refers to another aggregate, held by its id: ddd and hexagonal
 blueprint-reference-keys/ the same in a key of several fields: JPA
-blueprint-shared-query/   two domains whose entities are in one package, and one Q of both: JPA in Java
+blueprint-shared-query/   two domains whose entities are in one package, and one Q of both: JPA
 overrides/          what the application writes itself: the methods its Talk, Paper and Reel services override, and the
                     condition of its MyBatis statements - put into the generated files behind each elcore3
                     (the condition of the two mappers of blueprint-hidden-rows is in behavior.gradle)

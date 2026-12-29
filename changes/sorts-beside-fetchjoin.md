@@ -8,7 +8,7 @@
   no query to ask within, joins as before.
 - When upgrading: a search by such a list answers with the right total, and pages without a row twice. No stored row and no
   statement of the DDL changes. Take the runtime library of the same version as the plugin, as always.
-- MyBatis writes no condition on a list of values, and says so. Kotlin and the 2.x-compatible output join as before.
+- MyBatis writes no condition on a list of values, and says so. The 2.x-compatible output joins as before.
 - Checked: on H2, in Java, 3.1.0-rc5 against this change, with rows that match twice, with and without a sort, a second page
   and `@fetchjoin`: `layered` on Boot 3, `ddd` and `hexagonal` on Boot 4. `MembersTest` on Boot 3 and Boot 4.
 - Not run: PostgreSQL, Oracle and SQL Server.
@@ -29,26 +29,24 @@
 #### A page does not repeat a row of another where the sort has equal values
 - Why: rows that are equal in the sort had no order among them. A search by `title+` with `pageSize` 2 could give one row on
   two pages and leave another out.
-- Now: the key comes last in the order of a page, ascending, unless the sort names it: JPA, MyBatis and MongoDB in Java. A
+- Now: the key comes last in the order of a page, ascending, unless the sort names it: JPA, MyBatis and MongoDB. A
   key of two fields gives both. A search that asks for no sort is as it was.
 - When upgrading:
   - Rows that are equal in the sort can come in another order than before; the order of the values is the same.
   - The generated code calls the runtime library of the same version, as always.
   - A Mockito stub of your own on `repository.findAll(specification, pageable)` with a sorted `pageable` is asked with an
     unsorted one: the order is in the specification.
-- **Open:** Kotlin is unchanged. A sort beside `@fetchjoin` can still be a 500 there, a search by a list still counts a row
-  twice, and equal rows have no order.
-- Not mended here, and as before: in `ddd` and `hexagonal` a response carries a value object as it is, with the entity it
-  refers to. It is a 500 on Boot 3 where Hibernate gives that entity as a proxy, and on Boot 4 where that entity has a
-  reference that is not loaded. As equal rows can be on another page now, another page can be the one that fails.
+- Kotlin: `kotlin-as-java.md`.
+- In `ddd` and `hexagonal` a response carries a value object as it is, with the entity it refers to. That entity is answered
+  by its key and its plain fields, so one Hibernate gives as a proxy, or with a reference that is not loaded, is no 500 any
+  more. Read and searched on Boot 3, in Java and Kotlin.
 - Checked, on H2, in Java, the same requests to 3.1.0-rc5 and to this change, each answer compared with the order worked out
   from the rows:
   - Every sort a search offers, read from the generated search DTO, both ways and as the second of two, whole and in three
     pages, with rows equal in it; beside no fetch, a fetched reference, a fetched list and both, and with a default `@sort`.
     References that are optional, required and lazy, their keys, and one in a value object. JPA: `layered`, `ddd` and
     `hexagonal`, each on Boot 3 and Boot 4. MyBatis: `layered` and `hexagonal`.
-  - What both answered has the same values in the same order and the same totals. A page that 3.1.0-rc5 answered fails now
-    only in the case of the value object above (Boot 3); its order was judged with Jackson set to write the proxy.
+  - What both answered has the same values in the same order and the same totals.
   - `SearchPageTest` on Boot 3 and Boot 4: every path of an entity model, two references deep, beside nine fetches; keys of
     two fields; a Specification that joins a list. `FetchedSortsTest` in the running application, `layered` and `hexagonal`.
 - Not run: PostgreSQL, Oracle and SQL Server; the order of a MongoDB page against a server.

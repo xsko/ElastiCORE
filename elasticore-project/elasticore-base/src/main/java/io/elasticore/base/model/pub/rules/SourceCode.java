@@ -107,6 +107,11 @@ public final class SourceCode {
         return out;
     }
 
+    /** Declares each field and added property under what this makes of the name it has by now. */
+    public void renameWritten(java.util.function.UnaryOperator<String> name) {
+        for (FieldCode fc : writtenFieldCodes()) fc.rename(name.apply(fc.name()));
+    }
+
     /** Skips generation of this artifact altogether. */
     public SourceCode dontMake() {
         this.make = false;

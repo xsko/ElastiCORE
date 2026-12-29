@@ -491,6 +491,72 @@ public class FieldKindsTest {
     }
 
     @Test
+    @DisplayName("the same in Kotlin, and one that Kotlin 1.9 alone cannot have is a warning")
+    public void aNameTheClassOfAKotlinEnumerationHas() throws Exception {
+        String model = "enumeration:\n  Phase:\n    meta: enum @db(type) @json(type)\n    fields:\n"
+                + "      type: string(5) @code\n      name: string\n    enum:\n      ONE: A,a\n";
+        String constants = "      type: B,b\n      nameValue: C,c\n      Companion: D,d\n      EntityConverter: E,e\n"
+                + "      CustomSerializer: F,f\n      JsonCreator: G,g\n      String: H,h\n      Phase: I,i\n"
+                + "      ArrayList: J,j\n      TWO: K,k\n"
+                + "      entries: L,l\n";
+        String fields = "  Held:\n    meta: enum @db(code)\n    fields:\n      code: string\n      name: string\n"
+                + "      nameValue: string\n      EntityConverter: string\n      String: string\n    enum:\n      ONE: A,b,c,d,e\n";
+        String refused = " can be called that - give it another name";
+        for (String springBoot : new String[] {"3", "4"}) {
+            boolean four = "4".equals(springBoot);
+            try (GeneratedProject p = GeneratedProject.of("layered", "kotlin", "jpa", springBoot, "", model)) {
+                assertEquals(0, p.code, p.log);
+                has(p.file("Phase"), "for (each in values()){", "if (each.type == type) return each");
+                assertFalse(p.log.contains("does not compile with Kotlin"), p.log);
+            }
+            try (GeneratedProject p =
+                    GeneratedProject.of("layered", "kotlin", "jpa", springBoot, "", model + constants + fields)) {
+                assertEquals(1, p.code, p.log);
+                String failures = String.join("\n", p.failures);
+                has(
+                        failures,
+                        ":9: [crm] enum Phase.type: the field type is called that in the class, and no constant"
+                                + refused,
+                        "");
+                has(
+                        failures,
+                        "enum Phase.nameValue: the field name is called that in the class, and no constant" + refused,
+                        "");
+                has(
+                        failures,
+                        "enum Phase.Companion: its class has a Companion of its own, and no constant" + refused,
+                        "");
+                has(
+                        failures,
+                        "enum Phase.EntityConverter: its class has a EntityConverter of its own, and no constant"
+                                + refused,
+                        "");
+                has(
+                        failures,
+                        "Held.nameValue: the field name is called that in the class, and no other field" + refused,
+                        "");
+                has(
+                        failures,
+                        "Held.EntityConverter: its class has a EntityConverter of its own, and no field" + refused,
+                        "");
+                // Spring Boot 4 reads the JSON without the two classes, by JsonCreator.
+                assertEquals(!four, failures.contains("enum Phase.CustomSerializer: "), failures);
+                assertEquals(four, failures.contains("enum Phase.JsonCreator: "), failures);
+                // Kotlin 1.9 lets it be, Kotlin 2 does not: refused with Spring Boot 4, said with 3.
+                assertEquals(four, failures.contains("enum Phase.entries: "), failures);
+                assertEquals(!four, p.log.contains("does not compile with Kotlin 2 for this constant"), p.log);
+                assertEquals(four ? 8 : 7, p.failures.size(), failures);
+                for (String type : new String[] {"String", "Phase"}) {
+                    String said = "enum Phase." + type + ": its class uses the type " + type;
+                    assertEquals(!four, p.log.contains(said), p.log);
+                    assertFalse(failures.contains(said), failures);
+                }
+                assertFalse(p.log.contains("Phase.ArrayList") || p.log.contains("Phase.TWO"), p.log);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("a name an enumeration of Java has already is refused, and a field called type is read")
     public void aNameTheClassOfAnEnumerationHas() throws Exception {
         // EnumerationMembersTest compiles them, and every other name of the class.

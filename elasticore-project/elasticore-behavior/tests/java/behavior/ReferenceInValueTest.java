@@ -138,6 +138,10 @@ class ReferenceInValueTest extends Behavior {
 
         JsonNode read = get(VISITOR, "/shop/duty/" + id).is(200).body();
         isPlain(read, read.path("watch"));
+        JsonNode updated = put(VISITOR, "/shop/duty", of("dutyId", id, "name", name))
+                .is(200)
+                .body();
+        isPlain(updated, updated.path("watch"));
         JsonNode found = post(VISITOR, "/shop/duty/search", of("name", name))
                 .is(200)
                 .at("content")

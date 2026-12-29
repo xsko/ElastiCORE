@@ -69,6 +69,28 @@ class RelatedRowTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a search sorts by no field the DTO takes out")
+    void sortedByWhatIsShown() {
+        issuer();
+        post(VISITOR, "/shop/issuer/search", of("sortCode", "title+")).is(200);
+        post(VISITOR, "/shop/issuer/search", of("sortCode", "memo+")).is(400);
+    }
+
+    @Test
+    @DisplayName("nothing is written of a row through a relation no answer shows")
+    void throughAHiddenRelation() {
+        long issuer = issuer();
+        long voucher = post(VISITOR, "/shop/voucher", of("name", "A", "backerIssuerId", issuer))
+                .is(200)
+                .id("voucherId");
+        put(VISITOR, "/shop/voucher", of("voucherId", voucher, "name", "B", "backerTitle", "T7"))
+                .is(200);
+        assertThat(stored.row("voucher", "voucherId", voucher).toString()).contains("=" + issuer);
+        assertThat(stored.row("issuer", "issuerId", issuer).get("title")).isEqualTo("T1");
+        assertThat(get(VISITOR, "/shop/voucher/" + voucher).is(200).text()).doesNotContain("T1", "acker");
+    }
+
+    @Test
     @DisplayName("an update of a voucher leaves it too, sent under the voucher's names for it")
     void updatedThroughAnother() {
         long issuer = issuer();

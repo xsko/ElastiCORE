@@ -775,8 +775,7 @@ public class MapperBaseRules implements CodeRules {
                 && e.valueObjectsInDto()
                 && embeddable(e, f.coreItemType())
                 && !e.isEmbeddableType(e.getName())
-                && HiddenReference.mayNameHidden(e, f.coreItemType(), true)
-                && !SpecFactory.kotlinValues();
+                && HiddenReference.mayNameHidden(e, f.coreItemType(), true);
     }
 
     /**
@@ -1732,7 +1731,7 @@ public class MapperBaseRules implements CodeRules {
         // The lists and arrays in one are no less the row's own for that.
         if (!isList && e.valueObjectsInDto() && embeddable(e, checkType) && !ctx(e).compatible()) {
             // One whose row is hidden would look for it while the answer is written, and find none.
-            boolean shown = toDto && !SpecFactory.kotlinValues() && HiddenReference.mayNameHidden(e, checkType, false);
+            boolean shown = toDto && HiddenReference.mayNameHidden(e, checkType, false);
             if (!shown && !holdsContent(e, checkType)) return Conversion.PLAIN;
             String copy = copyOf(e, checkType, COPIES + ".of(e");
             return Conversion.of(null, shown ? copyOf(e, checkType, HIDDEN_ROWS + ".shown(" + copy) : copy);

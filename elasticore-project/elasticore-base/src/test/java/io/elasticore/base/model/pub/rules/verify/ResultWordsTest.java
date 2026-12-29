@@ -147,6 +147,73 @@ class ResultWordsTest {
             }
             assertTrue(file.contains("List<java.time.LocalDate> jpql(@Param"), file);
         }
+        // Kotlin has them in a fragment of the repository, with the names and the types of the language.
+        try (GeneratedProject p = GeneratedProject.of("layered", "kotlin", "jpa", "3", "", model.toString())) {
+            assertEquals(0, p.code, p.log);
+            String file = p.file("ItemRepository");
+            assertTrue(file.contains("JpaSpecificationExecutor<Item>, ItemRepositoryValues {"), file);
+            assertTrue(file.contains("class ItemRepositoryValuesImpl("), file);
+            String repository = file.substring(0, file.indexOf("interface ItemRepositoryValues {"));
+            String rows = "io.elasticore.springboot3.bean.PortRows.value";
+            String[][] kotlin = {
+                {
+                    "m0Values_",
+                    ": List<Any>",
+                    rows + "s(repository.getObject().m0Values_(p), java.time.LocalDate::class.java)"
+                },
+                {
+                    "m1Values",
+                    ": Page<Any>",
+                    "repository.getObject().m1Values(p, pageable).map { value -> " + rows
+                            + "(value, java.time.LocalDateTime::class.java) }"
+                },
+                {"m2Values", ": List<Any>", rows + "s(repository.getObject().m2Values(p), ByteArray::class.java)"},
+                {"m3Values", ": Any", rows + "(repository.getObject().m3Values(p), String::class.java)"},
+                {
+                    "m7Values",
+                    ": Any?",
+                    "java.util.Optional.ofNullable(" + rows
+                            + "(repository.getObject().m7Values(p), java.time.LocalDate::class.java))"
+                },
+            };
+            for (String[] one : kotlin) {
+                String line = repository
+                        .substring(repository.indexOf("fun " + one[0] + "("))
+                        .split("\n", 2)[0]
+                        .trim();
+                assertTrue(line.endsWith(")" + one[1]), line);
+                assertTrue(file.contains("        " + one[2] + "\n"), one[2] + "\n" + file);
+            }
+            // The declared method is the fragment's: Spring Data takes one of the repository's own for a query.
+            assertTrue(!repository.contains("fun m0("), repository);
+            assertTrue(repository.contains("fun m0Values(") && repository.contains("fun jpql("), repository);
+        }
+        // A repository that needs none has none.
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered",
+                "kotlin",
+                "jpa",
+                "3",
+                "",
+                entity
+                        + "      - id: a\n        return: List<string>\n        nativeQuery: true\n        query: SELECT a FROM item\n")) {
+            assertEquals(0, p.code, p.log);
+            String file = p.file("ItemRepository");
+            assertTrue(!file.contains("Values") && file.contains("JpaSpecificationExecutor<Item> {"), file);
+        }
+        try (GeneratedProject p = GeneratedProject.of(
+                "layered",
+                "kotlin",
+                "mybatis",
+                "3",
+                "",
+                entity
+                        + "      - id: a\n        return: blob\n        nativeQuery: true\n        query: SELECT a FROM item\n")) {
+            assertEquals(0, p.code, p.log);
+            String file = p.file("ItemRepository");
+            assertTrue(file.contains("fun aRows(): List<ByteArray>"), file);
+            assertTrue(file.contains("fun ItemRepository.a(): ByteArray? =\n"), file);
+        }
     }
 
     @Test

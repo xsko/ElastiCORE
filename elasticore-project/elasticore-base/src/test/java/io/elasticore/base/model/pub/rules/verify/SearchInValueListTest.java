@@ -279,8 +279,8 @@ public class SearchInValueListTest {
         File kotlin = project(REF_MODEL);
         assertEquals(0, run(kotlin, "layered", "kotlin", null));
         String kt = found(kotlin, "ShopMapper.kt");
-        assertTrue(kt.contains("root.join<PurchaseOrder, String>(\"lines\")"), kt);
-        assertTrue(kt.contains("criteriaBuilder.equal(join.get<Any>(\"productName\"), productNameItem)"), kt);
+        assertTrue(kt.contains("Members.equal(r, q, c, \"lines.productName\", productNameItem)"), kt);
+        assertFalse(kt.contains("root.join"), kt);
     }
 
     private static void assertSearchesTheColumn(String mapper) {

@@ -266,6 +266,13 @@ class HiddenRowsTest extends Behavior {
         assertThat(stored.row("booklet", "bookletId", booklet))
                 .containsEntry("title", "four")
                 .containsEntry("pamphletPamphletId", named);
+        // Nothing of the hidden row is in an answer of the one that names it.
+        assertThat(get(VISITOR, "/shop/booklet/" + booklet).is(200).text()).doesNotContain("still named");
+        assertThat(post(VISITOR, "/shop/booklet/search", of("title", "four"))
+                        .is(200)
+                        .text())
+                .contains("four")
+                .doesNotContain("still named");
 
         if (LAYERED && !"jpa".equals(STORE)) return; // no check there but the foreign key
         long other = post(VISITOR, "/shop/pamphlet", of("title", "never named", "withheld", 1))

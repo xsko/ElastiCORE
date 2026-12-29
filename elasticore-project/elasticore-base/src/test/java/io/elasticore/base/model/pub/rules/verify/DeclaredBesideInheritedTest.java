@@ -404,10 +404,12 @@ class DeclaredBesideInheritedTest {
                 + "      saleId: long @id @sequence\n      agent: Buyer @ManyToOne @writeonly\n"
                 + "      maker: Buyer @ManyToOne @nooutput\n      owner: Buyer @ManyToOne @view(read)\n"
                 + "      giver: Buyer @ManyToOne @jsonignore\n      taker: Buyer @ManyToOne\n"
+                + "      seller: Buyer @ManyToOne @readonly\n      broker: Buyer @ManyToOne @noinput\n"
                 + "dto:\n  SaleDTO:\n    meta: dto @template(Sale)\n    fields:\n"
                 + "      agentBuyerId: long @ref(agent.buyerId)\n      makerNo: long @ref(maker.buyerId)\n"
                 + "      ownerNo: long @ref(owner.buyerId)\n      giverNo: long @ref(giver.buyerId)\n"
-                + "      takerNo: long @ref(taker.buyerId)\n      agentTitle: string(9) @ref(agent.title)\n";
+                + "      takerNo: long @ref(taker.buyerId)\n      agentTitle: string(9) @ref(agent.title)\n"
+                + "      sellerNo: long @ref(seller.buyerId)\n      brokerBuyerId: long @ref(broker.buyerId)\n";
         try (GeneratedProject p = GeneratedProject.of(architecture, language, mode, "3", CONFIG, model)) {
             assertEquals("[]", p.failures.toString());
             assertTrue(p.annotations("SaleDTO", "agentBuyerId").contains(IN), p.file("SaleDTO"));
@@ -416,6 +418,17 @@ class DeclaredBesideInheritedTest {
             String key = byId ? "BuyerId" : "No";
             assertTrue(p.annotations("SaleDTO", "maker" + key).contains(IN), p.file("SaleDTO"));
             assertTrue(p.annotations("SaleDTO", "owner" + key).toString().contains("Views.Read"), p.file("SaleDTO"));
+            // What no request sets: the documents say so, and no mapper sets the relation from it, as it does from the
+            // plain
+            // one. What the entity holds itself is read by the same name for the answer.
+            String mapper = p.file("CrmMapper");
+            int answers = byId ? 1 : 0;
+            assertTrue(readsOf(mapper, "taker" + key) > answers, mapper);
+            for (String own : new String[] {"seller" + key, "brokerBuyerId"}) {
+                assertTrue(
+                        p.file("SaleDTO").contains("\"" + own + "\" , accessMode = Schema.AccessMode.READ_ONLY"), own);
+                assertTrue(readsOf(mapper, own) <= answers, own + "\n" + mapper);
+            }
             if (byId) {
                 assertTrue(p.annotations("SaleDTO", "giver" + key).contains("@JsonIgnore"), p.file("SaleDTO"));
                 assertFalse(p.log.contains("shows a value giver leaves out"), p.log);
@@ -430,6 +443,16 @@ class DeclaredBesideInheritedTest {
             assertTrue(
                     p.log.contains("SaleDTO.giverNo shows a value giver leaves out of the JSON (@jsonignore)"), p.log);
         }
+    }
+
+    /** How often the mapper reads the property of a row or a DTO, a search's apart. */
+    private static int readsOf(String mapper, String property) {
+        String getter = "get" + Character.toUpperCase(property.charAt(0)) + property.substring(1) + "\\(\\)";
+        Matcher m = Pattern.compile("(\\w+)!{0,2}\\.(?:" + getter + "|" + property + "\\b)")
+                .matcher(mapper);
+        int n = 0;
+        while (m.find()) if (!m.group(1).equals("searchDTO") && !m.group(1).equals("to")) n++;
+        return n;
     }
 
     /** A field, or the key of a relation, the DTO declares again is its own: the build says so, whatever leaves it out. */

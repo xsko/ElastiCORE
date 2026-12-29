@@ -441,6 +441,7 @@ Note:
   a row filter on Spring Boot 4, which holds from `NoteBase`).
 - Over MyBatis, write the filter in `<sql id="from">` of `NoteRepository.xml`: `(SELECT * FROM note WHERE gone = 0) t`. A row that refers to a
   hidden one reads it in its own mapper (`<sql id="from">` there), where the condition goes into the join.
+  Layered leaves a reference to the foreign key, so a request can point a row at a hidden one there; ddd and hexagonal answer 404.
   It can be saved again there too, with the reference it has, but not while a `@snapshot` of the hidden row is empty: its value is read then, and the update is a 404.
 
 ### @terms(term, synonym, ...)
@@ -1518,13 +1519,13 @@ Calls:
 
 When you apply `@search(eq)` to a `List<Entity>` type field:
 - The SearchDTO gets a `fieldNameItem` field (the list element type)
-- JPA asks with `EXISTS` whether an element equals the value: a row comes once however many of its elements match (Java; up to 3.1.0-rc5 a join)
+- JPA asks with `EXISTS` whether an element equals the value: a row comes once however many of its elements match (up to 3.1.0-rc5 a join)
 
 ```yaml
 drivers: List<RentDriver> @search(eq)
 # -> SearchDTO: driversItem (RentDriver type)
 # -> sp = sp.and((r, q, c) -> io.elasticore.springboot3.mapper.Members.equal(r, q, c, "drivers", driversItem));
-#    (Kotlin and 2.x: Join<Entity, RentDriver> join = root.join("drivers"), a row once for each match)
+#    (2.x: Join<Entity, RentDriver> join = root.join("drivers"), a row once for each match)
 ```
 
 A search DTO's list of values for one column of the entity - `status: List<OrderStatus> @search(eq)` where the entity's `status` is one enum - also gets `statusItem`, and compares the column with it, no join: `c.equal(r.get("status"),statusItem)` (up to 3.0.261119 it was joined, so the query failed).
@@ -1545,7 +1546,7 @@ before the query is built.
 **List<Entity> field:**
 ```java
 sp.and((r,q,c) -> io.elasticore.springboot3.mapper.Members.in(r, q, c, "items", items));
-// Kotlin and 2.x: Join<Entity, ItemType> join = root.join("items"), a row once for each match
+// 2.x: Join<Entity, ItemType> join = root.join("items"), a row once for each match
 ```
 
 ### 3.7 @ref combined with a search condition
@@ -1558,7 +1559,7 @@ companyName: string @search(like) @ref(company.name)
 pinTel: string @search(eq) @ref(box.pin.tel)          # a value object inside a value object (JPA, MongoDB)
 # -> r.get("box").get("pin").get("tel")
 ```
-Where a list stands on the way (`sku: string @search(like) @ref(lines.sku)`; JPA alone, the other two stores stop the build), the condition asks with `EXISTS` whether a row of the list meets it: `Members.<Order, String>and(sp, "lines.sku", (c, member) -> c.like(member, ...))`. The entity comes once and is counted once, however many rows match; `!=` asks for a row that differs. Up to 3.1.0-rc5, and in Kotlin and 2.x, it comes once for each match. What a search asks of one list is asked of one row of it: `sku` and `minQty: int @search(>=) @ref(lines.qty)` find an order with a line that meets both.
+Where a list stands on the way (`sku: string @search(like) @ref(lines.sku)`; JPA alone, the other two stores stop the build), the condition asks with `EXISTS` whether a row of the list meets it: `Members.<Order, String>and(sp, "lines.sku", (c, member) -> c.like(member, ...))`. The entity comes once and is counted once, however many rows match; `!=` asks for a row that differs. Up to 3.1.0-rc5, and in 2.x, it comes once for each match. What a search asks of one list is asked of one row of it: `sku` and `minQty: int @search(>=) @ref(lines.qty)` find an order with a line that meets both.
 
 A part a value object inherits is reached as its own is (`@ref(home.auto)`). Since 3.1.0 the path may have more than two parts over JPA and MongoDB, and a bare `@search` compares the field the path ends at. What a constant of an enumeration says (`@ref(member.grade.label)`) is no column: search by the constant, `grade: Grade @search(eq) @ref(member.grade)`.
 
@@ -1760,7 +1761,7 @@ userName: string @json("user_name")            # @JsonProperty("user_name")
 amount: BigDecimal @dto:com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.example.MoneySerializer.class)
 optionalField: string @dto:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
 ```
-Also written `@jsonproperty`. A DTO leaves null out; `@includeNull` on its meta line shows it. `@jsonSerialize`, `@jsonDeserialize`, `@jsoninclude` and `@includejson` are read by no output of 3.0: a DSL warning.
+Also written `@jsonproperty`. The TypeScript client has the field by that name too (`user_name: string`), in its types, `XxxFields` and `validateXxx`; `fieldErrors` and `validateXxxCodes` name it as the model does (`userName`). A DTO leaves null out; `@includeNull` on its meta line shows it. `@jsonSerialize`, `@jsonDeserialize`, `@jsoninclude` and `@includejson` are read by no output of 3.0: a DSL warning.
 
 ### 4.5 Bean Validation
 

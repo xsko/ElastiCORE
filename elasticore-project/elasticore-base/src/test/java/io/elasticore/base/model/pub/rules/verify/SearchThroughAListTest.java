@@ -85,4 +85,21 @@ public class SearchThroughAListTest {
             assertFalse(mapper.contains("get(\"visits\")"), mapper);
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"layered", "ddd", "hexagonal"})
+    @DisplayName("Kotlin asks the same")
+    public void inKotlin(String architecture) throws Exception {
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "kotlin", "jpa", "", MODEL)) {
+            String mapper = p.file("CrmMapper");
+            String members = "sp = io.elasticore.springboot3.mapper.Members.and<";
+            for (String line : new String[] {
+                "Buyer, String>(sp, \"visits.place\") { c, member -> c.equal(member,place!!) }",
+                "Buyer, Any>(sp, \"visits.place\") { c, member -> member.`in`(places) }",
+                "Buyer, Int>(sp, \"visits.count\") { c, member -> c.lessThanOrEqualTo(member,most!!) }",
+                "Deal, String>(sp, \"buyer.visits.place\") { c, member -> c.like(member,"
+            }) assertTrue(mapper.contains(members + line), line + "\n" + mapper);
+            assertFalse(mapper.contains("get<Any>(\"visits\")"), mapper);
+        }
+    }
 }

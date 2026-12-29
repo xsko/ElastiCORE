@@ -244,6 +244,8 @@ public final class ClassLines {
                 instead = "the rows it hides are read. "
                         + (myBatis
                                 ? "Write it in <sql id=\"from\"> of " + mapper + ": " + rows
+                                        + ", and in the join of each other mapper that reads " + table
+                                        + " with a row that refers to it"
                                 : "Narrow the searches (searchCondition, elasticore-dev-guide.md)");
             } else if (word.equals("SQLDelete") || word.equals("SoftDelete")) {
                 instead = "a delete removes the row. @deleted on a time field of the entity keeps it";

@@ -625,25 +625,14 @@ public class HiddenReferenceTest {
             "");
 
     @ParameterizedTest
-    @CsvSource({
-        "ddd,java,false",
-        "ddd,kotlin,true",
-        "hexagonal,java,false",
-        "hexagonal,kotlin,true",
-        "layered,java,false",
-        "layered,kotlin,false"
-    })
-    @DisplayName(
-            "ddd, hexagonal in Kotlin: the build says which reference in a value object takes the row away, once a field")
-    public void aValueThatTakesTheRowAway(String architecture, String language, boolean said) throws Exception {
-        String unreadable =
-                ": Card has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for the key";
+    @CsvSource({"ddd,java", "ddd,kotlin", "hexagonal,java", "hexagonal,kotlin", "layered,java", "layered,kotlin"})
+    @DisplayName("a value object has the key of each reference it requires, so none takes its row away")
+    public void noValueTakesTheRowAway(String architecture, String language) throws Exception {
         try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", IN_VALUES)) {
-            for (String field : new String[] {
-                "Kept.above", "Whole.inside", "Whole.slow", "Deep.nested", "Loose.loose", "Named.named"
-            }) assertEquals(said ? 2 : 1, p.log.split(Pattern.quote(field + unreadable), -1).length, field + p.log);
-            assertEquals(said ? 7 : 1, p.log.split(Pattern.quote(unreadable), -1).length, p.log);
-            if (said) has(p.log, "Put the reference on the entity that holds the value.");
+            assertFalse(p.log.contains("has a row filter"), p.log);
+            has(p.file("Whole"), "inside$cardId", "slow$cardId", "may$cardId");
+            has(p.file("Deep"), "nested$cardId");
+            has(p.file("Loose"), "loose$cardId");
         }
     }
 
@@ -710,15 +699,21 @@ public class HiddenReferenceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"hexagonal,kotlin"})
-    @DisplayName("ddd, hexagonal in Kotlin: a value object has what the model says alone")
-    public void aValueMadeWhole(String architecture, String language) throws Exception {
+    @CsvSource({"ddd", "hexagonal"})
+    @DisplayName("ddd, hexagonal in Kotlin: the same, and the mapper carries the key")
+    public void aValueOfKotlinKeepsTheKey(String architecture) throws Exception {
         String model = VALUES.replace(" AUDITED", "")
                 .replace(" @embeddable @dto", " @embeddable")
                 .replace(" @dtype(List<PlaceDTO>)", "");
-        try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", model)) {
-            for (String type : new String[] {"Place", "Watched", "Trip", "Stand"})
-                assertFalse(p.file(type).contains("$"), p.file(type));
+        try (GeneratedProject p = GeneratedProject.ok(architecture, "kotlin", "jpa", "", model)) {
+            has(
+                    p.file("Place"),
+                    "private var `keeper$cardId`: Long? = null",
+                    "private var `slow$cardId`: Long? = null");
+            has(p.file("Watched"), "private var `watcher$cardId`: Long? = null");
+            String equal = p.file("Place");
+            assertFalse(equal.substring(equal.indexOf("override fun equals")).contains("$cardId"), equal);
+            has(p.file("CrmMapper"), ROWS + "carried(", ROWS + "shown(");
         }
     }
 

@@ -92,6 +92,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
             String shape = keyShape(f, c.syntax());
             if (shape != null) c.field(f).type(shape);
         }
+        c.renameWritten(FieldAccess::inTheJson);
         write(c, e, e.searchDtoClassName(), false);
 
         // Sorting and paging, as the Java search DTO carries them. Without
@@ -138,7 +139,9 @@ public class TypeScriptDtoFileRules implements CodeRules {
         List<String> keys = new ArrayList<String>();
         for (io.elasticore.base.model.entity.Field k : fields.getList()) {
             if (k.hasAnnotation("id") || k.hasAnnotation("pk")) {
-                keys.add(String.format("%s: %s", syntax.escapeName(k.getName()),
+                keys.add(String.format(
+                        "%s: %s",
+                        property(FieldAccess.inTheJson(k.getName())),
                         syntax.typeName(k.getTypeInfo().getDefaultTypeName())));
             }
         }
@@ -161,6 +164,11 @@ public class TypeScriptDtoFileRules implements CodeRules {
      */
     private void write(SourceCode c, EntitySpec e, String className, boolean withMeta) {
         Syntax syntax = c.syntax();
+
+        // By the names the JSON has. A search DTO's class gives none (searchDto).
+        if (!e.hasMeta("searchable")) {
+            for (FieldSpec f : e.ownFields()) c.field(f).rename(property(FieldAccess.inTheJson(f)));
+        }
 
         // One interface is the request and the reply alike, and a write-only
         // value - a password - is in no reply. Declared required, a page
@@ -210,7 +218,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
         List<FieldSpec> checked = new ArrayList<FieldSpec>();
         for (FieldSpec f : e.ownFields()) {
             if (f.isList() && minSize(f) < 1) continue;
-            String name = c.syntax().escapeName(f.name());
+            String name = property(FieldAccess.inTheJson(f));
             boolean declared = false;
             for (String line : RuleText.linesOf(rendered)) {
                 String t = line.trim();
@@ -267,7 +275,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
             if (min != null) m.append(", min: ").append(min);
             String max = FieldFacts.max(f);
             if (max != null) m.append(", max: ").append(max);
-            c.varLine("metaList", "    %s: { %s },", c.syntax().escapeName(f.name()), m);
+            c.varLine("metaList", "    %s: { %s },", property(FieldAccess.inTheJson(f)), m);
         }
         // Only a required field reads partial. Where none is checked the parameter is
         // still taken, so every validate function is called the same way, but named
@@ -295,8 +303,8 @@ public class TypeScriptDtoFileRules implements CodeRules {
         List<String> codeLines = new ArrayList<String>();
         for (FieldSpec f : checked) {
             if (FieldFacts.readOnly(f)) continue;
-            String name = c.syntax().escapeName(f.name());
-            String v = "value." + name;
+            String name = member(FieldAccess.inTheJson(f));
+            String v = "value" + name;
             String label = FieldFacts.label(f);
             Checks checks = new Checks(name, f.name());
             if (f.isList()) {
@@ -308,7 +316,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
                         "metaList",
                         "    %s",
                         String.format(
-                                "if (!partial && (%s == null || %s.length < %d)) errors.%s = %s;",
+                                "if (!partial && (%s == null || %s.length < %d)) errors%s = %s;",
                                 v,
                                 v,
                                 least,
@@ -456,7 +464,7 @@ public class TypeScriptDtoFileRules implements CodeRules {
             String start = codes.isEmpty() ? "if" : "else if";
             if (message != null) {
                 messages.add(String.format(
-                        "%s (%s) errors.%s = %s;", messages.isEmpty() ? "if" : "else if", condition, name, message));
+                        "%s (%s) errors%s = %s;", messages.isEmpty() ? "if" : "else if", condition, name, message));
             }
             codes.add(String.format(
                     "%s (%s) errors.push({ field: %s, code: %s, values: %s });",
@@ -495,6 +503,18 @@ public class TypeScriptDtoFileRules implements CodeRules {
             m.append(key(t.getKey())).append(": ").append(string(t.getValue()));
         }
         return m.append(" }").toString();
+    }
+
+    private static final java.util.regex.Pattern NAME = java.util.regex.Pattern.compile("[A-Za-z_$][\\w$]*");
+
+    /** A name of the JSON as the property of a type or an object: user-name is no name of TypeScript's, so it is quoted. */
+    static String property(String name) {
+        return NAME.matcher(name).matches() ? name : string(name);
+    }
+
+    /** The same behind the value that has it: .userName, ["user-name"]. */
+    static String member(String name) {
+        return NAME.matcher(name).matches() ? "." + name : "[" + string(name) + "]";
     }
 
     /** A language as an object key: zh-TW is not a name, so it is quoted, as a TypeScript key must be. */

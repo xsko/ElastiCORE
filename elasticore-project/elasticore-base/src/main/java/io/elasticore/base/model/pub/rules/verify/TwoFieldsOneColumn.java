@@ -22,11 +22,10 @@ final class TwoFieldsOneColumn {
 
     private TwoFieldsOneColumn() {}
 
-    static void check(List<EntitySpec> entities, boolean mybatis, boolean kotlin) {
+    static void check(List<EntitySpec> entities, boolean mybatis) {
         for (EntitySpec e : entities) {
             if (e.hasMeta("embeddable")) continue;
-            // Seen to fail in Java; what a Kotlin application does with it is not known.
-            if (!kotlin) writers(e, mybatis);
+            writers(e, mybatis);
             for (FieldSpec f : MyBatisSql.fields(e)) {
                 FieldSpec by = MyBatisSql.joinedBy(e, f);
                 // The key a reference is held by is not a line of the model's (IdReferences), and says what the

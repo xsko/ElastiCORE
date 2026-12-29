@@ -441,6 +441,7 @@ Note:
   알립니다(Spring Boot 4 의 행 필터는 `NoteBase` 의 것으로 적용되므로 경고하지 않습니다).
 - MyBatis 에서는 `NoteRepository.xml` 의 `<sql id="from">` 에 필터를 씁니다: `(SELECT * FROM note WHERE gone = 0) t`.
   걸러지는 행을 참조하는 행은 그 행의 매퍼(`<sql id="from">`)가 조인으로 읽으므로, 조건을 그 조인에도 넣습니다.
+  layered 는 참조 확인을 외래키에 맡기므로 요청이 걸러지는 행을 가리킬 수 있습니다. ddd 와 hexagonal 은 404 로 거절합니다.
   여기서도 참조를 바꾸지 않으면 그 행을 다시 저장할 수 있습니다. 다만 걸러지는 행에서 가져올 `@snapshot` 이 비어 있으면 저장할 때 그 값을 읽으므로 수정이 404 입니다.
 
 ### @terms(용어, 동의어, …)
@@ -1518,13 +1519,13 @@ Kotlin 은 `var notReturned: Boolean? = null` 과 같은 `toSpec` (`c.isEmpty(r.
 
 `List<Entity>` 타입 필드에 `@search(eq)` 적용시:
 - SearchDTO에 `fieldNameItem` 필드 생성 (리스트 요소 타입)
-- JPA 는 값과 같은 요소가 있는지 `EXISTS` 로 조회: 일치하는 요소가 여럿이어도 행은 한 번만 나옴 (Java. 3.1.0-rc5 까지는 join)
+- JPA 는 값과 같은 요소가 있는지 `EXISTS` 로 조회: 일치하는 요소가 여럿이어도 행은 한 번만 나옴 (3.1.0-rc5 까지는 join)
 
 ```yaml
 drivers: List<RentDriver> @search(eq)
 # -> SearchDTO: driversItem (RentDriver 타입)
 # -> sp = sp.and((r, q, c) -> io.elasticore.springboot3.mapper.Members.equal(r, q, c, "drivers", driversItem));
-#    (Kotlin and 2.x: Join<Entity, RentDriver> join = root.join("drivers"), a row once for each match)
+#    (2.x: Join<Entity, RentDriver> join = root.join("drivers"), a row once for each match)
 ```
 
 엔티티의 한 컬럼을 값 목록으로 찾는 검색 DTO 필드 - 엔티티의 `status` 가 enum 하나일 때의 `status: List<OrderStatus> @search(eq)` - 도 `statusItem` 을 받고, join 없이 그 컬럼과 비교합니다: `c.equal(r.get("status"),statusItem)` (3.0.261119 까지는 join 으로 만들어져 쿼리가 실패했습니다).
@@ -1545,7 +1546,7 @@ sp.and((r,q,c) -> r.get("status").in(status));
 **List<Entity> 필드:**
 ```java
 sp.and((r,q,c) -> io.elasticore.springboot3.mapper.Members.in(r, q, c, "items", items));
-// Kotlin, 2.x: Join<Entity, ItemType> join = root.join("items"), 일치하는 수만큼 행이 나옴
+// 2.x: Join<Entity, ItemType> join = root.join("items"), 일치하는 수만큼 행이 나옴
 ```
 
 ### 3.7 @ref와 검색 조건 조합
@@ -1558,7 +1559,7 @@ companyName: string @search(like) @ref(company.name)
 pinTel: string @search(eq) @ref(box.pin.tel)          # 값 객체 안의 값 객체 (JPA, MongoDB)
 # -> r.get("box").get("pin").get("tel")
 ```
-경로 중간에 목록이 있으면(`sku: string @search(like) @ref(lines.sku)`. JPA 만 되고, 다른 두 저장소에서는 빌드가 멈춥니다) 조건에 맞는 행이 목록에 있는지 `EXISTS` 로 묻습니다: `Members.<Order, String>and(sp, "lines.sku", (c, member) -> c.like(member, ...))`. 몇 행이 맞든 엔티티는 한 번만 나오고 한 번만 셉니다. `!=` 는 값이 다른 행이 하나라도 있는지 묻습니다. 3.1.0-rc5 까지, 그리고 Kotlin 과 2.x 에서는 맞는 행의 수만큼 나옵니다. 한 검색이 같은 목록에 거는 조건은 목록의 한 행이 모두 만족해야 합니다. `sku`와 `minQty: int @search(>=) @ref(lines.qty)`를 함께 보내면 두 조건을 다 만족하는 줄이 있는 주문을 찾습니다.
+경로 중간에 목록이 있으면(`sku: string @search(like) @ref(lines.sku)`. JPA 만 되고, 다른 두 저장소에서는 빌드가 멈춥니다) 조건에 맞는 행이 목록에 있는지 `EXISTS` 로 묻습니다: `Members.<Order, String>and(sp, "lines.sku", (c, member) -> c.like(member, ...))`. 몇 행이 맞든 엔티티는 한 번만 나오고 한 번만 셉니다. `!=` 는 값이 다른 행이 하나라도 있는지 묻습니다. 3.1.0-rc5 까지, 그리고 2.x 에서는 맞는 행의 수만큼 나옵니다. 한 검색이 같은 목록에 거는 조건은 목록의 한 행이 모두 만족해야 합니다. `sku`와 `minQty: int @search(>=) @ref(lines.qty)`를 함께 보내면 두 조건을 다 만족하는 줄이 있는 주문을 찾습니다.
 
 값 객체가 물려받은 필드도 자기 필드처럼 적습니다(`@ref(home.auto)`). 3.1.0 부터 JPA 와 MongoDB 에서는 경로가 두 마디보다 길어도 되고, 조건 없는 `@search` 는 경로 끝의 필드와 비교합니다. enum 상수에 딸린 값(`@ref(member.grade.label)`)은 컬럼이 아닙니다: 상수로 검색하세요, `grade: Grade @search(eq) @ref(member.grade)`.
 
@@ -1760,7 +1761,7 @@ userName: string @json("user_name")            # @JsonProperty("user_name")
 amount: BigDecimal @dto:com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.example.MoneySerializer.class)
 optionalField: string @dto:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
 ```
-`@jsonproperty` 로도 씁니다. DTO 는 null 을 내보내지 않습니다. meta 줄에 `@includeNull` 을 적으면 null 도 나옵니다. `@jsonSerialize`, `@jsonDeserialize`, `@jsoninclude`, `@includejson` 은 3.0 의 어떤 출력도 읽지 않으며 DSL 경고가 나옵니다.
+`@jsonproperty` 로도 씁니다. TypeScript 클라이언트의 타입, `XxxFields`, `validateXxx` 도 이 이름을 씁니다(`user_name: string`). `fieldErrors` 와 `validateXxxCodes` 는 모델의 이름(`userName`)을 씁니다. DTO 는 null 을 내보내지 않습니다. meta 줄에 `@includeNull` 을 적으면 null 도 나옵니다. `@jsonSerialize`, `@jsonDeserialize`, `@jsoninclude`, `@includejson` 은 3.0 의 어떤 출력도 읽지 않으며 DSL 경고가 나옵니다.
 
 ### 4.5 Bean Validation
 

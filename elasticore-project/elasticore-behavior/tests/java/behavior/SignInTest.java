@@ -8,12 +8,13 @@ import org.junit.jupiter.api.Test;
 /** The generated sign-in: a login is one person's alone. */
 class SignInTest extends Behavior {
 
+    /** A DTO on Spring Boot 3 calls the field pword; the body of a sign-in has the name the generated client sends. */
     private Answer signUp(String login, String secret) {
-        return post(VISITOR, "/account/signer", of("name", "Lee", "login", login, "secret", secret));
+        return post(VISITOR, "/account/signer", of("name", "Lee", "login", login, "pWord", secret, "pword", secret));
     }
 
     private Answer signIn(String login, String secret) {
-        return post(VISITOR, "/account/signer/signin", of("login", login, "secret", secret));
+        return post(VISITOR, "/account/signer/signin", of("login", login, "pWord", secret));
     }
 
     @Test

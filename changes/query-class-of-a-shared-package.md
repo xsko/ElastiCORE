@@ -12,7 +12,7 @@
   DSL warning names the relation, the method and the namespace to change. Without a type of the other's the build prints a note, which `-Pstrict` does not count: two applications may share a package name.
 - **When upgrading**: a project whose domains have packages of their own gets the same `Q` files. In one that shares a package the next build adds the entities that were missing.
 - The 2.x generator and the 2.x-compatible output are as they were.
-- Checked: `SharedQueryClassTest`, `MovedDomainTest` (its two runs that had to allow a file written twice no longer do); `elasticore-behavior` `SharedQueryTest` compiles such a `Q` and finds the rows of one domain by a field of the other's, over JPA in Java, layered
+- Checked: `SharedQueryClassTest`, `MovedDomainTest` (its two runs that had to allow a file written twice no longer do); `elasticore-behavior` `SharedQueryTest` compiles such a `Q` and finds the rows of one domain by a field of the other's, over JPA, layered
   and hexagonal.
 - Files: `RulesGenRunner`, `SpecFactory`, `DomainSpec`, `QBaseRules`, `KotlinQRules`, `LeftOutModules`; dev guide.
 

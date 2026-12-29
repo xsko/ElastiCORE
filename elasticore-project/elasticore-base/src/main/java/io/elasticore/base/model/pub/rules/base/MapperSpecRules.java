@@ -400,10 +400,12 @@ public class MapperSpecRules implements CodeRules {
     private static final class Through {
         static final String MEMBER = "member";
 
+        private final Syntax syntax;
         private final String path;
         private final String type;
 
-        Through(String path, String type) {
+        Through(Syntax syntax, String path, String type) {
+            this.syntax = syntax;
             this.path = path;
             this.type = type;
         }
@@ -414,9 +416,13 @@ public class MapperSpecRules implements CodeRules {
 
         /** The search with the condition more: what it asks of one list is asked of one member. */
         String ask(String entityName, String predicate) {
-            return String.format(
-                    "sp = %s<%s, %s>and(sp, %s, (c, %s) -> %s)",
-                    MEMBERS, entityName, type, quoted(), MEMBER, predicate);
+            return syntax == Syntax.KOTLIN
+                    ? String.format(
+                            "sp = %sand<%s, %s>(sp, %s) { c, %s -> %s }",
+                            MEMBERS, entityName, type, quoted(), MEMBER, predicate)
+                    : String.format(
+                            "sp = %s<%s, %s>and(sp, %s, (c, %s) -> %s)",
+                            MEMBERS, entityName, type, quoted(), MEMBER, predicate);
         }
 
         @Override
@@ -428,7 +434,10 @@ public class MapperSpecRules implements CodeRules {
     /** What a condition reads: the path from the row, or the member of a list on the way. */
     private static Object at(SourceCode c, EntitySpec e, String entityFieldNm, String childField, String type) {
         if (!childField.isEmpty() && askedByMembers(c) && throughAList(e, entityFieldNm, childField)) {
-            return new Through(entityFieldNm + "." + childField, boxed(type));
+            return new Through(
+                    c.syntax(),
+                    entityFieldNm + "." + childField,
+                    c.syntax() == Syntax.KOTLIN ? c.syntax().typeName(type) : boxed(type));
         }
         return path(c.syntax(), entityFieldNm, childField, type);
     }
@@ -459,10 +468,10 @@ public class MapperSpecRules implements CodeRules {
 
     /**
      * A condition on a list of the entity's is asked with EXISTS, by the runtime's Members: a join gives a row once for each
-     * member that matches, and counts it as often. The 2.x-compatible output joins, and so does Kotlin's for now.
+     * member that matches, and counts it as often. The 2.x-compatible output joins.
      */
     private static boolean askedByMembers(SourceCode c) {
-        return !c.compatible() && c.syntax() == Syntax.JAVA;
+        return !c.compatible();
     }
 
     /**
@@ -513,7 +522,13 @@ public class MapperSpecRules implements CodeRules {
         Syntax syntax = c.syntax();
         String spec = String.format("Specification<%s>", e.getName());
         if (isListEntityField && askedByMembers(c)) {
-            and(c, e.getName(), MEMBERS + "in(r, q, c, %s, %s)", RuleText.quote(entityFieldNm), fieldNm);
+            and(
+                    c,
+                    e.getName(),
+                    MEMBERS + "%s(r, q, c, %s, %s)",
+                    syntax.escapeName("in"),
+                    RuleText.quote(entityFieldNm),
+                    fieldNm);
         } else if (isListEntityField) {
             c.line(BLOCK, "%ssp = sp.and(%s", I3, syntax.samBlockOpen(spec, "root, query, criteriaBuilder"))
                     .line(
@@ -531,7 +546,13 @@ public class MapperSpecRules implements CodeRules {
                             syntax.lambdaReturn(String.format("join.%s(%s)", syntax.escapeName("in"), fieldNm)))
                     .line(BLOCK, "%s%s", I3, syntax.samBlockClose());
         } else if (at(c, e, entityFieldNm, childField, "Any") instanceof Through) {
-            and(c, e.getName(), "%s.in(%s)", at(c, e, entityFieldNm, childField, "Any"), fieldNm);
+            and(
+                    c,
+                    e.getName(),
+                    "%s.%s(%s)",
+                    at(c, e, entityFieldNm, childField, "Any"),
+                    syntax.escapeName("in"),
+                    fieldNm);
         } else if (!childField.isEmpty()) {
             c.line(BLOCK, "%s%s", I3, syntax.statement(String.format("sp = sp.and(%s)",
                     syntax.sam(spec, "r,q,c", String.format("%s.%s(%s)",

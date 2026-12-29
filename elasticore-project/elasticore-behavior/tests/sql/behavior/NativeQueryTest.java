@@ -1,6 +1,7 @@
 package behavior;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.elasticore.springboot3.domain.Money;
 import io.elasticore.springboot3.domain.Quantity;
@@ -8,12 +9,12 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.KotlinDetector;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.ReflectionUtils;
 
@@ -37,7 +38,7 @@ class NativeQueryTest extends Behavior {
         }
 
         for (String query : new String[] {"readingBelow", "heldBelow"}) {
-            assertThat(found(query, -10))
+            assertThat(this.<List<Object>>asked(query, -10))
                     .extracting(gauge -> ReflectionTestUtils.<Object>invokeMethod(gauge, "getReading"))
                     .as(query)
                     .containsExactly(-30, -20);
@@ -46,11 +47,7 @@ class NativeQueryTest extends Behavior {
 
     @Test
     @DisplayName("a native query of one value a row answers it as the type the model declares, alone and in a list")
-    void aNativeQueryAnswersValues() {
-        Object repository = context.getBean("gaugeRepository");
-        // A Kotlin repository over JPA has the query's own values: a list of java.sql.Date fails there.
-        Assumptions.assumeFalse(
-                KotlinDetector.isKotlinType(repository.getClass().getInterfaces()[0]), "converted in Java");
+    void aNativeQueryAnswersValues() throws Exception {
         for (int i = 0; i < 2; i++) {
             post(VISITOR, "/shop/gauge", of("name", "valued", "reading", 1)).is(200);
         }
@@ -66,27 +63,31 @@ class NativeQueryTest extends Behavior {
         assertThat(values("bytes")).hasSize(2).allMatch(one -> one instanceof byte[] bytes && bytes.length > 0);
         assertThat(values("amounts")).containsExactly(Money.of("2.50"), Money.of("2.50"));
         assertThat(values("counts")).containsExactly(Quantity.of(4), Quantity.of(4));
-        assertThat(ReflectionTestUtils.<Object>invokeMethod(repository, "text", "valued once"))
-                .isEqualTo("a long text");
-        assertThat(ReflectionTestUtils.<Object>invokeMethod(repository, "instant", "valued once"))
-                .isEqualTo(instant);
-        assertThat(ReflectionTestUtils.<Object>invokeMethod(repository, "oneBytes", "valued once"))
-                .isInstanceOf(byte[].class);
-        assertThat(ReflectionTestUtils.<Object>invokeMethod(repository, "text", "nobody"))
-                .isNull();
+        assertThat(this.<Object>asked("text", "valued once")).isEqualTo("a long text");
+        assertThat(this.<Object>asked("instant", "valued once")).isEqualTo(instant);
+        assertThat(this.<Object>asked("oneBytes", "valued once")).isInstanceOf(byte[].class);
+        if (context.containsBean("entityManagerFactory")
+                && KotlinDetector.isKotlinType(
+                        context.getBean("gaugeRepository").getClass().getInterfaces()[0])) {
+            // Declared as String and not String?, which Spring Data keeps to.
+            assertThatThrownBy(() -> asked("text", "nobody")).isInstanceOf(EmptyResultDataAccessException.class);
+        } else {
+            assertThat(this.<Object>asked("text", "nobody")).isNull();
+        }
     }
 
-    private List<Object> values(String query) {
-        return ReflectionTestUtils.invokeMethod(context.getBean("gaugeRepository"), query, "valued");
+    private List<Object> values(String query) throws ClassNotFoundException {
+        return asked(query, "valued");
     }
 
     /** The repository's method, or where it has none - MyBatis in Kotlin - the mapper's extension function. */
-    private List<Object> found(String query, int most) throws ClassNotFoundException {
+    @SuppressWarnings("TypeParameterUnusedInFormals")
+    private <T> T asked(String query, Object by) throws ClassNotFoundException {
         Object repository = context.getBean("gaugeRepository");
         if (ReflectionUtils.findMethod(repository.getClass(), query, (Class<?>[]) null) != null) {
-            return ReflectionTestUtils.invokeMethod(repository, query, most);
+            return ReflectionTestUtils.invokeMethod(repository, query, by);
         }
         Class<?> extensions = Class.forName(repository.getClass().getInterfaces()[0].getName() + "Kt");
-        return ReflectionTestUtils.invokeMethod(extensions, query, repository, most);
+        return ReflectionTestUtils.invokeMethod(extensions, query, repository, by);
     }
 }

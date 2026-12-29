@@ -108,6 +108,25 @@ class HiddenPackagesTest {
     }
 
     @Test
+    @DisplayName("a type of the model called as a class the file would import: the build names both")
+    void aTypeOfThatName() throws Exception {
+        String model =
+                "entity:\n  Loan:\n    meta: entity @root @editable @expose(20)\n    fields:\n      io: long @id @sequence\n"
+                        + "      bidx: Bidx @ManyToOne\n      mail: string(100) @encrypt @search(eq)\n"
+                        + "  Bidx:\n    meta: entity @root @editable @expose(20)\n    fields:\n      bidxId: long @id @sequence\n";
+        String said =
+                "called io, which hides the package of io.elasticore.springboot3.crypto.Bidx, and another Bidx beside it";
+        try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", model)) {
+            assertTrue(p.log.contains(said), p.log);
+        }
+        for (String other : new String[] {model.replace("io: long", "loanId: long"), model.replace("Bidx", "Index")}) {
+            try (GeneratedProject p = GeneratedProject.ok("layered", "java", "jpa", "", other)) {
+                assertFalse(p.log.contains("which hides the package"), p.log);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("a class whose name means another one in the file is not imported")
     void aNameThatIsTaken() {
         for (String other : new String[] {"import c.Label;\nclass C {", "class C {\n    Label mine;"}) {

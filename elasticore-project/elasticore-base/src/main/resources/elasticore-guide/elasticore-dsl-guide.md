@@ -104,6 +104,9 @@ the anchors (`&name`) of a file. Nor is a setting in a project that adds rule se
   imports yours. The names the code uses itself give a DSL warning for an entity with a repository (`Page`, `List`, `Function`,
   `Sort`, `Optional`), and one that is a word of Java with a small first letter stops the build (`Return`, `Case`, `Package`):
   the code calls the repository by it. Name the entity otherwise and keep its table: `ReturnOrder` with `@table(returns)`.
+  In Kotlin the same is said, since 3.1.0, of the names its code uses (`Unit`, `Number`, `Any`, `Collection`, `Boolean`) and of its own words
+  (`When`, `Object`, `Val`). The types every Kotlin file has (`Unit`, `Number`, `String`) are said of an entity without a repository too, and
+  `Boolean`, `Long`, `Map` and the like of an enumeration.
 - **So are two fields of one generated class that differ in case only** (`itemNo`, `itemno`; the 3.0 code): the Java class has one
   getter for the two, so a value is lost or the code does not compile. The constants of an enum may differ in case only.
 - Build command: `./gradlew build` or `./gradlew elcore`
@@ -1520,7 +1523,7 @@ A request points at a row whose key has several fields by all of them together (
 
 No field, constant, command, method, parameter or class can be called by a word of the language the code is written in: `long`, `default`, `return` ... in Java, `object`, `in`, `when` ... in Kotlin. From 3.1.0 the build stops there
 (before, the code did not compile): `[shop] Notice.default: default is a word of Java, and no field of a class can be called that - give it another name; @column(default) keeps the name of its column`.
-Any other name is free, and so is one nothing is written for (a move of an entity without a service, a namespace without a class). A Kotlin enumeration has a `name` and an `ordinal` of its own (`entries` too with Spring Boot 4), and the build stops at a constant called that. In Java it stops at a constant called as a field of the same enumeration and at a field called `declaringClass`, which an enumeration has already. Where a generated method has the name for something of its own (a key called `e`, `row`, `found` ...), its parameter is `e_`; the path, the JSON and the column keep `e`.
+Any other name is free, and so is one nothing is written for (a move of an entity without a service, a namespace without a class). A Kotlin enumeration has a `name` and an `ordinal` of its own (`entries` too with Spring Boot 4), and the build stops at a constant called that. It stops at a constant or a field called as something the class has in it too (`Companion`, `EntityConverter`, `CustomSerializer`), and at a constant called as a field of the same enumeration. A constant called as a type the class uses (`String`, `List`, `Map`) compiles with Kotlin 2 and not with 1.9, and one called `entries` the other way round: a DSL warning with Spring Boot 3. In Java it stops at a constant called as a field of the same enumeration and at a field called `declaringClass`, which an enumeration has already. Where a generated method has the name for something of its own (a key called `e`, `row`, `found` ...), its parameter is `e_`; the path, the JSON and the column keep `e`.
 
 ### 10.4 @audited and relationships (Relationships with Audited Entities)
 

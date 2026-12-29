@@ -3,7 +3,6 @@ package behavior;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -12,11 +11,6 @@ import org.junit.jupiter.api.Test;
  * code compiles is the half of it; the other is that nobody sees another name than the model's.
  */
 class PackageNamesTest extends Behavior {
-
-    @BeforeEach
-    void theCodeIsJava() {
-        packageNamesAreFields();
-    }
 
     private Answer gauge(String java) {
         return post(VISITOR, "/shop/pendulum", of("java", java, "behavior", 7.25))

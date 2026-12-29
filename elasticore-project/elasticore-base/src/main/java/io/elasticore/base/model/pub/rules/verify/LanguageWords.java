@@ -24,6 +24,7 @@ import io.elasticore.base.model.pub.rules.ddd.DddBehaviorRules;
 import io.elasticore.base.model.pub.rules.ddd.DddCommandRules;
 import io.elasticore.base.model.pub.rules.ddd.DddFactoryRules;
 import io.elasticore.base.model.pub.rules.ddd.DddStateRules;
+import io.elasticore.base.model.pub.rules.lang.kotlin.KotlinEnumRules;
 import io.elasticore.base.model.repo.Method;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -279,29 +280,222 @@ final class LanguageWords {
     private static final Set<String> USED_OVER_MONGO =
             new HashSet<String>(Arrays.asList("Collections", "Map", "Query"));
 
+    /** The types the Kotlin code uses beside an entity in every store, with a repository or without. */
+    private static final Set<String> KOTLIN_ROWS = new HashSet<String>(Arrays.asList(
+            "Annotation",
+            "Any",
+            "Array",
+            "Boolean",
+            "Byte",
+            "ByteArray",
+            "Char",
+            "CharSequence",
+            "Character",
+            "Collection",
+            "Comparable",
+            "Double",
+            "Enum",
+            "Float",
+            "Function",
+            "Int",
+            "IntArray",
+            "Iterable",
+            "Iterator",
+            "JvmStatic",
+            "List",
+            "Long",
+            "Map",
+            "MappingContext",
+            "MutableCollection",
+            "MutableList",
+            "MutableMap",
+            "MutableSet",
+            "Nothing",
+            "Number",
+            "PageableObject",
+            "PermissionDeniedDataAccessException",
+            "RuntimeException",
+            "Schema",
+            "Set",
+            "Short",
+            "SortableObject",
+            "String",
+            "Suppress",
+            "Throwable",
+            "TransformPermissionChecker",
+            "Unit"));
+
+    /** Those it uses over JPA beside them. */
+    private static final Set<String> KOTLIN_ROWS_OVER_JPA = new HashSet<String>(Arrays.asList(
+            "AuditingEntityListener",
+            "DeleteSpec",
+            "EntityManager",
+            "FieldInfo",
+            "GenerationType",
+            "Join",
+            "JoinSpec",
+            "JvmField",
+            "Op",
+            "Specification",
+            "UpdateSpec"));
+
+    /** What the repository, the service and the controller of an entity use besides, in every store. */
+    private static final Set<String> KOTLIN_USED = new HashSet<String>(Arrays.asList(
+            "BeanValidation", "DuplicateKeyException", "JvmField", "Optional", "Page", "Pageable", "Sort"));
+
+    /** Those over JPA. */
+    private static final Set<String> KOTLIN_USED_OVER_JPA = new HashSet<String>(Arrays.asList(
+            "EntityNotFoundException",
+            "JpaRepository",
+            "JpaSpecificationExecutor",
+            "Param",
+            "Predicate",
+            "Query",
+            "Transactional"));
+
+    /** Those over MyBatis. */
+    private static final Set<String> KOTLIN_USED_OVER_MYBATIS = new HashSet<String>(Arrays.asList(
+            "BadRequestException",
+            "EntityNotFoundException",
+            "Mapper",
+            "OptimisticLockingFailureException",
+            "PageImpl",
+            "Param",
+            "StringBuilder",
+            "Transactional"));
+
+    /** Those over MongoDB. */
+    private static final Set<String> KOTLIN_USED_OVER_MONGO = new HashSet<String>(Arrays.asList(
+            "BadRequestException",
+            "Criteria",
+            "MongoRepository",
+            "MongoTemplate",
+            "NotFoundException",
+            "PageImpl",
+            "Query"));
+
+    /** Those of the adapter ddd and hexagonal write, over JPA. */
+    private static final Set<String> KOTLIN_ADAPTER_OVER_JPA =
+            new HashSet<String>(Arrays.asList("FetchType", "Repository"));
+
+    /** Those of the adapter over MyBatis and MongoDB. */
+    private static final Set<String> KOTLIN_ADAPTER = new HashSet<String>(
+            Arrays.asList("ApplicationEventPublisher", "Lifecycle", "Lookup", "Repository", "Rows"));
+
+    /** What no enumeration beside the Kotlin code can be called, in every store. */
+    private static final Set<String> KOTLIN_ENUMERATIONS = new HashSet<String>(Arrays.asList(
+            "Any",
+            "Boolean",
+            "Double",
+            "Float",
+            "Int",
+            "JvmStatic",
+            "List",
+            "Long",
+            "Map",
+            "PageableObject",
+            "Set",
+            "SortableObject",
+            "String"));
+
+    /** Those over JPA beside them. */
+    private static final Set<String> KOTLIN_ENUMERATIONS_OVER_JPA = new HashSet<String>(Arrays.asList(
+            "Array",
+            "AuditingEntityListener",
+            "Collection",
+            "Comparable",
+            "DeleteSpec",
+            "Enum",
+            "FieldInfo",
+            "Function",
+            "GenerationType",
+            "Iterable",
+            "Iterator",
+            "Join",
+            "JoinSpec",
+            "JvmField",
+            "MutableCollection",
+            "MutableList",
+            "MutableMap",
+            "MutableSet",
+            "Op",
+            "Specification",
+            "Suppress",
+            "UpdateSpec"));
+
     /**
-     * The name of an entity whose repository is about to be written, in Java: the code calls the repository by it with a
-     * small first letter, and names the entity beside the types it uses itself. Any other name of the JDK is the
-     * entity's (SourceCode.withNamesOfJava).
+     * The names of a domain's entities and enumerations in Kotlin, whose code names its own types beside them: Kotlin
+     * imports Any, List and String into every file, and a class of the model's package goes before them. Each name was
+     * compiled in the generated code to find which.
      */
-    static void repositoryOf(EntitySpec e, RulesConfig.Persistence store, boolean ddd) {
-        String name = e.getName();
-        String called = RuleText.uncapital(name);
-        if (JAVA.contains(called)) {
-            ModelCheck.fail(String.format(
-                    "[%s] %s: the generated code calls its repository %s, which is a word of Java - give the entity another"
-                            + " name; @table(<name>) keeps its table",
-                    e.domainName(), name, called));
-            return;
+    static void typesOfKotlin(ECoreModel model, RulesConfig.Persistence store, boolean ddd) {
+        boolean jpa = store == RulesConfig.Persistence.JPA;
+        ModelComponentItems<Entity> entities = model.getEntityModels().getItems();
+        for (int i = 0; i < entities.size(); i++) {
+            String domain = entities.get(i).getIdentity().getDomainId();
+            String name = entities.get(i).getIdentity().getName();
+            // The class each domain has, whose field in a service is called as the repository of such an entity.
+            boolean helper = name.equalsIgnoreCase(domain + "RepositoryHelper")
+                    && (!ddd || store == RulesConfig.Persistence.MYBATIS);
+            if (KOTLIN_ROWS.contains(name) || (jpa && KOTLIN_ROWS_OVER_JPA.contains(name)) || helper) {
+                usedItself(domain, name);
+            }
         }
-        Set<String> more = store == RulesConfig.Persistence.JPA
-                ? USED_OVER_JPA
-                : store == RulesConfig.Persistence.MONGO ? USED_OVER_MONGO : USED_OVER_MYBATIS;
-        if (!USED.contains(name) && !more.contains(name) && !(ddd && "Repository".equals(name))) return;
+        if (model.getEnumModels() == null) return;
+        ModelComponentItems<EnumModel> enums = model.getEnumModels().getItems();
+        for (int i = 0; i < enums.size(); i++) {
+            String domain = enums.get(i).getIdentity().getDomainId();
+            String name = enums.get(i).getIdentity().getName();
+            if (!KOTLIN_ENUMERATIONS.contains(name)
+                    && !(jpa && KOTLIN_ENUMERATIONS_OVER_JPA.contains(name))
+                    && !(store != RulesConfig.Persistence.MONGO && "RuntimeException".equals(name))
+                    && !(!ddd && name.equalsIgnoreCase(domain + "RepositoryHelper"))) {
+                continue;
+            }
+            SourceCode.dslWarnOnce(String.format(
+                    "[%s] %s: the generated code uses another type %s itself, and does not compile where it needs both - give"
+                            + " the enumeration another name",
+                    domain, name, name));
+        }
+    }
+
+    private static void usedItself(String domain, String name) {
         SourceCode.dslWarnOnce(String.format(
                 "[%s] %s: the generated code uses another type %s itself, and does not compile where it needs both - give"
                         + " the entity another name; @table(<name>) keeps its table",
-                e.domainName(), name, name));
+                domain, name, name));
+    }
+
+    /**
+     * The name of an entity whose repository is about to be written: the code calls the repository by it with a small
+     * first letter, and names the entity beside the types it uses itself. Any other name of the JDK is the entity's in
+     * Java (SourceCode.withNamesOfJava).
+     */
+    static void repositoryOf(EntitySpec e, RulesConfig.Persistence store, boolean ddd, boolean kotlin) {
+        String name = e.getName();
+        String called = RuleText.uncapital(name);
+        if ((kotlin ? KOTLIN : JAVA).contains(called)) {
+            ModelCheck.fail(String.format(
+                    "[%s] %s: the generated code calls its repository %s, which is a word of %s - give the entity another"
+                            + " name; @table(<name>) keeps its table",
+                    e.domainName(), name, called, kotlin ? "Kotlin" : "Java"));
+            return;
+        }
+        boolean mongo = store == RulesConfig.Persistence.MONGO;
+        boolean jpa = store == RulesConfig.Persistence.JPA;
+        boolean used;
+        if (kotlin) {
+            Set<String> more = jpa ? KOTLIN_USED_OVER_JPA : mongo ? KOTLIN_USED_OVER_MONGO : KOTLIN_USED_OVER_MYBATIS;
+            Set<String> adapter = jpa ? KOTLIN_ADAPTER_OVER_JPA : KOTLIN_ADAPTER;
+            used = KOTLIN_USED.contains(name)
+                    || more.contains(name)
+                    || (ddd && adapter.contains(name))
+                    || (mongo && (ddd ? "Transactional" : "Autowired").equals(name));
+        } else {
+            Set<String> more = jpa ? USED_OVER_JPA : mongo ? USED_OVER_MONGO : USED_OVER_MYBATIS;
+            used = USED.contains(name) || more.contains(name) || (ddd && "Repository".equals(name));
+        }
+        if (used) usedItself(e.domainName(), name);
     }
 
     /** The queries of repository: as the entity's repository is written with them. */
@@ -383,6 +577,77 @@ final class LanguageWords {
                 words.taken(owner, name, "it has a field " + name, "no constant");
             } else if (types.contains(name) && !name.equals(e.getName())) {
                 words.taken(owner, name, "its class uses the type " + name, "no constant");
+            }
+        }
+    }
+
+    /** A class the enumeration of Kotlin has in it. */
+    private static final Pattern NESTED = Pattern.compile("\\bclass (\\w+)");
+
+    /** A type the class names where a type stands: of a value, in type arguments, as an annotation. */
+    private static final Pattern TYPE = Pattern.compile("(?:[:<,]\\s*|@)([A-Z]\\w*)");
+
+    /**
+     * The same of Kotlin, where a constant, a property and a nested class are the members of one class. A constant called
+     * as a type the class uses compiles with Kotlin 2 and not with 1.9, which a project on Spring Boot 3 can have both of:
+     * it is said there, and stops nothing.
+     */
+    static void enumerationOfKotlin(ECoreModel model, EnumSpec e, String file) {
+        LanguageWords words = new LanguageWords(model.getInternalDomainName(), true);
+        String code = NO_CODE.matcher(file).replaceAll("");
+        code = code.substring(code.indexOf("enum class "))
+                .substring("enum class ".length())
+                .replaceFirst("(?s)\\{[^;]*;", "{");
+        Set<String> nested = new HashSet<String>();
+        nested.add("Companion");
+        Matcher type = NESTED.matcher(code);
+        while (type.find()) nested.add(type.group(1));
+        Set<String> qualifiers = new HashSet<String>();
+        type = QUALIFIER.matcher(code);
+        while (type.find()) qualifiers.add(type.group(1));
+        Set<String> types = new HashSet<String>();
+        types.add(e.getName());
+        type = TYPE.matcher(code);
+        while (type.find()) types.add(type.group(1));
+
+        java.util.Map<String, String> properties = new java.util.HashMap<String, String>();
+        for (FieldSpec f : e.fields()) {
+            String property = KotlinEnumRules.propertyName(f.name());
+            String other = properties.put(property, f.name());
+            if (other != null) {
+                String own = f.name().equals(property) ? other : f.name();
+                words.taken(
+                        e.getName(), property, "the field " + own + " is called that in the class", "no other field");
+            } else if (nested.contains(property)) {
+                words.taken(e.getName(), property, "its class has a " + property + " of its own", "no field");
+            }
+        }
+        String owner = "enum " + e.getName();
+        for (EnumSpec.Constant c : e.constants()) {
+            String name = c.name();
+            if (properties.containsKey(name)) {
+                words.taken(
+                        owner,
+                        name,
+                        "the field " + properties.get(name) + " is called that in the class",
+                        "no constant");
+            } else if (nested.contains(name)) {
+                words.taken(owner, name, "its class has a " + name + " of its own", "no constant");
+            } else if (qualifiers.contains(name)) {
+                words.taken(owner, name, "its class uses the type " + name, "no constant");
+            } else if (RulesConfig.springBootMajor() < 4 && (types.contains(name) || "entries".equals(name))) {
+                boolean entries = "entries".equals(name);
+                SourceCode.dslWarnOnce(String.format(
+                        "[%s] %s.%s: %s, and does not compile with Kotlin %s for this constant - give it another name, or"
+                                + " build with Kotlin %s",
+                        words.domain,
+                        owner,
+                        name,
+                        entries
+                                ? "every enumeration of Kotlin 2 has a member entries of its own"
+                                : "its class uses the type " + name,
+                        entries ? "2" : "1.9",
+                        entries ? "1.9" : "2"));
             }
         }
     }

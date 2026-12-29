@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.verify;
 
+import io.elasticore.base.model.pub.rules.SourceCode;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -26,8 +27,33 @@ final class HiddenPackages {
 
     private HiddenPackages() {}
 
-    /** The text of a Java file with the packages it names in full where nothing of its own hides them. */
+    /** The same of a file that is written: what no import can help is said, by the file's name. */
+    static String shown(String java, String file) {
+        Set<String> left = new LinkedHashSet<String>();
+        String text = shown(java, left);
+        for (String type : left) {
+            SourceCode.dslWarnOnce(String.format(
+                    "%s has a field or a parameter called %s, which hides the package of %s, and another %s beside it: it"
+                            + " does not compile where it needs both - give the field, or your type %s, another name",
+                    file,
+                    type.substring(0, type.indexOf('.')),
+                    type,
+                    type.substring(type.lastIndexOf('.') + 1),
+                    type.substring(type.lastIndexOf('.') + 1)));
+        }
+        return text;
+    }
+
     static String shown(String java) {
+        return shown(java, new LinkedHashSet<String>());
+    }
+
+    /**
+     * The text of a Java file with the packages it names in full where nothing of its own hides them.
+     *
+     * @param left takes the classes the file has another name of already: Java imports none under a second name
+     */
+    private static String shown(String java, Set<String> left) {
         int body = 0;
         Matcher line = IMPORTS.matcher(java);
         while (line.find()) body = line.end();
@@ -45,7 +71,10 @@ final class HiddenPackages {
         while (member.find()) {
             if (member.group(2) == null || !hidden.contains(member.group(2))) continue;
             String type = member.group(1) + "." + member.group(3);
-            if (!importable(type, member.group(3), java.substring(0, body), code, imports)) continue;
+            if (!importable(type, member.group(3), java.substring(0, body), code, imports)) {
+                left.add(type);
+                continue;
+            }
             member.appendReplacement(written, member.group(3));
         }
         member.appendTail(written);

@@ -1,0 +1,6 @@
+
+    /** Joins a list: a row comes once for each of its hues, but for the distinct of @fetchjoin. */
+    override fun searchCondition(searchDTO: ReelSrchDTO): Specification<Reel>? {
+        if (searchDTO.hued != true) return null
+        return Specification { root, _, cb -> cb.isNotNull(root.join<Reel, Hue>("hues")) }
+    }

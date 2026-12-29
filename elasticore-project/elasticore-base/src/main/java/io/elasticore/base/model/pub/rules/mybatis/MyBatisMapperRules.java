@@ -280,6 +280,7 @@ public class MyBatisMapperRules implements CodeRules {
         if (!serviced) return;
 
         c.var("searchDTOClassName", e.searchDtoClassName());
+        c.var("keyColumn", MyBatisSql.ROOT + "." + MyBatisSql.column(e.pkField()));
         for (Map.Entry<String, String> s : sortColumns(e).entrySet()) {
             c.varLine("sortColumnList", "m[%s] = %s", RuleText.quote(s.getKey()), RuleText.quote(s.getValue()));
         }
@@ -664,8 +665,7 @@ public class MyBatisMapperRules implements CodeRules {
         }
 
         // What repository.yml declares for the entity.
-        MyBatisQueries.statements(
-                x, e, joins, MyBatisQueries.of(e), ctx(e).syntax() == io.elasticore.base.model.pub.rules.Syntax.JAVA);
+        MyBatisQueries.statements(x, e, joins, MyBatisQueries.of(e));
 
         c.var("body", RuleText.stripTrailing(x.toString()));
     }

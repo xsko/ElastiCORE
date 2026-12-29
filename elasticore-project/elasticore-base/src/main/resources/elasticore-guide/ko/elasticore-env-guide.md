@@ -1490,8 +1490,6 @@ config:
 - ddd 와 hexagonal 의 API 는 값 객체를 그대로 담습니다. 걸러지는 카드는 응답에 키 없이 `"keeper": null` 로 나오고, keeper 없이 값 객체를 보낸 수정은 키를 남깁니다.
   클라이언트는 걸러지는 카드와 카드가 없는 경우를 구별할 수 없으므로, `null` 을 보내서 걸러지는 카드를 뗄 수 없습니다. 다른 카드로 바꿀 수는 있습니다. 보이는 카드는 전처럼 `null` 로 뗍니다.
   직접 작성한 코드에서 `place.withStreet("...")` 는 키를 남깁니다. 생성자로 새로 만든 값 객체에는 키가 없어서 카드 없이 저장됩니다.
-- Kotlin 은 ddd 와 hexagonal 의 값 객체에서 아직 지원하지 않습니다. 값 객체의 필드를 하나라도 바꾸면 걸러지는 카드 자리에 `null` 이 저장되고, 참조가 필수이면(`keeper: Card!`) 그 행은 읽을 수 없습니다(404 나 500). 그런 행이 있는 검색 페이지도
-  실패합니다. 참조를 값 객체를 가진 엔티티로 옮기세요. 빌드가 모델의 줄 번호와 함께 경고합니다: `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for the key of a hidden one`.
 - `card$cardId` 는 API, 테이블, 클라이언트, 쿼리 클래스 어디에도 나오지 않습니다. JPQL 에서는 `l.card.cardId` 를 씁니다. 걸러지는 카드의 키도 알 수 있습니다.
 
 ## 7. apiPath 설정

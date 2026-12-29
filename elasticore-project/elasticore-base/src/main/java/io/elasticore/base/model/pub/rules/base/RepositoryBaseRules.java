@@ -54,6 +54,7 @@ public class RepositoryBaseRules implements CodeRules {
     @Rule(value = "repo-methods", target = "repository", order = 20)
     void methods(EntitySpec e) {
         SourceCode c = ctx(e);
+        c.var("convertedReads", "");
         methodLines(c, e);
         if (!c.hasVarLines("methodList")) return;
 
@@ -131,6 +132,7 @@ public class RepositoryBaseRules implements CodeRules {
      * blank separator entry.
      */
     private void methodLines(SourceCode c, EntitySpec e) {
+        List<String[]> converted = new ArrayList<String[]>();
         for (Method method : e.queryMethods()) {
             if (!method.isEnable()) continue;
 
@@ -165,10 +167,11 @@ public class RepositoryBaseRules implements CodeRules {
             // the return type first and closes with a semicolon, Kotlin names
             // the function and puts the return type last.
             Syntax syntax = c.syntax();
-            if (namedParams && isSelect && !c.compatible() && syntax == Syntax.JAVA) {
+            if (namedParams && isSelect && !c.compatible()) {
                 String[] read = asRead(returnType(e, method), method);
                 if (read != null) {
-                    convertedLines(c, e, method, read);
+                    if (syntax == Syntax.JAVA) convertedLines(c, e, method, read);
+                    else kotlinConverted(c, e, method, read, converted);
                     continue;
                 }
             }
@@ -182,6 +185,8 @@ public class RepositoryBaseRules implements CodeRules {
                                     parameters(syntax, method, namedParams, takesPageable(c, e, method)))))
                     .varLine("methodList", "");
         }
+
+        if (!converted.isEmpty()) convertedClass(c, e, converted);
 
         // A query a test declared with EntitySpec.query: written the way the
         // loaded ones are, so a rule's effect on it can be seen in the file.
@@ -238,12 +243,102 @@ public class RepositoryBaseRules implements CodeRules {
                 : null;
     }
 
-    /** The query's method as it is read, and the declared one, which answers its values as the declared type. */
-    private void convertedLines(SourceCode c, EntitySpec e, Method method, String[] read) {
+    /** A name of the query as it is read that no other method of the repository has. */
+    private static String valuesName(EntitySpec e, Method method) {
         java.util.Set<String> taken = new java.util.HashSet<String>();
         for (Method other : e.queryMethods()) taken.add(other.getName());
         String values = method.getName() + "Values";
         while (taken.contains(values)) values += "_";
+        return values;
+    }
+
+    /**
+     * The same in Kotlin. A body in an interface is no default method of the JVM's before Kotlin 2.2, and Spring Data
+     * takes it for a query: the declared method is one of a fragment (convertedClass), which the repository extends.
+     */
+    private void kotlinConverted(SourceCode c, EntitySpec e, Method method, String[] read, List<String[]> converted) {
+        Syntax syntax = c.syntax();
+        String values = valuesName(e, method);
+        String returned = returnType(e, method);
+        boolean pageable = takesPageable(c, e, method);
+        boolean optional = "Object".equals(read[0]) && typeArgument(returned) != null;
+        StringBuilder call =
+                new StringBuilder("repository.getObject().").append(values).append('(');
+        if (method.getParams() != null) {
+            for (Field f : method.getParams().getItemList())
+                call.append(call.charAt(call.length() - 1) == '(' ? "" : ", ").append(syntax.escapeName(f.getName()));
+        }
+        if (pageable)
+            call.append(call.charAt(call.length() - 1) == '(' ? "" : ", ").append("pageable");
+        call.append(')');
+        String type = syntax.typeName(read[1]) + "::class.java";
+        String rows = "io.elasticore.springboot3.bean.PortRows";
+        String asked = read[0].startsWith("java.util.List<") ? "List<Object>" : read[0];
+        String answer;
+        if ("Object".equals(read[0])) {
+            answer = rows + ".value(" + call + ", " + type + ")";
+            if (optional) answer = "java.util.Optional.ofNullable(" + answer + ")";
+        } else if (!read[0].startsWith("java.util.List<"))
+            answer = call + ".map { value -> " + rows + ".value(value, " + type + ") }";
+        else {
+            answer = rows + ".values(" + call + ", " + type + ")";
+            if (returned.contains("Set<")) answer += ".toSet()";
+        }
+        c.varLine(
+                        "methodList",
+                        "%s%s",
+                        syntax.methodSignature("", asked, values, parameters(syntax, method, true, pageable)),
+                        // None is an empty Optional; where a value is declared, Spring Data refuses to answer none.
+                        optional ? "?" : "")
+                .varLine("methodList", "");
+        converted.add(new String[] {
+            syntax.methodSignature("", returned, method.getName(), parameters(syntax, method, false, pageable)),
+            answer,
+            values
+        });
+    }
+
+    /** The fragment of a Kotlin repository: what its native queries read, as the types the model declares. */
+    private static void convertedClass(SourceCode c, EntitySpec e, List<String[]> converted) {
+        String repository = e.getName() + "Repository";
+        String fragment = repository + "Values";
+        c.var("convertedReads", ", " + fragment);
+        c.varLine("convertedReadsList", "")
+                .varLine(
+                        "convertedReadsList",
+                        "/** What native queries of %s read, as the types the model declares. */",
+                        repository)
+                .varLine("convertedReadsList", "interface %s {", fragment);
+        for (String[] one : converted) {
+            c.varLine("convertedReadsList", "")
+                    .varLine(
+                            "convertedReadsList", "    /** The values of %s as the type the model declares. */", one[2])
+                    .varLine(
+                            "convertedReadsList",
+                            "    @org.springframework.transaction.annotation.Transactional(readOnly = true)")
+                    .varLine("convertedReadsList", "    %s", one[0]);
+        }
+        c.varLine("convertedReadsList", "}")
+                .varLine("convertedReadsList", "")
+                .varLine("convertedReadsList", "/** Found by Spring Data, by its name. */")
+                // Open: Spring makes a class of it, for its transaction.
+                .varLine("convertedReadsList", "open class %sImpl(", fragment)
+                .varLine(
+                        "convertedReadsList",
+                        "    private val repository: org.springframework.beans.factory.ObjectProvider<%s>",
+                        repository)
+                .varLine("convertedReadsList", ") : %s {", fragment);
+        for (String[] one : converted) {
+            c.varLine("convertedReadsList", "")
+                    .varLine("convertedReadsList", "    override %s =", one[0])
+                    .varLine("convertedReadsList", "        %s", one[1]);
+        }
+        c.varLine("convertedReadsList", "}");
+    }
+
+    /** The query's method as it is read, and the declared one, which answers its values as the declared type. */
+    private void convertedLines(SourceCode c, EntitySpec e, Method method, String[] read) {
+        String values = valuesName(e, method);
         String returned = returnType(e, method);
         boolean pageable = takesPageable(c, e, method);
         StringBuilder given = new StringBuilder();

@@ -855,6 +855,23 @@ public final class MyBatisQueries {
                     break;
                 }
                 default:
+                    if (oneArray(q)) {
+                        line(c, "extensions", "")
+                                .varLine("extensions", "/** %s */", doc)
+                                .varLine("extensions", "fun %s.%s(%s)%s =", mapper, q.name, plain, returns)
+                                .varLine(
+                                        "extensions",
+                                        "    org.springframework.dao.support.DataAccessUtils.singleResult(%sRows(%s))",
+                                        q.name,
+                                        args);
+                        line(c, "declaredQueries", "")
+                                .varLine(
+                                        "declaredQueries",
+                                        "/** The rows %s reads: MyBatis takes an array for many of them. */",
+                                        q.name)
+                                .varLine("declaredQueries", "fun %sRows(%s): List<ByteArray>", q.name, params);
+                        break;
+                    }
                     line(c, "declaredQueries", "")
                             .varLine("declaredQueries", "/** %s */", doc)
                             .varLine("declaredQueries", "fun %s(%s)%s", q.name, params, returns);
@@ -916,6 +933,7 @@ public final class MyBatisQueries {
         for (Query q : queries) {
             boolean extension = q.kind == Kind.EXISTS
                     || q.kind == Kind.NATIVE_ROWS
+                    || oneArray(q)
                     || (q.kind == Kind.ROWS && ("page".equals(q.container) || q.pageable));
             if (extension) out.add(q.name);
         }
@@ -1019,8 +1037,7 @@ public final class MyBatisQueries {
     // ---- the statements ----------------------------------------------------------
 
     /** The XML statements of the queries. */
-    static void statements(
-            StringBuilder x, EntitySpec e, List<MyBatisMapperRules.Join> joins, List<Query> queries, boolean java) {
+    static void statements(StringBuilder x, EntitySpec e, List<MyBatisMapperRules.Join> joins, List<Query> queries) {
         String table = MyBatisSql.table(e);
         String select = "SELECT <include refid=\"columns\"/> FROM <include refid=\"from\"/>";
         FieldSpec pk = e.pkField();
@@ -1072,7 +1089,7 @@ public final class MyBatisQueries {
                     statement(
                             x,
                             "select",
-                            java && oneArray(q) ? q.name + "Rows" : q.name,
+                            oneArray(q) ? q.name + "Rows" : q.name,
                             "resultType=\"" + valueType(e, q.item) + "\"",
                             nativeSql(e, q));
                     break;

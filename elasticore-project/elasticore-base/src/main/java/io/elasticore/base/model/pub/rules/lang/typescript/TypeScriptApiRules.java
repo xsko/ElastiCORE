@@ -228,7 +228,7 @@ public class TypeScriptApiRules implements CodeRules {
                     StringBuilder test = new StringBuilder();
                     for (String from : with.moveOf(move.command()).from()) {
                         if (test.length() > 0) test.append(" || ");
-                        test.append(String.format("value.%s === %s.%s", with.field(), type, from));
+                        test.append(String.format("value%s === %s.%s", inTheJson(e, with.field()), type, from));
                     }
                     tests.add("(" + test + ")");
                     said.add(String.format("the %s is %s", with.field(), String.join(" or ", with.moveOf(move.command()).from())));
@@ -256,7 +256,7 @@ public class TypeScriptApiRules implements CodeRules {
                 StringBuilder test = new StringBuilder();
                 for (String state : m.deletable()) {
                     if (test.length() > 0) test.append(" || ");
-                    test.append(String.format("value.%s === %s.%s", m.field(), type, state));
+                    test.append(String.format("value%s === %s.%s", inTheJson(e, m.field()), type, state));
                 }
                 tests.add(test.length() == 0 ? "false" : "(" + test + ")");
                 said.add(m.deletable().isEmpty() ? "never"
@@ -446,6 +446,15 @@ public class TypeScriptApiRules implements CodeRules {
                 .varLine("methodList", "    return %s;", call)
                 .varLine("methodList", "}")
                 .varLine("methodList", "");
+    }
+
+    /** The field of the DTO as a value of it is asked for it. */
+    private static String inTheJson(EntitySpec e, String field) {
+        for (FieldSpec f : e.allFields()) {
+            if (f.name().equals(field))
+                return TypeScriptDtoFileRules.member(io.elasticore.base.model.pub.rules.base.FieldAccess.inTheJson(f));
+        }
+        return "." + field;
     }
 
     /** The identifier as this client's caller passes it. */

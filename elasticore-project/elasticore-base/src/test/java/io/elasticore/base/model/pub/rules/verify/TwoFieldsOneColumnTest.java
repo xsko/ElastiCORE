@@ -91,6 +91,8 @@ class TwoFieldsOneColumnTest {
         "layered,java,jpa,int,long",
         "hexagonal,java,jpa,string(12),long",
         "layered,java,mybatis,long,string(12)",
+        "layered,kotlin,jpa,int,long",
+        "layered,kotlin,mybatis,long,string(12)",
         "layered,java,mongo,int,long"
     })
     @DisplayName(
@@ -117,14 +119,16 @@ class TwoFieldsOneColumnTest {
     })
     @DisplayName("two fields that write one column: refused over JPA, a warning over MyBatis")
     void twoWriters(String one, String two) throws Exception {
-        try (Said s = new Said("layered", "java", "jpa", model("long", " @dto", one, two))) {
-            assertNotEquals(0, s.code);
-            String line = s.line("does not start on two fields that write one column");
-            assertTrue(line.contains("model.yml:11: ") && line.contains("model.yml:10)"), s.project.said());
-        }
-        try (Said s = new Said("layered", "java", "mybatis", model("long", " @dto", one, two))) {
-            assertEquals(0, s.code, s.project.said());
-            assertFalse(s.line("Duplicate column name").isEmpty(), s.project.said());
+        for (String language : new String[] {"java", "kotlin"}) {
+            try (Said s = new Said("layered", language, "jpa", model("long", " @dto", one, two))) {
+                assertNotEquals(0, s.code);
+                String line = s.line("does not start on two fields that write one column");
+                assertTrue(line.contains("model.yml:11: ") && line.contains("model.yml:10)"), s.project.said());
+            }
+            try (Said s = new Said("layered", language, "mybatis", model("long", " @dto", one, two))) {
+                assertEquals(0, s.code, s.project.said());
+                assertFalse(s.line("Duplicate column name").isEmpty(), s.project.said());
+            }
         }
     }
 

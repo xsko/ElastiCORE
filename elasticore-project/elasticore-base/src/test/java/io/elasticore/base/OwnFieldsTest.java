@@ -82,7 +82,7 @@ class OwnFieldsTest {
         may("lang/java/SearchDtoCleanFileRules.java", 1, DTO);
         may("lang/kotlin/KotlinDtoFileRules.java", 2, DTO);
         may("lang/kotlin/KotlinSearchDtoFileRules.java", 1, DTO);
-        may("lang/typescript/TypeScriptDtoFileRules.java", 5, DTO);
+        may("lang/typescript/TypeScriptDtoFileRules.java", 6, DTO);
         may("verify/ContractTestSource.java", 10, DTO);
 
         may("base/MaskedFields.java", 5, VALUE);
@@ -177,7 +177,7 @@ class OwnFieldsTest {
         enumerations.put("base/FieldDoc.java", 2);
         enumerations.put("lang/kotlin/KotlinEnumRules.java", 4);
         enumerations.put("verify/ContractTestSource.java", 2);
-        enumerations.put("verify/LanguageWords.java", 1);
+        enumerations.put("verify/LanguageWords.java", 2);
         enumerations.put("verify/RulesGenRunner.java", 1);
         assertEquals(lines(enumerations), lines(found), "say ownFields(), rowFields() or allFields()");
     }

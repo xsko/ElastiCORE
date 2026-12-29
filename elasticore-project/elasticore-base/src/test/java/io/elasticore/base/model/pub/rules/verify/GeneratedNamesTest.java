@@ -201,6 +201,66 @@ public class GeneratedNamesTest {
     }
 
     @ParameterizedTest
+    @CsvSource({
+        "layered, jpa, Specification, Mapper",
+        "ddd, jpa, Repository, Criteria",
+        "layered, mybatis, Mapper, Specification",
+        "ddd, mybatis, Repository, Join",
+        "layered, mongodb, Criteria, Join",
+        "ddd, mongodb, Lifecycle, Specification"
+    })
+    @DisplayName("in Kotlin too: what every file has of Kotlin's own, what the store's code uses, and Kotlin's words")
+    public void aTypeKotlinCodeUses(String architecture, String mode, String used, String free) throws Exception {
+        String uses = ":2: [crm] %s: the generated code uses another type %s itself";
+        for (String name : new String[] {"Page", "Unit", "Collection", used}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "kotlin", mode, "", called(name))) {
+                has(p.log, String.format(uses, name, name));
+            }
+        }
+        // Java's own names, and those another store's code uses, are the entity's here.
+        for (String name : new String[] {"Integer", "Record", free}) {
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "kotlin", mode, "", called(name))) {
+                assertFalse(p.log.contains("uses another type"), p.log);
+            }
+        }
+        // Without a repository a page is named nowhere beside it, a Unit is.
+        for (String name : new String[] {"Page", "Unit"}) {
+            String model = called(name).replaceFirst(" @expose\\(20\\)", "");
+            try (GeneratedProject p = GeneratedProject.ok(architecture, "kotlin", mode, "", model)) {
+                assertEquals("Unit".equals(name), p.log.contains(String.format(uses, name, name)), p.log);
+            }
+        }
+        try (GeneratedProject p = GeneratedProject.of(architecture, "kotlin", mode, "3", "", called("When"))) {
+            has(
+                    String.join("\n", p.failures),
+                    ":2: [crm] When: the generated code calls its repository when, which is a word of Kotlin");
+        }
+        // A word of Java's alone.
+        GeneratedProject.ok(architecture, "kotlin", mode, "", called("Case")).close();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"jpa, true", "mybatis, false"})
+    @DisplayName("an enumeration called as a type of Kotlin's the code uses is said")
+    public void anEnumerationKotlinCodeUses(String mode, boolean array) throws Exception {
+        for (String name : new String[] {"Boolean", "Array", "Unit"}) {
+            String model = store("name: string(20)", "kind: " + name)
+                    + lines(
+                            "enumeration:",
+                            "  " + name + ":",
+                            "    meta: enum @db(code)",
+                            "    fields: { code: string(9) }",
+                            "    enum:",
+                            "      ONE: 1",
+                            "      TWO: 2");
+            try (GeneratedProject p = GeneratedProject.ok("layered", "kotlin", mode, "", model)) {
+                boolean said = "Boolean".equals(name) || ("Array".equals(name) && array);
+                assertEquals(said, p.log.contains("the generated code uses another type " + name + " itself"), p.log);
+            }
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"layered, java, jpa", "layered, java, mybatis", "ddd, java, mongodb", "layered, kotlin, jpa"})
     @DisplayName("a word of @search that is no condition is said in every store")
     public void noCondition(String architecture, String language, String mode) throws Exception {

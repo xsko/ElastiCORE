@@ -77,7 +77,7 @@ public class KotlinEnumRules implements CodeRules {
      * declared under another name. Java has the same two members but reaches
      * them through getName(), so it never collides and keeps the DSL's name.
      */
-    static String propertyName(String fieldName) {
+    public static String propertyName(String fieldName) {
         if ("name".equals(fieldName) || "ordinal".equals(fieldName)) {
             return String.format("%sValue", fieldName);
         }
@@ -212,10 +212,12 @@ public class KotlinEnumRules implements CodeRules {
         if ("String".equals(type)) {
             cb.line("if (%s.isEmpty()) return null", name);
         }
-        cb.line("for (type in values())").block();
+        // The parameter has the field's name, and the variable of the loop another.
+        String each = "type".equals(name) ? "each" : "type";
+        cb.line("for (%s in values())", each).block();
         // 1.5 and 1.50, as a DECIMAL column answers it, are one code.
-        if (EnumValues.scaled(f)) cb.line("if (type.%s.compareTo(%s) == 0) return type", name, name);
-        else cb.line("if (type.%s == %s) return type", name, name);
+        if (EnumValues.scaled(f)) cb.line("if (%s.%s.compareTo(%s) == 0) return %s", each, name, name, each);
+        else cb.line("if (%s.%s == %s) return %s", each, name, name, each);
         cb.end();
         cb.line("throw IllegalArgumentException(\"Unknown %s %s: $%s\")", enumName, name, name);
         cb.end();

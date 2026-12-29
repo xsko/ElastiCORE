@@ -12,7 +12,8 @@
   there, and 7 did not start with it).
 - `Note` is the developer's class: the build merges the line into it. Where the class has no such line, each build says so with the line to paste, as a DSL
   warning. The generation does not fail by it; `elcoreValidate -Pstrict` does, as for every warning.
-- MyBatis, MongoDB: a class line that changes a statement is a DSL warning that says what to write instead, for a filter `<sql id="from">` of the mapper. Nothing
+- MyBatis, MongoDB: a class line that changes a statement is a DSL warning that says what to write instead, for a filter `<sql id="from">` of the mapper and
+  the join of each other mapper that reads the table. Nothing
   is generated for it, as before.
 - `ossie-export` of the 3.0 code has a parent's filter as `row_filter` of each entity that extends it, from the same place (`ClassLines`), so the document and
   the classes say the same.
@@ -61,11 +62,10 @@
   `withStreet(...)` those of a value to the new one. In 3.1.0-rc5 a change of any part of the value stored `NULL` for it (every update, with `mapping: xml`), a row with a required one (`keeper: Card!`) was a 404, and one with a lazy one, or one from an `@abstract`
   parent, a 500, and a search page with it. All are read and changed now. A client cannot take a hidden row away by sending the value without it, since it cannot tell it from none; it can name another one (env guide 6-9). The value class has its constructor written out
   where it has such a reference, in place of `@AllArgsConstructor`, with the same parameters.
-- Kotlin: not yet, in a value object of ddd and hexagonal. It is as in 3.1.0-rc5, and the build now warns once for each required one, with its line: `Place.keeper: Card has a row filter, and a value object of ddd and hexagonal has in Kotlin no field for
-  the key of a hidden one ... Put the reference on the entity that holds the value.` Over MyBatis the build refuses a reference in a value object, as before.
+- In Kotlin the same, in a value object of ddd and hexagonal too (`kotlin-as-java.md`).
 - An application without the listener (a session factory made without Hibernate's service loader, an own copy of the runtime without the service file) works as before and says so once at its start.
 - MyBatis, ddd and hexagonal: a condition of the application's in the mapper of the row referred to had the same effect, an update that left the reference alone was refused. The check passes a row the aggregate is stored with
-  (`StoredReferences`); it reads the stored aggregate only when a row is not found. Each service of a root with a reference changes by that line. Layered MyBatis checks no reference, and needed nothing.
+  (`StoredReferences`); it reads the stored aggregate only when a row is not found. Each service of a root with a reference changes by that line. Layered MyBatis leaves a reference to the foreign key of the table (annotation guide), and needed nothing.
 - When upgrading, layered: the build merges `card$cardId` into an entity you have edited. In camel case the reference says its column too (`@JoinColumn(name = "firstCard_card_id")`), the one it had. An own copy of the runtime
   (`runtimePackages`) takes `HiddenRows`, `HiddenKeys` and `META-INF/services/org.hibernate.integrator.spi.Integrator`.
 - Only references to an entity with a row filter change, over JPA. The DDL, the migrations, `schema.yml`, the semantic model, the query classes, the documents and the client do not (every file of a project compared, H2, PostgreSQL, Oracle and SQL

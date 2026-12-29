@@ -254,12 +254,6 @@ abstract class Behavior {
         Assumptions.assumeFalse("mybatis".equals(STORE), "a list of values stops the build under mode: mybatis");
     }
 
-    /** A field called io or java hides that package from the Kotlin code: blueprint-package-names is in Java's combinations. */
-    static void packageNamesAreFields() {
-        Assumptions.assumeFalse(
-                Boolean.getBoolean("behavior.kotlin"), "a field called as a package does not compile in Kotlin");
-    }
-
     /** Entities that extend one another, each with rows, are JPA's inheritance: blueprint-hierarchies. */
     static void entitiesOfOneHierarchyAreKept() {
         Assumptions.assumeTrue("jpa".equals(STORE), "an entity with rows that extends another is JPA's");
@@ -270,11 +264,9 @@ abstract class Behavior {
         Assumptions.assumeTrue("jpa".equals(STORE), "MyBatis and MongoDB keep no condition in the mapper");
     }
 
-    /** A search fetches relations with {@code @fetchjoin} over JPA; in Kotlin it sorts by the fetched alone so far. */
+    /** A search fetches relations with {@code @fetchjoin} over JPA. */
     static void relationsAreFetched() {
-        Assumptions.assumeTrue(
-                "jpa".equals(STORE) && "java".equals(System.getProperty("behavior.language")),
-                "blueprint-fetched-sorts is in the combinations of JPA in Java");
+        Assumptions.assumeTrue("jpa".equals(STORE), "blueprint-fetched-sorts is in the combinations of JPA");
     }
 
     /**

@@ -15,6 +15,7 @@ import org.springframework.boot.http.converter.autoconfigure.HttpMessageConverte
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverters;
@@ -26,6 +27,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -167,6 +169,29 @@ class ConverterModulesOnBoot4Test {
     @DisplayName("a converter the application adds, and the mapper it has for some types alone")
     void aConverterOfTheApplications() {
         runner.withUserConfiguration(OwnConverters.class).run(context -> assertShown(context, OWN, JSON::readTree));
+    }
+
+    @Configuration
+    @EnableWebMvc
+    static class WithoutSpringBoot {
+        @Bean
+        People people() {
+            return new People();
+        }
+    }
+
+    @Test
+    @DisplayName("a web layer the application sets up itself (@EnableWebMvc)")
+    void aWebLayerOfTheApplications() {
+        new WebApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(ElastiCoreMaskAutoConfiguration.class))
+                .withUserConfiguration(WithoutSpringBoot.class)
+                .run(context -> {
+                    assertShown(context, "application/json", JSON::readTree);
+                    for (Map.Entry<String, Function<byte[], JsonNode>> format : FORMATS.entrySet()) {
+                        assertShown(context, format.getKey(), format.getValue());
+                    }
+                });
     }
 
     @Configuration

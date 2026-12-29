@@ -76,19 +76,24 @@ interface ${className} {
             return ${conditionTest}
         }
 
-        /** The ORDER BY text of a sort, from SORT_COLUMNS only; null when unsorted. */
+        /**
+         * The ORDER BY text of a sort, from SORT_COLUMNS only; null when unsorted. The key comes last: rows equal in the
+         * rest keep one order, and no page repeats a row of another.
+         */
         @JvmStatic
         fun orderBy(sort: Sort?): String? {
             if (sort == null || sort.isUnsorted) return null
             val sb = StringBuilder()
+            var keyed = false
             for (order in sort) {
                 val column = SORT_COLUMNS[order.property]
                     ?: throw BadRequestException("${entityClassName} cannot be sorted by '" + order.property
                             + "'; sort by one of " + SORT_COLUMNS.keys)
                 if (sb.isNotEmpty()) sb.append(", ")
                 sb.append(column).append(if (order.isAscending) " ASC" else " DESC")
+                keyed = keyed || column == "${keyColumn}"
             }
-            return sb.toString()
+            return if (keyed) sb.toString() else sb.append(", ${keyColumn}").toString()
         }
 
         private fun sortColumns(): Map<String, String> {

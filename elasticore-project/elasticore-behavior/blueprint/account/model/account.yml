@@ -24,8 +24,8 @@ entity:
   Signing:
     meta: entity @abstract -- what a person signs in with, by the generated sign-in
     fields:
-      login:  string(50)! @login
-      secret: string(255)! @password
+      login: string(50)! @login
+      pWord: string(255)! @password -- a second letter in upper case, which the body of the sign-in keeps
 
   Signer:
     meta: entity @root @editable @expose(20) @extend(Signing) @signin @owner(signerId) @access(read=owner, create=public, update=owner, delete=admin)

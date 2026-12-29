@@ -287,6 +287,34 @@ jobs:
           path: coverage-data/
           if-no-files-found: error
 
+  # Every word of the DSL in all eighteen modes of store, language and architecture; a pull request generates them in six
+  # (SilentWords).
+  every-word:
+    name: Every word of the DSL in every mode
+    if: github.event_name == 'schedule' || inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: The words, generated in all eighteen modes
+        run: |
+          set -o pipefail
+          ./gradlew :elasticore-project:elasticore-base:test --tests '*SilentWords*' -PwordModes=all --console=plain 2>&1 | tee build.log
+
+      - name: Failure summary
+        if: failure()
+        run: bash .github/scripts/failure-summary.sh build.log
+
   behavior:
     name: Behaviour applications (${{ matrix.apps }})
     if: github.event_name != 'schedule' && !inputs.full

@@ -183,6 +183,19 @@ public final class FieldAccess {
         return made.toString().equals(field) ? null : made.toString();
     }
 
+    /** The name of the DTO's field in the JSON; its own where that is a constant of the project's. */
+    public static String inTheJson(FieldSpec f) {
+        String name = nameOf(f);
+        boolean literal = name != null && name.length() > 2 && name.startsWith("\"") && name.endsWith("\"");
+        return literal ? name.substring(1, name.length() - 1) : f.name();
+    }
+
+    /** The same of a property whose class says no name for it, as a search DTO's. */
+    public static String inTheJson(String property) {
+        String made = ofItsAccessor(property);
+        return made == null ? property : made;
+    }
+
     private static String givenName(FieldSpec f) {
         String named = f.dslValueAny("jsonproperty", "json");
         if (named != null && !named.isEmpty()) return RuleText.quote(named);

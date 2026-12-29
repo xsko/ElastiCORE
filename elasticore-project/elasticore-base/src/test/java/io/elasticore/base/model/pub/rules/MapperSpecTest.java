@@ -364,8 +364,7 @@ public class MapperSpecTest {
                     out.contains("return criteriaBuilder.equal(join.get(\"productName\"), fItem);"), set + ": " + out);
         }
         String kotlin = renderIn(SourceCode.TemplateSet.KOTLIN, line);
-        assertTrue(kotlin.contains("root.join<Order, String>(\"lines\")"), kotlin);
-        assertTrue(kotlin.contains("criteriaBuilder.equal(join.get<Any>(\"productName\"), fItem)"), kotlin);
+        assertTrue(kotlin.contains("Members.equal(r, q, c, \"lines.productName\", fItem)"), kotlin);
 
         // @ref with one part names the collection: the item is compared with its element.
         String whole = renderIn(SourceCode.TemplateSet.V3, "List<String> @search(eq) @ref(tags)");
@@ -390,12 +389,9 @@ public class MapperSpecTest {
         }
     }
 
-    /**
-     * Kotlin is told both of Join's types: root.join&lt;Article, Tag&gt;("tags"). From.join has two, and with one -
-     * root.join&lt;Tag&gt;("tags") - the mapper did not compile (None of the following functions can be called).
-     */
+    /** Kotlin asks for a member as Java does: a row with two that match comes once. */
     @Test
-    public void collectionJoin_kotlinNamesBothTypes() {
+    public void aList_isAskedForAMemberInKotlinToo() {
         for (String condition : new String[] {"in", "eq"}) {
             // An enum: a list of another entity's rows has no property to search by (SearchDtoBaseRules.listOfRows).
             EntitySpec e = new EntitySpec("Article")
@@ -407,18 +403,11 @@ public class MapperSpecTest {
                     .register(new io.elasticore.base.model.pub.rules.lang.kotlin.KotlinMapperSpecShellRules())
                     .run(e, "mapper")
                     .renderBlock("spec");
-            assertTrue(out.contains("root.join<Article, Tag>(\"tags\")"), condition + ": " + out);
-            assertFalse(out.contains("root.join<Tag>("), condition + ": " + out);
+            String asked =
+                    "in".equals(condition) ? "`in`(r, q, c, \"tags\", tags)" : "equal(r, q, c, \"tags\", tagsItem)";
+            assertTrue(out.contains("io.elasticore.springboot3.mapper.Members." + asked), condition + ": " + out);
+            assertFalse(out.contains("root.join"), condition + ": " + out);
         }
-        // A collection of Integer is joined as Kotlin names it.
-        EntitySpec ints = new EntitySpec("Article").addField(loader.parse("scores", "List<Integer> @search(in)"));
-        String out = new RuleEngine()
-                .templateSet(SourceCode.TemplateSet.KOTLIN)
-                .register(new MapperSpecRules())
-                .register(new io.elasticore.base.model.pub.rules.lang.kotlin.KotlinMapperSpecShellRules())
-                .run(ints, "mapper")
-                .renderBlock("spec");
-        assertTrue(out.contains("root.join<Article, Int>(\"scores\")"), out);
     }
 
     /**

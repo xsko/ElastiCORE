@@ -498,7 +498,7 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   줄을 경고로 알립니다. 그 행이 계속 나와야 하는 엔티티가 있으면 부모에서 필터를 빼고, 필요한 엔티티마다
   적습니다.
 - JPA: 행 필터에 걸러지는 행을 참조하는 행(`Card` 나 그 부모에 `@jpa:SQLRestriction` 이 있을 때의 `Loan.card`)은 키만 나오고 `card` 는 빠진 채로
-  응답에 나오며, 수정할 수 있습니다. 값 객체 안의 참조도 같습니다(ddd 와 hexagonal 에서는 Java 만, 응답에 키 없이: env 가이드 6-9). 걸러지는 행으로 참조를 바꾸면 404 입니다(`reference.Loan.card`). 전에는 이런 행을 키로 읽으면 404 였고,
+  응답에 나오며, 수정할 수 있습니다. 값 객체 안의 참조도 같습니다(ddd 와 hexagonal 에서는 응답에 키 없이: env 가이드 6-9). 걸러지는 행으로 참조를 바꾸면 404 입니다(`reference.Loan.card`). 전에는 이런 행을 키로 읽으면 404 였고,
   하나만 있어도 검색 페이지 전체가 실패했습니다(404 또는 500): Spring Boot 4 의 ddd 와 hexagonal(`Card` 가 `@editable` 이면 3 에서도), 그리고 필수 참조(`Card!`)가 있는 layered 에서 그랬습니다. layered 에서 참조를 읽는 방식은 전과 같습니다.
   클래스에는 같은 컬럼이 읽기 전용으로 하나 더 생깁니다. getter 는 없습니다: `card$cardId`. 빌드가 개발자의 클래스에 병합해 넣고, 런타임의 리스너 `HiddenKeys` 가 관리합니다(env 가이드 6-9). 런타임 사본을 쓰면(`runtimePackages`) 이 클래스와 서비스 파일도 가져옵니다(rule 가이드).
   **직접 작성한 코드**는 전에 받지 못하던 `Loan` 을 받게 됩니다. 필수 참조(`Card!`)가 가리키는 `Card` 가 걸러졌을 때입니다. layered 에서는 모든 `em.find` 와 쿼리에서 나옵니다. ddd 와 hexagonal 에서는 `left join fetch l.card`(전에는 `FetchNotFoundException`), 그리고

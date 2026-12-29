@@ -13,8 +13,7 @@ class UnstoredInValueTest extends Behavior {
     @Test
     @DisplayName("it is asked of no request, and a row is taken back as it was read")
     void whatIsNotStoredIsNotAsked() {
-        Assumptions.assumeTrue(
-                "mybatis".equals(STORE) && JAVA, "blueprint-value-unstored/ is in the Java combinations of MyBatis");
+        Assumptions.assumeTrue("mybatis".equals(STORE), "blueprint-value-unstored/ is in the combinations of MyBatis");
         long id = post(VISITOR, "/shop/jetty", of("raft", of("label", "north", "note", "first")))
                 .is(200)
                 .id("jettyId");

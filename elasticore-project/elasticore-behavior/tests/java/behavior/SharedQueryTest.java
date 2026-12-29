@@ -25,7 +25,7 @@ class SharedQueryTest extends Behavior {
 
     @BeforeEach
     void twoDomainsHaveOneQuery() {
-        // The model is in JPA's Java combinations alone: where it is, there is a Q.
+        // The model is in JPA's combinations alone: where it is, there is a Q.
         Assumptions.assumeTrue(context.containsBean("cargoRepository"), "the model is not in this combination");
     }
 

@@ -93,6 +93,7 @@ public class SortTermGenerationTest {
             {"jpa", "kotlin", "layered"},
             {"mybatis", "java", "layered"},
             {"mybatis", "java", "ddd"},
+            {"mybatis", "kotlin", "layered"},
             {"mongo", "java", "layered"},
             {"mongo", "kotlin", "layered"}
         };
@@ -105,23 +106,28 @@ public class SortTermGenerationTest {
         run(compatible, "java", "layered", false);
     }
 
-    /** Rows that are equal in the sort have one order on every page. Kotlin has none yet. */
+    /** Rows that are equal in the sort have one order on every page. */
     @Test
     public void thePageOfASortEndsItsOrderWithTheKey() throws Exception {
         int asked = 0;
         for (Map.Entry<String, File> r : RUNS.entrySet()) {
-            if (r.getKey().contains("/kotlin/")) continue;
+            boolean kotlin = r.getKey().contains("/kotlin/");
             asked++;
             boolean jpa = r.getKey().startsWith("jpa");
-            String text = found(r.getValue(), jpa ? "StOrderCoreService.java" : "StOrderRepository.java");
+            String text = found(
+                    r.getValue(), (jpa ? "StOrderCoreService." : "StOrderRepository.") + (kotlin ? "kt" : "java"));
             String said = jpa
-                    ? "SearchPage.of(specification, pageable, "
+                    ? "SearchPage.of(specification, pageable" + (kotlin ? ") {" : ", ")
                     : r.getKey().startsWith("mybatis")
-                            ? "return keyed ? sb.toString() : sb.append(\", t.order_id\").toString();"
-                            : "return asked.getOrderFor(\"orderId\") != null ? asked : asked.and(Sort.by(\"orderId\"));";
+                            ? (kotlin
+                                    ? "return if (keyed) sb.toString() else sb.append(\", t.order_id\").toString()"
+                                    : "return keyed ? sb.toString() : sb.append(\", t.order_id\").toString();")
+                            : kotlin
+                                    ? "return if (asked.getOrderFor(\"orderId\") != null) asked else asked.and(Sort.by(\"orderId\"))"
+                                    : "return asked.getOrderFor(\"orderId\") != null ? asked : asked.and(Sort.by(\"orderId\"));";
             assertTrue(text.contains(said), r.getKey() + ":\n" + text);
         }
-        assertEquals(6, asked);
+        assertEquals(RUNS.size(), asked);
     }
 
     @Test

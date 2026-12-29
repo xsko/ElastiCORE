@@ -31,10 +31,10 @@
   before, with a DSL warning.
 - `noted: string(20)` with `other: string(12) @column(noted)`, two relations or a field and a relation in one column, one of
   them in a value object too, and `@readonly` on one of them, which does not take it out of what is written:
-  - JPA in Java: the application did not start ("Column 'noted' is duplicated in mapping"). The build now stops.
-  - MyBatis in Java: a DSL warning. It starts and reads, and every create and update fails with "Duplicate column name".
+  - JPA: the application did not start ("Column 'noted' is duplicated in mapping"). The build now stops.
+  - MyBatis: a DSL warning. It starts and reads, and every create and update fails with "Duplicate column name".
     Its DDL still has the column as the first of the two says it: neither can be stored.
-  - Kotlin: as before, nothing is said.
+  - In Kotlin the same: it was run there, and fails with the same error and the same statement.
 - Checked, in Java:
   - 3.1.0-rc5 and this change over JPA, both orders of the two lines: `layered`, `hexagonal` and `ddd` on Boot 3 start on
     the generated H2 DDL with `ddl-auto=validate`.

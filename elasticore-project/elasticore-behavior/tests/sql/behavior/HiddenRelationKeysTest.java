@@ -42,8 +42,6 @@ class HiddenRelationKeysTest extends Behavior {
     @DisplayName("the row is read, found and written, and keeps the keys of the hidden rows")
     void theKeysStay() {
         Assumptions.assumeTrue("jpa".equals(STORE), "@jpa:SQLRestriction hides rows over JPA alone");
-        Assumptions.assumeTrue(
-                LAYERED || "java".equals(System.getProperty("behavior.language")), "a value object: not in Kotlin yet");
         for (int gone : new int[] {0, 1}) {
             long number = 9100 + gone;
             row("quay", number, 0);

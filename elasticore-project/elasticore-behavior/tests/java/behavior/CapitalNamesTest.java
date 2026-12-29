@@ -75,6 +75,7 @@ class CapitalNamesTest extends Behavior {
         saysWhatItsMarksSay(created.body());
         long id = created.id("capitalId");
         saysWhatItsMarksSay(get(VISITOR, "/account/capital/" + id).is(200).body());
+        onlyWhatARequestSets(id);
         JsonNode found = post(VISITOR, "/account/capital/search", of("name", name))
                 .is(200)
                 .at("content");
@@ -88,7 +89,26 @@ class CapitalNamesTest extends Behavior {
                 .fields()
                 .forEachRemaining(e -> back.put(e.getKey(), e.getValue()));
         put(VISITOR, "/account/capital", back).is(200);
+        onlyWhatARequestSets(id);
         saysWhatItsMarksSay(get(VISITOR, "/account/capital/" + id).is(200).body());
+    }
+
+    /** What a request does not set is not stored, under whatever name it was sent. */
+    private void onlyWhatARequestSets(long id) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        flat(stored.row("capital", "capitalId", id), row);
+        for (String set : new String[] {"xplain", "xmasked", "url", "xtaken", "xnamed", "yplain", "ytaken"})
+            assertThat(row).containsEntry(set, TEL);
+        for (String kept : new String[] {"xhidden", "xshown", "xgone", "yhidden"})
+            assertThat(row.get(kept)).as(kept + " of " + row).isNull();
+    }
+
+    /** The columns of the row and of its value object, in lower case. */
+    private static void flat(Map<?, ?> row, Map<String, Object> out) {
+        row.forEach((name, value) -> {
+            if (value instanceof Map<?, ?> held) flat(held, out);
+            else out.put(String.valueOf(name).toLowerCase(Locale.ROOT), value);
+        });
     }
 
     @Test

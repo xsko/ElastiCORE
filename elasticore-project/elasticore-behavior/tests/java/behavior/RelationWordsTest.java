@@ -110,6 +110,24 @@ class RelationWordsTest extends Behavior {
             }
         }
 
+        // A search says nothing of a relation @writeonly keeps from the answers: a key sent for it is not looked at.
+        String fields = graphQl(
+                        VISITOR,
+                        "{ __type(name: \"" + Character.toUpperCase(table.charAt(0)) + table.substring(1)
+                                + "\") { fields { name } } }")
+                .toString();
+        assertThat(fields).contains("\"name\":\"name\"");
+        for (String word : WORDS) {
+            if (EveryMarkTest.asItIs(word)) continue;
+            JsonNode found = post(VISITOR, path + "/search", of("name", run, key(word), 987654321))
+                    .is(200)
+                    .at("content");
+            if (List.of("wo", "nt", "woro", "rxwo").contains(word) && found.size() != 1)
+                wrong.add("a search looks at " + key(word));
+            if (fields.contains("\"" + key(word) + "\"") || fields.contains("\"" + word + "\""))
+                wrong.add("GraphQL has " + word);
+        }
+
         Map<String, Long> second = nuts(run + "b");
         JsonNode answer = put(VISITOR, path, naming(of(id, row, "name", run), second))
                 .is(200)
