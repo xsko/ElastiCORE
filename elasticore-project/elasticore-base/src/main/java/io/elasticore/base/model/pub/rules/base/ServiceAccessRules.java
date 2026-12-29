@@ -986,6 +986,7 @@ public class ServiceAccessRules implements CodeRules {
             m.add("    }");
         }
         m.stmt("hashPasswords(dto)").end();
+        keepsOfEachRow(e, c, m, kt, kept, storedKeys);
 
         m.add("/** A password a request carries is kept only as its hash. */");
         if (kt) {
@@ -1037,6 +1038,44 @@ public class ServiceAccessRules implements CodeRules {
                 .add("    if (%s != null && !%s.isEmpty()) throw new %s;", login, byLogin(e, c, false, login), taken)
                 .add("}")
                 .add("");
+    }
+
+    /**
+     * A field that comes without a value is written as none where it says @forceupdate, so leaving it out of an update
+     * by condition is not enough: each row is given back what it holds, before the DTO is read for it.
+     */
+    private static void keepsOfEachRow(
+            EntitySpec e, SourceCode c, Lines m, boolean kt, List<FieldSpec> kept, Map<String, String> storedKeys) {
+        List<String> lines = new ArrayList<String>();
+        for (FieldSpec f : kept) {
+            if (!isForced(e, f.name())) continue;
+            lines.add(c.syntax().statement(c.syntax().setter("dto", f.name(), getter(kt, "entity", f.name()))));
+        }
+        for (Map.Entry<String, String> key : storedKeys.entrySet()) {
+            // The key of a relation that says it, or a key field that does.
+            boolean forced = isForced(e, key.getKey());
+            for (FieldSpec f : e.allFields()) {
+                forced |= isForced(e, f.name()) && e.relationKeys(f.name()).containsKey(key.getKey());
+            }
+            if (forced) lines.add(c.syntax().statement(c.syntax().setter("dto", key.getKey(), key.getValue())));
+        }
+        if (lines.isEmpty()) return;
+        m.fun(
+                "accessUpdateEach",
+                "entity: " + e.getName() + ", dto: " + e.dtoClassName(),
+                e.getName() + " entity, " + e.dtoClassName() + " dto");
+        m.add(kt ? "    if (ACCESS.isAdmin(currentUser)) return" : "    if (ACCESS.isAdmin(currentUser)) return;");
+        for (String line : lines) m.add("    %s", line);
+        m.end();
+        String rest = c.varValue("maskEach");
+        c.var("maskEach", "\n            " + stmt(kt, "accessUpdateEach(entity, dto)") + (rest == null ? "" : rest));
+    }
+
+    /** Whether the entity's field, or the DTO's of that name, is written without a value too (@forceupdate). */
+    private static boolean isForced(EntitySpec e, String name) {
+        for (FieldSpec f : e.allFields()) if (f.name().equals(name) && f.hasDsl("forceupdate")) return true;
+        for (FieldSpec f : e.dtoFields()) if (f.name().equals(name) && f.hasDsl("forceupdate")) return true;
+        return false;
     }
 
     private static void setNull(Lines m, boolean kt, String field) {

@@ -1,0 +1,7 @@
+entity:
+  Errand:
+    meta: entity @root @editable @expose(20) -- refers to a row of another domain that nobody writes a repository for
+    fields:
+      errandId: long @id @sequence
+      name:     string(50)
+      agency:   Agency @ManyToOne

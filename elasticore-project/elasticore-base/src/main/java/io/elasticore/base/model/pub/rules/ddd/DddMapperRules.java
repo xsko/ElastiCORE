@@ -469,6 +469,14 @@ public class DddMapperRules implements CodeRules {
         return carried != null && e.knowsAggregateOf(carried[1]) && e.sameAggregate(carried[1]) ? carried : null;
     }
 
+    /** Whether the relation to a member is joined on a field of the entity's own (@joinBy). */
+    private static boolean isJoined(EntitySpec e, String relation) {
+        for (String[] reference : e.memberReferences()) {
+            if (reference[0].equals(e.getName()) && reference[1].equals(relation)) return reference[4] != null;
+        }
+        return false;
+    }
+
     private static boolean heldByRoot(EntitySpec e, String member) {
         return e.getName().equals(e.aggregateOf(member));
     }
@@ -546,12 +554,15 @@ public class DddMapperRules implements CodeRules {
         if (pk != null && !MembersByKey.carries(memberDto, pk)) pk = null;
         // One the root did not have is read as a create reads it (RequestView), and checked as one.
         String newMember = JsonViews.newMember(memberDto, "d");
+        // Joined on a field no request writes (keysNobodyCanAsk): the row there is written, and a new one, which
+        // nothing would point at, is not stored.
+        String there = isJoined(c.getEntity(), f.name()) ? " && " + current + " != null" : "";
 
         if (syntax == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
             c.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()))
-             .line(block, "        if(hasValue(%s)){", read)
-             .line(block, "            val d = %s!!", read)
-             .line(block, "            var m = %s", current);
+                    .line(block, "        if(hasValue(%s)%s){", read, there)
+                    .line(block, "            val d = %s!!", read)
+                    .line(block, "            var m = %s", current);
             if (pk != null)
                 c.line(block, given ? "            if (m != null) d.%s = m.%s" : "            d.%s = m?.%s", pk, pk);
             if (newMember != null) c.line(block, "            if (m == null) %s", newMember);
@@ -567,9 +578,9 @@ public class DddMapperRules implements CodeRules {
         }
 
         c.line(block, "        if(c==null || c.fd(%s).checkEnable())", RuleText.quote(f.name()))
-         .line(block, "        if(hasValue(%s)){", read)
-         .line(block, "            %s d = %s;", memberDto, read)
-         .line(block, "            %s m = %s;", item, current);
+                .line(block, "        if(hasValue(%s)%s){", read, there)
+                .line(block, "            %s d = %s;", memberDto, read)
+                .line(block, "            %s m = %s;", item, current);
         if (pk != null && given) {
             c.line(block, "            if(m != null) %s;", syntax.setter("d", pk, syntax.getter("m", pk)));
         } else if (pk != null) {

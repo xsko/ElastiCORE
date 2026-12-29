@@ -92,6 +92,8 @@ public class RepositoryHelperBaseRules implements CodeRules {
 
         for (Map.Entry<String, String> ext : d.externalEntities().entrySet()) {
             String entityName = ext.getKey();
+            // As of this domain's own: one nobody writes a repository for has none to inject.
+            if (!c.compatible() && !d.writesRepositoryOf(entityName)) continue;
             inject(c, entityName);
             c.varLine("importList", "%s.%sRepository", ext.getValue(), entityName);
         }

@@ -1,0 +1,14 @@
+entity:
+  Lodger:
+    meta: entity @root @editable @expose(20) -- holds one row, joined on a field of its own that no request writes
+    fields:
+      lodgerId: long @id @sequence
+      name:     string(50)
+      fobNo:    long
+      fob:      Fob @OneToOne @cascade(ALL) @joinBy(fobNo) @dtype(FobDTO) @editable
+
+  Fob:
+    meta: entity @aggregate(Lodger) @dto @editable
+    fields:
+      fobId: long @id @sequence
+      label: string(50)

@@ -100,6 +100,18 @@ public final class DomainSpec {
         return externalEntities;
     }
 
+    /** Those of them the 3.0 code writes no repository for: no service, no API and no @repository, or no key. */
+    private final java.util.Set<String> withoutRepository = new java.util.HashSet<String>();
+
+    public DomainSpec externalWithoutRepository(String entityName) {
+        withoutRepository.add(entityName);
+        return this;
+    }
+
+    public boolean writesRepositoryOf(String externalEntity) {
+        return !withoutRepository.contains(externalEntity);
+    }
+
     private String jsonViewConfig = "false";
 
     /** env.yml config.jsonview: "false", "true" or "auto". */

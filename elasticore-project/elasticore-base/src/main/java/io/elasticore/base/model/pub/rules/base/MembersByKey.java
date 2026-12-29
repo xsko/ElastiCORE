@@ -255,7 +255,10 @@ public final class MembersByKey {
                     reference[2],
                     e.getName(),
                     e.ownAggregate(),
-                    held ? ", or take @joinBy out to have the row written with it" : ""));
+                    held
+                            ? ", or take @joinBy out to have the row written with it. A new row sent as it is now is not"
+                                    + " stored: nothing would point at it"
+                            : ""));
         }
     }
 

@@ -139,3 +139,5 @@ wharf.yml: Wharf.buoy: @embedded takes no prefix over MongoDB: a document nests 
 whole.yml: Lot.part: @embedded takes no prefix over MongoDB: a document nests the value
 whole.yml: Whole.wNook: @embedded takes no prefix over MongoDB: a document nests the value
 whole.yml: Whole.wTags: @jpa:ElementCollection is written on a JPA entity alone, not over MongoDB
+errand.yml: Errand.agency refers to Agency of another domain
+lodger.yml: Lodger.fobNo is not written from a DTO

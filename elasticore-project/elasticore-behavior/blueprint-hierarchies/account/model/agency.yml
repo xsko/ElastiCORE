@@ -1,0 +1,6 @@
+entity:
+  Agency:
+    meta: entity @dto -- has no service and no repository, and an entity of another domain refers to it
+    fields:
+      agencyId: long @id @sequence
+      title:    string(50)

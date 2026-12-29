@@ -1686,10 +1686,19 @@ public final class SpecFactory {
 
                     String repoPkg = d.getModel().getNamespace("repository");
                     if (repoPkg != null) spec.externalEntity(type, repoPkg);
+                    if (!writesRepository(target)) spec.externalWithoutRepository(type);
                 } catch (Throwable ignore) {
                 }
             }
         }
+    }
+
+    /** Whether the 3.0 code writes a repository for the entity (RulesGenRunner): one with a service or @repository. */
+    private static boolean writesRepository(Entity target) {
+        io.elasticore.base.model.MetaInfo meta = target.getMetaInfo();
+        return meta.hasMetaAnnotation("expose")
+                || meta.hasMetaAnnotation("service")
+                || meta.hasMetaAnnotation("repository");
     }
 
     /** The mapper-owning class name: the configured domain name, camel-cased. */

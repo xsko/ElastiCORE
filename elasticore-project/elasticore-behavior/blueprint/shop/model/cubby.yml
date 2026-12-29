@@ -1,0 +1,8 @@
+entity:
+  Cubby:
+    meta: entity @root @editable @expose(20) -- a field an update writes also without a value, and not everyone's to set
+    fields:
+      cubbyId:  long @id @sequence
+      name:     string(50) @search(eq)
+      note:     string(50) @forceupdate
+      grade:    string(20) @access(admin) @forceupdate

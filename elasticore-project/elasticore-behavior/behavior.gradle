@@ -28,6 +28,8 @@ repositories {
 // blueprint-one-row/ is the one shape a combination refuses: layered MyBatis writes no member held by a to-one relation.
 def models = [file("$shared/blueprint")]
 if (store != 'mybatis' || elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-one-row")
+// blueprint-joined-row/ is such a row joined on a field: a member of an aggregate, which is written with its root.
+if (store != 'mongo' && elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-joined-row")
 // blueprint-encrypt/ is the other: MongoDB keeps no column encrypted.
 if (store != 'mongo') models << file("$shared/blueprint-encrypt")
 // blueprint-nested-values/ is the third: MyBatis keeps no value object inside a value object, no row a value refers to
