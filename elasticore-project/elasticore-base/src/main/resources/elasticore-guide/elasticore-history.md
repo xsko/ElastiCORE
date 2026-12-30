@@ -1,3 +1,4115 @@
+## 3.1.0-rc6
+
+### Bug Fixes (relations)
+
+#### A list whose entity points back needs no `mappedBy`
+- Why: `lines: List<Line>` without `mappedBy`, where `Line` has a field of the type of the owner, was two relations
+  to JPA: the column of `Line`, and a table of pairs beside it. The rows written with the one were not in the other.
+- Now: the first such field of the item is read as `mappedBy`, and the build says which. A list that keeps its table of pairs
+  says so with `@jpa:JoinTable`, and `@ManyToMany` stays one. MyBatis, which refused the shape, reads it too.
+- When upgrading a project with such a list over JPA: the migration has a DROP of the table of pairs, set apart for review.
+  Where the table has rows, copy them into the column of the item first.
+- `@onDelete(setNull)` on a required reference stops the build with the reason, however it is said to be required (`Post!`,
+  `@required`, `@nn`, `@notnull`): the column takes no NULL.
+- Checked: `LostWithoutAWordTest`, red before; the behaviour applications.
+- Files: `BackReferences` (new), `RulesGenRunner`, `MyBatisSql`.
+
+### Bug Fixes (JPA, MongoDB - what a create, an update and a command answer)
+
+#### The answer of a write is what the next `GET` says
+- Why: over JPA a service answered the row as it had it in memory, before it was written. An update answered the old `version`, so a client that sent that answer back got a 409 for a row nobody
+  else had touched; a value sent for an `@updatable(false)` field was answered and not stored; a price sent as `2` was answered as `2` and read as `2.00`; a `@formula` was missing. Layered in
+  every case, ddd and hexagonal for a root that refers to no other by its id. MyBatis was right, layered too.
+- Now the row in memory is the row in the table, and the answer is made from it without reading it again. The mapper of an update leaves an `@updatable(false)` field as it is. The service hands the saved row to the
+  runtime (`WrittenRow`): the row is flushed for its version, a decimal gets the digits of its column, a time those the database keeps, a value object without a value is none, and the row a key names is
+  the one named. A write that the database refuses is said there, with the status it had at the commit.
+- Only a `@formula` has to be asked for: one `SELECT` of these values for the root, one for all the members of a kind. A write that hides its own row is answered with what was written.
+- A write inside a longer transaction - an import that saves many rows, a batch, a service of yours that calls this one - is not flushed for its answer: it has the old version and the digits it was given, as before. So has one
+  without a transaction (`@PostConstruct`).
+- **Statements** (Hibernate's count, H2, before and now): a `POST` of a root with 50 members 51 and 51, a `PUT` of it unchanged 2 and 2, one with 50 new members 103 and 103, a `POST` with a `@formula` 1 and 2. `PUT /batch`
+  of 20 rows 40 and 21, and 60 and 21 for a ddd or hexagonal root that holds a reference, which was read back after each write: it reads its rows in one statement first (`WrittenRow.ahead`), but with `@deleted` or a key of
+  several fields. 4,000 creates in one transaction take as long as before.
+- When upgrading: an answer changes only where it was not what is stored. The generated services change by the line that saves, the mappers by a condition on an `@updatable(false)` field; the private `readBack`
+  method of a ddd service is gone from it.
+- Checked: a model with every mark, each answer beside the next `GET`, over HTTP on H2: JPA and MyBatis, Java and Kotlin, layered, ddd and hexagonal, Hibernate 6.6 and 7.2. The generated service tests of Kotlin
+  run as they are. `elasticore-behavior` `AnswerOfAWriteTest`, `WriteAnswerTest`, `WrittenRowTest` (Hibernate 6.4.10, 6.6.53, 7.2.25).
+- MongoDB, layered: a create and a command answered the document in memory, so a reference had the key it was given and none of the row's other fields, and a member a key no read shows. They read the stored document again, as an update did: one read more for each. Run by the same test, layered and hexagonal.
+
+#### An update that does not say which row it is for is a 400
+- `PUT` without the key answered 500 over JPA (`The given id must not be null`) and 404 `Invalid ItemDTO ID` over MyBatis and MongoDB. Now it is a 400 in every store and architecture, `PUT /batch`
+  too, where no row is changed then: `itemId is missing: it says which row to update`, code `key.required`, which the message bundle can say in other languages (`{0}` the field).
+- A `null` among the rows of `PUT /batch` was a 500, and is a 400: `Row 2 is null: a batch has a row in every place`, code `row.required`.
+- Files: `WrittenRow`, `RowKey` (new, runtime libraries), `JpaServiceFileRules`, `MapperBaseRules`, `JsonViews`, `DddReferenceRules`, `DddCommandRules`, `ServiceStateRules`, `ErrorCatalog`; the service templates; rule and
+  migration guides (en, ko); `elasticore-behavior` (`deed.yml`).
+
+### Improvements (v3 - `@cascade` on a `@ManyToOne`)
+
+#### `@cascade` on a `@ManyToOne` is said to count for nothing, and a reference without its key is a 400
+- Why: `tag: Tag @ManyToOne @cascade(ALL)` cascades nothing, as in 3.0 and 2.x, and no build said so. A request that sent a new `Tag` there, without a key,
+  was a 500, or a 200 that had lost the row.
+- Now the build warns with file and line, in a value object and on the entity: "@cascade counts on @OneToOne only; on @ManyToOne nothing is cascaded: send the
+  key of a stored row, or model it @OneToOne". `@ManyToOne(cascade = ...)` the same. Not of a member of the entity's own aggregate, which ddd and hexagonal
+  save with its row.
+- A reference without its key is a 400 (`reference-incomplete`), on a create and on an update, with `mapping: xml` too. In layered JPA that holds for each
+  reference to one row a request sends as an object, with `@cascade` or without, asked for after `beforeSave`, so one that `beforeSave` saves is not refused.
+  In ddd and hexagonal it holds for a reference in a value object and for one with `@cascade`; a row that is not there is a 404, as for any other
+  reference. Over MyBatis and MongoDB the key alone is asked for of the entity's own reference.
+- **When upgrading:** layered JPA in 3.1.0-rc5 could answer 200 to such a request and drop the row; it is a 400 now (migration guide, "Smaller changes").
+- Checked: `ValueReferencesTest`, `ReferencedRowsTest`; over HTTP on H2 in Java, Spring Boot 3: layered and ddd JPA, layered with `mapping: xml`, hexagonal JPA in a value object, hexagonal
+  MyBatis. Not run in Kotlin.
+- Files: `CascadeToOne`, `ValueReferences`, `ValueReference`, `DddReferenceRules`, `JpaServiceFileRules`, `SpecFactory`, `RulesGenRunner`, `ReferencedRows`
+
+### Bug Fixes (classes of the developer's, read by their declarations)
+
+#### The head of an entity's class may be written on several lines, with a constructor, and with its annotations beside it
+- Why: of a split root the class with the entity's name is the developer's. The generator looked for its `class Card : CardBase()` and for its annotations by lines, and found them only as it had written them itself.
+- As it was in 3.1.0-rc5, over JPA under ddd and hexagonal:
+  - Kotlin, with the head on several lines (a formatter does that), with a constructor (`class Card(\n    val since: Int = 0,\n) : CardBase()`) or with an interface before the base: **each build ended with exit 1**, `ddl: the tables are
+    read off the generated entity sources, and no column read for card ... nothing was written for the project`. It also said that the class does not extend `CardBase`, and with a constructor that its annotations differ or are missing.
+  - Java, with the head on several lines, and both languages with an annotation over several lines or beside the class: with `elasticore.merge=false` a table changed in the DSL was to be updated by hand in each build, and with `@deleted` the build
+    ended with exit 1, `the class has no @SQLDelete`, which it had. Beside the class a second `@Entity` and `@Table` were written into it.
+  - Java, with a record pattern or another word of a Java newer than 17 in one of its methods: `ddl: Card.java: not read (Parse error ...)`, and no schema.
+  - A Kotlin entity written by hand with its properties in the constructor had none of those columns in the schema.
+- Now such a class is read by its declarations, in Kotlin and in Java, by one reader for the schema, the class annotations, the superclass, and the constructor of a service extension; what its methods do is not read. Java that does not parse is said to be
+  unread, with what is wrong in it, as before; Kotlin with a form the reader does not know is read by its lines, as before.
+- In code written as the generator writes it nothing changes: the tables, columns, indexes and keys read from all samples are the same.
+- Where the DSL no longer splits the entity and you changed the line of its class, both have changed one line: a merge conflict with its marks in the file, as before.
+- Checked: the forms above in both languages, in ddd and hexagonal, built again without a change, with a table, an index and `@deleted` added to the DSL, and with the entity no longer split, with the merge and without, against 3.1.0-rc5.
+  `ClassHeadTest`, `JavaSourceTest`, `JpaSchemaReaderTest`, `OwnedFileRepairTest`, `ConstructorDriftTest`.
+- Files: `ClassHead`, `JavaSource` (new), `KotlinSource`, `JpaSchemaReader`, `PagedSearches`, `UpgradeSection`, `RulesGenRunner`.
+
+### Bug Fixes (JPA - the class lines of `@jpa:`)
+
+#### The class lines of `@jpa:` stand on the entity class
+- What: `@jpa:SQLRestriction(...)`, `@jpa:Where(...)`, `@jpa:SQLDelete(...)`, `@jpa:Immutable`, `@jpa:Cache(...)` and the like on `meta:` are read by Hibernate
+  and JPA off the `@Entity` class. Under ddd and hexagonal they were on the generated mapped superclass (`NoteBase`), and those of an `@abstract` parent on the parent
+  alone. Now they are on the class with the table (`Note`), and each entity that extends the parent has its row filter, `@Immutable`,
+  `@OptimisticLocking`, `@Cache`, `@Cacheable`, `@Check` and `@Synchronize`, as 2.x's code of a parent with a key had. Java and Kotlin, every architecture, also with
+  `mapping: xml`. What Hibernate reads on both (`@Filter`, the named queries, `@SoftDelete`) stays where it was. A row filter stands on both classes: Hibernate 7
+  reads it on the superclass too, and there it holds whatever the developer's class has; twice does no harm on 6.4, 6.6 and 7.2.
+- Hibernate takes one filter for a class. The entity's own goes before its parent's, a near parent's before a farther one's, and a DSL warning gives the
+  clause that has both. An entity that extends one with rows of its own has the filter of that entity; one of its own is left out with a warning (Hibernate 6 read none
+  there, and 7 did not start with it).
+- `Note` is the developer's class: the build merges the line into it. Where the class has no such line, each build says so with the line to paste, as a DSL
+  warning. The generation does not fail by it; `elcoreValidate -Pstrict` does, as for every warning.
+- MyBatis, MongoDB: a class line that changes a statement is a DSL warning that says what to write instead, for a filter `<sql id="from">` of the mapper and
+  the join of each other mapper that reads the table. Nothing
+  is generated for it, as before.
+- `ossie-export` of the 3.0 code has a parent's filter as `row_filter` of each entity that extends it, from the same place (`ClassLines`), so the document and
+  the classes say the same.
+- A line of the DSL stands for the annotation a rule writes on the class (`@jpa:Table(...)`, `@jpa:DynamicUpdate(false)`), and `@deleted` goes before
+  `@jpa:SQLDelete`: each stood there twice, which does not compile. Nor did `@jpa:Cache(...)`, a name both JPA and Hibernate have; it is imported now.
+- Over MyBatis and MongoDB in Kotlin a class with such a line did not compile (`import org.hibernate.annotations.*`).
+- **When upgrading, over JPA on Spring Boot 3**: two kinds of entity answer fewer rows, those their row filter leaves out: one with a filter under
+  ddd or hexagonal whose class extends a generated one (`NoteBase`; an `@editable` entity's does not, and its filter held), and in every architecture one whose `@abstract` parent has a filter and that has none of its own. No entity answers more. On Spring Boot 4 (Hibernate 7) the
+  filter held already. In the same places a delete runs the statement of `@jpa:SQLDelete`, and an `@Immutable` row is no longer updated.
+  (A loan that was not found because of its card is found again: the entry below.) The migration guide says how to leave an entity out. A project without such a line generates what it did.
+- Checked: projects made and compiled by 3.0.261119, 3.0.261221 and 3.1.0-rc5, their rows listed, counted and found by key, then generated again in the same folder by
+  this version and asked the same: layered, ddd and hexagonal, `@Where` and `@SQLRestriction`, Hibernate 6.4.10, 6.6.53 and 7.2.25, H2. The same rows by Kotlin
+  (layered, hexagonal, ddd on Spring Boot 4), by `mapping: xml` on Spring Boot 3 and 4, and by 2.x's code beside it. Which annotations a mapped superclass can have was
+  asked of Hibernate 6.4.10, 6.6.53, 7.2.25 and 7.4.13, one by one. `elasticore-behavior` `HiddenRowsTest` over HTTP in the eight JPA and MyBatis
+  combinations; `ClassLinesTest` (new), `OssieExportTest`, `OssieTablesTest`.
+
+#### A row that refers to a row its filter hides is answered, changed and keeps its key
+- Why: with `card: Card @ManyToOne` on `Loan` and a row filter on `Card`, Hibernate reads no row for a loan's hidden card. Under ddd and hexagonal the mapper opened the lazy reference
+  and `GET /loan/2` was a 404, and so was the whole page of a search with one such loan in it. That was so before on Spring Boot 4 and, where the card is `@editable`, on 3; for the others on 3 it comes with the entry above. An update of anything in that loan was refused with
+  `Card 2 does not exist`. In layered the reference was read with its loan, as `null`: the answer had neither the card nor its key.
+  A required reference (`card: Card!`) failed both in layered as well, on every version: the loan was a 404, the page a 404 or, in Kotlin on Spring Boot 4, a 500. There a new loan with a hidden or unknown card was a 500 too, and is a 404 now.
+- Now the loan is answered with the key (`cardId`, in layered `cardCardId`) and without the card. A field `@ref(card.name)` is left out. An update may leave the reference alone or send the same key; one that changes it to a hidden
+  row, and a new row that names one, is a 404 (`reference.Loan.card`), as for a row that is not there. The same for the members of a root, `@snapshot`, moves, commands and an update by a search.
+- A request that hides the row itself (`gone: 1` in a create or an update, a command that sets it) is stored and answered as written. Under ddd and hexagonal such a write of an entity that refers to another was read back, found no row, answered 404
+  and was taken back.
+- **Lost keys, layered, in the released versions** (seen with 3.0.261119 and 3.1.0-rc5): where the row filter is on the entity itself and an update writes every column - `@dynamicupdate(false)` on `Loan`, or a rule of the project that takes `@DynamicUpdate` off (customize guide, chapter 4) -
+  each update of such a loan stored `NULL` for its card. A reference in a value object (`Place.keeper`, held by `Visit.place`) was lost with every change of the value, whatever `Visit` says: `PUT {"visitId": 2, "place": {"street": "u"}}` stored `NULL` for a hidden
+  keeper. Both keep the key now. `SELECT * FROM loan WHERE card_card_id IS NULL` finds the loans without
+  a card; which of them had one, the database does not say - a backup or the history of `@audited` does. A required one was not lost: its loan was not found, and not changed.
+- How, where the reference is read with its row (layered, and a reference inside an aggregate): the class, an entity or a value object, has the column once more, read-only and without a getter, as `card$cardId`, a name no model has. A listener of the
+  runtime on Hibernate's load and update events (`HiddenKeys`, found by Hibernate itself) empties it unless the row is hidden, so it never says the key of a card that code has taken away, and writes it where an update writes the column (every one of the row, every one of a value object, every row of a list of values):
+  an application's own `loan.setName(...)` keeps the key as well. The `NOT NULL` of a required reference is said by that column, since Hibernate does not find a row whose required reference names a hidden one. A lazy one
+  (`@fetch(LAZY)`) knows its key itself and has the column too, for a search that fetches it with the row (`@fetchjoin`): a hidden card took that page down. A request that takes the reference away (`@forceupdate`) takes a hidden one away too.
+- The references are fetched as before, so an application's own code meets what it met: an `equals` by the class, `instanceof` and a cast to a subclass, an entity a controller turns into JSON, a card read after the transaction.
+- Under ddd and hexagonal the mapping of a required reference (`held: Card!`) no longer says that there is a card: `nullable = false` is gone from the read-only `@JoinColumn` of `held`, and the field of its key beside it (`heldCardId`) says
+  `NOT NULL`, as before. The card can be hidden, and by that promise Hibernate failed a whole page, in 3.1.0-rc5 too (404, in Kotlin on Spring Boot 4 mostly 500): each search that fetches the reference (`@fetchjoin`), and in Kotlin each
+  search and each read of the loan where `Card` has a reference of its own, since Hibernate has no proxy for such a class there and reads the card at once. No answer has a value of the hidden card, no search finds the loan by one, and
+  no sort tells their order. A request without the key is a 400 as before, one that names a hidden card a 404. Over MyBatis nothing changes.
+- **When upgrading, for your own code**: a loan whose required card is hidden comes back where it did not. In layered, and in the Kotlin case above, from every `em.find` (which had `null`) and every query of loans (which failed with `EntityNotFoundException`). Under ddd and hexagonal in Java from
+  `left join fetch l.held` (a `FetchNotFoundException` before) and from `em.find` or a query with an entity graph of `held` (which left it out). `loan.getHeld()` is `null` for it then. Not read with the loan, as in Java under ddd and hexagonal, it is what it was, a proxy that throws
+  `EntityNotFoundException` at its first use. The key is `loan.getHeldCardId()` under ddd and hexagonal, and `l.held.cardId` in JPQL everywhere. `join fetch l.held` and a path (`l.held.name`) leave the loan out as before; so does, in the Kotlin case, a graph given as `fetchgraph` if another
+  reference of the loan is hidden (`loadgraph` does not).
+- A reference by another field's column (`@joinBy`) has its key in that field: the answer takes it from there, and a required one (`joined: Card! @joinBy(cardNo)`) no longer takes the row out of a search - in layered, ddd and hexagonal, lazy or fetched.
+- A value object keeps the key in each place it is: embedded plainly, under a prefix, twice, in another value, in a list (`stops: List<Place>`). An entry a request sends back for a list may name the hidden row the list has.
+- Under ddd and hexagonal in Java, where the API holds the value itself, the answer has none for a hidden row and not its key, and the row keeps it: `HiddenRows.carried` in the mapper hands the keys of the stored value to the one a request sends, and
+  `withStreet(...)` those of a value to the new one. In 3.1.0-rc5 a change of any part of the value stored `NULL` for it (every update, with `mapping: xml`), a row with a required one (`keeper: Card!`) was a 404, and one with a lazy one, or one from an `@abstract`
+  parent, a 500, and a search page with it. All are read and changed now. A client cannot take a hidden row away by sending the value without it, since it cannot tell it from none; it can name another one (env guide 6-9). The value class has its constructor written out
+  where it has such a reference, in place of `@AllArgsConstructor`, with the same parameters.
+- In Kotlin the same, in a value object of ddd and hexagonal too (`kotlin-as-java.md`).
+- An application without the listener (a session factory made without Hibernate's service loader, an own copy of the runtime without the service file) works as before and says so once at its start.
+- MyBatis, ddd and hexagonal: a condition of the application's in the mapper of the row referred to had the same effect, an update that left the reference alone was refused. The check passes a row the aggregate is stored with
+  (`StoredReferences`); it reads the stored aggregate only when a row is not found. Each service of a root with a reference changes by that line. Layered MyBatis leaves a reference to the foreign key of the table (annotation guide), and needed nothing.
+- When upgrading, layered: the build merges `card$cardId` into an entity you have edited. In camel case the reference says its column too (`@JoinColumn(name = "firstCard_card_id")`), the one it had. An own copy of the runtime
+  (`runtimePackages`) takes `HiddenRows`, `HiddenKeys` and `META-INF/services/org.hibernate.integrator.spi.Integrator`.
+- Only references to an entity with a row filter change, over JPA. The DDL, the migrations, `schema.yml`, the semantic model, the query classes, the documents and the client do not (every file of a project compared, H2, PostgreSQL, Oracle and SQL
+  Server, Java and Kotlin, also with `mapping: xml`): Hibernate's `@NotFound(IGNORE)`, which would have been one line, leaves the foreign key out of the tables Hibernate makes.
+- Checked: over HTTP on H2, Hibernate 6.4.10, 6.6.53 and 7.2.25, Java and Kotlin, layered, ddd and hexagonal, with and without `@DynamicUpdate`: a read, a search, updates that name the card and that do not, `PUT /batch`, a move, a command, an update by a search and
+  a change by hand, the key read from the table after each; the four kinds of an application's own code beside 3.1.0-rc5, with the same answers and as many statements. A project of 3.1.0-rc5 with rows generated again: no migration file for H2, PostgreSQL, Oracle or SQL Server, and on H2 the start with `ddl-auto=validate`, its rows read and changed.
+  A required reference beside 3.1.0-rc5 in layered, ddd and hexagonal, Java and Kotlin: reads, searches and sorts with hidden rows among them, an application's own queries, and writes that name a hidden row, an unknown one or none. `HiddenKeysTest`
+  on Hibernate 6.4.10, 6.6.53 and 7.2.25 and on both Boot versions: updates flushed twice, in a batch, with a version, merged, by a query and in a `StatelessSession`, an audited entity, the second-level cache. A value object plain, under a
+  prefix, twice, in another value and in a list, Java on Spring Boot 3 and Kotlin on 4, also with `mapping: xml`: the key in the answer, and in the table after an update of another part, of all of it, and of the reference; the tables beside
+  those of the version before. `HiddenRowsTest`, `HiddenReferenceTest`, `elasticore-behavior` `HiddenRowsTest` and, over JPA, `HiddenValuesTest` (layered) and `HiddenWholeValuesTest` (hexagonal, Java), both new.
+- A key of several fields is said field by field (`seatHall`, `seatNo`) for a hidden row as for any other. In layered an update that sent one back wrote it into the other row: nothing, a 404 where that
+  row is hidden, a 500 where the value was another. It is not written any more: the answer has the key the row keeps, and the build says that a request cannot point such a reference at another row.
+- MyBatis, ddd and hexagonal: an update of a row whose `@snapshot` of the hidden row is still empty is a 404 as before, since the value is read then (guide).
+
+#### A delete meets the rows a row filter hides
+- Why: Hibernate puts the row filter into every query, so `@onDelete` did not see a post's hidden remarks, nor the cascade its hidden parts, and the foreign key they hold refused the delete with a 409 that names nobody.
+- Now a hidden row counts as any other: `@onDelete(cascade)` and the members of a root (ddd, hexagonal; in layered a `@cascade` list) are removed with it, members of members too, `@onDelete(setNull)` clears the reference, and
+  `@onDelete(restrict)` says how many rows there are and how many of them are hidden. The rows are asked for in SQL by the runtime (`PointingRows`), and removed through JPA. An entity in several tables (`InheritanceType.JOINED`) is left to the foreign key.
+- When upgrading, layered over JPA: a delete the foreign key refused because of hidden rows removes them now. A service changes only where the entity that points, or a member, has a row filter.
+- Checked: over HTTP on H2, Java and Kotlin, Hibernate 6.6 and 7.2, by the key and by a list of keys; `PointingRowsTest` on 6.4.10, 6.6.53 and 7.2.25, `OnDeleteTest`, `elasticore-behavior` `HiddenRowsTest`.
+
+#### Files
+- `HiddenRows`, `HiddenKeys`, `PointingRows`, `StoredReferences`, `ElastiCoreHiddenKeysAutoConfiguration` (new) and `Lookup` in the runtime libraries, `HiddenReference` (new), `MapperBaseRules`, `DddValueObjectRules`, `JpaEntityBaseRules`, `MembersByKey`, `DddReferenceRules`,
+  `DddDeriveRules`, `OnDeleteRules`, `SourceCode`, `JpaSchemaReader`, `DdlRun`, `OrmMapping` (which writes a `@JoinColumns` to `orm.xml` now); and of the first entry
+  `ClassLines` (new), `JpaEntityAnnotationRules`, `DddBehaviorRules`, `EntitySpec`, `SpecFactory`, `RulesGenRunner`, `OssieSemanticModelExporter`;
+  annotation, env, rule and migration guides (en, ko); `elasticore-behavior` (`blueprint-hidden-rows`, `blueprint-hidden-values`, `blueprint-hidden-whole-values`).
+
+### Bug Fixes (TypeScript client - a field the JSON has under another name)
+
+#### The client names a field as the server's JSON does
+- Why: `userName: string! @json("user_name")` was `userName` in the client. An answer has `user_name`, so a page read `undefined`; `validateBuyer` said a value sent under the right name was missing, and what was sent under
+  the client's name the server did not take. On Spring Boot 3 a field like `xCode`, which is `xcode` in the JSON, was the same.
+- Now `BuyerDTO`, `BuyerFields`, `validateBuyer`, `canXxx` and the interface of a value object have the name of the JSON, in quotes where it is no name of TypeScript's: `"nick-name"?: string;`, `value["nick-name"]`.
+- `validateBuyerCodes` names a field as the server's `fieldErrors` do, by the field of the model (`userName`), as before.
+- A search DTO takes no name from `@json`, on the server either: `BuyerSrchDTO` has `userName`.
+- **When upgrading**: a page that reads or sends such a field by its name in the model does not compile until it says the one of the JSON. A client without such a field is written as before.
+- Checked: `ClientNamesTest`, on Spring Boot 3 and 4. No page was run against a server.
+- Files: `TypeScriptDtoFileRules`, `TypeScriptApiRules`, `FieldAccess`, `SourceCode`; the annotation guide (en, ko).
+
+### Bug Fixes (TypeScript client - a repository without the merge base)
+
+#### The client is built again from a repository that does not have `.elasticore/generated-base.zip`
+- Why: with the client's files on disk and no merge base, the build ended with exit value 1 and `src/main/ts/ClubKeyDTO.ts:
+  java.lang.StringIndexOutOfBoundsException` for each DTO that imports nothing. Such a file starts with an empty line, and the generator looked in
+  it for the version of a stamp. No base was written either, so every later build ended the same way until the files were deleted.
+- Now a first line without a stamp is not asked for a version. The file is compared with what is generated, as any other file without a base.
+- The generator of the 2.x code has the same check. For a generated file whose stamp somebody had replaced by an empty line it printed the exception and
+  wrote the file again. It leaves the file now if nothing else in it differs, as it does with one whose stamp is gone, and writes it as before if something does.
+- Checked: `GeneratedMergeTest` builds a client, deletes the base and builds again: no file changes, and the next change of the DSL reaches the client.
+- Files: `HashUtils`, `RulesGenRunner`; `GeneratedMergeTest`.
+
+### Bug Fixes (builds of several modules - `config.context.uses`)
+
+#### A context that uses a domain of a module left out of the build is not told that the project has no such domain
+- Why: `context: { uses: base }` in `app`, built without `core`, which has the domain `base`, gave the DSL warning `[shop] context uses base, which is no
+  domain of this project.` The domain is there, and the build leaves its module alone and says so. With `-Pstrict` the warning failed `elcoreValidate` for
+  every such build.
+- Now a domain counts wherever its module is, also one that was not generated yet. A name that no module has is still a warning.
+- Checked: `LeftOutModulesTest` builds `app` without `core`, before and after a build of both, and one more time with a name no module has.
+- Files: `ContextMap`, `LeftOutModules`, `RulesGenRunner`.
+
+### Bug Fixes (contract tests - the export and the batch endpoints under `@access`, issue 247)
+
+#### The `@access` contract tests send their cases to `POST .../export`, `PUT .../batch` and `POST .../delete`
+- Why: the `@access` tests were sent to the one-row requests and to the search, so no test made the export show another's row, and a batch update or delete that skipped the check of a row passed every test. The export writes the rows of the search's own service call (`findBySearch`: `accessSearch`, the owner narrowing), and `PUT .../batch` and `POST .../delete` call the one-row `update` and `deleteById` for each row, so an edit of the generated code that skips one of those checks went unseen.
+- Before and after:
+  - Where `@expose(methods)` lists `export` and the controller has `POST .../export`, each case of the search is sent to the export too, as the same caller, narrowed to the test's row by the search's key, asking for the key as the file's only column: a caller let in finds the row in the file (`exportLetsIn<Caller>`, `...OnTheirRow`), a refused caller gets the search's 401 or 403 (`exportRefuses<Caller>`), and another's row is not in the file (`exportHidesAnothersRowFrom<Caller>`). `read` decides it, as for the search, also where the API serves no search. The tests ask for CSV: the access check is the service's, whatever the format.
+  - Where the controller serves `PUT .../batch` or `POST .../delete`, each case of `update` and of `delete` is sent to it with that one row: a caller let in is let in (`batchUpdateLetsIn<Caller>`, `batchDeleteLetsIn<Caller>`), a refused caller is refused as the `update` or `delete` entry says, and the row is read back as it was, as a refused one-row write is. Whether the controller serves them is asked in one place, with `@readonly`, `@expose(methods)`, `@restExclude`, a root with nothing to edit, and the methods the controller drops along with the ones it calls (`update` takes `PUT /batch`, `deleteById` takes `POST /delete`): `updateBatch` or `deleteBatch` alone in `@expose(methods)` serves neither endpoint, so no case is written for them. The controller itself is read as the export's is, as the run wrote it or as it is kept on disk: where the model serves an endpoint and the controller has no `PUT /batch` or no `POST /delete` (a rule set's `excludeMethod("batchUpdate", "deleteBatch")`, or a controller that is yours without them), no case is written for it - a 405 would fail it - and the summary says so.
+  - `POST .../delete` asks the `delete` entry alone: `DELETE /{key}` finds the row first, so it asks `read` too, and the batch does not. The batch cases follow `delete` without `read`.
+  - Support class, in Java and Kotlin: `batchUpdating` and `batchDeleting` (the two requests), and, where the export is tested, `exporting` (the request) with `assertExported` and `assertNotExported` (the file as a caller sees it). A support class kept without them keeps every test it had: the new cases are two groups of tests of their own, left out first, and the summary names the member to add (`the tests of @access on the export are not written`, `the tests of @access on the batch endpoints are not written`).
+  - Not tested, and said in the guide: a batch of several rows. A row refused after others were written leaves those rows stored or rolled back - the transactional service rolls them back (JPA, MyBatis, and over MongoDB the ddd and hexagonal service with `config: outbox: true`), the layered MongoDB service and ddd or hexagonal without the outbox do not - and the tests' shared transaction would show a write production rolls back.
+- Checked: `ContractTestsTest` (the export's cases under `read=owner|MANAGER`, in Java and Kotlin, over MyBatis, and where the API serves no search; the batch's cases of update and delete, and what a controller that leaves one out gets, kept by the developer or taken off by a rule set; a kept support class keeps its other tests). The samples with `testCode: "contract"` pass. A generated export that skips the owner narrowing, and a generated batch update that skips the check of a row, fail the new tests.
+- Files: `ContractTestSource.java`, `RulesGenRunner.java` (reads the controller for `PUT /batch` and `POST /delete`), `ContractTestsTest.java`, `elasticore-env-guide.md` (en, ko, 6.2.1); the templates' own support classes `ForumContractSupport.java` and `ShopContractSupport.kt` gain the members.
+
+### Bug Fixes (contract tests - Kotlin on Spring Boot 4)
+
+#### The contract tests of a Kotlin project on Spring Boot 4 compile where rows are made without their owner
+- What happened: `testCode: "contract"`, an `@owner` entity and nobody the tests can sign in as (issue 295): `<Domain>ContractSupport.kt` hands a request's path to
+  `rowsWithoutOwner(path: String)`, and Spring 7 says that a request may have none: `argument type mismatch: actual type is 'String?', but 'String' was expected`. Not on Spring Boot 3, and not in Java.
+- Now it takes `String?`, and no path is no such row.
+- When upgrading: that method of `<Domain>ContractSupport.kt` changes, in a project whose support class has it.
+- Checked: `ContractTestsTest`; the contract tests of a model with every key and field type compiled on Spring Boot 3 and 4, Java and Kotlin.
+- Files: `ContractTestSource.java`.
+
+### Bug Fixes (contract tests - a refused write is read back, issue 247)
+
+#### The `@access` contract tests read the row back after a refused update, delete or command, and check it is as it was
+- Why: a refused write was checked by its status and code alone. A check made after the write - a hand edit of the generated
+  service, or a later rule set that moves the check - still answers 403 or 404, and the test passed. The refused update also
+  sent the key alone, so even an update let through by mistake would have changed nothing a reader could see.
+- Before and after:
+  - Each refused write of a row that is there - an update, a delete, a command (a split root's and a layered lifecycle move
+    alike), by a visitor (401), a role no term lets in (403), the administrator under `none` (403), a caller on another's row
+    (404) or a refusal on a row of the caller's own (`REP&owner`, 403) - reads the row before the request and again after it, and
+    the two answers are the same: `String before = readAsTheSystem(reading(DEAL, id)); assertDenied(...);
+    assertUnchanged(before, reading(DEAL, id));`. The cases that let the caller in, the refused creates, the reads and the
+    searches are as they were.
+  - The refused update sends the model's row with the key set (`withValue(newDeal(), "dealId", id)`) where the model makes the
+    rows; where the project makes them (`new<Entity>Row()`) it sends the key alone, as before, also where a row of the model's could
+    be built: `update()` validates what it is sent before it checks access, so a row the application refuses would answer 400 where
+    the test expects 401, 403 or 404. Its number and enum fields are sent the values the row was made with, so an update let
+    through by mistake shows only through a text or unique field; the read-back catches a delete and a command all the same.
+  - The read-back is made by the application itself (`asSystem`: no session, every check passes), whatever the entry says of who
+    may read (`read=none`, `read=owner` of another caller). It reads through the API's read; where the API serves none
+    (`@expose(methods)` or `@restExclude` leaves it out), through the search narrowed to the row's key, which must hold the row
+    (an empty page is a 200 too); where it serves neither the refusal is tested as before and the summary and the support
+    class's comment say it is not read back (`Deal @access: a refused write is not read back - its API serves no read, and no
+    search by its key`).
+  - Two members join the support class wherever `@access` tests are written, in Java and Kotlin, in every mode and architecture:
+    `readAsTheSystem(builder)` (the row's status and body) and `assertUnchanged(before, again)`. Under JPA and MyBatis the
+    support class is `@Transactional`, so the refused request and the read-back share one transaction, rolled back at the end:
+    the read-back also sees a write that production would roll back with the refusal, and the test claims that the access check
+    comes before any write. Under JPA the read-back also shares the request's persistence context, so it sees a change made
+    before the refusal, flushed or not - except one made inside the generated `try` of an update or a command and not yet
+    flushed: the service's `catch` reads that row again (`RefusedWrite.discard`), the case it exists for, and the test passes. A
+    change made outside that `try` (a delete, the mapping moved before it), a flushed JPA update or a MyBatis statement is seen;
+    production rolls the transaction back with the refusal either way. Over MongoDB there is no such transaction. The members'
+    comment says so.
+  - A support class kept without the two members (a project's own, kept by a merge) no longer loses its tests of `@access`: they
+    are written without the read-back (the refused update still sends its new body), and the summary names the member to add
+    (`the read-backs of the refused writes of @access are not written`). It is the first thing the fallbacks leave out.
+- Checked: `ContractTestsTest` (the refused update, delete and command read the row back, in Java and Kotlin, over JPA, MyBatis
+  and MongoDB; the refused update sends a value, and the key alone where the project makes the rows; the members are written
+  where no administrator signs in; the search stands in where the API serves no read - left out by `@expose(methods)` or by
+  `@restExclude` - and the case with neither is said; a kept support class keeps its tests). The samples with `testCode:
+  "contract"` pass; their contract tests are the same in number.
+- Files: `ContractTestSource.java`, `ContractTestsTest.java`, `elasticore-env-guide.md` (en, ko, 6.2.1); the templates' own support
+  classes `ForumContractSupport.java` and `ShopContractSupport.kt` gain the two members.
+
+### Bug Fixes (contract tests - the read and the search follow `@restExclude`, issue 247)
+
+#### The contract tests of a read or a search that `@restExclude` leaves out are no longer written
+- Why: the generated contract tests asked what the controller serves for the create, the update and the delete - `@expose(methods)` and `@restExclude` - but for the read and the search they asked `@expose(methods)` alone. For an entity with `@restExclude(read)` the tests of `read=...` were still written: the one that lets a caller in was skipped when it ran, and the ones that refuse a caller failed with 405 where 401, 403 or 404 was expected. The same for `@restExclude(search)` and the search. (The `@access` read-back of a refused write already asked both, since #560.)
+- Before and after:
+  - Every check in `ContractTestSource` that decides whether the read or the search is sent asks `served("read")` / `served("search")`, the one question the read-back already used: neither `@expose(methods)` nor `@restExclude` leaves it out. These are the `@access` tests of the read and of the search, the `@Mask` checks that read an answer or search for the row, the `@encrypt` checks (the answer of the read, the search by the value), and the export's comparison with the search, in the Java and the Kotlin tests alike.
+  - An entity with `@restExclude(read)` gets no `read...` test of `@access` and keeps its search tests; with `@restExclude(search)` it gets no search test and keeps its read tests; with both it gets neither and keeps the tests of the create, the update and the delete. An entity whose `@expose(methods)` leaves them out was and is written the same.
+  - Where a `@Mask` check or the export's order is left out for this reason the summary and the support class's comment say it as they did, naming what leaves the endpoint out: `Badge.owner @Mask: its API takes no read (@expose methods), so no answer of a row is read` where `@expose(methods)` omits it, `Contact.tel @Mask: its API takes no read (@restExclude), so no answer of a row is read` where `@restExclude` does. The `@access` tests of a read or a search that is left out were never named in the summary, and still are not.
+  - A field masked in lists only (`@Mask` with `scope = LIST`) is checked in the export, which needs the create and the export and no read: that check stays written where `@restExclude(read)` leaves the read out (as it was before this change), and is now written too where `@expose(methods)` leaves it out, which was not before. Where that entity's search answers with a `@searchResult` DTO, no test is written but one more skip line is, in the summary and the support class's comment. No committed sample has such an entity: the seven samples with `testCode: "contract"` generate the same tests.
+  - The export's rows are still narrowed by the search's body whether or not `POST .../search` is served, as the export takes that body in any case.
+  - A project that uses neither `@restExclude(read)` nor `@restExclude(search)` generates the same tests and support class as before, except for an entity with a field masked in lists only whose `@expose(methods)` leaves out the read: it gets the export's check of that field, or, where its search answers with a `@searchResult` DTO, one more skip line in the summary and the support class's comment.
+- Checked: `ContractTestsTest` (each test also runs in Kotlin, where it checks which tests are written): no read test, and the search tests written, for `@restExclude(read)` and for `@expose(methods)` without the read; the reverse for the search; neither for `@restExclude(read, search)`, the writes still tested; the `@Mask` and `@encrypt` checks, the export, and the export check of a list-scope mask, each with the skip text that names the cause that applies. The samples with `testCode: "contract"` pass with the same number of contract tests.
+- Files: `ContractTestSource.java`, `ContractTestsTest.java`, `elasticore-env-guide.md` (en, ko, 6.2.1).
+
+### Bug Fixes (DDL - a field called `sealed` or `permits`)
+
+#### The table of an entity with a field called `sealed` or `permits` is in the DDL
+- What happened: `sealed: boolean` compiles in Java, and the reader that takes the tables from the generated classes refused the file: `'sealed' cannot be used as an identifier as it is a keyword`. In a layered project the
+  table was missing from `db/schema-{db}.sql` and the migrations, and the build ended with 0; under ddd and hexagonal it stopped with that message. JPA, Java.
+- Now the reader takes whatever Java there is, a `sealed interface` of your own too.
+- When upgrading: the DDL and the next migration of such a project gain the table, with a `CREATE TABLE` where the database may have it from elsewhere (`ddl-auto`, by hand): look at the migration before it runs.
+- Checked: `JpaSchemaReaderTest.aFieldCalledByAWordOfTheNewerJava`.
+- Files: `JpaSchemaReader.java`.
+
+### Bug Fixes (DDL - `elcoreDdl -Pdomain`)
+
+#### `elcoreDdl -Pdomain=shop` writes the DDL of the whole project, not of a part of it
+- Why: with `-Pdomain` the task read the settings of the named domains only. The tables of a JPA domain with a database of its own
+  (`ddl.separate: true`) that was not named were taken for the project's: they came into `db/schema-{db}.sql`, `schema-state.json`, and a
+  migration with an active `CREATE TABLE`. The tables of a MyBatis domain that was not named went out of the three, and the next build of
+  the whole project created them again.
+- Now: the task writes the DDL of the whole project whatever `-Pdomain` says, as it already did for the tables of one database.
+  `--erd` and `--squash` still take the named domains. A project with a MyBatis domain, whose DDL `elcore3` writes, is refused
+  with `-Pdomain` as it is without.
+- When upgrading: nothing. If such a migration was written, delete it and take `schema-state.json` back.
+- Checked: `LeftOutModulesTest.theDdlOfOneDomainIsTheProjects`; a project with a JPA and a MyBatis domain by hand.
+- Files: `RulesGenRunner`.
+
+### DSL warnings (every mode, and the 2.x generator)
+
+#### A name declared twice in a domain is said with both places
+- Why: an entity in two files of a domain, or twice in one, was dropped without a word. The last one was generated, the fields of the
+  other were gone, and `elcoreValidate -Pstrict` passed. Two branches that each add an `Order:` in a file of their own merge without a
+  conflict into exactly that.
+- Now a DSL warning, at the one that is not used: `.../a.yml:12: [shop] entity Order is declared twice, here and in .../b.yml:30 - the
+  entity is the one in b.yml, without the fields of this one; rename one, or write them as one`. Which one is used depends on the
+  section, and the warning names the right one: the first DTO and metric, the last entity, enum, port and repository.
+- Said too: a key written twice in one file, of which YAML takes the last - `entity:`, `fields:`, a field, a constant, a command and its
+  parameter, a move of `states:`, a port's method, a setting of `env.yml`; two methods of a repository with one `id:` or with none; two
+  domain folders with one `domainName` and one package.
+- **Two names of one source file:** `[shop] entity Order here and entity order on line 9 differ in case only: on Windows and macOS they
+  are written as one file, io.acme.shop.domain.model.Order, and only one of them is left; rename one`. Said on any system, for
+  entities, value objects, DTOs, enums and ports, and for what an entity is generated with: `OrderDTO`, `OrderSrchDTO`,
+  `OrderResultDTO`, `OrderKeyDTO`, `OrderService`, `OrderCoreService` and a command's `OrderShipCommand`. Of one name in any case, too:
+  an entity and an enum in one package (the layout of `namespace.base`), a DTO and an enum of the TypeScript client, a declared
+  `OrderKeyDTO` (the generated one is written over it), the commands `ship` and `Ship`, the entities `Order` and `OrderCore`.
+- **Two fields of one getter:** `itemNo` and `itemno` in one class. Lombok writes one getter for the two: the value of an enum's or a
+  command's was lost without a word, an entity's code did not compile. Asked of the classes the 3.0 code writes (entities, DTOs, search
+  DTOs, enums, a command's parameters), so a field that a DTO does not have - taken out with `itemNo: --`, not in the brackets of
+  `@template(Order[...])`, a relation - is not said. In Kotlin, and of a class and its parent, only names that differ in the first letter
+  have one getter; in TypeScript none.
+- Not said, as meant: a DTO declared in place of the one generated for an entity, a field over a `@template`'s, a command in `commands:`
+  and `states:`, constants and a port's methods that differ in case only. A type name two domains have keeps its own warning.
+- What is generated does not change, in the 3.0 code nor in 2.x's. The 2.x generator, which fails a build on a DSL warning, prints it and
+  goes on; a metric in two files still fails it, as before.
+- **When upgrading:** `elcoreValidate -Pstrict` fails on a model that has one. Put the two together or rename one.
+- Checked: `DeclaredTwiceTest` (each kind with its lines, CRLF, quoted keys, a byte order mark, three files), `ValidateTest`; `OneGetterTest` compares the
+  warnings with the generated classes (19 kinds of fields, seven ways a DTO gets them, JPA, MyBatis, MongoDB, Kotlin); 16 such models
+  generated before and after with the 3.0 code and the 2.x generator are the same; no template or sample of this repository has one.
+- Files: `DeclaredTwice` and `OneGetter` (new), `DslLocations`, `SourceCode`, `FieldCode`, `RulesGenRunner`, `YamlFileMainModelLoader`, `DomainLevelModelLoader`; DSL, env and migration guides.
+
+#### A DSL warning about a name in any script has its file and line
+- A warning about `고객.이름` was said without them: the lookup of #527 knew names of the letters A to Z only. It takes every name Java does now;
+  a name still ends where it did, and what stands after `--` is not one. So does the hint about a `: ` in a field's `--` text.
+- Checked: `DslLocationsTest.aNameInAnyScriptHasALine` (an entity, field, command, lifecycle, enum, metric, port and repository).
+
+### Fixed (3.0 code - `@default`)
+
+#### A default the field cannot hold is said at its line
+- Why: `state: Status @default(Status.OM)`, `many: int @default(few)`, `day: date @default(2026-01-31)` and a default on a
+  relation were written into the class as they are, and it did not compile. Nothing was said of them.
+- After: the build stops at the line and says what the field takes: the constants of the enumeration, a number, true or
+  false, `now` or an expression. An expression of the language (`Integer.MAX_VALUE`, `java.time.LocalDate.of(2026, 1, 31)`)
+  is written as before.
+- A field a DTO copies from another domain's entity, whose enumeration of the name is another one in the DTO's domain, has
+  no default any more: it named a constant that is not there. The build says so of the field already.
+- A quote in a text (`@default(it is "so")`), and a dollar in Kotlin, is written so that the literal holds it.
+- A sum of numbers (`int @default(60*24)`), `null` and `1_000.5` are written as they are. `Long.MAX_VALUE` and `1e3` do not
+  get an `L` or a `.0` after them any more, which did not compile.
+- A date or a time of a DTO starts empty whatever its default says, as before; the build says so now.
+- Existing projects: a default that compiled is written as it was. The 2.x-compatible output is not touched.
+- Checked: `DefaultChecksTest`.
+- Files: `DefaultChecks` (new), `DefaultValueLiteral`, `RulesGenRunner`; annotation guide `@default` (en, ko).
+
+### Bug Fixes (JPA - the DDL of a hierarchy)
+
+#### An entity between two others has no `dtype` in its table
+- Why: with `Vessel: @jpa:Inheritance(strategy = InheritanceType.JOINED)`, `Ferry: @extend(Vessel)` and `Speeder: @extend(Ferry)`, the generated DDL gave `ferry` a column
+  `dtype VARCHAR(31) NOT NULL`. Hibernate has none there and writes none, so the application started, a `Vessel` was stored, and a `Ferry` or a `Speeder` was not: `NULL not
+  allowed for column "DTYPE"`. `TABLE_PER_CLASS` had it too. The strategy was read off the class itself, and the one in the middle has no `@Inheritance`: it was taken for the
+  start of a hierarchy in one table.
+- Now the strategy and the discriminator are those of the entity the hierarchy starts with. The audit tables of `@audited` entities are right with them.
+- **When upgrading**, with `ddl { migration = 'flyway' }`: the next build writes `ALTER TABLE ferry DROP COLUMN dtype;` as a statement that runs, not one to review: no row could be stored
+  past the column, so it holds nothing. If you dropped it, or made it empty, in a migration of your own, take the statement out. Without migrations, drop the column yourself. Run on a history and the rows of 3.1.0-rc5:
+  its rows stay, and one of each level is stored after it.
+- `@jpa:DiscriminatorColumn(name = "kind")` on the entity a `JOINED` hierarchy starts with: Hibernate has the column in that entity's table, and the DDL had none
+  (`missing column [kind]`); nor for an entity in one table that nothing extends yet. One said to be a number there (`discriminatorType = DiscriminatorType.INTEGER`) is `INTEGER`, where the DDL had a
+  text and the application did not start. A field with `@discriminator` was right, and is as it was.
+- `@audited` under `TABLE_PER_CLASS`: the audit table of an entity that extends another has the columns of those above it too, as Envers writes them. The application did not start.
+- Also: the start of a hierarchy in one table has its `dtype` where only a plain `@abstract` entity stands between it and the entities below. It had none, and the application did not start with
+  `ddl-auto=validate`.
+- Checked: `HierarchyDdlTest`, one to four levels under each strategy, the script run on H2 with the rows Hibernate writes, and the migration of a history that has the column.
+  `elasticore-behavior` `HierarchyTest` stores and reads a row of each of four levels under each strategy, on the generated DDL with `ddl-auto: validate`.
+- Files: `JpaSchemaReader`, `Table`, `SchemaDiff`.
+
+### Bug Fixes (JPA - `@discriminator`)
+
+#### A field JPA has no discriminator type for is refused
+- Why: `way: Way @discriminator`, on an enumeration, was generated as `@DiscriminatorColumn(name = "null", discriminatorType = DiscriminatorType.WAY)`, which does
+  not compile, and the DDL had a column named `null`. A `long` gave `DiscriminatorType.LONG`, which there is not either.
+- Now the build stops with the file and the line: `Pay.way: @discriminator is for a string or an int, and the field is Way`. Write it as `string(20)`, and the value of
+  each child with `@rollup(discriminator=...)`. A string and an int are generated as before.
+- Checked: `SubclassTableTest.aDiscriminatorOfAnotherType`, Java and Kotlin.
+- Files: `JpaEntityAnnotationRules`.
+
+### Bug Fixes (documents - what they say of a field)
+
+#### The OpenAPI document, GET /schema/info, the TypeScript client and the semantic model say what the application does
+- Why: each had a rule of its own for what a request may set and what an answer shows, so they said different things of the same field: `@snapshot` was read-only to a form and taken by a layered service, a `@notblank` field was
+  asked for by one document and not by the next, a version was a field to fill in, a `@password` was read-only nowhere and shown nowhere without a word.
+- A value of a related row (`productName: string(20) @ref(product.name)`) stays read-only in `GET /schema/info` and in the TypeScript client, so a screen has no
+  input for it. The OpenAPI document says read-only of it only where nothing sent for it is stored: layered JPA writes it with an update.
+- Now all four ask the same two questions, and the answers are what the generated mapper and services do (`FieldAccess`): may the request of a create or of an update set the field, and may an answer show it.
+- **GET /schema/info** (`schemaInfo: model`): `writeOnly: true` and `version: true` where it is so. `required` is what a create must carry: `@notblank` too, and not a field with a `@default`. A field in no request and in no
+  answer (`@jsonignore`) is not listed, also without `schemaInfo`.
+- **OpenAPI**: `accessMode` for everything no request sets (audit fields, a lifecycle's state, a value read through a relation), `hidden` for a field in no JSON; the version is described as what an update sends back.
+  An enumeration with `@json(code)` is listed with its codes; the document had the constants' names, which the API refuses. In Kotlin a required property is not nullable any more, and one that holds a DTO keeps its
+  description. A field a request has and no answer shows is under the name it has in the JSON (`@writeonly @json("pin_code")`: it stood there as `pinCode`, which no request
+  may send), and is write-only also where a class takes it over from the one above.
+- **TypeScript**: `XxxFields` has `writeOnly` and `version`, and nothing of a field in no request and no answer; the interface keeps such a field as an optional one. `validateXxx` asks for a `@notblank` field, by the server's
+  code `NotBlank`. The client of a layered MyBatis or MongoDB server has the value objects of its DTOs (`address?: Address`): it had left them out, so a page could neither send nor read one.
+- **Semantic model**: the columns of a value with `@jsonignore`, or with a `@view` without `read`, are in `omitted_columns`, as those of `@writeonly` are.
+- **When upgrading:** a page that names a `@jsonignore` field in `XxxFields` no longer compiles: the field had no value there. A metric over a column that is now in `omitted_columns` is refused, as one over a `@writeonly` column
+  is. A generated OpenAPI client gets the codes of an enumeration as its values, and other types in Kotlin's documents. The 2.x-compatible output does not change.
+- Checked: `DocumentsAgreeTest` generates every mark, alone and with each other one, required or not, in a row and in a value object, and compares the four: JPA, MyBatis and MongoDB, layered, ddd and hexagonal, Java and
+  Kotlin. Over HTTP on H2 each field was sent in a create and in an update and read back, and compared with `/v3/api-docs` and `/schema/info`: JPA and MyBatis, layered and hexagonal, Java and Kotlin, and Kotlin
+  on Spring Boot 4. `elasticore-behavior` `EveryMarkTest` does so in every combination. `DocumentedAsSentTest` on both Boot versions.
+- Files: `FieldAccess`, `FieldFacts`, `SchemaCatalog`, `DtoBaseRules`, `DtoDefaults`, `TypeScriptDtoFileRules`, `RulesGenRunner`, `OssieSemanticModelExporter`, `DTOUtils`; `DocumentedAsSent`,
+  `ElastiCoreOpenApiAutoConfiguration` (new, runtime libraries); env, annotation and rule guides (en, ko)
+
+### Bug Fixes (builds of several modules - a domain in another module)
+
+#### A domain moved into another module takes its generated files along, with what was edited in them
+- Why: a domain is moved by putting its `blueprint/shop` folder into another module. The build then generated its classes in the new module
+  and kept the old ones, for good: each class of the new module counted as code that still uses the class of the same name in the old one. Every
+  class was there twice. What the developer had written in the generated files stayed in the old copies, and the edited ones were taken out of
+  `.elasticore/generated-base.zip` as "yours now". A domain with a database of its own (`ddl.separate: true`) started a second history in the new
+  module, whose first migration creates the tables the database has.
+- Now each file goes to the new module when the build writes it there for the first time, with the edits in it and its merge base,
+  and a change of the DSL in the same build is merged into it. The migrations and `schema-state.json` of a separate database go along as they
+  are, and no table changes. One line says what went, and names the developer's own classes that stay behind:
+
+  ```
+  [elcore3] moved: 16 generated file(s) of shop from app/ to web/, with what you wrote in them; written by hand and left in app/: src/main/java/com/acme/shop/PriceRule.java
+  ```
+
+  The same when a namespace names another module (`control: web://...`), when the blueprint of a project of one module goes into a module, with
+  `-Pdomain` of the domain, with `merge = false`, and when the developer moved the sources by hand and only their base was left behind.
+  A build that does not have the new module leaves the files where they are, with their base, and the next one with both takes them along.
+  Where domains share a package, a class that carries no name of the domain (`PageableObject`) stays with the ones that remain.
+  `elcoreValidate` and `elcoreMigrationCheck` say what the build would move and write nothing. With `output = 'v2'` only the migrations go
+  along (`elcoreDdl`); the 2.x generator leaves the old module's classes, as it always has.
+- When upgrading: a project whose domain was moved with an earlier version has both copies. The next build removes the ones
+  in the old module that were not edited. An edited one stays, as the build that moved the domain had said: take over what you wrote and delete it. A second
+  `V..__init.sql` of a separate database that has not run yet: delete the new module's `db/{domain}/migration`, and build; the old one goes along.
+- Checked: `MovedDomainTest`; by hand JPA, MyBatis and MongoDB, layered and hexagonal, Kotlin, the TypeScript client, `mapping: xml`, a separate database with
+  `elcoreDdl --squash` after it, contract tests, the first 3.0 build of a 2.x project: every file is where it was but for its module, byte for
+  byte, and a second build changes nothing.
+- Files: `MovedFiles` (new), `RulesGenRunner`, `DdlRun`, `GeneratedCache`, `OrmMapping`; the env guide's section 12.7.
+
+### Bug Fixes (DSL - a section, a key or a setting nothing reads)
+
+#### `entitys:`, `field:` and `maxPagesize:` are said, with the name they are close to
+- Why: a section, a key of a declaration or of a method, or a setting of `env.yml` that nothing reads was dropped without a word, with all that
+  stood under it. `entitys:` left a file's entities out, `field:` an entity without its fields, `maxPagesize: 50` searches at the default.
+- Now, in the 3.0 code, each is a DSL warning: `src/main/resources/blueprint/shop/model/order.yml:4: [shop] Order: field: is no key of a declaration
+  of entity: - did you mean fields:?; it is ignored`. `blueprint/env.yml` is read as each domain's `env.yml` is.
+- Not said: a name of the developer's own (an entity, a field, a command, what stands below `annotations:`, `template:` or `publisher.rules:`), a
+  section that starts with `x-` or a dot, where a file keeps its anchors, and a setting in a project with rule sets of its own, which may read any.
+  The 2.x generator, which fails on any DSL warning, takes them as before.
+- **When upgrading**: the generated code is the same. `elcoreValidate -Pstrict` fails where such a name stands; each was without effect, so take
+  it out or write the one meant.
+
+#### The guides showed keys, a setting and two annotations that nothing reads
+- `"@":` for `meta:` and `values:` for `enum:` (annotation guide), `"@"`, `"->"` and `"--"` in a port (DSL guide), and `config: datasource: name:`
+  (env guide, section 9, and port guide, 3.9): the data source is named on the port, `meta: dbms @datasource("order")`. An example of `metrics:` was
+  no YAML.
+- `@java(fullClass)` and `@GeneratedValue`, in the DSL guide's tables, existed there alone; both are taken out. A key is generated by `@sequence`
+  or `@genid`.
+- `GuideWordsTest` (new) holds the words the guides name against the words the code knows, in both languages and both ways: a word on paper alone
+  fails, and so does a word of the DSL no guide names. `guide-words.txt` says what the others are.
+
+#### A check that every word of the DSL does something, or is said
+- `SilentWords` (tests) writes about 1600 lines, each with a word, a parameter, a key or a setting at one of the places a blueprint has, each beside
+  the same line without it, generates them all at once and compares what was written and said. A word that changes no code and is not said fails, unless
+  `dsl-words.txt` has the reason. So does a reason that is no longer so, and a word that changes the code and is said to do nothing. A word added to
+  `AnnotationWords`, and a parameter the annotation guide shows, has to have a line.
+- A pull request runs the six modes that differ most, `-PwordModes=4` four that have each store, architecture and language, `-PwordModes=all` all eighteen
+  (JPA, MyBatis, MongoDB; Java, Kotlin; layered, ddd, hexagonal). The mutation gate leaves it out.
+- Checked: `DslKeysTest` (new): the names and their lines, every setting the sources read, the blueprints of the samples and the templates, and
+  every example of the guides.
+- Files: `DslKeys` (new), `YamlFileMainModelLoader`, `FileBasedModelLoader`, `RootEnv`, `AnnotationWords`; `WordProbes`, `WordForms`, `SilentWords`,
+  `SilentWordsTest`, `dsl-words.txt`, `GuideWordsTest`, `guide-words.txt` (tests); `build.gradle` of `elasticore-base`, `gradle/quality.gradle`; the DSL, annotation, port and env guides (en, ko).
+
+### Bug Fixes (`DslLoader` - a DSL file with `port:`)
+
+#### An application loads such a file from any folder and from the class path
+- What happened: `DslLoader.load("classpath:ingest-dsl/mail.yml")` of a file with a `port:` section failed with `'src/main/resources/blueprint' not found in the given path`, and so did one outside a blueprint folder. The loader looked for the place a generated port
+  reads its SQL from, which only a file of the build has.
+- Now it loads. The port has that place where the file is in a blueprint folder or on the class path, as the build gives it, and none elsewhere.
+- Checked: `LineTextTest.aFileWithAPortFromAnywhere`.
+- Files: `DslLoader.java`, `ModelLoaderContext.java`, `PortModelLoader.java`.
+
+### DSL warnings (every mode, and the 2.x generator)
+
+#### A DSL warning says the file and the line it points at
+- Why (issue 527): a warning named the domain, the entity and the field (`[shop] Order.status: ...`), so the blueprint was searched
+  by hand to fix it.
+- Now the place is in front of the text: `src/main/resources/blueprint/shop/order.yml:42: [shop] Order.status: ...`. The path is
+  relative to the project - a module's folder comes first in a multi-module build - in the `path:line` form terminals and IDEs link.
+  The text after it is what it was. The same for what the model check refuses (the build stops on it), the notices of DSL that is no
+  longer read or is deprecated, and what the Ossie export says of `metrics:` and fields. The 2.x generator says it too.
+- Placed: field, `meta:`, `states:`, `commands:`, `enumeration:`, `metrics:`, `port:`, `repository:` and `dto:` lines, and a setting
+  of a domain's `env.yml` or of `blueprint/env.yml`. A generated DTO's field is at the entity's line, an inherited one at the parent's.
+- A wrong line is worse than none: a warning about more than one line, about a name two declarations have, or that quotes an
+  annotation the line does not have, has no location.
+- `build/elasticore/validate.md` lists the DSL warnings (it only counted them), and a finding of `validate.json` about one line has
+  `file` and `line` beside its `message`. The format's `version` is still 1.
+- The files are read a second time, for their lines, only in a run that has a warning to place. What is loaded and generated does not change.
+- **When upgrading:** a script that looks for a line starting with `[domain]` in the output looks behind `file.yml:12: `, or reads
+  `validate.json`, whose `message` is the text alone.
+
+#### A word ElastiCORE does not read is said with the version that reads
+- Why: `@x is not an annotation ElastiCORE reads` gave a word of a newer release a typo guess.
+- Now it ends with `(this is ElastiCORE 3.1.0; a word of a newer release needs that release)`.
+- Checked: `DslLocationsTest` (each section, comments, texts over several lines, CRLF, quoted keys, several files and modules, names
+  declared twice), `DslWarningLocationTest` (the runs for JPA, MyBatis and MongoDB, Java and Kotlin, and the 2.x generator),
+  `ValidateTest`.
+- Files: `DslLocations` (new), `ConsoleLog`, `ModelCheck`, `AnnotationWords`, `AbstractModelLoader`, `YamlFileMainModelLoader`,
+  `ModelExtractor`, `RulesGenRunner`, `ValidateJson`, `OssieSemanticModelExporter`; annotation, DSL, rule and migration guides.
+
+### Bug Fixes (ports and repositories - the DSL's words in `return:`)
+
+#### `return: List<string>` compiles
+- Why: a method's result was copied as it is written, and only a port knew `string` and `decimal` in it. `List<string>`, `List<long>`, `Page<string>`, `date` and `datetime` of a port, and every word but the primitives of a repository's
+  method, `string` and `decimal` among them, came out as classes Java and Kotlin do not have.
+- Now each word is the type a field of it has: `String`, `java.math.BigDecimal`, `java.time.LocalDate`, `java.time.LocalDateTime`, and a number in a list its class (`List<Long>`). `long`, `int` and `boolean` alone are as they
+  were: a repository's primitives, a port's classes. A class of the project's is its own type.
+- So are `text`, `longtext`, `clob`, `html` and `json` (`String`), `blob` (`byte[]`), `money` and `quantity` (the runtime's `Money` and `Quantity`): alone or in a list none of them compiled, in 3.1.0-rc5 as well.
+- A port answers `money`, `quantity` and bytes: the runtime took these types for a DTO and failed (`NoSuchMethodException`).
+- Over JPA a port's `String` read from a `CLOB` column is its text. It was the name of the driver's locator (`clob2: 'long'` on H2). Over MyBatis it was the text already.
+- **A repository's native query over JPA answers them when it is called.** Spring Data makes no list of `LocalDate`, `LocalTime`, `LocalDateTime` or `byte[]` from what the driver answers, and no text from a `CLOB`: such a
+  method failed (`ConverterNotFoundException`, `ClassCastException`), `return: List<LocalDate>` in 3.1.0-rc5 as well. An `Optional<text>` held the driver's locator, and one `timestamp` failed on Spring Boot 4.
+  - The repository has the query as `<name>Values` now, and the declared method, a default one, answers its values as the declared type: in a list, a page, a slice or an `Optional`.
+  - In Kotlin the declared method is of an interface beside the repository, `<Entity>RepositoryValues`, which the repository extends and Spring Data finds the class of by its name: Spring Data takes a function with a body in
+    the repository itself for a query of its own.
+  - The text of a `CLOB` takes `text` or `clob` in `return:`; `string` is read as it was. One date, plain numbers and JPQL are as they were.
+- Over MyBatis a repository's `blob` was read as `Byte[]`: alone the call failed, and a list held arrays of the other class. Now it is `byte[]`. One alone is taken out of the statement `<name>Rows`, since MyBatis
+  reads a method that answers an array as one of many rows; in Kotlin an extension function of the repository answers it.
+- **When upgrading**: a repository with such a result gets the second method, and is called as before. In Kotlin over MyBatis a call of a query with one `blob` imports the function (`import ...PaperRepository`'s package, `.<name>`) where it stands in another package.
+- The 2.x generator reads the same files and has it too; nothing it wrote that compiled changes.
+- Checked: `elasticore-behavior` `NativeQueryTest` calls a repository for each; `ResultWordsTest`, for a port and a repository, Java and Kotlin; the generated code compiled. `PortTablesTest` has each value type of the DSL guide, and `DbTransactionGatewayValueTest` reads them on H2; generated Java ports read each on H2 over JPA and MyBatis.
+- Files: `AbstractModelLoader`, `PortModelLoader`, `RepositoryModelLoader`, `SqlPortGateway`, `PortRows`, `RepositoryBaseRules`, `MyBatisQueries`, `MyBatisMapperRules`.
+
+### Bug Fixes (`@dtype` - a list of members typed as the entity itself)
+
+#### `lines: List<Line> @dtype(List<Line>)` compiles, and is written by no request
+- What happened: the mapper of the root called `memberOf(Line, ...)`, which is written for a DTO only: `cannot find symbol`. ddd and hexagonal over every store, layered over MyBatis and MongoDB, Java and Kotlin. Layered JPA compiled, and maps such a list in neither direction.
+- Now it is so everywhere. The entity itself would take from a request what its DTO keeps back, so nothing of it is written, and a DSL warning says what to write instead:
+  `Order.lines: @dtype(List<Line>) is the entity itself and not a DTO, so no request writes it and no answer shows it - say @dtype(List<LineDTO>), with @dto on Line`.
+- When upgrading: where the warning is given, the project did not compile. Layered JPA is as it was, without a warning.
+- Checked: `FieldKindsTest.aListOfTheEntityItself`.
+- Files: `DddMapperRules.java`; annotation guide, "@dtype" (en and ko).
+
+### Bug Fixes (Kotlin - `@encrypt` with a search in an `@abstract` parent)
+
+#### A searched `@encrypt` field of an `@abstract` parent compiles in Kotlin, with one of the entity's own beside it too
+- What happened: the entity wrote `fun indexEncrypted()` again, which its parent has already: `'indexEncrypted' hides member of
+  supertype 'Person' and needs 'override' modifier`. Kotlin over JPA and MyBatis, layered, ddd and hexagonal. The check that was to prevent it, and
+  to refuse searched encrypted fields in both classes, never saw an inherited field.
+- Now the method stands where the field is declared: `open fun indexEncrypted()` in the parent, none in an entity that only inherits the field,
+  and in one with a searched encrypted field of its own `override fun indexEncrypted()`, which calls `super.indexEncrypted()` first. So the two
+  may be in both classes, which the annotation guide said the build refuses.
+- Java is as it was: the entity's method writes every index it has.
+- When upgrading: nothing. A project with such a model did not compile.
+- Checked: `EncryptFieldTest.kotlinIndexesAnInheritedFieldInItsOwnClass` (three classes of a hierarchy, JPA and MyBatis, each
+  architecture), `javaIndexesEveryFieldInTheEntity`; `elasticore-behavior` `EncryptTest.theIndexOfAParentsColumn` stores such rows and finds
+  them by the parent's column and by their own, in JPA and MyBatis, Java and Kotlin.
+- Files: `EncryptRules.java`; annotation guide, "@encrypt" (en and ko).
+
+### Bug Fixes (`@encrypt` - a field of an aggregate's member with `@dto`)
+
+#### `@encrypt` on a member's field builds when nothing searches it
+- What happened: `Book: meta: entity @aggregate(Shelf) @dto` with `tel: string(30) @encrypt` stopped the build: `an encrypted field searched by equality keeps
+  a blind index written with its row, and Book is saved through Shelf ... or do not search it`. Nobody searched it. The loader marks every
+  field of an `@dto` entity as searched, and `@searchBypass` did not help. JPA and MyBatis.
+- Now a search the model says counts, as for a value object's field: without one the member's column is encrypted and read as the value with its
+  root, there is no blind index, and the member's search DTO leaves the field out. With `@s(eq)` or `@search` the build stops as before.
+- When upgrading: nothing. A member without `@dto`, and an entity's own field, generate what they did.
+- Checked: `EncryptFieldTest.anAggregateMembersFieldIsEncryptedWithoutASearch` (JPA and MyBatis, Java and Kotlin); `elasticore-behavior`
+  `EncryptTest.aMembersColumn` reads the ciphertext in the table and the value in the API.
+- Files: `SpecFactory.java`; annotation guide, "@encrypt" (en and ko).
+
+### Features (3.0 code - `@encrypt`)
+
+#### A project's own cipher keeps the encrypted columns: a `TextEncryptor` bean, `@encrypt(policy=...)` and `@encrypt(length=...)`
+- Why (issue 378): `@encrypt` always used the runtime's AES-256-GCM. A company with an encryption product or a KMS of its own, or with
+  tables that hold that product's ciphertext already, had to drop `@encrypt` or edit every generated mapper.
+- Now, where `elasticore.crypto.key` is not set, a bean of Spring's `org.springframework.security.crypto.encrypt.TextEncryptor` writes and
+  reads the columns: the application's only one, or its `@Primary` one. The generated code does not change for it, and the blind index
+  stays the runtime's. With the key set, the built-in cipher keeps them as before, whatever beans there are; an application without
+  `spring-security-crypto` on the class path starts as it did.
+- `@encrypt(policy=name)` gives a column to the bean of that name, with or without the key, so columns of a product and built-in ones
+  stand side by side. A JPA converter and a MyBatis type handler are not told which
+  column they convert, so each policy is one small generated class - `NamePolicyEncryptConverter` or
+  `NamePolicyEncryptTypeHandler` - that its columns name. Written only where a policy is used.
+- `@encrypt(length=400)` states the length of the column, for a cipher whose texts are longer; it is in the entity, the DDL and
+  `schema.yml`. Without it the length is computed as before. The options go beside `digits`: `@encrypt(digits, policy=phone)`.
+- Both options hold for a value object's field (issue 554) wherever the value is embedded: the `@AttributeOverride` of
+  `@embedded(prefix)` has the stated length, and a MyBatis type handler is written in the domain of the entity that embeds the value.
+- At the start: a policy without its bean stops the application and is named. Where beans keep every encrypted column,
+  `elasticore.crypto.key` is not asked for, and `elasticore.crypto.index-key` only where a blind index is kept. Without the key, several
+  beans, no `@Primary` one and a field without a policy stop it, and the message names the beans. Where there is a bean for the columns
+  without a policy, one line in the log says which of the two ciphers keeps them and what to change for the other.
+- Converting stored values from one cipher to the other is the application's job. `FieldCrypto` now reads with an earlier key alone:
+  with `elasticore.crypto.key` renamed to `elasticore.crypto.keys.v1` the bean writes, and can read the `v1:` rows through
+  `FieldCrypto.current().decrypt(text)`. 3.1.0-rc5 refused that and asked for the key.
+- JPA and MyBatis, Java and Kotlin, layered, ddd and hexagonal, `mapping: xml` too. MongoDB and the 2.x-compatible output stop the
+  build on `@encrypt`, as before.
+- **When upgrading:** nothing changes for an application that has `elasticore.crypto.key`, which every one with an `@encrypt` field has: it
+  did not start without it. A `TextEncryptor` bean it declares for something else takes over no column.
+- **On regeneration** one line changes, and only with contract tests (`testCode: contract`) of an `@encrypt` field: `decrypted` of the
+  support class calls `ColumnCipher.decrypt("", stored)` instead of `FieldCrypto.current().decrypt(stored)`, so that it reads what the
+  application's cipher wrote. A support class you keep as your own stays as it is; with a cipher of your own, take the line over from
+  `build/elasticore/contract/`.
+- An `@encrypt(...)` option that is none of these stops the build. 3.1.0-rc5 read `@encrypt(digits, other=x)` as a plain `@encrypt`
+  without a word: its `digits` was lost, and the index was taken of the text with its separators.
+- Checked: `ColumnCipherTest` and `EncryptConverterHibernateTest` on Spring Boot 3 and 4 (the bean with and without the key, `@Primary`,
+  a policy beside the key, `v1:` rows read after both ways of moving over, each start-up message, without the class, with Spring
+  Cloud's encryptor, Hibernate 6 and 7); `EncryptFieldTest` (JPA and MyBatis x Java and Kotlin
+  x layered, ddd and hexagonal, `mapping: xml`); over HTTP with the tables read by JDBC, `elasticore-behavior` `EncryptTest` in the
+  eight combinations of JPA and MyBatis, without an `elasticore.crypto.key`.
+- Files: runtime `ColumnCipher`, `TextEncryptors`, `EncryptConverter`, `EncryptTypeHandler`, `FieldCrypto`, `BlindIndexListener`,
+  `ElastiCoreCryptoAutoConfiguration`, `MyBatisIndexes`; `EncryptRules`, `SpecFactory`, `RulesGenRunner`, `MyBatisSql`,
+  `JpaSchemaReader`, `SchemaCodePublisher`, `ContractTestSource`; annotation, DSL, env and rule guides.
+
+### Features (`@encrypt` on a field of a value object)
+
+#### A value object's field can be `@encrypt` - kept encrypted in every place the value is embedded, not searched (issue 554, step 1)
+- Why: `@encrypt` on a field of an `@embeddable` stopped the build, so a phone or an e-mail kept in a contact, a company's
+  details or a payment card had to leave its value object, or be encrypted with the env.yml converter - whose column keeps
+  the declared length (the ciphertext of a `string(20)` is 147 characters, of a `string(100)` 575) and which writes no index. The parts that encrypt were
+  already there: the JPA converter, MyBatis's type handler and the column lengths of the entity and of the DDL.
+- Now: `@encrypt` / `@encrypt(digits)` on a value object's string field is kept encrypted like an entity's own, under
+  `@Embedded` and under `@embedded(prefix)`, in JPA and MyBatis, Java and Kotlin, layered, ddd and hexagonal. The other
+  refusals hold for it (not a single string, a key, `@unique`, `@formula`, an unknown mode); MongoDB and the
+  2.x-compatible output still stop the build.
+- Not searched: a value object has no blind index (its owner's row would have to write it - step 2 of issue 554). A search
+  the model writes on the field (`@s(eq)`, `@search(...)`) stops the build ("a search (@s(eq)) of an encrypted field of a value
+  object is not written yet"). What the loader adds to an `@dto` value object's fields (`autosearch`) counts as no search: no
+  `phoneBidx`, no error, and the value object's own search DTO and the TypeScript client's search type leave the field out.
+  An entity's own `@encrypt` field is as before, an `@dto` entity's included: it keeps its index.
+- `@embedded(prefix)` wrote the column's name alone in each `@AttributeOverride`, which replaces the field's own `@Column`: with
+  Hibernate's `ddl-auto` an encrypted column was 255 characters, not 575. The override of an encrypted field now says
+  its `length` (`columnDefinition` for a `text` field); every other override is written as it was.
+- A search by a whole value object that holds an encrypted field would compare its ciphertext columns and find nothing. It can
+  happen in a declared search DTO (`@searchable(entity=...)`), and the model's own words decide, as the same model without `@encrypt`
+  would search it: a search mark the model wrote - `buyer: Contact @search(eq)` in the DTO, or `@s(eq)` on the entity's field that
+  the DTO carries - or `buyer: Contact` declared in an `@expose` DTO (which derives an equality) stops the build, with a message that
+  names the DTO and the field. Where that model would search the value without the model saying so - the entity's field carried into an
+  `@expose` DTO, or the loader's `autosearch` - the value object is left out, and nothing is said. In any other DTO it is written as
+  for a value object without `@encrypt` (no condition; a plain property where the DTO declares it). With no declared search DTO,
+  `@s(eq)` on the entity's field builds, and the entity's generated search has its own fields only, as with a plain value object.
+  `@ref(buyer.phone) @search(eq)` and `words:` over it were refused already, a sort by `buyer.phone` answers 400
+  `no-such-property`, and the Ossie model leaves the columns out - each now has a test. A default `@sort(buyer.phone)` or `@sort(buyer)` of the
+  entity is warned about, as `@sort(phone)` on an entity's own encrypted field is: the default order stays, and every search
+  without a sort answers in the order of the ciphertext.
+- Output change: a model without `@encrypt` in a value object generates what it did (the existing
+  `aModelWithoutEncryptIsWrittenAsBefore` is unchanged).
+- Checked: `EncryptFieldTest` (JPA and MyBatis x Java and Kotlin x layered, ddd and hexagonal: the converter or the handler on both
+  values, the lengths, the override, the DDL and the migration, no index anywhere, the value object's search DTO and the sort,
+  the TypeScript client, the Ossie model, the refusals); over HTTP with the database read by JDBC: `elasticore-template-ddd`
+  `HandoverEncryptTest` (JPA, hexagonal: a create, PUT, PUT /batch, an update by condition, a command and GraphQL leave `v1:` in the
+  four columns; Hibernate makes the prefixed ones 147 and 575) and `elasticore-template-mybatis`
+  `ShopApi.anEncryptedFieldOfAValueObjectIsKeptEncryptedInBothColumns`.
+- Guides: annotation guide `@encrypt` and DSL guide, English and Korean.
+- Files: `SpecFactory.java`, `SortablePaths.java`, `EncryptRules.java`, `JpaEntityBaseRules.java`, `EntitySpec.java`, `EncryptFieldTest.java`, `SortablePathsTest.java`,
+  `elasticore-template-ddd` (`Party`, `Handover`, `HandoverEncryptTest`), `elasticore-template-mybatis` (`Party`, `Handover`,
+  `ShopApi`), `elasticore-annotation-guide.md`, `elasticore-dsl-guide.md` (en, ko).
+
+### Bug Fixes (3.0 code - a repository method by name over an `@encrypt` field)
+
+#### The build says that such a method finds nothing
+- Why: `findByPhone`, declared in `repository.yml` over `phone: string(20) @encrypt`, was generated without a word, over JPA and MyBatis. The value is stored
+  as another text each time it is written, so the condition holds for no row. On H2, with the row there: `findByPhone` answered an empty list,
+  `existsByPhone` false, `countByPhone` 0, and `deleteByPhone` deleted nothing. A check for a duplicate that asks `existsByPhone` lets every
+  one through.
+- Now it is a DSL warning with the file and the line: `repository.yml:12: [shop] repository Member.existsByPhone: phone is encrypted, stored as another
+  text each time it is written - the method is always false; use the search (findBySearch), which reads its blind index`. For `find`, `exists`, `count` and
+  `delete`, for a condition and for `OrderBy`, for a field of the entity's own, an inherited one, one of a value object or of a joined row, in Java and
+  Kotlin. Not for `IsNull` and `IsNotNull`, which work, nor for a method with a `query` of its own. What is generated does not change; a build with `-Pstrict`
+  stops on the warning.
+- The way out is the search: `@search(eq)` on the field and `findBySearch`. Such a method does not read the blind index.
+- Checked: `EncryptedMethodsTest`, over JPA and MyBatis, Java and Kotlin; the methods run on H2 over both.
+- Files: `EncryptedMethods` (new), `MyBatisQueries`, `RulesGenRunner`; annotation, DSL and migration guides.
+
+### Bug Fixes (3.0 code - an entity's description)
+
+#### An entity's description reaches the OpenAPI tag and the semantic model
+- Why (issue 569): an entity is described with `desc:` or after ` | ` on its meta line (`-- Repair order | One row for each repair`).
+  The 3.0 code read neither: the controller's `@Tag` and the dataset in the semantic model had the label or nothing.
+- Now the controller's `@Tag` description is the entity's, and the dataset's `description` is the label, then ` - ` and the description.
+  `desc:` wins where both are there; a text of several lines is written on one. Java and Kotlin, every architecture and store.
+- **On regeneration** the `@Tag` line of a described entity's controller and its dataset change. An entity without a description
+  generates what it did. The code 2.x generates is unchanged; a semantic model written beside it has the description too.
+
+#### An entity with a description and no label is named by the build
+- Why: a name written under `desc:` is not the label, so the TypeScript client had no `XxxMeta` for the entity and a screen no title.
+  Nothing said so.
+- Now one line for each domain, in the notes at the end of the run: `[elcore3] crm: DescOnly - a description (desc:) and no label. The
+  label, the title on a screen, goes after -- on the meta line: DescOnly: meta: entity ... -- <label>`. It is a note, not a DSL
+  warning: `elcoreValidate -Pstrict` does not fail on it.
+- The DSL guide (en and ko) says what the text on the `meta:` line and `desc:` do.
+- Checked: `DescribedEntityTest` (five tests: the three spellings, quotes, a backslash, a dollar and two lines, Java and Kotlin, the
+  semantic model, the note). The issue's model, generated with 3.1.0-rc5 and with the change, compiles on Spring Boot 4.1.2.
+- Not covered: a field's text after ` | ` is still not in the semantic model, and `blueprint/schema.yml` has `desc:` only.
+- Files: `MetaInfo.describedAs`, `EntitySpec`, `SpecFactory`, `ControllerBaseRules`, `RuleText`, `OssieSemanticModelExporter`,
+  `RulesGenRunner`, `v3/control.tmpl`, `kt/control.tmpl`; DSL guide.
+
+### Bug Fixes (builds of several modules - an entity that moves into a new module)
+
+#### The table of an entity stays when its new module is not in the build yet
+- Why: `Room` moves from `core` into the new module `app`, `core` is built alone, and then both are. The build of `core` found `Room` in none of its blueprints: it
+  wrote a migration with `-- DROP TABLE room`, took the table out of `schema-state.json` and said nothing of `app`, which it had never generated.
+  The build of both wrote an active `CREATE TABLE room`, which fails on every database that has the table.
+- Now a table is not taken out while a blueprint of the project has its entity, built in this run or not, generated yet or not. The DDL and `schema.yml` stay
+  as they are, the line at the end of the run names the module, and the build of both writes no migration for the table.
+  An entity that is in no blueprint any more loses its table as before. A folder with a `settings.gradle` of its own is another project and keeps nothing.
+- When upgrading: nothing to do. If a build wrote such a pair of migrations and neither ran on a database you keep, take both files and `schema-state.json`
+  back to the last commit before them, and build with every module.
+- Checked: `LeftOutModulesTest` moves an entity for JPA and MyBatis, with migrations and without, with the merge base and without, and then takes it out.
+- Files: `LeftOutModules`, `DdlRun`; the env guide's section 12.6 (en, ko).
+
+### Bug Fixes (3.0 code - an enumeration whose code is no text)
+
+#### `code: int`, `long`, `decimal` and `boolean` compile and work
+- Why: `@json(code)` on a number wrote `gen.writeString(value.getCode())`, which does not compile; a `long` constant had no `L`, a `decimal` one was a `double`; and with `@json` and no `@db` the class of
+  a text code did not compile either on Spring Boot 3, for want of an import. Such a project did not build, but for a number with `@db` alone, and in Kotlin on Spring Boot 4.
+- Now a code of each type is itself in the constant, in the JSON (`"speed": 20`, not `"20"`), in the look-up, the JPA column, the TypeScript client and `GET /schema/info`. A number sent as text is read; a code nobody
+  has is a 400 that names the field.
+- Such an enumeration is a key too (`speed: Speed @id`): over JPA and MyBatis the key's column and every column that refers to it have the code; over MongoDB the `_id` is the constant's name, as with a text code. The
+  path takes the name, `GET /shop/toll/FAST`.
+- **What cannot be a code stops the build** with the file and the line: a word, a fraction or a number too large for its field, a value left out, `Y` for a boolean (a text: `string(1)`), and a code that is a date or a list.
+  Those did not compile.
+- **A decimal code is kept whole.** `code: decimal(9,4)` gives the JPA column four digits behind the point. It was Hibernate's `numeric(38,2)`, which rounds `2.2525` to `2.25`: the create answered 200, and every read of
+  the row 500. Where a code has more digits than its field (a `decimal` without digits has two behind the point), the field is taken as the type every code of the enumeration fits, in every output alike, and the build
+  names it with the file and the line: `value '0.0125' has 4 digits behind the point, and the field keeps 2. It is taken as decimal(9,4), which every code fits: write code: decimal(9,4)`. The model with that type gives the same files.
+  Over JPA it also says where that is more than 38 digits, which no column of Oracle and SQL Server has.
+  The message is a DSL warning where 3.1.0-rc5 did not keep the code (more than two digits behind the point over JPA, any decimal code over MyBatis), and a notice, which `-Pstrict` does not count, where it did.
+- **A code written as Java with a comma in it**, `ONE: java.math.BigDecimal.valueOf(125, 4), one`, is one value. The line was cut at the comma, and the enumeration did not compile. One whose bracket is not closed stops
+  the build with the file and the line. In a text a comma still ends the value.
+  Over JPA a code the build cannot work out (`BigDecimal.valueOf(Math.max(1, 125), 4)`) is named in a notice, since its digits do not count for the column: one with more of them is stored rounded, and its row is not read.
+- **Two constants of one code** (`ONE: 1`, `TWO: 1`, also `1.5` and `1.50`, or the text `AAA` twice) are a DSL warning now: a `TWO` is read back as `ONE`, and was before.
+- **`null` as the code of a number or a boolean**: in Java a DSL warning, since a row of such a constant has no value. The look-up passes over it; until now a row with a constant
+  behind it in the list was answered 500 over JPA, and could not be written over MyBatis. In Kotlin it stops the build, where it did not compile.
+- **When upgrading**, a project that compiled:
+  - over MyBatis the column of a code of any type stays the `VARCHAR(50)` it was, and there is no migration: the code is written, compared and read as text (`20`, `0.0125`, `true`). Until now it was bound as a number, which
+    PostgreSQL does not compare with a text. A column you made a number yourself works as before, and takes a null on PostgreSQL too. Rows of 3.1.0-rc5 with a number code were read and found by the new code on H2.
+  - a decimal code, which compiled as `new java.math.BigDecimal("2.2525")` alone: with two digits the rows are read as before. With more, over JPA, those rows were stored rounded, also with `code: decimal(9,4)`,
+    and never read. Now they are written whole once the column has the digits. Change it (`ALTER TABLE item ALTER COLUMN rate SET DATA TYPE DECIMAL(9,4);`, which a Flyway migration has commented out, for
+    review) and the rows (`UPDATE item SET rate = 2.2525 WHERE rate = 2.25;`): "Rows with a rounded decimal code" in the migration guide. Where two codes were rounded to one, the rows do not say which it was.
+  - over JPA a field that says fewer digits than its code, which that column kept all the same (`decimal(9,1)` with `2.25`, `decimal(5,2)` with `123456.00`, written as above), builds and works as before, with the notice. A new
+    database gets `DECIMAL(10,2)`; in one that is there the column may stay `DECIMAL(38,2)`: its rows are read and found, and new ones stored. A Flyway migration has the narrower type commented out, for review.
+  - over MyBatis there are no rows with a decimal or a boolean code: 3.1.0-rc5 answered 500 to every write of one, and rolled it back.
+  - over JPA a key whose code is a decimal or a boolean had the constant's number, as one with a text code: the build gives the statements for it (see "A key that is an enumeration" in the migration guide). Those for a
+    boolean are to be run once only, which they say.
+  - the TypeScript client of a number code: `Speed.SLOW` is `10`, where it was `"10"` and equal to nothing the server sent.
+- The 2.x generator and the 2.x-compatible output are as they were.
+- Checked: `EnumCodeTypesTest`, `EnumCodesTest`, `EnumKeyTypeTest` (a key with a code of each type, in Hibernate), `EnumKeyUpgradeTest` (the statements, run on H2); `elasticore-behavior` `EnumCodeTest` and `AnyDigitsTest`. Rows of 3.1.0-rc5
+  over JPA, of each kind above, were opened by the new code on H2 and PostgreSQL. Applications with each type of code, named by `@db`, `@json`, both, neither and another field, run on H2 over JPA and MyBatis, in Java
+  and Kotlin, on Spring Boot 3 and 4; over MongoDB they were compiled, and a decimal code was written to a document and read from it without a server.
+- Files: `EnumValues` (new), `EnumBaseRules`, `KotlinEnumRules`, `TypeScriptEnumRules`, `RulesGenRunner`, `JpaEntityBaseRules`, `ConvertedEnumTypeHandler`; DSL and migration guides.
+
+### Bug Fixes (3.0 code - `@column` on an enumeration field)
+
+#### An enumeration field is kept in the column `@column` names, everywhere
+- Why: over JPA `role: UserRole @column(ROLE_CD)` was kept in `role`, without a word. The name was left out of the entity, `orm.xml`, the DDL and
+  `schema.yml`; the semantic model said `ROLE_CD`, a column the table did not have, and an `@Index` on `ROLE_CD` could not be made. Over
+  MyBatis `@column` and `@col` were read, and `@db` was not. A field of a type the DSL does not have (`Map<String,Object>`,
+  `List<String>`) had the same.
+- Now `@column`, `@col` and `@db` name the column of every field kept in one column, own, of an `@abstract` parent or of an
+  `@embeddable`, what that one inherits and a value inside it included: `@Column(name = "ROLE_CD", nullable = false, length = 10)` where it was `@Column(nullable = false, length = 10)`. JPA and MyBatis,
+  Java and Kotlin, every architecture. The name is said once on the field (`NamedColumns`), and every reader asks the field.
+- An `@Index` may call such a column by its field, over MyBatis too, where the DDL had an index on a column that is not there:
+  `@Index(columnList="role")` is one on `role_cd`. A name another column of the table has stays that column's.
+- As before: under `@embedded(prefix)` the column is the prefix and the part's field name, whatever its `@column` says; a list of codes
+  (`List<UserRole>`) keeps its own table; a MongoDB document reads `@column` and `@col`, not `@db`.
+- **When upgrading**: a project with such a word on an enumeration field has its column renamed, `role` to `role_cd` - over MyBatis only one that
+  says `@db`. Rename it in the database before the new code runs, and in SQL you wrote yourself. With `ddl { migration = 'flyway' }` the next build writes
+  the rename as a migration, and the values, `NOT NULL` and indexes stay with it; `ddl-auto: update` would add an empty column beside the old one.
+  An `@Index` that says the old name goes on working. `elcoreMigrationCheck` lists the columns, for a project 2.x generated too. To keep the
+  column, take the word off the field or name the column there is, `@column(role)`. The migration guide has a section on it.
+- Where no migration renames them the build that changes the columns says so, once: `This build calls these columns otherwise -
+  [shop] Member.role: column role is now role_cd` - in a 3.0 project, in one that moves from 2.x, and where the migrations start with that
+  build. It compares with the `schema.yml` the last build wrote; a project without that file is not told. A build of
+  one domain (`-Pdomain`) says that domain's columns, and a client's build none: `schema.yml` keeps the old name of a column until its code is written.
+- A migration renames the column in the tables of the entities that have the field - a subclass's root table, an audit table and a list of values
+  among them. Another table that loses a `role` and gets a `role_cd` in the same change has two columns, as before.
+- A name may go from one enumeration to another: `role @column(rank)` beside `rank @column(rank_cd)`, or two that change places. The migration
+  renames the end of a chain first and goes over a third name for two that change places, so each field keeps its values; the lists for
+  a project without migrations say which goes first. After it a column called `rank` is the `role`'s, which the names do not tell: `schema-state.json`
+  says `"enumColumns": "named"`, where the DSL names such a column. A state without it has every enumeration by its field's name, and the
+  build that goes on from it makes all of them the DSL's, once. The state keeps it from then on, and a name is changed as any other field's: a new
+  column, the old one to review - and nothing at all where two fields change names with each other, which leaves the same columns.
+- Where a child of the same table (`@rollup`) keeps the old name, the column stays: the migration adds the new one and copies the values,
+  `UPDATE payment SET kind_cd = kind WHERE dtype IN ('CARD')`, in the audit table too.
+- A code of another length in the same build is a rename, and then a wider column, or a narrower one to review. Where the column held another kind
+  of value, or the `schema.yml` of the last build gives it to another field, it is not this one's: a new column, and the old one to review.
+- A class that says the old column itself, by an edit of yours, keeps it: the build that names the others says which stayed behind.
+- `elcoreDdl` run before the code is generated again refuses, as it does without the sources: the classes still have the old columns. `elcoreDdl
+  --squash` leaves the migration of the upgrade alone: commit it as it is.
+- The 2.x generator and `output = 'v2'` read no `@column` on an enumeration, as ever; the template now has one, so that the compatibility
+  checks hold it.
+- Checked: `NamedColumnsTest` compares the columns in the entity, `orm.xml`, the mapper XML, the DDL of the four databases, `schema.yml` and the semantic
+  model with the DSL, for every kind of field, over JPA and MyBatis, Java and Kotlin, layered and hexagonal. `DdlMigrationTest` runs the migrations
+  on H2 with a row in the table, a chain, two names that change places and two children of one table among them, renames in the tables of the field alone, and has the build say the columns once. `elasticore-behavior` `NamedColumnsTest` writes, reads, finds and sorts a pupil by its enumerations over HTTP and reads
+  the columns, in every combination.
+- Files: `NamedColumns` (new), `Field`, `MyBatisSql`, `RulesGenRunner`, `UpgradeNotes`, `UpgradeSection`; for the rename `ColumnRename` (new), `SchemaDiff`, `Schema`, `Table`, `Database`,
+  `DdlRun`, `MigrationSquash`; annotation, DSL, env and migration guides.
+
+#### What `@column` does not read is said
+- Why: the annotation guide showed `@col(unique=true)` and named `length`, `unique` and `nullable` as its parameters. No generator reads them: the column was not
+  unique, and nothing said so.
+- Now the 3.0 code says it as a DSL warning: `[shop] Member.login: @col(unique=true) is not read - the word gives the column's name only; write
+  @unique` - not where the field says the same by its own word. The guides (en, ko) show the name alone. What is generated does not change; a build
+  with `-Pstrict` stops on the warning.
+- Checked: `NamedColumnsTest.whatIsNotReadIsSaid`.
+
+#### `@jpa:Enumerated(STRING)` compiles
+- Why: the 3.0 entity imports what it uses one by one, and `EnumType` was not among it: `@jpa:Enumerated(EnumType.STRING)` did not compile, nor did the
+  `@jpa:Enumerated(STRING)` the DSL guide writes.
+- Now both are written `@Enumerated(EnumType.STRING)` with the import, in Java and Kotlin. No project that compiled changes.
+- Checked: `NamedColumnsTest.enumeratedIsImported`.
+- Files: `JpaEntityBaseRules`.
+
+### Bug Fixes (a key of an enumeration)
+
+#### `level: Level @id` compiles
+- What happened: the files that name a row by its key - the controller, the repository, and under ddd and hexagonal the use case, the ports and their
+  adapter - named the enumeration and did not import it: `cannot find symbol class Level`. Java and Kotlin, JPA, MyBatis and MongoDB. A composite key with an
+  enumeration in it too (JPA).
+- So did, over MyBatis and MongoDB, the files of another entity that name it: the repository of one that points at such a row (`grade: Grade @ManyToOne`), the adapter of its aggregate's root, the repository of a member.
+- Now each file that names it imports it. No other key changes a line.
+- JPA: the column of a key has the enumeration's code (`GLD` of `@db(code)`), as any other column of it. JPA applies no converter to an `@Id`: Hibernate 6 took the constant's number there, so an application on the project DDL did not start
+  (`wrong column type encountered in column [metal]; found [character varying], but expecting [tinyint]`), and with Hibernate 7 none did (`'AttributeConverter' not allowed on attribute ... annotated '@Id'`). The key says `@Type(EnumKeyType.class)` now, a class of the runtime library that applies the enumeration's own converter, in the entity
+  and in the key class of a composite key. An enumeration without `@db` is kept by its number, in the DDL as in Hibernate, as in any other column. With `mapping: xml` such a key keeps its annotations on the field, which the build says: `orm.xml` has no converter for an `<id>`. The generated architecture test (`archTest`) lets the domain name these.
+- What Hibernate asks of a key's type is each database's own, and `EnumKeyType` answers it: a constant in a query (`where t.urgency.grade = UrgencyLevel.HIGH`) as its code, and on PostgreSQL an array of codes, by which it loads several rows at once. A type without these
+  is well on H2, and the application does not start on PostgreSQL. A code that is a `decimal` or a `boolean` has a column of that type.
+- MyBatis: a key kept by its code (`@db(code)`) was written as the code and looked for as the constant's name, so no read, update or delete by it found the row, a search ended in a 500, and so did a write that named the row from another.
+  Every column with a handler of its own is bound by one method and read by one now: the key in each `WHERE`, `IN` and `<id>`, that of a joined row, of a member and of a reference. The same holds for a key of money or of a quantity.
+- MongoDB: the `_id` of such a row was the constant's name (`GOLD`), and every read, update, delete and search by the key asked for the code (`GLD`), so none found it: Spring Data applies the converter the field names to what a query asks, and not to an `_id` it writes. The key names no converter
+  now and is the constant's name in both directions, as it was already in a member's `_id` and in a reference to the row. Any other field of the enumeration has its code. The rows that are there stay as they are.
+  This differs from JPA and MyBatis, where the key's column has the code: Spring Data takes a converter for every field but the id.
+- The path takes the constant's name (`GET /api/shop/grade/HIGH`), as Spring MVC reads an enum, where the JSON has its code (`"H"`).
+- The TypeScript client of an entity whose key is an enumeration imports the enumeration (it named the type without importing it, so `tsc` stopped with "Cannot find name") and puts the name of the constant in the path, also where its value is the code.
+- Checked: `KeyKindsTest.anEnumKeyIsImported`, `anotherEntitysEnumKeyIsImported`; `anEnumKeyIsBoundAndReadAsItIsKept`, `anEnumKeyIsItsNameInADocument`; `AttributeValueConverterTest.anIdIsWrittenPastTheConverterAndAskedThroughIt`, with the mapping of Spring Data itself; `elasticore-behavior` `KindsTest.aKeyOfAnEnumeration`, `aMemberWithAKeyOfAnEnumeration`: such rows made, read,
+  changed, found by the key and by the reference and deleted on H2, JPA and MyBatis, Java and Kotlin, layered and hexagonal.
+- **When upgrading**, over JPA: a member of an aggregate and an entity with neither `@expose` nor `@service` did compile and run on Spring Boot 3, so a database can have rows with the constant's number as the key, `0` for `WOD`: in a
+  number column where Hibernate made the table or the DDL is of a domain with `mapping: xml`, as text otherwise. The new code finds none of them. Every column that holds such a key has it too: a reference, a list of values, a subclass's table, an
+  `@audited` table. Give them the codes before the new code runs. The statements are written for the project's databases and for both forms, and said in three places:
+  - `elcoreMigrationCheck` lists the columns and the SQL under "A key that is an enumeration", for a project 2.x generated too. It does not read a Kotlin project: there the build says it.
+  - The build that changes the class says the same, once: `A key that is an enumeration is kept by its code from this build on, and the rows made before have the constant's number - Topic.kind: remark.topic_kind, topic.kind`. It
+    tells by the classes that are there; a project that keeps none of them in its tree is not told.
+  - With `ddl { migration = 'flyway' }` the next migration has them among the changes to review, once: the two schemas are the same, so `schema-state.json` says `"enumKeys": "coded"` from then on. Where the state has a number column, the statements replace it, and the
+    type is not changed on its own, which would leave the number in a text. `elcoreDdl --squash` leaves that
+    migration alone.
+  - An enumeration in a key of several fields had the code in Java with annotations, so nothing is said of it, and the number in Kotlin and with `mapping: xml`: there it is listed like the others.
+  - On PostgreSQL, where a code is another constant's number (1, 2 and 3 are the usual ones), there is the form with a new column alone: that database looks at a key row by row, and refuses 0 as 1 while the row that had 1 still waits for its code
+    (`duplicate key value violates unique constraint`).
+  - Nothing to do: an enumeration without `@db`; an entity with a service, which did not compile; MyBatis and MongoDB.
+  - Checked with rows made by 3.0.261221 and 3.1.0-rc5: a member, an entity without a service, references, a list, a joined subclass, an `@audited` entity, a code that is a number, a key of two fields; tables made by Hibernate and by the
+    script, and by Hibernate with one start of the new code under `ddl-auto: update`, which makes the column a text and leaves the number in it; Java layered, ddd and hexagonal, Kotlin ddd, `mapping: xml`; Hibernate 6.4 and 6.6 on H2. After the statements the new application starts with `ddl-auto: validate`, reads every row and writes new ones.
+    `EnumKeyUpgradeTest` runs both forms and the migration on H2; the pet store's `EnumKeyRowsCheck` runs them twice on H2, and in CI's `dbTest` on PostgreSQL, Oracle and SQL Server: codes that are a text, an `int`, a `long`, a `decimal` and a `boolean`,
+    and those that are other constants' numbers. Rows 3.1.0-rc5 made with a `decimal` and a `boolean` code as the key, by Hibernate's tables and by the script's, were given their codes and read on H2.
+- Checked on Hibernate too: such keys, by a text and by a number, alone, in a composite key, behind a reference and behind a relation in a key, stored, found and queried against the project DDL with `ddl-auto: validate`, on Hibernate 6.4, 6.5, 6.6 and 7.2, Java and Kotlin, layered and ddd,
+  annotations and `mapping: xml`. `EnumKeyTypeTest`: a code of each type; several rows by their keys, in batches and by a constant in a query, on H2 as it is and with a dialect that loads by arrays as PostgreSQL's does. The pet store has two such entities (`Urgency`, by a
+  text, and `Step`, by a number) and one that refers to both: `EnumKeyCheck` makes, reads, finds and deletes them on H2 and in CI's `dbTest` on PostgreSQL, Oracle and SQL Server.
+- Files: `SourceCode.java`, `SpecFactory.java`, `JpaEntityBaseRules.java`, `JpaIdentityRules.java`, `KotlinIdentityFileRules.java`, `JpaSchemaReader.java`, `OrmMapping.java`, `MyBatisMapperRules.java`, `MyBatisQueries.java`, `MongoDocs.java`; `EnumKeyType.java` (the runtime libraries); for the rows
+  `EnumKeys.java`, `EnumKeyCodes.java` (new), `Column.java`, `Schema.java`, `SchemaDiff.java`, `DdlRun.java`, `MigrationSquash.java`, `EnumSpec.java`, `RulesGenRunner.java`, `UpgradeSection.java`; migration guide (en and ko).
+
+### Bug Fixes (ddd, hexagonal - an entity that extends one with rows of its own)
+
+#### `FerryBoat: @extend(Vessel)` compiles and starts where `Vessel` is a root
+- What happened: under ddd and hexagonal a root has a behavior class, and so has an entity that extends it. The child's `creation()` could not override the parent's (Java), or `settleOnLoad`, `settleOnPersist` and `creation` hid the parent's
+  (Kotlin), and the mapper wrote the parent's closed fields through a protected setter. So the guide's own example of `@rollup` (`Album: @extend(Item) @rollup`) did not compile there. JPA and MongoDB; a parent with `@editable` was not affected.
+- Now the child's creation writer extends its parent's, and the mapper writes the fields of both through it. What the parent keeps for itself, a request sets while the row is new, whichever class it is of.
+- JPA: `@jpa:Inheritance` on such a root is on the class with the table (`Vessel`), no longer on its mapped superclass (`VesselBase`).
+- `@jpa:DiscriminatorColumn` and `@jpa:DiscriminatorValue` go there with it, where the hierarchy says `@jpa:Inheritance` as well. Without it they stay on the mapped superclass, where no Hibernate reads them: the rows are told apart by the column `dtype` and the name `Vessel`,
+  and a project that runs keeps its rows. A DSL warning says so, and what to do for the names of the DSL: `@jpa:Inheritance(strategy = InheritanceType.SINGLE_TABLE)` beside them, after
+  `ALTER TABLE vessel RENAME COLUMN dtype TO kind; UPDATE vessel SET kind = 'P' WHERE kind = 'Vessel'`. `elcoreValidate -Pstrict` fails on the warning. A root that no entity of the model extends is not touched and nothing is said.
+- The project DDL has the column `@jpa:DiscriminatorColumn(name = "kind")` asks for also where no entity extends the root, and in a `JOINED` root, as Hibernate does. Layered too, where the application with the project DDL failed at
+  its first row: `Column "KIND" not found`.
+- MongoDB: what the child does before a row is saved or deleted, it does after its parent's. Before, a child with an `@invariant` of its own lost its parent's, an `@editable` one too.
+- When upgrading, `@jpa:Inheritance(strategy = InheritanceType.JOINED)` moves no row. Hibernate 6.5 and later (Spring Boot 3.3 and later, and 4) did not start with it on the mapped superclass (`Mapped superclass 'VesselBase' may not specify an
+  '@Inheritance' mapping strategy`). Hibernate 6.4 did, and had a table for each class already, as it has now. Only the project DDL was wrong: it had one table for all, with a `dtype` that is `NOT NULL` and that the application does not fill.
+- When upgrading, a project with `@jpa:DiscriminatorColumn` or `@jpa:DiscriminatorValue` **and** `@jpa:Inheritance` on one root changes its rows, if it runs on Hibernate 6.4 (Spring Boot 3.2), the only one it started with. The build prints the statements once, when the lines
+  move: a new column with the value of each class in it for `JOINED`, which had none, a rename for one table. With `ddl { migration }` the next migration adds the column empty: write the statements there in its place.
+- Otherwise a root that no entity extends does not change. `Vessel.java` is yours: the build puts the lines above the class, your edits stay. The code 2.x generates does not change.
+- Checked: `ExtendedRootTest`; 14 pairs of parent and child (with a DTO, without, `@editable`, `@rollup`, served or not) and 8 with lifecycles, invariants, members, events and defaults on either side, compiled in Java and Kotlin over JPA and MongoDB (Kotlin
+  over MongoDB with "Kotlin - entities over MongoDB and MyBatis", without which it does not compile them all), and started on H2 over JPA; `elasticore-behavior` `InheritanceTest`. The projects 3.0.261221 and 3.1.0-rc5 write, each run with Hibernate 6.4.10, 6.5.2, 6.6.15, 6.6.53 and 7.2.25 and their tables read; the files of an rc5 project, edited and
+  not, generated again; rows as rc5 leaves them changed with the two statements and read by the upgraded application (6.6.53, 7.2.25).
+- Files: `DddBehaviorRules.java`, `JpaEntityAnnotationRules.java`, `JpaSchemaReader.java`, `RulesGenRunner.java`, `AggregateLifecycle.java`, `SpecFactory.java`, `EntitySpec.java`; annotation guide `@extend` (en and ko).
+
+### Tests (the build)
+
+#### The log of a build has the message of a failed test
+- Why: it had the exception and its line, `AssertionError at ValueObjectTest.java:56`. What was expected and what came stood in the HTML report alone, on CI an artifact to download.
+- Now every module writes the message below the name of the test: the libraries, both plugins, the samples and the combinations of `elasticore-behavior`. A message of more than 71 lines is cut in the
+  middle, for a test that looks into a generated file gives the whole file; the report has all of it.
+- Checked: a test that fails with a short message, with a file of 900 lines and with a cause, in a module of each kind.
+- Files: `gradle/test-log.gradle` (new), `build.gradle`, `build.gradle` of the Gradle plugin.
+
+### Bug Fixes (fields - `@default` of a decimal in Kotlin and of a `biginteger`, a `boolean @primitive`)
+
+#### `decimal(5.2) @default(1.5)` compiles in Kotlin, `biginteger @default(9)` in both languages
+- What happened: Kotlin was given Java's `new BigDecimal("1.5")`. A `biginteger` was given the bare number, `BigInteger huge = 9;`. `0`, `1` and `10` of a decimal were right, as they are constants.
+- Now `BigDecimal("1.5")` and `java.math.BigInteger("9")`, with `new` in Java. A default that is no number (`java.math.BigInteger.ONE`) is written as it is.
+
+#### Java: an entity with a `boolean @primitive` field compiles
+- What happened: its DTO declares `private boolean active`, whose getter Lombok calls `isActive()`, and the mapper reads `getActive()`: `cannot find symbol`.
+- Now that DTO has both, `isActive()` and `getActive()`. The JSON is the same.
+- A field named `isActive`: the entity's DTO, which did not compile, has `getIsActive()` and `setIsActive()`, and its JSON says `isActive`, as without `@primitive`.
+- So has the DTO of a command's parameters (`SalesOrderShipCommand`), which the service reads.
+- When upgrading: a DTO of no entity compiled, and nothing in it changes: `isActive` stays Lombok's `isActive()` and `setActive()`, `active` in the JSON.
+- Checked: `FieldKindsTest.aDefaultThatIsAnObject`, `aPrimitiveBooleanIsRead`; `elasticore-behavior` `KindsTest.aFieldOfEveryType`.
+- Files: `DefaultValueLiteral.java`, `DtoBaseRules.java`.
+
+### Bug Fixes (generated DDL - a relation to a key of several columns)
+
+#### The foreign key has all the columns of the key
+- Why: `owner: Clerk @ManyToOne`, where `Clerk` has the key `area` and `no`, got `FOREIGN KEY (owner_area) REFERENCES clerk (area)`. H2, PostgreSQL, Oracle and SQL Server
+  take no key on a part of another, so the script stopped there.
+- Now it is one foreign key over all of them, `FOREIGN KEY (owner_area, owner_no) REFERENCES clerk (area, no)`; a value object embedded twice has one in each place, named by its
+  columns.
+- A value object's relation to such a key names each column as the class does, also where a part of the key is an enumeration or a relation: the override said `home_cell_null`, and the application did not start.
+- **When upgrading:** the next migration adds the right key. It drops no old one: a database has none, for each refuses a key that points at a part of another. A relation to a key of
+  one column is what it was.
+- Checked: `ValueObjectColumnsTest`; the script run on H2 and rows stored through it; the migration of a 3.0.261221 project.
+- Files: `JpaSchemaReader`
+
+### Bug Fixes (generated code)
+
+#### A key or a version marked `@primitive` is given by the store
+- Why: the mark is of the DTO, whose key is 0 where a request has none. The create left that 0 in the row: MongoDB and MyBatis
+  stored a row under the key 0, and JPA refused it.
+- Now: a create draws the key and starts the version as it does without the mark - JPA, MyBatis and MongoDB, layered, ddd and
+  hexagonal, Java and Kotlin, and for the members of an aggregate.
+- Checked: `PrimitiveKeyTest` (12 combinations), red before; the behaviour applications.
+
+#### A search with `@fetchjoin` over a long text, a JSON or a binary column
+- Why: it asks for its rows with `SELECT DISTINCT`, and Oracle does not compare a CLOB (ORA-00932), PostgreSQL a `json`.
+- Now: without `DISTINCT` where the entity, or what is fetched with it, has such a column. Each row still comes once.
+- When upgrading: a condition of your own that joins a list, on such an entity, is written with `exists`.
+- Checked: `FetchJoinTest`, red before.
+
+#### Shapes that did not compile, or did not answer
+- Kotlin ddd and hexagonal: a field two rules close has one setter (issue 604).
+- A relation marked `@behavior @objectref` is left alone by the mapper (issue 605).
+- A value object all of whose parts are `@writeonly` is answered as `{}`; it was a 500 (issue 606).
+  In the GraphQL schema the type of the answer is without it, and the input has it; it stopped `elcoreGraphQl`.
+  Checked: `GraphQlSchemaWriterTest`, red before, and the behaviour applications.
+- A field inherited from an entity of another domain, whose type both domains declare, is said (issue 607).
+- A contract test sends the code of an enumeration of another domain, not the name of its constant (issue 608).
+
+#### Requests
+- A GraphQL update may send a part of the row, as over REST. The keys and what a create needs stay required there.
+- A command that stores the key of a reference (`assign(agentId)`) checks that the row is there, as a create does.
+- `sortCode` without a sign sorts ascending: `name` is `name+`.
+- An update or a delete that names no row is answered with 400 and the name of the key.
+- The build says of an entity with commands and no version that two of them at once are not told apart.
+- The outbox relay says that its order holds within a batch, and in one instance.
+- Checked: `LostWithoutAWordTest`, `WriteAnswerTest`, red before.
+
+### Bug Fixes (names - a field called as the generated code calls something of its own)
+
+#### A field may be called `q`, `root`, `org` or `pageSize`
+- Why: a search DTO field called `q`, `r`, `c`, `sp` or `searchDTO` did not compile (`variable q is already defined`), nor one called `root`, `query` or `join` beside a searched list, nor a field called `p` in
+  the Q class. A field with the first word of a package - `org`, `com`, `io`, `java` - hid the package: `java.util.Arrays` in the Java search DTO, and in Kotlin the Q object, a value object's `hashCode`
+  and the checks of an entity. Over MyBatis a finder with a parameter called `or`, `and`, `not` or `gt` for a list or a LIKE ended in a `BuilderException`: OGNL reads it as an operator.
+- Now the generated name steps aside: the value searched for is `q_`, the member of the Q type `p_`, and in a MyBatis statement `_parameter['or']`. A file whose field hides a package imports what it named by
+  that package. A model without such names generates what it did.
+- A field an entity has and a search request has too - `pageSize`, `pageNumber`, `sortCode`, `sortColumn`, `sortAscending`, `sort`, `maxPageSize`, `pageable` - gave a search DTO that did not compile. It is now left
+  out of the search `@expose` derives, with a warning; written with a `@search`, it stops the build. Another name searches it: `sheetSize: int @ref(pageSize) @search(eq)`.
+
+#### Kotlin, layered JPA: `@cascade` on a list compiles
+- Why: `lines: List<Line> @OneToMany(mappedBy="order") @cascade` was `cascade = [CascadeType.ALL, orphanRemoval = true]`.
+- Now `cascade = [CascadeType.ALL], orphanRemoval = true`.
+- Checked: `GeneratedNamesTest`, `HiddenPackagesTest`; about 175 names - every one the generated code uses for a variable, a parameter or a member, and the first words of packages - as fields of an entity, a value object, a
+  member, a relation, a command, an event and a factory, compiled over JPA, MyBatis and MongoDB, Java and Kotlin, layered and hexagonal; `elasticore-behavior` `ValueObjectPartsTest` searches by seventeen of them in
+  every combination.
+- Files: `MapperSpecRules`, `QBaseRules`, `KotlinQRules`, `RuleText`, `HiddenPackages` (new), `SourceCode`, `MyBatisQueries`, `SpecFactory`,
+  `JpaEntityBaseRules`
+
+### Improvements (GraphQL)
+
+#### A field no request sets is in no input type
+- Why: a `@view(read)` field stood in the GraphQL input types beside those a mutation stores. What was sent in it was not stored, and nothing said so; a `@readonly` field was left out already.
+- Now the input types leave it out, a member's and a value object's DTO included. An input whose fields are all of that kind keeps them, for GraphQL asks for one at least.
+- **When upgrading:** a mutation that names such a field is refused by the schema. Take it out of the query, and out of a row that is read and sent back (migration guide, 3.0 -> 3.1).
+- Checked: `GraphQlSchemaWriterTest`; the schema of every mark in every place, layered and hexagonal, JPA and MyBatis.
+- Files: `GraphQlSchemaWriter`, `RequestView`; annotation guide, migration guide
+
+### Features (v3 gRPC port - server streaming)
+
+#### A `return:` written `stream X` generates a server-streaming rpc, its stubs and its .proto line
+- Why: one unary gRPC message carries up to the default 4 MB, so a file cannot go back in a single
+  call. A `.proto` says that with `returns (stream X)`, and the DSL had no way to declare it: ports
+  were unary only, and the generated `.proto` never wrote `stream`. A project that needed it wrote
+  the `.proto` by hand, outside the model (issue 462).
+- Before: `return: stream FileChunk` was taken as a type name of its own - the `.proto` wrote
+  `returns (stream FileChunk)` as the output message's name and collected a message that does not
+  exist, and the stubs named `stream FileChunk` as a Java type.
+- After: the `stream` is read off the return type and kept on the rpc.
+  - `.proto`: `rpc fetch (FileFetchReq) returns (stream FileChunk);`
+  - client: an `Iterator`, one message read at a time, in Java and in Kotlin. For a plain `dto:`
+    return each `next()` converts the message with `Mapper.of`, as a unary call does (issue 462,
+    2026-12-09); a type marked `proto` returns the stub's own `Iterator<FileChunk>`.
+  - server stub: the signature is unchanged (`StreamObserver<FileChunk>` already takes many
+    messages); the example body says to call `onNext` for each message before `onCompleted`.
+  - The message collected is `FileChunk` itself: the `stream` is on the rpc, not on the type.
+- The conversion is per message, as it is read: nothing is gathered first. A caller that wants no
+  copy per message marks the type `proto` and reads the message itself.
+- `stream` on a method of a port that is not a `proto` port is a warning, not a failure: the method
+  still generates, returning the type without `stream` (`FileChunk download(...)`), which compiles.
+- Client streaming and bidirectional streaming are not read - they change the input side as well.
+  The 2.x generator (`output = 'v2'`) is unchanged, and a port without `stream` generates exactly
+  what it did.
+- Checked: `ProtoArtifactTest.serverStreamingRpc_returnsStreamOfItsOutputMessage` for the `.proto`
+  line and the collected message; `GrpcStubTest.javaProvider_ofAStreamingRpcSendsEachMessage`,
+  `javaClient_ofAStreamingRpcReturnsAnIterator`, `kotlinClient_ofAStreamingRpcReturnsAnIterator`,
+  `javaClient_ofAStreamingRpcConvertsEachMessageToTheDto` and
+  `kotlinClient_ofAStreamingRpcConvertsEachMessageToTheDto` for the stubs in both languages;
+  `GrpcServerStreamingTest` from the model through the generator, a plain and a `proto` return and
+  the generated interface of an HTTP port. The shape was confirmed against a hand-written `.proto` serving
+  10 MB as 160 x 64 KB chunks over Armeria 1.32 / grpc-java 1.72, reassembled byte for byte.
+- Files: `ProtoServiceSpec`, `SpecFactory`, `ProtoBaseRules`, `GrpcStubRules`, `ProtoArtifactTest`,
+  `GrpcStubTest`, `elasticore-dsl-port-guide.md` (and `ko/`).
+
+### Bug Fixes (gRPC port - server streaming)
+
+#### `return: stream FileChunk` on a proto port says nothing
+- What happened: every streaming method of a proto port printed a DSL warning, `[elcore3] FileServeGrpcService.fetch returns stream FileChunk, and
+  FileServeGrpcService is no proto port: stream is only read on a proto port.` The port guide's own example did. The code was right. Since server streaming
+  itself (3.1.0-rc6).
+- Now only a port of another protocol says it.
+- Checked: `GrpcServerStreamingTest`: silent on a proto port, said on an HTTP port beside it.
+- Files: `SpecFactory.java`.
+
+### Documentation (v3 gRPC port - what the deadline of a stream counts)
+
+#### `grpc.<service>.deadline-ms` counts for the whole stream, and the generated client is run against a server
+- Why (issue 462): a server-streaming rpc is one call, and its deadline is the call's. A file that takes longer than the deadline is cut with
+  `DEADLINE_EXCEEDED` although messages still come. The port guide did not say so, and no test ran the generated streaming client.
+- Now the port guide (en and ko) says it: `0` for a large file, or the time the whole transfer may take, and a port of its own for the stream when
+  other calls need a short deadline. It also says to read the `Iterator` to its end. What is generated does not change.
+- Checked: `GrpcClientStreamingTest` compiles the generated client and reads from a server in the same JVM: 10 MB in 160 messages, as the message
+  and as the `dto:` class, and a stream cut at its deadline while messages still come.
+- Files: `elasticore-dsl-port-guide.md` (and `ko/`), `GrpcClientStreamingTest`.
+
+### Bug Fixes (a hidden row whose key is a relation)
+
+#### An update keeps the key of a hidden row whose key is a relation, or holds one
+- Why: `Card` has a row filter (`@jpa:SQLRestriction(...)`) and is keyed by `seat: Seat @id @OneToOne`. A row that names a hidden card reads it with itself, as `null`, and keeps no key beside it: such a field
+  is there for a key of plain values only. In layered an update then wrote `NULL` over the key of an optional reference in a value object, and a required one answered 404.
+- Now such a reference is written `fetch = FetchType.LAZY`: the row is read, found and written, and the key stays. The build says so once, with the file and the line; `@fetch(LAZY)` in the DSL says the same
+  and ends the note. `@fetchjoin` on it is not done, since it reads the row at once.
+- Where: JPA, where all three hold: the entity it refers to has a row filter, its key is a relation or holds one, and the reference is eager. No other reference changes. In ddd and hexagonal
+  the key of such an entity holds the id of the other aggregate (`seatId`), a plain value that is kept beside the reference as before.
+- **When upgrading:** outside a transaction such a reference is a proxy. No application made by the DDL of 3.1.0-rc5 or before has one: that DDL leaves the column out. One with tables of its own gets the note.
+- Checked: `HiddenReferenceTest`; `elasticore-behavior` `HiddenRelationKeysTest` over HTTP on H2, Java, layered and hexagonal.
+- Files: `IdReferences`, `RulesGenRunner`, `SpecFactory`, `JpaEntityBaseRules`; environment guide
+
+### Bug Fixes (`@Index` beside an enumeration's `@column`)
+
+#### An index is on the column it names
+- Why: an `@Index` that names an enumeration by its field or by the column it had until 3.1 is on the column of `@column` now, unless another field has that name for its column. That was
+  asked of `grade_code` alone: with `level: string(24) @column(gradeCode)` and `gradeCode: Role @column(level)`, `@Index(columnList="gradeCode")` was on `level`, the
+  enumeration's column, and `columnList="grade_code"` on the other. Now both are on `grade_code`.
+- Also: `sideCode: Role @column(SIDECODE)` with `@Index(columnList="sideCode")` was an index on `side_code`, which is no column. It is on `sidecode`.
+- Checked: `NamedColumnsTest.theOldNameSpelledAsAProperty`, over JPA and MyBatis.
+- Files: `NamedColumns`.
+
+### Bug Fixes (3.0 code - fields an entity takes over from an `@abstract` class)
+
+#### A field of an `@abstract` class does for the entity that extends it what a field of its own does
+- Why: many rules asked for the fields the entity declares itself (`EntitySpec.fields()`), and an entity with `@extend(Base)` got less than one
+  that writes the same line itself, mostly without a word:
+  - a relation of `Base` (`buyer: Buyer @ManyToOne`, `@OneToOne`, a list) was not in the DTO, the search DTO or the client. A create that
+    sent it answered 200, and the column stayed `NULL` - in every store, architecture and language;
+  - with `@editable` on fields of `Base` only, a root under `ddd` and `hexagonal` had no `PUT` (405);
+  - `states:` over a field of `Base` was left out (with a DSL warning), `@stamp`, `@snapshot` and `@compute` of `Base` were not filled in;
+  - `@signin` did not find its `@login` and `@password`, `@fetchjoin` fetched nothing, and the messages of a lifecycle or a bound
+    said the field's name in place of its label;
+  - the Apache Ossie export filtered the rows of a single table by `dtype`, where a `@discriminator` of `Base` names the column.
+- After: the two are generated alike. A relation of `Base` is in the DTO, stored, answered, searched and sorted by; members of a list that `Base`
+  declares belong to the root that extends it. Each entity is checked and named by itself (`reference.Sale.buyer`, not `reference.Base.buyer`).
+- A value object (`@embeddable @dto`) that extends `Base` goes by the same rule: a reference of `Base` is in its DTO, and the row it names is stored in each
+  place the value is held. With `@dto` in Java under `ddd` and `hexagonal`, where the value is made whole from its DTO, the build refuses one of `Base` as it
+  refuses the value's own, and says what to write: the reference on the entity that holds the value, or (not over MyBatis) no `@dto` on the value, which the
+  DTOs carry itself then. In Java under `ddd` and `hexagonal` such a model compiled on neither 3.0.261221 nor 3.1.0-rc5. In Kotlin it
+  ran on both and builds here: an update that leaves the value alone and a read of a row with a stored reference answered 500 there and answer 200 now.
+- Over MyBatis a value object has no column for a reference, a collection, another value or a `java.time.Period`. One of `Base` was dropped without a word in 3.1.0-rc5: the model
+  goes on building, it is not stored, and a DSL warning says so and what to write. Required (`!`), it is asked of no request, or a row could not be sent back as it was read; so where the class above is a value object itself, whose field stopped every create in 3.1.0-rc5 too. The value's own is refused, as before.
+- Under `ddd` and `hexagonal` a relation of `Base` to another root is held by its identity (`buyerId`, the relation beside it to read), as one of the
+  entity's own is, once every entity that extends `Base` would hold it that way. The column stays. `setBuyer(buyer)` stays too, for code of the
+  application, and sets `buyerId`: it is deprecated and goes after 3.1. A buyer that is new when it is set has its key stored
+  whether it is saved before the sale or after it, as before; one that is never saved is refused by Hibernate, as before.
+- Kept so: `EntitySpec.fields()` is `ownFields()` now, beside `rowFields()` (with those of the `@abstract` classes above) and `allFields()`; the old name stays for a
+  project's own rule sets. `OwnFieldsTest` has the list of the places that ask for the own ones, each with its reason, and fails for a new one.
+- One thing goes on differing, so that no request that works is refused: a root under `ddd` and `hexagonal` with an `@editable` field of its own takes the
+  fields of `Base` that say nothing in a `PUT`, as in every release, where one it declares without the word is refused (422). The build names them:
+  `[Shop] Sale: PUT sets note, rank of the @abstract class above, which say no @editable - ... Write @editable on each there to keep it, or @readonly to
+  close it`. What a word closes (`@readonly`, `@behavior`, `@jsonignore`, a state, `@snapshot`, `@compute`) is closed for both.
+- **What a client notices**: answers of such entities have the relations of the class above (`buyer`, `buyerId`); a create and an update store the reference
+  they send, and a key that names no row is refused as one of a declared relation is (404 `reference.Sale.buyer` under `ddd` and
+  `hexagonal`, 409 `referenced` in layered; the property was dropped and the answer was 200). A required relation of `Base` that is left out answers 400 `invalid` with its `fieldErrors`; before, such a row could not be stored at all.
+  A search narrows by `buyerId`, which it ignored, and sorts by the
+  fields of `Base`; a root whose only `@editable` fields are `Base`'s has a `PUT`.
+- **When upgrading**: the DTOs of such entities gain the relations of the class above, each with its key (`buyerBuyerId` in layered, `buyerId` under `ddd` and
+  `hexagonal`): a client that sends the key is heard now, and a required one must be sent, where before no such row could be made through the API at all. In
+  layered the DTO of an entity gains the relations of an entity above it too (`Engine.maker` in `Diesel @extend(Engine)`), as `ddd` and `hexagonal` had them.
+  A sign-in or a lifecycle that was left out is generated. Where its
+  commands are written they alone move the state - a client that set it with `PUT` sends the command (`POST /sale/1/close`); a root that has none (`@editable` on its `meta:` under `ddd` and `hexagonal`) goes on taking the state in a
+  `PUT`, and the build says so. No model that built is refused. Migration guide, "Fields an entity takes over from an @abstract class".
+- New DSL warnings, on which a `-Pstrict` build that passed stops: the fields a `PUT` sets (above), a reference of `Base` in a value object over MyBatis, and in layered an `@abstract` class with `@snapshot` or `@compute`, which only
+  `ddd` and `hexagonal` work out - said of an entity's own fields before.
+- The DSL warning on a native query that answers two columns of one name counts the columns of `Base` too: with one of those twice the build said nothing, and
+  the call failed (`NonUniqueDiscoveredSqlAliasException`).
+- What stays: the 2.x-compatible output and 2.x itself; a key over MyBatis and MongoDB, which is the entity's own (a DSL warning says so); a value object
+  and a row of `Base`, which a search DTO over JPA goes on comparing as a whole, beside the row's key; an `@abstract(entity)` root, which has an API of
+  its own; the column, under `referenceColumn: short` and `field` too. Where a DTO of the project's own names the key (`buyerBuyerId: long
+  @ref(buyer.buyerId)`), the one way there was, the relation stays an object and that line goes on working.
+- Checked: `DeclaredBesideInheritedTest` generates one entity for each word a field can have, once with the field its own and once from an
+  `@abstract` class, over JPA, MyBatis and MongoDB, layered and hexagonal, Java and Kotlin, and the client: all but the class files are the same.
+  `elasticore-behavior` `InheritedFieldsTest` sends both the same requests in every combination and compares the answers and the stored rows. Code
+  that calls `setBuyer`, a JPQL query, a `Specification` and a lazy read over `buyer` were run on 3.1.0-rc5 and on this: the same results.
+- Files: `InheritedRelations` and `ReadByGetter` (new; a project with its own copy of the runtime, `runtimePackages`, copies the second), `IdReferences`, `SpecFactory`, `EntitySpec`, `RulesGenRunner`, the `ddd`, access, state and MongoDB rules; annotation
+  and migration guides (en, ko); tests `DeclaredBesideInheritedTest`, `InheritedReferenceTest`, `OwnFieldsTest`, `InheritedFieldsTest`.
+
+### Bug Fixes (runtime - Jackson in the web layer and in the export)
+
+#### Every Jackson converter of the web layer has the runtime's module
+- Why: an application answers in more than JSON - XML, YAML, CBOR and Smile where Jackson has the library - and may bring converters,
+  mappers or a whole `@EnableWebMvc` of its own. What the runtime adds to an answer is one rule for all of them.
+- Now the runtime goes over the converters Spring MVC ended up with, whoever configured them, and each Jackson mapper among them has the
+  module, on Jackson 2 and on Jackson 3. No converter is taken away or changes its place. A mapper bean of the application's own stays as it
+  is: its converter, and the export, write with a copy.
+- So an answer says the same in each format, and a request is read alike: a view, a date, an amount of money, an enumeration's code. XML
+  has its own form for a list, an element inside an element of the same name.
+- When upgrading: nothing to do. Generated code does not change.
+- Checked: `ConverterModulesTest` (Spring Boot 3) and `ConverterModulesOnBoot4Test` compare the answer in five formats, with Spring's converters and with
+  an application's. `FormatsTest` does so over JPA and MyBatis in Java and Kotlin, layered and hexagonal, and sends a YAML and an XML answer back as an
+  update. A generated application answers one entity alike in JSON, XML, YAML, CBOR and Smile on Spring Boot 3.5.16 and 4.0.10.
+- Files: `ConverterModules`, `MaskJackson2`, `MaskJackson` (both), `ElastiCoreMaskAutoConfiguration`, `JsonRows` (both); the env guide;
+  tests `ConverterModulesTest`, `ConverterModulesOnBoot4Test`, `JsonRowsTest`, `FormatsTest`.
+
+#### An export works beside a `JsonMapper` bean of the application's own on Spring Boot 4
+- Why: `POST .../export` took the application's bean of type `ObjectMapper`. With a `JsonMapper` bean of the application's own, Spring Boot's
+  mappers for XML and CBOR are beans of that type too, and every export failed: `NoUniqueBeanDefinitionException: ... expected single
+  matching bean but found 3: jsonMapper,xmlMapper,cborMapper`.
+- Now it takes the `JsonMapper`. Without such a bean nothing changes; on Spring Boot 3 there is one `ObjectMapper` and it worked.
+- When upgrading: nothing to do.
+- Checked: `JsonRowsOnBoot4Test` fails with that exception without the change.
+- Files: `JsonRows` (Spring Boot 4); test `JsonRowsOnBoot4Test`.
+
+### Bug Fixes (a key written through `@joinBy`)
+
+#### A key written through `@joinBy` is checked as a reference is
+- Why: with `card: Card @ManyToOne @joinBy(cardNo)` and `cardNo: long` a request writes `cardNo`. The reference `card: Card @ManyToOne` alone is looked up before a save, and a row that is not there
+  is a 404. The same row named by `cardNo` was not looked up: the key was stored, or the foreign key answered 409.
+- Now it is a 404 as well, code `reference.Loan.card`, `Card 99 does not exist`, on create and update, for a required and an optional reference, one an `@abstract` parent has, and one in a value
+  object or in a list of them (`reference.Visit.place.keeper`; in layered `reference.Place.keeper`). The key a row has already may be sent again.
+- Where: ddd and hexagonal, JPA and MyBatis; layered over JPA where `Card` has a row filter (`@jpa:SQLRestriction(...)`). In layered an entity without one is as its plain reference is: the foreign
+  key answers 409. The same check lets a reference in a value object keep the row it is stored with, where a filter hides that row by now.
+- Not looked up: an optional reference by the entity's own key (`person: Person @OneToOne @joinBy(personId)` with `personId: long @id`), whose row may come later; a field that is not of the type
+  of the key; MongoDB, where the field is a value of the document.
+- **When upgrading:** a client that waits for the 409 gets a 404 (migration guide, 3.0 -> 3.1).
+- How: ddd and hexagonal ask in `requireReferences` (`ReferencedRows.requireKey`), layered in the mapper (`HiddenRows.existing`), by the lookup of the plain reference.
+- Checked: `HiddenReferenceTest`, `ReferencedRowsTest`, `HiddenRowsTest`, `HiddenKeysTest`; `elasticore-behavior` `HiddenRowsTest` in Java; created and updated over HTTP on H2 in Java, layered, ddd and
+  hexagonal over JPA, hexagonal over MyBatis.
+- Files: `IdReferences`, `ValueReference`, `ValueReferences`, `SpecFactory`, `DddReferenceRules`, `HiddenReference`, `MapperBaseRules`; runtime `ReferencedRows`, `HiddenRows`, `HiddenKeys`; annotation, rule and
+  migration guide
+
+### Bug Fixes (v3 - a joined row, a row of another domain, an update by condition)
+
+#### ddd, hexagonal: a new row sent for a relation joined on a field is not stored on its own
+- Why: with `cardId: long` and `card: Card @OneToOne @cascade(ALL) @joinBy(cardId)` no request writes `cardId`, which the build says. The card a request
+  sent was stored all the same, with nothing pointing at it, and each update stored one more. JPA, Java and Kotlin.
+- Now the card is written where the guest points at one already (your own code set `cardId`), and a new one is not stored. The warning says so. Without
+  `@joinBy` the row is written with its root, as before.
+- When upgrading: rows of such a relation that nothing points at may be in the table. No migration removes them.
+- Files: `DddMapperRules`, `MembersByKey`
+
+#### A relation to an entity of another domain compiles where nothing writes that entity's repository
+- Why: `place: Place @OneToOne @cascade(ALL)` to a `Place` of another domain without `@service`, `@expose` or `@repository` put a `PlaceRepository` into
+  the domain's `RepositoryHelper`, and there was none: the project did not compile. JPA, Java and Kotlin, every architecture.
+- Now the helper names the repositories that are written, as it does for the domain's own entities. 2.x's code, which writes one for each entity, is as before.
+- Files: `RepositoryHelperBaseRules`, `SpecFactory`, `DomainSpec`
+
+#### `updateBySpecification` keeps what `update` keeps, with `@forceupdate` too
+- `updateBySpecification` and `update` treat a field with both `@access(admin)` and `@forceupdate` alike now. Every store, Java and Kotlin. The code of
+  an entity without such a field is what it was.
+- Files: `ServiceAccessRules`
+
+- Tests: `JoinedMemberTest`. Three models were generated, compiled and called over HTTP on H2 before and after: JPA (layered, ddd, hexagonal; Java and Kotlin)
+  and MyBatis (layered, hexagonal; Java).
+
+### Bug Fixes (3.0 code - an update by a search over JPA)
+
+#### An update by a search that asks for nothing is refused over JPA too
+- What happened: `updateBySpecification(dto, searchDTO)` of a CoreService promises "at least one condition so a whole table can never be
+  updated by accident". Over JPA it did not keep it: the mapper's `toSpec(searchDTO)` starts from a condition that is always true, so a search
+  DTO with no value in it had one, and the DTO was written over every row. In the 3.0 code since its first release, Java and Kotlin, every
+  architecture. MyBatis and MongoDB refused such a search. No generated endpoint calls the method: only code of the application does.
+- Now the request's conditions are counted from none, so that search is refused before a row is read:
+  `IllegalArgumentException: Update condition is missing. Full table update is not allowed.` For an entity with `@deleted`, that a row is not
+  deleted - which every search asks - does not count as one either.
+- To update every row on purpose, give the condition yourself: `updateBySpecification(dto, (r, q, cb) -> cb.conjunction())`, in Kotlin
+  `updateBySpecification(dto, Specification { _, _, cb -> cb.conjunction() })`.
+- **On regeneration** that method of each CoreService over JPA changes. A search that asks for something updates the rows it did. The code 2.x
+  generates (`output = 'v2'`) does not change: its method still takes such a search for every row.
+- Checked: `elasticore-behavior` `OverriddenServiceTest`, with and without a condition of the application's own and with `@deleted`: refused
+  and no row changed, on H2 in JPA and MyBatis, Java and Kotlin, layered and hexagonal, and in CI on MongoDB; over JPA it fails without the
+  change.
+  `elasticore-template-ddd` `CatalogApiTest`: refused, and every row updated with `cb.conjunction()`. `ServiceHooksTest`: the generated
+  method, Java and Kotlin, layered, ddd and hexagonal.
+- Files: `v3/service.tmpl`, `kt/service.tmpl`, `JpaServiceFileRules`; migration guide (en and ko).
+
+### Bug Fixes (elasticore-base - the class path of an application)
+
+#### An application with a native query starts on Spring Boot 3.4 and later: `elasticore-base` brings no JSqlParser any more
+- Why: `elasticore-base` depended on `com.github.jsqlparser:jsqlparser:4.0`, and both runtime libraries bring `elasticore-base`. Spring
+  Data JPA reads every native query with the JSqlParser it finds on the class path, and each of its releases needs a version of its
+  own. With 4.0 an application with a native query - `nativeQuery: true` in `repository:`, or an `@Query(nativeQuery = true)` the
+  developer wrote - did not start on Spring Boot 3.4, 3.5 and 4.0 (`NoSuchFieldError: allowComplexParsing`) or 4.1
+  (`NoSuchMethodError`), and on 3.3 the query failed when it was called (`NoClassDefFoundError`). No single version suits them all.
+- Now the jar of `elasticore-base` holds the parser's classes under a package of its own, `io.elasticore.shaded.jsqlparser`, and
+  neither its POM nor its Gradle metadata names JSqlParser. It is the same parser, so what is read from the DSL's SQL is the same.
+  This holds however a project gets the generator: the Gradle and Maven plugins, `implementation`, `annotationProcessor`, a `JavaExec`
+  of its own, or `DslLoader` in the application.
+- A JSqlParser the application adds itself, for Spring Data, MyBatis-Plus or its own code, is the only one it sees, in the version it says.
+- The parser is used under the Apache License 2.0: `META-INF/LICENSE` and `META-INF/NOTICE` are in the jar. The SBOMs of `elasticore-base`,
+  the two runtime libraries and the Maven plugin still list it, below `elasticore-base`. A release has as many files as before.
+- When upgrading: an `exclude` of JSqlParser added for this can go. A page of a native `@Query` of the
+  developer's with `WITH`, `UNION`, `SELECT DISTINCT s.*`, a subquery in its `FROM` or an `ORDER BY` inside a subquery needs a `countQuery`, or a
+  JSqlParser the project adds (migration guide, "Smaller changes"); with 4.0 only the page of a `UNION` on Spring Boot 3.2 worked, every
+  other page of a native query failed. Generated code does not change.
+- Checked: from a repository folder, as a user gets it, an application with a native query of the DSL and one of its own starts and
+  answers on Spring Boot 3.2.12, 3.3.2, 3.4.13, 3.5.16 (3.0 and 2.x code), 4.0.10 and 4.1.2 with Gradle, and on 3.5.16 and 4.0.10 with Maven; with
+  3.1.0-rc5 those from 3.4.13 on do not start. `NativeQueryTest` runs such a query over JPA and MyBatis in Java and Kotlin, layered and hexagonal, and
+  fails in JPA with the 4.0 back on the class path; the behaviour tests had no native query before. `PublishedGeneratorTest`
+  opens the jar and the POM as they are published.
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `elasticore-base/build.gradle` (`bundleParser`), `gradle/publishing.gradle` (the configuration `bundled`), `gradle/quality.gradle`,
+  `NOTICE`, `SqlQueryInfo`, `PortModelLoader`, `RepositoryModelLoader`; the migration guide, `RELEASING.md`, `CONTRIBUTING.md`; tests
+  `NativeQueryTest`, `PublishedGeneratorTest`.
+
+### Bug Fixes (an entity without @dto - the key in the DTO declared for it)
+
+#### The project compiles where the DTO declares the key again
+- What happened: with `SaleDTO: dto @template(Sale)` and a line of its own for the key, `saleId: long` or `saleId: long @ref(saleId)`, no `SaleKeyDTO` was written, and the service and the controller, which take
+  it, did not compile. Only `saleId: long @id` was read as the key; so in 3.1.0-rc5.
+- Now the key DTO is written where the entity has a key, whatever its DTO says of it.
+- A DTO without the key - `saleId: --`, or the key under another name alone (`no: long @ref(saleId)`) - did not compile either: a create and an update read the key from it. The build stops, with the file and the
+  line, and says what to declare. An entity whose service writes nothing (`@readonly`) needs no key in its DTO.
+- Checked: `KeyDtoImportsTest`; create, update, read and delete over HTTP on H2.
+- Files: `RulesGenRunner.java`.
+
+### Bug Fixes (the 3.0 code: Java, Kotlin, the TypeScript client; every architecture and database)
+
+#### An entity's key DTO is written once, from the entity
+- Why: `BadgeKeyDTO` was written once for each DTO with `@template(Badge)`, with what that DTO says of itself: its `@jsonview`, its
+  `@implements`, its own label of the key. The last one was left. Where two of them differ, `elcoreValidate` right after a build ended with 1:
+  `stale: .../BadgeKeyDTO.java`.
+- Now it is written once, from the entity, as the entity's own `BadgeDTO` has the key. An entity whose DTOs all leave the key out has none, as
+  before.
+- **When upgrading:** a key DTO changes where another DTO of the entity gave it an annotation or an interface. The code 2.x generates
+  (`output = 'v2'`) is as it was.
+- Checked: `ValidateTest.aBuildWithSeveralDtosOfOneEntityIsUpToDate` builds and validates layered, ddd and hexagonal, JPA, MyBatis and MongoDB,
+  Java, Kotlin and TypeScript, and expects no file to be written twice.
+- Files: `RulesGenRunner`, `SpecFactory`.
+
+### Bug Fixes (keys - an entity without one, and an inherited `@sequence` over MyBatis)
+
+#### An entity with `@expose` or `@service` and no key at all is said to be served by nothing
+- What happened: the 3.0 code writes a repository, a service and a controller by the entity's key. One without a key, its own or an inherited one, got its class and its DTOs and nothing else, and the build did not
+  say a word. JPA, MyBatis and MongoDB.
+- Now it is a DSL warning: `[Shop] Memo: @service gives it no repository, service or controller: it has no key (@id)`. What is generated does not change.
+- When upgrading: `elcoreValidate -Pstrict` fails on a DSL warning, and so on this one. Declare the key, or take `@expose` off.
+
+#### MyBatis: a key inherited from an `@abstract` parent may be a `@sequence`
+- What happened: `Car @extend(Vehicle)` with `id: long @id @sequence` in the `@abstract` `Vehicle` stopped the build, and with a wrong reason: `mode: mybatis does not write id: a generated value that is not the key (@sequence)`.
+- Now it builds as with any other inherited key, with the warning that nothing serves it over MyBatis.
+- Checked: `KeyKindsTest.anEntityWithoutAKeyIsSaid`, `anInheritedSequenceIsTheKey`.
+- Files: `EntityChecks.java`, `RulesGenRunner.java`, `MyBatisSql.java`.
+
+### Bug Fixes (JPA - a key of several fields from an `@abstract` parent)
+
+#### An exposed entity that takes such a key from an `@abstract` parent starts
+- What happened: since such a child has an API ("An exposed child without a key of its own", in no release yet), the application did not start with `Shelf: @extend(Placed) @expose`, where `Placed` is `@abstract` with `room: int @id` and `code: string(5) @id`:
+  `This class [class Shelf] does not define an IdClass`. The repository is keyed by `PlacedIdentity`, and no class said so. No release had this: in 3.1.0-rc5 the child had no API, and the application started.
+- Now the entity says `@IdClass(PlacedIdentity.class)`, in Java and Kotlin, annotations and `mapping: xml`, every architecture. A child of an entity with rows of its own is as it was: its parent says it.
+- When upgrading from a release: the class gains the annotation, and the child the API the entry named above describes. The table stays.
+- Checked: `InheritedKeyServiceTest.aChildOfAnAbstractParentsKeyOfSeveralFieldsNamesItsClass`; `elasticore-behavior` `InheritanceTest.aKeyOfSeveralFieldsFromAParent`, which starts the application and makes, reads, changes and deletes such a row over HTTP, Java and Kotlin,
+  layered and hexagonal; ddd the same way outside of the build, on Hibernate 6.4, 6.6 and 7.2.
+- Files: `JpaEntityAnnotationRules.java`.
+
+### Bug Fixes (JPA - a key that holds a relation)
+
+#### `bill: Bill @id @ManyToOne` beside `seq: int @id`
+- What happened: the key class held the entity (`private Bill bill` in `LineIdentity`), where JPA asks for its key. Hibernate then kept a serialized `Bill` in a column of its own, `bill varbinary(255)`, beside `bill_bill_id`, and a row
+  could not be found by its key's values. The project DDL left the key's column out of every table that refers to such a row, with the warning `a key that is a relation is not read`. With `@service` the code did not compile
+  (`BillDTO cannot be converted to Bill`).
+- Now `LineIdentity` has `private Long bill`, or the related entity's own key class where that key has several fields, and the DDL has the tables Hibernate maps. Java and Kotlin.
+- A member keyed by its root (`bill: Bill @id @ManyToOne` beside `no: int @id`, `@aggregate(Bill)`) answered every `POST` of the root with 500; it is made, read, changed and deleted with it now.
+- With `mapping: xml` the relation is a `<many-to-one id="true">`, no `<id>`.
+- With `@service` the build stops and says what to write, as it did with `@expose`:
+  `[elcore3] Shop.Line: its composite key holds the relation bill: Bill, and @service finds a row by its key's value, which a relation is not - key it by the related key's value (billId: long @id), or take @service off`.
+
+#### `person: Person @id @OneToOne` as the only key
+- What happened: with `@expose`, `@service` or `@repository` the code did not compile (`JpaRepository<Passport, Person>`). Spring Data starts no repository for such an entity either.
+- Now the build stops at the three with the sentence above, over MyBatis and MongoDB too, wherever a repository is written for the entity. Without them the entity is written as before, and so is a member under ddd and hexagonal, which has no repository.
+- Under ddd and hexagonal a reference to another aggregate's root is held by its id, and so it is in a key now: `vesselId` is the key, and `vessel` is there to read. Before, the read-only relation was, and no row could be saved. Such an entity may have `@expose`,
+  `@service` and `@repository`. The id stands where the relation does in the model, in the key class, the path, the table's key and the TypeScript client: `GET /line/{billId}/{seq}`. No contract test is written for a key of several fields, as before; one of a
+  single such key makes the row it refers to and sends its id.
+- A member keyed by its number and such a reference (`lineNo: int @id` beside `item: Item @id @ManyToOne`) is matched by both: one that stays in an update is changed where it stands and keeps what the server set. No entry said which it was before, so each was
+  inserted, or refused.
+- A reference to a root whose key is such a reference (`passport: Passport @ManyToOne`) is held by its id too, `passportBillId`. Before, the DTO showed it at most, and what a request sent was dropped with a 200.
+- Over MyBatis, with the DDL, an entity keyed by a relation that has no repository ended the build with a stack trace (`no column type for OTHER`). The build stops with a sentence now.
+
+#### A reference a request cannot write is said
+- In the layered code no request can point at a row whose key is a relation, or holds one: the DTO has no field for its value. That is as it was, and a DSL warning says it now, with the fields to write instead:
+  `[shop] Memo.passport: Passport is keyed by the relation bill, and a request cannot point at such a row: what it sends for passport is not written. Keep the key in fields of Memo's own in its place (passportBillBillId: long), or mark it @readonly where your service sets it.`
+  Nothing is said where the model says itself that no request writes it: `@readonly` or `@noinput` on the reference, a `@readonly` entity, `line: --` in its DTO.
+- When upgrading: `elcoreValidate -Pstrict` fails on a DSL warning, and so on this one.
+
+#### Upgrading, and what was checked
+- When upgrading: the key class of an entity with a relation in its composite key changes its type, and code that makes one hands over the key (`new LineIdentity(bill.getBillId(), 1)`). No row has to change. In Java the
+  code of 3.0.261221 and 3.1.0-rc5 saved none (Hibernate 6.4 and 6.6: `BasicTypeImpl cannot be cast to class EntityType`, or `attempted to assign id from null one-to-one property`). There a table Hibernate made is empty and has the extra
+  column, which is `NOT NULL`, and the key as `varbinary`: drop the table, and what refers to it, and let it be made again - before the statements for a key that is an enumeration, where it has one. In Kotlin the rows of a member keyed by its root were saved, and they are read as they are. The code 2.x generates does not change.
+- Checked: `KeyKindsTest.aRelationInACompositeKey`, `EntityChecksTest`; `elasticore-behavior` `InheritanceTest.aRelationInAKey`; relations of relations, and one to a key of an enumeration, started on H2 with Hibernate's tables beside the DDL's. `ReferenceKeyTest`: the order with the
+  reference first, in the middle and last, Java, Kotlin and the client; `elasticore-behavior` `ReferenceKeyTest` makes, reads, changes and deletes two rows whose keys have the same numbers the other way round, over HTTP.
+- Files: `JpaIdentityRules.java`, `KotlinIdentityFileRules.java`, `JpaSchemaReader.java`, `EntityChecks.java`, `SpecFactory.java`, `EntitySpec.java`, `RulesGenRunner.java`, `IdReferences.java`, `Entity.java`, `Field.java`, `Items.java`, `MyBatisTables.java`, `DdlRun.java`; annotation guide 8.3, DSL guide 10.3 (en and ko).
+
+### Bug Fixes (Kotlin - what this release mended in Java alone)
+
+#### A search by a list, or by a field of its rows, gives a row once
+- Why: the generated mapper joined the list, so a row with two members that match came twice, was counted twice, and moved others off the page.
+- Now it asks with `EXISTS`, by `Members` of the runtime, as the Java mapper does: `Members.equal(r, q, c, "lines.productName", fItem)`, `Members.and<Buyer, String>(sp, "visits.place") { c, member -> ... }`.
+
+#### A page of a sort
+- Every sort a search offers answers beside `@fetchjoin`, over JPA: it could be a 500. The page is read by `SearchPage` of the runtime.
+- Rows that are equal in the sort come in the order of their keys, over JPA, MyBatis and MongoDB: no page repeats a row of another. They had no order before.
+- **When upgrading**: rows that are equal in the sort can come in another order than before. A stub of your own on `repository.findAll(specification, pageable)` with a sorted `pageable` is asked with an unsorted one: the order is in
+  the specification.
+
+#### A value object of ddd and hexagonal keeps the key of a row a filter hides
+- Why: an update that changed any part of the value stored `NULL` for the hidden row, and a row with a required one was a 404 or a 500.
+- Now it has the key beside the reference (`keeper$cardId`), and the mapper hands it on, as in Java. The warning that told to move the reference is gone.
+
+#### Names in an enumeration
+- A field called `type` that the code is read from compiles: `for (each in values())`.
+- A constant or a field the class has a member of already (`Companion`, `EntityConverter`, `CustomSerializer`, a constant called as a field) stops the build with the file and the line. Each did not compile.
+- A constant called as a type the class uses (`String`, `List`, `Map`, the enumeration itself) compiles with Kotlin 2 and not with 1.9; one called `entries` the other way round. With Spring Boot 3, where a project can have either, the build says so and
+  goes on.
+
+#### A native query of a repository answers dates, times, bytes and the text of a `CLOB`
+- As in Java (`dsl-words-in-a-result.md`): `return: List<LocalDate>`, `Page<blob>`, `Optional<text>` over JPA, and one `blob` over MyBatis. Each call failed.
+
+#### An entity or an enumeration called as a type the Kotlin code uses is said
+- Why: `Unit`, `Number`, `Page`, `When` and others did not compile, and the build said nothing: it asked Java alone.
+- An entity called as a type the code uses (`Page`, `Unit`, `Collection`, `Boolean`) gives a DSL warning with the file and the line, as in Java; one whose repository would be called by a word
+  of Kotlin (`When`, `Object`, `Val`) stops the build. A type every Kotlin file has is said of an entity without a repository too, and of an enumeration where that does not compile.
+- **When upgrading**: `elcoreValidate -Pstrict` fails on the new warning. Give the entity another name and keep its table with `@table(<name>)`.
+
+#### Two fields that write one column
+- They stop the build over JPA, and are a DSL warning over MyBatis, as in Java. The application did not start, or no row could be written.
+
+- Checked:
+  - `elasticore-behavior` in Kotlin, over HTTP on H2, `layered` and `hexagonal`: `FetchedSortsTest`, `HiddenWholeValuesTest`, `HiddenRelationKeysTest`, `PackageNamesTest`, which left Kotlin out before. `NativeQueryTest`, `PageOrderTest` (new) and `SignInTest` in every combination.
+  - Enumerations: each name of the generated class (about 80) in five roles, what is written for Spring Boot 3 compiled with Kotlin 1.9.25 and 2.2.21, for 4 with 2.2.21. What the build
+    lets pass compiles, but for the names it warns of, each with the one compiler it says.
+  - Names of entities and enumerations: about 200, each generated and compiled, over JPA, MyBatis and MongoDB, `layered` and `ddd`, with Kotlin 1.9.25 and 2.2.21 (for Spring Boot 3).
+  - `MapperSpecTest`, `GeneratedNamesTest`, `SearchThroughAListTest`, `SearchInValueListTest`, `SortTermGenerationTest`, `HiddenReferenceTest`, `TwoFieldsOneColumnTest`, `FieldKindsTest`.
+- Not run: PostgreSQL, Oracle and SQL Server.
+- Files: `RepositoryBaseRules`, `MyBatisQueries`, `MapperSpecRules`, `MapperBaseRules`, `HiddenReference`, `KotlinEnumRules`, `LanguageWords`, `TwoFieldsOneColumn`, `HiddenPackages`, `MyBatisMapperRules`, `MongoKotlinRepository`, `kt/service.tmpl`, `kt/repository.tmpl`,
+  `kt/mybatis_repository.tmpl`; the annotation, DSL and env guides (en, ko).
+
+### Bug Fixes (Kotlin - entities over MongoDB and MyBatis)
+
+#### MongoDB: an entity that extends one with no collection of its own compiles
+- What happened: `Gift: @extend(Card)`, where `Card` has neither `@expose`, `@service` nor `@repository`, wrote `class Card`, which is final in Kotlin: `this type is final, so it cannot be inherited from`. Layered, ddd and hexagonal.
+  The all-open plugin the env guide asks for opens the classes with `@Document`, and `Card` has none. Java, and a parent with a collection, compiled.
+- Now it is `open class Card`, also where `Card` is the behaviour class of `CardBase`. The classes with `@Document` are as they were.
+- When upgrading: 3.1.0-rc5 did not compile such a pair either.
+
+#### Layered, MyBatis and MongoDB: a `@jpa:` line leaves no import behind
+- What happened: `Card: @expose @jpa:DynamicUpdate` had the annotation taken off the class, as neither store reads it, and kept `import jakarta.persistence.*` and `import org.hibernate.annotations.*`, packages such a project does not have:
+  `unresolved reference: annotations`. Java, ddd and hexagonal wrote neither.
+- Now the class imports neither. Over JPA it imports both, as before.
+- When upgrading: 3.1.0-rc5 did not compile it either, unless the project has Hibernate and the JPA API for something else. There the class loses the two imports, which nothing generated in it uses.
+- Checked: `ExtendedRootTest.aParentThatIsNoDocument`, `aJpaLineInAnotherStore`; 14 pairs of parent and child over MongoDB compiled in the three architectures.
+- Files: `KotlinEntityFileRules.java`, `DddBehaviorRules.java`, `MongoDocs.java`, `JpaEntityAnnotationRules.java`.
+
+### Bug Fixes (Kotlin - an `int` in ports, events and factories)
+
+#### An `int` key compiles in ddd and hexagonal, and so do an event and a factory that carry an `int`
+- What happened: the Kotlin port and its adapter wrote the key's Java type, `fun findById(cntId: Integer): Optional<Cnt>` and
+  `existsById(cntId: Integer)`. The service hands them an `Int`: `type mismatch: inferred type is Int but Integer was expected`. Every
+  root with an `int` key, `ddd` and `hexagonal`, over JPA, MyBatis and MongoDB. A layered project was not affected. A domain event of such a root, or
+  one that carries an `int` (`@event(Made(count))`), had `val thingId: Integer?`, and the `@factory` of a root with a required
+  `int` took `count: Integer`: neither compiled where the generated code used them.
+- The generated service test (`testCode: "true"`) asked its repository for `any(Integer::class.javaObjectType) ?: 1`, which is no `Int` either, and for a `LocalDate`, a `BigInteger` ... it did not import; an
+  enumeration as a key was given a text. JPA, ddd and hexagonal, and a layered entity with `@deleted`.
+- Now each names `Int`, the test names any other type in full, and an enumeration's sample is its first constant. The Java code is as it was.
+- When upgrading: a project with such a key or event did not compile. One with such a factory did, called with `5 as Integer`: a `<Root>Factory.kt` you have not edited gets the `Int`, so write `5` there; one you have edited stays as it is.
+- Checked: `KeyKindsTest.anIntKeyInKotlinPorts`, `aKeyInAServiceTest`, `FieldKindsTest.anEventAndAFactoryOfAnInt`; `elasticore-behavior` `KindsTest` makes, changes,
+  finds, moves and deletes rows with an `int` key in every combination.
+- Files: `DddRepositoryPortRules.java`, `DddMyBatisPortsKt.java`, `DddMongoPortsKt.java`, `DddDomainEventRules.java`, `DddFactoryRules.java`, `ServiceTestBaseRules.java`.
+
+### Bug Fixes (JPA in Kotlin - a domain with many searched fields)
+
+#### A domain of more than some 540 search conditions compiles
+- What happened: kotlinc ended with `MethodTooLargeException: Method too large: ShopMapper.$deserializeLambda$`. As with javac, the way back of every `Specification` of the mapper is written into one method, which may have 64 KB: some 120 bytes for each,
+  so that it ends at about 540 conditions, and earlier with ranges (`@search(between)`), which are three each and keep two values. Each search has one condition for each searched field and one it begins with; the key is a searched field too. Layered, ddd and hexagonal.
+- Now, where a domain has more than 300 of them, the conditions of each search DTO are in a private object of the mapper, `OrderSrchDTOToSpec`, and `toSpec(searchDTO, spec)` calls it: the number the Java mapper has, well below the end of either compiler.
+  What calls the mapper does not change. The mapper of a domain with 300 or fewer is written as before.
+- When upgrading: a Kotlin mapper over JPA with 301 to some 540 conditions compiled with 3.1.0-rc5, and is written in that form now. An edit of yours in one of its `toSpec` is marked as a conflict in the file, and the build asks you to resolve it.
+- Checked: `FieldKindsTest.moreConditionsThanOneKotlinClassHolds`; `elasticore-behavior` has a domain of 572 conditions and one of exactly 300, all of them ranges, compiled and searched over HTTP in Java and in Kotlin, layered and hexagonal (`ManySearchesTest`).
+  A Kotlin build names no generation, and a layered one was not taken for 3.0 code here; it is now, everywhere the generator asks: `KotlinWithoutAGenerationTest` compares its files with those of `output = 'v3'`, in each store and architecture.
+- Files: `KotlinMapperSpecShellRules.java`, `MapperSpecShellRules.java`, `RulesGenRunner.java`.
+
+### Bug Fixes (Kotlin, layered MyBatis - `states:`)
+
+#### A lifecycle compiles in a layered Kotlin domain over MyBatis
+- What happened: each command of the CoreService read its row back with `helper.job.findById(entity.jobId)`: `inferred type is Long? but Long was
+  expected`. Every layered entity with `states:`, `mode: mybatis`, Kotlin. Java, JPA, MongoDB, `ddd` and `hexagonal` compiled.
+- Now it reads the row back by the key the command was given: `helper.job.findById(jobId)`.
+- When upgrading: nothing. A project with such a model did not compile.
+- Checked: `LayeredLifecycleTest` takes the combination in, which it left out; `elasticore-behavior` `KindsTest` runs a lifecycle in it.
+- Files: `ServiceStateRules.java`.
+
+### Bug Fixes (Kotlin entities over JPA)
+
+#### A lazy reference in Kotlin is read when it is asked for, as in Java
+- Why: Hibernate reads a lazy reference through a class it makes below the entity's, for which the class and its getters have to be open. The generated entities left that to the all-open
+  plugin. Under ddd and hexagonal a reference was a `final var` with a `private set` even so: one of them, and Hibernate made no proxy of the class (`HHH000305` in the log) and read each
+  reference to its rows at once, with a statement for each. In a build without the all-open plugin that was so for every entity, layered too, and nothing was logged.
+- Now the code says it: `open class`, `open var`, `open fun`, and `protected set` where the setter was private. The build needs no plugin for it. A value object stays as it was, and so does the code of MyBatis and
+  MongoDB.
+- Statements for a page of 20 rows, the same on 3.1.0-rc5 and on main before this, and now those of the Java code (Hibernate 6.6 and 7.2, H2):
+
+  | ddd and hexagonal | Kotlin before | without all-open | Java, and Kotlin now |
+  |---|---|---|---|
+  | rows that refer to another, which the answer leaves out | 22 | 42 | 2 |
+  | rows with members that refer to another | 42 | 62 | 22 |
+  | rows that refer to an aggregate with members, left out | 2 (22 with Kotlin 2.2) | 22 | 2 |
+  | rows with a reference that has one itself, in the answer | 22 | 42 | 22 |
+
+  In layered a reference is read with its row, unless the field says otherwise: 22 in each case, before and after, Java and Kotlin. With `@fetch(LAZY)` on it the numbers are those of the table; Kotlin with the all-open plugin
+  had Java's before, and without it the word made it worse (42, 62, 22 and 42).
+- **On regeneration** each Kotlin JPA entity the build wrote whole changes by these words, in whatever layout a formatter has put it.
+- **A class with code of the developer's in it, or in a class it extends, stays as 3.1.0-rc5 wrote it**, with its base and its `final` references: a reference to it is read at once, which is more
+  statements and the same answers. With a proxy in front of the row some code answers otherwise (a property that is not open, a comparison of classes, an `init` that names a member, a default value
+  worked out on the reference), and the build does not judge it. A note once a build names these classes, which `-Pstrict` does not count: `Kotlin entities with code of yours in them, or in a class they extend, are left as
+  they were, without open: Card, Tag. A reference to one is loaded at once and not on first use: more statements, the same answers.` The rule guide says how to open one, and lists what to look for before.
+  - The developer's `open class Card` counts once a build has left the class without it. One that said `open` before had no proxy, as its base was final, and gets none by the upgrade either: the note says to
+    take the word off, build once and write it again. `.elasticore/generated-base.zip` keeps the names of the classes that were left. With `elasticore.merge=false` the word is not read.
+  - Two domains may each have a `Card`: they are told apart by the full names of the classes, which the note gives for them.
+  - A class that says `open`, as the build writes a new one, keeps it whatever the developer writes into it. A second line of the note names those that hold code now.
+  - Where the build has the all-open plugin, which opens the developer's class itself, an abstract entity above it stays as it was too: its final getters kept the proxy away. The Gradle and the Maven plugin
+    tell the generator whose classes the all-open plugin opens in the build (`elasticore.kotlin.allOpen`, `none` where it opens none).
+  - A class that plugin opened whole before (in layered, and in ddd one without a reference or a list) had its proxy in 3.1.0-rc5 and has it now: its files are as they were too, and it is not named.
+- An entity with rows that others extend, in the model or by a class of the developer's in the project, keeps its properties as they were, and references to it are read at once as before: `loan.pay is CardPay` is true of the row
+  and false of a proxy. In Java it is false.
+- When upgrading: code of your own that reads a reference after its transaction got the row by accident, and meets a `LazyInitializationException` now, also where it only prints it. The migration guide ("Smaller changes") says how to find it.
+- The generated entities have no `equals`, `hashCode` or `toString`. In one transaction a reference and its row are one object, by a find or by a query, before the reference is read and after: the same in 3.1.0-rc5, now, and in Java. (Of an
+  entity that refers to no other, a build with all-open made proxies before: an `equals` by class was wrong there, and stays so until it is changed.)
+- The aggregate class can assign a reference and a list, as the setters are protected: the rule guide says what is stored then and what is not.
+- Checked: one model in Java and Kotlin, with the all-open plugin and without, layered, ddd and hexagonal, over HTTP on H2 with `open-in-view: false`: the same answers, the statements above, and a proxy of every entity that no other extends.
+  Applications of 3.1.0-rc5 with code of the developer's in 137 forms, each in an aggregate of its own, asked over a reference and beside its row before this version generated into them and after, in ddd with the all-open
+  plugin and without, up to 27 of the forms also in layered and hexagonal, below an abstract entity, with Spring Boot 4, and in a class that said `open` already: the same answers, the files of each class as they were, and a second build that writes
+  nothing. An aggregate without code beside them, in another layout too, has a proxy. With `open class` written after that build the classes have one too, and the forms the rule guide lists answer as it says.
+  `mapping: xml` and a `JOINED` hierarchy without the all-open plugin.
+  `KotlinOwnCodeTest`, `KotlinOpenTest`, `GeneratedMergeTest`, `ElastiCorePluginTest`, `GeneratorMojoTest`; `elasticore-template-kt` has no all-open plugin any more (`LazyReferencesTest`).
+- Files: `KotlinOpen`, `KotlinOwnCode`, `KotlinSource`, `ClosedEntities` (new), `GeneratedCache`, `KotlinEntityFileRules`, `DddBehaviorRules`, `DddCollectionRules`, `DddReferenceRules`, `RulesGenRunner`, `BuildSettings`, `ElastiCorePlugin`, `ElasticoreMojo`; rule, env and migration guides (en, ko).
+
+### Bug Fixes (Kotlin, layered - `@ref` to a required field with a default)
+
+#### A DTO's field that writes a required field with a default compiles
+- Why: `title: string(20)! @default("t")` of a buyer is `var title: String` in Kotlin, and `buyerTitle: string(20) @ref(buyer.title)` in the DTO of a sale is nullable, so `to.buyer?.title = from.buyerTitle` did not
+  compile (`inferred type is String? but String was expected`). The same for a part of a value object, the row's own (`@ref(site.town)`) or the related row's.
+- Now `to.buyer?.title = from.buyerTitle!!`, behind the `hasValue(from.buyerTitle)` that stood there before. Other fields are written as they were.
+- Checked: `RelatedRowWriteTest`; `elasticore-behavior` `RelatedRowTest`, whose model has such a field in every combination.
+- Files: `MapperBaseRules`, `FieldSpec`.
+
+### Bug Fixes (3.0 code, Kotlin - a class that did not compile)
+
+#### A required field with a default of a root its commands change compiles
+- Why: `rank: int! @default(5)` on a root without `@editable` under `ddd` and `hexagonal` stopped the build: `type mismatch: inferred type is Int?
+  but Int was expected` in its creation writer.
+- After: the creation writer sets such a field to the value it is given; a `null` for it is refused as before.
+- Checked: compiled with Kotlin 1.9 over JPA and MyBatis, the field declared and inherited; `KotlinInheritedClassTest`.
+- Files: `DddBehaviorRules`.
+
+### Bug Fixes (JPA - the DDL of a list of an enumeration)
+
+#### The table of `List<Status>` stores what the application writes
+- Why: for `marks: List<Status>`, where `Status` has `@db(code)`, the generated DDL made the value column a number (`code TINYINT`, `SMALLINT` on
+  PostgreSQL and SQL Server) and the application stored the code. With `ddl-auto=validate` it did not start (`found [tinyint], but expecting
+  [varchar(255)]`), without it every save of a row with such a value failed, or, for a code that is a whole number, one above 127. The
+  enumeration's converter is applied by itself (`@Converter(autoApply = true)`), and the DDL looked for a `@Convert` on the field, which a
+  list does not have. A single enumeration was right.
+- Now the column is what the converter stores: the code's text with its length, `code VARCHAR(5)`, or a whole number, `code INTEGER`. A list
+  stored by its name (`@jpa:Enumerated(STRING)`) or by its ordinal keeps the column it had. On the four databases, in Java and Kotlin, with
+  annotations and `mapping: xml`.
+- The entity says the length of a text code too, `@Column(name = "code", length = 5)`: where Hibernate makes the tables a new one has it.
+
+#### Two lists had no table at all
+- In Kotlin the DDL had no table for a list of an enumeration: it did not read `List<@JvmSuppressWildcards Status>`, the type written since a
+  Kotlin entity with such a list compiles, and said nothing.
+- In Java and Kotlin it had none for a list inside a value object (`Lid: entity @embeddable` with `seals: List<Status>`). Hibernate refused to start:
+  `missing table [lid_seals]`.
+- **When upgrading**, with `ddl { migration = 'flyway' }`: the next build creates the missing tables, and writes the change of the column's type into
+  the migration as a comment to review (`-- ALTER TABLE sale_marks ALTER COLUMN code SET DATA TYPE VARCHAR(5);`). Remove the comment marks. It does not
+  run by itself, since a list whose enumeration has just been given a code looks the same, and has ordinals in its rows; and Oracle changes
+  the type of an empty column alone. A table you made by hand for one of the lists is made again by the migration: take that statement out.
+- MyBatis stops the build for a list of values, as before.
+- Checked: `CodeListColumnTest` compares the column with Hibernate's for each way an enumeration is stored, in a list and in a value object's, on
+  the four databases, and fails without the change. Such a project was started on H2 with `ddl-auto=validate` on the generated DDL, and
+  a row with each list saved. `elasticore-behavior` `CodeListTest` writes, reads and changes them over HTTP.
+- Files: `JpaSchemaReader`, `JpaEntityBaseRules`; migration guide.
+
+### Bug Fixes (lists of values, lists of value objects, arrays)
+
+#### A list of values is stored
+- Why: `tags: List<String>` in an entity was in its DTO, and the mapper copied it neither way: a create answered 200 and stored nothing of it. `List<string>`, in the DSL's own type, did not compile
+  in an entity, nor in a search DTO that reads it through a path (`@ref(shelves.label) @search(eq)`).
+- Now the mapper copies it both ways, in Java's type wherever it stands. The DTO has a list of its own, so an answer is written with `spring.jpa.open-in-view: false` too.
+
+#### A list of value objects is a table of its own, and a request writes it
+- Why: `spots: List<Pin>` over JPA was `@Embedded` alone, and the application did not start on the generated DDL, which had no table for it. With `@jpa:ElementCollection` and `@dtype(List<PinDTO>)` the
+  answers showed the list, and a request wrote nothing of it - 2.x writes it - because the mapper took it for the rows of another entity. The layered MongoDB code and a value of another domain
+  did not compile. In hexagonal Java the list had no setter.
+- Now the class says `@ElementCollection`, the DDL has `place_spots`, and what the DTO holds with `@dtype(List<PinDTO>)` is written as it is sent, in every architecture over JPA and MongoDB.
+  Without it the list is in no DTO, and the build says what to write: `Place.spots: a list of value objects is in no DTO by itself, ...`. MyBatis stops the build, as before.
+- The table of such a list has the unique index of a `@unique` part (`uk_place_spots_no`, one over the entries of all rows) and the foreign key of a relation in the value; the project DDL
+  had neither, also where you wrote `@jpa:ElementCollection` yourself. MongoDB declares the index on the document; it does not refuse a number twice in one document.
+
+#### An array without a column says what to write
+- Why: `tags: string[]` got no column in the generated DDL, with `no column type for String[] - left out` and no way on. `string(20)[]` was read as one `string(20)`, without a word.
+- Now the message names it: `keep it in one text column: @jpa:Convert(converter=io.elasticore.springboot3.util.StringArrayConverter.class)`. A length on an array is said.
+- **When upgrading:** a list of value objects you store in your service is now written by the request too, where the DTO holds it. Over JPA the next migration adds the table of a list that had none,
+  and to one that was there the index and the key above.
+- Checked: `SeveralValuesTest`, `MaskedValueObjectTest`, `AnnotationWordsTest`; over HTTP on H2, layered, ddd and hexagonal, Java and Kotlin; MongoDB generated and compiled; `elasticore-behavior`
+  `ValueObjectPartsTest`, `ListsTest`.
+- Files: `MapperBaseRules`, `JpaEntityBaseRules`, `JpaSchemaReader`, `DddReferenceRules`, `MyBatisMapperMemberRules`, `SpecFactory`, `AnnotationWords`
+
+### Bug Fixes (JPA in Java - a domain with many searched fields)
+
+#### A domain of some 40 entities with ten searched fields each compiles
+- What happened: `code too large` at the mapper's class. A `Specification` is `Serializable`, and javac writes the way back of every such lambda of a class into one method, which may have 64 KB. The mapper of a domain
+  holds a lambda for each searched field of each of its entities: 360 of them compiled, 480 did not. Java over JPA, each architecture, Spring Boot 3 and 4. MyBatis and MongoDB were not affected. Kotlin over JPA has such an end too, further on, and is written this way from the same 301 on: its own entry.
+- Now, where a domain has more than 300 of them, the conditions of each search DTO are in a private class of the mapper, `OrderSrchDTOToSpec`, and `toSpec(searchDTO, sp)` calls it. What calls the mapper does not change, nor
+  does the mapper of a domain with fewer.
+- When upgrading: the mapper of a Java domain over JPA with 301 conditions and more, which compiled up to some 400, is written in that form. The code 2.x generates does not change.
+- Checked: `FieldKindsTest.moreConditionsThanOneClassHolds`; 40 and 60 entities of ten searched fields generated and compiled.
+- Files: `MapperSpecShellRules.java`, `RulesGenRunner.java`.
+
+### Bug Fixes (`mapping: xml` - a model of several domains)
+
+#### A relation into a domain with `mapping: xml` compiles
+- What happened: with `mapping: xml` a domain's `Q` class stands on its persistence side, and another domain's `Q` named it beside the entities: `package
+  com.acme.base.domain.model.Q does not exist`. JPA, Java and Kotlin, each architecture. It depended on the other domain's setting, not on the domain's own.
+- Now it names the class where that domain has it: the persistence namespace, or the repository's.
+
+#### An enumeration of a domain with `mapping: xml` in an entity mapped by annotations
+- What happened: `mapping: xml` takes an enumeration's converter out of it (`Grade.EntityConverter` becomes `GradeConverter` on the persistence side), and an entity of a domain without the setting went on naming the old
+  one: `cannot find symbol class EntityConverter`.
+- Now `@Convert` names the other domain's `GradeConverter`.
+- An annotated domain and one with `mapping: xml` together, or the setting in both, are now generated, compiled and started the same.
+- When upgrading: nothing. A project with such a model did not compile.
+
+#### ddd: a value object of another domain is no longer called another context's row
+- The warning `Order.shipTo refers to Place of another domain - another bounded context. Keep its identity in a column (e.g. placeId)` was said of a value object, which has no identity. It is said of an entity only.
+- Checked: `OtherDomainTypesTest.aRelationGoesOnInTheOtherDomainsQ`, `anEnumOfADomainWithItsMappingInXml`; two domains with a relation, a one-to-one, a value object, an `@abstract` parent, an enumeration and a search through the relation, the setting in none, one, the other and both, Java and
+  Kotlin, layered, ddd and hexagonal: compiled, and in Java started on H2 with a row written and found through the relation.
+- Files: `QBaseRules.java`, `KotlinQRules.java`, `JpaEntityBaseRules.java`, `DddReferenceRules.java`, `RulesGenRunner.java`.
+
+### New Features (build - a project built with Maven)
+
+#### `elasticore-maven-plugin`: the Gradle plugin's tasks as goals, its settings as `<configuration>`
+- Why (issue 385): ElastiCORE shipped a Gradle plugin only. A team that builds with Maven had to run the generator's main class
+  by hand, without the settings, the checks and the wiring the plugin adds, or change its build tool first.
+- Now `io.elasticore:elasticore-maven-plugin`, published with the other artifacts at the same version, for Maven 3.9 or later on
+  Java 17 or later:
+
+  ```xml
+  <plugin>
+    <groupId>io.elasticore</groupId>
+    <artifactId>elasticore-maven-plugin</artifactId>
+    <version>3.1.0-rc6</version>
+    <configuration>
+      <architecture>hexagonal</architecture>
+      <ddl><databases>postgresql</databases><migration>flyway</migration></ddl>
+    </configuration>
+    <executions><execution><goals><goal>generate</goal></goals></execution></executions>
+  </plugin>
+  ```
+
+  | Goal | Gradle | Runs |
+  |---|---|---|
+  | `generate` | `elcore`, `elcore3` | in `generate-sources` |
+  | `graphql` | `elcoreGraphQl` | in `process-classes`, where a domain has `graphql:` |
+  | `ts`, `ddl`, `validate`, `migration-check` | `elcore3ts`, `elcoreDdl`, `elcoreValidate`, `elcoreMigrationCheck` | typed, or bound by the POM |
+
+- Every setting of `elasticore { }` has its element of the same name, and `-Pdomain=shop` is `-Delasticore.domain=shop`. The Spring
+  Boot version is the one the POM manages. In a project of several modules the plugin is in the root POM, and one run generates
+  for all of them. The reports are in `target/elasticore/`. Not in Maven: the continuous build (`gradle -t`) and its reload trigger.
+- What a setting means to the generator is written once, in `elasticore-base` (`io.elasticore.base.plugin.BuildSettings`), and both
+  plugins use it. The Gradle plugin passes the generator what it passed before; its tests are unchanged.
+- The questions a new project is asked end with what to write in `pom.xml` where the project has one and no Gradle build.
+- What to do: nothing. A Gradle project is not affected, and the generated code is the same.
+- Checked: `MavenBuildTest` builds `elasticore-template-mybatis` and `elasticore-template-ddd` with `mvn test` from their blueprints. Every
+  file below `src/` is byte for byte the one the Gradle build writes, but for line ends and the copied guides, and the samples'
+  tests pass. The same test runs the other goals, a
+  project of three modules and one without a domain. By hand: Spring Boot 4, a rules module, `output` v2 and the Kotlin MyBatis sample.
+- Files: `elasticore-maven-plugin` (new), `BuildSettings`, `BuildDir`, `ElastiCorePlugin`, `RulesGenRunner`, `RuntimePackages`,
+  `MigrationSquash`, `InitializationHelper`; the env guide's section 1-2, `docs/getting-started.md`; tests `MavenBuildTest`,
+  `DescriptorTest`, `GeneratorMojoTest`, `BuildSettingsTest`, `ValidateTest`, `InitializationTest`.
+
+### Improvements (moving a 2.x project - a search that turns from a List into a Page)
+
+#### `elcoreMigrationCheck` lists the calls of a `findBySearch` that becomes a `Page`, and the guide says it
+- Why (issue 570): 2.x writes `findBySearch` of an entity with neither `@expose` nor `@service` with a `List`, and its controller's
+  `search` with an array. For the move such an entity takes `@expose` or `@service`, and both then answer a `Page` - as 2.x itself does
+  for an entity with one of them. A call that needs a `List` does not compile, but a loop or `.stream()` does and sees the first page
+  only. Neither the migration guide nor the check said it.
+- Now the check compares the services and controllers on disk with what the build writes. Where a `List` becomes a `Page` it lists, under
+  "Also", the lines of your code that use `findBySearch` of that service, and the controller whose `search` answers a page object. Lines
+  that 2.x generated are left out. It compares files of the same name, so a move from 2.x's Java to Kotlin is not listed. What is
+  generated does not change.
+- The migration guide (en and ko) has a row for it in "2.x code: what to fix when you move from it": `listBySearch(searchDTO)` returns the
+  `List`.
+- Checked: `PagedSearchesTest` (eight tests) and `MigrationCheckTest.aSearchThatTurnsFromAListIntoAPageIsSaid`, on a project the 2.x
+  generator writes. In a project of its own on Spring Boot 3.5.9, moved from `output = 'v2'` to `'v3'`, the check named both calls and the
+  controller before the build.
+- Files: `PagedSearches` (new), `RulesGenRunner`; migration guide.
+
+### Bug Fixes (migrations - a merge of two branches, and a key to a renamed entity)
+
+#### Two branches that each wrote a migration
+- Why: the env guide and the message of a `schema-state.json` with merge markers said to take the state of the later branch and to build again. That state does
+  not have the change of the other branch, so the build wrote it a second time: `ADD COLUMN memo` once more, for a database that has the column.
+- Now both say what works: keep the migrations of both, delete the state, and build once with `-PddlBaseline`. The state starts from the merged model, which
+  the migrations of both together make, and the next change is a migration as before. As after any baseline, a foreign key or index made before the merge that a
+  later model drops waits for review; its name is the one in the database.
+- Checked: `DdlMigrationTest.twoBranchesGoOnFromTheModelOfBoth` merges two histories so and runs all of it on H2, over JPA and MyBatis.
+
+#### A key to an entity that is called otherwise waits for its rows
+- Why: `Club` renamed to `Team` is a new, empty table and the old one to review. The key of another entity's rows was made to point at the new one in the same
+  migration, `ALTER TABLE fan ADD CONSTRAINT fk_fan_club ... REFERENCES team`, which fails with the first row that has a club.
+- Now that statement waits for review with the `DROP TABLE`, and says why: `team is new and empty: move the rows there first`. The key to the old table is dropped
+  as before, so that the application can store new rows. A key from a new column, or from a new table, is made as before.
+- Checked: `DdlMigrationTest.aKeyToATableThatIsNewAndEmptyWaits`, with rows on H2.
+- Files: `SchemaDiff`, `DdlRun`; env guide.
+
+### Bug Fixes (model loading - a model that cannot be read)
+
+#### A model that cannot be read is said with its file, its line and what to write
+- Why: `entity:` written as a YAML list, a field without a type, a number for a line, a section with nothing under it - each ended in the
+  stack trace of a loader's `ClassCastException` or `NullPointerException`, which named no file. Of 94 malformed models tried, 64 ended so. A
+  YAML error named the file, with a stack trace and the parser's state before the reason.
+- Now: `* LOAD ERROR: src/main/resources/blueprint/shop/model/club.yml:6: Club.name has no type - write its type and marks on one line, name:
+  string(30)`. Every such place of a file is said, and as for a YAML error the build stops, the other files are generated and nothing is
+  removed. The line is `file` and `line` in `validate.json`. `schema.yml`, `semantic_model.yml` and `context-map.md`, which are of the whole
+  model, stay as they were; a YAML error left them without what the file declares.
+- A YAML error says what it means in a blueprint, at the line it is on: a tab, a name without a colon, an indent that fits no line, a second
+  `": "`, a quote or a bracket left open, a mark before the type.
+- An entity or a DTO that extends itself, by way of its parents, is said (`it extends itself (Club -> Pub -> Club)`), where a
+  `StackOverflowError` came.
+- A query whose entity was renamed (`SELECT c FROM Clubb c`) ended in `NOT FOUND TBL NAME: Clubb` and hid every other mistake. It is said at
+  the query's line, `its query reads Clubb, and the domain has no entity of that name - did you mean Club?`, and the rest is looked over.
+- An entity without `fields:` was refused by the DDL with `run elcore3 first`. The build says where it is and what to write.
+- `env.yml` too: no `elasticore:` section, no `config:`, a text or a list for one of them, a package that is no text. `blueprint/env.yml` with
+  only comments gives nothing, where it stopped the build.
+- The 2.x generator says the same words and ends as before, with 1. An application that loads a model itself (`DslLoader`) gets an exception
+  with them.
+
+#### What was refused without a reason builds
+- An entity whose name is one letter, used as a type (`up: A @ManyToOne`): `type info is not normal. [A]`.
+- A section with nothing under it (`dto:` or `metrics:` with its entries commented out) declares nothing, as `enumeration:` did.
+- A query without `return:` that ends with `order by c.name` (`not found order field: c.name`), or whose method has a `name:` and no `id:`.
+- A constant with one value that is a number (`LOW: 1`): it is the text of the line, so `01` stays `01`.
+
+#### What was left out without a word is a DSL warning
+- `commands:` or `states:` that is no map, a move with nothing after it, an enumeration with nothing under it, `methods:` of a repository that
+  is no list, a metric with nothing after its name, and what follows a line `---`. By the 3.0 generator; the 2.x one, which fails on any DSL
+  warning, takes them as before.
+- An enumeration without `fields:` stopped with a `NullPointerException`, in both generators. It is refused with the reason. The DSL
+  guide's example with two lifecycles had two of them.
+- **When upgrading**: nothing that built stops building. `elcoreValidate -Pstrict` fails on the new warnings. A script that looks for `LOAD
+  ERROR <file>` in the output finds `<file>:<line>: LOAD ERROR` there.
+- Checked: the 94 models and 26 `env.yml` files, before and after: no stack trace is left, and each that built still does.
+  `ModelNotReadTest` (new), `GenerationExitTest` (the 2.x generator), `LoadErrorFailsTest`.
+- Files: `DslShape`, `YamlProblem`, `NotReadException` (new), `YamlFileMainModelLoader`, `FileBasedModelLoader`, `RootEnv`, `DslLocations`,
+  `AbstractModelLoader`, `PortModelLoader`, `RepositoryModelLoader`, `SqlQueryInfo`, `TypeInfo`, `ModelExtractor`, `RulesGenRunner`,
+  `DslLoader`; the DSL and dev guides (en, ko).
+
+### Bug Fixes (builds of several modules - the second build without one of them)
+
+#### A build without a module leaves the same alone every time, also in a project that has no merge base yet
+- Why: a build that leaves a module out keeps the module's code, tables and types ("A build that leaves a module out no longer deletes
+  that module's generated code, nor forgets its tables"). In a project without
+  `.elasticore/generated-base.zip` - the first builds after a clone of a repository that ignores it, or after the move from 2.x - only the
+  first such build did. It saved a base of the modules it was told of, and the next one read "not in the base" as "never generated here". With
+  `core` built twice and `app` left out, the second build
+  - took `app`'s tables out of `schema-state.json` and wrote a migration with a commented `DROP TABLE member`. The next build with both modules wrote
+    an active `CREATE TABLE member`, which fails on every database that has the table;
+  - wrote `schema.yml`, `semantic_model.yml` and `context-map.md` without `app`. With `core` left out, it wrote a second set of them into `app`.
+
+  The same happened on the first build where the base was older than the module: `app` came with a pull, and the base on this machine was of
+  `core` alone. A project that commits its base with every module in it did not see any of it.
+- Now every build asks the same question of what is there, whether the project has a base or not. A module that has a blueprint and is not among the
+  run's modules is one of the project's if
+  - the merge base holds a file of it, or
+  - its generated code is on disk, in its own folder or where its namespaces go, or
+  - a file of the whole project names it: a class of its packages in `schema.yml` or `schema-state.json`, its domain in `semantic_model.yml` or
+    `context-map.md`, its table in `db/schema-{db}.sql`.
+
+  These are the files such a build leaves alone, so it cannot take them away from the next one. The base has the form it had.
+- A blueprint that has none of these is none of the project's modules, now from the first build on. The same goes for a module with a base of its own.
+  Code in a folder with a `settings.gradle` of its own says nothing, and the DDL waits only for a module that `schema.yml` or the DDL names.
+  A module or a domain whose blueprint is gone is cleaned up as before, whatever still names it.
+- Two modules may have an entity of one name in tables of their own (`Room` in `base_room` and in `shop_room`). Whose a type or a table is, is told by the
+  package of its class. By the name alone, a build without the one module took its table for the other's, and dropped it from the state.
+- When upgrading: nothing to do, and a build with every module writes what it wrote. No release dropped a module on the second build: 3.1.0-rc5
+  and earlier dropped it on the first, and the entry named above says how to take that back. Do the same in a project built with a snapshot of `main`.
+- Checked: `LeftOutModulesTest` builds a part of a project three times and then the whole, for JPA and MyBatis, without `core` and without `app`, from a
+  repository without the base and from one without the generated code too: no file changes, no migration is written, and `elcoreValidate`
+  passes after each. By hand the same was run for 91 combinations of a kind of project and a start, among them Kotlin, MongoDB, the TypeScript client,
+  `mapping: xml`, namespaces into another module, `merge = false`, the DDL without migrations and the first 3.0 build: the second and the third build
+  change no file. An application with Flyway and `ddl-auto=validate` starts on a database made before the four builds.
+- Files: `LeftOutModules`, `DdlRun`, `RulesGenRunner`; the env guide's section 12.6 (en, ko); `LeftOutModulesTest`, `ModulesProject`.
+
+### Bug Fixes (builds of several modules - a build without one of them)
+
+#### A build that leaves a module out no longer deletes that module's generated code, nor forgets its tables
+- Why: the generator took everything it did not produce in a run over all the domains it was given for something the DSL no
+  longer says. A run that was given a part of the modules - a subproject not included in the Gradle build, or
+  `elasticore { modules = ['core'] }` in a project that has `app` too - ended with exit value 0 and had:
+  - deleted the generated files of `app`, also those its domains write into another module (`control: web://...`), and taken
+    the edited ones out of `.elasticore/generated-base.zip`, so that no later change of the DSL was merged into them;
+  - taken the tables of `app` out of `db/schema-{db}.sql` and `schema-state.json`. The next full build wrote a migration with
+    an active `CREATE TABLE`, which fails on a database that has the table;
+  - written `schema.yml`, `semantic_model.yml` and `context-map.md` from the rest of the modules, or a second set of them in
+    another module when the first one was left out, and deleted `graphql/elasticore-graphql.properties` when `app` named its path.
+
+  `elcoreValidate` failed such a build with every file of `app`, and `elcoreMigrationCheck` listed them as removed.
+- Now a module that has its blueprint on disk and is not among the run's modules is left as it is, as `-Pdomain` leaves the
+  other domains: its files and their base, and each file of the whole project that holds a part of it. The run says so in one line:
+
+  ```
+  [elcore3] left alone: 16 generated file(s), the DDL (db/), schema.yml - app (shop) has a blueprint and is not among this run's modules; build with it to bring them up to date, or delete its blueprint to have them cleaned up (elasticore-env-guide.md 12.6)
+  ```
+
+  The modules of the run are generated as before, and their stale files go; a class of theirs that hand-written code of the
+  module left out still uses is kept, as in a full build. The migration of a change made in them comes with the next build of
+  all modules. `elcoreDdl --erd` draws the modules of the run and says whose tables are missing. The code 2.x generates
+  (`output = 'v2'`) leaves the same files of the whole project alone.
+- `elcoreValidate` of a part does not call a `semantic_model.yml` stale that the build of that part leaves alone. An entity whose name
+  is in quotes in `schema.yml` (`On`) keeps the file as any other does.
+- A domain or a module whose blueprint is gone, or that says `enable: false`, is cleaned up as before. A blueprint this project never
+  generated is none of its modules: an example with a build of its own, or a copy of the project inside it (a git worktree, a backup).
+- A module without a domain that the build is no longer told of keeps the classes its own hand-written code uses, as a module of the build
+  does.
+- A project has one `schema.yml`, `semantic_model.yml` and `context-map.md`, in the first module of the build. Those an earlier build wrote into another
+  module go, with the next build that writes its own.
+- Two modules may hold the same domain, one built at a time. Where their entities differ, `ddl.separate: true` in both gives each its
+  own migrations: no build knows all the tables of a database they share, and its migrations would wait for good.
+- The Maven plugin: a module of a `<profile>` that is off is one left out. `mvn` typed in its folder generated it alone, as a project of its
+  own; now it is a build of the root project with that profile. A profile of a POM below the root was never seen; the ones that are on are.
+- A module that is left out for good and keeps its blueprint goes on being left alone: section 12.6 of the env guide says how to have
+  `schema.yml` and the DDL written without it.
+- When upgrading: nothing to do, and a build that has all its modules writes what it wrote. If a build with 3.1.0-rc5 or
+  earlier left a module out, look for a migration with a commented `DROP TABLE` followed by one with a `CREATE TABLE` of the
+  same tables. If neither has run on a database you keep, take both files, `schema-state.json` and
+  `.elasticore/generated-base.zip` back to the last commit before that build, and build with every module.
+- Checked: `LeftOutModulesTest` runs the generator over a project of three modules, whole, without one, and whole again, and compares
+  every file and the merge base, with the checks, the DDL without migrations and `merge = false`.
+  The same comparison was made by hand for JPA and MyBatis, layered, ddd and hexagonal, Kotlin, the TypeScript client, `mapping: xml`,
+  GraphQL, the Ossie export, contract tests and `runtimePackages`, MongoDB in Java and Kotlin, and in a Gradle build whose
+  `settings.gradle` leaves the subproject out: no file changes in the build without the module. `GeneratorMojoTest` and `MavenBuildTest` have a module in a profile that is off.
+  Tables of entities whose names start in lower case or are not English are kept too.
+- Files: `LeftOutModules` (new), `RulesGenRunner`, `DdlRun`, `BlueprintLoader`, `OrmMapping`, `SchemaCodePublisher`, `GraphQlSettings`,
+  `ModelExtractor`, `GeneratorMojo`; the env guide's sections 1-2 and 12.6, the rule guide (en, ko); the tests above.
+
+### Bug Fixes (MongoDB - `@updatable(false)`; Java, Kotlin; layered, ddd, hexagonal)
+
+#### Over MongoDB every update keeps an `@updatable(false)` field of the document
+- Why: JPA and MyBatis leave the column out of the UPDATE. A document is written whole, so what a request said of the field was stored over it.
+- Now `update(dto)`, `batchUpdate(...)` and `updateBySpecification(dto, search)` keep the stored value, or that there is none, whatever the request says. A
+  field of a value object or of a member is not kept: the build says so and where to write the word.
+- **When upgrading:** code that relied on an update to write such a field over MongoDB sets it on the entity, in `beforeSave` or a command.
+- Checked: `OverriddenServiceTest` and `EveryMarkTest` of the behaviour applications, called over JPA, MyBatis and MongoDB.
+- Files: `MaskedFields`, `JpaServiceFileRules`, `MongoServiceFileRules`.
+
+### Bug Fixes (moving to the 3.0 code - the 2.x code of a 3.x release)
+
+#### A project whose 2.x code a 3.x release wrote moves as one 2.x generated
+- Why: `output = 'v2'` of a 3.x release writes the code 2.x writes, stamped with its own version (`//ecd:..._V3.1`). When such a project changed to `output = 'v3'`,
+  the stamp was taken for the 3.0 code's. A generated file with an edit was left as the 2.x code (`SKIP(user-modified)`, `still stamped`), where the same project
+  from 2.2 has its edit merged into the 3.0 file; and `elcoreMigrationCheck` listed what 3.1 changes from 3.0 instead of what the first 3.0 build does.
+- Now, while the project has no merge base (`.elasticore/generated-base.zip`), the comment above a class says which code it is: the 2.x code and the 3.0 code word it
+  differently, and have in every release. The 2.x code is read as the base of the edited files, and the check reports the first 3.0 build.
+- With no `output` set at all, such a project is no longer rewritten without a word: the build stops and asks for `output = 'v2'` or `'v3'`, as it does for code 2.x wrote.
+- **When upgrading**: nothing to do for a project that has not moved. One that moved with 3.1.0-rc5 or earlier may still have edited files that start with `//ecd:` and
+  hold the 2.x code: delete each, build, and put your edit back.
+- Checked: a project written by 3.1.0-rc5's 2.x generator and the same one by 2.2.260703, each with a method added to a generated service: both are merged now, with the
+  same statuses and the same report. `GeneratedMergeTest`, `MigrationCheckTest` and `DefaultGenerationTest`, where the 3.0 code stamped without merging is not taken for 2.x's.
+- Files: `RulesGenRunner`, `GeneratedCache`; migration guide.
+
+### Bug Fixes (HTTP ports, multipart/form-data)
+
+#### A multipart body has the fields a form of the same object has
+- Why: an object sent as `multipart/form-data` without `@contentType` was taken apart field by field, past what the JSON says of the fields. A number went as `<Long>12</Long>`, a `date` stopped the
+  call, a list was one XML part, and a file as the parameter itself, the port guide's first example, went as its path.
+- Now one rule makes the fields of a form and the parts of a multipart body: a `@jsonignore` field is left out, a `@writeonly` field is sent, for both are requests, values are text, a list is a part
+  for each element, and an object inside the object is JSON, its `@writeonly` fields with it, for it is the request too. An entity a value object refers to is not: it goes as its key and plain fields. Files
+  and streams are sent as they are, in the object or as the parameter, and so is each file of a list.
+- The parts keep their names, the field's own, also where `@json(other_name)` names the field otherwise in JSON and in a form. The build says so for each such field.
+- **When upgrading:** a multipart port sends no `@jsonignore` field any more, and of an entity in a value object its key and plain fields. Look at the ports whose other system reads one of these, or a
+  number, a list or an object as XML (migration guide, 3.0 -> 3.1). A project with its own copy of the runtime (`runtimePackages`) copies `MultipartParts` with the classes of `http`.
+
+#### A Kotlin port with @contentType compiles
+- `data: ClaimRequest @contentType(application/json)` was written after the name, on the type, where Kotlin takes no annotation of a parameter.
+- Checked: `PortMultipartBodyTest` and `PortFormTest` on Spring Boot 3 and 4 (Jackson 2 and 3), `MultipartPortTest`.
+- Files: `HttpCodecs` (both runtimes), `MultipartParts`, `HttpApiClient`, `HttpServiceProxyFactory`, `PortBaseRules`, `ReferenceInValue`; port guide, migration guide
+
+### Changed (build time - the mutation gate finds the tests of a class once)
+
+#### The JVMs that try mutations read the names of the tests
+- Why: PIT's JUnit 5 plugin learns which tests a class has by running all of them. The coverage run needs that; each JVM
+  that tries mutations did it again, for every class with a test of its mutations, before it tried the first. In #597 the
+  mutations took 22 to 48 minutes in each of eight jobs, and the limit of 120 seconds for a mutation did not reach that time.
+- After: the coverage run leaves the names in `build/pit-tests`, and those JVMs read them. A class without such a file is
+  run as before, and the coverage run always runs the tests. The tests a mutation gets, and what counts as detected, are
+  the same. Nothing of what ElastiCORE ships or generates changes.
+- Checked: `KnownTestsFinderTest`; seven mutations of #597 with three test classes have the same verdicts, in 9 seconds
+  after 31.
+- Files: `KnownTestsFinder`, `KnownTestsPluginFactory` (`elasticore-quality-tools`), `gradle/quality.gradle`.
+
+### Bug Fixes (MyBatis - the schema of a `@OneToOne`)
+
+#### The key column of a `@OneToOne` is unique over MyBatis too
+- Why: the DDL of a JPA domain has a unique index on the key column of a one-to-one, as Hibernate makes one. A MyBatis domain's had none, so two rows
+  could hold the same one.
+- Now `db/schema-{db}.sql`, `db/<domain>-schema.sql` and the migrations have `CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ON customer
+  (vip_profile_profile_id)`, by the name the JPA schema gives it; SQL Server's leaves out the rows without one. The column of `@joinBy` and the
+  identity a ddd or hexagonal reference is held by are the same. An `@Index(unique=true)` of your own on the column keeps its name, and no second one is made.
+- **When upgrading**: with `ddl { migration }` the next build writes a migration that makes the index. It fails where two rows share a key; look first with
+  `SELECT vip_profile_profile_id FROM customer GROUP BY vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. The
+  migration has that query above the index as a comment, as above every unique index it makes on a table that is there. A second row with a
+  key in use is answered 409. A relation several rows may share is `@ManyToOne`. A project that writes its own schema is not changed.
+- Checked: `MyBatisGenerationTest.theKeyOfAOneToOneIsUniqueAsUnderJpa` compares the unique indexes of the same model over JPA and MyBatis, layered and
+  hexagonal; `elasticore-behavior` `NamedColumnsTest.oneDeskOnePupil` sends the second row over HTTP.
+- Not covered: MongoDB makes no index for the key of a one-to-one; the env guide says so.
+- Files: `MyBatisTables`; env and migration guides.
+
+### Bug Fixes (names - an enumeration of Java and the members its class has)
+
+#### An enumeration read by a field called `type` compiles, and a name its class has already stops the build
+- What happened: with `type: string(5) @code` the generated `fromType(String type)` declared `for (Phase type : Phase.values())`, a second variable `type`, and javac refused the class. A constant called as a field of its own enumeration,
+  a field called `declaringClass`, a field called as the enumeration itself, a field `allEnumInfo` the code is read from and, with Spring Boot 4, a constant or a field `JsonCreator` in an enumeration read from JSON did not compile either;
+  the build ended with 0.
+- Now the loop's variable is `each` where the field is called `type`: `for (Phase each : Phase.values())`. The others stop the build with the file and the line, and the message says what is in the way:
+  `src/main/resources/blueprint/shop/model/loan.yml:14: [shop] enum Phase.code: it has a field code, and no constant can be called that - give it another name`,
+  `[shop] Phase.declaringClass: its class has a getDeclaringClass() of its own, and no field can be called that - give it another name`.
+- A name is refused only where it does not compile: `JsonCreator` is free with Spring Boot 3 and in an enumeration nothing is read from JSON with, `allEnumInfo` where the code is read from another field.
+- 2.x and its compatible output are as they were. Kotlin: `kotlin-as-java.md`.
+- When upgrading: nothing. Each of these names was generated and compiled with 3.1.0-rc5, Java with Spring Boot 3 and 4: none compiled. The class of an enumeration is the same text for JPA, MyBatis and MongoDB.
+- Checked: `EnumerationMembersTest` reads every name off a generated enumeration (some 95 with Spring Boot 3, 77 with 4) and compiles each as a constant, as a field and as the field the code is read from: it compiles, or it is refused and does not.
+  `FieldKindsTest.aNameTheClassOfAnEnumerationHas` checks the messages.
+- Files: `LanguageWords.java`, `RulesGenRunner.java`, `EnumBaseRules.java`; DSL guide 10.3 (en and ko).
+
+### Bug Fixes (3.0 code - a field whose second letter is upper case)
+
+#### What a field's line says holds for a name like `xCode` or `URL` as well
+- Why: Jackson 2 (Spring Boot 3) names a property by its accessor: `getXCode` is `xcode`, `getURL` is `url`. The field `xCode` and its accessor are two properties to it
+  until the field gives that name. In Kotlin a field with `@json(code)` was in the JSON as `code` and as `xcode`.
+- Now such a field of a DTO, or of a value object a DTO holds itself, gives the name it has in the JSON: `@JsonProperty("xcode")`. In Kotlin the
+  annotation is on the getter and the setter too, and a Java value object, which has no setter for Lombok to copy it to, has the getter written out with it.
+- The generated contract tests send the field by that name.
+- **When upgrading**: a DTO or a value object on Spring Boot 3 with such a field changes once. Its name in the JSON does not. Spring Boot 4 (Jackson 3) goes by the field: `xCode`, nothing is written
+  there.
+- Checked: `OneJsonAnnotationTest`; `elasticore-behavior` `CapitalNamesTest` over HTTP, on the row and in a value object: created, read, searched and sent back.
+- Files: `FieldAccess`, `ValueObjectBoundaryRules`.
+
+#### GraphQL has such a field by its own name
+- Why: the schema took the name of the bean's property, `XCode`, and did not find the field with it. A value object with fields of such names alone stopped `elcoreGraphQl`
+  (`has no property a GraphQL input ... can be made of`); beside others they were in no input.
+- Now the field is `xCode` in the types and the inputs, as in the DSL, and what its line says is said of it there.
+- **When upgrading** from a release candidate of 3.1: a query that asks for `XCode` asks for `xCode`.
+- Checked: `GraphQlSchemaWriterTest`, `CapitalNamesTest`.
+- Files: `GraphQlSchemaWriter`.
+
+### Bug Fixes (names - a key called as the generated code calls something of its own)
+
+#### A key may be called `e`, `row`, `found`, `helper` ...
+- What happened: the generated methods take the key as a parameter called like the field, beside names of their own. With a key `e`,
+  `findById(String e)` had `.map(e -> shown(e, ...))`: `variable e is already defined in method findById(String)`. The same with `found` in the
+  controller, `row` where rows are counted, cleared or kept when deleted, `entity`, `refused` and `command` in a lifecycle's command, and with
+  `helper`, `repository`, `entityManager`, `mongo` and `service`, the fields those classes read. Java, every store and architecture; the last group, `entity`
+  and `command` in Kotlin too.
+- Now such a parameter has an underscore behind it, in every generated method alike: `findById(String e_)`, `@PathVariable("e") String e_`,
+  `@Argument("e") @NotNull String e_`. The path, the GraphQL argument, the JSON and the column keep the field's name, and any other key
+  keeps its parameter's. `RuleText.local` is what names it.
+- When upgrading: nothing for a project with such a key that did not compile. One that did (a key `row` or `command` in an entity without what clashes with it) gets
+  the parameter renamed; Kotlin code that calls the method with a named argument (`findById(command = ...)`) names `command_`.
+
+#### An event may carry a field called `o` or `other`, and one called `occurredOn` is left out and said
+- What happened: a Java event's `equals(Object o)` with `other` in it compared `Objects.equals(o, other.o)` for `@event(Made(o))`: the other event with the text, so two events with the same values were not equal. With
+  `@event(Made(occurredOn))` the event declared `occurredOn` twice, its own and the field: `variable occurredOn is already defined`, `conflicting declarations` in Kotlin.
+- Now it compares `this.o`, for these two names only. A payload field `occurredOn` is left out with a DSL warning, as other things an event cannot carry: `'occurredOn' is what every event calls the
+  moment it was raised; give the field another name`.
+- Checked: `KeyKindsTest.aKeyCalledAsTheMethodsOwn`, `aCommandOfSuchAKey`, `FieldKindsTest.anEventOfFieldsCalledAsItsOwn`; `elasticore-behavior` `KindsTest.namesOfTheGeneratedCode`, a key
+  `e` with fields `row`, `found` and `refused` in every combination; 199 names as keys of three kinds of entities compiled over the three stores.
+- Files: `RuleText.java`, `DddDomainEventRules.java`, and what writes a key's parameter: `ControllerBaseRules.java`, `JpaServiceFileRules.java`,
+  `MyBatisServiceFileRules.java`, `MongoServiceFileRules.java`, `ServiceStateRules.java`, `DddCommandRules.java`, `DddRepositoryPortRules.java`,
+  `DddMyBatisPorts.java`, `DddMyBatisPortsKt.java`, `DddMongoPorts.java`, `DddMongoPortsKt.java`, `HexUseCaseRules.java`, `GraphQlRules.java`; DSL guide 10.3 (en and ko).
+
+### Bug Fixes (DSL - a name that names nothing)
+
+#### `repository: order:` beside the entity `Order` is said, with the nearest name
+- Why: a name of the model was looked up and, when nothing had it, left at that. The queries of `repository: order:` or `Ordr:` were written
+  nowhere; a relation with `@joinBy(custmerId)` got a column of its own; `@OneToMany(mappedBy="ordr")` was written as it stood;
+  a DTO of `@template(Ordr)` had the fields of its own alone.
+- Now each is a DSL warning in the 3.0 code: `src/main/resources/blueprint/shop/model/order.yml:41: [shop] repository order: no entity has the name -
+  did you mean Order?; its queries are written nowhere`. An entity of another domain is named with it: its queries stand there.
+- Looked up: the entries of `repository:`, `@aggregate`, `@rollup(entity=)`, `@OneToMany(mappedBy=)`, `@joinBy`, `@fk`, the field at the end of
+  `@ref` and `@snapshot`, `@template`, `@searchResult`, a field with `@search` of a declared search DTO, and the field an enumeration's `@db` and
+  `@json` name. `methods:` under a DTO is said too: they are an entity's. A field's type, `@extend`, `@searchable`, `@owner` and `@sort` were said.
+- Not looked up: a name with a dot or a domain in front of it (`com.acme.Order`, `shop:Order`).
+- **When upgrading**: the generated code is the same. `elcoreValidate -Pstrict` fails where such a name stands.
+- Checked: `UnresolvedNamesTest` (new); 86 projects, none of which gets one of these warnings.
+- Files: `UnresolvedNames` (new), `RulesGenRunner`, `DslKeys`; the DSL guide (en, ko).
+
+### Bug Fixes (names - a field called as the first part of a package)
+
+#### Java: a field called `io`, `java`, `lombok` or as the first part of the project's package compiles
+- What happened: the generated code names some classes in full, `io.elasticore.springboot3.validation.Label.of(...)`. Where a variable called `io` is in reach, Java reads that as a member of the variable, and the class does not compile
+  (`cannot find symbol`). A key `io: long @id` stopped the service of its entity (its methods take the key as a parameter) and, under ddd and hexagonal, the entity's class; a field `java` stopped its search DTO
+  (`java.util.Collections.unmodifiableSet`), a field `lombok` the entity's class (`lombok.AccessLevel.NONE`). The build of the generator ended with 0.
+- Now a file that has such a variable imports the class instead: `import io.elasticore.springboot3.validation.Label;` and `Label.of(...)`. The field, its getter, the JSON, the path and the column keep the model's name. But for the case named below it holds for a name
+  and a package of any kind, the project's own among them (`org` in `org.acme.shop`), wherever the field stands: a key, a value, a state, a reference, a member, a value object, a DTO, an enumeration, a parameter of a port or of a repository.
+- Files without such a variable are written as before, and so is the code 2.x generates and its compatible output.
+- A model with a type called as the class such a file would import (an entity `Html`, `Bidx` or `FixedAtCreation` beside a field `io`, `Safelist` beside a field `org`) still does not compile where the file needs both: Java imports no class under
+  another name. The build says so with a DSL warning that names the file, the field and the type.
+- In Kotlin such a file imports the class too, under another name where its own is taken (`import ...Label as Label_`).
+- When upgrading: a class that reads such a name may import what it wrote in full before; what it does is the same. A model without such a name is written as before. Run on 3.1.0-rc5: a key called `io` or `java` over JPA, in layered and
+  hexagonal, and a field `java` that is searched did not compile. The other names were not run on it.
+- Checked: the three names `io`, `java` and `lombok` in every place (about 30 entities each) generated and compiled over JPA, MyBatis and MongoDB in layered, ddd and hexagonal, over JPA in hexagonal on Spring Boot 4 too; `org`, `com`,
+  `jakarta`, `javax` and the parts of the project's own package in three of these. `HiddenPackagesTest` reads the first parts off the generated code and gives a field each of them. `PackageNamesTest` of `elasticore-behavior` creates,
+  reads, searches, sorts, changes and deletes rows with a key called `io` and one called `java`, over JPA, MyBatis and MongoDB in layered and hexagonal, in Java and Kotlin. A project in the package `org.acme.shop` with a key, a field and
+  a reference called `org` created, read, searched, sorted and changed its rows over HTTP, over JPA and MyBatis in the three architectures. MongoDB was compiled and not run.
+- Files: `HiddenPackages.java`, `RulesGenRunner.java`; `elasticore-behavior` (`blueprint-package-names`).
+
+### Fixed (3.0 code - names of the model that lead nowhere)
+
+#### A relation joined on a field that is not there compiles, and is the same over every store
+- Why: `other: Customer @ManyToOne @joinBy(other_cust_no)` without a field `other_cust_no` was warned of. Over JPA the
+  entity got a relation with a key column of its own while the mapper called `setOther_cust_no()`, so the code did not
+  compile; over MyBatis and MongoDB the build stopped. The same for `partner @joinBy(customerId)` beside `customer` in
+  layered, where no field holds that identity.
+- After: the warning stays, and the relation is read as one without the `@joinBy`, over JPA, MyBatis and MongoDB. In ddd
+  and hexagonal it gets an identity field as any other reference does.
+- One that names a relation (`guest @joinBy(host)`) is said and read the same way: a relation holds no key to join on.
+- Existing projects: over JPA the table is what it was.
+
+#### MongoDB: a relation read through `@joinBy` no longer stops the build of an `@expose` entity
+- Why: the search DTO has the key of every relation, and the build said that `guest.custId` is not stored in the document.
+- After: the key is searched by the value of the document it is joined on (`guestNo`).
+
+#### `@snapshot(customerId.name)` is said instead of written
+- Why: `customerId` is the identity field of `customer` in ddd and hexagonal, and the code read a name of a number.
+- After: a warning names the path to write, `@snapshot(customer.name)`, and the field is left as it is.
+
+#### A namespace that is no package stops the build
+- Why: `base: com.acme.shop-order` was written into every file, and none of them compiled.
+- After: the build stops where a file is about to be written to it, and names the key in `env.yml` and the part. A
+  namespace nothing is written to may be called anything, as before. A 2.x-compatible build is not touched.
+- Checked: `NamesOfNothingTest`, `UnresolvedNamesTest`.
+- Files: `IdReferences`, `RulesGenRunner`, `UnresolvedNames`, `DddDeriveRules`, `LanguageWords`,
+  `MongoRepositoryRules`.
+
+#### A `@ref` of one part under a name of its own is said
+- Why: `asked: Spot @ref(place)` in a DTO without a field `place`, or `asked: string @ref(memo)`, was answered as null and not stored, in every store and architecture, and nothing said so.
+- After: a warning names the field to write (`call the field memo, as Purchase does`). A path that goes on (`@ref(customer.name)`) and the `@ref` of a search DTO are as they were.
+
+### Bug Fixes (builds of several modules - a namespace into a module that is not in the build)
+
+#### Code for a module that is not in the build is no longer written into the domain's own module
+- Why: `control: core://com.acme.job.web` writes a domain's controllers into the module `core`. A build of the domain's module without
+  `core` wrote `VisitController` and `JobApiErrors` into the domain's own sources. From the next build of both on, each class was there twice, for good:
+  `core/.../VisitController.java is no longer generated, but batch/.../VisitController.java still uses it`, or the other way round - the
+  second copy counted as code that uses the first.
+- Now such a file waits for a build that has the module, and what that module holds of it stays as it is. The line of what was left alone says it:
+
+  ```
+  [elcore3] left alone: 18 generated file(s), the DDL (db/), schema.yml - core (base) has a blueprint and is not among this run's modules; 1 file(s) that go there are not written; build with it to bring them up to date, ...
+  ```
+
+  The same for the domain's messages, labels, contract tests and `schemaInfo: model`. Where the entities go into such a module
+  (`entity: core://...`, JPA), the DDL and the migrations wait with them: their tables are read off the classes.
+- What the domain wrote into a third module before its namespace was changed waits there, with your edits and its base.
+- A module is told by its blueprint or by what this project generated into it. A namespace that names any other module writes into the
+  domain's own, as before, and so does a project of one module.
+- When upgrading: the next build removes the second copies an earlier one left. One you edited stays and is named as yours: put what you wrote into the
+  class in the other module, and delete it - with `merge = false`, a controller or service too, which is the developer's from the start. A class that is only in the domain's own module, as no build ever had the other, goes on being generated there; the
+  first build with both moves it, with your edits.
+- The code 2.x generates (`output = 'v2'`) goes where it went.
+- Checked: `NamespaceOfModuleLeftOutTest`; by hand with and without the merge base, for a module without a blueprint, and on projects 3.1.0-rc5 had left the copies in.
+- Files: `RulesGenRunner`, `LeftOutModules`, `DdlRun`; the env guide's sections 8.2 and 12.6.
+
+### Bug Fixes (3.0 code over JPA and MyBatis - the naming dictionary)
+
+#### Turning the dictionary on, changing it or taking it out lists every table it renames
+- Why: with `ddl { migration = 'flyway' }` the build stops where the dictionary renames tables of the history, because a migration would make them
+  again, empty. It looked for the entities' tables only. The join table of a `@ManyToMany` or of a `@OneToMany` without `mappedBy`, the table of a
+  list of codes, the audit tables (`{table}_aud`) and the column of a blind index (`phone_bidx`) were missing in the list, and where the
+  entities have an `@table` of their own the build did not stop at all: it wrote a migration with the empty tables, and the links and codes stayed
+  behind in the old ones. In no release: the dictionary is new in 3.1.0-rc6.
+- An abbreviation changed later, and the dictionary taken out of the build, had a migration with empty tables or columns too.
+- Now the build stops and lists each with its columns: `member_clubs -> mbr_clbs (member_member_id -> mbr_id, clubs_club_id -> clb_id)`. The names are
+  compared as they are without a dictionary, which `schema-state.json` keeps for a history written with one (`withoutNaming`). A field or an entity you
+  rename in the DSL, and a reference to another entity, are a new column or table as before.
+- Two words that change abbreviations with each other keep their rows: both renames are listed, with the hint that they need a name in between. What
+  has no pair on the other side - a name given by hand before and left to the dictionary now - is said by its own name.
+- The state of a project without a dictionary is what it was.
+- Checked: `DdlMigrationTest` turns the dictionary on, changes its words and takes it out, does what the list says on H2, for entities with and without an
+  `@table` of their own, and compares every column with the database the new schema makes.
+
+#### Two names in one row of a hierarchy
+- Why: a field of a `@rollup` entity that the dictionary gives the name of a column of its parent was not refused, and Hibernate stopped the
+  application (`Column 'tp' is duplicated in mapping`).
+- Two entities rolled up into one parent, `Car.kind: int` and `Home.type: string(30)`, both became `tp`: the application started, and saving the
+  second failed. A name that became the discriminator's (`dtype`), or `rev` in the audit table of an `@audited` entity, stopped the application.
+- Now the build stops and names both. The same for a hierarchy mapped `TABLE_PER_CLASS`; with `JOINED` each has a table of its own. Two such
+  entities whose fields have one name in the model share the column, as they do without a dictionary.
+- The parent an entity names by `@rollup(entity=X)` alone, without `@extend`, is one here too.
+- Checked: `PhysicalNamesTest.aNameOfTheParentsRow`, `aNameInTheOneTableOfAHierarchy`, `aNameOfTheAuditTable` and `theParentARollupNames`.
+
+#### A collection the dictionary cannot name is said
+- A collection declared in an `@abstract` class is a table for each entity that extends it, and one in a `@rollup` entity lies beside its parent's.
+  Their tables keep the names JPA gives them. Nothing said so; a DSL warning does now, and the env guide.
+
+#### Words
+- A letter without a case (Hangul, for one) ends its word before a capital, as a small letter does.
+- A word missing in the prefix of an `@embedded(ship)` is said with the file and the line of the field.
+- Files: `PhysicalNames`, `NamingDictionary`, `Schema`, `DdlRun`; env guide 9-3, migration guide (a join table mapped by hand).
+
+### Bug Fixes (3.0 code over JPA - the naming dictionary)
+
+#### The dictionary names a relation in a value object and the table of a list of values
+- Why: the column of a relation in a value embedded with a prefix (`care: Care @embedded(care)` with `keeper: Keeper @ManyToOne`) was
+  `care_keeper` where a relation of the entity is `kpr_id`, and the table of `tags: List<Tag>` was `crate_tags` beside `sh_crate`: neither came from
+  the dictionary, and nothing said so. In no release: the dictionary is new in 3.1.0-rc6.
+- Now they are `care_kpr_id`, and `sh_crate_tags` with the owner's key `crate_id`, in the JPA annotations and the DDL; so is the table of a list of plain
+  values (`tags: List<String> @jpa:ElementCollection`). Where a field of the value has the
+  name of that key, the owner's entity goes before it (`crate_crate_id`). A `@jpa:CollectionTable` of your own stays as you wrote it.
+- A list of references in an `@abstract` class above a value object is named in each place the value is held, and the build says no more that its table keeps JPA's name.
+- The build lists both when the dictionary is turned on, changed or taken out over a history (`ddl { migration = 'flyway' }`), stops where such a
+  column gets the name of another, and an `@index` may name one.
+- Without a dictionary nothing changes.
+- Checked: `PhysicalNamesTest` (`theFieldsOfAValue`, `theTableOfAListOfValues`, `theTableOfAListOfPlainValues`, `theCollectionsAboveAValue`), `DdlMigrationTest` (what is listed is all there is to rename: every column
+  compared on H2); by requests on the generated DDL in layered and hexagonal Java, ddd Kotlin and `mapping: xml`. The words of the value
+  objects in `elasticore-behavior` are in its dictionary, so four combinations run them named.
+- Files: `PhysicalNames`, `Field`, `JpaEntityBaseRules`; env guide 9-3
+
+### Features (3.0 code over JPA and MyBatis - table and column names)
+
+#### Table and column names from a naming dictionary: `elasticore { naming { } }`
+- Why (issue 326): where a data dictionary fixes the physical names, every entity and field had to repeat its own in `@table` and
+  `@column`, and nothing checked them against the dictionary. A rule cannot do it: it changes the annotations of an entity, not
+  the mapper XML or the DDL.
+- Now the build names a YAML file with the registered abbreviations, and the names are written into the model when it is loaded:
+
+  ```gradle
+  elasticore {
+      naming {
+          dictionary = 'meta/words.yml'
+          table = '{area}_{words}'     // {words} by default
+          unknownWord = 'fail'         // default; warn or snake keep that name as it is without the dictionary
+          letterCase = 'upper'         // lower by default
+      }
+  }
+  ```
+
+  The file has `words:` (one or several words and their abbreviation), `classes:` (the word a column ends in, with the types it is
+  for), `defaults:` (the class word a type gets) and `area:` (the code of each domain). With the issue's words `PolicyQuote` is
+  `PL_QUOT`, `phoneNumber` `PHONE_NO`, `totalPremium: money(15.0)` `TOT_PREM_AMT`, `role: UserRole` `ROLE_CD` and
+  `product: Product @ManyToOne` `PRDT_CD`.
+- The JPA annotations and `orm.xml`, the mapper XML, the DDL, `schema.yml`, the diagrams and the semantic model read the same names,
+  in Java and Kotlin, in every architecture. `@table` and `@column` win. The prefix of `@embedded(ship)`, the table of a
+  `@ManyToMany` and that of a list of codes are named too.
+- The build stops, naming each field, on a word the dictionary has not (all of them in one run), a class word on a field of another
+  type, two names that became one, and a name longer than a database of `ddl.databases` takes.
+- `letterCase = 'upper'` writes every table and column in upper case, the ones `@table` and `@column` give too: a dictionary and a
+  DBA's catalogue are in upper case. The setting is not called `case`: that is a keyword of Groovy, and
+  a `build.gradle` with it does not compile.
+- A MongoDB domain keeps the names of the model, and `output = 'v2'` ignores the block; both are said.
+- **When turning it on in a project that has tables**, they are renamed in the model and nothing renames them in the database. With
+  `ddl { migration = 'flyway' }` the build stops and lists each old and new name rather than writing a migration that would create every
+  table again, empty: rename them in a migration of your own, delete `schema-state.json` and build once with `-PddlBaseline`.
+- SQL written by hand (`@formula`, a native query) says the names of the database; a native query that lists no `params` finds its entity by them.
+- **Without the block nothing changes**, but for one fix below.
+- Checked: `PhysicalNamesTest` generates a model with the dictionary and the same model with `@table` and `@column` on everything, over
+  JPA and MyBatis, Java and Kotlin, layered, ddd and hexagonal, and compares every file. `DdlMigrationTest` turns the
+  dictionary on over a history, renames the tables by hand, takes the state up again and runs the migrations on H2. Four of the
+  behaviour combinations (`elasticore-behavior`) now have their tables named by a dictionary and pass the same HTTP tests, the JPA
+  ones with Hibernate's `ddl-auto=validate`.
+- Not covered: a rename migration written by the generator. The names of a relation to an entity with a composite key stay JPA's, with a
+  warning.
+- Files: `NamingDictionary`, `PhysicalNames`, `RulesGenRunner`, `DdlRun`, `MigrationSquash`, `Schema`, `Database`, `Field`, `SqlQueryInfo`,
+  `EntitySpec`, `SpecFactory`, `JpaEntityBaseRules`, `MyBatisSql`, `MyBatisSchemaRules`, `OssieSemanticModelExporter`; plugin
+  `NamingSpec`, `ElastiCoreExtension`, `ElastiCorePlugin`; env guide 9-3.
+
+### Bug Fixes (project DDL - a join table's columns)
+
+#### The DDL has the columns `@JoinTable(joinColumns, inverseJoinColumns)` names
+- Why: the project DDL read the name of a `@JoinTable` and not its columns, so a join table mapped by hand
+  (`@jpa:JoinTable(...)`, an entity of your own) was created with Hibernate's default columns, which the application does not use.
+- Now its `joinColumns` and `inverseJoinColumns` are read, from the annotation and from `orm.xml`.
+- **On regeneration** `db/schema-{db}.sql` changes for a project that names them; with `ddl { migration }` the next migration adds the
+  columns and leaves the old ones for review. Any other project gets what it had.
+- Checked: `JpaSchemaReaderTest` (named and unnamed), `PhysicalNamesTest` (the generated annotation, and `mapping: xml`).
+- Files: `JpaSchemaReader`.
+
+### Bug Fixes (3.0 code over JPA - paged queries of `repository:`)
+
+#### A native query of `repository:` is paged as the DSL guide says
+- Why: `pageable: true` adds the `Pageable` as the last parameter, but with `nativeQuery: true` it was left out. One that returned a `Page` kept
+  the application from starting (`Paging query needs to have a Pageable parameter`); one that returned a `List` answered every row. A
+  `return: Page<...>` without `pageable: true` did not start either, in JPQL too, and a `Slice` did not compile.
+- Now the method takes the `Pageable` in each of these, Java and Kotlin, and so do the port and the adapter in ddd and hexagonal:
+
+  ```java
+  @Query(nativeQuery=true, value=" SELECT * FROM stock WHERE on_hand < :n", countQuery=" SELECT COUNT(*) FROM stock WHERE on_hand < :n")
+  Page<Stock> lowStock(@Param("n") Integer n, Pageable pageable);
+  ```
+
+- The `countQuery` is written by the build. Without a JSqlParser, Spring Data derives none for a query with `WITH`, `UNION`, `SELECT DISTINCT s.*`, a
+  subquery in its `FROM` or an `ORDER BY` inside a subquery. It counts from the query's own `FROM` on; where `DISTINCT`, `GROUP BY`, `UNION` or
+  `LIMIT` decides how many rows there are, around the whole query; and behind a leading `WITH`, since SQL Server takes none in a subquery.
+- A query that locks its rows (`FOR UPDATE`, `FOR SHARE`, `SKIP LOCKED`) is counted without the lock, which a database may refuse beside a `COUNT` (H2 does):
+  the total includes the rows another transaction holds. This and `QUALIFY` are counted the same whether the SQL parser reads the query or gives up on it. A
+  `Sort` is written behind the `FOR UPDATE`, a syntax error on H2: the guide says to put the `ORDER BY` in the SQL.
+- A sort of a native query is Spring Data's: it takes the word behind the first table for its alias, so `FROM a JOIN b` and `FROM a UNION ...` fail when
+  they are sorted (`InvalidDataAccessResourceUsageException`, `order by UNION.on_hand`). The DSL guide names the error and how to write them
+  (`FROM a x JOIN b`, a `UNION` in a subquery); `JpaSort.unsafe` does not help.
+- A paged native query with a `LIMIT`, `OFFSET`, `FETCH` or `TOP` of its own gets a DSL warning: the page writes another beside it, which the database
+  refuses. These compiled before and failed at the first call, and get one too:
+
+  | Refused by | What | Write |
+  |---|---|---|
+  | Hibernate, on every database | two columns of one name in a native query that answers entities, paged or not (`NonUniqueDiscoveredSqlAliasException`) | `c.name AS category_name` |
+  | Oracle | any page of a query with `ORDER BY` and `FOR UPDATE`; without the `ORDER BY`, a `Page` or `Slice` behind its first page (ORA-02014) | a page of keys, then a query that locks those |
+  | SQL Server | a page of a query with `DISTINCT`, `UNION`, `INTERSECT` or `EXCEPT` without an `ORDER BY`, unless the call sorts (errors 145 and 104) | an `ORDER BY` of a column it answers |
+  | SQL Server | a calculated column without a name in a counted query with `DISTINCT`, `GROUP BY` or `UNION` | `COUNT(*) AS n` |
+
+  Oracle's line and the first of SQL Server's come from how Hibernate writes a page: on Oracle around a query that locks (`ROWNUM`), on SQL Server with
+  an `ORDER BY` of its own. What a database refuses is said only where the project names it (`ddl.databases`). The columns of `p.*` are known for the
+  entity's own table; of `p.*, c.*` the build cannot tell.
+- The count has the alias every database takes (`(...) X`, no `AS`), no `ORDER BY` of the query's own, which SQL Server refuses there, and no lock hint of
+  SQL Server's (`WITH (UPDLOCK, READPAST)`). An `OPTION (...)` stays at the end of the statement.
+- MyBatis: `return: Slice<...>` stops the build with its reason, as a native `Page` does. `pageable: true` on a native query was ignored without
+  a word and gets a DSL warning.
+- **When upgrading**: a native query with `pageable: true` that returned a `List` (or a DTO projection) compiled before. Its method has a `Pageable` now:
+  pass one, `Pageable.unpaged()` for every row, or drop `pageable: true` (migration guide, "Smaller changes"). `elcoreValidate -Pstrict` fails on the
+  new warnings; each names a query that fails when it is called, or a `pageable: true` that MyBatis does not read. The 2.x generator's output and
+  the 2.x-compatible one do not change.
+- Checked: on Spring Boot 3.5.16 and 4.0.10 over H2, generated repositories answer a first and a sorted second page, with the right count, of a plain
+  query and of one with a join, a left join, two tables in `FROM`, `WITH`, `UNION`, `DISTINCT`, `GROUP BY`, a window function, a subquery in `FROM` and
+  an `ORDER BY` inside a subquery; and a first page of one with `FOR UPDATE`, `FOR UPDATE SKIP LOCKED` or `QUALIFY`. Where Spring Data's own
+  count works, it is the same number. `PagedNativeQueryTest` (each architecture, Java and Kotlin, MyBatis), `NativeCountTest`; `NativePageTest` runs a page, one with `WITH`, one with `UNION`, one that locks, and a `Slice` in `elasticore-behavior`.
+  `PagedNativeQueryCheck` of the pet store runs two paged queries, and asks each database for what the build warns of, on H2, and in the database job of
+  the CI on Oracle 23.26, PostgreSQL 16 and SQL Server 2022. No Oracle 19 was asked; Hibernate writes the same page for it.
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `NativeCount` (new), `RepositoryBaseRules`, `DddRepositoryPortRules`, `MyBatisQueries`, `MyBatisPortRules`; the DSL and migration guides.
+  `elasticore-template-ddd`'s `graphql/shop.graphqls` is written again as well: the effect of #582 on `ProductSrchDTO`, whose dates no answer shows.
+
+### Bug Fixes (repository queries - a SELECT the parser cannot read)
+
+#### `SELECT ... FOR UPDATE SKIP LOCKED` is a query
+- What happened: whether a query reads or writes was what the SQL parser said, and a clause of one database that it does not know (`FOR UPDATE SKIP LOCKED`) made it a write. Over JPA the method got
+  `@Modifying` and `@Transactional`, and without `return:` the type `int`, so the call failed (`Method is not allowed for a query`). Over MyBatis the build stopped: `changes rows; it answers how many (int, long) or nothing`.
+- Now, where the parser gives up, the statement's first word says it: `SELECT`, or a `WITH` that leads to a `SELECT`. The method answers what `return:` says, and without it the entity's rows, as any native query does.
+- When upgrading: such a method loses `@Modifying` and `@Transactional`. A lock is held to the end of the transaction, so call it in one (a service method has it). The code 2.x generates does not change.
+- Checked: `FieldKindsTest.aSelectTheParserCannotRead`; `elasticore-behavior` `NativeQueryTest` on H2 over JPA and MyBatis, Java and Kotlin.
+- Files: `RepositoryBaseRules.java`, `RepositoryCleanFileRules.java`, `DddRepositoryPortRules.java`, `MyBatisQueries.java`, `QuerySpec.java`, `SqlQueryInfo.java`.
+
+### Bug Fixes (DDL and model checks - two fields in one column)
+
+#### A column named by a field and by a relation read through it (`@joinBy`) no longer depends on the order of the two lines
+- Why: with `noted: string(20)` and `card: Card @ManyToOne @joinBy(noted)`, the first of the two lines gave the column of
+  the JPA DDL its type, length, `NOT NULL` and comment. With the relation first the column could be shorter than the
+  field (`VARCHAR(12)`, the length of the related key). Hibernate's own tables always have what the field says.
+- Now: the field that writes the column says what it is, in the table, its audit table, a single-table hierarchy and
+  the key, whichever line is first. The comment is the label of that field, else the label of the relation. MyBatis's
+  DDL has the relation's label by the same rule; in `hexagonal` it had none for any reference.
+- The key of a one-to-one that is the entity's own (`noted: long @id @sequence` with `card: Card @OneToOne
+  @joinBy(noted)`): with the relation first, the DDL left out that the database generates the key.
+- Upgrade, JPA only, and only where the relation's line is the first of the two (comments can come in both orders):
+  - A longer length and a comment are in the migration.
+  - A shorter length, another type, a `NOT NULL` that comes and one that goes wait in its review part. A key that is now
+    generated is named there, to change by hand.
+  - A `NOT NULL` that the relation alone gave (`card: Card!` over `noted: long`) stays in the database until you run its
+    statement. Write `noted: long!` to keep it in the model too.
+- A DSL warning names both lines, and the type to write, where the field is not of the related key's type or length, and
+  where the relation is required and the field is not.
+- A foreign key a database does not make is left out of its DDL, which says so in its place: SQL Server makes one only between
+  columns of one type and length, PostgreSQL and Oracle between those of one kind. The script stopped there before. Where the
+  types become one, the foreign key waits for review: its rows were never checked.
+- SQL Server: a key that gets longer is changed by hand, and the columns that refer to it wait with it. The migration changed them
+  at once and stopped at the foreign key it makes again.
+- H2: a migration that drops an index on the column of a foreign key that stays failed ("Index belongs to
+  constraint"). It now drops the key first and makes it again after the index.
+
+#### A key of another kind than the field that holds it, and two fields that both write one column, are said by the build
+- `noted: int` with `card: Card @ManyToOne @joinBy(noted)`, where Card's key is a long, and a DTO: the generated mapper did
+  not compile. The build now stops with both lines and what to write. Without a DTO such a model builds and runs as
+  before, with a DSL warning.
+- `noted: string(20)` with `other: string(12) @column(noted)`, two relations or a field and a relation in one column, one of
+  them in a value object too, and `@readonly` on one of them, which does not take it out of what is written:
+  - JPA: the application did not start ("Column 'noted' is duplicated in mapping"). The build now stops.
+  - MyBatis: a DSL warning. It starts and reads, and every create and update fails with "Duplicate column name".
+    Its DDL still has the column as the first of the two says it: neither can be stored.
+  - In Kotlin the same: it was run there, and fails with the same error and the same statement.
+- Checked, in Java:
+  - 3.1.0-rc5 and this change over JPA, both orders of the two lines: `layered`, `hexagonal` and `ddd` on Boot 3 start on
+    the generated H2 DDL with `ddl-auto=validate`.
+  - An upgrade from 3.1.0-rc5 with rows on H2, JPA `layered`: every row is kept, the application starts with `validate`.
+    MyBatis `hexagonal`: the migration holds comments only, the application starts.
+  - The key of another kind and the two writers on 3.1.0-rc5: JPA, MyBatis; the key of another kind on MongoDB too.
+  - `ColumnOfTwoFieldsTest`: 16 pairs of a field and a relation read through it, both orders, the DDL of the four databases:
+    JPA `layered`, `ddd` and `hexagonal`, with `@jpa:SQLRestriction` and with `mapping: xml`; MyBatis `layered` and
+    `hexagonal`. Seven pairs that both write the column are refused over JPA in both orders.
+  - `RandomColumnsTest` (six seeds): 30 of 30, and 5 of 30 without the change. `RandomHistoriesTest`: 18 of 18.
+- Which foreign keys PostgreSQL, Oracle and SQL Server make is asked of the databases themselves in CI (`ForeignKeyTypesTest`).
+  Kotlin was not run on the finished change.
+- Files: `Table`, `Column`, `Database`, `SchemaWriter`, `EnumKeyCodes`, `SchemaDiff`, `JpaSchemaReader`, `MyBatisTables`, `TwoFieldsOneColumn`, `MapperBaseRules`,
+  `RulesGenRunner`, `DslLocations`; tests `TwoFieldsOneColumnTest`, `ColumnOfTwoFieldsTest`, `RandomColumnsTest`, `RandomHistoriesTest`,
+  `ColumnModel`, `MigrationHistory`, `TestDatabase`.
+
+### DSL warnings (builds of several modules, and the 2.x generator)
+
+#### Two modules with a domain of one name are said with both places
+- Why: the modules of a build are one project, and its domains are known by their names. With a domain `shop` in `app-a` and another in `app-b`, the
+  DTOs, the search DTOs and the mapper of `app-a` were generated from the model of `app-b`, without a word: a field `room` that only
+  `app-b` declares was in the `VisitDTO` of both. Different packages and different entities did not help.
+- Now a DSL warning: `app-a/src/main/resources/blueprint/shop/env.yml:4: [shop] env.yml config.domainName is the name of two domains, here and in
+  app-b/src/main/resources/blueprint/shop/env.yml:4 - modules generated together are one project, and the DTOs, the search and the mapper of
+  this one are made from the model of the other; give each a name of its own, or generate with one of the two modules at a time`.
+- What is generated does not change. The 2.x generator, which fails a build on a DSL warning, prints it and goes on.
+- **When upgrading:** `elcoreValidate -Pstrict` fails on such a project.
+- Checked: `LeftOutModulesTest`; seven pairs of modules (packages, entities, folders and names alike or not) generated alone and together, with
+  the 3.0 code and the 2.x generator.
+- Files: `DslLocations`, `RulesGenRunner`, `ModelExtractor`; the env guide's section 12.6.
+
+### Bug Fixes (3.0 code - an annotation of Jackson's beside a mark)
+
+#### A mark and a native `JsonProperty` or `JsonIgnore` on one field give one annotation
+- Why: `points: int @readonly @dto:com.fasterxml.jackson.annotation.JsonProperty("points_now")` put two `@JsonProperty` on the field, and the DTO did not compile: `JsonProperty is not a repeatable
+  annotation interface`. The same with one that env.yml names, and of `@jsonignore` beside a native `JsonIgnore`.
+- Now the class says once what all of them do: whether an answer shows the field and whether a request sets it. Here `@JsonProperty(value="points_now", access=JsonProperty.Access.READ_ONLY)`; hidden by one
+  and closed to requests by the other it is `@JsonIgnore`. What else the native one has stays (`index`, `required`); a name by `@json` comes first.
+- On a value object that a DTO holds as itself (ddd, hexagonal, MyBatis, MongoDB) such a `@dto:` line was not written at all; it is now, as on a DTO.
+- A lifecycle's state and a field the root guards keep their `@json` name and say `READ_ONLY` beside it; they had the name alone.
+- The generated contract tests (`BuyerContractTest`) send the field by a native name too.
+- **When upgrading:** a native annotation that stood alone is written in this form as well (`@JsonIgnore` with its import), so those DTOs change once. The 2.x-compatible output is as it was.
+- Checked: `OneJsonAnnotationTest`; `elasticore-behavior` `EveryMarkTest` with 35 fields, each on the row, in a value and in one that takes the parts over from an `@abstract` class: created, read, searched,
+  exported, updated and sent back.
+- Files: `FieldAccess`, `DtoBaseRules`, `ValueObjectBoundaryRules`, `JpaEntityBaseRules`, `ReferenceInValue`, `ServiceStateRules`, `DddBehaviorRules`, `ContractTestSource`; env guide "annotations" (en, ko).
+
+### Bug Fixes (every store, layered, ddd, hexagonal)
+
+#### Every spelling of a DSL word does what the word does
+- Why: some words have more than one spelling (`@id` and `@pk`, `@joinBy` and `@joinField`, `@search` and `@s`), and some rules asked for one of them. A
+  field with another spelling was read by one part of the generated code and not by the next: the entity had the key, and the DTO of a relation to it
+  did not.
+- Now the loader of the 3.0 code gives a field the first spelling beside the one it has, for `@id`, `@search`, `@dtype`, `@joinBy`, `@readonly` and
+  `@writeonly`; and the semantic model takes `@description` as `@desc`. The table of where a word is read says so where a rule reads another spelling
+  there (`@s` on a relation, `@dto` on a command field), and the code 2.x generates does not change.
+- Not the same: `@nn` and `@required` on a relation held by its id over MyBatis and MongoDB, and `@db` over MongoDB. The build says both.
+- **When upgrading:** a model that has only first spellings generates what it did. One with another spelling gets the code the first spelling
+  generates, in every Java mode:
+  - `@pk`: the key of the relation in the DTOs, the search DTOs and the mapper of what points to the entity; `@jsonview(auto)`; the factory
+  - `@joinField`: `@onDelete` and `@count` of the relation go by the field it names
+  - `@dtoType`, `@dto` on a field: the mapper
+  - `@s`, `@srch`, `@filter` on a relation in ddd and hexagonal: the search
+  - `@description`: the semantic model
+- Checked: `OneWordManySpellingsTest` (new): the model of elasticore-behavior and one with every such word, generated once for each spelling, file by
+  file, Java; `SilentWords` in its modes.
+- Not run: an application with the other spellings over HTTP, and the generated Java of the MyBatis and MongoDB modes compiled.
+
+### Bug Fixes (`mapping: xml` - a build of one domain)
+
+#### `elcore3 -Pdomain` keeps the mapping of the other domains in one entity package
+- Why: two domains with `mapping: xml` whose entities are in one package share one `META-INF/orm.xml`. `elcore3 -Pdomain=a` kept in it only the
+  classes of packages that `a` does not use, so every entity of `b` was gone from the file until the next build of all domains. An application
+  started in between did not know those entities. With a package for each domain nothing was lost.
+- Now a class stays when a domain that is not built declares its entity, whatever package it is in, with the entity's key class and its generated half
+  (`LineIdentity`, `OrderBase`). What the domain that is built no longer has still goes.
+- The same file keeps two more parts it lost:
+  - the entities of a module that is not in the build, when `-Pdomain` is given too;
+  - those of a module that is not in the build with `merge = false`, in the `elasticore-orm.xml` beside an `orm.xml` of your own.
+- When upgrading: nothing to do. An `orm.xml` that lost a part has it again after a build of every domain.
+- Checked: `PartOfTheProjectTest` builds two domains, then one alone, and compares every file: JPA with the mapping in XML and with GraphQL, MyBatis and
+  MongoDB, each layered, ddd and hexagonal, with one package and with two, with `merge` and without; and the same for a part of the modules.
+- Files: `RulesGenRunner`, `OrmMapping`; `PartOfTheProjectTest`, `ModulesProject`.
+
+### Features (Apache Ossie export - `AGG(dataset.metric)`, one-to-one)
+
+#### A metric over two entities reads each dataset's metric by name
+- Why (issue 348): a metric of the model may read a dataset's metric by name since apache/ossie #703. The export repeated the whole
+  expression of each metric it is made of, so a definition stood in the document twice.
+- Now, with `rules = ['ossie-export']`, `ordersPerCustomer: orderCount / customerCount` is in `semantic_model.yml` as
+  `CAST(AGG(PurchaseOrder.orderCount) AS DECIMAL(38, 10)) / NULLIF(AGG(Customer.customerCount), 0)`.
+- Written out in full as before, because Ossie allows `AGG` nowhere else over a table: a metric made of its own dataset's metrics
+  (`averageOrder`), one made of another metric of the model, and one made of a metric its dataset refused. So is an expression the portable
+  language cannot say (an entity named by a word of a query, `Update`), which goes out as an `ANSI_SQL` entry: no database has `AGG`.
+- **When upgrading**: the same numbers and the same names. A tool that reads the SQL text of a metric over two entities has to take `AGG`. No
+  DSL change; a metric over one entity, the generated application and a project without `ossie-export` are as they were.
+- Not done: the `where` of a metric stays `CASE WHEN` inside the aggregate and is not the `FILTER (WHERE ...)` the spec also has
+  (apache/ossie #382), because SQL Server does not take `FILTER`.
+
+#### A one-to-one reference says so in the semantic model
+- Why: a relationship may declare its cardinality since apache/ossie #794. Without one it is many to one, which a `@OneToOne` is not.
+- Now the relationship of a `@OneToOne` reference has `cardinality: OneToOne`, and its join column is in the dataset's `unique_keys` unless a
+  key says it already. Every other relationship is `ManyToOne`, the spec's default, and is written as before, with no line for it.
+- The other upstream change the issue waits for, `dialects` renamed to `nonportable_dialects` (apache/ossie #817), is in 3.1.0-rc1 already.
+- Checked: the exports of the pet store and the three samples pass `validation/validate.py` of apache/ossie main (b683d15) with no warning, and so
+  do documents generated for the cases above. `MetricsTest` runs every exported metric of the pet store on H2, `ordersPerCustomer` among them
+  with each `AGG` as a query on its own table, and compares it with the value counted from the entities. `everyMetricRunsOnTheDatabase` runs it
+  on PostgreSQL, Oracle and SQL Server in CI. In the ddd sample the database has a unique index on every `OneToOne` join column.
+  `OssieMetricScopeTest`, `OssieCardinalityTest` (new).
+- Not covered: under MyBatis the generated DDL has no unique index for a `@OneToOne` reference, so there the model's word is all that says it.
+- Files: `OssieMetrics`, `OssieSemanticModelExporter`; the pet store's `metrics.yml` (`ordersPerCustomer`, new) and its guide page; the
+  samples' `semantic_model.yml`; the DSL and rule guides (en, ko).
+
+#### Nothing in the semantic model names a column the export leaves out
+- Why: `customerId: long @writeonly` beside `customer: Customer` left the column out of the fields and still wrote the relationship on it, and
+  Ossie refuses a document that names a field its dataset does not have. The same with `@password` and `@encrypt`; only `@sensitive` was
+  looked at. With `@joinBy`, or `@column` on the reference, the column came back as a field: a value marked as never read was offered.
+- Now a reference that joins on such a column is not exported as a relationship and its column is no field, whichever mark leaves it out, and
+  the build says `[ossie] Ticket.customer joins on customer_id, which is @writeonly - the relationship is not exported.`
+- A reference marked `@sensitive` left out its join column in the layered code only. The ddd and hexagonal code gives a reference a field for
+  its identity (`customerId`), and that field was exported. It is left out now, as the guide says, and a metric over it is refused.
+- `@nooutput`, the other name of `@writeonly`, was exported. It is left out too, and a metric over it is refused.
+- A reference or an embedded value marked `@writeonly` is in `omitted_columns` by its columns (`customer_customer_id`); it was by the
+  field's name, so a unique key over the column stayed. A key marked so (`@id @writeonly`) is no `primary_key`, and a reference to it is
+  not exported, nor its join column.
+- A reference with `@column` beside a field that has its identity's name and a column of its own (`product: Product @column(product_ref)`
+  and `productCode: string(20) @column(own_code)`) joined on a column that was no field either. The join column is a field now.
+- With a naming dictionary (`elasticore { naming { } }`) all of these are the dictionary's names, in its letter case.
+- **When upgrading**: such a column or relationship is gone from `semantic_model.yml`. To keep it, take the mark off. A model without
+  these marks on a reference, its identity or a key, and without `@nooutput`, is exported as it was.
+- Checked: `OssieLeftOutColumnsTest` (new): every mark, `@joinBy`, another case, an embedded value, a marked reference and a marked key, in
+  the layered and the hexagonal code, each document read for a name that is no field or is left out. Documents of these cases pass
+  `validation/validate.py` of apache/ossie main; the layered one failed with seven errors before. `PhysicalNamesTest`: under a dictionary
+  the columns exported, left out and joined on are those of the DDL, no more and no fewer.
+- Files: `OssieSemanticModelExporter`; the rule guide (en, ko).
+
+### Bug Fixes (Ossie export - an enumeration over MyBatis)
+
+#### The semantic model says the name MyBatis stores
+- Why: an enumeration without `@db` is kept by its name over MyBatis, `kind VARCHAR(50)` holding `X`. `semantic_model.yml` said `datatype: Integer` and `Codes: 0 = X, 1 = Y`,
+  which is what JPA stores. A query written from it (`kind = 0`) found nothing, and so did a metric's filter on a constant.
+- Now a MyBatis domain's says `datatype: String` and `Codes: X, Y`, with the label where there is one (`X = ex`), and a metric compares with `'X'`. A JPA domain's
+  file does not change, nor does one whose enumerations have a code.
+- Checked: `SubclassTableTest.theSemanticModelSaysWhatIsStored` compares the file with the DDL of the same model over JPA and MyBatis.
+- Files: `OssieSemanticModelExporter`.
+
+### Bug Fixes (Apache Ossie export - names, `@rollup`, keys, `elcoreValidate`)
+
+#### A name YAML reads as something else is quoted, in the semantic model and in `schema.yml`
+- Why: a column named `no` was written `- name: no`, which a reader of YAML 1.1 takes for a boolean, and Ossie's validator refused the
+  whole document (`False is not of type 'string'`). So were `on`, `yes`, `off`, `y`, `n`, `null`, `true`, wherever the name stood: a field, a
+  key, the source, a dataset (an entity `On`), a relationship, the model.
+- Now a name is written without quotes only when it reads back as the same text (`YamlText`). A model name that starts with a digit gets
+  quotes too.
+- In an expression `on` and `null` are no columns to SQL either, and `2024` is a number: such a column is in double quotes there,
+  `sql: "\"on\""`. A column in Hibernate's backquotes (`@column("`order`")`) is written the same way.
+- `schema.yml` had the same fault, and a worse one: a label that holds `": "` made the whole file unreadable. The file of the 3.0 code
+  quotes what does not read back as it is written. The 2.x generator's file is as it was.
+
+#### A `@rollup` entity is a dataset over the table its rows are in
+- Why: `Heavy` with `@extend(Base) @rollup(type=H)` was a dataset over a table `heavy`, which no database has: its rows are in `base`.
+- Now `source: base`, with the columns it had, and which rows are its own said as every other row filter is (the spec has none for a
+  dataset): `row_filter: "dtype = 'H'"` in the extension, `(rows only where: dtype = 'H')` in the description, `dataset_row_filter: true` on
+  its metrics. With an entity that extends it, `dtype IN ('H', 'Huge')`.
+- The column is `dtype`, that of the `@discriminator` field, or that of `@jpa:DiscriminatorColumn`; the value that of the generated
+  `@DiscriminatorValue`. Where it cannot be told, the build says so. `JOINED` and `TABLE_PER_CLASS` keep a table for each entity; the
+  parent's dataset says which rows are not in its table under `TABLE_PER_CLASS`.
+- `schema.yml` of the 3.0 code names that table too.
+
+#### A row filter in a hierarchy is the one Hibernate reads
+- Why: Hibernate takes `@jpa:SQLRestriction` and `@jpa:Where` from the entity a hierarchy starts with, for every entity of it, and reads none
+  on an entity that extends another. The document had it the other way round: the parent's was left out, with a warning, and the child's
+  exported. A count over the dataset was not the application's.
+- Now each dataset has the filter of the first entity: `dtype = 'H' AND (gone = 0)`; under `TABLE_PER_CLASS` `gone = 0`; under `JOINED`, where the
+  column is in the parent's table, `doc_id IN (SELECT doc_id FROM doc WHERE gone = 0)`. A child's own is left out with a warning.
+- The warning that Hibernate reads the parent's filter "only if it is written as an entity" is said of a plain `@abstract` parent alone.
+- Hibernate's filter is not exported over MyBatis and MongoDB, with a warning.
+- A metric on a field of a `JOINED` parent (`sum(Letter.size)`) named a column its dataset does not have, and Ossie's validator refused the
+  document. It is left out, and the warning says what to write (`Doc.size`).
+
+#### A key that holds a reference is exported whole
+- Why: `bill: Bill @id @ManyToOne` with `seq: int @id` was `primary_key: [seq]`, which says two lines of two bills are one row. An enum in a
+  key was left out the same way.
+- Now `primary_key: [bill_bill_id, seq]`, the key the DDL has. A relationship to such an entity joined on `seq` alone; it is left out with a
+  warning, and so is a key that holds a reference to it, whose columns are not known here.
+
+#### `elcoreValidate` checks the semantic model as it checks the other generated files
+- Why: the export did not run in the check. `-Pstrict` passed a model the build warned of (`[ossie] ...`), and nobody was told of a
+  `semantic_model.yml` that was edited or left behind.
+- Now its warnings are DSL warnings of the check, in the report and `validate.json` with file and line, and the file is up to date or not.
+- **When upgrading**: with `ossie-export`, `elcoreValidate` fails on a `semantic_model.yml` that is not what the DSL exports now - run `elcore3`
+  and commit it - and with `-Pstrict` on a warning of the export. A document changes only where one of the names, a `@rollup` entity, a row
+  filter in a hierarchy or over MyBatis, or such a key is in the model. The generated code, the DDL and a project without `ossie-export` are as
+  they were, `schema.yml` but for the names.
+- Checked: `validation/validate.py` of apache/ossie main (b683d15) refused the document of a model with all of those names and passes it now;
+  the documents of a hierarchy and of such a key pass. In a running application (Spring Boot 3.5, H2), with a hierarchy of
+  each strategy, the count and the sum of an entity by JPQL are those by SQL from the document alone; the parent under `TABLE_PER_CLASS` is
+  the one exception, and its dataset says so. Hibernate 6.4 to 7.4 take the filter of a subclass from the class above it (read in each jar).
+  `OssieTablesTest` (new) reads each document as YAML 1.1, in the layered and the hexagonal code, with what the generated DDL and Hibernate
+  name the tables and the discriminator. `SchemaColumnsTest`, `ValidateTest`.
+- Not done: over MongoDB the export is as it was but for the row filter. The generated DDL leaves the reference's columns out of a table that points at an entity
+  whose key holds a reference (it says so).
+- Files: `OssieSemanticModelExporter`, `OssieSql`, `OssieMetrics`, `EntityTable` (new), `YamlText` (new), `SchemaCodePublisher`,
+  `RulesGenRunner`; the rule and migration guides (en, ko).
+
+### Bug Fixes (every mode: JPA, MyBatis, MongoDB, Java, Kotlin, TypeScript, layered, ddd, hexagonal)
+
+#### With two domains that each declare a type of one name, each domain's code is written from its own
+- Why: every domain is loaded before the first is written, and a type was looked up by its name in the domain that was loaded last, then in the
+  others. With a `Customer` in `pet` and another in `xyz`, the code of `pet` was written in part from the model of `xyz`. Which of the two depended on
+  the names of the folders. The build said `duplicate type 'Customer' is defined in multiple domains`, and went on.
+- Now the domain being written is asked first, then the others: for the types of fields, for `@extend`, `@template`, `@searchable(entity=...)`,
+  embedded values and enumerations. So is the domain of a model for what the model itself says, whichever domain is being written: an entity
+  another domain relates to has the parent and the relations of its own domain, in the joins of a MyBatis mapper and in the rows a contract test
+  makes. A contract test that needs both calls the other domain's by its domain, too: `newClient()` and `newXyzClient()`.
+- What reads the whole project takes each domain's own too: the DDL (an enumeration kept as a number beside one of the same name with `@db` got a
+  text column), `elasticore { naming }` (a relation's column ends in the key of its own domain's entity), the statements for keys that are
+  enumerations, the refusal of a relation between a MongoDB or MyBatis domain and another one, and of a type that extends itself.
+- Where only an entity can stand - what an entity extends, the type of an entity's field, `@searchable(entity=...)` - a name the domain has for a DTO
+  alone is the entity of the domain that has one. A `@template` may be a DTO, so there it is the domain's own.
+- A type the domain does not have is found in another one, as before: a relation to another domain's entity, a DTO field of its type, a shared
+  `@abstract` base, value object or enumeration.
+- The DSL warning says it: `duplicate type 'Customer' is defined in multiple domains: pet, xyz - each of these domains uses its own, and any other
+  domain the one of pet, or the one it names (xyz:Customer); one application of both does not start (two JPA entities called Customer); a type name is unique across domains: rename
+  one, and let the other domains use it from where it is declared`. The part on the start is there where it is so: two entities over JPA, as in
+  3.1.0-rc5, and two with @expose or @service over any store.
+- A domain that has neither takes everything of such a type from the one domain the warning names. It took a part from each: the import of one
+  `Grade`, and `@Convert` for the codes of the other, which did not compile.
+- That one is the first domain by name. It depended on which domain was loaded last, and on the order of a hash map, so a new domain could turn it.
+- To use the other one, write its domain before the type: `grade: xyz:Grade`, `client: xyz:Client`, `@extend(xyz:Kept)`. The domain was accepted
+  there and dropped, since a type name is unique across domains; it is still dropped where one domain declares the name. Where more than one does,
+  it says which is meant for the whole domain that writes it, and the DTOs of the type follow. The build warns where it cannot be read: the
+  domain has no such type or does not exist, the domain that writes it has a type of its own of that name, or two are written in one domain -
+  then neither is read. A `@template` that writes the domain (`@template(crm:Order[note])`) copies that domain's model, also where the
+  domain has a type of the name, and the list it carries is checked against the model copied. A copied field whose own type both domains declare
+  has this domain's type in the DTO; the build warns of it.
+  No DSL word is new.
+- The example of a field in the API description is made of the type the name has in its domain, not of another domain's enumeration.
+- Two domains that also share the package write the same files, `Customer.java` and what is generated with it, and one domain's text of each is left -
+  as in 3.0.261221 and 3.1.0-rc5. The warning said nothing of it; now it says that in place of the above, once for each type, with both places and every
+  such file: `.../xyz/model/model.yml:2: [xyz] entity Customer here and [pet] entity Customer in .../pet/model/model.yml:2 are written as one file,
+  io.acme.shop.domain.model.Customer, and only one of them is left; the same goes for CustomerService, CustomerDTO, ...; rename one -
+  elcoreValidate does not pass with both`, which is so in those two versions, too. A TypeScript client has one
+  folder for every domain, so its run says it whatever the packages are. Over JPA, domains with entities in one package both write its
+  `Q.java`, so there elcoreValidate does not pass after the renaming either.
+- **When upgrading:** a project without that warning generates what it did. One with it gets the code of its own model in each domain: read the
+  difference of the first build before you commit it. A domain that has no type of the name may take another domain's than it did in 3.1.0-rc5, and
+  what its columns hold was written with that one. The build says it for each such type, until the domain is written before it: `[mmm] Visit.grade:
+  Grade is the one of pet since 3.1.0-rc6, and 3.1.0-rc5 took the one of xyz here: what is stored there was written with that one. The
+  column was 9 long: the migration makes it 9 with xyz:Grade, 5 with pet:Grade. To keep it, write xyz:Grade; ...`. A migration only ever makes a
+  column longer by itself; a shorter one waits for review, as a comment.
+- **When upgrading, without a warning:** the column of an enumeration may change its length where the type stays the same. 3.1.0-rc5 took the length from
+  the last domain loaded that declares the name, also where the values were of another one's. The column now has the length its own type declares:
+  the migration makes a shorter column longer, and a longer one waits for review.
+- The 2.x generator loads and writes one domain after the other, and is not changed; nor is the 2.x-compatible code (`output = 'v2'`).
+- Checked: `OwnDomainFirstTest` holds the code of a domain beside one with the same names against the code it has alone, file by file, in the 18 modes
+  and with the other before it and after it by name; whole runs on disk compare the DDL, `schema.yml`, the semantic model and the naming
+  dictionary the same way; applications of one of the two domains over JPA, layered, ddd and hexagonal, called over HTTP. `OneFileTest` holds the files the warning names against
+  those the run wrote twice, by its own log: in six modes, a TypeScript client, two modules, three domains, and a run of one domain (`-Pdomain`).
+- Checked for the domain before a type, Java alone: the code of a domain that writes `xyz:` against the code it has where only `xyz` declares the name, file
+  by file, for a parent, an enumeration, a value object and a relation, over JPA, MyBatis and MongoDB, layered, ddd and hexagonal; which type 3.1.0-rc5
+  took, by generating with it; and the migration PostgreSQL gets on the way from it. Not run: that migration on a database.
+- Files: `WrittenDomains` (new), `TypeInfo`, `BaseECoreModelContext`, `BlueprintLoader`, `AbstractDataModel`, `Entity`, `SpecFactory`, `RulesGenRunner`, `PhysicalNames`, `NamedColumns`,
+  `EnumKeys`, `EncryptedMethods`, `ContextMap`, `ContractTestSource`, `MapperBaseRules`, `PortRequests`, `JpaSchemaReader`, `DdlRun`, `SqlQueryInfo`, `ModelExtractor`,
+  `ECoreModel`, `OneFile`; the annotation guide, the DSL guide.
+
+### Tests (the generator - what holds for every model)
+
+#### Rules every run of the generator in a test is held to
+- Why: a defect was found by the test written for it, and the same one in another model by a user. A test looked at what it was about, and nothing else its run had written.
+- Now every test that builds a model, over 1500 of them, goes through `CheckedRun`: no source file is written twice with two texts (names compared without case, as Windows and macOS keep them, and in a build of several modules each module's for itself), unless a
+  warning says that the two are one file or 2.x did it (`output = 'v2'` writes the key class of an entity for each of its DTOs), and nothing ends in a stack trace. A test calls `CheckedRun` where it
+  called `RulesGenRunner`, also as the main class of a JVM of its own; one that goes past it, in any module, fails `CheckedRunTest`. A run that passes and names no file fails too: nothing was asked of it.
+  `MavenBuildTest`, whose builds run the generator, asks the rules of their logs. A model that breaks a rule by a known defect names it
+  (`CheckedRun.runWithout`), and that test fails once the defect is fixed, until the exception is taken away.
+
+#### Models made at random
+- `RandomColumnsTest`: the column of each field - own, inherited, in a value, in a value in a value - by the rule of the annotation guide, compared with the class or `orm.xml`, the mapper XML, the
+  tables and indexes on H2, `schema.yml` and the semantic model. A field may be named as another's column, and two may change places.
+- `RandomHistoriesTest`, `MigrationHistoriesTest`: a project the last release built goes on with this generator. The migrations are run on H2 over a row with a value of its own in every
+  field: the value is where the code now reads it, and the tables end as those of a new database. The release is the last one on Maven Central, `elasticoreUpgradeFromVersion` in
+  `gradle.properties`: a setting of its own, since a release commit names the release before Central has it, and set once Central does (`RELEASING.md`, step 7). `ReleaseVersionsTest` finds one that
+  was never released; the nightly run says when it is behind. Without a network that ever had it the tests are skipped and say so; on CI they fail.
+- The seeds are the same in every build, and new ones each night. A failure prints the smallest model that shows it, and the line that runs the seed again.
+
+#### What holds on one machine alone
+- Why: tests that passed on Windows and on a slow machine failed on CI. A folder's files come in the file system's order, and two migrations written within one second have one version.
+- Now `ListingOrderTest` reads the sources and the tests of every module: a file taken out of a listing by its place - the first, the last, a list compared with another - has it sorted before.
+  `CheckedRun` gives each run a second of its own; a test that sets `elasticore.ddl.now` has the time it says.
+- It found one place in the generator: the build that stops for code 2.x generated names one file of it, and which one was the file system's to say. Now it is the first by its path
+  (`RulesGenRunner`).
+
+#### At night
+- `ModuleLivesTest`: a project of three modules lived twice, once with modules left out of some builds; the two have to end the same.
+- `DamagedModelsTest`: a model with one thing wrong in it is built, or refused with its file and line.
+- `ELCORE_BUILD_TWICE=true`: every build of every test is repeated without a change. Nothing may be written, `elcoreValidate` finds nothing, and the DDL runs on H2.
+- Files: tests of `elasticore-base`, its `build.gradle`; `gradle.properties`, `RELEASING.md`.
+
+### Bug Fixes (HTTP ports, an entity as the body)
+
+#### Of a row its body refers to, a port sends the key and the plain fields
+- Why: a body is a request, and an entity's own fields go out with it. The rows it refers to (`clerk: Clerk @ManyToOne`) went with every field they have, and with the rows those refer to. An entity whose
+  members point back at it, or with a relation that was not read from the database yet, could not be sent at all.
+- The rule is that of a value object's reference: in JSON, XML, a form and a multipart body a relation is sent as the key and the plain fields of its row. It holds for the entity that is the body, each of a
+  list, its members and value objects, the classes above and below it, and the relation of a search DTO. The members themselves are the entity's own and are sent whole.
+- A row that is not read yet is its key alone: nothing is read from the database for it.
+- What a port reads (`return: Clerk`) is as written, and nothing changes where something else writes the entity.
+- How: the generated interface names each relation (`@SentReference(of = Store.class, field = "clerk", key = {"clerkId"}, sends = {"clerkId", "name"})`), and the port runtime reads it when it writes a body.
+- **When upgrading:** a port that sends an entity sends less of the rows it refers to. Look at what the other system reads of them, and write a DTO of the port's own for more. With `httpPort: spring` such a
+  port stays on the port runtime and the build says so (port guide, 2.7). A project with its own copy of the runtime (`runtimePackages`) copies the classes of `http` and `entity.Proxies` again.
+- Checked: `PortEntityBodyTest` on Spring Boot 3 and 4 (Jackson 2 and 3, Hibernate 6 and 7), `PortReferencesTest`; and `elasticore-behavior` `ReferenceInValueTest`,
+  where the running application sends such a body as JSON and as a form (over JPA, hexagonal Kotlin and layered Java).
+- Files: `PortReferences` (new), `SentReference` (new, `io.elasticore.runtime.port`), `SentReferences` (new), `HttpCodecs` (both runtimes), `HttpApiClient`, `HttpServiceProxyFactory`, `MultipartParts`,
+  `PortBaseRules`, `SpringHttpPorts`; port guide, migration guide
+
+#### Spring Boot 4: a port with an XML body is sent
+- Why: `@contentType(application/xml)` on a port whose parameter is an object ended every call in `Stream encoding is currently not supported`: the XML encoder of Spring Framework 7 takes a value, and the port's
+  WebClient hands it a stream of one.
+- Now the port runtime for Spring Boot 4 encodes that one value. Spring Boot 3 is as it was.
+- Checked: `PortEntityBodyTest` on Spring Boot 4.
+- Files: `HttpCodecs` (`elasticore-springboot4`)
+
+### Bug Fixes (database ports - an enumeration in the SQL)
+
+#### A port writes and compares an enumeration by its code
+- Why: the SQL of a `dbms` port has the parameter `p: Status` as `:p`, and the column holds the code of `@db(code)`. Nothing applied the code there. Over JPA Hibernate bound the place
+  of the constant, 0, 1, 2; over MyBatis its name, `TWO`. **An `UPDATE` or `INSERT` through such a port stored that value, and answered that a row was written.** A condition found nothing,
+  or the database refused the comparison. Over MyBatis a method whose only parameter is an enumeration or a date failed on every call, and so did a list in `IN (:ps)`; in Kotlin a list of an
+  enumeration or of `decimal` was bound as null over JPA.
+- Now the code is bound, for a parameter, for each value of a list, and for a property of an object, over JPA, MyBatis and the JDBC runtime. A result that is a number is read as the code where the code is a
+  number; it was taken for the place. An enumeration without `@db` is bound as before: its place over JPA, its name over MyBatis. JPQL (`nativeQuery: false`) is as it was.
+- `list<decimal>` as a port's parameter compiles: it was written `List<decimal>`.
+- **When upgrading, look at the rows** if a port of yours has an `UPDATE` or `INSERT` with an enumeration kept by `@db(...)`, in 3.0 and in 3.1 until now. The new code reads such a row no better than the old:
+  a read of it answers 500. For `Status`, `OPEN: OPN` and `SHUT: SHT`, these are the rows, and what repairs them:
+  ```sql
+  SELECT * FROM item WHERE status NOT IN ('OPN', 'SHT');
+  UPDATE item SET status = 'OPN' WHERE status = '0';      -- over JPA: the place of the constant, from 0
+  UPDATE item SET status = 'SHT' WHERE status = '1';
+  UPDATE item SET status = 'OPN' WHERE status = 'OPEN';   -- over MyBatis: its name
+  UPDATE item SET status = 'SHT' WHERE status = 'SHUT';
+  ```
+  Where a place is a code too, the row does not show it, and only what the application knows of it helps: a code that is a boolean (over JPA the second constant was stored as `true`, whatever its code), or codes like
+  1 and 2.
+- Checked: `EnumParameterTest` on H2 with Hibernate and without it, `EnumCodeTypesTest`, `elasticore-behavior` `PortEnumTest`. The rows were written by an application of 3.1.0-rc5, repaired with these statements and read by
+  the new code, over JPA and MyBatis.
+- Files: `SqlPortGateway`, `DbTransactionGateway`, `JdbcDbmsGateway`, `DbmsServiceProxyFactory`, `EnumCodes` (new), `MyBatisPortRules`, `PortSpec`, `SpecFactory`; port and migration guides.
+
+### Bug Fixes (database ports - a table that is no entity)
+
+#### A port's SQL reads any table
+- Why: a `dbms` port runs its query as the database's SQL unless it says `nativeQuery: false`, by the port guide and by the runtime. The build took one that says nothing for JPQL, and asked for an entity called as
+  the table: `SELECT * FROM orders`, the guide's first example, stopped it (`NOT FOUND TBL NAME: orders`), and so did `FROM purchase_order` beside an entity `PurchaseOrder`.
+- Now such a query builds. One with `nativeQuery: false` names entities, and one that is not there is refused with its line as before.
+- Checked: `PortTablesTest`, over JPA and MyBatis, Java and Kotlin.
+- Files: `SqlQueryInfo`, `PortModelLoader`.
+
+### Bug Fixes (SQL ports, an application compiled without `-parameters`)
+
+#### A SQL port says that the class has not kept the names of its parameters
+- Why: `:code` is bound by the name of the method's parameter, which a class has only when it is compiled with `-parameters`. Without it the value was null: a query found nothing, an update changed no row, a
+  conditional part of the statement was left out, and nothing said why.
+- Now the call fails: `The SQL of io.acme.OrderPort.find asks for "code", and the class has not kept the names of its parameters: compile it with -parameters`.
+- Not affected: the Gradle and Maven plugins of Spring Boot turn the option on. A method that takes one DTO, a statement that asks for no name, and one written with `:arg0` run as before.
+- Files: `NamelessArguments` (new), `SqlPortGateway`, `DbmsServiceProxyFactory` (both runtime libraries); port guide (en, ko)
+
+### Bug Fixes (3.0 code over JPA - the `Q` class)
+
+#### Domains whose entities are in one package have one `Q`, with the entities of all of them
+- Why: each domain wrote `Q` for itself, to the same file, and the last one's was left. The other domains' entities were not in it, a relation between entities of the two did not compile (`Q.java: cannot find
+  symbol`), every build wrote the file twice again, and `elcoreValidate` right after a build ended with 1 (`stale: Q.java`).
+- Now the domains of a module whose `Q` is one file (one entity package; with `mapping: xml` one persistence package) get one text, in Java and Kotlin: the entities of all of them, the same whichever domain
+  `-Pdomain` names. A relation goes on from one domain's entity to the other's: `Q.Member.ticket().title(Op.EQ, "a")`.
+- A domain with an `@abstract` entity alone has no part in it, and leaves the `Q` of the others as it is wherever it comes in the order.
+- Two domains with an entity of one name in one package write one class, and the last is left. `Q` names the fields of that one.
+- A build that is not told of a module whose entities go into the package leaves `Q` as it was, and says so.
+- Two modules with one such package each have a `Q`, of one full name. Where an entity of the one refers to an entity of the other, the project did not compile. Now it does: `Q` has no method for that relation, and a
+  DSL warning names the relation, the method and the namespace to change. Without a type of the other's the build prints a note, which `-Pstrict` does not count: two applications may share a package name.
+- **When upgrading**: a project whose domains have packages of their own gets the same `Q` files. In one that shares a package the next build adds the entities that were missing.
+- The 2.x generator and the 2.x-compatible output are as they were.
+- Checked: `SharedQueryClassTest`, `MovedDomainTest` (its two runs that had to allow a file written twice no longer do); `elasticore-behavior` `SharedQueryTest` compiles such a `Q` and finds the rows of one domain by a field of the other's, over JPA, layered
+  and hexagonal.
+- Files: `RulesGenRunner`, `SpecFactory`, `DomainSpec`, `QBaseRules`, `KotlinQRules`, `LeftOutModules`; dev guide.
+
+#### `mapping: xml`: `Q` of a domain without an enumeration compiles
+- Why: with an entity package that is not the enumerations', `Q` imported the enumerations' package whether or not the domain has one: `Q.java: package com.acme.crm.code does not exist`. The samples' own domain without an
+  enumeration had that import too.
+- Now it is imported where the domain writes an enumeration into it. No other `import x.*` names a package that may be empty: 33 domains without enumerations, DTOs or value objects, in each combination
+  of JPA, MyBatis and MongoDB, Java and Kotlin, layered, ddd and hexagonal, compile but for this one.
+- **When upgrading**: such a project did not compile. One with an enumeration in each domain gets the same files.
+
+#### Two values of the model that make one class name in one package are said by the build
+- Why: `shop-order` and `shopOrder` are both `ShopOrder...` in Java, and `Sale @event(LinePlaced)` and `SaleLine @event(Placed)` are both `SaleLinePlacedEvent`. The build wrote one file twice, kept the last and said nothing.
+- Now it names both lines, the class, and what to change. Values in packages of their own are left alone.
+- Domain names: the build stops where a service of the one calls what only its own mapper or repository helper had, which did not compile. Where the class that is left has all that is called - an entity without
+  `@expose` has no such service - it is a DSL warning, as for the error handler, the outbox, the HTTP configuration and the architecture test. Of a class only one of the two writes nothing is said.
+- Events: a DSL warning where both carry the same types, since a listener cannot tell them. Where the types differ the build stops.
+- Two policies whose names make one class name (`kms-pii`, `kmsPii`), in two domains of one package: such a model is refused. Write one name in both, or a name that differs in more than its case and its separators.
+- Names that differ in case only (`shop`, `SHOP`) are one file on Windows and macOS and two on Linux: a DSL warning on every system.
+- **When upgrading**: the domain names and events that stop the build did not compile before. The DSL warnings are new, and `-Pstrict` counts them.
+- The 2.x generator, the 2.x-compatible output and the TypeScript client are as they were.
+- Checked: `OneClassOfTwoValuesTest`. One of its tests generates a model with each such value twice, in seven outputs, and fails on a file written twice that the build does not name.
+- Files: `RulesGenRunner`, `DddDomainEventRules`; env and annotation guides.
+
+### Bug Fixes (repository and port queries)
+
+#### A query of no table is read
+- What happened: `query: "SELECT 1"` or `query: "select nextval('order_no')"`, in `repository:` or in a database port, ended the generation with `IndexOutOfBoundsException: Index 0 out of bounds for length 0` and no word of the query. The
+  2.x generator, whose loader it is, as well.
+- Now it is read like any other; it only has no entity to take a parameter's type from.
+- Checked: `FieldKindsTest.aQueryOfNoTable`.
+- Files: `SqlQueryInfo.java`.
+
+### Bug Fixes (Gradle and Maven plugins - a quiet build, several modules)
+
+#### A quiet build hears warnings and errors only
+- Why: `mvn -q` and `gradle -q` printed the generator's whole log, a line for each file.
+- Now the generator says its warnings, the notes of the run and, where it stops, why - and nothing of a run that has none of them. A check
+  that fails lists its files. The questions of a new project are asked in a quiet build too.
+- Any other build prints what it did. Both plugins pass `elasticore.quiet`; a generator run by a task of your own takes it the same way.
+
+#### The guides of a project of several modules
+- Why: they are copied to the root's `blueprint/`. A project whose modules hold the blueprints has none there: each build printed `Failed to
+  copy guide file` nine times, and the project had no guides.
+- Now they go into the `blueprint/` of the first module that has one, beside `schema.yml`. A project with a `blueprint/` of its own keeps
+  them there. A project without any gets no such lines.
+- **When upgrading**: such a project finds ten new files `elasticore-*.md` in that folder. Commit them, or add them to `.gitignore`.
+
+#### Maven: a module whose parent holds the plugin and does not list it
+- Why: each module is then generated by itself, and a type of another module is unknown to it. Nothing told the cause.
+- Now the build says `app is generated by itself: the POM that holds the plugin does not list it as a module, so its DSL cannot name the types
+  of core`, and the env guide (1-2) says what to do. The generated code does not change.
+- Checked: `QuietRunTest` (new), `ElastiCorePluginTest` (the argument at each log level, with the configuration cache), `MavenBuildTest`
+  (`mvn -q`, a root that lists its modules and one that does not), `GeneratorMojoTest`.
+- Files: `ConsoleLog`, `BuildSettings`, `RulesGenRunner`, `ModelExtractor`, `InitializationHelper`, `GraphQlSchemaWriter`, `ElastiCorePlugin`,
+  `ElasticoreMojo`, `GeneratorMojo`; the env guide (en, ko).
+
+### Bug Fixes (DTO - `@ref` to a field of a related row, layered JPA)
+
+#### A request that points a relation at another row writes nothing into that row
+- What happened: `buyerNo: long @ref(buyer.buyerId)` and `buyerTitle: string(20) @ref(buyer.title)` in the DTO of a sale that points at buyer 1, Anna. A client read the sale, changed `buyerNo` to 2 and sent
+  the whole back, as a form does: 200, and buyer 2 was called Anna. So did 3.0 and 2.x.
+- Now such a field is written only where the request leaves the relation where it was: it names no row, or the one the relation points at already. This is asked before anything is set. A request that points at
+  another row, and a create, say which row is meant, not what it is called. It holds for every way a DTO names the row (the key by `@ref`, a nested DTO, the field of a `@joinBy`), for the parts of the
+  related row's value objects, and in `PUT`, `PUT /batch`, an update by a search and GraphQL, which all go through the one mapping.
+- The answer shows the row the relation points at now, as the next read does. With a nested DTO it echoed what was sent; with a `@joinBy` relation it showed the row before, or none on a create
+  (ddd and hexagonal too: the service reads the row back after the save, as it does for a relation held by its id).
+- A nested DTO that names the row the relation has (`buyer: {buyerId: 1}`) no longer keeps `buyerTitle` from being stored, which the answer said it was.
+- **When upgrading:** a request that changed the relation and a related field at once, and a create that set one, no longer change the related row: change it by its own API. MyBatis, MongoDB, ddd and
+  hexagonal wrote no related row before either, and the 2.x-compatible output is 2.x's.
+- Checked: `RelatedRowWriteTest`; `elasticore-behavior` `RelatedRowTest` in every combination, where JPA and MyBatis answer alike; over HTTP on H2, layered JPA: a key by `@ref`, a nested DTO, `@joinBy` and
+  `@OneToOne`, each in `PUT`, `PUT /batch` and a create, with the same key, another one, none and `null`; through GraphQL and an update by a search with the same key and another one.
+- Files: `MapperBaseRules`, `DddReferenceRules`; annotation guide "@ref(fieldPath)", migration guide (en, ko).
+
+### Bug Fixes (DTO - `@ref` to a field of a related row)
+
+#### A field of a related row reached by `@ref` is written only where the row's own API takes it
+- `buyerTitle: string(30) @ref(buyer.title)` in the layered DTO of a sale, over JPA: what a request sends for it goes to the buyer where an update of the buyer writes the field, and is left out where it does
+  not. The annotation guide lists the fields that are read alone. The mapper of the sale asks what the JSON of the buyer's own DTO takes and what its mapping writes, so a rule of the project that keeps a
+  field out of the one keeps it out of the other. A row without a DTO and an API of its own is asked by the marks of its fields.
+- A part of the row's own value object (`homeFee @ref(home.fee)`) is asked in the same way. One the value is made with (`@updatable(false)`) is written where it has none yet.
+- **When upgrading:** a layered project over JPA whose clients change such a field of another row under the name a second DTO gives it: they send it to the row's own API (migration guide, "Smaller changes").
+  Nothing else in the generated code changes: the repository's samples and the behaviour model are written as before. ddd and hexagonal read another aggregate's fields alone, MyBatis and MongoDB store the one
+  row, and the 2.x-compatible output is 2.x's.
+- Checked: `RelatedRowWriteTest` (a field of each kind, JPA, MyBatis and MongoDB, Java and Kotlin); `elasticore-behavior` `RelatedRowTest`, the stored rows read in every combination.
+- Files: `WriteGuardRules.java`, `FieldAccess.java`, `MapperBaseRules.java`, `ControllerBaseRules.java`, `RulesGenRunner.java`, `SourceCode.java`, `EntitySpec.java`; annotation guide "@ref(fieldPath)", migration guide (en, ko).
+
+### Bug Fixes (DTO - `@ref` to a part of a value object)
+
+#### `@ref(box.pin.tel)` compiles, in a `@searchResult` DTO and in any other
+- What happened: the mapper read the second part of any path, `to.setPinTel(from.getBox().getPin())`: `incompatible types: Pin cannot be converted to String`. So a value object inside a value
+  object, a value object of a related row (`@ref(buyer.place.city)`) and the guide's own `@ref(board.boardType.name)` did not compile, in Java and Kotlin, in every store and architecture. A path of two
+  parts (`@ref(home.fee)`) was right.
+- Now it reads each part, where the one before is there: `if(hasValue(from.getBox()) && hasValue(from.getBox().getPin())) to.setPinTel(from.getBox().getPin().getTel());`.
+- A layered DTO of the entity writes it back through value objects - of a related row over JPA alone, whose update writes that row too - but not what is `@readonly`. Through a second row
+  (`@ref(buyer.firm.name)`) it is read over JPA and MongoDB and never written; under MyBatis, which reads a joined row's own relations by their keys, the build stops and says so. One
+  that ends at a `@password` is left out, as one of two parts is.
+
+#### Layered: a part sent for a row without the value is stored
+- What happened: `homeFee: money(12.2) @ref(home.fee)` in the DTO of the entity was written only into a value the row had. A create, or an update of a row without one, answered 200 and stored nothing. JPA,
+  MyBatis and MongoDB, Java and Kotlin.
+- Now the mapper makes the value: `if(to.getHome() == null) to.setHome(new Spot());`. A related row there is none of is not made. In ddd and hexagonal such a field is read-only, as it was: a value object
+  is replaced whole, by sending it.
+- **When upgrading:** a layered project whose own DTO has such a field stores what requests send in it from now on. The 2.x-compatible output is as it was.
+- Checked: `RefThroughValuesTest`; one and two levels, the value with and without `@dto`, in the `@searchResult` DTO and in the entity's own, over HTTP on H2 with the rows read by JDBC (layered, ddd and
+  hexagonal JPA, layered and hexagonal MyBatis); `elasticore-behavior` `ValueSearchTest`.
+- Files: `MapperBaseRules.java`, `ServiceAccessRules.java`; annotation guide "@ref(fieldPath)", migration guide (en, ko).
+
+### Bug Fixes (layered - a DTO field that ends in a whole value object with @dto)
+
+#### `keeperSpot: Spot @ref(keeper.spot)` compiles
+- What happened: where the value object has `@dto`, the mapper of a layered project handed the value itself to a field that holds its DTO: `incompatible types: Spot cannot be converted to SpotDTO`. Through a
+  relation, a value object, or several of them; so in 3.1.0-rc5. In ddd and hexagonal, whose DTOs carry the value itself, it compiled.
+- Now the value goes through its own DTO, as the entity's own value does, and the answer shows it. Such a field is read-only, as every one of ddd and hexagonal is: send the parts by a `@ref` each.
+- Checked: `RefThroughValuesTest`; over HTTP on H2: JPA and MyBatis, three architectures each.
+- Files: `MapperBaseRules.java`, `WriteGuardRules.java`; annotation guide "@ref(fieldPath)" (en, ko).
+
+### Bug Fixes (JPA - a reference to a row whose key has several fields)
+
+#### `line: Line @ManyToOne`, where `Line` is keyed by `room` and `seq`, is written
+- What happened: the DTO had `lineRoom` and `lineSeq`, showed them, and took neither. A create answered 200 without the reference. An update in ddd and hexagonal answered 200 and kept the old one; in the layered code the mapper wrote them into the key of the
+  row the reference points at (`to.getLine().setSeq(from.getLineSeq())`), and the update ended in a 500 (Hibernate refuses a changed key; no row was changed).
+- Now all of them together name the row, as the one of a single key does: it is looked up and set, and one that is not there is a 404 (`reference.Note.line`). An update that sends none keeps the reference. Some of them alone are refused:
+  400, code `reference-incomplete`, `line is named by all the fields of its key together; missing: lineRoom`. Java and Kotlin, every architecture, a member's reference and one into another domain too. MyBatis and MongoDB have no key of several fields.
+- A required one (`line: Line!`), or one with `@column`, did not start: `has 1 '@JoinColumn's but the primary key has 2 columns`. It is required by the relation now, `@ManyToOne(optional = false)`, and each of its columns is `NOT NULL`; a `@column`, which names one column, is said in a DSL
+  warning and not read. `@updatable(false)` keeps the row it was made with.
+- No mapper of the 3.0 code writes into the key of a related row any more, whatever DTO shows it. In the layered code a key that holds a relation cannot be named by a request; what the DTO shows of it is read-only there (`READ_ONLY` in the class, the
+  schema and the client), and the DSL warning stays.
+- When upgrading: a client that sent one of the fields alone, or a row that is not there, and got a 200, gets the 400 or the 404. The generated mapper calls `References` of the runtime library, so generator and library go together, as ever. The code 2.x generates does not change.
+- Checked: `CompositeReferenceTest`, `ReferencesTest`; `elasticore-behavior` `CompositeReferenceTest`, over HTTP: stored, sent back with one value changed, left out, a part, no such row, searched; and to an entity with `@jpa:SQLRestriction`, required and not, eager and lazy, by a text or a code beside a number.
+- Files: `MapperBaseRules.java`, `SpecFactory.java`, `IdReferences.java`, `ErrorCatalog.java`, `ContractTestSource.java`; `References.java` (new, the runtime libraries); DSL guide 10.3, annotation guide 8.3, rule guide (en and ko).
+
+### Bug Fixes (3.0 code, ddd and hexagonal - a reference to another root)
+
+#### `@editable` and `@behavior` on a relation hold for the identity it is held by
+- Why: `buyer: Buyer @ManyToOne` is held as `buyerId`, which had the relation's `@updatable(false)`, `@access(admin)` and `@writeonly`, and not these two.
+  With `@editable` a `PUT` that sent another `buyerId` was refused (422); with `@behavior` a create took the `buyerId` of the request, though
+  the guide says that no request sets such a field.
+- After: `@editable` opens `buyerId` to `PUT`; with `@behavior` only the root's own methods set it.
+- **When upgrading**: a create of an entity whose relation is `@behavior` no longer takes the reference from the request. Take the word off where it should.
+- Checked: `ReferenceMarksTest`; `elasticore-behavior` `InheritedFieldsTest` changes the issuer of a grant.
+- Files: `IdReferences`; annotation and migration guides (en, ko).
+
+#### `@nn` and `@required` on a reference held by its id are its key's, over JPA
+- Why: `desk: Desk @nn` is held as `deskId`, whose field said nothing of it: a create without the desk reached the database and was refused there.
+- After: they say what `desk: Desk!` does. The column is `NOT NULL`, as it was, and a create without a `deskId` is a 400. Over MyBatis and MongoDB
+  the build goes on saying to write the `!`.
+- Checked: `TwoFieldsOneColumnTest`, `UnreadWordsTest`.
+- Files: `IdReferences`, `TwoFieldsOneColumn`.
+
+### Bug Fixes (DTO - a relation and the words on it)
+
+#### A word on a relation that hides it or closes it holds for its key and its nested row
+- Why: `agent: Buyer @ManyToOne @jsonignore` stands in the DTO as two properties, the nested row `agent` and its key `agentBuyerId`. `@writeonly`, `@readonly` and `@view` on the relation held for both, `@jsonignore` and
+  Jackson's own annotations (`@dto:...JsonIgnore`, `JsonProperty(access = ...)`, one named in env.yml) for neither, though they do on any other field.
+- Now both have what the marks and the native annotations of the relation say together, and so has the identity `ddd` and `hexagonal` hold it by: in answers, in what a create and an update take, in the export, in a sort and in
+  GraphQL's types. The input type of GraphQL has no key of a `@readonly` relation any more, which was never written.
+- A field the DTO shows of a related row (`agentTitle @ref(agent.title)`) is read alone where the relation itself is hidden, and one of a value object that no request sets is, too.
+- `@updatable(false)` on a relation: in `layered` over JPA the join column did not say it, so a `PUT` moved the relation, while the guide and the generator said it would not. It is `@JoinColumn(updatable = false)` now, as the
+  identity of `ddd` and `hexagonal` and MyBatis had it, and in `layered` the mapper writes the relation, by its key or by its row, only where the row has none, so that the answer of an update shows the one it keeps. The request goes on
+  answering 200.
+- A DTO that declares the key of a relation itself (`agentNo: long @ref(agent.buyerId)`) has what `@writeonly` and `@view` on the relation say, by whatever name; of a `@jsonignore` relation it is shown, with a DSL warning, as any
+  field a DTO declares again. The warning is given for `@dto:JsonIgnore` and `@dto:JsonProperty(access = WRITE_ONLY)` now too, on a relation or a field: a
+  `-Pstrict` build that passed stops on it.
+- The key of a `@writeonly` relation is no property of the search DTO of `layered` any more, unless the relation says `@search`, as with any `@writeonly` field and as in `ddd` and `hexagonal`.
+- **When upgrading:** a client that read such a relation, its key or its row, or that sent its key, no longer does. If it should, take the word off the relation; `@writeonly` hides it and still takes the key, `@readonly` shows it
+  and takes none.
+- Checked: over HTTP on H2 a relation, declared by the entity and taken over from an `@abstract` class, and a plain field got each word, alone and combined, in layered and
+  `ddd` over JPA and MyBatis, Java and Kotlin: what an answer and a page show, what a create and an update set, what a search narrows and a sort takes, are the same of
+  the relation, of its key and of the field. With `@access(admin)`, `@owner` and the words above the declared and the inherited relation answered a create, an update and a read alike in
+  layered, `ddd` and `hexagonal`. `RelationWordsTest` of `elasticore-behavior` sends them in every combination.
+- Files: `FieldAccess`, `GuardMarks`, `SpecFactory`, `IdReferences`, `WriteGuardRules`, `JpaEntityBaseRules`; annotation and migration guides (en, ko).
+
+### Bug Fixes (JPA - migrations of an entity renamed or removed)
+
+#### One build writes the whole migration
+- Why: with `ddl { migration = 'flyway' }`, `Club` renamed to `Team` was a migration that only created `team`; the next build, with nothing changed, wrote
+  a second one with the drop of `club` under review, and `elcoreValidate` failed on what had just been committed. An entity taken out of the
+  model had its drop one build late too. The tables are read off the generated sources, and the old entity's source is removed behind the DDL step.
+  `schema-h2.sql` had the old table once more as well.
+- Now the DDL step leaves out the sources the run removes: the migration of the build that changes the model has `CREATE TABLE team` and, to
+  review, `-- DROP TABLE club`, and the next build has nothing to write. `elcoreValidate` reads the sources the same way. A class that stays
+  keeps its table: one you edited, one your own code still uses, one you wrote.
+- Over JPA in Java and Kotlin, layered and hexagonal, and with `mapping: xml`. Over MyBatis, whose tables come from the model, it was so already.
+- Checked: `DdlMigrationTest` renames and removes an entity in seven combinations, builds again, and runs `elcoreValidate`; it fails without the change.
+- Files: `RulesGenRunner`, `DdlRun`, `JpaSchemaReader`.
+
+### Bug Fixes (merge - a module whose folder is renamed)
+
+#### The base of a module's generated files goes with its folder
+- Why: `.elasticore/generated-base.zip` names a file by its path in the project. After the folder of a module was renamed, its edited
+  files were no longer known: the build left them as they were (`source(s) without a stamp that .elasticore/generated-base.zip does not
+  hold`), and no later change of the DSL was merged into them.
+- Now: when the base knows files under a folder that has neither them nor a blueprint any more, and a module it does not know has them at
+  the same paths, the base takes the new folder: `[elcore3] renamed   : app/ is store/ now - the base of its 16 generated file(s) goes with it`.
+- When upgrading: nothing. For a module renamed before, take the base of the commit before the renaming and build again.
+- Checked: `LeftOutModulesTest.aModuleWhoseFolderIsRenamedTakesItsBaseAlong` - an edited service, the folder renamed, a change of the DSL
+  merged into it, no migration written; also with the module left out of the build in between.
+- Files: `GeneratedCache`, `LeftOutModules`, `RulesGenRunner`; the env guide's section 12.6.
+
+### Bug Fixes (generator - runs and migrations)
+
+#### One run after another, or beside another
+- Two builds of one project at once run one after the other. They wrote the same files and lost the base of the merge.
+- The version of a migration is after the last one there, whatever the clock says. A machine with its clock behind wrote one
+  Flyway stops at.
+- An edited file that is not in UTF-8 is left as it is, and the run says so and fails. Its letters were replaced.
+- An entity renamed by its case alone (`Bomitem` to `BomItem`) keeps its class and the edits, on Windows and macOS.
+- A change of a source within the second of the last run is seen, where the file system keeps whole seconds (issue 609).
+- `-Pdomain=workshop` is that domain alone, not `shop` too, whose name is in it. A name that is no domain stops the run with the
+  names there are.
+- The copy of an address taken out of `resource:` is not read. `elcoreValidate` and `elcoreMigrationCheck` write no copy.
+- Names do not depend on the language of the machine: under Turkish, `ITEM` became `\u0131tem`.
+- Checked: `RunsOfOneProjectTest`, red before.
+
+#### Tables and columns
+- An entity whose source does not parse is not a table taken out: no migration is written, and the run says which file to correct.
+- SQL Server: a change of whether a column takes NULL does not carry a narrower type with it.
+- The root of a MyBatis domain keeps its table whichever domain is generated last.
+- The diagram (`elcoreDdl --erd`) has the outbox table of a MyBatis domain.
+- `--squash` keeps the comments of the columns.
+- Checked: `LostWithoutAWordTest`, `RunsOfOneProjectTest`, `MigrationSquashTest`, red before.
+- Files: `RunLock` (new), `RulesGenRunner`, `DdlRun`, `MovedFiles`, `MigrationSquash`, `SchemaDiff`, `JpaSchemaReader`.
+
+### Bug Fixes (runtime - DBMS ports)
+
+#### A `ref:` method and a jar taken apart: the SQL of a port is found on every call
+- Why: `ref:` was followed on the call that read the YAML and on no later one, so `findOrdersPaged ... ref: findOrders`
+  failed with a `NullPointerException` the second time, and the first time where another method of the file ran before.
+  An application started from an extracted jar (`java -Djarmode=tools -jar app.jar extract`, `installDist`) failed on every
+  call of every DBMS port, because no directory is on its class path.
+- Now: a `ref:` is followed each time it is asked, a chain of them too. Without a directory the SQL is read from the jar,
+  once. A name the YAML does not have is refused with the id.
+- Checked: `SqlSourceTest`, red before, on Boot 3 and Boot 4.
+- Files: `SqlPortGateway`.
+
+#### A batch is one transaction without JPA too, and a write reaches the data source it names
+- Why: without JPA a batch of three rows whose third failed left two in the table. Under JPA a write on
+  `@datasource("order")` threw `TransactionRequiredException`, and a name no data source has (`@datasource("oder")`) ran the
+  SQL on the default database without a word.
+- Now: a batch commits or rolls back whole. A write on another data source runs in a transaction of that one, or joins the
+  one the caller opened on it. An unknown name is refused with the names there are where there are several, and warned of
+  once where there is one database.
+- When upgrading: a wrong `@datasource` name that was never noticed stops the call now. A write on a second data source
+  commits by itself: it is not rolled back with the caller's transaction on the first one.
+- Checked: `PortTransactionTest`, red before.
+- Files: `SqlPortGateway`, `DbTransactionGateway`, `JdbcDbmsGateway`.
+
+#### The SQL text is read as SQL
+- Why: a colon in a quoted text or a comment (`'HH24:MI:SS'`, `'09:00'`) was taken for a named parameter, and Hibernate
+  refused the call. With several arguments an empty text kept a line marked `/* if:name */`, while an object with the same
+  value dropped it. A condition with a typo was false and its line went away without a word.
+- Now: quoted texts and comments hold no parameters. An empty text drops the line in both cases, as the guide says. A
+  condition that cannot be read still leaves its line out, and a warning names it once; a value that was not given
+  (`input.age > 18` with no age) is false as before and is not warned of. A parameter the input has no getter for is bound as
+  NULL, with one warning in place of a stack trace on each call.
+- When upgrading: `find(status: "", name: "Kim")` gives the rows of every status, where it gave none.
+- Checked: `PortSqlTest`, red before.
+- Files: `SqlPortGateway`.
+
+#### JPQL ports (`nativeQuery: false`) page, write and answer an entity
+- Why: the count of a page and every INSERT, UPDATE and DELETE went to the database as SQL, and `SELECT u FROM User u`
+  failed on a column without a name.
+- Now: they run as JPQL. A port whose return type is the entity gets the entity. Any other column without an alias is
+  refused with a message that says to name each one.
+- The count of a JPQL page needs Hibernate 6.5 or later (Spring Boot 3.3).
+- Checked: `PortSqlTest`, `PortTransactionTest`, red before.
+- Files: `DbTransactionGateway`, `SqlPortGateway`.
+
+#### Dates and times are read as the declared type, whatever the driver answers
+- Why: Hibernate 7 answers a `TIMESTAMP` column as `LocalDateTime`, so a DSL `timestamp` that a port read on Boot 3 was
+  refused on Boot 4. A date column that comes as a `Timestamp`, and a column with a time zone, were refused on both. A
+  native repository query that answers a DTO had the same gaps, and could not read an enumeration stored by its code.
+- Now: the date and time types a driver answers are converted into each other where they mean one moment or one day, in the
+  time zone of the application as JDBC does. A number is no date, and a time of day is no moment: those are refused as before.
+- Checked: `DateTimesTest`, `TupleMapperTest`, red before. Not run: Oracle and SQL Server; the type the SQL Server driver
+  answers is stood in for by a class of the same name.
+- Files: `DateTimes` (new), `SqlPortGateway`, `TupleMapper`.
+
+#### A field a DTO inherits is filled from the row
+- Why: a row filled the fields the DTO's own class declares. One it inherits (`OrderRowDTO extends BaseRowDTO`) stayed null,
+  in the generated MyBatis adapters too, with no word of it.
+- Now: the fields of the classes above are filled as its own are; a field of the DTO's own class comes first where both have
+  the name. A constant is no field.
+- When upgrading: an inherited field that was null has the value of its column. An input object that inherits `page` and `size`
+  gives the page with them.
+- Checked: `PortSqlTest`, `ReflectUtilsTest`, red before.
+- Files: `ReflectUtils` (read by `SqlPortGateway` and `PortRows`).
+
+#### The first calls at the same time fill every field of a DTO
+- Why: the fields of a class were published before they were read, so a second thread could answer rows with null fields
+  in the moment after a start.
+- Checked: `ReflectUtilsTest`, red before.
+- Files: `ReflectUtils`.
+
+### Bug Fixes (runtime - GraphQL errors, keys, a restart by DevTools)
+
+#### A GraphQL error has the status, the code and the language of the REST answer
+- Why: the guide says so, and a missing or refused value (`required`, `check`) was 409 where REST answers 400; a refusal
+  without a code of its own had none (`not-found`, `forbidden`, `already-exists` ...); a `PortCallException` said
+  `502 BAD_GATEWAY "..."`; and no message was said in the request's language. A sort by a property the entity does not have
+  was an internal error.
+- Now: the codes, statuses and messages of the generated `<Domain>ApiErrors`, with the domains' message bundles. Each entry of
+  `errors` has the constraint's `code`, and its `values` and label where REST gives them.
+- When upgrading: a client that reads `extensions.status` 409 for a missing value gets 400, and `extensions.code` is there where
+  it was not. `extensions.errors` keeps its `field` and `message`.
+- Checked: `GraphQlErrorsTest`, red before.
+- Files: `GraphQlErrors`, `ElastiCoreGraphQlConfiguration`, `ErrorMessages`.
+
+#### A malformed earlier key of `@encrypt` stops the start
+- Why: `elasticore.crypto.keys.v1` to `.v9` were looked at when the first old row was read, though the documentation says
+  a malformed key stops the start.
+- When upgrading: an application with such a line stops at the start and names the property. An earlier key that is not set is
+  still said when a row needs it.
+- Checked: `FieldCryptoTest`, red before.
+- Files: `FieldCrypto`.
+
+#### The labels of the restarted application
+- Why: after a restart by DevTools `GET /schema/info` and the titles of an export kept the labels of the application before,
+  until a full restart. The runtime also held on to the classes of the applications before.
+- Checked: `RestartedApplicationTest`, red before.
+- Files: `ErrorMessages`, `SchemaInfo`, `SearchExport`, `ExportColumns`, `EnumCodes`, `AttributeValueConverter`,
+  `ReflectUtils`, `TupleMapper`.
+
+#### Smaller ones
+- The default of `Pbkdf2PasswordHasher` is 600,000 iterations. The count is stored in each hash, so the passwords kept before
+  match as they did, and a hash has the same length. Signing in takes about twice the time for a password set from now on.
+- The runtime writes its warnings through the application's logging, not to the console.
+- Checked: `AccessPolicyTest`.
+- Files: `Pbkdf2PasswordHasher`, `DbmsServiceProxyFactory`, `MappingUtils`, `SqlPortGateway`.
+
+### Bug Fixes (runtime - HTTP ports)
+
+#### A date in JSON, and a reply of another system, are read and written alike on Boot 3 and Boot 4
+- Why: on Boot 3 a port whose DTO held a date with a value failed, sent or read, and in a JSON part of a multipart body the
+  date went out as an array of numbers. A JSON or XML reply with a member the DTO does not have was refused on Boot 3 and
+  read on Boot 4; a `null` for an `int` was 0 on Boot 3 and refused on Boot 4.
+- Now, on both: the date and time types of `java.time` are ISO text (`@JsonFormat` still says otherwise), a member the DTO
+  does not have is passed over, and `null` for a primitive is 0.
+- When upgrading: `java.util.Date` stays the number it was on Boot 3.
+- Left as it is: the order of a JSON body's members, declared on Boot 3 and alphabetical on Boot 4. It matters to a signed
+  body only.
+- Checked: `PortExchangeTest` over a real connection, red before on Boot 3.
+- Files: `HttpCodecs` of both libraries, `HttpApiClient`.
+
+#### A date, an enumeration or a UUID is a value of the URL
+- Why: `@get("/days/{day}")` with a `day: date` took the date for the request object and failed.
+- Now: such an argument goes into the path where the URL names it, else into the query, written as the JSON writes it
+  (`2026-10-03`, an enumeration by its `@JsonProperty` or code). A POST that takes nothing else for its body sends the only
+  such value no `{}` names as the body, as before. The declared types decide, not which argument is null.
+- Now, under `httpPort: spring`: the Spring client the generator writes, in Java and in Kotlin, sends the same. A port with a
+  date in its URL stayed on the port runtime, with a warning; one with a date beside a DTO did too, or sent the date as its
+  body. The method keeps its parameters, and calls an exchange that takes the texts.
+- When upgrading: a POST with a DTO and a date sends the date in the query. A port that stayed on the runtime for its date is
+  a Spring client from the next `elcore3` on.
+- What it does not see: an enumeration class the model does not declare is an object to the generated Spring client.
+- Checked: `PortExchangeTest`, `SpringPortValuesTest`, red before; `PortPathTest` compares both clients over a real
+  connection.
+- Files: `HttpServiceProxyFactory`, `HttpQuery`, `PortSpec`, `SpringHttpPorts`.
+
+#### An answer of up to 16 MB is read, and a setting raises it
+- Why: Spring's default of 256 KB stopped a port that answers some hundred rows, and no property reached it.
+- Now: 16 MB. `elasticore.http.max-in-memory-size` (all ports) and `<domain>.<Port>.max-in-memory-size` (one port) take a
+  size such as `64MB`, or `-1` for any size. The error names both.
+- Checked: `PortExchangeTest`, red before.
+- Files: `HttpCodecs`, `HttpServiceProxyFactory`.
+
+#### The settings are read in kebab case too, and a transformer under the name the guide gives
+- Why: `connect-timeout`, `api-key` and the other settings of a port were read in camel case alone and passed over in
+  silence otherwise. The guide names the bean `{id}.httpTransformFactory`, and the code asked for
+  `{id}.httpTransformerFactory`: a bean registered as documented was never called.
+- Now: both spellings of a setting (`connectTimeout` wins where both are set) and both names of the bean.
+- Now, under `httpPort: spring`: the group's defaults read `connect-timeout` and `read-timeout` of the port and of
+  `elasticore.http` as well.
+- When upgrading: a kebab-case line that had no effect until now has one.
+- Checked: `PortExchangeTest`, `SpringHttpPortTest`, red before.
+- Files: `PortSettings` (new), `HttpServiceProxyFactory`, `PortAuth`, `SpringHttpPorts`, the Javadoc of `HttpTransformer` and
+  `HttpTransformerFactory`.
+
+#### An outbox event's dates are text without the application's mapper too
+- Why: on Boot 3 an `OutboxRecorder` without an `ObjectMapper` bean (a batch job, a JPA test) wrote `[2026,12,30]` for a date,
+  and `"2026-12-30"` with one.
+- Now: the recorder's own mapper writes the text. On Boot 4 it did already.
+- When upgrading: a consumer of such an application reads text for the events recorded from now on.
+- Checked: `SpringBoot4Test`, red before.
+- Files: `v3/outboxRecorder.tmpl`, `kt/outboxRecorder.tmpl`.
+
+#### Smaller ones
+- An empty list or an empty map as the body of a POST is sent as `[]` or `{}`, where nothing was sent.
+- `ignoreSSL: true` uses its connections again, where each call opened a pool of its own.
+- The lines written at DEBUG show a URL and the headers as those of a multipart call were shown before.
+- Checked: `PortExchangeTest`, red before.
+- Files: `HttpApiClient`, `HttpServiceProxyFactory`.
+
+### Bug Fixes (runtime - Query API, Mapper, converters)
+
+#### `deleteSpec()` and `updateSpec()` need a condition that is there
+- Why: a condition with `chkEmpty` whose value is null narrows nothing, and it counted as a condition all the same.
+  `Q.AuditLog.deleteSpec().where(Q.AuditLog.status(Op.EQ, status, true)).execute(em)` without a status emptied the table.
+- Now: a statement whose WHERE would hold for every row is refused as one without a condition is; `whereAll()` is how to
+  ask for it.
+- When upgrading: a condition of your own that is always true (`(root, query, cb) -> cb.conjunction()`) is no condition
+  either, where it is the only one.
+- Checked: `WholeTableGuardTest`, red before.
+- Files: `WholeTable` (new), `DeleteSpec`, `UpdateSpec`.
+
+#### `updateSpec().setFromDTO(dto)` sets the fields the DTO inherits
+- Why: it read the DTO's own fields alone, so a DTO that extends another updated a part of the row and said nothing.
+- When upgrading: such an update writes more columns than before, as the DTO says.
+- Checked: `WholeTableGuardTest`, red before.
+- Files: `UpdateSpec`, `ReflectUtils`.
+
+#### `JoinSpec`: a first `or`, the total and the columns of a page, a fetch join
+- `or(spec)` as the first condition is that condition. It was dropped, and every row came back.
+- The total of `distinct()` with selected columns counts the distinct rows, one with NULL among them. It counted the
+  entities.
+- A page has the columns of `selectSubquery(...)`. They were null, while a list had them.
+- `fetchJoin` of a list reads each member once. It joined the table a second time, so two items came as four.
+- `count(em)`, and a repository's `count`, `exists` and page, take a spec with a fetch join.
+- Checked: `JoinSpecPageTest`, red before.
+- Files: `JoinSpec`.
+
+#### `Mapper` fills the fields it left null
+- Why: a `Set`, a `Map`, an `Object`, and a number for a `BigDecimal` were left out with a line on the error stream, and a map
+  as the target got a key `class`.
+- Now: they are copied, with the elements made into the kind the target declares, as those of a list are. A text goes into an
+  enumeration by its name. What still cannot be taken is logged as a warning.
+- When upgrading: a DTO filled by `Mapper.of(...)` can hold values that were null.
+- Checked: `MapperKindsTest`, red before.
+- Files: `MappingUtils`.
+
+#### An array in one text column keeps its empty texts and can always be read
+- Why: `StringArrayConverter` read `["a",""]` back as `["a"]` and an empty array as `[""]`. `IntegerArrayConverter` stored
+  `[1,null]` as `1|null` and failed to read it, and with it every list that held the row. A text with a `|` in it was read as
+  two, and an empty `Integer[]` as null.
+- Now: both are read back as they were stored, and rows stored before are read as they were. A `|` inside a text is stored as
+  the character U+001F, and the text `null` with a U+001E before it; every other text is stored as it was. An empty array of
+  either kind is an empty text in the column.
+- When upgrading: a column that holds an empty text is an empty array. A program of your own that splits the column at `|`
+  sees those two characters. An array whose text holds U+001E or U+001F is refused with a message that names the character,
+  because it could not be told from the marks.
+- What stays: a null in a `String[]` is stored as `null` and read as that text, an array of one empty text is read as an
+  empty array, and Oracle keeps an empty text as NULL, which is read as null. A DBMS port and a repository query that answers
+  a DTO do not read such a column into an array.
+- Checked: `ArrayConvertersTest`, red before.
+- Files: `StringArrayConverter`, `IntegerArrayConverter`.
+
+#### `sortColumn` without `sortAscending` sorts ascending
+- Why: a search DTO of the runtime's `SortableObject` answered 500 for it. A DBMS port passed over such a sort, where its input
+  is a map.
+- Checked: `SortableObjectTest`, `PortSqlTest`, red before.
+- Files: `SortableObject`, `SqlPortGateway`.
+
+### Bug Fixes (`schema.yml` - an embedded value)
+
+#### `schema.yml` says the prefix of an embedded value
+- Why: `home: Site @embedded(home)` and `work: Site @embedded(work)` were both `Site @Embedded`, so the file did not say which columns belong to which.
+- Now they are `Site @Embedded(prefix = "home")` and `Site @Embedded(prefix = "work")`; without a prefix the line is what it was.
+- The 3.0 code only: `schema.yml` beside the 2.x-compatible output is the same text.
+- Checked: `ValueObjectColumnsTest`; the files of `elasticore-template-ddd` and `elasticore-template-mybatis`.
+- Files: `SchemaCodePublisher`, `RulesGenRunner`
+
+### Bug Fixes (2.x-compatible output - a declared search DTO)
+
+#### The rule set `jpa-springboot` searches a declared search DTO of an `@dto` entity by the fields 2.x does
+- What happened: an entity with `@dto` and a search DTO declared for it, `SaleSrchDTO @searchable(entity=Sale)`. The 2.x generator searches by the fields the search DTO declares and those of the entity with
+  a `@search` of their own. The rule engine's 2.x-compatible output searched by every field of the entity, the key, relations and value objects included: other files than 2.x's.
+- Now it writes the search DTO, its imports and the mapper's `toSpec` as 2.x does. The 3.0 code is unchanged: it searches by all of them, over every store.
+- **When upgrading:** a project whose 2.x code the rule engine writes (the rule set `jpa-springboot`, or `elcore3` run by hand under `output = 'v2'`; the build of such a project runs the 2.x generator, whose files do
+  not change), with such an entity and search DTO: a request that sends one of the other fields is no longer narrowed by it. Declare the field in the search DTO, or give it a `@search` on the entity.
+- Checked: `SearchDtoFieldOrderTest`, which writes each model with both generators and compares the files (`@dto @expose`, `@dto`, `@dto @service`, an `@abstract` parent with `@dto`); `elcoreRulesCheck`'s
+  comparison on a copy of the template with such a model: 1 DIFF before, none now; the template itself is as it was.
+- Files: `SearchDtoBaseRules.java`, `MapperSpecRules.java`, `SpecFactory.java`; annotation guide 4.2 (en, ko).
+
+### Bug Fixes (search - a declared search DTO without `pageSize`)
+
+#### `OrderSrchDTO: @searchable(entity=Order)` compiles
+- What happened: the service of an entity with `@expose` or `@service` pages its search (`searchDTO.getPageable()`), and a search DTO of your own that said no `pageSize` had no such method: `cannot find symbol`, in every store, architecture and language.
+- Now it has the page size of the entity's `@expose(30)` or `@expose(pageSize=30, ...)`, else 20, as the search DTO the build derives itself.
+- A search DTO of another name (`OrderFindDTO`), which the entity's service does not search by, has no page as before. The code 2.x generates does not change.
+- When upgrading: such a project did not compile.
+- Checked: `FieldKindsTest.aDeclaredSearchDtoWithoutAPageSize`; `elasticore-behavior` `KindsTest.aKeyOfAnEnumeration` searches by one over HTTP, in every combination.
+- Files: `SpecFactory.java`; DSL guide 4 (en and ko).
+
+### Bug Fixes (a search DTO - a field that reads what a constant of an enumeration says)
+
+#### The build says to search by the enumeration itself
+- What happened: `gradeName: string(20) @search(eq) @ref(member.grade.label)` in a search DTO compiled over JPA, and every search that sent it was answered 500: the column holds the constant, and no column what it
+  says. Of the row itself (`@ref(grade.label)`), of a value object and through relations alike; so in 3.1.0-rc5. MyBatis and MongoDB refused it with a sentence about how far a search goes.
+- Now the build stops in every store, with the file and the line, and says what to write: `gradeName: Grade @search(eq) @ref(member.grade)`. In a DTO that answers, `@ref(member.grade.label)` is read as before.
+- **When upgrading:** a model with such a field built over JPA and has to be changed. No request that sent the field was answered.
+- Checked: `SearchedByAPathTest`; 3.1.0-rc5 and this change over HTTP on H2.
+- Files: `SearchDtoBaseRules.java`; annotation guide 3.7 (en, ko).
+
+### Bug Fixes (MyBatis - a searched field called `in`, `not`, `gt` ...)
+
+#### A searched field may be called by a word of OGNL
+- What happened: the search read the field as `<if test="s.in != null">`, and `in` is a word of OGNL, the language MyBatis reads its tests in. The code compiled, and every search of that entity, with the
+  field or without, ended with a `BuilderException`. `mode: mybatis`, Java and Kotlin, each architecture; the words are `in`, `not`, `or`, `and`, `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `shl`, `shr`, `ushr`, `xor`, `band`, `bor`.
+- Now it is `s['in']` for these words, in a test, a bind and a list. Any other field is read as it was.
+- When upgrading: nothing. A search of such an entity did not run.
+- Checked: `FieldKindsTest.aSearchedFieldCalledAsOgnlSays`; `elasticore-behavior` `KindsTest.namesOfTheGeneratedCode` finds a row by a field `gt`, in every combination.
+- Files: `MyBatisMapperRules.java`.
+
+### Bug Fixes (DSL warnings - `@searchFlag`)
+
+#### A `@searchFlag` of an `@abstract` class is no longer said to be left out where the entities that extend it have it
+- What happened: `buyer: Buyer @ManyToOne @searchFlag(noBuyer, isNull)` in an `@abstract` class: the search DTO of each entity that extends it has `noBuyer`, and the build still warned
+  `Handed.buyer: @searchFlag(noBuyer, isNull) is left out - Handed has no search DTO`.
+- Now nothing is said of the class itself, which nobody searches. An entity that extends it and has no search DTO is named, as it was. The generated files are the same.
+- Checked: `SearchFlagGenerationTest`, JPA, MyBatis and MongoDB.
+- Files: `RulesGenRunner.java`.
+
+### Bug Fixes (ddd and hexagonal - a search DTO field that is the key of a relation under a name of its own)
+
+#### It is in the search DTO, and compared
+- What happened: `keeperNo: long @search(eq) @ref(keeper.keeperId)` in a declared search DTO was left out in ddd and hexagonal, which have the key as `keeperId` already, and nothing said so. A request that sent
+  `keeperNo` was answered every row; so was an update or a delete by condition. JPA, MyBatis and MongoDB; so in 3.1.0-rc5. In layered it was compared.
+- Now the search DTO has it beside `keeperId`, and each is compared where it is sent. One the generator added itself is left out for `keeperId`, as before.
+- Checked: `SearchedByAPathTest` (three stores, three architectures); over HTTP on H2: JPA and MyBatis, ddd and hexagonal.
+- Files: `SearchDtoBaseRules.java`, `FieldSpec.java`, `SpecFactory.java`, `MapperSpecRules.java`, `MyBatisSearchRules.java`.
+
+### Fixed (3.0 code - a search DTO with one property of two conditions)
+
+#### A field called as an end of a range beside it is said, instead of a class that does not compile
+- Why: `boughtAt: date @search(between)` asks by `boughtAtFrom` and `boughtAtTo`. A field `boughtAtFrom` in the same search
+  DTO was written beside it, and the class declared the property twice. So did two conditions with one name,
+  `@search(like, q)` and `@search(eq, q)`.
+- After: a field the model wrote stops the build, and the message names both and what to write. An entity's field that the
+  search DTO of an `@expose` entity takes in by itself is left out of the search, with a DSL warning; its DTO keeps it.
+  JPA, MyBatis and MongoDB; Java and Kotlin; layered, ddd and hexagonal.
+- Existing projects: a model that compiled generates what it did. The 2.x-compatible output is not touched.
+- Checked: `GeneratedNamesTest`.
+- Files: `SpecFactory`; annotation guide 3.3 (en, ko).
+
+#### `@search(>=, since)` searches by `>=`
+- Why: a condition written with an `=` (`>=`, `<=`, `!=`, `=`, `__=`) beside a name for its property was read as
+  key=value. The comparison and the name were lost, and the field searched by equality under its own name, with a warning
+  that `since` is no condition.
+- After: the condition and the name are read as `@search(gte, since)` always was.
+- Existing projects: a search DTO that writes it so has the property it names from now on, and compares as written. The
+  2.x-compatible output reads it as 2.x does.
+- Checked: `GeneratedNamesTest`.
+- Files: `AbstractModelLoader`.
+
+### Bug Fixes (search - a bare `@search`, and what the loader marks)
+
+#### A bare `@search` on a number, a date or an enumeration compiles over JPA
+- What happened: `count: int @search` handed the value to the mapper's `setSpec(sp, "count", searchDTO.getCount())`, which takes a `String`: `incompatible types: Integer cannot be converted to String`. Every type but a
+  text, Java and Kotlin. MyBatis and MongoDB compared it for equality.
+- Now the JPA mapper does too, and a list of values (`List<Kind> @search`) is the column's `in (...)`. A text keeps its pattern (`%` at an end of the value), as does an enumeration the search DTO
+  declares as a `String` (`@dtype(String)`).
+
+#### MyBatis and MongoDB: a declared search DTO of an `@dto` entity with a relation builds
+- What happened: `Order: meta: entity @dto @expose(20)` with `person: Person` and a search DTO of your own (`@searchable(entity=Order)`) stopped the build: `mode: mybatis searches the row and the rows it
+  joins; person is further than that`, for a value object too. Nobody searched by either: the loader marks each field of an `@dto` entity as searched. A list got a warning the same way.
+- Now such a field is left out of that search DTO, as without `@dto`, and nothing is said. JPA, which compares a row with a row, keeps it.
+- With `@s(eq)` on the relation the build still stops where a declared search DTO carries it, and says what to write: `such as its key: declare personPersonId in the search DTO with
+  @search(eq) @ref(person.personId)`. Without a declared search DTO the generated one has that key already.
+- When upgrading: nothing. None of these projects compiled or built.
+- Checked: `FieldKindsTest.aBareSearchOfNoText`, `aRelationNobodySearches`; `elasticore-behavior` `KindsTest.aFieldOfEveryType` finds a row by an `int`, a `biginteger`, a `decimal`, a `boolean`, a `date`
+  and an enumeration in every combination.
+- Files: `MapperSpecRules.java`, `SearchDtoBaseRules.java`, `MyBatisSearchRules.java`, `MyBatisMapperRules.java`, `MongoRepositoryRules.java`, `SpecFactory.java`; annotation guide 3.3 (en and ko).
+
+### Bug Fixes (search - a text of white space or control characters)
+
+#### A search's text that says nothing is no condition, in every store and language
+- What happened: over JPA `updateBySpecification(dto, searchDTO)` with `keyword = "\u0001"` still changed every row, which an update by a search that asks for nothing no
+  longer does. The mapper took the text for a value, and the search trimmed it to nothing: `like '%%'`, or no word at all. Four places decided what such a text is, each its own way:
+  the Java mapper (`isBlank()`), the Kotlin one (`isNotBlank()`, which knows more blanks), MyBatis's XML and MongoDB's Criteria (`trim()`), and the words of a search box.
+- Now they ask one method of the runtime, `Words.hasText(text)`: a text says something when it holds a character that is neither white space - a no-break, an ideographic or an em space
+  included - nor a control character. Otherwise the search leaves the condition out and an update by it is refused, as with a blank text (`"  "`), which every store read so already.
+- What a create or an update stores is not touched: `"  "` sent for a field is kept by the rules it was. A related row's string key of such characters alone names no row, as a blank one did.
+- **On regeneration** one line changes in every mapper, `hasValue(String)`; over MyBatis `<if test="s.title != null and s.title.trim() != ''">` is
+  `<if test="@io.elasticore.springboot3.mapper.Words@hasText(s.title)">`, and the repository's `hasCondition` with it; over MongoDB the same in the repository's `criteria` and `hasCondition`. It needs the runtime of
+  this version. The code 2.x generates does not change.
+- When upgrading: a search by a text of control characters (JPA), of a no-break space (Java) or of an ideographic space (MyBatis, MongoDB) finds what the search finds without it, where it found nothing or rows that hold one.
+- Checked: `WordsTest.saysNothing`; `elasticore-behavior` `OverriddenServiceTest.aTextThatSaysNothingIsNoCondition`: six such texts, the search and the update,
+  on H2 in JPA and MyBatis, Java and Kotlin, layered and hexagonal, and in CI on MongoDB. `MyBatisGenerationTest`, `MongoGenerationTest`.
+- Files: `Words.java`, the mapper templates (`v3/`, `kt/`), `MyBatisMapperRules.java`, `MyBatisSearchRules.java`, `MongoRepositoryRules.java`, `MongoKotlinRepository.java`; migration guide (en and ko).
+
+### Bug Fixes (JPA, Java - searches)
+
+#### A search by a field of the rows in a list gives an entity once
+- Why: `sku: string @search(eq) @ref(lines.sku)` in a search DTO, and each condition but a list's `@search(eq)`, was
+  written `r.get("lines").get("sku")`. Hibernate joins the list for it: an order with two lines that match came twice,
+  the total counted it twice, and a page held fewer orders than its size.
+- After: the condition asks with `EXISTS` whether a line meets it, by `Members.and` of the runtime, and so for a list
+  further on (`@ref(order.lines.sku)`). What one search asks of one list is asked of one line, as the join did: `sku` and
+  `minQty: int @search(>=) @ref(lines.qty)` find an order with a line that is both, and a `between` one with a line in the
+  range.
+- Existing projects: only a mapper with such a search changes, and it answers each row once. A condition through a
+  reference to one row, or a value object, is as it was. The 2.x-compatible output still joins. MyBatis and
+  MongoDB stop the build for such a path, as before.
+- Checked: `FetchedSortsTest` (over HTTP, with pages), `MembersTest` (the rows and the count, on Hibernate and H2), `SearchThroughAListTest`; the mapper of nine such
+  conditions compiled, `layered` and `hexagonal`.
+- Files: `Members`, `Words` (runtime), `MapperSpecRules`; the annotation guide 3.6 and 3.7 (en, ko).
+
+### Bug Fixes (search and sort - a part of a value object)
+
+#### A search path may go on through a value object inside a value object
+- What happened: `pinTel: string(20) @ref(box.pin.tel) @search(eq)` was `r.get("box.pin.tel")` over JPA, and every request that sent it answered 500; so did any path of more than two parts, through a relation
+  as well (`@ref(buyer.place.city)`), and a `@searchFlag` on one. MongoDB stopped the build: `box.pin.tel is not stored in the Sale document`. `@search(words: box.pin.tel)` worked in both.
+- Now it is `r.get("box").get("pin").get("tel")`, in Java and Kotlin, for every condition, and `Criteria.where("box.pin.tel")`. MyBatis has no value object inside another, and reads `buyer.place.city` as before.
+
+#### JPA: a bare `@search` with a `@ref`
+- What happened: `companyName: string @ref(company.name) @search` compared the text with the relation, `setSpec(sp, "company", ...)`, and every request that sent it answered 500. MyBatis and
+  MongoDB compared the name.
+- Now JPA does too: a pattern when the value has a `%` at an end, an equality otherwise.
+
+#### A sort names the parts of a value object the answer shows
+- What happened: of a value object inside another a sort could name `box.pin`, the whole of it, and not `box.pin.tel`. Layered JPA refused a sort by any part of a value object (400), though the
+  answer shows one that has `@dto`; every other combination sorted by it, and the guide says it does.
+- Now each part the answer shows can be named, inherited ones and those of a value inside too, in every store and architecture.
+- **When upgrading:** a request that sorts by a whole value inside a value (`box.pin+`) is answered 400 `no-such-property`: name its parts (`box.pin.tel+`). The list of what a sort may name
+  (`SORTABLE_PROPERTIES`) grows in layered JPA projects with a value object that has `@dto`. The 2.x-compatible output is as it was.
+- Checked: `ValuePartSearchTest` (JPA and MongoDB, Java and Kotlin, layered, ddd and hexagonal); each condition and sort over HTTP on H2, in layered and hexagonal JPA and MyBatis;
+  `elasticore-behavior` `ValueSearchTest` in every combination (MongoDB on CI).
+- Files: `MapperSpecRules.java`, `SearchFlags.java`, `MongoRepositoryRules.java`, `SortablePaths.java`; annotation guide 3.7 and 4.2.1, env guide "MongoDB", migration guide (en, ko).
+
+### Bug Fixes (MyBatis and MongoDB - a search DTO and a whole relation or value object)
+
+#### The build goes on where nobody asked to search by the whole of it
+- What happened: `mode: mybatis searches the row and the rows it joins; buyer is further than that` (MongoDB: `buyer is not stored in the Sale document`) stopped the build of a
+  model that searched by no such thing. A search DTO took the relation (`buyer: Buyer`) or the value object (`home: Spot`) over from
+  - the entity, when it says `@dto`: the loader marks each of its fields as searched. So a declared `SaleSrchDTO` with one field stopped the build;
+  - the entity, when the declared search DTO says `@expose`;
+  - an `@abstract` parent, with no search DTO declared at all: a relation in the parent of an `@expose` entity was enough. (#581 did this for a value object alone.)
+- Now those search DTOs have neither, in Java and Kotlin, layered, ddd and hexagonal, and nothing is said. JPA, which compares a row with a row, keeps both.
+- What the model does ask for still stops the build - `@search` on the relation or the value, a field of the search DTO with it - and the message ends with what to write:
+  `such as its key: declare buyerBuyerId in the search DTO with @search(eq) @ref(buyer.buyerId)`, or `such as a part of it: declare homeCity in the search DTO with @search(eq)
+  @ref(home.city)`.
+- A `@search` on a value object was left out without a word of the search DTO an entity is generated with, in every store: a DSL warning says so now.
+- **When upgrading:** none of these models built under MyBatis and MongoDB. One that did, with a second search DTO beside the `<Entity>SrchDTO` the service searches by, loses such a property of that second
+  class, which no query reads there. `elcoreValidate -Pstrict` fails on the new warning: the `@search` it names did nothing, take it off.
+- Checked: `WholeRowSearchTest` (the three ways in, eight combinations of store, language and architecture, the TypeScript client; all but the JPA cases fail without the change),
+  `ValueObjectFieldsTest`, `EncryptFieldTest`; a value of an `@abstract` parent found by a part of it over HTTP on H2, and the relation's key and title in the query; `elasticore-behavior`
+  `ValueSearchTest`, whose entity has a value of its own and a relation in its parent.
+- Files: `SearchDtoBaseRules.java`, `MyBatisSearchRules.java`, `MyBatisMapperRules.java`, `MongoRepositoryRules.java`; annotation guide 4.2 (en, ko).
+
+### Bug Fixes (names - the mapper's list methods of a second DTO)
+
+#### An entity called as another with a number, `Item` and `Item2`, compiles where the first has two DTOs
+- What happened: the list method of an entity's second DTO has a number, `toItem2List(List<ItemBriefDTO>)`, and the first one of an entity `Item2` is `toItem2List(List<Item2DTO>)`. The compiler takes them for one method
+  (`name clash: ... have the same erasure`) and the mapper of the domain did not compile. `Address` and `Address2`, `Plan1` and `Plan12` are the same. The build of the generator ended with 0.
+- Now the number passes over a method another entity has: the second DTO of `Item` has `toItem3List`, its third `toItem4List`. `toItem2List` is that of `Item2`. In the 3.0 code and in the code 2.x generates.
+- When upgrading: nothing. A mapper that compiled has the methods it had; one with the two names did not compile in 2.x and in 3.1.0-rc5.
+- Not run: Kotlin, which numbers by the same rule.
+- Checked: `MapperListNamesTest` reads every method off the mappers of `Item`/`Item2` and `Plan1`/`Plan12` with several DTOs each, over JPA, MyBatis and MongoDB in layered, ddd and hexagonal and in the 2.x output, and finds none twice;
+  compiled over JPA and MyBatis in the three architectures.
+- Files: `RulesGenRunner.java`, `MapperSrcPublisher.java`.
+
+### New Features (3.0 code - a condition of the application's own on every search)
+
+#### `searchCondition`: one method of the extended service narrows the page, the list, the count, the export, and the delete and update by a search
+- Why (issue 394): "published posts only", "not those of members I blocked", "my posts" are rules the server decides for every search. An
+  override of `findBySearch` had to build the query again, and to repeat the `@access` check and the owner's narrowing, which are private to
+  the CoreService - in each method it overrode.
+- Now every CoreService has `searchCondition(searchDTO)`, which returns null. The extended service overrides it and returns the store's own
+  type: a JPA `Specification`, a MongoDB `Criteria`, or - over MyBatis - a `Map` whose values the mapper's XML reads as `c.name` in
+  `<sql id="searchCondition">`, a fragment the build writes empty. Java and Kotlin; layered, ddd and hexagonal.
+- It is asked after the `@access` check and before any query, so it may refuse (401, 403, 400), and it is ANDed to what the search asks for and
+  the caller may see: an `OR` in it does not reach another owner's rows. It holds in `findBySearch` (`POST /search`, `/export`, GraphQL,
+  `findFirstBySearch`), `listBySearch`, `countBySearch`, `delete(searchDTO)` and `updateBySpecification(dto, searchDTO)`. It is not asked by
+  `findById`, `findAll()`, `updateBySpecification(dto, Specification)` or the queries of `repository.yml`.
+- What the request says to it (`mine`) is a field the search DTO declares, the entity does not have, and `@search` is not on: `mine: boolean`.
+  Not `@searchBypass`, which takes the field out of the search DTO - the annotation guide says so now.
+- An update by a search still needs a condition of the request's own: the application's alone does not let it update every row.
+- **On regeneration**, for every entity with a service: the CoreService gains the method and calls it. Over MyBatis the mapper's `findBySearch`
+  and `countBySearch` take `@Param("c")` last (Java keeps the old signatures as default methods, Kotlin gives it a default value) and the XML
+  gains the empty fragment and `<if test="c != null">` in its `where`. Under ddd and hexagonal over MyBatis and MongoDB the query port has the
+  search methods with the condition too, and the old ones as default methods. A project that does not override it runs the queries it ran.
+- Upgrading:
+  - A service of your own with a method of that name: `elcoreMigrationCheck` lists it (the migration guide, "CoreService: searchCondition and
+    shown"). A class of yours that implements a query port over MyBatis or MongoDB has three methods more to write, Java code that calls a
+    Kotlin mapper passes the condition, and a Mockito stub of the old signatures is not what the service calls.
+  - JPA: `updateBySpecification(dto, searchDTO)` of an entity with `@access` checks who asks first. A caller who may not update is told so
+    (401, 403) where the DTO also names a key or breaks a rule of its own, which was told before.
+  - `@count`: a delete by a search recounts for the rows it has found, where it ran the search a second time to find them.
+- Checked: `elasticore-behavior` `OverriddenServiceTest`, which overrides the method in the generated service: H2, JPA and MyBatis, Java and
+  Kotlin, layered and hexagonal, over HTTP and GraphQL. CI runs the same tests in the four MongoDB combinations, on a server it starts.
+  `ServiceHooksTest`: every store, language and architecture. On Spring Boot 4.0.10 the dev guide's examples compile over JPA (Java and
+  Kotlin 2.2.21), and the Kotlin ones over MyBatis and MongoDB.
+- Files: the ten `*service.tmpl` of `v3/` and `kt/`, `mybatis_repository.tmpl`, `ServiceHooks` (new), `MyBatisMapperRules`, `DddMyBatisPorts`,
+  `DddMyBatisPortsKt`, `DddMongoPorts`, `DddMongoPortsKt`, `ServiceAccessRules`, `CountRules`, `UpgradeNotes`, `UpgradeSection`,
+  `RulesGenRunner`; dev, annotation, env and migration guides (en and ko).
+
+### New Features (3.0 code - what a read shows of a row)
+
+#### `shown` and `shownInList`: the last word on each row a read answers
+- Why (issue 178): what a reader may see of a row often depends on the row - an anonymous post without its author, a members' post cut to its
+  first lines, a hidden comment without its text. A mask per field cannot say it, and overriding `findById`, `findBySearch` and `listBySearch`
+  left out `findAll()` without a word.
+- Now every CoreService has `shown(row, dto)` and `shownInList(row, dto)`, for the extended service to override. `findById` answers what `shown`
+  returns; each row of `findBySearch` (so of `POST /search`, `/export`, the GraphQL list and `findFirstBySearch`), `listBySearch` and `findAll`
+  is what `shownInList` returns, which calls `shown` unless it is overridden. Where the search answers a DTO of its own (`@searchResult`) there
+  is a second `shownInList` for it, which returns the DTO as it is. JPA, MyBatis, MongoDB; Java and Kotlin; layered, ddd and hexagonal.
+- What a create, an update, a command, the sign-in and `GET /me` answer does not pass it, nor does a row nested in another entity's answer. What
+  it hides can still be found by a search or a sort of that field, unless the search DTO or `searchCondition` keeps it out: the dev guide says so.
+- **On regeneration** the CoreService of every entity with a service gains the methods and calls them where it called the mapper alone
+  (`.map(row -> shownInList(row, ShopMapper.toDTO(row)))`). A project that does not override them answers what it answered.
+- Upgrading: a service of your own with a method of one of these names is listed by `elcoreMigrationCheck` (the migration guide, "CoreService:
+  searchCondition and shown").
+- Checked: `elasticore-behavior` `OverriddenServiceTest` - a read, a search, an export, GraphQL and the answers of writes, as the row's
+  owner and as the administrator, and a `@searchResult` search - on H2 in JPA and MyBatis, Java and Kotlin, layered and hexagonal; CI
+  runs it on MongoDB too.
+  `ServiceHooksTest`: every store, language and architecture.
+- Files: the ten `*service.tmpl` of `v3/` and `kt/`, `ServiceHooks` (new), `JpaServiceFileRules`, `MyBatisServiceFileRules`,
+  `MongoServiceFileRules`, `UpgradeNotes`, `UpgradeSection`, `RulesGenRunner`; dev and migration guides (en and ko).
+
+### Bug Fixes (DSL - `Set` and `Map`)
+
+#### An entity's field of a type the DSL does not have stops the build at its line
+- What happened: the DSL guide listed `Set<T>` and `Map<K,V>` among the collections. Neither compiled in an entity, in Java over any store and in Kotlin over JPA: `cannot find symbol class Set`, or an unknown type in the query class.
+  The build warned of an `unresolved type 'Set'` and did not say what to write. Over MyBatis it advised to keep the domain on JPA, which has no such field either. `HashMap` alone did not compile in Kotlin.
+- Now the build stops, with the file and the line: `[shop] Order.extra: the DSL has no type Set, and the code would not compile - write List<String>`; for a map, a list of a value object that has the key and the value.
+- Kotlin over MongoDB compiles such a field with its types said (`Set<String>`), and goes on doing so. A DTO leaves one out, as before. The warning says what to write there too. A class by its full name (`model: java.util.Map` in a DTO) is written as it is;
+  in Kotlin it needs its types (`java.util.Map<String,Object>`), and the build stops where it has none.
+- When upgrading: no project whose code compiled stops. `HashMap` alone in Java, an entity or an enumeration of the project called `Set` or `Map`, and the arrays (`string[]`, `int[]`) are as they were. The code 2.x generates does not change.
+- Checked: `CollectionTypesTest`; 19 types in an entity and 11 in a DTO generated and compiled, Java and Kotlin; `Set`, `Map` and `HashMap` with 3.1.0-rc5 too, where no Java entity with a `Set` or a `Map` compiled over any store.
+- Files: `CollectionTypes.java` (new), `BaseFieldType.java`, `MyBatisSql.java`, `RulesGenRunner.java`; DSL guide 3 and migration guide (en and ko).
+
+### Bug Fixes (`mapping: xml` - a key of several fields)
+
+#### A row whose key has several fields is saved
+- What happened: with `mapping: xml`, `Line: @expose` keyed by `room: int @id` and `seq: int @id` answered every create and update with a 500, `Cannot resolve Id type from Line`, Java and Kotlin, every architecture. Spring Data reads the class of such a key off the entity's `@IdClass`, and
+  has no setting for it; the annotation had gone to `orm.xml` with the others.
+- Now `@IdClass(LineIdentity.class)` stays on the entity, beside the `<id-class>` of the file. It is the one JPA annotation the domain keeps for it, and the generated architecture test (`archTest`) lets it name that one.
+- When upgrading: the class gains the annotation. Rows made another way are found as before.
+- Checked: `CompositeReferenceTest.theKeyClassStaysNamedWithOrmXml`; rows made, read, referred to, changed and deleted over HTTP with `mapping: xml`; the generated architecture test run.
+- Files: `OrmMapping.java`, `ArchitectureTestSource.java`; env guide 6.1.2 (en and ko).
+
+### Bug Fixes (the login of a `@signin` entity)
+
+#### A login that is taken is refused before the row is written, and over MyBatis it has its unique index too
+- Why: the annotation guide says that the login is unique, and that signing up with an existing one answers 409. Over JPA the `@login` column is unique; over MyBatis the DDL had no index
+  for it, and over MongoDB the document had none, so a second row was stored. Nobody signs in with a login two rows have.
+- Now a create, and an update that changes the login, look first: a login that exists answers 409 `already-exists`, in every store, architecture and language, with or without the index. The `code` was `unique` where the database refused the row: a client that asks for `unique` asks for `already-exists` too. Two requests at the same moment still get `unique`.
+- The index is for two requests at the same moment. `db/schema-{db}.sql` and `db/<domain>-schema.sql` of a MyBatis domain have `CREATE UNIQUE INDEX uk_customer_login ON customer (login)`,
+  by the name the naming dictionary gives the column where there is one. A login that is `@unique` already, the key, or has a unique `@index` of its own keeps that one.
+- Over MongoDB the document has the index where the model says `@unique`, as before. Without it the build says what to write, and gives the query that finds the documents that share a login: with two of
+  them MongoDB does not make the index, and an application with `spring.data.mongodb.auto-index-creation=true` would not start. It is a DSL warning, so `-Pstrict` stops on it.
+- **When upgrading**: with `ddl { migration }` the next migration has the index of a table that is there to review, commented out, below the `SELECT` for logins that are there twice, and
+  the build says so once. It fails while two rows share a login. Give one of them another login or remove it, and take the comment marks off. Migration guide, "Smaller changes".
+- A change of a migration that waits for review has its notes in the file, as one that runs.
+- Checked: `SignInLoginIndexTest`, `SchemaDiffTest`; `elasticore-behavior` `SignInTest` over every store; a project of 3.1.0-rc5 with two rows of one login, generated again and run on its old
+  table: a third sign-up 409, both rows 401, everybody else as before (JPA and MyBatis, layered and hexagonal).
+- Files: `ServiceAccessRules`, `MyBatisTables`, `SchemaDiff`, `Table`, `DdlRun`; annotation, env and migration guides (en, ko).
+
+### Bug Fixes (`@snapshot` - a part of a value object)
+
+#### `@snapshot(fair.home.fee)` takes a part of a value object
+- What happened: `fee: decimal(12.5) @snapshot(fair.home.fee)`, where `home` is a value object of `Fair`, was written `this.fee = source.getHome.fee();` in Java and `source.home.fee` in Kotlin, and compiled in neither.
+  ddd and hexagonal, JPA, MyBatis and MongoDB. The whole value (`@snapshot(fair.home)`) worked.
+- Now it is `source.getHome() == null ? null : source.getHome().getFee()` and `source.home?.fee`, also for a value inside a value and for an inherited part. Where the row has no such value the field stays null.
+- A path that is no field of the row, or goes through what is no value object, did not compile either. It is a DSL warning now, and the field is left as it is:
+  `[shop] Visit.fee: @snapshot(fair.home.fees): fees is no field of Site; it is left as it is.`
+- When upgrading: nothing. `@snapshot` of a field of the row itself is written as it was.
+- Checked: `FieldKindsTest.aSnapshotOfAValuesPart`, `aSnapshotOfNothing`; `elasticore-behavior` `KindsTest.aSnapshotOfAValuesPart`.
+- Files: `DddDeriveRules.java`, `ContractTestSource.java`; annotation guide, "@snapshot / @compute" (en and ko).
+
+### Bug Fixes (3.0 code - a search follows what the DTO leaves out)
+
+#### A field the DTO takes out is no sort key
+- The annotation guide says it (4.2.1): a search sorts only by a property its response shows. A field a DTO takes out with `--`, in the DTO a
+  search answers with or in one it nests, is not one of them. `SORTABLE_PROPERTIES` of the search DTO leaves it out now, in every store,
+  language and architecture. A default `@sort` by one gets the DSL warning other values no response shows get.
+- **When upgrading**: a sort by such a field answers 400 `no-such-property`, as by any other property the response does not show. A screen that sorts by one has
+  to show it, or sort by another.
+- Checked: `SortablePathsTest.aFieldTheDtoTakesOutIsNoSortKey`.
+
+#### A date no answer shows is searched by its value
+- Why: the type-based condition of an `@expose` search (annotation guide 3.3) is `eq` for a text no answer shows, and was `between` for a date all the same.
+- Now both are `eq`. A date an answer shows, under its own name or another's (`@ref`), and one with `@search(between)` keep the range.
+- **When upgrading**: the search DTO, its TypeScript type and `/schema/info` have `birth` where they had `birthFrom` and `birthTo`. A request that still sends those is not
+  refused: they are ignored, and the search finds more. Where a screen needs the range write `birth: date @search(between)`. The build that takes a
+  property off a search DTO names it, once, and `elcoreMigrationCheck` lists it.
+- Checked: `DerivedRangeTest`, over JPA, MyBatis and MongoDB, Java and Kotlin, each architecture: no file of the project has the range of such a date.
+  `GeneratedMergeTest.aBuildThatTakesASearchPropertyAwaySaysSoOnce`.
+- Files: `SortablePaths`, `SearchDtoBaseRules`, `UpgradeSection`, `RulesGenRunner`; annotation and migration guides.
+
+### Bug Fixes (search - lists, `@fetchjoin` and the pages of a sort)
+
+#### A search by a list gives a row once, and counts it once
+- Why: `tags: List<Topic> @search(in)` (or `eq`) joined the list. A row with two tags that match was counted twice, so
+  `totalElements` was too high and a page held the wrong rows: two rows, `pageSize` 1, gave the first row again on the
+  second page and a total of 4.
+- Now: the generated mapper asks with `EXISTS`, through the runtime's new `Members`. A delete by specification, which has
+  no query to ask within, joins as before.
+- When upgrading: a search by such a list answers with the right total, and pages without a row twice. No stored row and no
+  statement of the DDL changes. Take the runtime library of the same version as the plugin, as always.
+- MyBatis writes no condition on a list of values, and says so. The 2.x-compatible output joins as before.
+- Checked: on H2, in Java, 3.1.0-rc5 against this change, with rows that match twice, with and without a sort, a second page
+  and `@fetchjoin`: `layered` on Boot 3, `ddd` and `hexagonal` on Boot 4. `MembersTest` on Boot 3 and Boot 4.
+- Not run: PostgreSQL, Oracle and SQL Server.
+- Files: `MapperSpecRules`, `Members`; tests `MembersTest`, `MapperSpecTest`, `SearchInValueListTest`; the annotation guide
+  (en, ko).
+
+#### Every sort a search offers answers beside `@fetchjoin`
+- Why: a search that fetches one reference and sorts by a shown field of another (`"sortCode":"held.name+"`, which the 400
+  message itself offers) was a 500. `withJoinFetches()` selects distinct rows, and a database orders those by what is
+  selected alone. The key of a reference, a reference in a value object and a default `@sort` had the same error, which of
+  them depending on the version of Spring Boot.
+- Now: the page search orders its rows itself (`SearchPage`, in the runtime). It fetches each reference the sort goes
+  through and orders by the row that was fetched, the same on Boot 3 and Boot 4.
+- `withJoinFetches()` is as it was, with its `distinct`: a Specification of your own that joins a list still gives a row
+  once. The total of its pages is the one it had: the count query has no `distinct`, so such a Specification counts a row
+  for each member unless it asks with `EXISTS`.
+
+#### A page does not repeat a row of another where the sort has equal values
+- Why: rows that are equal in the sort had no order among them. A search by `title+` with `pageSize` 2 could give one row on
+  two pages and leave another out.
+- Now: the key comes last in the order of a page, ascending, unless the sort names it: JPA, MyBatis and MongoDB. A
+  key of two fields gives both. A search that asks for no sort is as it was.
+- When upgrading:
+  - Rows that are equal in the sort can come in another order than before; the order of the values is the same.
+  - The generated code calls the runtime library of the same version, as always.
+  - A Mockito stub of your own on `repository.findAll(specification, pageable)` with a sorted `pageable` is asked with an
+    unsorted one: the order is in the specification.
+- Kotlin: `kotlin-as-java.md`.
+- In `ddd` and `hexagonal` a response carries a value object as it is, with the entity it refers to. That entity is answered
+  by its key and its plain fields, so one Hibernate gives as a proxy, or with a reference that is not loaded, is no 500 any
+  more. Read and searched on Boot 3, in Java and Kotlin.
+- Checked, on H2, in Java, the same requests to 3.1.0-rc5 and to this change, each answer compared with the order worked out
+  from the rows:
+  - Every sort a search offers, read from the generated search DTO, both ways and as the second of two, whole and in three
+    pages, with rows equal in it; beside no fetch, a fetched reference, a fetched list and both, and with a default `@sort`.
+    References that are optional, required and lazy, their keys, and one in a value object. JPA: `layered`, `ddd` and
+    `hexagonal`, each on Boot 3 and Boot 4. MyBatis: `layered` and `hexagonal`.
+  - What both answered has the same values in the same order and the same totals.
+  - `SearchPageTest` on Boot 3 and Boot 4: every path of an entity model, two references deep, beside nine fetches; keys of
+    two fields; a Specification that joins a list. `FetchedSortsTest` in the running application, `layered` and `hexagonal`.
+- Not run: PostgreSQL, Oracle and SQL Server; the order of a MongoDB page against a server.
+- Files: `SearchPage`, `service.tmpl`, `mybatis_repository.tmpl`, `MyBatisMapperRules`, `MongoRepositoryRules`; tests
+  `SearchPageTest`, `SortTermGenerationTest`, `FetchedSortsTest` with `blueprint-fetched-sorts` and
+  `overrides/ReelService.java.txt`; the annotation guide (en, ko). `jpa-java-layered-boot4`, the first combination of
+  `elasticore-behavior` on Spring Boot 4: it compiles the whole model and runs `FetchedSortsTest`.
+
+### Bug Fixes (JPA - an entity that extends one with a table)
+
+#### It starts on Spring Boot 3.3 and later
+- Why: `Card: entity @extend(Payment)`, with `Payment` an entity of its own and nothing said of the inheritance, was generated with
+  `@Table(name = "card")`. JPA keeps the rows of both in `payment`, as the generated DDL has them, and Hibernate from 6.5 on refuses the annotation:
+  `Entity 'Card' is a subclass in a 'SINGLE_TABLE' hierarchy and may not be annotated '@Table'`. The project compiled and did not start.
+- Now such a class says no table. The table, the columns and the `dtype` of the rows are what they were. An `@Index` on it is written on
+  `Payment`'s table, where the DDL had it. With `@jpa:Inheritance(strategy=InheritanceType.JOINED)` or `TABLE_PER_CLASS` on the parent, and with
+  `@rollup`, nothing changes.
+- **When upgrading**: nothing moves, also where the application started before, on Spring Boot 3.2 (Hibernate 6.4). There was never a table `card`: a
+  database the old code made and filled on Hibernate 6.4.10, by `ddl-auto=update` and by the generated DDL, has `payment` alone, with the columns of both,
+  the `dtype` and the index of `Card`. The new code opened it with `ddl-auto=validate`, read those rows and stored more beside them. An `@table(...)` on such an entity was never used - Spring Boot 3.2 (Hibernate 6.4) overlooked it and kept the rows in
+  `payment` - and is a DSL warning now: `Card: @table(tb_card) is not used`. A build with `-Pstrict` stops on it; take the word out.
+- Checked: `SubclassTableTest`, Java and Kotlin, layered and hexagonal. The old code was started on Hibernate 6.4, 6.5 and 6.6, and the new on each of
+  them, with a row stored.
+- Files: `JpaEntityAnnotationRules`, `SpecFactory`, `EntitySpec`; annotation and migration guides.
+
+### Bug Fixes (Gradle plugin, guides, CI)
+
+#### kapt, KSP and the sources jar come after generation
+- Why: `kaptGenerateStubsKotlin` and `kspKotlin` read the sources before `compileKotlin`, which alone waited for generation: the
+  first build compiled the code of the run before.
+- `./gradlew elcore3ts elcore3` writes the server's code first, in whichever order the two are named.
+- The 2.x annotation processor starts each compilation without the domains and the errors of the one before it. A compiler
+  daemon kept them: after a wrong field name was corrected, the generation was still stopped until the daemon ended.
+- The GraphQL schema of a build whose blueprint is in a module is written in the module that has the controllers.
+- Checked: `ElastiCorePluginTest`, `ElastiCoreProcessorSimpleTest`, red before.
+- Files: `ElastiCorePlugin`, `ElastiCoreProcessor`.
+
+#### Guides
+- Corrected against the code, English and Korean: `@unique`, `@objectref`, `@immutable`, `@notblank`, method names of a port,
+  settings nothing reads, the JDK range (17 to 24), and others.
+
+#### CI
+- The nightly mutation run takes up to 4000 lines. One that was cut off left its lines to the next, which was longer still.
+
+### Changed (build time - the generator reads less, the tests run side by side)
+
+#### A project of many domains with contract tests is generated faster
+- Why: `testCode: contract` looks for the project's `@SpringBootApplication`, and read every Java and Kotlin source of the
+  project from the disk again for each domain. The names a file hides (`java`, `org`, `io`) and the entities an aggregate
+  holds were searched for with a pattern each time they were asked for.
+- After: a source is read again only where its time or its size is another, and one written less than a tenth of a second
+  before it was read is not kept at all. The other two ask the cheap question first. What is generated is the same.
+- Checked: the whole suite of elasticore-base, `elcoreRulesCheck -Pstrict` and `elcoreTreeCheck`.
+- Files: `RulesGenRunner`, `HiddenPackages`, `MetaInfo`, `SpecFactory`.
+
+#### The tests of elasticore-base leave the guides out of the projects they generate
+- Why: two megabytes were copied into each of some thousands of projects.
+- After: the test task sets `elasticore.guides.deploy=false`, which no build of a project does; `GuideDeployerTest`,
+  `GuideIndexTest` and `QuietRunTest`, which are about the guides, copy them.
+- Files: `GuideDeployer`, `elasticore-base/build.gradle`, `gradle/quality.gradle`.
+
+#### CI shares the build and the mutation gate out among jobs
+- Why: the build took 49 minutes in one job, and the mutation gate up to 2 hours 46 minutes.
+- After: the generator's tests run in three jobs (`-PtestShard=1/3`), the behaviour applications in four and the other
+  modules with the compatibility checks in one; the changed lines are mutated in eight (`-PmutationShard=1/8`). The two
+  checks a pull request requires keep their names and gather the parts: the coverage of the change is measured over what
+  all the tests ran (`-PcoverageData`), and the share of detected mutations over all eight results
+  (`-PmutationResults`). A part that failed or did not run fails the check.
+- A mutation gets at most 120 seconds of the tests of its line, the quickest first (`-PmutationTestSeconds`), and counts
+  as survived when they do not detect it: the limit can fail the gate and never pass it. The nightly run has no limit.
+- Files: `.github/workflows/ci.yml`, `.github/scripts/`, `gradle/quality.gradle`, `elasticore-base/build.gradle`.
+
+### Changes (DSL - the text after `--`)
+
+#### Nothing in the text after `--` is read any more: it is a description, whatever it holds
+- Why: the DSL guide says the text is taken as written. A text with an `@` was not: the rest of the line was read for annotations, in 2.x and up to 3.1.0-rc5. So `note: string(60) -- not @readonly` was read-only,
+  `meta: entity -- not @expose` had a REST API, and an address in a text (`-- ask admin@acme.com`) cost the field its label.
+- Now the 3.0 code reads the annotations before the `--` alone, on every line: of an entity, a DTO, an enumeration, a port, a method, a parameter. The text is the label as it is written, an `@` in it too.
+- Most such texts only point at an annotation: `slug: string(80)! -- part of the address (unique by the @Index of the entity)`. The word was read on the field, where it makes no index, so all it did was to cost the field its label:
+  the API's description, the comment of the entity's field and of the search DTO said `slug`. They have the text now, and the build names the line once.
+- A word of the DSL in such a text did something until now, so the build says each line, with what is no longer so:
+  `[shop] Item meta: the text after -- is a description: @expose in it is not read (it was until 3.1.0-rc5), so Item has no REST API by it. If it is meant, write it before the --, else without the @`.
+  An `@` that is no word of the DSL is text, and nothing is said.
+- A `--` inside the brackets of an annotation is part of its value and begins no text: `@pattern("^[a-z --]+$") -- a slug`. That was so only where an `@` came after it. `@default("a -- b")` alone on a line was cut inside the quotes: the field had
+  no default, and its label was `b")`. It has its default now, and the label it has without a text.
+- An application that loads DSL files of its own (`DslLoader`) reads the text as the build does: as a description, and as 2.x did where the nearest `env.yml` above the file that says `publisher.rules` names `jpa-springboot`. It read annotations in
+  it before, and such a text gave no description (`field.getDescription()`). A file without such an `env.yml`, one from a URL, and a project that says `output = 'v2'` in its build alone are read as the 3.0 code reads them.
+- **When upgrading:** what such a word did is gone from the code: an API, a guard, a column. `elcoreMigrationCheck` lists the lines under "The text after -- is a description" and counts them, for a project 2.x generated too; a Kotlin project has them from
+  the build. Write the annotation before the `--` where it is meant, those that guard or hide first. `elcoreValidate -Pstrict` fails on the warning. The code 2.x generates (`output = 'v2'`, or a domain whose rules are `jpa-springboot`) reads the text as it did.
+- Checked: `LineTextTest`: every kind of line, Java and Kotlin, three stores; the 2.x generator and a domain that keeps the 2.x code; the TypeScript client; both reports; the same file through the build and through `DslLoader`, by path and by classpath. Some 50 texts on every kind of line, generated with and without the `@`:
+  the same code but for the label.
+- Files: `LineText.java` (new), `AbstractModelLoader.java`, `DataTransferModelLoader.java`, `EnumerationModelLoader.java`, `PortModelLoader.java`, `RepositoryModelLoader.java`, `DslLoader.java`, `RulesGenRunner.java`, `UpgradeSection.java`,
+  `MigrationPreview.java`; DSL guide 2 and migration guide (en and ko).
+
+### Bug Fixes (`@transient`)
+
+#### `@transient` keeps a field out of the table in every store
+- Why: the word was in no guide. JPA took its annotation and wrote the column all the same (`@Column` stood beside `@Transient` in the DDL's reading of it), MongoDB stored the field, and MyBatis left it out without a word:
+  one model, two meanings.
+- Now it means what it says: the class and its DTO have the field, and no table and no document does - for a value, a relation, a value object, a part of one and a field of an `@abstract`
+  class, in Java and Kotlin. A request brings it and the service reads it, with its `!`, its length and its `@default`; a row read back does not have it.
+  `schema.yml` shows `@Transient`, and the semantic model leaves it out.
+- What needs a column stops the build and says so: a search that looks in such a field, and `@id`, `@sequence`, `@genid`, `@unique`, `@encrypt`, `@deleted`, `@formula`, `@count` and `@statefield` on it. In
+  `@sort` it is left out with a warning.
+- **When upgrading:** a field with this word is stored no more over JPA and MongoDB. Take the word off a field whose values you keep; the code is then what it was. `elcoreMigrationCheck` lists the
+  fields, and the next migration the columns to drop. A `!` field's column refuses new rows until it is dropped. The 2.x generator and the 2.x-compatible output do not read the word, as before.
+- Checked: `TransientFieldTest`, `UpgradeSectionTest`; the tables on H2 and the rows over HTTP, JPA and MyBatis, Java and Kotlin, layered and hexagonal; MongoDB generated and compiled; `elasticore-behavior`
+  `ValueObjectPartsTest`.
+- Files: `FieldSpec`, `ValuePart`, `EntitySpec`, `JpaEntityBaseRules`, `MyBatisSql`, `MongoDocs`, `DddValueObjectRules`, `IdReferences`, `SortablePaths`, `SpecFactory`, `UpgradeNotes`, `UpgradeSection`,
+  `SchemaCodePublisher`
+
+### Bug Fixes (2.x generator - search)
+
+#### A bare `@search` on what is no text compiles
+- Why: on an enumeration, a number or a date it was a pattern of a text (`setSpec(sp, "state", searchDTO.getState())`), which
+  takes a String.
+- Now: an equality, or `in` for a list, as in the 3.0 code. Every other line is written as it was: what changes did not compile.
+- Checked: `TwoXMongoTest` (new: the 2.x generator over MongoDB), `ValuePartSearchTest`; `elcoreRulesCheck` 158/0/2 and
+  `elcoreTreeCheck` 0/0/0.
+- Files: `MapperSrcPublisher`, `MapperSpecRules`.
+
+### Bug Fixes (the code 2.x generates on Spring Boot 4 - the delete by search)
+
+#### `elcore` with `output = 'v2'` writes a delete by search that compiles on Spring Boot 4
+- Why (issue 567): the env guide and the README say that on Spring Boot 4 the code of `output = 'v2'` reads the rows and
+  removes them (`findAll` + `deleteAll`), as Spring Data JPA 4 has no `delete(Specification)`. Only `elcore3` wrote it so. A
+  build that keeps 2.x's code runs the 2.x generator (`elcore`), which wrote `delete(specification)`: every
+  `XxxCoreService` failed to compile.
+- Now the 2.x generator writes the same three lines for Spring Boot 4. For Spring Boot 3 its output is byte for byte what it was.
+- What to do: regenerate. A CoreService you edited keeps your text: change its `delete(SrchDTO)` by hand.
+- Checked: `TwoXDeleteBySearchTest` runs the 2.x generator for 4.1.2 (fails without the change) and for Spring Boot 3. The issue's
+  model, generated with `./gradlew elcore`, compiles on Spring Boot 3.5.9 and 4.1.2; on 4.1.2 it did not before. On both, over H2,
+  a delete by a name two of three rows have removes the two.
+  `elcoreRulesCheck -Pstrict` 158 MATCH / 0 DIFF / 2 ACCEPTED, `elcoreTreeCheck` 0 differ / 0 missing / 0 extra.
+- Files: `ServiceSrcPublisher`; test `TwoXDeleteBySearchTest`.
+
+### Fixed (3.0 code - a type of the model called as an annotation of the generated code)
+
+#### A value object called `Size` compiles beside the `@Size` of a text
+- Why: some annotations are written as fixed lines (`@Size(max=9)`, `@Getter(AccessLevel.NONE)`), and their import took
+  the name from the model's own type: no class that had both compiled.
+- After: where the model has a type of that name, such a line has the annotation in full, as the others had already.
+- Existing projects: a model without such a type generates what it did. The 2.x-compatible output is not touched.
+- Checked: `GeneratedNamesTest`.
+- Files: `AnnoCode`, `SourceCode`.
+
+### Internal
+
+#### `GrpcClientDeadlineTest` waits for the call to reach the server
+- Why: on a busy machine it stopped the server before the client had reached it, and failed once in CI.
+
+### Bug Fixes (3.0 Java code - names of types)
+
+#### An entity called `Currency`, `Record`, `Locale` or `Module` compiles
+- Why: the generated classes import the model's package by its wildcard. A type of `java.lang` came before the model's
+  own, and one of `java.util` beside it was ambiguous: `Record`, `Module`, `Process`, `Number`, `Character`, `System`,
+  `Currency`, `Locale`, `Calendar`, `Date`, `Timer`, `Set`, `UUID`, `Iterator`, `Arrays` as the name of an entity did
+  not compile, in any store and architecture.
+- After: such a class imports the model's type by its name. The repository helper, which means Java's `Class` and
+  `Number`, imports those.
+- Existing projects: a class of a model without such a name is what it was. The 2.x-compatible output and Kotlin are not
+  touched.
+
+#### A name the generated code needs itself is said
+- Why: an entity with a repository called `Page`, `List`, `Function`, `Optional`, `Sort` or as another type the code uses
+  did not compile, and one called `Return`, `Case`, `Package`, `Default` or `Import` did not either, as the code calls
+  its repository `return`. Nothing said why.
+- After: a DSL warning for the first, with the line of the entity. The second stops the build there. An entity without a
+  repository may have any of these names, as before.
+- Checked: `GeneratedNamesTest`; 97 names of an entity generated and compiled, in
+  `layered` and `ddd` over JPA and MyBatis, 25 of them over MongoDB.
+- Files: `JavaNames` (new), `SourceCode`, `LanguageWords`, `RulesGenRunner`; the DSL guide (en, ko).
+
+#### A word of `@search` that is no condition is said over MyBatis and MongoDB too
+- Why: `title: string @search(likes)` searches by equality in every store, and only JPA said so.
+- After: the same DSL warning in each.
+- Checked: `GeneratedNamesTest`.
+- Files: `MapperSpecRules`, `MyBatisSearchRules`.
+
+### Bug Fixes (upgrade check)
+
+#### The report of a move to 3.1 finds more of what a project wrote itself
+- A search DTO the DSL declares is compared under any name, not under `...SrchDTO` alone.
+- Of a layered lifecycle it lists the methods and paths of your own that have the name of a command, and the lines that set a
+  state on a DTO, which an update no longer stores.
+- The first 3.x build of a 2.x project is told which column of a one-to-one relation goes.
+- Checked: `UpgradeSectionTest`, red before.
+- Files: `UpgradeSection`, `RulesGenRunner`.
+
+### Bug Fixes (upgrade from 2.x - a project of several modules)
+
+#### The first 3.0 build of a project of several modules merges the files edited since 2.x generated them
+- Why: that build generates the 2.x code once more, in memory, as the base of the files you edited. In a project of several modules
+  (`elasticore { modules }`, or the modules the plugin finds) it named them by the folder of the last module instead of the project's, so
+  no edited file found its base: every one was left with its 2.x text and stamp (`still stamped (edited, base not confirmed)`) beside
+  the 3.0 code around it, and no later build merged them either.
+- Now: they are merged as in a project of one module (`MERGED(your edits kept)`). A module the first 3.0 build was not told about is
+  read the same way by the first build that has it.
+- When upgrading: a project that has done its first 3.0 build has its stamped files left as they are. To have them merged, take the
+  sources and `.elasticore/` back to the commit before that build and build again; or move the edits by hand.
+- Checked: `LeftOutModulesTest.aModuleLeftOutOfTheFirstThreeZeroRunMergesItsEditsOnceItIsThere` - a project of two modules with 2.2's stamps, an
+  edited DTO in each. Published 3.1.0-rc5 leaves both files as they are.
+- Files: `RulesGenRunner`.
+
+### Bug Fixes (3.0 code - what 2.x writes, issue 475)
+
+#### An exposed child without a key of its own is served by the key it inherits
+- Why (issue 475, point 4): `Supplier` with `@extend(Company) @expose` and no key of its own - or a `@rollup` child
+  of its target - has its repository, service and controller in 2.x, by the key it inherits, and since #492 in the
+  2.x-compatible output. The 3.0 code asked for a key of the entity's own: it wrote the entity and the DTOs, none of
+  the three, and said nothing. A project that moved to `output = 'v3'` lost those endpoints.
+- After, over JPA, in Java, Kotlin and the TypeScript client: the child has `JpaRepository<Supplier, String>`, its
+  getter in the repository helper, its service and its controller (`/supplier/{companyId}`), and what else is written
+  for a served entity - the use case, the ports, GraphQL, the contract tests, `/schema/info`. A child of a composite
+  key names its parent's `PairIdentity`, the class that is written. `@service` and `@repository` alone work the same.
+- **A new API on regeneration:** an `@expose` child that had no endpoint in the 3.0 code has one now. Take `@expose`
+  off a child that is not to be served.
+- MyBatis and MongoDB read and write a row by a key of the entity's own, and still serve no such child. A DSL warning
+  now names it: `[Memo] @expose gives it no repository, service or controller over mode: mongo: its key memoId is
+  Keyed's - declare the key in Memo itself, or keep this domain on JPA.` With `@repository` alone the same line names
+  it over MongoDB, and over MyBatis the warning that `@repository` is not written there yet does (a child with
+  `@repository` alone has no repository over MyBatis, and `@service` does not give it one). MyBatis goes on refusing a
+  child whose parent has a table of its own. A subclass of an `@abstract(entity)` is served through its root, as
+  before.
+- What stays: an entity with a key of its own generates what it did, in every mode.
+- Not covered: under `ddd` and `hexagonal` a child of a root that has a class of its own (`CompanyBase`) did not
+  compile before and does not now - the mapper calls the root's protected setters. A child of an `@abstract` parent
+  or of a composite-key entity does.
+- Checked: `InheritedKeyServiceTest` (thirteen tests, all fail without the fix). Three of them compare the child with a
+  twin that has the key of its own, in Java and Kotlin, `layered`, `ddd` and `hexagonal`: its CoreService, service,
+  controller, use case, ports and adapter, and its contract tests, are the twin's but for the name - with `@access`,
+  `@owner` and a state command; with a password, a field of the administrator's and the owner held by the parent; and
+  with a sign-in whose key is the parent's. A service test, the contract tests of a row that needs the child and those
+  of a search that answers without the key are checked for the key the child inherits. Five models - an `@extend`
+  child over JOINED tables, a `@rollup` child, a child of a composite key, of an `@abstract` parent with `@deleted`,
+  and one with `@access` and `states:` - were generated before and after, in Java and Kotlin, `layered`, `ddd` and
+  `hexagonal`, over JPA, MyBatis and MongoDB, and as the client: no file of another entity changes, only the domain's
+  own that list what is served (the repository helper; the contract tests' support class, the schema and message files
+  where asked for). The pet store sample with such a child and its twin added (hexagonal, Spring Boot 4, H2) passes
+  its 247 tests, the 19 contract tests of each included (the export too).
+- Files: `EntitySpec` (`servedKey`), `RulesGenRunner`, the service, repository, controller, port, GraphQL, client,
+  contract-test and schema rules; annotation and rule guides; tests `InheritedKeyServiceTest`, `InheritedKeyTest`,
+  `RepositoryHelperTest`.
+
+### Bug Fixes (value objects - dates and times in the API)
+
+#### A datetime of a value object has the form of the row's own
+- Why: an entity's `startAt: datetime` is `2026-12-25 10:11:12` in the JSON. The same type in a value object was `2026-12-25T10:11:12` where the DTO holds the value itself (ddd, hexagonal,
+  MyBatis, MongoDB), and `2026-12-25 10:11:12` where it holds the value's DTO (layered JPA): two forms in one answer, and a request in the row's form was refused.
+- Now the value class says the format its DTO has, `@JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")`, and a `date` with a `@format` says that one.
+- **When upgrading:** in those modes a client that reads or sends a datetime of a value object changes from the `T` form to the one with a space; the `T` form is refused (400). A plain `date` is what it was.
+- Checked: `ValueObjectRulesTest`; over HTTP on H2, a value alone and inside another, JPA and MyBatis, Java and Kotlin; `elasticore-behavior` `ValueObjectPartsTest`.
+- Files: `ValueObjectBoundaryRules`
+
+### Bug Fixes (value objects - `@embeddable @dto` in ddd and hexagonal Java)
+
+#### A value object with `@dto` compiles in ddd and hexagonal Java
+- Why: a value object has no setters there, and the domain mapper wrote its DTO back with them
+  (`setVal(from.getCity(), to::setCity, isSkipNull)`): `error: invalid method reference`, over JPA, MyBatis and MongoDB. Kotlin and layered Java
+  were right.
+- Now `toEntity(AddressDTO)` makes the value with its constructor, inherited values included:
+
+  ```java
+  // A value object has no setters: it is made whole.
+  Address none = new Address();
+  Address to = new Address(
+      c==null || c.fd("city").checkEnable() ? from.getCity() : none.getCity(),
+      ...);
+  ```
+
+  What the DTO does not say is what an empty value has, so a `@default` of the value holds for a field the request leaves out. The
+  methods that wrote into a value (`mapping(AddressDTO from, Address to, ...)`) are not written; they never compiled.
+- A value object with `@dto` that refers to an entity (`clerk: Clerk @ManyToOne`) stops the build there, and says to put the reference on the
+  entity that holds the value, or to leave `@dto` off: the DTOs carry the value itself. It did not compile before.
+- **When upgrading:** nothing to do. No project had such a mapper compiled; without `@dto`, in Kotlin and in layered Java nothing changes.
+- Checked: `ValueObjectFieldsTest.aValueIsMadeWhole` and `aReferenceInAValueWithADto`; `elasticore-behavior`, whose new value objects have `@dto`:
+  hexagonal Java over JPA, MyBatis and MongoDB compiles, and `ValueObjectTest` runs over HTTP.
+- Files: `DddValueObjectRules.java`, `MapperBaseRules.java`, `MapperAssembleRules.java`.
+
+### Bug Fixes (value objects - the columns of an `@embeddable`)
+
+#### What a value object inherits is stored, in every place it is embedded
+- Why: the fields a value object takes over from the one it extends (`Site: entity @embeddable @extend(Spot)`) were stored nowhere, and
+  every answer had `null` for them, after a 200. JPA reads what a class inherits off a mapped superclass alone, and `Spot` was
+  `@Embeddable`; the generated DDL had no column for them either. The MyBatis mapper and its DDL read the value's own fields, so there those of
+  an `@abstract` parent were lost as well. In Kotlin such a value did not compile under MyBatis and MongoDB: no compiler plugin opens the parent.
+  An entity that embeds the parent itself (`kiosk: Spot`) got, from Hibernate 6.6 on, the child's columns and a `kiosk_dtype`: on the
+  generated DDL it did not start, and embedding the parent twice it started nowhere.
+- Now a value object another one extends is written `@MappedSuperclass` (Kotlin: `open class`), and can still be embedded by itself. The
+  overrides of `@embedded(prefix)`, the DDL and `orm.xml`, the MyBatis XML, the naming dictionary, the TypeScript type and the request of
+  the contract tests have the inherited fields, encrypted and money ones included. A parent of an optional value keeps its columns
+  nullable, as the value does.
+- In ddd and hexagonal Java the value has a constructor with all its values, its own first (`new Site(city, spotNo, fee)`; the one with its own
+  alone stays), `withFee(...)` answers a `Site`, and two values are equal where what they inherit is, too - in Kotlin as well. A value
+  object that holds a list no longer fails to compile there: the with-methods left the list out of the constructor's call.
+- MyBatis stops the build for a value object that extends an entity with a table: `base: Place extends Frame, which is no value object
+  (@embeddable) and not @abstract`.
+- A value declared in an `@abstract` parent of the entity (`base: Place @embedded(base)`) stopped the build under MyBatis and MongoDB:
+  the derived search asked for the whole value. It is no longer derived there; a search DTO that declares the whole value still stops the
+  build. JPA keeps its property.
+
+#### A value object inside a value object, behind a prefix
+- Why: the override was named after the inner object (`name = "geo", column = "home_geo"`), which JPA ignores: its columns had no prefix,
+  the generated DDL had one column `home_geo` no one read, and a value embedded twice did not start (`Column 'lat' is duplicated`).
+- Now each field is overridden by its path: `name = "geo.lat", column = @Column(name = "home_lat", ...)`, and `home_pos_lat` for
+  `pos: Geo @embedded(pos)`. The DDL reads the same names, the naming dictionary names and checks them, and the semantic model
+  has the columns, which it left out - not those of an inner value marked `@sensitive`. MyBatis stops the build, as before.
+- In layered JPA such a value was left out of every answer and stored by no create, only by an update: each value took one of the two
+  levels the mapper follows nested rows. A value lies in the columns of its row and takes none (`MappingContext.forValue()`, new in
+  the runtime); the same holds for a value of a row shown inside another.
+
+#### An override of `@embedded(prefix)` says the whole column
+- Why: an `@AttributeOverride` replaces the field's `@Column`, and said its name alone (since #572 the length of an encrypted one). Where Hibernate
+  makes the tables, `decimal(12.5)` and `money(10.3)` became `numeric(38,2)`: 3.23456 was read back as 3.23, 12.125 as 12.13. A `string(500)` had
+  255 characters and a `text` too, and a longer value answered 409.
+- Now it says what the field's own does: length, precision and scale, `columnDefinition`, `updatable = false`, `unique`. Not that
+  it is required: no prefixed column of Hibernate's has been, and NOT NULL would refuse a row without the value.
+- The generated DDL, `schema.yml` and the migrations were right and are the same bytes: compared before and after for the samples and
+  for a value with every kind of field, on the four databases.
+- `@updatable(false)` on a part of a value is kept by the UPDATE of MyBatis, which wrote it.
+- A `@formula` of a value reads the columns without the prefix - `upper(city)` answered the city of another value of the row - and nothing can
+  rename it there. A DSL warning says so: `[Shop] Store.home @embedded(home): the @formula of Place.loud reads the column city, which is
+  home_city here`.
+
+- **When upgrading:** the text of the overrides changes on the next generation. With the generated DDL or a schema of your own the next
+  migration adds the columns of the inherited fields, empty, and lists a `home_geo` to drop; nothing else changes. Where Hibernate made the tables
+  (`ddl-auto`), `update` widens and renames nothing: widen the decimals (`ALTER TABLE ... TYPE numeric(12,5)`; values already
+  rounded are lost), rename the columns that get their prefix (`memo` -> `home_memo`, `lat` -> `home_lat`), and drop `spot_dtype`, which is NOT NULL
+  and which nothing fills any more. The migration guide, "Value objects: inherited fields and prefixed columns", has the statements. The
+  libraries have to be of the same version, as always: the mapper calls `MappingContext.forValue()`.
+- The 2.x generator and the 2.x-compatible output write what they did.
+- Checked: `ValueObjectFieldsTest` (new), `PhysicalNamesTest`, `JpaEntityGapCoverageTest`, `MappingContextTest` (new); over HTTP on H2, with the
+  rows read by JDBC: `elasticore-behavior` `ValueObjectTest` (JPA and MyBatis x Java and Kotlin x layered and hexagonal; MongoDB on CI).
+  Every kind of field - text, number, date, money, quantity, an enumeration by code, by name and by ordinal, boolean, json, clob,
+  `@encrypt`, `!`, `@column`, `@formula` - own and inherited, embedded plainly, with a prefix, twice and in an `@abstract` parent, with and without
+  `@dto`: 36 combinations of store, language and architecture generated and compiled, the 24 of JPA and MyBatis run. The mapping
+  was tried on Hibernate 6.5, 6.6 and 7.4.
+- `EncryptFieldTest.onlyAnEncryptedFieldsOverrideSaysMoreThanItsName` held the short text and is replaced by
+  `anEncryptedFieldsOverrideIsAsLongAsTheCiphertext`.
+- Files: `ValuePart.java` (new), `EntitySpec.java`, `SpecFactory.java`, `JpaEntityBaseRules.java`, `JpaEntityAnnotationRules.java`,
+  `JpaSchemaReader.java`, `PhysicalNames.java`, `OssieSemanticModelExporter.java`, `MyBatisSql.java`, `MyBatisMapperRules.java`,
+  `SearchDtoBaseRules.java`, `MapperBaseRules.java`, `DddValueObjectRules.java`, `DddKotlinValueObjectRules.java`, `KotlinEntityFileRules.java`,
+  `ContractTestSource.java`, `RulesGenRunner.java`, `MappingContext.java`; annotation and migration guides (en, ko).
+
+### Bug Fixes (value objects - the rules of an inherited part)
+
+#### A value object says the rules of the parts it takes over from an `@abstract` class
+- Why: a required part (`memo: string(30)!`) of the class above was not required in a request, and a length or a `@max` of one was not checked, where the DTO holds the value itself
+  (ddd, hexagonal, MyBatis, MongoDB). An `@abstract` class says none of these rules, since the entities that extend it have a DTO that does; a value has only itself.
+- Now each part has the annotations it would have as the value's own, on the property the value overrides (Java: the getter; Kotlin: `override var`). A value object inside a value object is
+  checked with it (`@Valid`). The `@abstract` class says nothing new, so nothing changes for the entities that extend it; in Kotlin its properties are `open`.
+- **When upgrading:** a request that leaves out a required part of such a class, or sends one that is too long or too large, is answered 400.
+- Checked: `ValueObjectRulesTest` compares the annotations of an inherited part with those of the same part declared in the value itself, for each word a field can have. Over HTTP on H2 the same requests
+  got the same answers and left the same rows, own and inherited, one class above, two, and behind another value object; an entity of the same class as before.
+- Files: `ValueObjectBoundaryRules`, `SourceCode`, `EntitySpec`, `SpecFactory`
+
+### Bug Fixes (value objects - what an update keeps)
+
+#### A row read and sent back as it was read is stored as before, at any depth
+- Why: an update keeps a masked field that comes back as shown (issue 270). For a value object that held one step in only. In layered JPA a masked part of a value inside a value was overwritten with its own mask
+  (`010-****-4444`), and an encrypted one with the mask, encrypted. Where the update writes the value whole (ddd, hexagonal, MyBatis, MongoDB) it emptied what no answer had shown or no request can set: `@writeonly`, `@nooutput`,
+  `@jsonignore`, `@readonly`, `@noinput`; only a part without the read view was kept. A list of value objects kept nothing.
+- Now one rule holds at any depth, for a value held as itself and as its DTO: a masked part sent back as shown, and a part the client could not see or set, is the stored one. An entry of a list, which has no key, is the
+  stored entry whose answer it is, wherever it stands; one that was changed is the entry at its place in a list as long as before, or the one whose masked texts it has. Any other part an update leaves out of a value
+  written whole is gone, as before. A list in a value (`notes: List<String> @readonly`) is one part.
+
+#### An update by a search keeps each row's own
+- Why: `updateBySpecification(dto, search)` wrote a masked text into every row it found.
+- Now each row compares the text with its own value, on a copy of the DTO: `010-****-4444` keeps the number of each row that shows it so.
+- **When upgrading:** an update that leaves out a `@writeonly` or a `@readonly` part of a value object no longer empties it. To empty one, set it in your service. A project with its own copy of the runtime
+  (`runtimePackages`) copies `MaskedParts` and `Masks` again.
+- Checked: `MaskedValueObjectTest`, `MaskedPartsTest`; over HTTP on H2, every column compared before and after `PUT` and `PUT /batch`, with a masked, an encrypted, a write-only and a server-set part, own and
+  inherited, in a value, one and two values further in, in a member's value and in a list: JPA and MyBatis, Java and Kotlin, layered, ddd and hexagonal; MongoDB generated and compiled. `elasticore-behavior`
+  `ValueObjectPartsTest` does the same in every combination (MongoDB on CI), and `EveryMarkTest` with every mark, alone and in pairs, in every place.
+- Files: `MaskedFields`, `MapperBaseRules`, `JpaServiceFileRules`, `MyBatisServiceFileRules`, `MongoServiceFileRules`, the service templates, `MaskedParts`, `Masks`
+
+### Bug Fixes (lists in value objects and @abstract classes, JPA)
+
+#### A list has a table in each place its value object is
+- Why: JPA names the table of a list after the entity and the list. An entity with a value twice (`home` and `work`, both a `Place` with `helpers: List<Clerk> @ManyToMany`) had one table
+  for both lists, and each read the rows of both. So did a value and the entity where both have a list of the name.
+- Now each has its own, named by the prefix as its columns are: `store_home_helpers`, `store_work_helpers` - for a list of references, of codes, of plain values and of value objects, in the entity
+  (`@AssociationOverride` with a `@JoinTable`), its `orm.xml`, the DDL and the migrations; for a value inside a value and the values of an `@abstract` class too. A naming dictionary names the join
+  tables of a value's references now. The build says which tables it made. A value an entity has once keeps the names it had.
+- What stops the build, with the two lists named: a table the DSL names itself on the value (`@jpa:CollectionTable`), once for two places; two such lists in one value with `mapping: xml` on Spring
+  Boot 4, for Hibernate 7 reads one table alone of a value from `orm.xml`; and a list of values that hold a list themselves, on which Hibernate did not start.
+- A list of codes in a value object two entities have, or in an `@abstract` class two extend, was one table named after that class, whose foreign keys to both refused every row (409). Each entity has
+  its own now, `store_roles` and `desk_roles`; with one entity the name is what it was, `place_roles`.
+- Under a prefix the DDL has the column the entity says for such a list, `home_roles`; it had `code`, and the application did not start with `validate`.
+- After it wrote the classes the build reads the table of every list of theirs off them, as Hibernate does, and stops where two lists meet in one table the DSL names on neither, or in one the generator named for a
+  further place of a value. It says both, and what to write: `Give StoreHome.items a table of its own: @jpa:JoinTable(name="...")`; where neither is an entity's own list, to hold the list on the entity or to give each
+  place a value type of its own. It asks the classes of the domains and modules it wrote, not those of the others.
+- `homeItems: List<Clerk> @ManyToMany` in `Store` and `items` in `StoreHome` are such a pair without a value object: JPA calls both tables `store_home_items`. In 3.1.0-rc5 no row could be stored in either on the
+  generated DDL (`NULL not allowed for column "STORE_HOME_STORE_HOME_ID"`), and with `ddl-auto` the application did not start.
+- Two lists in a table the DSL names (`@jpa:JoinTable`, `@jpa:CollectionTable`) build as before, also where one of them has that name from JPA, with a DSL warning of what comes of it. With the same columns: `Store.tags and
+  Store.sorted are the same rows of table crew: give one a @jpa:org.hibernate.annotations.SQLJoinTableRestriction("...") or a table of its own` - unless one has a condition, or they are one relation seen from its two
+  ends, as `friends` and `friendOf` are. With a column each, as JPA names them, or as lists of two entities: `Desk.helpers and Store.helpers both write table crew, and each leaves out a column of the other that is NOT NULL
+  (desk_desk_id, store_store_id), so no row can be stored in either. Give Store.helpers a table of its own: @jpa:JoinTable(name="...")`. It was so in 3.1.0-rc5; a table of your own making whose columns take `NULL` works.
+
+#### `@jpa:CollectionTable` on a list of codes names its table
+- Why: `roles: List<Role> @jpa:CollectionTable(name="own_roles")`, with `Role` an enumeration, had the generator's annotation and yours, and did not compile: `CollectionTable is not a repeatable annotation type`,
+  in 3.1.0-rc5 too. It is what the build says to write where two lists of codes get one table by themselves (`Store.homeRoles` and `StoreHome.roles`, both `store_home_roles`).
+- Now yours takes the place of the generator's, as on a list of value objects: in the class, with `mapping: xml` too, the DDL and the migration, which renames the table with its rows. So do `@jpa:ElementCollection` and
+  `@jpa:Column`. Without `joinColumns` the key's column is the one JPA names, `store_home_store_home_id`, and no longer `map_seq`. A naming dictionary leaves such a table as you named it.
+- Checked: `ValueListTablesTest`, `PhysicalNamesTest` and `ListTablesOnHibernateTest`, which does what the build says for a pair of codes as for the other kinds, on Hibernate 6 and 7. The pair does not compile on
+  3.1.0-rc5; now it is stored, read and changed over HTTP on the generated DDL in hexagonal, layered (Java) and ddd (Kotlin), with `mapping: xml` too, and in `elasticore-behavior` `CodeListTest`. With MyBatis the build
+  stops at a list of codes, as before; MongoDB keeps the list in the document and leaves the annotation out.
+
+#### Kotlin: the columns you give a list's table are in the DDL
+- Why: in Kotlin an annotation inside another has no `@`, `@jpa:JoinTable(name="crew", joinColumns=[jakarta.persistence.JoinColumn(name="store_id")])`. Written with its package it was not read, so the DDL and `orm.xml`
+  had JPA's column, `store_store_id`, beside a class that says `store_id`, and the application did not start on that DDL.
+- Now they have the column you wrote, as in Java. The next migration adds it and has the `DROP COLUMN` of JPA's as a comment to review.
+- Checked: `ValueListTablesTest` (`theColumnsOfAJoinTable`, Java and Kotlin, annotations and `orm.xml`); a hexagonal Kotlin application starts on its DDL with `validate` (H2); the migration after a history of 3.1.0-rc5.
+
+#### The table of a list is renamed, with its rows, when its name changes
+- A second entity on the `@abstract` class, or a second place for the value, gives the table another name. The migration renames it, its columns and its keys, on the four databases, with the audit table of an
+  `@audited` entity; the rows stay the first one's. `schema-state.json` says for each such table which list it is. Where an earlier release kept the rows of two entities in one table, the statements that copy them are in
+  the migration as a comment to review.
+- Without migrations the build that changes the name says so once, with the names of before and now.
+- **When upgrading:** migration guide, 3.0 -> 3.1.
+
+#### `mapping: xml`: the tables of a value from an `@abstract` class are said on the entity
+- Why: an entity with behaviour of its own is two classes, `Store` and the generated `StoreBase`, and `orm.xml` had the overrides on the second, where its schema has none: Hibernate did not read the file.
+- Now they are in the entity's element.
+
+#### Under `TABLE_PER_CLASS` no foreign key refuses the rows of the classes below
+- Why: rows of an entity that others extend with tables of their own lie in those tables too. The generated DDL had a foreign key at the one table for its lists and for a relation to it, which refused a list,
+  or a reference, of an entity further down. Hibernate makes none.
+- Now the DDL has none either; the next migration drops those there are.
+
+#### A value object takes over a list from an `@abstract` class
+- Why: `helpers: List<Clerk> @ManyToMany` in the `@abstract` class a value object extends did not compile in ddd and hexagonal, Java and Kotlin, and in layered Java the type of an inherited list was not imported.
+- Now the Java class lets the classes below set the list, and none else; in Kotlin the value has the type of the class above; and what a value says over an inherited field imports the field's type.
+- Checked: `ListTablesOnHibernateTest` has every form of such a list, 167 for each kind: where it is declared (in the value, one and two classes above it, in a value of the value, three deep) by how it is held
+  (once, twice, in two entities, beside a list of the name, from a class above, in an heir under each strategy, with a key of two fields). On the generated DDL one place is written and every other has to keep
+  its rows, and the build's own words are compared with the tables Hibernate uses: Hibernate 6 and 7, annotations and `orm.xml`. Each build runs a sample of them, `ELCORE_NIGHTLY=true` all. It also takes the line
+  the build says to write of two lists in one table, in a warning or where it stops, puts it into the model, compiles it and writes both lists.
+- Checked too: `ValueListTablesTest`, `HierarchyDdlTest`, `DdlMigrationTest` (rows on H2 before and after each rename, there and back), `ValueObjectColumnsTest`, `PhysicalNamesTest`; written, read and written again over HTTP on H2 on the
+  generated DDL, ddd and hexagonal, Java and Kotlin, annotations and `mapping: xml`, with a naming dictionary and without; the overrides alone on Hibernate 6.4, 6.6, 7.2 and 7.4; `elasticore-behavior`
+  `ReferenceInValueTest`, and a value that takes over a field of every type.
+- Files: `ValueLists`, `JpaEntityBaseRules`, `JpaEntityAnnotationRules`, `JpaSchemaReader`, `OrmMapping`, `SchemaDiff`, `Schema`, `Table`, `Database`, `ListTables`, `RulesGenRunner`, `PhysicalNames`, `ValuePart`, `SpecFactory`,
+  `ValueObjectBoundaryRules`, `DddReferenceRules`, `DddCollectionRules`; annotation guide, migration guide
+
+### Bug Fixes (ddd and hexagonal - a reference in a value object)
+
+#### A reference in a value object to a row that is not there is a 404
+- Why: `loan.memberId` is looked up before a save, and a row that is not there is a 404 with the code `reference.Loan.member`. A reference in a value object (`clerk: Clerk @ManyToOne` in `Place`,
+  `home: Place` in `Store`) was not: over JPA the save ended at the foreign key (409) or in a 500, by the kind of the key, and over MongoDB nothing asked.
+- Now it is looked up with the others: 404, code `reference.Store.home.clerk`, `Clerk 99 does not exist`. In a value of the value, in a list of values, in a list of references, in a class above and in a
+  member of the aggregate too; by a key of several fields as well. One without its key, or with a part of it, is a 400, code `reference-incomplete`, which names the missing fields.
+- Not looked up: a reference written with the entity (`@cascade`) and one that is not read from the database yet, which is a row there is.
+- MyBatis keeps no reference in a value object, and the layered code is as it was.
+- How: the generated `requireReferences` of the entity calls `ReferencedRows` of the runtime library.
+- **When upgrading:** a value that points at a row deleted since is refused when it is sent again, as a reference of the entity is (migration guide, 3.0 -> 3.1).
+- Checked: `ValueReferencesTest`, `ReferencedRowsTest`; `elasticore-behavior` `ReferenceInValueTest`; created and updated over HTTP on H2, ddd in Java and hexagonal in Kotlin.
+- Files: `ValueReference` (new), `ValueReferences` (new), `ReferencedRows` (new, `io.elasticore.springboot3.domain`), `DddReferenceRules`, `EntitySpec`, `SpecFactory`, `ErrorCatalog`; annotation guide, rule
+  guide, migration guide
+
+### Improvements (3.0 code - value objects)
+
+#### A reference in a value object is answered with its key and plain fields
+- What: a value object may refer to an entity (`clerk: Clerk @ManyToOne` in `Place`). Where the DTO holds the value itself (ddd, hexagonal, MongoDB), `home.clerk` has the key and the
+  plain fields of `Clerk`, those `Clerk`'s own API shows as they are; relations and lists are not among them, and of an entity with `@access` or `@owner` on its line it is the key alone.
+- The value's class says it (`@JsonIncludeProperties`), so a read, a search, the export, a command's answer and a port that sends the value are alike. In GraphQL the reference has a type
+  of its own, `PlaceClerk`, so `Clerk` may be served beside it.
+- A reference that is read when it is asked for (`@fetch(lazy)`, or one the value takes over from an `@abstract` class, lazy in ddd and hexagonal) is read before the DTO is
+  handed on, so it is answered with `spring.jpa.open-in-view: false` too. The entities that extend the same class keep theirs lazy.
+- In layered JPA a value inside a row is answered with the row its reference names, not with the key alone. Where that row is hidden by a filter
+  (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`), a lazy reference is answered with its key alone, as in 3.0, in a search as well (`HiddenRows`, new in the runtime): a key that is an
+  enumeration, or that has several fields, too.
+- A list of references in a value (`helpers: List<Clerk> @ManyToMany`) has its join table in the generated DDL, `store_helpers`.
+- Such a model is no longer refused because of what `Clerk` guards; only a key no answer shows stops the build, and a key that is a relation itself is a DSL warning. A port that names an entity as its body or answer, where that entity guards
+  a field, is a DSL warning.
+- **When upgrading:** the next migration creates that join table; where Hibernate made it, take the statement out. A screen that reads another field of a reference in a value object needs the reference on the entity that holds the value (migration guide, 3.0 -> 3.1).
+- Checked: `ReferenceInValueTest`, `ValueObjectColumnsTest`, `GraphQlSchemaWriterTest`; `elasticore-behavior` `ReferenceInValueTest`.
+- Files: `ReferenceInValue`, `ValueObjectBoundaryRules`, `GuardMarks`, `PortBaseRules`, `GraphQlSchemaWriter`, `MapperBaseRules`, `Copies`, `JpaSchemaReader`; annotation guide, migration guide
+
+### Bug Fixes (value objects - a relation behind a prefix, and a required field above an optional value)
+
+#### A relation in a value object has the column the DDL gives it
+- Why: `home: Place @embedded(home)`, where `Place` has `clerk: Clerk @ManyToOne`, was one column in the generated DDL and another in the mapping:
+  the override named an `@AttributeOverride` for the relation, which JPA ignores, so Hibernate read `clerk_clerk_id` and the DDL had `home_clerk`.
+  On that DDL the application did not start; with a value embedded twice it started on no schema (`Column 'clerk_clerk_id' is duplicated`).
+- Now the holder says `@AssociationOverride(name = "clerk", joinColumns = @JoinColumn(name = "home_clerk"))`, by its path for a value inside a
+  value, with all columns of a key of several, and `orm.xml` the same (`<association-override>`). The names in the DDL are what they were.
+
+#### A required field of an `@abstract` class above an optional value refuses no row
+- Why: `Frame: entity @abstract` with `code: string(5)!` above `Place: entity @embeddable @extend(Frame)`, held optionally: the DDL left the
+  column nullable, as it does for the value's own `!` fields, and the class said `nullable = false`, so Hibernate refused a row without the value
+  (400 `required`).
+- Now the holder overrides the column, as it does under a prefix. The column of an entity that extends the same class stays NOT NULL.
+- A required reference in a value (`clerk: Clerk! @ManyToOne`) to an entity with a row filter (`@jpa:SQLRestriction(...)`, `@jpa:Where(...)`, its own or a parent's): that there is a row is said by the column of its key, and a row that names a hidden one
+  is read and keeps its key (the class lines entry). Under ddd and hexagonal in Kotlin it keeps its `@JoinColumn(nullable = false)`, in an optional value, taken over from an `@abstract` class, and behind a prefix: such a row is a 404 and keeps its key,
+  as in 3.0. A row without the value is stored and read everywhere, as in 3.0 too: the generated DDL leaves the column nullable.
+  To a key of several fields a required relation without a key beside it says `optional = false` instead: one `@JoinColumn` is one column,
+  and Hibernate did not start with it. With `mapping: xml` it says so for any key: on Spring Boot 4 Hibernate did not start with a
+  `<join-column>` in a value embedded with a prefix.
+- **When upgrading:** with the generated DDL nothing changes, but that such an application starts. Where Hibernate made the tables, `ddl-auto: update` adds
+  `home_clerk`, empty, beside `clerk_clerk_id`: rename the column first, and take the NOT NULL off (migration guide, "Value objects: inherited fields
+  and prefixed columns").
+- Checked: `ValueObjectColumnsTest`; on H2 with the generated DDL and with Hibernate's own, over HTTP: a relation, a required one, one with `@column` and one joined
+  on a field (`@joinBy`), embedded plainly, with a prefix, twice and one value further in, to a key of one column and of two; layered and hexagonal Java,
+  layered Kotlin, and `mapping: xml`. References to an entity with a row filter: over HTTP in layered, ddd and hexagonal Java and with
+  `mapping: xml`, a hidden row, a visible one and a row without the value, against 3.1.0-rc5; not run in Kotlin.
+  By every kind of key (`KeyKindsTest.KEYS`): `ListTablesOnHibernateTest` starts each on the generated DDL.
+- Files: `EntitySpec`, `SpecFactory`, `RulesGenRunner`, `JpaEntityBaseRules`, `JpaSchemaReader`, `OrmMapping`, `ValuePart`
+
+### Bug Fixes (value objects - `@unique`; MongoDB - `@index`)
+
+#### `@unique` on a field of a value object is a unique index in each place it is embedded
+- Why: `Place: entity @embeddable` with `no: string(20) @unique` got a unique index in no generated DDL, over JPA and MyBatis, so two rows with the same number were stored.
+  MongoDB had one where the value stands plainly, and none for a value inside a value or a field that comes from an `@abstract` class.
+- Now each place has its own: `uk_store_home_no` and `uk_store_work_no` for `home: Place @embedded(home)` and `work: Place @embedded(work)`. A number may be the same in both, and rows
+  without the value do not count. Under a prefix the override says `unique = true`, so Hibernate makes the same constraints. MongoDB declares a sparse unique
+  `@CompoundIndex` of the document. A second row with a taken value is answered 409 (`unique`). `@unique(false)` says there is none. The Ossie export
+  lists the columns under `unique_keys`.
+- **When upgrading:** the next migration adds these indexes, and fails where two rows have the same value already. Look first, for each `uk_` index it makes:
+  `SELECT home_no FROM store GROUP BY home_no HAVING COUNT(home_no) > 1`. MongoDB makes its own at start, where `auto-index-creation` is on, and does not start on
+  duplicates. Without the word, or with `@unique(false)`, there is no index, as before.
+
+#### MongoDB declares every `@index` of an entity
+- Why: with two or more `@index` on the meta line only the first became a `@CompoundIndex` of the document class; the others were lost without a word.
+- Now all of them are there, in one `@CompoundIndexes`. Where `auto-index-creation` is on, the missing ones are made at the next start.
+- Checked: `ValueObjectColumnsTest`; over HTTP on H2 with the generated DDL and with Hibernate's own, JPA and MyBatis: 409 for the second row, the same index names; `elasticore-behavior`
+  `ValueObjectPartsTest` (JPA and MyBatis; MongoDB on CI).
+- Files: `FieldSpec`, `ValuePart`, `JpaEntityBaseRules`, `JpaSchemaReader`, `MyBatisTables`, `MongoEntityFileRules`, `OssieSemanticModelExporter`
+
+### Bug Fixes (value objects - required parts)
+
+#### A value object an update brings is stored with the parts it requires, or refused
+- What happened: `Site` with `spotNo: string(10)!` and `city`, `site: Site @embedded` in an entity. A create that sends `{"site": {"city": "Busan"}}` was answered 400, an update 200, and the row kept a site
+  without its `spotNo`: a new one in every store, language and architecture; in ddd, hexagonal, MyBatis and MongoDB, which replace a value whole, the `spotNo` the row had was gone too. The check of an update
+  asks for what a request sends alone, since the rest of a row stays; the rest of a replaced value does not.
+- Now the mapper checks a value the row takes as a new one, or in the place of the one it has, as a create does: 400, `site.spotNo: must not be null`, in `PUT`, `PUT /batch` and an update by condition. Layered
+  JPA writes the parts sent into the value a row has, as before.
+- A value made of the parts of a layered DTO (`siteCity @ref(site.city)`) is asked for the same: `siteSpotNo is required` (`value.part-required` in the messages file), named as the DTO has it, or by its path.
+- A required part the server sets (`! @readonly`) is asked of no request where the DTO holds the value itself. Each create of such a value was refused.
+- **When upgrading:** clients that sent a part of a value in an update and left out one it requires get a 400 (migration guide, "Value objects"). A row that holds such a value is read as before, and takes any
+  update that does not send the value. Regenerated mappers change where a value has a required part; `BeanValidation.validateHeld` is new in the runtime, so the two are upgraded together, as ever.
+- Checked: `ValueHasItsRequiredPartsTest` (JPA, MyBatis and MongoDB, Java and Kotlin, each architecture), `HeldValueValidationTest`; whole and by parts, create, update and batch, over HTTP on H2 with the rows
+  read by JDBC; `elasticore-behavior` `ValueObjectTest`, `ValueSearchTest`.
+- Files: `MapperBaseRules.java`, `DtoBaseRules.java`, `BeanValidation.java`; annotation guide (`@embeddable`, "@ref(fieldPath)"), migration guide (en, ko).
+
+### Bug Fixes (3.0 code - `@owner` and `@restExclude`)
+
+#### A visitor's create of a row keyed by its owner answers 401
+- Why: where `@owner` names the key and the request gives the key (`memberId: string(20) @id` with `@owner(memberId) @access(create=public)`), whoever
+  is signed in makes the row of their own. A visitor has no identity to key it by, and the line that says so (`Sign in to create Profile`) was
+  never written: the generator compared two objects that are never the same one. The key was then empty, and the answer was 500 over JPA and 400
+  (`A required value is missing.`) over MyBatis. No row was stored. Found by K-CHANHO in #553.
+- Now the service refuses it with 401 `not-signed-in`, in Java and Kotlin, in every architecture, over JPA, MyBatis and MongoDB. The generated contract
+  tests expect that answer already.
+- An entity whose key the database gives, or whose owner is another field, generates what it did.
+- Checked: `OwnerKeyTest`; `AccessTest.aVisitorMakesNoRowKeyedByItsOwner` of `elasticore-behavior`, over HTTP in every combination.
+- Files: `ServiceAccessRules`.
+
+#### `/schema/info` names no search of another domain that `@restExclude(search)` takes away
+- Why: a reference to an entity of another domain says where it is picked from (`"search": "/api/common/office/search"`). It asked
+  `@expose(methods)` alone, so with `@restExclude(search)` on that entity it named a path that answers 404 or 405. An entity of the same domain was right. Found by K-CHANHO in
+  #247.
+- Checked: `SchemaInfoGenerationTest.aSearchAnotherDomainDoesNotServeIsNotNamed`.
+- Files: `RulesGenRunner`.
+
+### Bug Fixes (v3 - warnings of the second run in one JVM)
+
+#### A warning said once is said once by each run
+- Why: eight rules kept what they had said in a set of their own, which lived as long as the JVM. A second generation in the same JVM said
+  nothing of it: a `mappedBy` that names no relation, a `Page` of a query that cannot be counted, `commands:` of an entity without a behaviour
+  class, a field `@event` does not have, a relation into another domain, a repository query the ports leave out, a project rule that is never
+  called, `httpPort: spring` on Spring Boot 3.
+- Now they ask `SourceCode.firstInRun`, which each run starts anew, as `dslWarnOnce` does.
+- **When upgrading**: nothing changes with the Gradle and the Maven plugin, which start a JVM for each run. It is the tests that generate more
+  than once in one, and took a warning said before for one that is missing.
+- Checked: `EachRunSaysItsWarningsTest` (new): two runs of one project say the same, and no rule holds such a set of its own.
+- Files: `SourceCode`, `RuleEngine`, `SpecFactory`, `JpaEntityAnnotationRules`, `RepositoryBaseRules`, `DddCommandRules`, `DddDomainEventRules`,
+  `DddReferenceRules`, `DddRepositoryPortRules`.
+
+### Bug Fixes (DSL - words and settings)
+
+#### A value that is none of its words is said, and a word is read in any case
+- Why: `jsonview`, `outbox`, `archTest`, `mapping`, `httpPort`, `@jsonview(...)`, `@abstract(...)`, `@updatable(...)`
+  and others take one of a few words. Another word was read as the default without a line in the build, and `FALSE` or
+  `Entity` was not read as `false` or `entity`.
+- Now: the build names the setting or the annotation, what was written and the words it takes. The words of a `meta:` line are
+  read in any case. `enable: "false"`, in quotes, turns a domain off as `false` does.
+- Now: `@env:name` is read where no blank stands before it (`string(20)@env:phone`), and an annotation the generator has no use
+  for as it stands is said: `@timeout(5000)`, which names none of connect, read, write and response, `@index(state)` without a
+  `columnList`, a port without methods, a field name that is no name.
+- When upgrading: a build can print warnings for lines that were passed over before. The 2.x generator reads the lines as it did.
+- Checked: `LostWithoutAWordTest`, red before.
+- Files: `AnnotationValues` (new), `DslKeys`, `AbstractModelLoader`, the loaders of entities, DTOs, enumerations and ports.
+
+### Bug Fixes (DSL - a word that is read, but not where it stands)
+
+#### A word of the DSL that changes nothing at its place, over its store or in its architecture is said
+- Why: the build named a word it does not know (`@requird`). A word it knows was taken anywhere, and did nothing where no rule reads it: `@expose` on
+  a value, `@min` without a number, `@length(minimum=3)`, `@event` in layered, `@columnDef` over MyBatis, a name that `env.yml` does not have after
+  `@env:`, `@tbl` and `@columnDefinition` of 2.x. The developer saw a build without a word and an application without the effect.
+- Now, in the 3.0 code, each is a DSL warning with the file and the line, and with what to write instead where there is something:
+  `src/main/resources/blueprint/shop/model/order.yml:7: [shop] Order.c: @min needs a value, as in @min(1)`. A declaration gets one line
+  for a cause, with the fields it holds for: `Order.a, b: @expose is read on the meta line of an entity ..., not on a value of an entity`.
+- Said as well: a word written twice on a line, of which only the first is read (`@Index`, `@invariant`, `@searchFlag` and `@label(en=...)` may be
+  written again); `@owner` without `@access`; `@body` on a parameter that goes into the address; and the settings
+  `defaultGeneration: false`, `template:`, `testCode: true` (Java) and `outbox: true` (layered), which the 3.0 code does not read.
+- Not said: a line of a DTO that repeats what the entity's field has, which does what the word asks; a word whose effect is there without it, as
+  `@ManyToOne` on a relation; and any word in a project with rule sets of its own, which may read it. The 2.x generator, which fails on any DSL
+  warning, takes them as before.
+- Made to be said, not to work, where the word would move data (`@tbl`, `@discrim`, `@columnDefinition`, `@columnDef` over MyBatis): a table or a
+  column that changes its name on an upgrade is an empty one.
+- **When upgrading**: the generated code is the same. `elcoreValidate -Pstrict` fails where such a word stands; each was without effect there, so
+  take it out or write what the warning names.
+- Checked: `UnreadWordsTest` (new), and `SilentWords`, which holds the table against what is generated in all eighteen modes, both ways: a word that
+  changes nothing has to be said or have its reason in `dsl-words.txt`, and a word that changes something may not be said to do nothing.
+- Files: `AnnotationWords` (the table), `WordPlaces`, `LayeredWords` (new), `RulesGenRunner`, `ServiceAccessRules`, `MongoEntityFileRules`.
+
+#### `@dto:com.acme.Marked` on the meta line of an entity no longer takes its DTO away
+- Why: with `@expose` or `@service`, the DTO of the entity is made unless the line has `@dto`, and the loader took the native annotation for that word:
+  no `ParcelDTO` was written, and the project did not compile (`cannot find symbol: class ParcelDTO`), in Java and in Kotlin.
+- Now the DTO is there, and the annotation is said: `Parcel: @dto:com.acme.Marked is written on a field of a DTO, not on the meta line of an
+  entity`. The same rule holds for `@jpa:` and `@entity:`, which are written on an entity and its fields, and for an `@env:` name, which is what `env.yml`
+  says it is: on the meta line of a DTO, an enumeration, a port, a method or a repository each was dropped without a word.
+- A Kotlin entity over MyBatis or MongoDB with `@jpa:` on its meta line imported `jakarta.persistence.*`, which such a project does not have, and did not
+  compile. The import is gone; the annotation is said to be written on a JPA entity alone.
+- The code 2.x generates does not change.
+- Checked: `UnreadWordsTest.aNativeAnnotationIsSaidWhereNothingWritesIt`, `withoutJpaNothingOfItIsImported`; each prefix on every kind of meta line and field, Java and Kotlin, over JPA,
+  MyBatis and MongoDB (`dsl-words.txt`).
+- Files: `DataTransferModelLoader`, `WordPlaces`, `JpaEntityAnnotationRules`.
+
+#### The guides showed words where nothing reads them
+- Annotation guide: `@query` and `@native` on a port's method (the SQL stands under `query:`), `@patch` (it is `@HttpEndpoint(..., method="PATCH")`),
+  `@jsonSerialize` and `@jsoninclude` (they are written with `@dto:`), and `drivers: List<RentDriver> @search(eq)`, which only 2.x joins.
+- Port guide: `pageable: true` is read by nothing; a method that returns `Page<...>` is paged by the `Pageable` it takes. `@body` changes nothing.
+- Env guide: an annotation of `annotations:` without `@entity:` or `@dto:` is written nowhere, where the guide said everywhere.
+- New in the annotation guide, 2.10: the words that worked and no guide named (`@fetch`, `@joinField`, `@lob`, `@DynamicInsert`, `@implements`,
+  `@includeNull`), and the other spellings of a word (`@pk`, `@minval`, ...).
+
+### Bug Fixes (names - a word of Java or Kotlin in the model)
+
+#### A name that is a word of the language stops the build and says where
+- What happened: `long: int`, `default: boolean` or a move `return: LENT -> BACK` in Java, `object: string` or `in: string` in Kotlin were written as they are. The build ended with 0 and the code did not
+  compile; under ddd and hexagonal the DDL step printed the parser's stack trace instead.
+- Now the build stops at each of them, with the file and the line:
+  `src/main/resources/blueprint/shop/model/loan.yml:14: [shop] Loan states.state.return: return is a word of Java, and no command can be called that - give it another name`. For a field of an entity it adds
+  `; @column(long) keeps the name of its column`.
+- What is checked: the fields of entities, value objects, enumerations and declared DTOs, the constants of an enumeration, the moves of `states:`, `commands:` and their parameters, the methods of
+  `@factory(...)`, the methods and parameters of ports and repositories, the names of entities, DTOs, enumerations and ports, and in Java the parts of a namespace (Kotlin's are written in backticks). Not a proto port.
+- Only what does not compile is refused: the 54 reserved words in Java, the 28 of Kotlin and `_`. The other language's words are free, and so are the words read by their place alone (`record`, `value`, `sealed`,
+  `open`); `var`, `yield`, `record`, `sealed` and `permits` name no Java class. The code 2.x generates and its compatible output do not check.
+- A constant of a Kotlin enumeration is the one place where kotlinc takes such a word for the beginning of what follows: `open`, `private`, `value`, `data`, `init`, `context` ..., 36 words of Kotlin 1.9 and 2.2, did not compile there
+  (`expecting ';' after the last enum entry`). They are declared in backticks now (`` `open`("O") ``); the constant's name, its code, the JSON and what Java writes stay as they are. `name` and `ordinal` are members every Kotlin
+  enumeration has, with Spring Boot 4 `entries` too: the build stops at a constant called that, `[shop] enum Phase.name: every enumeration of Kotlin has a member name of its own, and no constant can be called that - give it another name`.
+- Nor is a name refused that nothing is written for: the moves and commands of an entity whose commands the build says it does not write, a namespace without a class, a field a DTO takes out (`default: --`).
+- When upgrading: nothing. The code of such a model did not compile. A constant one of the two Kotlin versions compiled as it was (`header`, `impl`, `context`) has backticks in its declaration now and is the same constant.
+- Checked: each of 113 words in each of these places generated and compiled without the check, Java and Kotlin, and refused or taken with it; `FieldKindsTest.aWordOfTheLanguage`, `aWordOfTheLanguageAnywhere`, `aWordNothingIsWrittenOf`,
+  `aConstantCalledByAWordOfKotlin`. `KotlinConstantNamesTest` reads the words off the compilers of Spring Boot 3 and 4 and compiles each as a constant, and each that is refused; `KindsTest` of `elasticore-behavior` stores and finds rows by `open` and `value`.
+- Files: `LanguageWords.java`, `RulesGenRunner.java`, `KotlinKeywords.java`, `KotlinEnumRules.java`; DSL guide 10.3 (en and ko).
+
+### Bug Fixes (3.0 code - `@search(words:...)` over an `@encrypt` field)
+
+#### A word search over the entity's own encrypted field stops the build
+- Why: `keyword: string(50) @search(words:memo, phone)` with `phone` encrypted built, and never found a row by its phone: a word is a part of the text, and the
+  column holds a ciphertext. The guide says the build stops. It did for a field reached through a relation or in a value object (`customer.phone`), and not for the entity's own.
+- Now it stops for the entity's own field, one of an `@abstract` parent and the blind index: `[shop] MemberSrchDTO.keyword: @search(words:...) looks in phone,
+  which is encrypted - a word is a part of the text, and an encrypted column is found by equality only; leave it out of the words, and search it by its
+  own @search(eq)`. JPA and MyBatis, Java and Kotlin, and where the words are said on the entity's field.
+- **When upgrading**: take the encrypted field out of the words. The answers stay the same - it matched nothing.
+- Checked: `EncryptFieldTest.wordsOverTheEntitysOwnEncryptedFieldAreRefused`.
+- Files: `SpecFactory`; migration guide.
+
 ## 3.1.0-rc5
 
 ### Changes (access, answers and updates - what a generated service allows)

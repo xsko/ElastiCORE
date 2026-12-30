@@ -578,7 +578,7 @@ This chapter compares 3.1 with the last 3.0. Coming from 3.0.261207 or earlier, 
   (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`); a second row with the same key answers 409. The next migration makes the
   index and fails where two rows share a key - look first: `SELECT vip_profile_profile_id FROM customer GROUP BY
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. A relation several rows may share is `@ManyToOne`.
-- A sign-up with a login that exists, and an update that takes one, answer 409 (`already-exists`) before anything is written, in every
+- A sign-up with a login that exists, and an update that takes one, answer 409 with the `code` `already-exists` before anything is written (it was `unique`: change a client that asks for that; two at the same moment still get `unique`), in every
   store. The unique index, which is for two at the same moment, is new over MyBatis (`CREATE UNIQUE INDEX uk_customer_login ...`) and
   for a `@login` of an `@abstract` class. A new table has it; for a table that is there the next migration has it to review, commented
   out, since it fails while two rows share a login. Look first: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`.
