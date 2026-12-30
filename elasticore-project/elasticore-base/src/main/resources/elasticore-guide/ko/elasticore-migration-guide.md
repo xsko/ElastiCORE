@@ -578,7 +578,7 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
   (`CREATE UNIQUE INDEX uk_customer_vip_profile_profile_id ...`). 같은 키를 가진 두 번째 행은 409 로 답합니다. 다음 마이그레이션이 이
   인덱스를 만들며, 두 행이 키를 함께 쓰고 있으면 실패합니다. 먼저 확인하세요: `SELECT vip_profile_profile_id FROM customer GROUP BY
   vip_profile_profile_id HAVING COUNT(vip_profile_profile_id) > 1`. 여러 행이 함께 가리키는 관계는 `@ManyToOne` 입니다.
-- 이미 있는 로그인 값으로 가입하거나 그런 값으로 수정하면, 저장하기 전에 409(`already-exists`)로 답합니다. 모든 저장소에서 같습니다.
+- 이미 있는 로그인 값으로 가입하거나 그런 값으로 수정하면, 저장하기 전에 409 와 `code` `already-exists` 로 답합니다(전에는 `unique` 였으니 그 값으로 분기하는 클라이언트를 고치십시오. 동시에 들어온 두 요청은 지금도 `unique` 입니다). 모든 저장소에서 같습니다.
   동시에 들어온 두 요청을 막는 유일 인덱스는 MyBatis(`CREATE UNIQUE INDEX uk_customer_login ...`)와 `@abstract` 클래스의 `@login` 에
   새로 생겼습니다. 새 테이블에는 바로 만들고, 이미 있는 테이블이면 다음 마이그레이션에 검토용 주석으로 들어갑니다: 두 행이 같은 로그인
   값을 가지면 실패하기 때문입니다. 먼저 보십시오: `SELECT login FROM customer GROUP BY login HAVING COUNT(login) > 1`. 두 행이 가진
